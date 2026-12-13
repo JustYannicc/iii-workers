@@ -3,13 +3,13 @@
 // subscriptions, playlists and likes), so it keeps payloads out.
 import "iii-effect/private";
 import { Layer } from "effect";
-import { layer, runMain, serve } from "iii-effect";
+import { layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { functions, heldFunctions } from "./functions.ts";
 import { manage, service } from "./service.ts";
 import { settings } from "./settings.ts";
-import { onLiveLive, onUploadLive, watch } from "./tick.ts";
+import { uploadEvents } from "./watch.ts";
 
 const worker = layer({
   description:
@@ -19,14 +19,13 @@ const worker = layer({
 });
 
 // The functions (those that send in the person's name or spend their money, with their
-// describe functions), the look behind the events, and the two descriptions connect needs
-// (reading, and changing), registered when the worker starts.
+// describe functions), the two events with the poll behind them, and the two descriptions
+// connect needs (reading, and changing), registered when the worker starts.
 runMain(
   Layer.mergeAll(
     functions,
     heldFunctions,
-    serve(onUploadLive, onLiveLive),
-    watch.layer,
+    uploadEvents.layer,
     service.registered,
     manage.registered
   ).pipe(Layer.provide(settings.layer), Layer.provide(worker))

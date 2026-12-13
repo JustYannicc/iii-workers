@@ -7,7 +7,7 @@
 // makes. The day is the API's: it turns at midnight Pacific time.
 // https://developers.google.com/youtube/v3/determine_quota_cost
 import { ServiceUnavailable } from "connect/contracts";
-import { Clock, Context, Effect, Schema } from "effect";
+import { Clock, Context, DateTime, Effect, Schema } from "effect";
 import { call } from "iii-effect";
 import { stateGet, stateSwap } from "iii-effect/state";
 
@@ -44,6 +44,15 @@ const PACIFIC = new Intl.DateTimeFormat("en-CA", {
 
 /** The API's day for a moment, as YYYY-MM-DD in Pacific time. */
 export const apiDay = (ms: number) => PACIFIC.format(ms);
+
+/** How long from a moment until the API's day turns, at midnight Pacific time, in ms. */
+export const untilDayTurns = (ms: number) => {
+  const now = DateTime.makeZonedUnsafe(ms, {
+    timeZone: "America/Los_Angeles",
+  });
+  const midnight = DateTime.add(DateTime.startOf(now, "day"), { days: 1 });
+  return DateTime.toEpochMillis(midnight) - ms;
+};
 
 // Two copies counting at once: the one whose compare-and-set lost reads again. More tries than
 // any engine has copies racing.

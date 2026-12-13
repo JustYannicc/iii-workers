@@ -20,7 +20,7 @@ YouTube gives a project 10,000 quota units a day across every account, and 100 s
 - The person makes, renames or deletes a playlist: `youtube::playlists::create`, `::update`, `::delete`. To add or remove videos, use `watching::list-items::add` or `::remove`; to reorder, `youtube::playlist-items::move`.
 - The person wants to report a video: `youtube::videos::report-reasons` gives the reasons; `youtube::videos::report` refuses with `NotOffered`, before any approval is asked for.
 - The person subscribes to or leaves a channel: `youtube::subscriptions::create` (with the channel's `name`; only on the person's approval of exactly that subscription), `::delete`.
-- An automation should act when a subscribed channel uploads or goes live: observe `youtube::on-upload` or `youtube::on-live` (below).
+- An automation should act when a subscribed channel uploads or goes live: observe `youtube::on-upload` or `youtube::on-live` (below), never poll `watching::releases::list` for it.
 - A failure carries a `sign_in_url`: give it to the person; only they can sign in. `NoChannel` (`no_channel`) means the Google account has no YouTube channel: the person makes one on youtube.com. `QuotaExceeded` (`quota_exceeded`) and `QuotaBudgetSpent` (`quota_budget_spent`) mean today's quota is spent: try again after midnight Pacific time.
 
 ## Boundaries
@@ -64,7 +64,9 @@ YouTube gives a project 10,000 quota units a day across every account, and 100 s
 
 ## Observing events
 
-`youtube::on-upload` is raised when a subscribed channel puts out a new video, and `youtube::on-live` when one goes live. Both carry `event_id`, `account` and `item` (the video, in the watching layer's shape: `id`, `title`, `url`, `channel`, `duration_seconds`, `live`). Each is raised at least once and may come again: every raise of one thing has the same `event_id` (`youtube:<account>:upload:<video id>`), so drop one you already had. The first look raises nothing new. They come from a look at the subscribed channels every `check_every_minutes` (60 unless set; 0 never), so they arrive within that time; each look costs about one quota unit per channel read, from its own share of the day's units (`look_share_percent`). Observe them to act without polling: reading each new video, telling the person a stream started.
+`youtube::on-upload` is called when a subscribed channel puts out a new video, and `youtube::on-live` when one goes live. Both carry `event_id`, `account` (the account's label in connect) and `item` (the video, in the watching layer's shape: `id`, `title`, `url`, `channel`, `duration_seconds`, `live`), never anything private about the person. An event can come twice: act once per `event_id` (`youtube:<account>:upload:<video id>`). The first look of an account raises nothing for what already exists.
+
+YouTube cannot push to the engine, so the worker looks at the subscribed channels of each account in `watch_accounts` every `check_every_minutes` (60 unless set; 0 stops it) while something observes: an event arrives within that time, and a stream that starts and ends between two looks comes as an upload. Each look costs about one quota unit per channel read, from its own share of the day's units (`look_share_percent`); a spent share stops the looks until midnight Pacific time. While nothing observes, nothing is looked at, and the first subscriber back gets what came out meanwhile that is still among each channel's newest 10.
 
 ```ts
 worker.registerFunction("myapp::on-new-video", async ({ input }) => {
