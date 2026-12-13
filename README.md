@@ -53,7 +53,6 @@ Layers and tools beside iii's own workers.
 | [mcp-apps](workers/mcp-apps) | Offers each app's functions that have a view to MCP hosts, one MCP address per app. |
 | [media](workers/media) | Gets video and audio from a link - its details, the file, its captions and its speech put into words. |
 | [messages](workers/messages) | One door to a person's own chats on every network, with each network a backend behind it. |
-| [migros](workers/migros) | Migros's online shop as functions, from catalogue and the usual items through cart, slots and checkout behind approval to orders and Cumulus. |
 | [nebula](workers/nebula) | Nebula behind the watching layer, where every function that reads or changes something in Nebula refuses with NotOffered and names the web sessions route it needs. |
 | [notify](workers/notify) | Tells the person something on a chat they already read, with a title, a body, how urgent it is, a link and actions. |
 | [obsidian](workers/obsidian) | An Obsidian vault as a Git repository the engine holds, with search, links, tags, writes, history and device sync. |
@@ -109,6 +108,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [linkedin](workers/linkedin) | A person's own LinkedIn profile, read and edited through their own signed-in web session. |
 | [luma](workers/luma) | Luma events from both sides, as a guest and as a host - events, registrations, tickets, guests, check-in, and changes raised as events - for any Luma account connected through Connect. |
 | [messages-beeper](workers/messages-beeper) | A person's chats on every network Beeper connects, through the Beeper Desktop API, as a backend of messages. |
+| [migros](workers/migros) | Migros's online shop as functions, from catalogue and the usual items through cart, slots and checkout behind approval to orders and Cumulus. |
 | [miro](workers/miro) | Miro boards and what is on them as functions, for any Miro account connected through the connect worker. |
 | [patreon](workers/patreon) | A patron's Patreon memberships, tiers and the creators they support, as functions and behind the watching layer. |
 | [planetscale](workers/planetscale) | PlanetScale's organizations, databases, branches, metrics and Query Insights as functions, for any PlanetScale account connected through connect. |
