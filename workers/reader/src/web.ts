@@ -51,7 +51,7 @@ const refusal = (answer: {
   const { status, wall } = answer;
   if (wall !== null) {
     return new Trouble({
-      message: `${site} shows a ${wall} instead of the page, and the reader did not get past it.`,
+      message: `${site} shows a ${wall} in place of what the link points at, and the reader did not get past it.`,
       reason: "refused",
     });
   }

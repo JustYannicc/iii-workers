@@ -121,7 +121,7 @@ A read that fails does so with `ReadFailed`: a `reason` to branch on, a `message
 | `not_a_link` | The input is not an http(s) address. The reader does not search. |
 | `blocked_address` | The link, or a redirect on its way, points at the reader's host, a private network or a tailnet address. |
 | `not_found` | The site says there is nothing there, or the name does not exist. |
-| `refused` | A sign-in, a bot check, a consent wall, a rate limit or another refusal (HTTP 4xx) that the reader did not get past. |
+| `refused` | A sign-in page, a bot check, a consent wall, a rate limit or another refusal (HTTP 4xx) that the reader did not get past. A sign-in page is a short page whose title or address says sign-in and that asks for a password (a password field or the word), or whose title and address both say it; a short page it cannot place comes back with a warning that it may need a sign-in. |
 | `no_text` | It was opened and holds nothing to read: a scan, a video without speech, a live stream. |
 | `too_large` | Larger than `maxDownloadMb`, or audio longer than the media worker's `maxAudioMinutes`. |
 | `timeout` | It did not answer in time. |

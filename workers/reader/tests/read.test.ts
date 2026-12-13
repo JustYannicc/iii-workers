@@ -248,6 +248,66 @@ test("a bot check is refused; an article about cookies or GDPR is an article", a
   assert.equal(answer.kind, "page");
 });
 
+test("a sign-in page is refused: a password field, or a sign-in address and title", async (t) => {
+  const form = html(
+    '<form><label>Email <input type="email"></label><label>Password <input type="password" name="p"></label></form>',
+    "",
+    "Sign in"
+  );
+  const signIn = await makeWorld(t, {
+    fetch: () => Effect.succeed(page(form)),
+    render: (url) => Effect.succeed({ html: form, status: 200, url }),
+  });
+  const refused = failure(await signIn.ask({ link: "https://example.org/a" }));
+  assert.equal(refused.reason, "refused");
+  assert.match(refused.message, /sign-in page/u);
+
+  // Drawn by script, so no field yet: the address it was sent to and its title say it.
+  const drawn = html("<div id='app'></div>", "", "Log in to Example");
+  const redirected = await makeWorld(t, {
+    fetch: (url) =>
+      Effect.succeed(
+        url.endsWith("/a") ? redirect("https://example.org/login") : page(drawn)
+      ),
+    render: () =>
+      Effect.succeed({
+        html: drawn,
+        status: 200,
+        url: "https://example.org/login",
+      }),
+  });
+  const sent = failure(await redirected.ask({ link: "https://example.org/a" }));
+  assert.equal(sent.reason, "refused");
+  assert.match(sent.message, /sign-in page/u);
+});
+
+test("a short article beside the site's own password box, or about signing in, is read", async (t) => {
+  const brief = html(
+    '<p>The council met on Tuesday and agreed the budget.</p><aside><input type="password"></aside>'
+  );
+  const news = await makeWorld(t, {
+    fetch: () => Effect.succeed(page(brief)),
+    render: (url) => Effect.succeed({ html: brief, status: 200, url }),
+  });
+  assert.equal(
+    done(await news.ask({ link: "https://example.org/news/budget" })).kind,
+    "page"
+  );
+
+  const guide = html(
+    `${prose(300)}<p>Choose a password you do not use elsewhere.</p>`,
+    "",
+    "How to sign in"
+  );
+  const long = await makeWorld(t, {
+    fetch: () => Effect.succeed(page(guide)),
+  });
+  assert.equal(
+    done(await long.ask({ link: "https://example.org/help/sign-in" })).kind,
+    "page"
+  );
+});
+
 test("what is not a link is refused without anything being fetched", async (t) => {
   const world = await makeWorld(t, { fetch: article });
   assert.equal(

@@ -1,5 +1,6 @@
 // A page's HTML as the article it holds, with what tells whether that is the whole of it:
-// how many words came out, and whether the page is a bot check, a consent wall or a paywall.
+// how many words came out, and whether the page is a bot check, a consent wall, a sign-in page or
+// a paywall.
 // Extraction is defuddle's (https://github.com/kepano/defuddle); nothing is fetched here.
 import { Defuddle } from "defuddle/node";
 import { Effect } from "effect";
@@ -18,7 +19,7 @@ export interface Extracted {
   readonly markdown: string;
   readonly words: number;
   /** The page is not the content but something in front of it. */
-  readonly wall: "bot check" | "consent wall" | null;
+  readonly wall: "bot check" | "consent wall" | "sign-in page" | null;
   /** The publisher marks the article as not free to read. */
   readonly paywalled: boolean;
   /** The page says it is a video or audio. */
@@ -36,6 +37,33 @@ const BOT_BODY =
 const CONSENT_TITLE =
   /before you continue|cookie (?:consent|settings|preferences|policy)|your privacy (?:choices|settings)|privacy (?:settings|choices)|zustimmung|einwilligung|datenschutzeinstellungen/iu;
 const CONSENT_ADDRESS = /\/(?:consent|zustimmung|gdpr-consent)(?:\/|$)/iu;
+// A sign-in page says it is one (its title or its address) and asks for a password (a password
+// field, the word, or both title and address): a site's own password box beside a short article,
+// or a short article about signing in, is not enough alone.
+const SIGN_IN_TITLE =
+  /\b(?:sign[ -]?in|log[ -]?in|anmelden|einloggen|se connecter|connexion|iniciar sesi[oó]n|accedi)\b/iu;
+const SIGN_IN_ADDRESS =
+  /\/(?:log-?in|sign-?in|auth|sso|session\/new|users\/sign_in|accounts?\/login)(?:\/|$)/iu;
+const PASSWORD_FIELD = /<input\b[^>]*\btype\s*=\s*["']?password\b/iu;
+const PASSWORD_WORD = /\bpassword\b|passwort|mot de passe|contrase[ñn]a/iu;
+
+/** Whether a short page is a sign-in page, by the rule above. */
+const signIn = (
+  html: string,
+  markdown: string,
+  title: string | null,
+  address: URL | undefined
+): boolean => {
+  const titled = SIGN_IN_TITLE.test(title ?? "");
+  const addressed =
+    address !== undefined && SIGN_IN_ADDRESS.test(address.pathname);
+  return (
+    (titled || addressed) &&
+    (PASSWORD_FIELD.test(html) ||
+      PASSWORD_WORD.test(markdown) ||
+      (titled && addressed))
+  );
+};
 
 /** The bytes of a page as text, in the character set its headers or its own markup name. */
 export const decodeHtml = (bytes: Buffer, contentType: string): string => {
@@ -137,6 +165,8 @@ export const extract = (
               CONSENT_ADDRESS.test(address.pathname)))
         ) {
           wall = "consent wall";
+        } else if (signIn(html, markdown, title, address)) {
+          wall = "sign-in page";
         }
       }
       return {
