@@ -1,0 +1,17 @@
+{
+  "sendsOrSpends": {
+    "audible::book::rate": "posts a rating and optional review others read (refuses until its route is built)"
+  },
+  "backlog": [
+    "audible::book::download",
+    "audible::collections::add",
+    "audible::collections::create",
+    "audible::collections::remove",
+    "audible::library::mark-finished",
+    "audible::plus::add",
+    "audible::plus::remove",
+    "audible::progress::set",
+    "audible::wishlist::add",
+    "audible::wishlist::remove"
+  ]
+}

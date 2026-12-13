@@ -1,0 +1,30 @@
+{
+  "sendsOrSpends": {
+    "connect::request": "sends any HTTP request to a service as the account, so it can send or spend whatever the service allows"
+  },
+  "backlog": [
+    "connect::accounts::check",
+    "connect::accounts::check-all",
+    "connect::accounts::import",
+    "connect::accounts::label",
+    "connect::accounts::link",
+    "connect::accounts::remove",
+    "connect::accounts::rename",
+    "connect::accounts::set-default",
+    "connect::accounts::sign-in",
+    "connect::clients::list",
+    "connect::clients::set",
+    "connect::pages::callback",
+    "connect::pages::deliver",
+    "connect::pages::deliver-allow",
+    "connect::pages::home",
+    "connect::pages::link",
+    "connect::pages::marker",
+    "connect::pages::mcp-callback",
+    "connect::pages::pick",
+    "connect::pages::start",
+    "connect::services::register",
+    "connect::services::remove",
+    "connect::tokens::on-store-changed"
+  ]
+}

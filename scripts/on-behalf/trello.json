@@ -1,0 +1,7 @@
+{
+  "sendsOrSpends": {
+    "trello::cards::create": "a post on a shared tracker; its participants are notified",
+    "trello::cards::update": "Unsure: can add members, who are notified",
+    "trello::comments::create": "a comment the card's members are notified of"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "backlog": [
+    "audiobook-feed::books::add",
+    "audiobook-feed::books::import",
+    "audiobook-feed::books::remove",
+    "audiobook-feed::feeds::mint",
+    "audiobook-feed::feeds::revoke",
+    "audiobook-feed::on-new-book",
+    "audiobook-feed::sync"
+  ]
+}

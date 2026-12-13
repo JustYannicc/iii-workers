@@ -1,0 +1,20 @@
+{
+  "exits": [
+    {"id":"plex::playlists::create","to":"nobody_else","why":"makes a playlist of the person's own on their server"},
+    {"id":"plex::playlists::rename","to":"nobody_else","why":"retitles a playlist of the person's own on their server"},
+    {"id":"plex::playlists::delete","to":"nobody_else","why":"deletes a playlist of the person's own on their server"},
+    {"id":"plex::plays::check","to":"nobody_else","why":"records the server's plays in the person's own watch history"},
+    {"id":"plex::webhook","to":"nobody_else","why":"makes the worker look at the person's own server sooner"},
+    {"id":"plex::recordings::schedule","to":"nobody_else","why":"schedules a recording on the person's own DVR (refuses with NotOffered)"},
+    {"id":"plex::items::download","to":"nobody_else","why":"downloads a file from the person's own server (refuses with NotOffered)"},
+    {"id":"plex::watching::list-items::add","to":"nobody_else","why":"puts an item on one of the person's own lists in the service; what the service shows others is the person's own privacy setting there"},
+    {"id":"plex::watching::list-items::remove","to":"nobody_else","why":"takes an item off one of the person's own lists in the service"},
+    {"id":"plex::watching::progress::set","to":"nobody_else","why":"sets where the person stands in an item, their own state in the service"},
+    {"id":"plex::watching::watched::set","to":"nobody_else","why":"marks an item watched or not, the person's own state in the service"},
+    {"id":"plex::collection-items::add","to":"nobody_else","why":"puts an item into a collection on the person's own server; organising it addresses nobody"},
+    {"id":"plex::collection-items::remove","to":"nobody_else","why":"takes an item out of a collection on the person's own server"},
+    {"id":"plex::playback::control","to":"nobody_else","why":"pauses, resumes, stops or skips on the person's own player; reversible at once"},
+    {"id":"plex::playback::seek","to":"nobody_else","why":"moves what the person's own player plays to a position"},
+    {"id":"plex::playback::cast","to":"nobody_else","why":"starts an item on the person's own player (refuses with NotOffered)"}
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "sendsOrSpends": {
+    "asvz::enrolments::create": "Unsure: takes a place in a lesson others wait for",
+    "asvz::memberships::insurance-confirmation": "Unsure: asks ASVZ to send a confirmation in the person's name",
+    "asvz::memberships::renew": "renews or buys a membership, ending in a payment (refuses until its route is built)",
+    "asvz::registrations::create": "registers for a paid course, ending in a payment (refuses until its route is built)"
+  },
+  "backlog": [
+    "asvz::enrolments::delete",
+    "asvz::follows::add",
+    "asvz::follows::check",
+    "asvz::follows::remove",
+    "asvz::profile::picture",
+    "asvz::profile::update",
+    "asvz::registrations::leave-waitlist"
+  ]
+}

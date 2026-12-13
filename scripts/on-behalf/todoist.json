@@ -1,0 +1,12 @@
+{
+  "sendsOrSpends": {
+    "todoist::comments::create": "Unsure: a comment others in a shared project see",
+    "todoist::tasks::close": "Unsure: in a shared project, a status change collaborators see"
+  },
+  "backlog": [
+    "todoist::tasks::create",
+    "todoist::tasks::delete",
+    "todoist::tasks::reopen",
+    "todoist::tasks::update"
+  ]
+}

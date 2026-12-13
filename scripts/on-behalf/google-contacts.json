@@ -1,0 +1,29 @@
+{
+  "sendsOrSpends": {
+    "google-contacts::delegates::add": "lets another person manage the contacts (refuses until its route is built)"
+  },
+  "backlog": [
+    "google-contacts::changes::undo",
+    "google-contacts::delegates::remove",
+    "google-contacts::file-as::update",
+    "google-contacts::group-members::modify",
+    "google-contacts::groups::create",
+    "google-contacts::groups::delete",
+    "google-contacts::groups::update",
+    "google-contacts::other-contacts::copy",
+    "google-contacts::other-contacts::delete",
+    "google-contacts::people::create",
+    "google-contacts::people::create-many",
+    "google-contacts::people::delete",
+    "google-contacts::people::delete-many",
+    "google-contacts::people::import",
+    "google-contacts::people::merge",
+    "google-contacts::people::update",
+    "google-contacts::people::update-many",
+    "google-contacts::photos::delete",
+    "google-contacts::photos::update",
+    "google-contacts::settings::update",
+    "google-contacts::trash::empty",
+    "google-contacts::trash::restore"
+  ]
+}

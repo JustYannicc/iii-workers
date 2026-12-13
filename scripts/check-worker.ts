@@ -27,7 +27,7 @@ import {
 import { lintDirectiveProblems } from "./lint-directives.ts";
 import { readBaseline } from "./on-behalf-baseline.ts";
 import {
-  BASELINE_FILE,
+  ON_BEHALF_DIR,
   baselineProblems,
   goneWorkers,
   listedIn,
@@ -477,7 +477,7 @@ const problems = [
 // On every run: the writes on main that reach another person or spend money and still say nothing
 // of it, which run on a plain guard until their workers mark them.
 console.log(
-  `${sendsOrSpendsCount(baseline)} unmarked writes send to another person or spend money: ${BASELINE_FILE}, sendsOrSpends.`
+  `${sendsOrSpendsCount(baseline)} unmarked writes send to another person or spend money: ${ON_BEHALF_DIR}/<worker>.json, sendsOrSpends.`
 );
 for (const problem of problems) {
   console.error(problem);

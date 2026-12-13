@@ -1,0 +1,20 @@
+{
+  "sendsOrSpends": {
+    "google-maps::incidents::report": "reports an incident other drivers see",
+    "google-maps::lists::share": "shares a list",
+    "google-maps::location::share": "shares the person's location with someone",
+    "google-maps::photos::upload": "posts a photo of a place for everyone",
+    "google-maps::places::book": "books a table or an appointment as the person (refuses until its route is built)",
+    "google-maps::places::suggest-edit": "Unsure: suggests a public edit to a place (refuses until its route is built)",
+    "google-maps::reviews::write": "posts a public review"
+  },
+  "backlog": [
+    "google-maps::labels::set",
+    "google-maps::lists::create",
+    "google-maps::navigation::start",
+    "google-maps::offline-maps::download",
+    "google-maps::parking::save",
+    "google-maps::saved::add",
+    "google-maps::saved::remove"
+  ]
+}

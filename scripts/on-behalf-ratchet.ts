@@ -1,10 +1,10 @@
 // The writes that said nothing of whom they act for when every write had to say it, and how one
-// may leave that list. scripts/on-behalf-baseline.json lists them: those that reach another person
-// or spend money under `sendsOrSpends`, each with why, the rest under `backlog`. A write leaves by
-// saying it sends, spends or acts (its contract's `onBehalf`), or by a line in
-// scripts/on-behalf-exits.json saying where it went and why; any other exit fails. The exits file
-// only grows, so it is what a reviewer reads. Pure, so the rules are tested without a repository;
-// on-behalf-baseline.ts reads the files and git.
+// may leave that list. scripts/on-behalf/<worker>.json lists them, one file per worker: those that
+// reach another person or spend money under `sendsOrSpends`, each with why, the rest under
+// `backlog`. A write leaves by saying it sends, spends or acts (its contract's `onBehalf`), or by a
+// line in that file's `exits` saying where it went and why; any other exit fails. The exits only
+// grow, so they are what a reviewer reads. Pure, so the rules are tested without a repository;
+// on-behalf-files.ts reads the files and git.
 import type { OnBehalf } from "../packages/iii-effect/src/contract.ts";
 import { SAYS_IT_ACTS } from "./on-behalf.ts";
 
@@ -32,7 +32,15 @@ export const sendsOrSpendsCount = (baseline: Baseline): number =>
     0
   );
 
-export const BASELINE_FILE = "scripts/on-behalf-baseline.json";
+/** The folder of per-worker files: scripts/on-behalf/<worker>.json. */
+export const ON_BEHALF_DIR = "scripts/on-behalf";
+
+/** The worker a function id belongs to: what comes before its first `::`. */
+export const workerOf = (id: string): string => id.split("::")[0] ?? id;
+
+/** The file that lists `id`'s worker's unmarked writes and exits. */
+export const fileOf = (id: string): string =>
+  `${ON_BEHALF_DIR}/${workerOf(id)}.json`;
 
 /**
  * One worker's writes against its baseline entries: an unmarked write not listed fails, and so
@@ -53,7 +61,7 @@ export const baselineProblems = (
     unmarked.includes(id)
       ? []
       : [
-          `${id} is listed in ${BASELINE_FILE} but is marked now, or gone. Fix: node scripts/on-behalf-baseline.ts, which removes it`,
+          `${id} is listed in ${fileOf(id)} but is marked now, or gone. Fix: node scripts/on-behalf-baseline.ts, which removes it`,
         ]
   ),
 ];
@@ -72,7 +80,7 @@ export const goneWorkers = (
     workers.includes(worker)
       ? []
       : [
-          `${BASELINE_FILE} lists ${worker}, which is no worker. Fix: node scripts/on-behalf-baseline.ts, which removes it`,
+          `${ON_BEHALF_DIR}/${worker}.json lists writes of ${worker}, which is no worker. Fix: node scripts/on-behalf-baseline.ts, which removes it`,
         ]
   );
 
@@ -87,7 +95,7 @@ export const grownSince = (base: Baseline, head: Baseline): string[] => [
       listedIn(base, worker).includes(id)
         ? []
         : [
-            `${id} was added to ${BASELINE_FILE} (sendsOrSpends). Fix: mark it in its contract (onBehalf) instead; the list only shrinks`,
+            `${id} was added to ${fileOf(id)} (sendsOrSpends). Fix: mark it in its contract (onBehalf) instead; the list only shrinks`,
           ]
     )
   ),
@@ -96,7 +104,7 @@ export const grownSince = (base: Baseline, head: Baseline): string[] => [
       base.backlog[worker]?.includes(id) === true
         ? []
         : [
-            `${id} was added to ${BASELINE_FILE} (backlog)${base.sendsOrSpends[worker]?.[id] === undefined ? "" : ", out of sendsOrSpends"}. Fix: mark it in its contract (onBehalf) instead; the list only shrinks`,
+            `${id} was added to ${fileOf(id)} (backlog)${base.sendsOrSpends[worker]?.[id] === undefined ? "" : ", out of sendsOrSpends"}. Fix: mark it in its contract (onBehalf) instead; the list only shrinks`,
           ]
     )
   ),
@@ -120,8 +128,6 @@ export interface Exit {
   readonly to: string;
   readonly why: string;
 }
-
-export const EXITS_FILE = "scripts/on-behalf-exits.json";
 
 /** The places an exit may say a write went. */
 export const EXIT_TO =
@@ -187,7 +193,7 @@ const goneFrom = (base: Baseline, head: Baseline) =>
 
 /** How a write that left without saying it acts may leave: say it, or a line this change adds. */
 const exitFix = (id: string) =>
-  `Fix: onBehalf "spends", "sends", "acts_physically" or "sends_to_person" (refuses while its route is not built); or, if it truly reaches nobody, a line added in this change to ${EXITS_FILE}: { "id": "${id}", "to": "nobody_else" | "readOnly" | "private" | "renamed:<new id>" | "deleted", "why": "<one line>" }`;
+  `Fix: onBehalf "spends", "sends", "acts_physically" or "sends_to_person" (refuses while its route is not built); or, if it truly reaches nobody, a line added in this change to the exits of ${fileOf(id)}: { "id": "${id}", "to": "nobody_else" | "readOnly" | "private" | "renamed:<new id>" | "deleted", "why": "<one line>" }`;
 
 /**
  * Every write that left the baseline in this change, and the problems. A write leaves by saying it
@@ -227,12 +233,12 @@ export const exitsSince = (
           return declared === undefined
             ? []
             : [
-                `${id} says it sends, spends or acts (${how}), so it needs no line in ${EXITS_FILE}. Fix: remove the line this change adds for it`,
+                `${id} says it sends, spends or acts (${how}), so it needs no line in the exits of ${fileOf(id)}. Fix: remove the line this change adds for it`,
               ];
         }
         if (declared === undefined) {
           return [
-            `${id} left ${BASELINE_FILE} (${list}) ${how}, without saying it sends, spends or acts and without a line added for it in this change. ${exitFix(id)}`,
+            `${id} left ${fileOf(id)} (${list}) ${how}, without saying it sends, spends or acts and without a line added for it in this change. ${exitFix(id)}`,
           ];
         }
         return matches(declared.to, mark, marks)
@@ -247,7 +253,7 @@ export const exitsSince = (
         exits.base.some((old) => old.id === exit.id)
           ? []
           : [
-              `${EXITS_FILE} gains a line for ${exit.id}, which did not leave ${BASELINE_FILE} in this change. Fix: add the line in the change that makes the exit, never ahead of it`,
+              `${fileOf(exit.id)} gains an exits line for ${exit.id}, which did not leave its list in this change. Fix: add the line in the change that makes the exit, never ahead of it`,
             ]
       ),
     ],
@@ -270,9 +276,9 @@ export const removedExits = (
     }
     return head.some((kept) => kept.id === exit.id)
       ? [
-          `${EXITS_FILE} changed the line for ${exit.id} (to ${exit.to}). Fix: put it back as it was; the file only grows, so it keeps every exit a reviewer read`,
+          `${fileOf(exit.id)} changed the exits line for ${exit.id} (to ${exit.to}). Fix: put it back as it was; the exits only grow, so it keeps every exit a reviewer read`,
         ]
       : [
-          `${EXITS_FILE} no longer has the line for ${exit.id} (to ${exit.to}). Fix: put it back; the file only grows, so it keeps every exit a reviewer read`,
+          `${fileOf(exit.id)} no longer has the exits line for ${exit.id} (to ${exit.to}). Fix: put it back; the exits only grow, so it keeps every exit a reviewer read`,
         ];
   });

@@ -1,0 +1,7 @@
+{
+  "backlog": [
+    "chat-history-chatgpt::forget-exports",
+    "chat-history-chatgpt::import",
+    "chat-history-chatgpt::on-export-uploaded"
+  ]
+}

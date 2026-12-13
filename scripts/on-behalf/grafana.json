@@ -1,0 +1,18 @@
+{
+  "sendsOrSpends": {
+    "grafana::annotations::create": "Unsure: a note on dashboards others share",
+    "grafana::api::send": "any write request as the account",
+    "grafana::assistant::ask": "Unsure: asks Grafana's assistant, which may cost the account (refuses until its route is built)",
+    "grafana::invites::create": "invites a person by email",
+    "grafana::invites::revoke": "takes back an invitation sent to someone",
+    "grafana::silences::create": "Unsure: stops alerts reaching the people they notify",
+    "grafana::silences::expire": "Unsure: lets alerts reach people again"
+  },
+  "backlog": [
+    "grafana::api::get",
+    "grafana::contact-points::secrets::keep",
+    "grafana::datasources::run",
+    "grafana::plugins::install",
+    "grafana::service-accounts::tokens::create"
+  ]
+}

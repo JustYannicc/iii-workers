@@ -1,0 +1,40 @@
+{
+  "sendsOrSpends": {
+    "google-sheets::comments::add": "a comment collaborators are notified of",
+    "google-sheets::spreadsheets::email": "emails the spreadsheet (refuses until its route is built)",
+    "google-sheets::spreadsheets::publish": "publishes the spreadsheet to the web",
+    "google-sheets::spreadsheets::share": "shares the spreadsheet"
+  },
+  "backlog": [
+    "google-sheets::add-ons::install",
+    "google-sheets::chips::extract",
+    "google-sheets::chips::insert-file",
+    "google-sheets::drawings::insert",
+    "google-sheets::forms::link",
+    "google-sheets::gemini::ask",
+    "google-sheets::images::insert",
+    "google-sheets::named-functions::create",
+    "google-sheets::notifications::set",
+    "google-sheets::scripts::create",
+    "google-sheets::spreadsheets::batch-update",
+    "google-sheets::spreadsheets::copy",
+    "google-sheets::spreadsheets::create",
+    "google-sheets::spreadsheets::import",
+    "google-sheets::spreadsheets::move",
+    "google-sheets::spreadsheets::trash",
+    "google-sheets::tabs::add",
+    "google-sheets::tabs::copy",
+    "google-sheets::tabs::delete",
+    "google-sheets::tabs::rename",
+    "google-sheets::timelines::create",
+    "google-sheets::values::append",
+    "google-sheets::values::batch-clear",
+    "google-sheets::values::batch-clear-by-data-filter",
+    "google-sheets::values::batch-update",
+    "google-sheets::values::batch-update-by-data-filter",
+    "google-sheets::values::clear",
+    "google-sheets::values::update",
+    "google-sheets::versions::name",
+    "google-sheets::versions::restore"
+  ]
+}

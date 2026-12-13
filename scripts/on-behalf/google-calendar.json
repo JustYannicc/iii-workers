@@ -1,0 +1,43 @@
+{
+  "sendsOrSpends": {
+    "google-calendar::acl::create": "shares a calendar with someone; Google emails them",
+    "google-calendar::acl::update": "Unsure: changes what someone the calendar is shared with may do",
+    "google-calendar::calendars::transfer": "gives a calendar to another person",
+    "google-calendar::events::change-owner": "asks another person to take over an event (refuses until its route is built)",
+    "google-calendar::events::create": "invites the attendees given; Google emails them",
+    "google-calendar::events::delete": "guests see the event cancelled",
+    "google-calendar::events::duplicate": "Unsure: a copy keeps the attendees, who may be invited",
+    "google-calendar::events::email-guests": "emails an event's guests (refuses until its route is built)",
+    "google-calendar::events::propose-time": "sends a proposed time to the organizer (refuses until its route is built)",
+    "google-calendar::events::quick-add": "Unsure: a sentence may name guests, who are then invited",
+    "google-calendar::events::respond": "sends the person's answer to the organizer",
+    "google-calendar::events::update": "changes the event or its attendees; guests are told",
+    "google-calendar::focus-time::create": "declines invitations in that time, which their organizers are told of",
+    "google-calendar::out-of-office::create": "Unsure: can decline invitations with a message to their organizers"
+  },
+  "backlog": [
+    "google-calendar::acl::delete",
+    "google-calendar::acl::watch",
+    "google-calendar::appointment-schedules::create",
+    "google-calendar::birthdays::create",
+    "google-calendar::calendar-list::add",
+    "google-calendar::calendar-list::remove",
+    "google-calendar::calendar-list::subscribe-url",
+    "google-calendar::calendar-list::update",
+    "google-calendar::calendar-list::watch",
+    "google-calendar::calendars::clear",
+    "google-calendar::calendars::create",
+    "google-calendar::calendars::delete",
+    "google-calendar::calendars::update",
+    "google-calendar::channels::stop",
+    "google-calendar::events::import",
+    "google-calendar::events::import-ics",
+    "google-calendar::events::move",
+    "google-calendar::events::restore",
+    "google-calendar::events::watch",
+    "google-calendar::settings::update",
+    "google-calendar::settings::watch",
+    "google-calendar::tasks::create",
+    "google-calendar::working-location::set"
+  ]
+}

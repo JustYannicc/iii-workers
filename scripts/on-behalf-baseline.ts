@@ -1,8 +1,9 @@
-// The writes that said nothing of whom they act for when every write had to say it:
-// scripts/on-behalf-baseline.json. `sendsOrSpends` holds those that reach another person or spend
-// money, each with why, per worker; `backlog` holds the rest. `pnpm check:worker` fails a write that
-// is in neither its contract's `onBehalf` nor this file, and an entry that is marked now or gone,
-// so the file only shrinks. Rerunnable.
+// The writes that said nothing of whom they act for when every write had to say it, one file per
+// worker: scripts/on-behalf/<worker>.json (on-behalf-files.ts). `sendsOrSpends` holds those that
+// reach another person or spend money, each with why; `backlog` holds the rest; `exits` says where
+// each write that left without being marked went. `pnpm check:worker` fails a write that is in
+// neither its contract's `onBehalf` nor its worker's file, and an entry that is marked now or gone,
+// so the lists only shrink. Rerunnable.
 //   node scripts/on-behalf-baseline.ts          removes what is marked or gone; adds nothing
 //   node scripts/on-behalf-baseline.ts --all    writes every unmarked write in workers/, keeping
 //                                               the reasons of sendsOrSpends and putting what is
@@ -13,22 +14,32 @@
 //                                               against the merge base with <ref>: fails when an
 //                                               entry appeared, a write left either list without
 //                                               saying it sends, spends or acts and without a line
-//                                               in scripts/on-behalf-exits.json, or a line of that
-//                                               file went; prints every write that left and how
-//                                               (pull-request CI)
-// The file is written in one order (sendsOrSpends, then backlog; workers and ids sorted), one
-// entry per line, so a change shows only the entries it touches.
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+//                                               in its worker's exits, or an exits line went;
+//                                               prints every write that left and how (pull-request
+//                                               CI). A merge base from before the folder is read
+//                                               from scripts/on-behalf-baseline.json and
+//                                               scripts/on-behalf-exits.json.
+//   node scripts/on-behalf-baseline.ts --split  moves those two files, where a branch still has
+//                                               them, into the folder and removes them
+// Each file is written in one order (sendsOrSpends, backlog, exits; ids sorted, exits as added),
+// one entry per line, so a change shows only the entries it touches.
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 
 import { Schema } from "effect";
 
-import { atCommit, mergeBase } from "./lint-since.ts";
+import { mergeBase } from "./lint-since.ts";
 import {
-  BASELINE_FILE,
+  LEGACY_BASELINE,
+  LEGACY_EXITS,
+  readOnBehalf,
+  readOnBehalfAt,
+  writeOnBehalf,
+} from "./on-behalf-files.ts";
+import {
   EXIT_TO,
-  EXITS_FILE,
   exitsSince,
+  ON_BEHALF_DIR,
   grownSince,
   removedExits,
   sendsOrSpendsCount,
@@ -38,7 +49,6 @@ import { unmarkedWrites } from "./on-behalf.ts";
 import { actsFor, namedContracts } from "./worker-contracts.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
-const file = path.join(root, BASELINE_FILE);
 
 const BaselineFile = Schema.fromJsonString(
   Schema.Struct({
@@ -52,7 +62,7 @@ const BaselineFile = Schema.fromJsonString(
 
 const EMPTY: Baseline = { backlog: {}, sendsOrSpends: {} };
 
-/** The baseline in `text`; empty text is none. Throws on one of another shape. */
+/** The baseline in `text`, in scripts/on-behalf-baseline.json's shape from before the folder; empty text is none. Throws on one of another shape. */
 export const parseBaseline = (text: string): Baseline => {
   if (text.trim() === "") {
     return EMPTY;
@@ -66,15 +76,14 @@ export const parseBaseline = (text: string): Baseline => {
   );
   if (twice.length > 0) {
     throw new Error(
-      `${BASELINE_FILE} lists ${twice.join(", ")} under both sendsOrSpends and backlog. Fix: keep it under sendsOrSpends only`
+      `${LEGACY_BASELINE} lists ${twice.join(", ")} under both sendsOrSpends and backlog. Fix: keep it under sendsOrSpends only`
     );
   }
   return baseline;
 };
 
-/** The baseline as checked in; empty when there is none. */
-export const readBaseline = (): Baseline =>
-  parseBaseline(existsSync(file) ? readFileSync(file, "utf-8") : "");
+/** The baseline as checked in, from every worker's file; empty when there is none. */
+export const readBaseline = (): Baseline => readOnBehalf(root).baseline;
 
 const ExitsFile = Schema.fromJsonString(
   Schema.Array(
@@ -86,11 +95,9 @@ const ExitsFile = Schema.fromJsonString(
   )
 );
 
-/** The exits file's lines in `text`; empty text is none. Throws on one of another shape. */
+/** The lines of scripts/on-behalf-exits.json, from before the folder, in `text`; empty text is none. Throws on one of another shape. */
 export const parseExits = (text: string): readonly Exit[] =>
   text.trim() === "" ? [] : Schema.decodeUnknownSync(ExitsFile)(text);
-
-const exitsFile = path.join(root, EXITS_FILE);
 
 /**
  * Against the merge base with `ref`: fail when an entry appeared, when a write left either list
@@ -100,30 +107,32 @@ const exitsFile = path.join(root, EXITS_FILE);
  */
 const since = async (ref: string) => {
   const base = mergeBase(root, ref);
-  const before = atCommit(root, base, BASELINE_FILE);
-  if (before.trim() === "") {
+  const then = readOnBehalfAt(root, base, {
+    baseline: parseBaseline,
+    exits: parseExits,
+  });
+  if (!then.present) {
     console.log(
-      `${base.slice(0, 8)} has no ${BASELINE_FILE}, so there is nothing to compare.`
+      `${base.slice(0, 8)} has no baseline of unmarked writes, so there is nothing to compare.`
     );
     return;
   }
-  const then = parseBaseline(before);
-  const now = readBaseline();
-  const exits = {
-    base: parseExits(atCommit(root, base, EXITS_FILE)),
-    head: parseExits(
-      existsSync(exitsFile) ? readFileSync(exitsFile, "utf-8") : ""
-    ),
-  };
+  const now = readOnBehalf(root);
+  const exits = { base: then.exits, head: now.exits };
   const { marks } = await scan();
-  const { left, problems: undeclared } = exitsSince(then, now, marks, exits);
+  const { left, problems: undeclared } = exitsSince(
+    then.baseline,
+    now.baseline,
+    marks,
+    exits
+  );
   if (left.length > 0) {
     console.log(
-      `Left ${BASELINE_FILE} since ${base.slice(0, 8)}:\n${left.join("\n")}`
+      `Left ${ON_BEHALF_DIR}/ since ${base.slice(0, 8)}:\n${left.join("\n")}`
     );
   }
   const problems = [
-    ...grownSince(then, now),
+    ...grownSince(then.baseline, now.baseline),
     ...undeclared,
     ...removedExits(exits.base, exits.head),
   ];
@@ -132,12 +141,49 @@ const since = async (ref: string) => {
   }
   if (problems.length > 0) {
     console.error(
-      `\n${problems.length} problem${problems.length === 1 ? "" : "s"} with ${BASELINE_FILE} since ${base.slice(0, 8)}.`
+      `\n${problems.length} problem${problems.length === 1 ? "" : "s"} with ${ON_BEHALF_DIR}/ since ${base.slice(0, 8)}.`
     );
     process.exit(1);
   }
   console.log(
-    `Nothing added to ${BASELINE_FILE} since ${base.slice(0, 8)}, and every write that left said how.`
+    `Nothing added to ${ON_BEHALF_DIR}/ since ${base.slice(0, 8)}, and every write that left said how.`
+  );
+};
+
+/**
+ * Move scripts/on-behalf-baseline.json and scripts/on-behalf-exits.json, where a branch from before
+ * the folder still has them, into the folder: their entries join each worker's file (an exit
+ * already there is not added twice), and the two files go.
+ */
+const split = () => {
+  const legacy = path.join(root, LEGACY_BASELINE);
+  const legacyExits = path.join(root, LEGACY_EXITS);
+  if (!existsSync(legacy) && !existsSync(legacyExits)) {
+    console.log(`No ${LEGACY_BASELINE} or ${LEGACY_EXITS} to move.`);
+    return;
+  }
+  const old = parseBaseline(
+    existsSync(legacy) ? readFileSync(legacy, "utf-8") : ""
+  );
+  const oldExits = parseExits(
+    existsSync(legacyExits) ? readFileSync(legacyExits, "utf-8") : ""
+  );
+  const now = readOnBehalf(root);
+  const known = new Set(now.exits.map((exit) => JSON.stringify(exit)));
+  writeOnBehalf(root, {
+    baseline: {
+      backlog: { ...old.backlog, ...now.baseline.backlog },
+      sendsOrSpends: { ...old.sendsOrSpends, ...now.baseline.sendsOrSpends },
+    },
+    exits: [
+      ...oldExits.filter((exit) => !known.has(JSON.stringify(exit))),
+      ...now.exits,
+    ],
+  });
+  rmSync(legacy, { force: true });
+  rmSync(legacyExits, { force: true });
+  console.log(
+    `Moved ${LEGACY_BASELINE} and ${LEGACY_EXITS} into ${ON_BEHALF_DIR}/.`
   );
 };
 
@@ -259,7 +305,10 @@ export const canonical = (baseline: Baseline): Baseline => ({
 });
 
 const write = (baseline: Baseline) => {
-  writeFileSync(file, `${JSON.stringify(canonical(baseline), null, 2)}\n`);
+  writeOnBehalf(root, {
+    baseline: canonical(baseline),
+    exits: readOnBehalf(root).exits,
+  });
 };
 
 const count = (baseline: Baseline) =>
@@ -277,12 +326,16 @@ const main = async () => {
     await since(ref);
     return;
   }
+  if (process.argv.includes("--split")) {
+    split();
+    return;
+  }
   const { unmarked } = await scan();
   const before = readBaseline();
   if (process.argv.includes("--all")) {
     const all = regenerated(before, unmarked);
     write(all);
-    console.log(`${BASELINE_FILE}: ${count(all)} unmarked writes`);
+    console.log(`${ON_BEHALF_DIR}/: ${count(all)} unmarked writes`);
     return;
   }
   const after = pruned(before, unmarked);
@@ -290,14 +343,14 @@ const main = async () => {
   if (process.argv.includes("--check")) {
     if (removed > 0) {
       console.error(
-        `${BASELINE_FILE} lists ${removed} writes that are marked now, or gone; run node scripts/on-behalf-baseline.ts`
+        `${ON_BEHALF_DIR}/ lists ${removed} writes that are marked now, or gone; run node scripts/on-behalf-baseline.ts`
       );
       process.exit(1);
     }
     return;
   }
   write(after);
-  console.log(`${BASELINE_FILE}: removed ${removed}, ${count(after)} left`);
+  console.log(`${ON_BEHALF_DIR}/: removed ${removed}, ${count(after)} left`);
 };
 
 if (import.meta.main) {
