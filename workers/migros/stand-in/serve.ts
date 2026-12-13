@@ -28,7 +28,7 @@ const reply = (
 };
 
 /** Run one of the shop's controls by name, with the arguments given. */
-const runControl = (shop: Shop, body: unknown) => {
+export const runControl = (shop: Shop, body: unknown) => {
   const { args, do: action } = rec(body);
   const control = Object.entries(shop.control).find(
     ([name]) => name === text(action)

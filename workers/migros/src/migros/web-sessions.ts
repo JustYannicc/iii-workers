@@ -15,7 +15,7 @@ import {
 } from "../contracts.ts";
 import { Route } from "../route.ts";
 import type { RouteFailure, ShopRequest } from "../route.ts";
-import { site } from "./site.ts";
+import { originOf, site } from "./site.ts";
 
 const NOT_RUNNING =
   "web-sessions, which makes the shop's own calls from a browser session it holds for the account; it is not answering on this engine.";
@@ -40,8 +40,9 @@ const asked = (request: ShopRequest): Asked => {
   if (Option.isSome(body)) {
     call = { ...call, body: body.value };
   }
-  if (request.origin !== undefined) {
-    call = { ...call, origin: request.origin };
+  const origin = originOf(request.origin);
+  if (origin !== undefined) {
+    call = { ...call, origin };
   }
   if (request.query !== undefined) {
     call = { ...call, query: { ...request.query } };

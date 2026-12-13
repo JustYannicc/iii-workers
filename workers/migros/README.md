@@ -5,12 +5,12 @@ Migros's online shop (migros.ch) as functions on the engine, so an agent can do 
 ## Install
 
 ```sh
-iii call compose::add worker=migros worker=web-sessions
+iii call compose::add worker=migros worker=web-sessions worker=connect
 ```
 
 Spending money (placing, editing or moving an order) also needs iii's [`approval-gate`](https://github.com/iii-hq/workers/tree/main/approval-gate) on the engine, in a version that keeps a receipt for a person's allow (`approval::receipt::consume`, [below](#what-spends-money)), with each spending function in its `always_ask`. Without it every spending call is refused.
 
-The worker registers its site with `web-sessions` when it starts, and makes every call through it. The person connects the Migros account on Connect's page, or with `web-sessions::accounts::sign-in {site: "migros", account}`, and finishes signing in in iii's Browser app. **Not checked against the real shop yet:** several of the shop's calls are guesses, and so is how its pages send their sign-in token ([Routes and what is confirmed](#routes-and-what-is-confirmed)). Everything is proven against a stand-in shop ([below](#prove-it-against-the-stand-in-shop)).
+The worker registers its site with `web-sessions` when it starts, and its `web_session` service `migros` with Connect, and makes every call through `web-sessions`. The person connects the Migros account on Connect's page, or with `web-sessions::accounts::sign-in {site: "migros", account}`, and finishes signing in in iii's Browser app. **Not checked against the real shop yet:** several of the shop's calls are guesses, and so is how its pages send their sign-in token ([Routes and what is confirmed](#routes-and-what-is-confirmed)). Everything is proven against a stand-in shop ([below](#prove-it-against-the-stand-in-shop)).
 
 ## Quickstart
 
@@ -80,7 +80,7 @@ The four spends' bodies carry the total the person approved as `expectedTotal: {
 
 Confirming needs the owner's own signed-in session on the real shop, so it happens with them, once `web-sessions`, `browser`, `connect` and this worker run on their engine, never on a scratch engine and never by an agent alone. Nothing of the person's (an address, an order, a token, a total) goes into this repository: only route shapes, field names and how amounts are written.
 
-1. **Sign in.** The person connects the Migros account on Connect's page and finishes signing in in iii's Browser app.
+1. **Sign in.** The person connects the Migros account on Connect's page and finishes signing in in iii's Browser app. Meanwhile, with the developer tools open, note the login page's form (its address, and the selectors of the username and password fields and the submit button): that is the site's `sign_in` description (`src/migros/site.ts`), not known yet, so for now a person always signs in by hand. With it, `web-sessions` can sign in again from the vault.
 2. **Paths.** Run `web-sessions::discover {site: "migros", account}`; in the tab it opens, the person uses the shop as an agent would (search, open the cart and a shopping list, add a product and change it, pick a substitute, load and take off a coupon, go to checkout and pick a slot, open past orders and a receipt) without buying anything, then presses Continue. `web-sessions::discoveries::get {site: "migros"}` lists what the pages called: method, host, path pattern and status, never a body, header or query. Correct `src/migros/routes.ts` and the endpoints in `src/migros/site.ts` to match, and the stand-in (`stand-in/`) with them.
 3. **The account's token.** In their own browser, signed in to the shop, the person opens the developer tools' Network panel and reads which header carries the account's token on a call to the shop's API and which response or storage it comes from (its name, never its value). Declare it under `apis[].auth` in `src/migros/site.ts`. A read as the account (`migros::cart::view`) then answers instead of `NeedsPerson` `signed_out`; the reads it answers in the shapes `src/migros/wire.ts` decodes are confirmed.
 4. **Write bodies.** Discovery keeps no body, so each write's body is read the same way: with the Network panel open, the person does the write once in the shop's own pages (add to the cart, set a substitute, load a coupon; for a spend, only what they meant to do anyway, such as placing an order they wanted) and reads the request's payload: its field names, and how a total and its currency are written. Compare it with the body the function builds (`approvedRequest` in `src/migros/approved.ts`; `tests/approved.test.ts` shows each), and change the body, `src/migros/wire.ts` and the stand-in to match.
@@ -132,7 +132,32 @@ pnpm call migros::product::search '{"query":"milk"}'
 curl -X POST localhost:4710/control -d '{"do":"setOrderStatus","args":["ord-1","IN_DELIVERY"]}'
 ```
 
-`MIGROS_STAND_IN` is read once at start and is never a setting, so a running worker cannot be pointed at another shop. It points reads and the person's own writes at the stand-in; a spend still goes through `web-sessions`, so on an engine it is refused unless `web-sessions` serves the site.
+`MIGROS_STAND_IN` is read once at start and is never a setting, so a running worker cannot be pointed at another shop. It points reads straight at the stand-in, without `web-sessions`; the writes refuse in the worker as served, so nothing is written this way.
+
+## Prove it on an engine
+
+`live/` proves a spend end to end on a scratch engine, through the same workers as on the owner's engine: Connect, `web-sessions` and iii's `browser`, with a stand-in of the website (`live/website.ts`: a sign-in form, a page, and the shop's JSON answered by the stand-in shop). With `MIGROS_WEB_URL` set, the worker describes its site at that address, with the stand-in's sign-in form. The worker it runs is `live/worker.ts`: everything `src/index.ts` runs, with the writes as they will be served once confirmed (`tests/unconfirmed.ts`), since the shipped worker refuses them. `live/gate.ts` stands in for an `approval-gate` that keeps receipts.
+
+```sh
+III_BIN=<an iii 0.27.1 binary> pnpm engine --with browser   # then: pnpm engine --with cron
+node live/website.ts 4720 &
+(cd ../connect && node --import ../../scripts/engine-check.ts --env-file=../../.env src/index.ts &)
+(cd ../web-sessions && WEB_SESSIONS_ALLOW_LOOPBACK=1 WEB_SESSIONS_MANAGERS=connect,migros-proof \
+  node --import ../../scripts/engine-check.ts --env-file=../../.env src/index.ts &)
+MIGROS_WEB_URL=http://127.0.0.1:4720 node --import ../../scripts/engine-check.ts \
+  --env-file=../../.env live/worker.ts > migros.log 2>&1 &
+MIGROS_WEB_URL=http://127.0.0.1:4720 MIGROS_WORKER_LOG=migros.log III_HTTP_URL=<the engine's http> \
+  node --import ../../scripts/engine-check.ts --env-file=../../.env live/prove.ts
+```
+
+It adds the account on Connect's page and signs it in from the vault, reads the cart, prepares a checkout, then places it as the agent harness:
+
+- with no gate on the engine: `NeedsPersonApproval` (`no_gate`), nothing sent;
+- with a gate but no allow: `NeedsPersonApproval` (`not_allowed`), nothing sent;
+- with the person's allow but a price that moved after the quote: `Changed`, nothing sent;
+- with the person's allow for exactly the new quote: the order is sent once, its body carrying the approved total, and the same call again is `NeedsPersonApproval` (`allow_used`).
+
+Last, it checks that the worker's log holds no session cookie or password.
 
 ## Permissions
 
