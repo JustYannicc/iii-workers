@@ -64,6 +64,8 @@ export interface FunctionSpec<I, O, E> {
    * `mcp-apps` never offers it to), an agent's session and `iii call`.
    */
   readonly private: boolean;
+  /** `false`: nobody may observe it, for a function whose input or output carries a credential. */
+  readonly observable?: false | undefined;
   /**
    * Facts for the rules, or why the function is not guarded: its `guard` declaration as kept.
    * Absent on a contract built without `defineFunction`: guarded, no facts.
@@ -315,6 +317,12 @@ export const defineFunction = <I, O, E = never>(spec: {
    */
   readonly private?: boolean;
   /**
+   * `false`: the engine refuses every observer of the function (`NOT_OBSERVABLE`), so no observer
+   * receives its input or output. For a function whose payload carries a credential or a secret's
+   * value. Needs an engine with `observe.v2`. Absent: observable.
+   */
+  readonly observable?: false | undefined;
+  /**
    * Show the result in a view: `views/<name>.html` in the worker's folder, served to MCP hosts as
    * an MCP App. A name, or a name with MCP Apps' resource fields (`csp`, `permissions`,
    * `prefersBorder`, `domain`).
@@ -393,6 +401,7 @@ export const defineFunction = <I, O, E = never>(spec: {
     },
     output: spec.output,
     private: spec.private ?? false,
+    observable: spec.observable === false ? false : undefined,
     ...(spec.view === undefined
       ? {}
       : { view: declaredView(spec.id, spec.view) }),
@@ -445,10 +454,16 @@ export const jsonFormat = (schema: Schema.Top): Record<string, unknown> => {
 export const registration = (
   spec: AnySpec,
   metadata?: Record<string, unknown>
-) => ({
-  description: spec.description,
-  request_format: jsonFormat(spec.input),
-  response_format: jsonFormat(spec.output),
-  ...(spec.private ? { private: true } : {}),
-  ...(metadata === undefined ? {} : { metadata }),
-});
+) => {
+  const shown = {
+    description: spec.description,
+    request_format: jsonFormat(spec.input),
+    response_format: jsonFormat(spec.output),
+    ...(spec.private ? { private: true } : {}),
+    ...(metadata === undefined ? {} : { metadata }),
+  };
+  // `observable` only when false: the engine reads its absence as observable.
+  return spec.observable === false
+    ? { ...shown, observable: false as const }
+    : shown;
+};
