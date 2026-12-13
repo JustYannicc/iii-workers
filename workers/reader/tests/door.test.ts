@@ -608,19 +608,20 @@ test("a video the media worker is missing for says to ask reader::status, not it
   assert.doesNotMatch(read.body, /crun|fuse|exited/u);
 });
 
-test("a lone surrogate in a page's words or title is sent well formed, so web takes the answer", async (t) => {
+test("a lone surrogate in a page's words or site name is sent well formed, so web takes the answer", async (t) => {
+  // The browser hands its page over as text, so a lone surrogate reaches the reader as it is.
   const broken = html(
     `${prose(300)}<p>half \uD83D a pair</p>`,
-    "",
-    "Title \uDE00 half"
+    '<meta property="og:site_name" content="Site \uDE00 half">'
   );
   const world = await makeDoorWorld(t, {
-    fetch: () => Effect.succeed(page(broken)),
+    fetch: thinPage,
+    render: (url) => Effect.succeed({ html: broken, status: 200, url }),
   });
   const read = envelope(await world.askWeb({ url: "https://example.org/a" }));
   assert.ok(read.body.isWellFormed());
-  assert.ok(JSON.stringify(read.reader).isWellFormed());
-  assert.match(read.body, /\uFFFD/u);
+  assert.equal(read.reader?.site?.isWellFormed(), true);
+  assert.match(read.reader?.site ?? "", /\uFFFD/u);
 });
 
 test("an answer says what the read was under reader", async (t) => {
