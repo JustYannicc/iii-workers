@@ -81,4 +81,4 @@ Nothing of the repository's packages comes in: the example drives shadcn's compo
 
 The generated files import `cn` from the `cn` package (shadcn's class-name merger, the `cn` dependency the registry items name), not from a `lib/utils.ts` of ours. It is pinned at 0.5.2 in `package.json` and in the example's lockfile.
 
-`pnpm test` runs `node --test` with two preloads: `tsx`, for TSX and the `@/` paths, and `tests/setup.ts`, which puts a jsdom window in place before React loads. Each test renders with `react-dom/client` inside `act`.
+`pnpm test` runs Vitest on `vitest.config.ts`: TSX and the `@/` paths from `tsconfig.json`, and `tests/setup.ts`, which puts a jsdom window in place before React loads, in each test file's own process. Each test renders with `react-dom/client` inside `act`.

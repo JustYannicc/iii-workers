@@ -25,8 +25,9 @@ import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { test } from "vitest";
 
 const example = fileURLToPath(new URL("..", import.meta.url));
 const source = path.join(example, "registry-source");
@@ -142,7 +143,7 @@ const stubManagers = async (scratch: string) => {
   return stubs;
 };
 
-await test("src/generated/ui is what the pinned shadcn CLI writes from registry-source", async () => {
+test("src/generated/ui is what the pinned shadcn CLI writes from registry-source", async () => {
   const scratch = await mkdtemp(path.join(tmpdir(), "shadcn-regenerate-"));
   const registry = await serveRegistry();
   try {

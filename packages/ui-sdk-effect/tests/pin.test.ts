@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import {
   PATHS,
@@ -30,25 +31,25 @@ const tracked = new Set(
     .filter((file) => file !== "")
 );
 
-await test("the pin names a full commit sha", () => {
+test("the pin names a full commit sha", () => {
   assert.match(pin.commit, /^[0-9a-f]{40}$/u);
 });
 
-await test("every pinned file is in upstream/, byte for byte", () => {
+test("every pinned file is in upstream/, byte for byte", () => {
   const changed = Object.entries(pin.files).filter(
     ([file, id]) => blobId(readFileSync(path.join(upstreamDir, file))) !== id
   );
   assert.deepEqual(changed, []);
 });
 
-await test("upstream/ holds the pinned files and nothing else", () => {
+test("upstream/ holds the pinned files and nothing else", () => {
   assert.deepEqual(
     vendoredFiles().toSorted(),
     Object.keys(pin.files).toSorted()
   );
 });
 
-await test("every pinned file is under one of the copied paths", () => {
+test("every pinned file is under one of the copied paths", () => {
   const outside = Object.keys(pin.files).filter(
     (file) =>
       !PATHS.some((wanted) => file === wanted || file.startsWith(`${wanted}/`))
@@ -56,7 +57,7 @@ await test("every pinned file is under one of the copied paths", () => {
   assert.deepEqual(outside, []);
 });
 
-await test("every pinned file is committed, none hidden by a .gitignore", () => {
+test("every pinned file is committed, none hidden by a .gitignore", () => {
   const untracked = Object.keys(pin.files).filter((file) => !tracked.has(file));
   assert.deepEqual(untracked, []);
 });
