@@ -15,7 +15,7 @@ import {
 import { checkImport, isOAuth } from "./contracts.ts";
 import { exported } from "./importer.ts";
 import { appServes, operatorClients } from "./oauth.ts";
-import { atSite, siteOf, tailnetOf } from "./sites.ts";
+import { atSite, siteOf, placeOf } from "./sites.ts";
 
 type Check = (typeof checkImport.output.Type)["checks"][number];
 
@@ -61,7 +61,7 @@ export const checkImportLive = implement(checkImport, (input) =>
       account,
       existing,
       input.site,
-      tailnetOf(yield* publicUrl)
+      placeOf(yield* publicUrl)
     ).pipe(
       Effect.map((found) => ({ found, why: undefined })),
       Effect.catch((error) =>

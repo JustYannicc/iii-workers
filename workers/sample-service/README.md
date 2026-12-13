@@ -35,9 +35,7 @@ Sample Service accounts are connected through `connect`. With both workers runni
 
 An agent can link one the same way:
 
-```sh
-iii call connect::accounts::link service=sample-service secret=secret://SAMPLE_SERVICE_KEY
-```
+On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
 
 ## Functions
 

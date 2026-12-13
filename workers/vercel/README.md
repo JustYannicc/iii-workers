@@ -38,9 +38,7 @@ Put the token in the engine's secret store and allow `connect` to read it. Then 
 
 An agent can link one the same way:
 
-```sh
-iii call connect::accounts::link service=vercel secret=secret://VERCEL_TOKEN
-```
+On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
 
 One person is one account: connect refuses a second token of the same Vercel user under another name. For several teams, link one full-account token and name the team on each call.
 

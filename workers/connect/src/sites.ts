@@ -44,18 +44,36 @@ const PRIVATE = /^(?:localhost|.+\.local|.+\.internal|.+\.localhost)$/u;
 const NUMERIC = /^[0-9.]+$|:/u;
 
 /**
- * The tailnet connect's own address is in: <tailnet>.ts.net for https://<hub>.<tailnet>.ts.net:<port>,
- * a MagicDNS name, which resolves only inside that tailnet.
- * None for any other address.
+ * Where connect itself is, from its public_url: its own host, which no site may be on any port,
+ * and the tailnet that host is in (<tailnet>.ts.net for https://<hub>.<tailnet>.ts.net:<port>, a
+ * MagicDNS name that resolves only inside that tailnet), whose devices may be given with a port.
  */
-export const tailnetOf = (publicUrl: string): string | undefined => {
+export interface Place {
+  /** Connect's own host, refused on every port; its own origin only, when it is this machine. */
+  readonly host?: string;
+  readonly origin?: string;
+  readonly tailnet?: string;
+}
+
+export const placeOf = (publicUrl: string): Place => {
   if (!URL.canParse(publicUrl)) {
-    return undefined;
+    return {};
   }
-  const labels = new URL(publicUrl).hostname.split(".");
+  const url = new URL(publicUrl);
+  // Plain HTTP on this machine is a run on one computer, where each port is a service of its own.
+  if (isLoopbackHttp(publicUrl)) {
+    return { origin: url.origin };
+  }
+  const labels = url.hostname.split(".");
   return labels.length >= 4 && labels.slice(-2).join(".") === "ts.net"
-    ? labels.slice(1).join(".")
-    : undefined;
+    ? { host: url.hostname, tailnet: labels.slice(1).join(".") }
+    : { host: url.hostname };
+};
+
+/** Whether an address is connect's own: its host on any port, or, on this machine, its origin. */
+const isOwn = (address: string, place: Place): boolean => {
+  const url = new URL(address);
+  return url.hostname === place.host || url.origin === place.origin;
 };
 
 const HIGHEST_PORT = 65_535;
@@ -66,7 +84,7 @@ const PORT = /^[1-9][0-9]{0,4}$/u;
  * one label before the tailnet's own name. Only such a site may name a port, for a device whose
  * port 443 serves something else; the name resolves only inside that tailnet.
  */
-const inTailnet = (site: string, tailnet: string | undefined): boolean => {
+const inTailnet = (site: string, { tailnet }: Place): boolean => {
   if (tailnet === undefined) {
     return false;
   }
@@ -84,13 +102,14 @@ const inTailnet = (site: string, tailnet: string | undefined): boolean => {
 /**
  * Whether a value may be a site of this service: a label, or a host name of labels with at least
  * one dot, never an IP number or a name of the local network; and every address it fills in is
- * one a credential may go to. A host may name a port only when it is a device of connect's own
- * tailnet (`tailnet`, from tailnetOf). Sites are compared in lowercase.
+ * one a credential may go to, never connect's own host on any port. A host may name a port only
+ * when it is a device of connect's own tailnet (`place`, from placeOf). Sites are compared in
+ * lowercase.
  */
 export const isSite = (
   service: Service,
   site: string,
-  tailnet?: string
+  place: Place = {}
 ): boolean => {
   if (service.site === undefined || site !== site.toLowerCase()) {
     return false;
@@ -98,7 +117,7 @@ export const isSite = (
   const shaped =
     service.site.kind === "label"
       ? LABEL.test(site)
-      : inTailnet(site, tailnet) ||
+      : inTailnet(site, place) ||
         (site.length <= 253 &&
           site.includes(".") &&
           site.split(".").every((label) => LABEL.test(label)));
@@ -111,7 +130,10 @@ export const isSite = (
     [
       ...addressesOf(atSite(service, site, sampleRegion(service))),
       ...portal,
-    ].every((address) => safeAddress(address) && !inside(address))
+    ].every(
+      (address) =>
+        safeAddress(address) && !inside(address) && !isOwn(address, place)
+    )
   );
 };
 
@@ -260,8 +282,8 @@ export const siteOf = (
   account: string,
   existing: AccountRecord | undefined,
   given: string | undefined,
-  /** Connect's own tailnet (tailnetOf), whose devices may be given with a port. */
-  tailnet?: string
+  /** Where connect itself is (placeOf): its own host is refused, its tailnet's devices take a port. */
+  place?: Place
 ): Effect.Effect<string | undefined, SignInFailed> => {
   if (service.site === undefined) {
     return Effect.succeed(undefined);
@@ -280,7 +302,7 @@ export const siteOf = (
       `Say which ${service.site.name} to connect, such as ${service.site.example}.`
     );
   }
-  return isSite(service, site, tailnet)
+  return isSite(service, site, place)
     ? Effect.succeed(site)
     : ask(
         `${site} is not a ${service.site.name}. It looks like ${service.site.example}.`

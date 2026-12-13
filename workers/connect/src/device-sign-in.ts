@@ -26,7 +26,7 @@ import type { OAuthRejected, OAuthUnavailable, Tokens } from "./oauth.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { Roles } from "./signed.ts";
-import { atSite, siteOf, tailnetOf } from "./sites.ts";
+import { atSite, siteOf, placeOf } from "./sites.ts";
 
 type PollFailure = OAuthRejected | OAuthUnavailable;
 
@@ -244,7 +244,7 @@ export const deviceSignInsLive: Layer.Layer<
             account,
             existing,
             site,
-            tailnetOf(yield* publicUrl)
+            placeOf(yield* publicUrl)
           );
           const where = existing?.region ?? region?.trim().toLowerCase();
           if (chosen === undefined || where === undefined || !isRegion(where)) {

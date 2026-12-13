@@ -22,7 +22,7 @@ Each function acts as one Firecrawl account that a person connected through `con
 ## Boundaries
 
 - Reading one known link belongs to `web::fetch` or `reader::read`, which run on the engine for free; rendering a page and acting on it belongs to `browser`.
-- It cannot connect an account. A person links a key on connect's page or names where it is kept with `connect::accounts::link`. Never ask anyone to paste a key into a chat.
+- It cannot connect an account. A person links a key on the Accounts page in iii's console (`connect::accounts::link` answers that page alone). Never ask anyone to paste a key into a chat.
 - A crawl is limited by the worker's `crawl_pages_most` setting, a search with `read` by `search_read_most` and a map by `map_links_most`; asking more fails with `TooManyPages` and spends nothing. Starting and cancelling a crawl need a person's approval.
 - A crawl runs at Firecrawl, not in the call: start it, then look at it later. Its pages are kept there for 24 hours.
 - It does not run Firecrawl's agents, browser sessions, monitors, batch scrapes or multi-page extraction jobs.

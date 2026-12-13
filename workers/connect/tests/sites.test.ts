@@ -10,7 +10,7 @@ import type { OAuthService, Service } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { whyNot } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
-import { atSite, isSite, siteOf, tailnetOf } from "../src/sites.ts";
+import { atSite, isSite, placeOf, siteOf } from "../src/sites.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -209,11 +209,29 @@ test("a device of connect's own tailnet may be given with a port, and nothing el
     },
   };
   // check-public: allow-next-line a made-up tailnet the test needs
-  const tailnet = tailnetOf("https://hub.tail1234.ts.net:3111");
+  const tailnet = placeOf("https://hub.tail1234.ts.net:3111");
+  assert.deepEqual(tailnet, {
+    // check-public: allow-next-line a made-up tailnet the test needs
+    host: "hub.tail1234.ts.net",
+    // check-public: allow-next-line a made-up tailnet the test needs
+    tailnet: "tail1234.ts.net",
+  });
+  assert.deepEqual(placeOf("https://engine.example.com:3111"), {
+    host: "engine.example.com",
+  });
+  // Connect's own host is never a site, on any port or none.
   // check-public: allow-next-line a made-up tailnet the test needs
-  assert.equal(tailnet, "tail1234.ts.net");
-  assert.equal(tailnetOf("https://engine.example.com:3111"), undefined);
-  assert.equal(tailnetOf("http://127.0.0.1:3111"), undefined);
+  assert.equal(isSite(server, "hub.tail1234.ts.net:8443", tailnet), false);
+  // check-public: allow-next-line a made-up tailnet the test needs
+  assert.equal(isSite(server, "hub.tail1234.ts.net", tailnet), false);
+  assert.equal(
+    isSite(
+      server,
+      "engine.example.com",
+      placeOf("https://engine.example.com:3111")
+    ),
+    false
+  );
   // check-public: allow-next-line a made-up tailnet the test needs
   assert.equal(isSite(server, "media.tail1234.ts.net:8443", tailnet), true);
   // Without connect's own tailnet, or for anything but one of its devices, a port is refused.

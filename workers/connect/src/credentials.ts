@@ -47,6 +47,7 @@ import { OAuth, OAuthRejected } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
+import { isSite, placeOf } from "./sites.ts";
 import { keyName, tokenName, TokenStore } from "./token-store.ts";
 
 /** Whether a service replaces its refresh token at every renewal. Identity Center's keeps it. */
@@ -771,6 +772,22 @@ export const credentialsLive: Layer.Layer<
         // Already waiting for a person: asking the service again changes nothing.
         if (record.status === "needs_sign_in") {
           return yield* yield* waiting(record);
+        }
+        // The account's address is judged again at every use, by today's rules and where connect
+        // is today: a device of connect's tailnet named with a port stops being one when connect
+        // moves, and no address may be connect's own. The account is left as it is.
+        const base = yield* publicUrl;
+        if (
+          service.site !== undefined &&
+          record.site !== undefined &&
+          !isSite(service, record.site, placeOf(base))
+        ) {
+          return yield* new SignInRequired({
+            account: record.account,
+            reason: `${record.site} is not an address connect sends ${service.name}'s credentials to now.`,
+            service: record.service,
+            sign_in_url: linkOf(base, record),
+          });
         }
         if (!signsIn(service)) {
           return yield* key(service, record, rejected, false);

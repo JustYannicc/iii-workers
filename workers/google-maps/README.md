@@ -41,14 +41,7 @@ Entry `google-maps` in iii's configuration worker, changed with `configuration::
 ### Link a key
 
 1. In Google Cloud, set up a project with billing. Enable **Places API (New)**, **Geocoding API**, **Routes API**, **Weather API** and **Air Quality API**, and create an API key restricted to them. Set quotas on the project to cap what calls can cost.
-2. Put the key in the secret store with `connect` as its reader, for example `secrets::set` `{"name":"GOOGLE_MAPS_KEY","value":"…","consumers":["connect"]}`.
-3. Link it for each of the worker's five services, under one account name:
-
-```sh
-for service in geocoding places routes weather air-quality; do
-  iii call connect::accounts::link service=google-maps-$service account=main secret=secret://GOOGLE_MAPS_KEY
-done
-```
+2. On the Accounts page in iii's console, give it for each of the worker's five services under one account name, `main`: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
 
 Each Maps API answers on its own host, and connect sends a credential to one host per service. So the worker registers five services in one suite, `google-maps`, that share the key. Connect's page links a key for the suite's first service only; the others need the calls above.
 

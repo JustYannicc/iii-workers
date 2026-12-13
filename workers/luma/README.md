@@ -40,9 +40,7 @@ Entry `luma` in iii's configuration worker. Change it with `configuration::set`;
 
 For cancelling events, adding guests, and watching a hosted calendar or a single event. Luma gives API keys to calendars on Luma Plus: on the calendar's page, **Settings → Developer → API Keys**. Put the key in the engine's secret store with `connect` as its reader, then link it on connect's page or:
 
-```sh
-iii call connect::accounts::link service=luma-api account=my-calendar secret=secret://LUMA_MY_CALENDAR
-```
+On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
 
 A key belongs to one calendar, and the account is named after it; a second calendar is a second account. An organization's key, which has no calendar of its own, is not taken.
 
@@ -56,9 +54,7 @@ For the guest's side and check-in, the person signs in on luma.com once, on Conn
 
 For changes to the person's own events. Luma's **Settings → Calendar Syncing → Add iCal Subscription** gives a private link, `https://api2.luma.com/ics/get?entity=user&id=icssk-…`. Its `id` is the key: put that part in the secret store and link it as `luma-feed`:
 
-```sh
-iii call connect::accounts::link service=luma-feed secret=secret://LUMA_FEED
-```
+On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
 
 The feed has no who-am-I, so a link is taken untested; a wrong one shows in the next look's `skipped`.
 

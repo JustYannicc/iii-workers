@@ -66,7 +66,7 @@ The console never sees a token: it reads the lists (services, accounts, and whic
 
 An account that lacks a service of its suite shows **Turn on Drive**: one click, and the service asks only for what Drive adds. For a service that takes an API key, the person names where the key is kept (`secret://NOTES_KEY`) and presses **Link Notes key**; connect checks the key with the service before it keeps the account.
 
-An agent can hand over the same thing as a link: `connect::accounts::sign-in` returns `<public_url>/connect/start?service=todoist&account=work`. The link holds no secret and does not expire, so it can sit in a message until the person gets to it.
+An agent hands over a link from what it can read: the `sign_in_url` of a service in `connect::services::list`, or of a failure such as `SignInRequired`. `connect::accounts::sign-in`, which makes a link for a named account and site, is for service workers and the console, and the guard's default denies it to agents: a link it makes may name a site of the caller's choosing. The link holds no secret and does not expire.
 
 Two rules keep names honest, per suite. Signing in again under an existing name must be the same person at the service, so `work` cannot quietly become someone else. And one person cannot be connected under two names: a browser still signed in to the first account would otherwise connect it again as the second. Both are refused with a sentence that says to sign out at the service first.
 
@@ -76,19 +76,19 @@ Two rules keep names honest, per suite. Signing in again under an existing name 
 | --- | --- |
 | `connect::services::list` | The services an account can be connected for, with their suite and whether they take a sign-in or a key |
 | `connect::accounts::list` | Accounts with their state, services and labels, never their tokens |
-| `connect::accounts::sign-in` | The link a person opens to connect, reconnect, or turn a service on |
+| `connect::accounts::sign-in` | The link a person opens to connect, reconnect, or turn a service on; for service workers and the console, denied to agents |
 | `connect::accounts::get` | Which account a call would use, with its labels and state, without calling the service |
 | `connect::accounts::import` | Bring in an account signed in elsewhere, by its exported refresh token's reference |
-| `connect::accounts::link` | Connect an account of a key service, by where its key is kept (`secret://NAME`) |
-| `connect::accounts::check`, `connect::accounts::check-all` | Ask the service whether a sign-in or key still works |
-| `connect::accounts::set-default`, `connect::accounts::rename`, `connect::accounts::remove`, `connect::accounts::label` | Choose the default account, give one another name, forget one, put labels on one. agent-guard denies the first three to agents unless a rule allows them: they are a person's choices |
+| `connect::accounts::link` | The Accounts page's alone: connect an account of a key service, from a key given to connect alone |
+| `connect::accounts::check`, `connect::accounts::check-all` | Ask the service whether a sign-in or key still works; `check-all` is connect's own schedule, denied to agents |
+| `connect::accounts::set-default`, `connect::accounts::rename`, `connect::accounts::remove`, `connect::accounts::label` | The Accounts page's alone: choose the default account, give one another name, forget one, put labels on one. agent-guard denies the first three to agents unless a rule allows them: they are a person's choices |
 | `connect::accounts::on-changed` | Event: connected, needs a person, removed. Private: only connect calls it, others observe it |
 | `connect::request` | One HTTP request to a service's API as an account |
 | `connect::services::register` | A service worker declaring its service. Its id belongs to one worker for good (see Who owns a service); another worker's registration is refused |
 | `connect::services::remove` | For whoever runs the engine: forget the description of a service no worker serves. Its owner and accounts stay; what it delivered is taken back |
 | `auth::get_token` | iii's credential slot, for stock workers that ask it for a sign-in: an account's current token or key, only to the worker a person allowed that account to on the Accounts page; `null` to anyone else. Never for agents. See [iii's credential slot](#iiis-credential-slot) |
 | `connect::web-sessions::session` | For the workers in `CONNECT_WEB_SESSION_KEEPERS` only: where a web account's session is kept. Refuses any other caller (`NotAKeeper`), a site no `web_session` service uses (`UnknownService`) and an account connect does not keep (`AccountNotFound`) |
-| `connect::clients::list`, `connect::clients::set` | For whoever runs the engine: which suites need an OAuth app, and giving one (the Accounts page does both, the secret by reference) |
+| `connect::clients::list`, `connect::clients::set` | Which suites need an OAuth app, and giving one: `set` is the Accounts page's alone |
 
 `connect::pages::*` are the pages under `/connect`, served through iii's `http` worker (`/connect/marker` answers a random value made at start, by which connect recognises the http worker serving it), `connect::tokens::on-store-changed` is how the token store tells connect that a secret changed, and an internal function hands the console the Accounts page's files.
 
@@ -184,11 +184,7 @@ Some services let an app register itself (Todoist): nothing to set up. Others, G
 
 **On the Accounts page.** The suite shows the exact redirect address to register, and a form for the app's client ID and secret (and the site, for a service whose apps are per site). The secret goes into the console's own secrets field, which keeps it in iii's secrets worker with `connect` as its only reader and hands the page `secret://<SUITE>_CLIENT_SECRET`; the page passes that reference, never the value, to `connect::clients::set`. In a console without that field the page asks for the reference itself, as in step 2 below. A suite whose app registers itself (Todoist) shows none of this.
 
-**From the command line:**
-
-1. Register an app at the service with `<public_url>/connect/callback` as its redirect address. `connect::clients::list` shows the exact address.
-2. Put its client secret in the token store under a name of your own, with `connect` as its reader, such as `secrets::set` `{"name":"GOOGLE_CLIENT_SECRET","value":"…","consumers":["connect"]}`. Names starting with `connect.` are sign-ins and are refused.
-3. Give connect the app: `pnpm call connect::clients::set '{"service":"google","client_id":"…","client_secret":"secret://GOOGLE_CLIENT_SECRET"}'`. For a service with sites, add the `site` the app was registered at. The app is used only where it was set: at the issuer and token endpoint the suite had then. A description registered again to sign in somewhere else does not get it, and `connect::clients::list` shows the suite as needing an app again.
+Only the Accounts page sets an app: `connect::clients::set` answers the page alone (`callers: "app"`), so no other worker, agent or `iii call` can point a sign-in at an app of its own.
 
 The client id is kept in `state` (`connect.operator-clients`, per suite); the secret stays in the store and is read only when a token is asked for. Setting another app later leaves accounts on the old one working until they sign in again.
 
@@ -198,8 +194,8 @@ The client id is kept in `state` (`connect.operator-clients`, per suite); the se
 
 An account another product signed in comes in without a new sign-in, as long as connect uses the same OAuth app: a refresh token only works with the app it was issued to.
 
-1. Give connect that app with `connect::clients::set`, its secret by reference.
-2. Export the account's refresh token into the secret store under a name starting `IMPORT_`, readable by connect and made for this import alone. The export is the other system's business; nothing passes through a call. Connect refuses any other name, and a secret that is an app's client secret or another account's key, since it sends the value to the token endpoint and deletes it afterwards.
+1. Give connect that app on the Accounts page.
+2. Export the account's refresh token into the secret store under a name starting `IMPORT_`, with connect as its only reader, made for this import alone. The export is the other system's business; nothing passes through a call. Connect refuses any other name, and a secret that is an app's client secret or another account's key, since it sends the value to the token endpoint and deletes it afterwards.
 3. Dry run first: `connect::accounts::import-check` with the same arguments checks the service, the app, the export and the account's name and site, and says whether the import is ready, whether it replaces a connected account, and whether the service rotates its refresh tokens. It renews nothing, sends nothing to the service and shows no value.
 4. `connect::accounts::import {"service": "google", "account": "work", "client_id": "…", "refresh_token": "secret://IMPORT_GOOGLE_WORK", "labels": ["work"]}`.
 
@@ -207,7 +203,7 @@ Connect renews the token once at the service, asks who it is, applies the same r
 
 ## Accounts that are API keys
 
-A service whose description says `auth.type: "api_key"` is connected by linking a key, not by signing in. The key lives in the secret store under a name the person chose, readable by `connect`; the account keeps only the reference. Connect reads the key at every request and puts it in the header or query parameter the description names, so a key changed in the store is used at once. A key the service refuses makes the account `needs_sign_in`; putting a working key in its place in the store connects the account again by itself.
+A service whose description says `auth.type: "api_key"` is connected by linking a key, not by signing in, on the Accounts page: `connect::accounts::link` answers the page alone (`callers: "app"`), and the guard's default denies it to agents. The key lives in the secret store with connect as its only reader, as the page's field keeps it; the account keeps only the reference. Linking sends the key to the service, at the site the account names, so link takes only a key given to connect alone: a reference to a secret another worker may read, or any may, is refused before anything is read or sent. Connect reads the key at every request and puts it in the header or query parameter the description names, so a key changed in the store is used at once. A key the service refuses makes the account `needs_sign_in`; putting a working key in its place in the store connects the account again by itself.
 
 Picking the key is meant to be a search of the person's secret store with a click on the entry, as a password manager's browser extension does. That picker belongs to the secret store; until it exists, the page takes the name the key is kept under.
 
@@ -376,7 +372,7 @@ defineService({
 ```
 
 - **`kind`.** Use `label` for one part of a host name (`acme` in `acme.zendesk.com`) and `host` for a whole one (`gitlab.example.com`). The page asks for it under `name`, with `example` as the hint. An agent passes it as `site` to `connect::accounts::sign-in` or `link`.
-- **Where `{site}` goes.** Every address that differs per account holds it. For a sign-in that means `issuer` as well as the endpoints. A filled-in address must be HTTPS and a public host name, or the account is refused. A `host` site names no port, with one exception: a device of the tailnet connect's own `public_url` is in (`<device>.<tailnet>.ts.net:<port>` when connect's own address is `https://<hub>.<tailnet>.ts.net:<port>`), for a device whose 443 serves something else. Such a name resolves only inside that tailnet; another tailnet's names, deeper names and IP numbers stay refused.
+- **Where `{site}` goes.** Every address that differs per account holds it. For a sign-in that means `issuer` as well as the endpoints. A filled-in address must be HTTPS and a public host name, or the account is refused. A `host` site names no port, with one exception: a device of the tailnet connect's own `public_url` is in (`<device>.<tailnet>.ts.net:<port>` when connect's own address is `https://<hub>.<tailnet>.ts.net:<port>`), for a device whose 443 serves something else. Such a name resolves only inside that tailnet. With a port, another tailnet's names, deeper names and IP numbers are refused; without one, any public host name is taken as before, another tailnet's MagicDNS names included (which this engine cannot resolve). Connect's own host is never a site, on any port, nor its own origin when it runs on this machine. (Whether `tailscale serve` adds its identity headers to a request the serving machine sends to itself, which connect's delivery pages trust, is not established; with connect's own host refused as a site, connect never sends one.) An account's site is judged again whenever its credential is used, by where connect is then: an account whose site no longer fits is refused with `SignInRequired` and left as it was.
 - **One account, one site.** The account keeps its site, so a function never names one: `service.send` goes to the account's site, and `service.find` returns it as `site`. The same person at two sites is two accounts.
 - **OAuth apps per site.** A provider that has no app shared by every site (self-hosted GitLab, Zendesk without a global client) needs an operator app registered at that site, set with `connect::clients::set` and its `site`. Connect holds one app per service, so only accounts at that site can sign in; setting another site's app replaces it. Where accounts are at several sites, use a key; Zendesk's API tokens and GitLab's personal access tokens both work.
 - **Testing.** In a test, `withConnect(functions, answer, { service: service.service, account: { site: "acme" } })` sends to that site, and without it to `site.example`.

@@ -47,9 +47,7 @@ pnpm call configuration::set '{"id":"grafana","value":{"longestSilenceHours":24}
 
 An agent can link one the same way:
 
-```sh
-pnpm call connect::accounts::link '{"service":"grafana","site":"your-stack.grafana.net","secret":"secret://GRAFANA_TOKEN"}'
-```
+On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
 
 Connect checks the token by asking Grafana who it belongs to (`GET /api/user`), so a wrong address or a dead token is caught when it is linked. Every address is its own account; each takes its own token.
 
@@ -197,14 +195,15 @@ Everything in Grafana's web app (open source, Enterprise and Cloud), and which r
 
 ## Prove it on an engine
 
-`live/fake-grafana.ts` is a stand-in Grafana on this machine that answers the requests the worker sends as Grafana's API does, and accepts only the token it is started with. Two of them on two ports are two Grafanas: register the service with connect at `http://localhost:{site}` with the port as the site (the one address connect takes in plain HTTP), and link an account to each:
+`live/fake-grafana.ts` is a stand-in Grafana on this machine that answers the requests the worker sends as Grafana's API does, and accepts only the token it is started with. Two of them on two ports are two Grafanas: register the service with connect at `http://localhost:{site}` with the port as the site (the one address connect takes in plain HTTP), and link an account to each on the console's Accounts page:
 
 ```sh
 FAKE_GRAFANA_TOKEN=… FAKE_GRAFANA_NAME=Checkout node workers/grafana/live/fake-grafana.ts 39301
 FAKE_GRAFANA_TOKEN=… FAKE_GRAFANA_NAME=Payments node workers/grafana/live/fake-grafana.ts 39302
 pnpm call connect::services::register '{"id":"grafana","name":"Grafana","api":{"base_url":"http://localhost:{site}"},"auth":{"type":"api_key","in":"header","name":"Authorization","prefix":"Bearer "},"identity":{"id":"login","name":"name","path":"/api/user"},"site":{"kind":"label","name":"Port","example":"39301"}}'
-pnpm call connect::accounts::link '{"service":"grafana","account":"checkout","site":"39301","secret":"secret://GRAFANA_PROOF_A"}'
-pnpm call connect::accounts::link '{"service":"grafana","account":"payments","site":"39302","secret":"secret://GRAFANA_PROOF_B"}'
+# Link checkout (site 39301) and payments (site 39302) on the scratch engine console's Accounts
+# page, pasting each stand-in's token: connect::accounts::link answers that page alone, and takes
+# only a key kept for connect alone.
 pnpm call grafana::dashboards::search '{"account":"payments"}'
 ```
 

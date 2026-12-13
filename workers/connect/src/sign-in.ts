@@ -29,7 +29,7 @@ import { Credentials } from "./credentials.ts";
 import { OAuth } from "./oauth.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
-import { atSite, siteOf, tailnetOf } from "./sites.ts";
+import { atSite, siteOf, placeOf } from "./sites.ts";
 
 /** A sign-in someone started and has not finished. Lives in memory: a restart means clicking again. */
 interface Attempt {
@@ -164,7 +164,7 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
               account,
               existing,
               site,
-              tailnetOf(yield* publicUrl)
+              placeOf(yield* publicUrl)
             );
             const service = atSite(given, chosen);
             const wanted = new Set([

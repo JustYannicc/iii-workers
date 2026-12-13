@@ -576,6 +576,8 @@ export const registerService = defineFunction({
     "Registers or updates a service: how people sign in to it and where its API lives. Service workers call it when they start. Not for agents.",
   error: ServiceRejected,
   id: "connect::services::register",
+  // Service workers call it as they start; agents are denied it.
+  onBehalf: "nobody_else",
   input: Service,
   output: Schema.Struct({ service: ServiceId, sign_in_url: Schema.String }),
 });
@@ -595,6 +597,7 @@ export const removeService = defineFunction({
     "Forgets a registered service's description, to clear one no worker serves any more. The id stays with the worker it belongs to, which may register it again; accounts stay, and what it delivered is taken back. An id with no stored owner whose suite has accounts is kept (ServiceKept) until its worker has registered it; a pin does not count. For whoever runs the engine; not for agents.",
   error: Schema.Union([UnknownService, ServiceKept]),
   id: "connect::services::remove",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ service: ServiceId }),
   output: Schema.Struct({ service: ServiceId }),
 });
@@ -667,6 +670,10 @@ export const signIn = defineFunction({
     "Returns the link a person opens to connect an account, sign one in again, or turn this service on for an account its suite already has. Give the link to the person; nothing is connected until they finish in their browser. Name the account to add another one; without account the link is for the default account, or connects the first one as main.",
   error: UnknownService,
   id: "connect::accounts::sign-in",
+  // Only makes a link. Service workers call it (aws, zoho-people); agents are denied it, since a
+  // link it makes may name a site of the caller's choosing.
+  callers: "any",
+  readOnly: true,
   input: Schema.Struct({
     ...AccountRef.fields,
     site: Schema.optionalKey(
@@ -688,6 +695,8 @@ export const checkAccount = defineFunction({
     "Checks one account against its service now, renewing its token when needed, and returns its state. An account whose sign-in was revoked comes back with status needs_sign_in.",
   error: Schema.Union([UnknownService, AccountNotFound]),
   id: "connect::accounts::check",
+  // Checks the account with the service and records when; it reaches nobody.
+  onBehalf: "nobody_else",
   input: AccountRef,
   output: Account,
 });
@@ -696,6 +705,7 @@ export const checkAccounts = defineFunction({
   description:
     "Checks every account that has not been checked for a while. Runs on a schedule; call it to check now with force: true.",
   id: "connect::accounts::check-all",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ force: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({
     checked: Schema.Array(Schema.String),
@@ -709,6 +719,9 @@ export const setDefaultAccount = defineFunction({
     "Makes one account the service's default: the one calls use when they name no account.",
   error: Schema.Union([UnknownService, AccountNotFound]),
   id: "connect::accounts::set-default",
+  // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
+  callers: "app",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ account: AccountLabel, service: ServiceId }),
   output: Schema.Struct({ account: AccountLabel, service: ServiceId }),
 });
@@ -718,6 +731,9 @@ export const removeAccount = defineFunction({
     "Forgets one account and deletes its saved sign-in. The service itself still lists the app as authorised until the person removes it there. A web account's session is deleted first: when it cannot be (ServiceUnavailable), the account stays, marked so a person sees why.",
   error: Schema.Union([UnknownService, AccountNotFound, ServiceUnavailable]),
   id: "connect::accounts::remove",
+  // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
+  callers: "app",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ account: AccountLabel, service: ServiceId }),
   output: Schema.Struct({ account: AccountLabel, service: ServiceId }),
 });
@@ -733,6 +749,9 @@ export const renameAccount = defineFunction({
     ServiceUnavailable,
   ]),
   id: "connect::accounts::rename",
+  // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
+  callers: "app",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account: AccountLabel,
     service: ServiceId,
@@ -746,6 +765,9 @@ export const linkKey = defineFunction({
     "Connects an account of a service that uses an API key. The key is named by reference (secret://NAME) and stays in the secret store; connect must be allowed to read it. Never pass the key itself.",
   error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::accounts::link",
+  // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
+  callers: "app",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account: Schema.optionalKey(AccountLabel),
     secret: SecretReference,
@@ -784,6 +806,9 @@ export const importAccount = defineFunction({
     "Brings in an account signed in elsewhere, in another product, so the person does not sign in again: the refresh token is named by reference (secret://NAME), put there by whoever exported it, and must belong to the OAuth app set for the service with connect::clients::set. Connect renews it once, asks the service who it is, keeps the account as if it had been signed in here, and removes the imported copy. For operators; not for agents.",
   error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::accounts::import",
+  // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
+  callers: "app",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account: Schema.optionalKey(AccountLabel),
     client_id: Schema.String.annotate({
@@ -853,6 +878,9 @@ export const labelAccount = defineFunction({
     "Sets the labels of one account, such as personal or work, replacing the ones it had.",
   error: Schema.Union([UnknownService, AccountNotFound]),
   id: "connect::accounts::label",
+  // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
+  callers: "app",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account: AccountLabel,
     labels: Schema.Array(AccountLabel),
@@ -880,6 +908,7 @@ export const listClients = defineFunction({
   description:
     "Lists every sign-in with the OAuth client it uses, and which still need one from whoever runs the engine. For operators.",
   id: "connect::clients::list",
+  readOnly: true,
   input: Schema.Struct({}),
   output: Schema.Struct({ clients: Schema.Array(ClientState) }),
 });
@@ -889,6 +918,9 @@ export const setClient = defineFunction({
     "Gives connect the OAuth app an operator registered at a service, once per sign-in (a suite such as google, or a single service). Everyone on the engine then signs in with one click. The client secret is named by reference and never passed. For operators; not for agents.",
   error: Schema.Union([UnknownService, ServiceRejected]),
   id: "connect::clients::set",
+  // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
+  callers: "app",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     client_id: Schema.String,
     client_secret: Schema.optionalKey(SecretReference),
@@ -1044,6 +1076,8 @@ const page = (id: string, description: string) =>
     input: HttpRequest,
     // A route's target: default listings leave it out, as iii's workers do with theirs.
     internal: true,
+    // A page finishes what a person does on it in their browser; it reaches nobody else.
+    onBehalf: "nobody_else",
     output: HttpResponse,
   });
 
@@ -1178,6 +1212,7 @@ export const storeChanged = defineFunction({
   description:
     "Tells connect that a sign-in changed in the token store, so it reads it again. Run by an observer of secrets::on-changed; not for agents.",
   id: "connect::tokens::on-store-changed",
+  onBehalf: "nobody_else",
   // An observer's target: default listings leave it out.
   internal: true,
   // The change as an observer's target receives it; only the name is read.
