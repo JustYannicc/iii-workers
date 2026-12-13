@@ -1,5 +1,6 @@
-// A browser for the tests: jsdom's window as the globals React and Base UI expect. The test
-// script preloads this (`node --import`) so they are in place before either module loads.
+// A browser for the tests: jsdom's window as the globals React and Base UI expect. Vitest runs
+// this first in each test file's process (`setupFiles`), so they are in place before either
+// module loads.
 import { JSDOM } from "jsdom";
 
 const { window } = new JSDOM("<!doctype html><html><body></body></html>", {

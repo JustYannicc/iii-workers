@@ -84,7 +84,7 @@ test("a compressed answer passes compressed, and its usage is still read", async
 });
 
 test("an answer can wait past the idle limit for its first byte", async (context) => {
-  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   context.onTestFinished(() => {
     vi.useRealTimers();
   });

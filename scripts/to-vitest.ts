@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { scriptsOf } from "./test-runners.ts";
+import { scriptsOf, testCommand } from "./test-runners.ts";
 import { toVitest } from "./to-vitest-transform.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -52,12 +52,13 @@ const onVitest = (): string[] =>
         .filter((entry) => entry.isDirectory())
         .map((entry) => `${group}/${entry.name}`)
     ),
-  ].filter((folder) => testScript(folder)?.includes("vitest run") === true);
+  ].filter((folder) => testCommand(folder).includes("vitest run"));
 
 // The script's line in package.json, changed in place so the rest of the file keeps its layout.
 const moveScript = (folder: string, left: string[]) => {
   const script = testScript(folder);
-  if (script === undefined || script.includes("vitest run")) {
+  // Already on Vitest, directly or through a script it runs (the root's `pnpm test:scripts`).
+  if (script === undefined || testCommand(folder).includes("vitest run")) {
     return false;
   }
   if (!NODE_TEST.test(script)) {
