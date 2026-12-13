@@ -76,6 +76,8 @@ jobs:
       - run: pnpm check:public
       # Every worker keeps the shape docs/iii-way.md agrees on.
       - run: pnpm check:worker
+      # Every test file is run by exactly one runner, the one its imports are written for.
+      - run: pnpm check:runners
       # A layer that lands before its first backend is listed by name; a pull request shows each one it adds.
       - if: github.event_name == 'pull_request'
         env:

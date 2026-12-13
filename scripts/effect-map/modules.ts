@@ -1312,7 +1312,7 @@ export const PLACEMENTS: readonly Placement[] = [
   },
   {
     inProcess:
-      "Vitest helpers; the tests here run on `node --test`, and nothing of it runs in a worker.",
+      "Vitest helpers for tests (`it.effect`, `layer`); nothing of it runs in a worker.",
     modules: ["@effect/vitest", "@effect/vitest/utils"],
   },
 ];

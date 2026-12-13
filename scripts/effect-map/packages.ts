@@ -1120,7 +1120,7 @@ export const PACKAGES: Readonly<
   },
   "@effect/vitest": {
     version: "4.2.1",
-    installed: false,
+    installed: true,
     modules: ["@effect/vitest", "@effect/vitest/utils"],
   },
 };
