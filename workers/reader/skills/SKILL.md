@@ -1,7 +1,7 @@
 ---
 name: reader
 description: >-
-  Turns one link into readable text, whatever it points at (a web page, a PDF or office file, a video or audio page's captions or transcript, a post on X), when a person hands over a link and wants to know what it says: read it with web::fetch, format markdown and offset 0, and call reader::read only as When to Use says.
+  Turns one link into readable text, whatever it points at (a web page, a PDF or office file, a video or audio page's captions or transcript, a post on X), when a person hands over a link and wants to know what it says: read it with web::fetch, format markdown and offset 0, and call reader::read only as When to Use says; for a video's file or timed segments, use media.
 ---
 
 # reader
@@ -15,7 +15,7 @@ It leans on other workers of the same engine: `web` for every request, `browser`
 ## When to Use
 
 - You have a link and need to know what it says, whatever kind of thing it is: `web::fetch` with the link exactly as given, `format: "markdown"` and `offset: 0`. Where `web`'s `page_reader` setting names this worker, it asks the reader first, and an answer marked `page_reader: true` is the reader's.
-- An answer with text is not marked `page_reader: true`, and the link is not a plain article (a video or audio page, a PDF or office file, a post on X, a `content_type` other than HTML), its text is thin, it was cut (`bytes_truncated: true` with no `next_offset`), or the site refused it (a sign-in, bot check or consent page, an HTTP 401, 403 or 429): `reader::read` with the link, which pages a long text and tries a browser on a refusal. Where `web` has no page reader it reads what `web::fetch` cannot; where it has one, the reader did not read the link (it could not, was not running, or was not asked) and `reader::read` reads it or says why, unless agents are denied it, when `reader::status` says what is missing.
+- An answer with text is not marked `page_reader: true`, and the link is not a plain article (a video or audio page, a PDF or office file, a post on X, a `content_type` other than HTML), its text is thin, it was cut (`bytes_truncated: true` with no `next_offset`), or the site refused it (a sign-in, bot check or consent page, an HTTP 401, 403 or 429): `reader::read` with the link, which pages a long text and, where `web` has no page reader, may get past a refusal in a browser. Where `web` has no page reader it reads what `web::fetch` cannot; where it has one, the reader did not read the link (it could not, was not running, or was not asked) and `reader::read` reads it or says why, unless agents are denied it, when `reader::status` says what is missing.
 - A person pasted a video or podcast link and wants to know what is said in it, or where: read it as above; a transcript gives the time of each paragraph (`reader::read` with `timestamps: true`).
 - A document is behind a link, not on disk: read it as above; `pdf` and `document` are for files you already hold.
 - `web::fetch` answered `error: "timeout"` with a message saying to call again, or `reader::read` said `status: "working"`: the read is still running. Call again with the same link (and `format` and `offset`), with a `timeout_ms` (`web::fetch`) or `wait_seconds` (`reader::read`) that fits your own call timeout, until the text comes. A `web::fetch` timeout that says to raise `timeout_ms` is the site being slow: raise it.
