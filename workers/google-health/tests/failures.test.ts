@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { SignInRequired } from "connect/contracts";
 import { Effect, Predicate } from "effect";
 import { PullRefused } from "health/contracts";
-import { call, waitFor } from "iii-effect";
+import { call, eventText, waitFor } from "iii-effect";
 
 import { APPLE_HEALTH, heartRate, sleep, weight } from "../live/shapes.ts";
 import {
@@ -138,7 +138,7 @@ await test("no wide event carries a value, a time, a device or a user id", async
       events.some((each) => Predicate.isObject(each.pull))
     )
   );
-  const text = JSON.stringify(events);
+  const text = eventText(events);
   for (const secret of [
     "72.5",
     "72500",

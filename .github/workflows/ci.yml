@@ -118,7 +118,9 @@ jobs:
         run: |
           filters=()
           for name in $PACKAGES; do filters+=(--filter "$name"); done
-          pnpm -r --if-present "${filters[@]}" test
+          # --no-bail: one failing package must not stop the others mid-file, which reads as
+          # their failure too.
+          pnpm -r --no-bail --if-present "${filters[@]}" test
       - if: matrix.scripts
         run: node --test "scripts/*.test.ts"
 

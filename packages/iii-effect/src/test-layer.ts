@@ -70,6 +70,30 @@ export interface TestLayerOptions {
 /** iii's state worker in memory, for `testLayer({ state })`. */
 export type MemoryState = ReturnType<typeof memoryState>;
 
+/** What the runtime makes up for every wide event: random ids, the clock, the time taken. */
+const GENERATED = new Set([
+  "duration",
+  "durationMs",
+  "parentSpanId",
+  "spanId",
+  "timestamp",
+  "traceId",
+]);
+
+/**
+ * The wide events as JSON without what the runtime makes up for each one (trace and span ids,
+ * the timestamp, the duration), for a test that asserts a value never reached them: a random hex
+ * id or a clock reading can contain a short number such as `72500` by chance, and only fail.
+ */
+export const eventText = (events: readonly WideEvent[]): string =>
+  JSON.stringify(
+    events.map((event) =>
+      Object.fromEntries(
+        Object.entries(event).filter(([key]) => !GENERATED.has(key))
+      )
+    )
+  );
+
 const inMemory = (options: TestLayerOptions) =>
   Effect.sync((): IIIWorker["Service"] => {
     const name = options.name ?? "test-worker";

@@ -7,7 +7,7 @@ import { test } from "node:test";
 
 import { SignInRequired } from "connect/contracts";
 import { Effect } from "effect";
-import { call, waitFor } from "iii-effect";
+import { call, eventText, waitFor } from "iii-effect";
 
 import type { HealthData } from "../live/fake-api.ts";
 import {
@@ -194,7 +194,7 @@ await test("the route's wide event has its count, never a position", async () =>
       )
     )
   );
-  const text = JSON.stringify(events);
+  const text = eventText(events);
   assert.ok(text.includes('"trackpoints":3'), text);
   for (const secret of ["51.50", "-0.12"]) {
     assert.ok(!text.includes(secret), `${secret} reached a wide event`);

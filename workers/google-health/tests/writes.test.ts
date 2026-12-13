@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { Effect } from "effect";
 import { NotOffered } from "health/backend";
-import { call, waitFor } from "iii-effect";
+import { call, eventText, waitFor } from "iii-effect";
 
 import {
   community,
@@ -267,7 +267,7 @@ await test("a log's wide event says it refused, never the value or the time", as
       )
     )
   );
-  const text = JSON.stringify(events);
+  const text = eventText(events);
   for (const secret of ["72.5", "72500", "2026-12-10T07:00", "06:00:00"]) {
     assert.ok(!text.includes(secret), `${secret} reached a wide event`);
   }
