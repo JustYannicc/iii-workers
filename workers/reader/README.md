@@ -155,14 +155,14 @@ With `offset` (a `web` with `page_reader` forwards it), the answer is a window o
 
 | `reader::read` gives | Through `web::fetch` |
 | --- | --- |
-| `kind`, `site`, `author`, `published`, `duration_seconds` | A line at the top of the body, beside the title (`Video, its transcript · example.com · by … · 12 min — <link>`), not fields |
+| `kind`, `site`, `author`, `published`, `duration_seconds` | A line at the top of the body, next to the title (`Video, its transcript · example.com · by … · 12 min — <link>`), not fields |
 | `paywalled`, `warnings`, `complete: false` | Quoted lines under that line (`complete: false` always comes with a warning saying why), not fields |
 | The `ReadFailed` reason (`refused`, `no_text`, `too_large`, …) and its message | Lost on the first window: the reader passes and `web` answers with its plain fetch. The exception is a video or audio the media worker cannot run here (`unavailable`), answered with a note saying so; a later window's failure is `web`'s `transport_error`, without the reader's reason |
 | `fresh: true` | No way to ask: `cache-control: no-cache` makes `web` read alone, without the reader |
 
 Carrying these as fields needs `web`'s page-reader protocol to pass them on, for instance a `reader` object on a success and the reason beside a fallback, and this worker's answer to send them: a change to the `web` change offered upstream as well as here.
 
-On an engine where agents are denied `reader::read`, a `web::fetch` page read (`format` `markdown` or `text`, a GET that follows redirects, none of `web`'s selection options, no headers but `accept`, `accept-language` and `user-agent`) with a `timeout_ms` of about 4.3 s or more (the default is 30 s) has asked the reader, so its unmarked answer that is cut, refused or thin is final from there: an agent says what came back and gives the person the link, and `reader::status` says whether the reader runs and what it is missing. A read without those conditions, a `timeout_ms` under about 4.3 s among them, is `web`'s alone, so the agent asks again as a page read first.
+On an engine where agents are denied `reader::read`, a `web::fetch` page read (`format` `markdown` or `text`; a GET with no `body` or `json` that follows redirects; none of `content_filter`, `target_elements`, `excluded_tags`, `include_links: true`, `include_media: true`; no headers but `accept`, `accept-language` and `user-agent`; no user or password in the link) with a `timeout_ms` of about 4.3 s or more (`web`'s default is 30 s) has asked the reader, so its unmarked answer that is cut, refused or thin is final from there: an agent says what came back and gives the person the link, and `reader::status` says whether the reader runs and what it is missing. A read without those conditions, a `timeout_ms` under about 4.3 s among them, is `web`'s alone, so the agent asks again as a page read first.
 
 ## What it needs
 
