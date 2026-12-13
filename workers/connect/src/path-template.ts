@@ -19,6 +19,17 @@
 /** `{name}`, `{name*}` or `{+name}`; the name is letters, digits and `_`, not starting with a digit. */
 const PLACEHOLDER = /\{(?<raw>\+?)(?<name>[A-Za-z_]\w*)(?<many>\*?)\}/gu;
 
+/**
+ * Two placeholders side by side, `{a}{b}` (`{a}{b*}` and `{a}{+b}` alike). Connect fills them in,
+ * but the second can only be a literal part handed over as a param, which goes out encoded as part
+ * of one segment (`/close` as `%2Fclose`) and is refused when empty: the literal belongs in the
+ * template. The stand-in in testing.ts refuses such a template, and `pnpm check:worker` finds it in
+ * a worker's source.
+ */
+const SIDE_BY_SIDE = /\{\+?[A-Za-z_]\w*\*?\}\{\+?[A-Za-z_]\w*\*?\}/u;
+export const hasSideBySide = (template: string): boolean =>
+  SIDE_BY_SIDE.test(template);
+
 /** `{+name}`, as it is shown wherever connect records the template. */
 const RAW = /\{\+[A-Za-z_]\w*\}/gu;
 const RAW_SHOWN = "<raw path>";

@@ -3,6 +3,8 @@
 // asked and answers as the service would. Given the service's description, it also holds the
 // worker to what connect would: a description connect refuses, a path connect would not send,
 // and a 200 the description says is a failure all show in the test as they would on the engine.
+// It refuses one template connect sends, two placeholders side by side, which `pnpm check:worker`
+// refuses too (path-template.ts says why).
 import { Effect, Layer } from "effect";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
@@ -16,7 +18,7 @@ import {
 } from "./api.ts";
 import { getAccount, request, RequestRefused } from "./contracts.ts";
 import type { Account, RequestFailure, Service } from "./contracts.ts";
-import { fillPath } from "./path-template.ts";
+import { fillPath, hasSideBySide } from "./path-template.ts";
 import { whyNot } from "./services.ts";
 import { originFor } from "./signed.ts";
 import { atSite, sampleRegion } from "./sites.ts";
@@ -58,6 +60,12 @@ const filledIn = (
   | { readonly ok: true; readonly sent: Sent }
   | { readonly ok: false; readonly reason: string } => {
   const { params, ...rest } = input;
+  if (hasSideBySide(input.path)) {
+    return {
+      ok: false,
+      reason: `${input.path} puts two placeholders side by side: put the literal part in the template (/tasks/{task}/close), never in a param`,
+    };
+  }
   if (params === undefined) {
     return { ok: true, sent: rest };
   }
@@ -99,6 +107,21 @@ const sendsTo = Effect.fnUntraced(function* sendsTo(
     input
   );
 });
+
+/**
+ * Where a request went, as one line a test asserts: its method, its path as connect filled it in,
+ * and its query sorted by name after the path's own, as in `GET /api/v1/tasks/t1?lang=de`. A test
+ * of a templated path asserts `sent.map(wentTo)`, so a param that lands as `%2F`, or a segment
+ * that goes missing, fails.
+ */
+export const wentTo = ({ method, path, query }: Sent): string => {
+  const sorted = Object.entries(query ?? {}).toSorted(([a], [b]) =>
+    a < b ? -1 : 1
+  );
+  return sorted.length === 0
+    ? `${method} ${path}`
+    : `${method} ${path}${path.includes("?") ? "&" : "?"}${new URLSearchParams(sorted).toString()}`;
+};
 
 const isFailure = (reply: Answer | ConnectFailure): reply is ConnectFailure =>
   reply instanceof Error;

@@ -23,14 +23,30 @@ import { grafana } from "./service.ts";
 const API = "/api/";
 const APIS = "/apis/";
 
+// What a URL would encode in a path itself (letters beyond ASCII, `"`, `<`, `{`, …) and what it
+// leaves bare but `{+raw}` takes only encoded (`[`, `]`, `|`, `^`). A `%` and a `\` stay as given:
+// a `%` starts the caller's own encoding, and a `\` (or a bare `%`) is refused, as it always was.
+const NOT_PATH = /[^A-Za-z0-9\-._~!$&'()*+,;=:@/%\\]/gu;
+
 /**
- * A path the caller gave whole, already encoded, as `{+raw}` after the API's prefix: connect puts
- * it in byte for byte and records it as `<raw path>`. The contract lets through only these two.
+ * A path the caller gave whole as `{+raw}` after the API's prefix: connect puts it in byte for
+ * byte and records it as `<raw path>`. The contract lets through only these two prefixes. A
+ * trailing slash stays in the template, since `{+raw}` takes no empty segment; the prefix alone,
+ * such as /apis/, is a plain path with nothing to fill.
  */
-const asRaw = (path: string) =>
-  path.startsWith(APIS)
-    ? { params: { raw: path.slice(APIS.length) }, path: `${APIS}{+raw}` }
-    : { params: { raw: path.slice(API.length) }, path: `${API}{+raw}` };
+const asRaw = (path: string) => {
+  const prefix = path.startsWith(APIS) ? APIS : API;
+  const rest = path
+    .slice(prefix.length)
+    .toWellFormed()
+    .replaceAll(NOT_PATH, (character) => encodeURIComponent(character));
+  if (rest === "") {
+    return { path: prefix };
+  }
+  return rest.endsWith("/")
+    ? { params: { raw: rest.slice(0, -1) }, path: `${prefix}{+raw}/` }
+    : { params: { raw: rest }, path: `${prefix}{+raw}` };
+};
 
 export const apiGetLive = implement(apiGet, ({ account, path, query }) =>
   Effect.gen(function* apiGetHandler() {
