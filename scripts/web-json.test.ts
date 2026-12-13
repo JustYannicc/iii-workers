@@ -27,12 +27,14 @@ const SITE = `import { defineSite } from "web-sessions/site";\n`;
 const named = (
   files: Readonly<Record<string, string>>,
   marked: ActsFor = fn(),
-  worker = "shop"
+  worker = "shop",
+  listed: readonly string[] = JSON_UNBOUND
 ) =>
   jsonWriteProblems(
     worker,
     [marked],
-    Object.entries(files).map(([path, text]) => ({ path, text }))
+    Object.entries(files).map(([path, text]) => ({ path, text })),
+    listed
   ).join("\n");
 
 await test("the list only shrinks: it never names a worker that was not on it", () => {
@@ -94,14 +96,17 @@ await test("a write of the person's own, and a worker off web-sessions, post as 
 
 await test("a listed worker may write unbound, and comes off the list once it no longer does", () => {
   const unbound = `${SITE}const send = (r) => site.json(asked(r));\nimplement(placeOrder, () => Effect.gen(function* () { const route = yield* Route; return yield* route.send(x); }));`;
-  assert.equal(named({ "src/f.ts": unbound }, fn(), "migros"), "");
+  // A worker on the list, as each one that was ever on it once was.
+  const listed = ["migros"];
+  assert.equal(named({ "src/f.ts": unbound }, fn(), "migros", listed), "");
   assert.match(
     named(
       {
         "src/f.ts": `${SITE}implement(placeOrder, () => shop.json({ method: "GET", path: "/x" }));`,
       },
       fn(),
-      "migros"
+      "migros",
+      listed
     ),
     /migros no longer makes json calls that bind nothing.*Fix: take it off JSON_UNBOUND/u
   );

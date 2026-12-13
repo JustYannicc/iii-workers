@@ -14,7 +14,14 @@ import {
   watchCheck,
   watchSlots,
 } from "../src/contracts.ts";
-import { eventOf, placeApproved, lookNow, SLOT, withShop } from "./fixtures.ts";
+import {
+  ACCOUNT,
+  eventOf,
+  placeApproved,
+  lookNow,
+  SLOT,
+  withShop,
+} from "./fixtures.ts";
 
 const raised = (
   world: Parameters<Parameters<typeof withShop>[0]>[0],
@@ -27,9 +34,10 @@ await test("an order's state changes are raised once each, past orders not at al
       yield* lookNow;
       const first = raised(world, "order-changed");
       const { expires: _, ...quote } = yield* call(prepareCheckout, {
+        account: ACCOUNT,
         slot: SLOT,
       });
-      const { order } = yield* placeApproved(quote);
+      const { order } = yield* placeApproved({ ...quote, account: ACCOUNT });
       yield* lookNow;
       const placed = raised(world, "order-changed");
       world.shop.control.setOrderStatus(order, "IN_DELIVERY");

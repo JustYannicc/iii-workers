@@ -14,6 +14,26 @@ export const account = optional(
   "The connected Migros account's name; the default account without it."
 );
 
+/**
+ * The account a spend acts as, always named: the person approves which account pays, so a spend
+ * never falls back to the default account.
+ */
+export const spendingAccount = Schema.NonEmptyString.annotate({
+  description:
+    "The connected Migros account's name; required, so the person approves which account pays.",
+});
+
+/**
+ * The currency of every amount: CHF. A spend takes it back as its preview gave it, so the person
+ * approves it with the total.
+ */
+export const CHF = "CHF" as const;
+
+export const Currency = Schema.Literal(CHF).annotate({
+  description: "Always CHF; pass it on as the preview gave it.",
+});
+export type Currency = typeof Currency.Type;
+
 /** An id Migros hands out. Only letters, digits, - and _, so none can change the path it is put in. */
 export const Id = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/u)

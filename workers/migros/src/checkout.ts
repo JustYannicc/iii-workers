@@ -7,14 +7,19 @@
 //    atomically (compare-and-set in iii's state worker) before anything is sent;
 // 3. right before placing it prices the cart again and refuses with Changed when the lines, the
 //    slot, the address, the saved payment method or the total differ from the quote;
-// 4. the shop is told the total too, so it refuses if its own price moved in between.
+// 4. the order goes to the shop as the request the person approved (src/migros/approved.ts): its
+//    total, currency, slot and address bound to the quote they approved, so web-sessions refuses
+//    any other body, and the shop, told the total, refuses if its own price moved in between.
 import { createHash } from "node:crypto";
 
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import type { ApprovalSpec, PersonApproved } from "person-approval";
+import type { ApprovedJson } from "web-sessions/site";
 
 import { cartId } from "./cart.ts";
 import {
+  CHF,
   Changed,
   NeedsPerson,
   placeOrder,
@@ -22,15 +27,9 @@ import {
   ShopRefused,
 } from "./contracts.ts";
 import type { Quote } from "./contracts.ts";
-import {
-  ask,
-  codeOf,
-  decode,
-  exchange,
-  noteOn,
-  reasonOf,
-} from "./migros/client.ts";
-import { routes } from "./migros/routes.ts";
+import { approvedRequest, sendApproved } from "./migros/approved.ts";
+import { ask, codeOf, decode, noteOn, reasonOf } from "./migros/client.ts";
+import { routes, spends } from "./migros/routes.ts";
 import {
   booked,
   centimes,
@@ -81,6 +80,7 @@ const price = (
                 label: toAddress(summary.address).label,
               },
             }),
+        currency: CHF,
         fees: centimes(summary.fees),
         kind: booking.kind,
         lines: summary.lines.map(toLine),
@@ -128,7 +128,7 @@ const linesOf = (quote: Omit<Quote, "quote">) =>
 
 /** What a placing was approved for: the quote, the cart's id and the payment fingerprint. */
 interface Approved {
-  readonly account?: string | undefined;
+  readonly account: string;
   readonly cart: string;
   readonly payment: string;
   readonly quote: Quote;
@@ -176,15 +176,29 @@ const differences = (
   return what;
 };
 
-const placing = (kept: Approved) =>
+/**
+ * The order, with what the person approved bound: the total and currency, the slot, and the
+ * address when it is delivered. The body's form is this worker's guess (README, "Routes to
+ * confirm").
+ */
+const orderRequest = (kept: Approved): ApprovedJson => {
+  const { address, currency, slot, total } = kept.quote;
+  return approvedRequest(spends.place(), {
+    account: kept.account,
+    bound:
+      address === undefined
+        ? { slotId: slot.id }
+        : { addressId: address.id, slotId: slot.id },
+    currency,
+    total,
+    unbound: { shoppingListId: kept.cart },
+  });
+};
+
+const placing = (kept: Approved, proof: PersonApproved<ApprovalSpec>) =>
   Effect.gen(function* sendOrder() {
-    const request = routes.place(kept.account, {
-      addressId: kept.quote.address?.id,
-      expectedTotal: kept.quote.total / 100,
-      shoppingListId: kept.cart,
-      slotId: kept.quote.slot.id,
-    });
-    const answer = yield* exchange(request);
+    const request = orderRequest(kept);
+    const answer = yield* sendApproved(proof, request);
     yield* note({ status: answer.status });
     if (answer.status === 402) {
       return yield* new NeedsPerson({
@@ -215,6 +229,7 @@ const placing = (kept: Approved) =>
 /** What each field of a quote is, when it differs from what was offered. */
 const PARTS: Readonly<Record<keyof Quote, Changed["what"][number]>> = {
   address: "address",
+  currency: "total",
   fees: "total",
   kind: "slot",
   lines: "cart",
@@ -232,7 +247,7 @@ export const placeOrderLive = implement(placeOrder, (input) =>
     const log = yield* EvlogLogger;
     log.set({ checkout: { quote: input.quote, total: input.total } });
     const { account, ...quote } = input;
-    const found = yield* spend(placeOrder.id, input, quote, PARTS);
+    const found = yield* spend(placeOrder, input, quote, PARTS);
     const kept: Approved = {
       account,
       cart: found.kept.cart ?? "",
@@ -253,7 +268,7 @@ export const placeOrderLive = implement(placeOrder, (input) =>
         what: changed,
       });
     }
-    const placed = yield* placing(kept);
+    const placed = yield* placing(kept, found.approval);
     yield* note({ order: placed.order, state: placed.state });
     return placed;
   })

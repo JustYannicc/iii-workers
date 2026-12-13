@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed } from "iii-effect";
 import type { CallFailure, json } from "web-sessions/contracts";
@@ -21,36 +21,13 @@ import {
   viewCart,
 } from "../src/contracts.ts";
 import type { Failure as MigrosFailure } from "../src/contracts.ts";
-import { routes } from "../src/migros/routes.ts";
+import { routes, spends } from "../src/migros/routes.ts";
 import { site } from "../src/migros/site.ts";
-import { ACCOUNT_SITE, SITE } from "../src/route.ts";
+import { SITE } from "../src/route.ts";
 import { makeShop } from "../stand-in/shop.ts";
-import { TODAY, withShop } from "./fixtures.ts";
+import { throughShop, TODAY, withShop } from "./fixtures.ts";
 
 type Asked = typeof json.input.Type;
-
-/** web-sessions, standing in: each call answered by the stand-in shop, as the account or a visitor. */
-const throughShop = (asked: Asked[]) => {
-  const shop = makeShop({ today: TODAY });
-  return (input: Asked) =>
-    Effect.sync(() => {
-      asked.push(input);
-      const answer = shop.handle({
-        // The stand-in shop knows one account; every named one stands for it.
-        account: input.guest === true ? undefined : "default",
-        body: input.body,
-        host: input.origin === ACCOUNT_SITE ? "account" : "www",
-        method: input.method,
-        path: input.path,
-        query: new URLSearchParams(input.query ?? {}),
-      });
-      return {
-        account: input.account ?? "default",
-        body: Schema.decodeUnknownSync(Schema.Json)(answer.body ?? null),
-        status: answer.status,
-      };
-    });
-};
 
 await test("the catalogue goes through web-sessions as a visitor, the cart as the account, on the site migros", async () => {
   const asked: Asked[] = [];
@@ -61,7 +38,7 @@ await test("the catalogue goes through web-sessions as a visitor, the cart as th
         const cart = yield* call(viewCart, { account: "home" });
         return { cart, found };
       }),
-    { webSessions: throughShop(asked) }
+    { webSessions: throughShop(makeShop({ today: TODAY }), asked) }
   );
   assert.ok(result._tag === "Success");
   assert.equal(result.success.found.products[0]?.name, "Whole milk");
@@ -141,13 +118,9 @@ await test("every call the worker makes is one the site's description lists", ()
     routes.addresses(),
     routes.slots(undefined, {}),
     routes.summary(undefined, {}),
-    routes.place(undefined, {}),
     routes.orders(undefined, {}),
     routes.order(undefined, "o1"),
-    routes.cancel(undefined, "o1"),
-    routes.reslot(undefined, "o1", "s1"),
     routes.previewItems(undefined, "o1", []),
-    routes.setOrderItems(undefined, "o1", {}),
     routes.cumulus(),
     routes.coupons(),
     routes.coupon(undefined, "2000000000011", "activate"),
@@ -156,8 +129,18 @@ await test("every call the worker makes is one the site's description lists", ()
     routes.receipts(undefined, {}),
     routes.receiptLines(undefined, "r1"),
   ];
+  // The spends' writes, which go as the person approved them.
+  const writes = [
+    spends.place(),
+    spends.cancel("o1"),
+    spends.reslot("o1"),
+    spends.setItems("o1"),
+  ];
   assert.equal(made.length, Object.keys(routes).length + 1);
-  for (const request of made) {
+  assert.equal(writes.length, Object.keys(spends).length);
+  const every: { method: string; path: string; origin?: string | undefined }[] =
+    [...made, ...writes];
+  for (const request of every) {
     const listed = site.site.endpoints.some(
       (endpoint) =>
         endpoint.method === request.method &&

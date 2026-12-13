@@ -8,7 +8,7 @@ description: >-
 
 This worker turns Migros's online shop (migros.ch) into functions, so an agent can do what a person does in the shop's own app: search, fill the cart, pick a slot, check out, follow the order. Migros offers no API to its customers, so the worker makes the same calls the shop's web app makes, through the `web-sessions` worker and a browser session it holds for the account; the worker never sees a password, cookie or payment detail. When `web-sessions` is not running, a function that reaches the shop fails with `NeedsAnotherRoute`, naming it.
 
-Every function on the account takes `account`, the name of a connected Migros account, and uses the default account without it. Products, lists, slots, orders and coupons are named by the ids the functions return. Money is always in centimes: CHF 2.95 is `295`.
+Every function on the account takes `account`, the name of a connected Migros account, and uses the default account without it; the four that spend (`migros::checkout::place`, `migros::order::edit`, `migros::order::reslot`, `migros::order::cancel`) need it named, and take `currency: "CHF"` as the preview gave it, so the person approves which account pays and how much. Products, lists, slots, orders and coupons are named by the ids the functions return. Money is always in centimes: CHF 2.95 is `295`.
 
 Whatever changes what is charged is two steps: a preview offers a quote, and the spending function takes that quote as its whole input, so the person approving the call sees exactly what will happen. `migros::checkout::prepare` then `migros::checkout::place`; `migros::order::preview-edit` then `migros::order::edit`; `migros::order::preview-reslot` then `migros::order::reslot`. Each runs only when iii's approval-gate records that a person allowed that very call, uses its quote once, and refuses with `Changed` if anything moved since the quote.
 
@@ -17,10 +17,10 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 - A person wants "the usual": `migros::list::list`, then `migros::list::to-cart`, or `migros::order::list` and `migros::order::reorder` for a past order.
 - A person names things to buy: `migros::product::search`, then `migros::cart::add` with the product's id; `migros::offer::list` for what is cheaper this week.
 - A person asks what is in the cart, or wants it changed: `migros::cart::view`, `migros::cart::set` (0 removes), `migros::cart::substitute` for what happens if something is missing on the day.
-- A person wants it delivered or picked up: `migros::slot::list`, then `migros::checkout::prepare` with a free slot, show the person the quote, then `migros::checkout::place` with it unchanged.
+- A person wants it delivered or picked up: `migros::slot::list`, then `migros::checkout::prepare` with a free slot and the account, show the person the quote, then `migros::checkout::place` with it unchanged and the same account.
 - `migros::checkout::place` fails with `Changed` or `QuoteGone`: prepare again and show the new quote; never reuse the old one.
 - No slot is free when the person wants one: `migros::slot::watch`, and observe `migros::on-slot-opened`.
-- A person asks where an order is, or wants it changed: `migros::order::view`; `migros::order::cancel` with the order's total from it; `migros::order::preview-reslot` then `migros::order::reslot`, or `migros::order::preview-edit` then `migros::order::edit`, each with the quote unchanged.
+- A person asks where an order is, or wants it changed: `migros::order::view`; `migros::order::cancel` with the account, the order's total from it and `currency: "CHF"`; `migros::order::preview-reslot` then `migros::order::reslot`, or `migros::order::preview-edit` then `migros::order::edit`, each with the quote unchanged.
 - A person asks about Cumulus: `migros::cumulus::view`, `migros::cumulus::coupons` and `migros::cumulus::activate` before a shop, `migros::cumulus::receipts` for what was bought.
 - A function fails with `NeedsPerson`: tell the person what `fix` says (a second factor, a captcha, a payment to confirm in their app); do not retry.
 - A function fails with `NeedsAnotherRoute` or `RateLimited`: tell the person; do not retry sooner than `retryAfterSeconds`.

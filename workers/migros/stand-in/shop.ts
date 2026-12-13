@@ -50,11 +50,34 @@ const refuse = (status: number, code: string, message: string): Answer => ({
   status,
 });
 
+const CENTIMES = /^\d+$/u;
+
+/**
+ * The total a write says the person agreed to, in centimes: `expectedTotal` as the worker sends
+ * it, `{ amount: "<centimes>", currency: "CHF" }`. NaN for anything else, so no total matches.
+ */
+const expected = (body: Rec) => {
+  const total = rec(body.expectedTotal);
+  const amount = text(total.amount);
+  return total.currency === "CHF" && CENTIMES.test(amount)
+    ? Number(amount)
+    : Number.NaN;
+};
+
+const totalMoved = (now: number) =>
+  refuse(409, "TOTAL_CHANGED", `the total is now ${now / 100}`);
+
 const words = (value: unknown) =>
   text(value).toLowerCase().split(/\s+/u).filter(Boolean);
 
-/** Routes anyone may call: the catalogue. */
+/** Routes anyone may call: the visitor's token and the catalogue. */
 const open: Record<string, Handler> = {
+  // The pages read the visitor's token from this answer's header and send it with every call.
+  "GET /authentication/public/v1/api/guest": () => ({
+    body: {},
+    headers: { leshopch: "stand-in-visitor" },
+    status: 200,
+  }),
   "GET /product-display/public/v2/product-detail": ({ world, query }) => {
     const item = world.product(query.get("migrosIds") ?? "");
     if (item === undefined) {
@@ -151,15 +174,9 @@ const place: Handler = ({ world, body }) => {
   if (!found.slot.available) {
     return refuse(409, "SLOT_UNAVAILABLE", "the slot is no longer free");
   }
-  if (
-    Math.round(found.total.value * 100) !==
-    Math.round(num(body.expectedTotal) * 100)
-  ) {
-    return refuse(
-      409,
-      "TOTAL_CHANGED",
-      `the total is now ${found.total.value}`
-    );
+  const total = Math.round(found.total.value * 100);
+  if (total !== expected(body)) {
+    return totalMoved(total);
   }
   if (world.state.paymentConfirmation) {
     return refuse(
@@ -296,7 +313,11 @@ const priced = (
   );
 
 const orderChanges: Record<string, OrderChange> = {
-  "POST /cancel": (world, order) => {
+  "POST /cancel": (world, order, body) => {
+    const total = Math.round(world.wireOrder(order).total.value * 100);
+    if (total !== expected(body)) {
+      return totalMoved(total);
+    }
     order.status = "CANCELLED";
     world.taken.delete(order.slotId);
     return ok(world.wireOrder(order));
@@ -311,11 +332,10 @@ const orderChanges: Record<string, OrderChange> = {
   },
   "PUT /items": (world, order, body, detail) => {
     const next = changedLines(order, body);
-    if (
-      sumOf(priced(world, order, next)) !==
-      Math.round(num(body.expectedTotal) * 100)
-    ) {
-      return refuse(409, "TOTAL_CHANGED", "the total moved");
+    // The products' total, as the preview gave it.
+    const total = sumOf(priced(world, order, next));
+    if (total !== expected(body)) {
+      return totalMoved(total);
     }
     order.lines.clear();
     for (const [id, quantity] of next) {
@@ -328,6 +348,11 @@ const orderChanges: Record<string, OrderChange> = {
     const slot = world.slotOf(text(body.slotId));
     if (slot === null || !slot.available) {
       return refuse(409, "SLOT_UNAVAILABLE", "the slot is not free");
+    }
+    const products = sumOf(world.linesOf(order.lines, order.prices));
+    const total = products + Math.round(slot.fee.value * 100);
+    if (total !== expected(body)) {
+      return totalMoved(total);
     }
     world.taken.delete(order.slotId);
     order.slotId = slot.slotId;
