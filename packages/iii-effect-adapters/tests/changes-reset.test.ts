@@ -179,7 +179,7 @@ await test("a look that read the due list before a reset and the cursor after an
 
   assert.deepEqual(restarted.codes, ["starting_point"]);
   // B's due list was planned from a cursor newer than the one it now reads: it stops.
-  assert.deepEqual(last, { codes: ["not_recorded"], emitted: 0, more: false });
+  assert.deepEqual(last, { codes: ["another_copy"], emitted: 0, more: false });
   assert.equal(b.polls, polled);
   assert.deepEqual(at.raised, ["a"]);
 });

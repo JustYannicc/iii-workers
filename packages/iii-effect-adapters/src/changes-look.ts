@@ -53,7 +53,7 @@ export const lookOf = <C extends Change, R, RE>(deps: LookDeps<C, R, RE>) => {
       if (records.state === "stale") {
         // A reset came between this look's two reads, and another look started again after it:
         // that one carries on. This one asks the service nothing.
-        report.codes.push("not_recorded");
+        report.codes.push("another_copy");
         return report.done({ emitted: 0, more: false });
       }
       if (records.state === "unreadable") {

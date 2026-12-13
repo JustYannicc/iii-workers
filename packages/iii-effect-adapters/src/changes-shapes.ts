@@ -125,8 +125,13 @@ export const ProblemCode = Schema.Literals([
   // A raise failed after it may have landed (`TIMEOUT`, interrupted, its answer lost): it stays
   // due and its try counts towards `attempts`; the look goes on to the next change.
   "raise_failed",
-  // Raised, but the cursor could not be recorded (state failed, or another copy recorded first).
+  // A write of the look's records failed: state did not answer (the write may have landed). What
+  // the look raised and did not record is raised again by a later look.
   "not_recorded",
+  // Another copy of the worker wrote the key's records since this look read them (a compare it
+  // lost), or a reset and another look came between this look's reads: this look stops and the
+  // other carries on from what it wrote.
+  "another_copy",
   // A change that landed (or may have) on `attempts` looks without being recorded: not raised
   // again.
   "gave_up",

@@ -49,6 +49,17 @@ const emptiesDue = Schema.decodeUnknownOption(
   { onExcessProperty: "error" }
 );
 
+// The version a write of the due list carries.
+const dueWriteVersion = flow(
+  Schema.decodeUnknownOption(
+    Schema.Struct({
+      key: Schema.String.check(Schema.isEndingWith("#due")),
+      value: Schema.Struct({ version: Schema.Int }),
+    })
+  ),
+  Option.map(({ value }) => value.version)
+);
+
 // The cursor a stored record holds, whatever else it carries.
 const cursorIn = flow(
   Schema.decodeUnknownOption(Schema.Struct({ cursor: Schema.String })),
@@ -160,6 +171,9 @@ const setup = (
   const emitted: Change[] = [];
   // Every raise the engine was asked for, landed or not.
   const tried: string[] = [];
+  // Every write of the due list asked of state, in order: its version, and whether it empties it.
+  const dueWrites: { readonly version: number; readonly emptying: boolean }[] =
+    [];
   const watching = { observed: options.observed !== false };
   const { layer, reset, spec } = changes({
     attempts: Effect.succeed(options.attempts ?? 5),
@@ -178,6 +192,10 @@ const setup = (
         JSON.stringify(made.payload).includes('"scope":"changes"');
       const counting = Option.isSome(countsAttempt(made.payload));
       const emptying = Option.isSome(emptiesDue(made.payload));
+      const version = dueWriteVersion(made.payload);
+      if (theCursor && Option.isSome(version)) {
+        dueWrites.push({ emptying, version: version.value });
+      }
       if (theCursor && options.failRecord?.({ counting, emptying }) === true) {
         return Effect.fail(
           new CallFailed({
@@ -245,7 +263,7 @@ const setup = (
         Effect.provide(TestClock.layer())
       )
     );
-  return { emitted, reset, run, spec, tried, upstream, watching };
+  return { dueWrites, emitted, reset, run, spec, tried, upstream, watching };
 };
 
 const poll = (spec: ReturnType<typeof setup>["spec"]) => call(spec, {});
@@ -696,6 +714,35 @@ await test("a due list missing beside a cursor reads as unreadable, never as emp
     });
   }
   assert.deepEqual(emitted, []);
+});
+
+await test("every write of the due list carries a version above the last, the emptying writes included", async () => {
+  const { dueWrites, run, spec, upstream } = setup({
+    failEmit: ({ id }) => id === "b",
+    failCode: () => "FORBIDDEN",
+  });
+  await run(
+    Effect.gen(function* everyWrite() {
+      yield* poll(spec);
+      upstream.add({ id: "a", kind: "created" });
+      yield* poll(spec);
+      upstream.add({ id: "b", kind: "created" });
+      yield* poll(spec);
+      yield* poll(spec);
+    })
+  );
+  const versions = dueWrites.map(({ version }) => version);
+  assert.ok(
+    versions.every(
+      (version, at) => at === 0 || version > (versions[at - 1] ?? 0)
+    ),
+    `versions ${versions.join(", ")}`
+  );
+  // A starting point's write, emptying after a move, claims, and a held write that keeps b due.
+  assert.ok(
+    dueWrites.filter(({ emptying }) => emptying).length >= 2,
+    "the emptying writes were seen"
+  );
 });
 
 await test("a look makes at most raisesPerLook raises and leaves the rest due, unclaimed", async () => {
