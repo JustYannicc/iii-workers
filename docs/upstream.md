@@ -16,16 +16,15 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 
 | Status                    | Entries |
 | ------------------------- | ------: |
-| Filed                     |      25 |
-| To file as a pull request |     100 |
+| Filed                     |      24 |
+| To file as a pull request |     101 |
 | To file as an issue       |      20 |
-| Ours, not upstream        |      20 |
+| Ours, not upstream        |      21 |
 | Withdrawn                 |      14 |
-| **All**                   | **179** |
+| **All**                   | **180** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
-| [evloghq/evlog#1346](https://github.com/evloghq/evlog/pull/1346) | [An `evlog/iii` integration](#an-evlogiii-integration) | open |
 | [evloghq/evlog#1298](https://github.com/evloghq/evlog/pull/1298) | [Name a failure without a message in the pretty output](#name-a-failure-without-a-message-in-the-pretty-output) | merged as `e309a3c`, released in evlog 2 |
 | [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734) | [Let a handler choose its error code](#let-a-handler-choose-its-error-code) | open |
 | [iii-hq/iii#2744](https://github.com/iii-hq/iii/pull/2744) | [Keep a function's payloads out of traces](#keep-a-functions-payloads-out-of-traces) | open |
@@ -57,9 +56,15 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 
 ### An `evlog/iii` integration
 
-Status: **filed** [evloghq/evlog#1346](https://github.com/evloghq/evlog/pull/1346), open.
+Status: **ours**. A package on evlog's public API, at the maintainer's request ([evloghq/evlog#1346](https://github.com/evloghq/evlog/pull/1346)).
 
-Next to `evlog/effect`, `evlog/hono` and the other framework integrations, for people who write plain `iii-sdk` handlers with no Effect: a wrapper over `registerFunction` that opens a logger per invocation, adds the function id, invocation and caller from `iii.currentInvocation()`, and emits on return or throw (evlog's custom-mode lifecycle through `createMiddlewareLogger`, as `evlog/eve` uses), with `useLogger()` backed by `AsyncLocalStorage`; and a drain (`createIIIDrain`) that sends each wide event to the engine's own `engine::log::*` function for its level through the worker's client, in the event's own trace, so events show in iii's console beside the trace whether or not the worker runs OpenTelemetry. The engine stamps the time it receives a record and has no `fatal`, so the event's own `timestamp` and `level` go in the record's data. An option (`mode: 'opentelemetry'`) emits through the SDK's OpenTelemetry logger instead (`getLogger()` of `@iii-dev/helpers/observability`). `asWideEvent` in `packages/iii-effect/src/wide-event.ts` and `engineDrain` in `packages/iii-effect/src/event-record.ts` are the working version for Effect, on the `engine::log::*` route only. The SDK keeps the worker name private, so the integration takes it as an option. evlog's checklist for a framework integration (`.agents/skills/create-framework-integration/SKILL.md`) has fifteen places to touch, an example app and a docs page among them. Once it is released, `iii-effect` uses it and our copies of both go.
+For people who write plain `iii-sdk` handlers with no Effect: a wrapper over `registerFunction` that opens a logger per invocation, adds the function id, invocation and caller from `iii.currentInvocation()`, and emits on return or throw (through `defineFrameworkIntegration` from `evlog/toolkit`), with `useLogger()` backed by `AsyncLocalStorage`; and a drain (`createIIIDrain`) that sends each wide event to the engine's own `engine::log::*` function for its level through the worker's client, in the event's own trace, so events show in iii's console beside the trace whether or not the worker runs OpenTelemetry. The engine stamps the time it receives a record and has no `fatal`, so the event's own `timestamp` and `level` go in the record's data. An option (`mode: 'opentelemetry'`) emits through the SDK's OpenTelemetry logger instead (`getLogger()` of `@iii-dev/helpers/observability`). The SDK keeps the worker name private, so the integration takes it as an option. `asWideEvent` in `packages/iii-effect/src/wide-event.ts` and `engineDrain` in `packages/iii-effect/src/event-record.ts` are the working version for Effect, on the `engine::log::*` route only; once the package exists, they move to it. Everything it needs is public in `evlog/toolkit` except a flush of the drain pipelines before an explicit shutdown: [Export a flush for integrations from `evlog/toolkit`](#export-a-flush-for-integrations-from-evlogtoolkit).
+
+### Export a flush for integrations from `evlog/toolkit`
+
+Status: **pr** to evloghq/evlog (`packages/evlog/src/shared/shutdown.ts`, `shared/index.ts`), once the package confirms it is the only gap.
+
+An integration that closes its framework's connection itself has to flush evlog's drain pipelines first, or what they hold is lost. The integrations inside evlog do it with `flushPendingDrains` (`shared/shutdown.ts`: Fastify's `onClose`, NestJS's `onApplicationShutdown`, Nitro's `close`), which `evlog/toolkit` does not export, so a package outside evlog can flush only the drain it was handed, not the pipelines `initLogger` set up. evlog's own SIGTERM, SIGINT and `beforeExit` handlers flush on their own, so only a programmatic shutdown is affected. Exporting a flush from `evlog/toolkit` closes it.
 
 ### Name a failure without a message in the pretty output
 
