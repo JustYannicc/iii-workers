@@ -53,7 +53,10 @@ export const reportFailure =
       Effect.gen(function* reportCause() {
         const reporters = yield* ErrorReporter.CurrentErrorReporters;
         if (reporters.size > 0) {
-          yield* ErrorReporter.report(reportable(functionId, cause));
+          // A reporter that throws must not change what the caller and the wide event get.
+          yield* Effect.exit(
+            ErrorReporter.report(reportable(functionId, cause))
+          );
         }
       })
     );

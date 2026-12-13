@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Cause } from "effect";
+import { Cause, ErrorReporter } from "effect";
 
 import { payloadsOffTraces } from "../src/payloads-off.ts";
 import { reportable } from "../src/report.ts";
@@ -11,8 +11,10 @@ import { Denied, Held, InvalidInput, RulesUnavailable } from "../src/wire.ts";
 import {
   outdatedCall,
   probing,
+  Refused,
   reportedNames,
   reportsOf,
+  resultWith,
 } from "./reporting.ts";
 
 const namesAndMessages = (
@@ -70,4 +72,12 @@ await test("the rules' refusals are left out; their being unavailable is not", (
   );
   assert.equal(left.length, 1);
   assert.ok(left[0] instanceof RulesUnavailable);
+});
+
+await test("a reporter that throws leaves the call's failure as it was", async () => {
+  const throwing = ErrorReporter.make(() => {
+    throw new Error("reporter broke");
+  });
+  const result = await resultWith([throwing], probing("fail"));
+  assert.ok(result._tag === "Failure" && result.failure instanceof Refused);
 });
