@@ -1,9 +1,9 @@
 // Pipelines, jobs and their logs, search, and the way to the rest of the API.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   api,
@@ -21,7 +21,7 @@ import {
 import { logLines } from "../src/requests.ts";
 import { gitlab, job, ok, pipeline, project } from "./fixtures.ts";
 
-await test("a pipeline's view carries its jobs, and a merge request's pipelines are its own list", async () => {
+test("a pipeline's view carries its jobs, and a merge request's pipelines are its own list", async () => {
   const { run, sent } = gitlab((request) =>
     request.path.endsWith("/jobs")
       ? ok([job])
@@ -41,7 +41,7 @@ await test("a pipeline's view carries its jobs, and a merge request's pipelines 
   );
 });
 
-await test("running a pipeline sends variables as GitLab takes them", async () => {
+test("running a pipeline sends variables as GitLab takes them", async () => {
   const { run, sent } = gitlab(ok(pipeline));
   await run(
     call(runPipeline, {
@@ -56,7 +56,7 @@ await test("running a pipeline sends variables as GitLab takes them", async () =
   });
 });
 
-await test("a job's log reads as on its page: no colours, no section markers, the last lines", () => {
+test("a job's log reads as on its page: no colours, no section markers, the last lines", () => {
   const raw = [
     "\u001B[0Ksection_start:1700000000:prepare[collapsed=true]\r\u001B[0K\u001B[36;1mPreparing\u001B[0;m",
     "Downloading 10%\rDownloading 100%",
@@ -72,7 +72,7 @@ await test("a job's log reads as on its page: no colours, no section markers, th
   ]);
 });
 
-await test("gitlab::job::log returns the end of the log, as many lines as the setting says", async () => {
+test("gitlab::job::log returns the end of the log, as many lines as the setting says", async () => {
   const { run, sent } = gitlab(
     {
       body: "one\ntwo\nthree\nfour\n",
@@ -95,7 +95,7 @@ await test("gitlab::job::log returns the end of the log, as many lines as the se
   assert.ok(all._tag === "Success" && !all.success.truncated);
 });
 
-await test("an artifact's path keeps its folders, each part encoded", async () => {
+test("an artifact's path keeps its folders, each part encoded", async () => {
   const { run, sent } = gitlab((request) => ({
     body:
       request.answer === "base64"
@@ -122,7 +122,7 @@ await test("an artifact's path keeps its folders, each part encoded", async () =
   );
 });
 
-await test("code search goes to the project, group or all of GitLab", async () => {
+test("code search goes to the project, group or all of GitLab", async () => {
   const hit = {
     data: "const a = 1",
     path: "src/a.ts",
@@ -153,7 +153,7 @@ await test("code search goes to the project, group or all of GitLab", async () =
   assert.equal(refused._tag, "Failure");
 });
 
-await test("gitlab::api::get reaches any endpoint, passes GitLab's status on, and withholds credentials", async () => {
+test("gitlab::api::get reaches any endpoint, passes GitLab's status on, and withholds credentials", async () => {
   const { run, sent } = gitlab({
     body: [{ key: "DEPLOY_KEY", masked: true, value: "s3cr3t" }],
     headers: {
@@ -178,7 +178,7 @@ await test("gitlab::api::get reaches any endpoint, passes GitLab's status on, an
   assert.ok(answered._tag === "Success" && answered.success.status === 404);
 });
 
-await test("gitlab::api sends the path it was given byte for byte: an encoded / in an id, a %2E in a file's path", async () => {
+test("gitlab::api sends the path it was given byte for byte: an encoded / in an id, a %2E in a file's path", async () => {
   const paths = [
     "/api/v4/projects/group%2Fproject/wikis",
     "/api/v4/projects/group%2Fproject/repository/files/lib%2Fclass%2Erb/raw",
@@ -197,7 +197,7 @@ await test("gitlab::api sends the path it was given byte for byte: an encoded / 
   );
 });
 
-await test("gitlab::api stays inside GitLab's API", async () => {
+test("gitlab::api stays inside GitLab's API", async () => {
   const outside = [
     "/oauth/token",
     "/api/v4/../../oauth/token",
@@ -230,7 +230,7 @@ await test("gitlab::api stays inside GitLab's API", async () => {
   assert.equal(sent[0]?.path, "/api/graphql");
 });
 
-await test("gitlab::api::get reads REST only: GraphQL, secure files and Terraform state need approval", async () => {
+test("gitlab::api::get reads REST only: GraphQL, secure files and Terraform state need approval", async () => {
   const blocked = [
     "/api/graphql",
     "/api/v4/projects/42/secure_files/3/download",
@@ -246,7 +246,7 @@ await test("gitlab::api::get reads REST only: GraphQL, secure files and Terrafor
   );
 });
 
-await test("a job that has not started has an empty log, not two quote marks", async () => {
+test("a job that has not started has an empty log, not two quote marks", async () => {
   const { run } = gitlab({ body: null, status: 200 });
   const result = await run(call(jobLog, { job_id: 5001, project: "42" }));
   assert.ok(result._tag === "Success");
@@ -257,7 +257,7 @@ await test("a job that has not started has an empty log, not two quote marks", a
   });
 });
 
-await test("a pipeline's view reads every page of its jobs", async () => {
+test("a pipeline's view reads every page of its jobs", async () => {
   const many = Array.from({ length: 100 }, (_, index) => ({
     ...job,
     id: index + 1,
@@ -282,7 +282,7 @@ await test("a pipeline's view reads every page of its jobs", async () => {
   assert.equal(refused._tag, "Failure");
 });
 
-await test("connect withholds credentials by endpoint, and leaves fields that only share their names", async () => {
+test("connect withholds credentials by endpoint, and leaves fields that only share their names", async () => {
   const answers: Record<string, unknown> = {
     "/api/v4/projects/42": { id: 42, runners_token: "GR-secret" },
     "/api/v4/projects/42/repository/files/renovate.json/raw": {
@@ -336,7 +336,7 @@ await test("connect withholds credentials by endpoint, and leaves fields that on
   );
 });
 
-await test("a GraphQL request that selects a credential, or cannot be read for certain, is refused before it is sent", async () => {
+test("a GraphQL request that selects a credential, or cannot be read for certain, is refused before it is sent", async () => {
   const refused: { body?: unknown; query?: Record<string, string> }[] = [
     // Aliases, fragments defined after use, inline fragments, keyword fragment names.
     {
@@ -428,7 +428,7 @@ await test("a GraphQL request that selects a credential, or cannot be read for c
   );
 });
 
-await test("a credential endpoint spelled so connect would not see it is refused", async () => {
+test("a credential endpoint spelled so connect would not see it is refused", async () => {
   const spelled = [
     "/api/v4/projects/42/variables.json",
     "/api/v4/projects/42/triggers.json",
@@ -467,7 +467,7 @@ await test("a credential endpoint spelled so connect would not see it is refused
   );
 });
 
-await test("a request that would carry a credential, or read secrets whole, is refused before it is sent", async () => {
+test("a request that would carry a credential, or read secrets whole, is refused before it is sent", async () => {
   const refused = [
     {
       body: { key: "DEPLOY", value: "s3cr3t" },
@@ -539,7 +539,7 @@ await test("a request that would carry a credential, or read secrets whole, is r
   );
 });
 
-await test("a credential of any shape in what gitlab::api sends is refused before it is sent", async () => {
+test("a credential of any shape in what gitlab::api sends is refused before it is sent", async () => {
   const refused = [
     // A webhook's secret token, its URL variables and its custom headers.
     {
@@ -654,7 +654,7 @@ await test("a credential of any shape in what gitlab::api sends is refused befor
   );
 });
 
-await test("an artifact path with an empty part, and a tag or ref of ., fail as typed failures before anything is sent", async () => {
+test("an artifact path with an empty part, and a tag or ref of ., fail as typed failures before anything is sent", async () => {
   const { run, sent } = gitlab(ok({}));
   const results = await run(
     Effect.all([

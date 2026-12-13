@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { forecast, warnings } from "../src/contracts.ts";
 import { failure, run, success } from "./stand-in.ts";
@@ -83,7 +83,7 @@ const forecastAnswers = (sent: Sent) => {
   return { text: daily(parameter, values[parameter] ?? []) };
 };
 
-await test("a postcode's forecast is its nearest station's, from the newest complete run", async () => {
+test("a postcode's forecast is its nearest station's, from the newest complete run", async () => {
   const { result } = await run(
     call(forecast, { days: 2, postcode: "3011" }),
     forecastAnswers
@@ -105,7 +105,7 @@ await test("a postcode's forecast is its nearest station's, from the newest comp
   });
 });
 
-await test("an unknown postcode is NotFound", async () => {
+test("an unknown postcode is NotFound", async () => {
   const { result } = await run(
     call(forecast, { postcode: "9999" }),
     forecastAnswers
@@ -167,7 +167,7 @@ const FEED = {
   ],
 };
 
-await test("warnings: in force, at the point, at the level asked, in the language asked", async () => {
+test("warnings: in force, at the point, at the level asked, in the language asked", async () => {
   const inside = await run(
     call(warnings, {
       language: "de",

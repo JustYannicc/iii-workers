@@ -2,7 +2,6 @@
 // worker with a stand-in for connect (and for google-drive, for the exports), in the shapes Google
 // documents. No engine, no connect, no Google.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { ServiceUnavailable } from "connect/contracts";
 import { withConnect } from "connect/testing";
@@ -10,6 +9,7 @@ import type { Answer } from "connect/testing";
 import { Effect, Layer } from "effect";
 import { listFiles } from "google-drive/contracts";
 import { call, CallFailed, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   libraryAdd,
@@ -82,7 +82,7 @@ const item = {
   productUrl: "https://photos.google.com/lr/photo/item-1",
 };
 
-await test("listing asks the Library API for this app's photos and says the rest is left out", async () => {
+test("listing asks the Library API for this app's photos and says the rest is left out", async () => {
   const { run, sent } = withConnect(
     functions,
     ok({ mediaItems: [item], nextPageToken: "n2" })
@@ -121,7 +121,7 @@ await test("listing asks the Library API for this app's photos and says the rest
   assert.match(result.success.partial?.route ?? "", /web-sessions route/u);
 });
 
-await test("an album's photos are a search by album", async () => {
+test("an album's photos are a search by album", async () => {
   const { run, sent } = withConnect(functions, ok({}));
   const result = await run(call(libraryList, { album_id: "album-1" }));
   assert.deepEqual(sent[0]?.body, { albumId: "album-1" });
@@ -140,7 +140,7 @@ await test("an album's photos are a search by album", async () => {
   });
 });
 
-await test("a search by kind and days goes to Google's filters; a search by words is not in the API", async () => {
+test("a search by kind and days goes to Google's filters; a search by words is not in the API", async () => {
   const { run, sent } = withConnect(functions, ok({ mediaItems: [item] }));
   const filtered = await run(
     call(librarySearch, { from: "2026-07-01", type: "PHOTO" })
@@ -165,7 +165,7 @@ await test("a search by kind and days goes to Google's filters; a search by word
   assert.equal(words.failure.why, "not_in_api");
 });
 
-await test("an unknown photo is NotFound; Google failing a read is LibraryUnavailable", async () => {
+test("an unknown photo is NotFound; Google failing a read is LibraryUnavailable", async () => {
   const { run } = withConnect(functions, (request) =>
     request.path.endsWith("/gone")
       ? { body: { error: { code: 404, message: "Not found." } }, status: 404 }
@@ -182,7 +182,7 @@ await test("an unknown photo is NotFound; Google failing a read is LibraryUnavai
   );
 });
 
-await test("adding waits on connect's per-request headers, says so, and sends nothing", async () => {
+test("adding waits on connect's per-request headers, says so, and sends nothing", async () => {
   const { run, sent } = withConnect(functions, ok({}));
   const result = await run(
     call(libraryAdd, {
@@ -196,7 +196,7 @@ await test("adding waits on connect's per-request headers, says so, and sends no
   assert.deepEqual(sent, []);
 });
 
-await test("albums are this app's, said in partial, and members go to the batch methods", async () => {
+test("albums are this app's, said in partial, and members go to the batch methods", async () => {
   const { run, sent } = withConnect(functions, (request) =>
     request.method === "GET"
       ? ok({
@@ -218,7 +218,7 @@ await test("albums are this app's, said in partial, and members go to the batch 
   assert.equal(sent[1]?.path, "/v1/albums/album-1:batchAddMediaItems");
 });
 
-await test("Takeout archives are found in the person's Drive through google-drive", async () => {
+test("Takeout archives are found in the person's Drive through google-drive", async () => {
   const { run } = withConnect(functions, ok({}));
   const result = await run(
     call(listExports, { account: "personal", limit: 5 })
@@ -243,20 +243,20 @@ await test("Takeout archives are found in the person's Drive through google-driv
   ]);
 });
 
-await test("reading inside an archive waits on ranged reads, and says so", async () => {
+test("reading inside an archive waits on ranged reads, and says so", async () => {
   const { run } = withConnect(functions, ok({}));
   const result = await run(call(readExport, { archive_id: "takeout-file-1" }));
   assert.ok(result._tag === "Failure" && result.failure._tag === "NotOffered");
   assert.match(result.failure.route, /Range header/u);
 });
 
-await test("albums are asked 50 at most a page, as Google allows", async () => {
+test("albums are asked 50 at most a page, as Google allows", async () => {
   const { run, sent } = withConnect(functions, ok({}));
   await run(call(libraryListAlbums, { limit: 100 }));
   assert.deepEqual(sent[0]?.query, { pageSize: "50" });
 });
 
-await test("Google failing a change says it may have happened, and a new album is made and removed from", async () => {
+test("Google failing a change says it may have happened, and a new album is made and removed from", async () => {
   const { run, sent } = withConnect(functions, (request) =>
     request.path === "/v1/albums"
       ? ok({ id: "album-2", title: "Trip" })
@@ -283,7 +283,7 @@ await test("Google failing a change says it may have happened, and a new album i
   );
 });
 
-await test("what each refusal from Google means for a read and for a change", async () => {
+test("what each refusal from Google means for a read and for a change", async () => {
   const { run } = withConnect(functions, (request) => {
     if (
       request.path === "/v1/mediaItems/limited" ||
@@ -330,7 +330,7 @@ await test("what each refusal from Google means for a read and for a change", as
   ]);
 });
 
-await test("Drive saying it could not search every drive reaches the caller", async () => {
+test("Drive saying it could not search every drive reaches the caller", async () => {
   driveIncomplete = true;
   const { run } = withConnect(functions, ok({}));
   const result = await run(call(listExports, {}));
@@ -339,7 +339,7 @@ await test("Drive saying it could not search every drive reaches the caller", as
   assert.equal(result.success.incomplete, true);
 });
 
-await test("a malformed album id without a page token is NotFound, and a size of 0 is none", async () => {
+test("a malformed album id without a page token is NotFound, and a size of 0 is none", async () => {
   const { run } = withConnect(functions, (request) =>
     request.path === "/v1/mediaItems:search"
       ? { body: { error: { code: 400, message: "Bad request." } }, status: 400 }
@@ -373,7 +373,7 @@ const driveFailureOf = (code: string) => {
   return `${failure._tag}${"status" in failure ? ` ${failure.status}` : ""}`;
 };
 
-await test("google-drive's call failures: a rule saying no is a refusal, unreadable rules and the rest are Drive away", () => {
+test("google-drive's call failures: a rule saying no is a refusal, unreadable rules and the rest are Drive away", () => {
   assert.deepEqual(
     [
       "denied",
@@ -396,7 +396,7 @@ await test("google-drive's call failures: a rule saying no is a refusal, unreada
   );
 });
 
-await test("an account the contract cannot name is refused as input, and nothing is sent", async () => {
+test("an account the contract cannot name is refused as input, and nothing is sent", async () => {
   const { run, sent } = withConnect(functions, ok({}));
   const read = await run(call(libraryGet, { account: "Work", id: "item-1" }));
   const change = await run(
@@ -412,7 +412,7 @@ await test("an account the contract cannot name is refused as input, and nothing
   assert.equal(sent.length, 0);
 });
 
-await test("a change whose answer cannot be read, or that connect did not answer, may have happened", async () => {
+test("a change whose answer cannot be read, or that connect did not answer, may have happened", async () => {
   const unreadable = withConnect(functions, ok({ unexpected: true }));
   const made = await unreadable.run(
     call(libraryCreateAlbum, { title: "Trip" })
@@ -445,7 +445,7 @@ await test("a change whose answer cannot be read, or that connect did not answer
   ]);
 });
 
-await test("it says it serves photos-backend/1, which the layer asks before calling it", async () => {
+test("it says it serves photos-backend/1, which the layer asks before calling it", async () => {
   const { run, sent } = withConnect(functions, ok({}));
   const result = await run(call(libraryVersion, {}));
   assert.ok(result._tag === "Success");
@@ -453,7 +453,7 @@ await test("it says it serves photos-backend/1, which the layer asks before call
   assert.equal(sent.length, 0);
 });
 
-await test("a page token the contract's cursor cannot carry is a failure, not a broken page", async () => {
+test("a page token the contract's cursor cannot carry is a failure, not a broken page", async () => {
   const { run } = withConnect(
     functions,
     ok({ mediaItems: [item], nextPageToken: 'a "quoted" token' })
@@ -465,7 +465,7 @@ await test("a page token the contract's cursor cannot carry is a failure, not a 
   assert.equal(result.failure.code, "unusable_cursor");
 });
 
-await test("a failure connect adds later is passed on for a read and may have happened for a change", () => {
+test("a failure connect adds later is passed on for a read and may have happened for a change", () => {
   // A tag this worker does not know, as a later connect could send.
   const later = { _tag: "QuotaWaiting", message: "Google asked to wait." };
   const mapped = [false, true].map(

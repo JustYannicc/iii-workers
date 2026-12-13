@@ -1,8 +1,8 @@
 // Nearby, suggestions, reviews, photos, the matrix, Street View, weather and air quality.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   TooManyTrips,
@@ -24,7 +24,7 @@ import { maps } from "./harness.ts";
 const many = (n: number) =>
   Array.from({ length: n }, (_, i) => ({ address: `Stop ${i}` }));
 
-await test("nearby looks only inside the circle, for the kinds asked", async () => {
+test("nearby looks only inside the circle, for the kinds asked", async () => {
   const { run, sent } = maps({
     body: { places: [{ displayName: { text: "Café" }, id: "ChIJc" }] },
     status: 200,
@@ -59,7 +59,7 @@ await test("nearby looks only inside the circle, for the kinds asked", async () 
   ]);
 });
 
-await test("suggestions keep places with their ids and searches as text", async () => {
+test("suggestions keep places with their ids and searches as text", async () => {
   const { run, sent } = maps({
     body: {
       suggestions: [
@@ -87,7 +87,7 @@ await test("suggestions keep places with their ids and searches as text", async 
   ]);
 });
 
-await test("details carry local time, chargers and fuel prices", async () => {
+test("details carry local time, chargers and fuel prices", async () => {
   const { run } = maps({
     body: {
       evChargeOptions: {
@@ -120,7 +120,7 @@ await test("details carry local time, chargers and fuel prices", async () => {
   ]);
 });
 
-await test("reviews ask only for the review fields", async () => {
+test("reviews ask only for the review fields", async () => {
   const { run, sent } = maps({
     body: {
       rating: 4.5,
@@ -148,7 +148,7 @@ await test("reviews ask only for the review fields", async () => {
   });
 });
 
-await test("photos come back as addresses, one media call each, and odd names are skipped", async () => {
+test("photos come back as addresses, one media call each, and odd names are skipped", async () => {
   const { run, sent } = maps((request) =>
     request.path.endsWith("/media")
       ? {
@@ -184,7 +184,7 @@ await test("photos come back as addresses, one media call each, and odd names ar
   assert.equal(result.success.photos[0]?.width, 800);
 });
 
-await test("the matrix sorts trips, reads a left-out index as 0, and asks for traffic only by road", async () => {
+test("the matrix sorts trips, reads a left-out index as 0, and asks for traffic only by road", async () => {
   const { run, sent } = maps({
     body: [
       {
@@ -227,7 +227,7 @@ await test("the matrix sorts trips, reads a left-out index as 0, and asks for tr
   ]);
 });
 
-await test("Street View is a link and calls nothing", async () => {
+test("Street View is a link and calls nothing", async () => {
   const { run, sent } = maps({ body: {}, status: 500 });
   const result = await run(
     call(streetView, { heading: 90, latitude: 48.86, longitude: 2.34 })
@@ -240,7 +240,7 @@ await test("Street View is a link and calls nothing", async () => {
   assert.equal(url.searchParams.get("heading"), "90");
 });
 
-await test("weather is asked of the Weather host in the units setting", async () => {
+test("weather is asked of the Weather host in the units setting", async () => {
   const { run, sent } = maps(
     {
       body: {
@@ -280,7 +280,7 @@ await test("weather is asked of the Weather host in the units setting", async ()
   });
 });
 
-await test("air quality comes with the local index and advice", async () => {
+test("air quality comes with the local index and advice", async () => {
   const { run, sent } = maps({
     body: {
       healthRecommendations: { generalPopulation: "Enjoy the outdoors." },
@@ -313,7 +313,7 @@ await test("air quality comes with the local index and advice", async () => {
   });
 });
 
-await test("details ask for chargers and fuel only when energy is set", async () => {
+test("details ask for chargers and fuel only when energy is set", async () => {
   const { run, sent } = maps({ body: { id: "ChIJe" }, status: 200 });
   await run(call(getPlace, { id: "ChIJe" }));
   await run(call(getPlace, { energy: true, id: "ChIJe" }));
@@ -321,7 +321,7 @@ await test("details ask for chargers and fuel only when energy is set", async ()
   assert.match(sent[1]?.query?.fields ?? "", /evChargeOptions,fuelOptions/u);
 });
 
-await test("a trip Google could not work out says why, and is not called routeless", async () => {
+test("a trip Google could not work out says why, and is not called routeless", async () => {
   const { run } = maps({
     body: [{ status: { code: 5, message: "Origin not found." } }],
     status: 200,
@@ -338,7 +338,7 @@ await test("a trip Google could not work out says why, and is not called routele
   ]);
 });
 
-await test("a transit matrix over 100 trips is refused before anything is sent", async () => {
+test("a transit matrix over 100 trips is refused before anything is sent", async () => {
   const { run, sent } = maps({ body: [], status: 200 });
   const result = await run(
     call(routeMatrix, {
@@ -353,7 +353,7 @@ await test("a transit matrix over 100 trips is refused before anything is sent",
   );
 });
 
-await test("nearby refuses a radius of 0, which Google would refuse", async () => {
+test("nearby refuses a radius of 0, which Google would refuse", async () => {
   const { run, sent } = maps({ body: {}, status: 200 });
   const result = await run(
     call(nearbyPlaces, { latitude: 1, longitude: 2, radius_meters: 0 })

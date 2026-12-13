@@ -1,11 +1,12 @@
 // A message's MIME tree as text and attachments.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { bodyOf, htmlToText } from "../src/body.ts";
 import { b64 } from "./harness.ts";
 
-await test("plain text is preferred over HTML in an alternative inside a mixed message", () => {
+test("plain text is preferred over HTML in an alternative inside a mixed message", () => {
   const { attachments, text } = bodyOf({
     mimeType: "multipart/mixed",
     parts: [
@@ -42,7 +43,7 @@ await test("plain text is preferred over HTML in an alternative inside a mixed m
   ]);
 });
 
-await test("HTML alone is turned into readable text", () => {
+test("HTML alone is turned into readable text", () => {
   const { text } = bodyOf({
     body: {
       data: b64(
@@ -57,7 +58,7 @@ await test("HTML alone is turned into readable text", () => {
   );
 });
 
-await test("a part in another character set is read in it", () => {
+test("a part in another character set is read in it", () => {
   const latin1 = Buffer.from([0x47, 0x72, 0xfc, 0xdf, 0x65]).toString(
     "base64url"
   );
@@ -71,7 +72,7 @@ await test("a part in another character set is read in it", () => {
   assert.equal(text, "Grüße");
 });
 
-await test("a text file attached is an attachment, not the body", () => {
+test("a text file attached is an attachment, not the body", () => {
   const { attachments, text } = bodyOf({
     mimeType: "multipart/mixed",
     parts: [
@@ -93,19 +94,19 @@ await test("a text file attached is an attachment, not the body", () => {
   assert.equal(attachments.length, 1);
 });
 
-await test("links whose text is their address are not repeated", () => {
+test("links whose text is their address are not repeated", () => {
   assert.equal(
     htmlToText('<a href="https://example.com">https://example.com</a>'),
     "https://example.com"
   );
 });
 
-await test("HTML nested deeper than the call stack still reads", () => {
+test("HTML nested deeper than the call stack still reads", () => {
   const html = `${"<div>".repeat(20_000)}deep${"</div>".repeat(20_000)}`;
   assert.equal(htmlToText(html), "deep");
 });
 
-await test("in a mixed message the HTML body and a plain footer are both read, in order", () => {
+test("in a mixed message the HTML body and a plain footer are both read, in order", () => {
   const { text } = bodyOf({
     mimeType: "multipart/mixed",
     parts: [
@@ -116,7 +117,7 @@ await test("in a mixed message the HTML body and a plain footer are both read, i
   assert.equal(text, "The real body\n\n-- list footer");
 });
 
-await test("a text attachment in another character set is listed with it", () => {
+test("a text attachment in another character set is listed with it", () => {
   const { attachments } = bodyOf({
     body: { attachmentId: "a1", size: 3 },
     filename: "list.csv",

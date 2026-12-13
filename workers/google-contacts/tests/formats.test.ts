@@ -1,9 +1,9 @@
 // Contacts as files: vCard, Google CSV and Outlook CSV written the way Google Contacts' Export
 // writes them, and vCard and CSV files of every common flavour read back into fields a write takes.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Schema } from "effect";
+import { test } from "vitest";
 
 import type { ContactFields, PersonDetails } from "../src/contracts/person.ts";
 import { ContactFields as Fields } from "../src/contracts/person.ts";
@@ -123,7 +123,7 @@ const GROUPS = new Map([["contactGroups/f1", "Friends; close"]]);
 const check = (fields: ContactFields) =>
   Schema.decodeUnknownSync(Fields)(fields);
 
-await test("a vCard export read back gives every field it wrote", () => {
+test("a vCard export read back gives every field it wrote", () => {
   const text = exportPeople([ada], "vcard", GROUPS);
   const { contacts, skipped } = importPeople(text, "vcard");
   assert.deepEqual(skipped, []);
@@ -190,7 +190,7 @@ await test("a vCard export read back gives every field it wrote", () => {
   });
 });
 
-await test("a vCard is 3.0 with escaped values, CRLF line ends and Google's X- properties", () => {
+test("a vCard is 3.0 with escaped values, CRLF line ends and Google's X- properties", () => {
   const text = exportPeople([ada], "vcard", GROUPS);
   assert.ok(
     text.startsWith("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ada Lovelace\r\n")
@@ -232,7 +232,7 @@ await test("a vCard is 3.0 with escaped values, CRLF line ends and Google's X- p
   assert.ok(!unfolded.includes("myContacts"), "My Contacts is not a category");
 });
 
-await test("long lines fold at 75 octets without splitting a character, and unfold again", () => {
+test("long lines fold at 75 octets without splitting a character, and unfold again", () => {
   const note = "Größe café 日本語 ".repeat(20).trim();
   const person = { ...ada, biographies: [{ content_type: null, value: note }] };
   const text = exportPeople([person], "vcard", new Map());
@@ -245,7 +245,7 @@ await test("long lines fold at 75 octets without splitting a character, and unfo
   assert.equal(contact?.notes, note);
 });
 
-await test("vCard 2.1's bare types and quoted-printable values are understood", () => {
+test("vCard 2.1's bare types and quoted-printable values are understood", () => {
   const text = [
     "BEGIN:VCARD",
     "VERSION:2.1",
@@ -277,7 +277,7 @@ await test("vCard 2.1's bare types and quoted-printable values are understood", 
   ]);
 });
 
-await test("vCard 4.0's URIs, quoted types, RELATED and ANNIVERSARY are read", () => {
+test("vCard 4.0's URIs, quoted types, RELATED and ANNIVERSARY are read", () => {
   const text = [
     "BEGIN:VCARD",
     "VERSION:4.0",
@@ -306,7 +306,7 @@ await test("vCard 4.0's URIs, quoted types, RELATED and ANNIVERSARY are read", (
   });
 });
 
-await test("a card with no name, email or phone is skipped, and the others are kept", () => {
+test("a card with no name, email or phone is skipped, and the others are kept", () => {
   const text = [
     "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Tester;Alba;;;\r\nEND:VCARD",
     "BEGIN:VCARD\r\nVERSION:3.0\r\nNOTE:Nobody\r\nEMAIL:\r\nEND:VCARD",
@@ -321,7 +321,7 @@ await test("a card with no name, email or phone is skipped, and the others are k
   ]);
 });
 
-await test("Google CSV has Google's header, numbered columns for the most entries anyone has", () => {
+test("Google CSV has Google's header, numbered columns for the most entries anyone has", () => {
   const text = exportPeople(
     [ada, { ...NO_ONE, emails: [{ type: null, value: "x@example.com" }] }],
     "google_csv",
@@ -373,7 +373,7 @@ await test("Google CSV has Google's header, numbered columns for the most entrie
   assert.ok(text.includes('"12 St James\'s Square\nFlat 2, rear"'));
 });
 
-await test("a Google CSV export read back gives what Google CSV holds", () => {
+test("a Google CSV export read back gives what Google CSV holds", () => {
   const text = exportPeople([ada], "google_csv", GROUPS);
   const { contacts, skipped } = importPeople(text, "csv");
   assert.deepEqual(skipped, []);
@@ -409,7 +409,7 @@ await test("a Google CSV export read back gives what Google CSV holds", () => {
   assert.equal(contact.labels, undefined);
 });
 
-await test("Outlook CSV has Google's 88 Outlook columns, each entry in its own column", () => {
+test("Outlook CSV has Google's 88 Outlook columns, each entry in its own column", () => {
   const text = exportPeople([ada], "outlook_csv", GROUPS);
   const [header = [], row = []] = rowsOf(text);
   assert.equal(header.length, 88);
@@ -461,7 +461,7 @@ await test("Outlook CSV has Google's 88 Outlook columns, each entry in its own c
   ]);
 });
 
-await test("Google's older CSV header, with Type columns and ::: between values, is read", () => {
+test("Google's older CSV header, with Type columns and ::: between values, is read", () => {
   const text = [
     "Name,Given Name,Family Name,Group Membership,E-mail 1 - Type,E-mail 1 - Value,Phone 1 - Type,Phone 1 - Value,Organization 1 - Name,Organization 1 - Title,Address 1 - Type,Address 1 - Street,Address 1 - City",
     "Edda Pathwise,Edda,Pathwise,* myContacts ::: Friends,* Home,edda@example.com ::: ed@example.com,Mobile,+31 20 000 0000,Example University,Professor,Work,Example Lane 1,Austin",
@@ -484,7 +484,7 @@ await test("Google's older CSV header, with Type columns and ::: between values,
   ]);
 });
 
-await test("Outlook.com's CSV with a BOM, any case of header and quoted commas, quotes and breaks", () => {
+test("Outlook.com's CSV with a BOM, any case of header and quoted commas, quotes and breaks", () => {
   const text = [
     `${BOM}first name,LAST NAME,E-mail Address,Mobile Phone,Business Street,Business City,Business Country/Region,Notes,Birthday,Job Title,Company`,
     'Bea,Lindqvist,bea@example.com,+1 555 0101,"1 Example Way, Suite 2",Cambridge,United States,"She said ""hi"",\r\nthen left.",11/7/1939,Professor,"Example Institute, Inc."',
@@ -519,7 +519,7 @@ await test("Outlook.com's CSV with a BOM, any case of header and quoted commas, 
   ]);
 });
 
-await test("a row with neither name, email nor phone is skipped with its index", () => {
+test("a row with neither name, email nor phone is skipped with its index", () => {
   const text =
     "First Name,E-mail 1 - Value,Notes\r\nAda,,\r\n,,Just a note\r\n";
   assert.deepEqual(importPeople(text, "csv").skipped, [
@@ -527,7 +527,7 @@ await test("a row with neither name, email nor phone is skipped with its index",
   ]);
 });
 
-await test("CSV cells are parsed as RFC 4180 says, a trailing comma included", () => {
+test("CSV cells are parsed as RFC 4180 says, a trailing comma included", () => {
   assert.deepEqual(rowsOf('a,"b,c","d""e"\r\n"f\ng",,\n'), [
     ["a", "b,c", 'd"e'],
     ["f\ng", "", ""],
@@ -535,7 +535,7 @@ await test("CSV cells are parsed as RFC 4180 says, a trailing comma included", (
   assert.deepEqual(rowsOf("x,y,"), [["x", "y", ""]]);
 });
 
-await test("a custom field with an empty value keeps the contact and the field", () => {
+test("a custom field with an empty value keeps the contact and the field", () => {
   const person = {
     ...NO_ONE,
     custom_fields: [{ key: "Pet", value: "" }],
@@ -557,7 +557,7 @@ await test("a custom field with an empty value keeps the contact and the field",
   assert.deepEqual(csv.contacts[0]?.custom_fields, [{ key: "Pet", value: "" }]);
 });
 
-await test("Outlook's Primary Phone and Company Main Phone are two phones", () => {
+test("Outlook's Primary Phone and Company Main Phone are two phones", () => {
   const text =
     "First Name,Primary Phone,Company Main Phone\r\nAda,+44 20 0000 0010,+44 20 0000 0011\r\n";
   assert.deepEqual(importPeople(text, "csv").contacts[0]?.phones, [
@@ -566,7 +566,7 @@ await test("Outlook's Primary Phone and Company Main Phone are two phones", () =
   ]);
 });
 
-await test("Apple's year 1604 stands for no year", () => {
+test("Apple's year 1604 stands for no year", () => {
   const text = [
     "BEGIN:VCARD",
     "VERSION:3.0",
@@ -584,7 +584,7 @@ await test("Apple's year 1604 stands for no year", () => {
   ]);
 });
 
-await test("a card without a name does not get its company or email back as a name", () => {
+test("a card without a name does not get its company or email back as a name", () => {
   const company = {
     ...NO_ONE,
     emails: [{ type: null, value: "office@example.com" }],
@@ -604,7 +604,7 @@ await test("a card without a name does not get its company or email back as a na
   );
 });
 
-await test("a chat service with a colon, semicolon or comma is quoted and read back whole", () => {
+test("a chat service with a colon, semicolon or comma is quoted and read back whole", () => {
   const person = {
     ...NO_ONE,
     chat: [
@@ -621,7 +621,7 @@ await test("a chat service with a colon, semicolon or comma is quoted and read b
   ]);
 });
 
-await test("a value holding ::: stays whole; only ' ::: ' separates values", () => {
+test("a value holding ::: stays whole; only ' ::: ' separates values", () => {
   const text = [
     "First Name,Nickname,Website 1 - Value",
     "Ada,Tri:::ple ::: Ada,https://example.com/a:::b",
@@ -634,7 +634,7 @@ await test("a value holding ::: stays whole; only ' ::: ' separates values", () 
 const card = (version: string, note: string) =>
   `BEGIN:VCARD\r\nVERSION:${version}\r\nN:Lovelace;Ada\r\n${note}\r\nEND:VCARD\r\n`;
 
-await test("2.1 keeps the space a continuation starts with, 3.0 drops it, and base64 text is decoded", () => {
+test("2.1 keeps the space a continuation starts with, 3.0 drops it, and base64 text is decoded", () => {
   const encoded = Buffer.from("Grüße, Ada").toString("base64");
   const text = [
     card("2.1", "NOTE:Analytical\r\n engine"),

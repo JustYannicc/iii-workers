@@ -3,7 +3,6 @@
 // worker does not ask for, or a route not built yet, fails with NotOffered and sends nothing.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
 
 import { scopeRefusal } from "atlassian";
 import { tables } from "atlassian/tables";
@@ -11,6 +10,7 @@ import type { Effect } from "effect";
 import { Schema } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import { generatedContracts } from "../scripts/contracts.ts";
 import { generated } from "../src/api.ts";
@@ -52,7 +52,7 @@ const isNotOffered = (
   result: { _tag: "Success" } | { _tag: "Failure"; failure: unknown }
 ) => result._tag === "Failure" && result.failure instanceof NotOffered;
 
-await test("every operation of both documents is a function, and every one sent is covered by the scopes", () => {
+test("every operation of both documents is a function, and every one sent is covered by the scopes", () => {
   const operations = [
     ...tables.confluenceV2.operations,
     ...tables.confluenceV1.operations,
@@ -74,7 +74,7 @@ await test("every operation of both documents is a function, and every one sent 
   assert.deepEqual(service.service.api.withhold, ["mediaToken"]);
 });
 
-await test("a body's media token never reaches a function, and the answer still reads", async () => {
+test("a body's media token never reaches a function, and the answer still reads", async () => {
   const { run } = worker();
   const body = ok(
     await run(
@@ -100,7 +100,7 @@ const exportsOf = (text: string) =>
     ),
   ].map((match) => `${match.groups?.name}=${match.groups?.id}`);
 
-await test("confluence/contracts exports every generated contract by name, as scripts/contracts.ts writes them", () => {
+test("confluence/contracts exports every generated contract by name, as scripts/contracts.ts writes them", () => {
   assert.deepEqual(
     Object.values(exported)
       .map((contract) => contract.id)
@@ -121,7 +121,7 @@ await test("confluence/contracts exports every generated contract by name, as sc
   );
 });
 
-await test("a generated read goes to v2 under the site's prefix and answers Confluence's JSON", async () => {
+test("a generated read goes to v2 under the site's prefix and answers Confluence's JSON", async () => {
   const { run, sent } = worker();
   const page = ok(
     await run(
@@ -145,7 +145,7 @@ await test("a generated read goes to v2 under the site's prefix and answers Conf
   );
 });
 
-await test("a generated write labels a page through v1, and v2 reads the label back", async () => {
+test("a generated write labels a page through v1, and v2 reads the label back", async () => {
   const { run, sent, confluence } = worker();
   ok(
     await run(
@@ -174,7 +174,7 @@ await test("a generated write labels a page through v1, and v2 reads the label b
   assert.equal(confluence.pages.get("1001")?.status, "archived");
 });
 
-await test("a file is uploaded as multipart bytes, and downloaded through connect, generated and hand-written", async () => {
+test("a file is uploaded as multipart bytes, and downloaded through connect, generated and hand-written", async () => {
   const { run, sent } = worker();
   const uploaded = ok(
     await run(
@@ -226,7 +226,7 @@ await test("a file is uploaded as multipart bytes, and downloaded through connec
   });
 });
 
-await test("a generated function that needs a scope left out fails NotOffered unsent, naming the scope", async () => {
+test("a generated function that needs a scope left out fails NotOffered unsent, naming the scope", async () => {
   const { run, sent } = worker();
   const audit = await run(
     call(spec("confluence::api-v1::get-audit-records"), {})
@@ -276,7 +276,7 @@ const ROUTE_CALLS: Readonly<
     call(editWhiteboard, { change: "A sticky note", id: "1" }),
 };
 
-await test("what no route can do still has its function, which fails with NotPossible and sends nothing", async () => {
+test("what no route can do still has its function, which fails with NotPossible and sends nothing", async () => {
   const { run, sent } = worker();
   const before = sent.length;
   const result = await run(
@@ -287,7 +287,7 @@ await test("what no route can do still has its function, which fails with NotPos
   assert.equal(sent.length, before);
 });
 
-await test("every route function fails NotOffered with its reason and route, and sends nothing", async () => {
+test("every route function fails NotOffered with its reason and route, and sends nothing", async () => {
   const { run, sent } = worker();
   assert.deepEqual(
     routes.map((each) => each.spec.id).toSorted(),

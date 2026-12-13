@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import type { Conversation } from "../src/history.ts";
 import { openStore } from "../src/store.ts";
@@ -15,7 +16,7 @@ const chat = (id: string, text: string): Conversation => ({
   url: null,
 });
 
-await test("a replaced passage never takes the id of the one it replaced", () => {
+test("a replaced passage never takes the id of the one it replaced", () => {
   const store = openStore(":memory:");
   store.put([chat("a", "first"), chat("b", "second")], 1500);
   const [before] = store.pending(null, 10).toReversed();
@@ -29,7 +30,7 @@ await test("a replaced passage never takes the id of the one it replaced", () =>
   store.close();
 });
 
-await test("a renamed conversation's passages lead with the new title and are embedded again", () => {
+test("a renamed conversation's passages lead with the new title and are embedded again", () => {
   const store = openStore(":memory:");
   store.put([{ ...chat("a", "the body 🦊"), title: "Old 🦊 title" }], 1500);
   store.setVectors("m", "/", [

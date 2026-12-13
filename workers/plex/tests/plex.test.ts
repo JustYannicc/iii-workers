@@ -2,7 +2,6 @@
 // documented answers: what it asks for, what it makes of the answer, and how plays reach the
 // watch history. No engine, no connect, no Plex.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   getAccount,
@@ -15,6 +14,7 @@ import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, CallFailed, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
+import { test } from "vitest";
 import {
   HistoryUnavailable,
   providerContracts,
@@ -127,7 +127,7 @@ const standIn = (
   users: readonly string[] = []
 ) => withConnect(worker(users), answer, { service: server.service });
 
-await test("connect takes both descriptions: the server at a site of the person's own, and plex.tv", () => {
+test("connect takes both descriptions: the server at a site of the person's own, and plex.tv", () => {
   assert.doesNotThrow(() =>
     withConnect(
       worker(),
@@ -144,7 +144,7 @@ await test("connect takes both descriptions: the server at a site of the person'
   );
 });
 
-await test("lists On Deck, the watchlist and the server's video playlists", async () => {
+test("lists On Deck, the watchlist and the server's video playlists", async () => {
   const { run } = standIn(
     plexAnswers({
       "/playlists": {
@@ -178,7 +178,7 @@ await test("lists On Deck, the watchlist and the server's video playlists", asyn
   assert.equal(result.success.account, "work");
 });
 
-await test("On Deck items carry show, season, episode, external ids and a link into Plex", async () => {
+test("On Deck items carry show, season, episode, external ids and a link into Plex", async () => {
   const { run, sent } = standIn(
     plexAnswers({
       "/library/onDeck": {
@@ -208,7 +208,7 @@ await test("On Deck items carry show, season, episode, external ids and a link i
   });
 });
 
-await test("putting a server film on the watchlist finds its plex.tv id and asks plex.tv", async () => {
+test("putting a server film on the watchlist finds its plex.tv id and asks plex.tv", async () => {
   const { run, sent } = standIn(
     plexAnswers({
       "/library/metadata/101": { MediaContainer: { Metadata: [film] } },
@@ -229,7 +229,7 @@ await test("putting a server film on the watchlist finds its plex.tv id and asks
   });
 });
 
-await test("progress and watched go to the server's own endpoints, in milliseconds", async () => {
+test("progress and watched go to the server's own endpoints, in milliseconds", async () => {
   const { run, sent } = standIn(
     plexAnswers({ "/:/progress": {}, "/:/scrobble": {} })
   );
@@ -250,7 +250,7 @@ await test("progress and watched go to the server's own endpoints, in millisecon
   assert.equal(sent.at(-1)?.path, "/:/scrobble");
 });
 
-await test("an id that is not Plex's never reaches a path", async () => {
+test("an id that is not Plex's never reaches a path", async () => {
   const { run, sent } = standIn(plexAnswers({}));
   const result = await run(
     call(plex.setWatched, { item_id: "../library", watched: true })
@@ -261,7 +261,7 @@ await test("an id that is not Plex's never reaches a path", async () => {
   assert.equal(sent.length, 0);
 });
 
-await test("a sign-in that ended reaches the layer as sign_in_required with its link", async () => {
+test("a sign-in that ended reaches the layer as sign_in_required with its link", async () => {
   const { run } = standIn(
     new SignInRequired({
       account: "work",
@@ -281,7 +281,7 @@ await test("a sign-in that ended reaches the layer as sign_in_required with its 
   );
 });
 
-await test("the server's history comes back as finished plays of the owner only, keyed by history entry", async () => {
+test("the server's history comes back as finished plays of the owner only, keyed by history entry", async () => {
   const { run } = standIn(
     plexAnswers({
       "/status/sessions/history/all": {
@@ -315,7 +315,7 @@ await test("the server's history comes back as finished plays of the owner only,
   );
 });
 
-await test("following plays: one key per play across looks, a stop raised when it leaves, finished plays from history", async () => {
+test("following plays: one key per play across looks, a stop raised when it leaves, finished plays from history", async () => {
   recorded.length = 0;
   raised.length = 0;
   let sessions: unknown[] = [
@@ -382,7 +382,7 @@ const historyOf = (entries: unknown[]) => ({
   },
 });
 
-await test("an episode played on under the same session id is a new play with its own key", async () => {
+test("an episode played on under the same session id is a new play with its own key", async () => {
   recorded.length = 0;
   let sessions: unknown[] = [
     {
@@ -417,7 +417,7 @@ await test("an episode played on under the same session id is a new play with it
   );
 });
 
-await test("users named in the settings are found by name in live plays and by id in the history", async () => {
+test("users named in the settings are found by name in live plays and by id in the history", async () => {
   recorded.length = 0;
   const { run } = standIn(
     (sent) => {
@@ -464,7 +464,7 @@ await test("users named in the settings are found by name in live plays and by i
   );
 });
 
-await test("plays the history could not take are read again at the next look", async () => {
+test("plays the history could not take are read again at the next look", async () => {
   recorded.length = 0;
   const { run, sent } = standIn((request) =>
     request.path === "/status/sessions"
@@ -494,7 +494,7 @@ await test("plays the history could not take are read again at the next look", a
   assert.equal(recorded.length, 1);
 });
 
-await test("a check asked for while one runs joins it, so a burst of webhooks costs at most two looks", async () => {
+test("a check asked for while one runs joins it, so a burst of webhooks costs at most two looks", async () => {
   let looks = 0;
   const { run } = standIn((request) => {
     if (request.path === "/status/sessions") {
@@ -514,7 +514,7 @@ await test("a check asked for while one runs joins it, so a burst of webhooks co
   assert.ok(looks <= 2, `looked ${looks} times`);
 });
 
-await test("a play keeps its key across a restart of the worker", async () => {
+test("a play keeps its key across a restart of the worker", async () => {
   recorded.length = 0;
   const sessions = [
     {
@@ -639,10 +639,10 @@ const lookWithRaiseFailing = async (code: "TIMEOUT" | "FORBIDDEN") => {
   );
 };
 
-await test("a look whose plex::on-play times out on the way to the engine still succeeds", async () => {
+test("a look whose plex::on-play times out on the way to the engine still succeeds", async () => {
   await lookWithRaiseFailing("TIMEOUT");
 });
 
-await test("a look whose plex::on-play the engine refuses still succeeds", async () => {
+test("a look whose plex::on-play the engine refuses still succeeds", async () => {
   await lookWithRaiseFailing("FORBIDDEN");
 });

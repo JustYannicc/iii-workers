@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { defineFunction } from "iii-effect/contract";
+import { test } from "vitest";
 
 import { consoleWorker, events } from "../src/index.ts";
 import { fakeConsole } from "../src/testing.ts";
@@ -31,7 +31,7 @@ const observed = (console: ReturnType<typeof fakeConsole>, count: number) =>
     }
   });
 
-await test("events hands over what each observed call returned, decoded, in order", async () => {
+test("events hands over what each observed call returned, decoded, in order", async () => {
   const console = fakeConsole(() => ({}));
   const seen = await Effect.runPromise(
     Effect.gen(function* watch() {
@@ -68,7 +68,7 @@ await test("events hands over what each observed call returned, decoded, in orde
   assert.equal(console.observers.length, 0);
 });
 
-await test("events emits nothing, and does not fail, when the console refuses to observe", async () => {
+test("events emits nothing, and does not fail, when the console refuses to observe", async () => {
   const console = fakeConsole(() => ({}));
   console.refuseObserve();
   const seen = await Effect.runPromise(
@@ -81,7 +81,7 @@ await test("events emits nothing, and does not fail, when the console refuses to
   assert.deepEqual([...seen], []);
 });
 
-await test("events keeps a burst of calls, fired without waiting, in the order they came", async () => {
+test("events keeps a burst of calls, fired without waiting, in the order they came", async () => {
   const console = fakeConsole(() => ({}));
   const accounts = ["a", "b", "c", "d", "e"];
   const seen = await Effect.runPromise(

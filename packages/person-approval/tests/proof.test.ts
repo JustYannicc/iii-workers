@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Option, Schema } from "effect";
 import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import {
   approvalOf,
@@ -73,7 +73,7 @@ const fresh = () => {
   sent.length = 0;
 };
 
-await test("a person's approval comes back as a proof of exactly that call", async () => {
+test("a person's approval comes back as a proof of exactly that call", async () => {
   fresh();
   gate.allow(transfer, ada, "s_1");
   const result = await run(call(transfer, ada, fromSession));
@@ -94,7 +94,7 @@ await test("a person's approval comes back as a proof of exactly that call", asy
   });
 });
 
-await test("through a bare id, the proof holds the arguments as the gate saw them", async () => {
+test("through a bare id, the proof holds the arguments as the gate saw them", async () => {
   fresh();
   const hello = { text: "hello", to: "ada" };
   gate.allow(message, hello, "s_1");
@@ -113,7 +113,7 @@ await test("through a bare id, the proof holds the arguments as the gate saw the
   assert.deepEqual(sent, ["hello"]);
 });
 
-await test("a forged proof and a copy of a real one prove nothing", async () => {
+test("a forged proof and a copy of a real one prove nothing", async () => {
   fresh();
   gate.allow(transfer, ada, "s_1");
   const result = await run(call(transfer, ada, fromSession));
@@ -131,7 +131,7 @@ await test("a forged proof and a copy of a real one prove nothing", async () => 
   assert.ok(Option.isSome(approvalOf(proof)));
 });
 
-await test("a person who says no: the call is refused as not allowed, and nothing is done", async () => {
+test("a person who says no: the call is refused as not allowed, and nothing is done", async () => {
   fresh();
   const hello = { text: "hello", to: "ada" };
   gate.decide("person_denies", "s_1", message.id, hello);

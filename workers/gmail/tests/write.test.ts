@@ -1,10 +1,10 @@
 // Writing: drafts (and replies through them), sending a draft, changing messages, filters.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { Sent } from "connect/testing";
 import { Predicate } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   createDraft,
@@ -94,7 +94,7 @@ const routes = (request: Sent) => {
   return refused(404, "Not Found");
 };
 
-await test("a new draft: its message built here, nothing asked of Gmail but to keep it", async () => {
+test("a new draft: its message built here, nothing asked of Gmail but to keep it", async () => {
   const { eventOf, run, sent } = gmail(routes);
   const result = await run(
     call(createDraft, {
@@ -132,7 +132,7 @@ await test("a new draft: its message built here, nothing asked of Gmail but to k
   assert.doesNotMatch(JSON.stringify(event), /ada@|Hello|"Hi"/u);
 });
 
-await test("a reply stays in the conversation, answers the sender, and says Re: once", async () => {
+test("a reply stays in the conversation, answers the sender, and says Re: once", async () => {
   const { run, sent } = gmail(routes);
   const result = await run(
     call(createDraft, { body: "Yes", reply_to_message_id: "m1" })
@@ -151,7 +151,7 @@ await test("a reply stays in the conversation, answers the sender, and says Re: 
   );
 });
 
-await test("a reply to all leaves out every address of the account's own", async () => {
+test("a reply to all leaves out every address of the account's own", async () => {
   const { run, sent } = gmail((request) =>
     request.path.endsWith("/messages/m1")
       ? ok({
@@ -181,7 +181,7 @@ await test("a reply to all leaves out every address of the account's own", async
   assert.equal(headerOf(message, "Subject"), "RE: Plants");
 });
 
-await test("a reply to one's own message goes to whom it was sent", async () => {
+test("a reply to one's own message goes to whom it was sent", async () => {
   const { run, sent } = gmail((request) =>
     request.path.endsWith("/messages/m1")
       ? ok({
@@ -201,7 +201,7 @@ await test("a reply to one's own message goes to whom it was sent", async () => 
   assert.equal(headerOf(message, "To"), "Ada <ada@example.com>");
 });
 
-await test("from must be one of the account's verified send-as addresses", async () => {
+test("from must be one of the account's verified send-as addresses", async () => {
   const { eventOf, run, sent } = gmail(routes);
   const good = await run(
     call(createDraft, {
@@ -231,7 +231,7 @@ await test("from must be one of the account's verified send-as addresses", async
   assert.doesNotMatch(JSON.stringify(event), /@/u);
 });
 
-await test("failures that name a field never carry what it holds onto the wide event", async () => {
+test("failures that name a field never carry what it holds onto the wide event", async () => {
   const { eventOf, run } = gmail(routes);
   const bad = await run(
     call(createDraft, {
@@ -248,7 +248,7 @@ await test("failures that name a field never carry what it holds onto the wide e
   assert.doesNotMatch(JSON.stringify(event), /ada@|secret-plan/u);
 });
 
-await test("a reply to mail sent to an alias comes from that alias", async () => {
+test("a reply to mail sent to an alias comes from that alias", async () => {
   const { run, sent } = gmail((request) =>
     request.path.endsWith("/messages/m1")
       ? ok({
@@ -269,7 +269,7 @@ await test("a reply to mail sent to an alias comes from that alias", async () =>
   assert.equal(headerOf(message, "To"), "Ada <ada@example.com>");
 });
 
-await test("a file is attached from base64, and a message too large is refused before Gmail", async () => {
+test("a file is attached from base64, and a message too large is refused before Gmail", async () => {
   const { run, sent } = gmail(routes);
   const small = await run(
     call(createDraft, {
@@ -315,7 +315,7 @@ await test("a file is attached from base64, and a message too large is refused b
   );
 });
 
-await test("an address that is not one is refused", async () => {
+test("an address that is not one is refused", async () => {
   const { run, sent } = gmail(routes);
   const result = await run(call(createDraft, { to: ["ada"] }));
   assert.ok(
@@ -324,7 +324,7 @@ await test("an address that is not one is refused", async () => {
   assert.deepEqual(sent, []);
 });
 
-await test("sending a draft: sent, gone (404), or refused otherwise, told apart", async () => {
+test("sending a draft: sent, gone (404), or refused otherwise, told apart", async () => {
   const answers = [
     ok({ id: "m9", labelIds: ["SENT"], threadId: "t1" }),
     refused(404, "Requested entity was not found."),
@@ -352,7 +352,7 @@ await test("sending a draft: sent, gone (404), or refused otherwise, told apart"
   assert.equal(other.failure.status, 400);
 });
 
-await test("deleting a draft, and one already gone", async () => {
+test("deleting a draft, and one already gone", async () => {
   const answers = [{ body: null, status: 204 }, refused(404, "Not Found")];
   let next = 0;
   const { run, sent } = gmail(
@@ -365,7 +365,7 @@ await test("deleting a draft, and one already gone", async () => {
   assert.ok(gone._tag === "Failure" && gone.failure instanceof DraftNotFound);
 });
 
-await test("listing drafts reads each one's headers", async () => {
+test("listing drafts reads each one's headers", async () => {
   const { run, sent } = gmail((request) =>
     request.path.endsWith("/drafts")
       ? ok({
@@ -402,7 +402,7 @@ const LABELS = ok({
   ],
 });
 
-await test("archive, read, star and a label by name on messages are one batch change", async () => {
+test("archive, read, star and a label by name on messages are one batch change", async () => {
   const { run, sent } = gmail((request) =>
     request.path.endsWith("/labels") ? LABELS : { body: null, status: 204 }
   );
@@ -430,7 +430,7 @@ await test("archive, read, star and a label by name on messages are one batch ch
   });
 });
 
-await test("a label that does not exist changes nothing", async () => {
+test("a label that does not exist changes nothing", async () => {
   const { run, sent } = gmail(() => LABELS);
   const result = await run(
     call(modifyMessages, { add_labels: ["Taxes"], ids: ["m1"], trash: true })
@@ -444,7 +444,7 @@ await test("a label that does not exist changes nothing", async () => {
   );
 });
 
-await test("conversations are changed and trashed one by one", async () => {
+test("conversations are changed and trashed one by one", async () => {
   const { run, sent } = gmail(() => ok({ id: "t" }));
   const result = await run(
     call(modifyThreads, { ids: ["t1", "t2"], read: false, trash: true })
@@ -462,7 +462,7 @@ await test("conversations are changed and trashed one by one", async () => {
   });
 });
 
-await test("a filter: criteria and label actions as Gmail keeps them", async () => {
+test("a filter: criteria and label actions as Gmail keeps them", async () => {
   const { run, sent } = gmail((request) =>
     request.path.endsWith("/labels")
       ? LABELS
@@ -492,7 +492,7 @@ await test("a filter: criteria and label actions as Gmail keeps them", async () 
   assert.ok(listed._tag === "Success");
 });
 
-await test("a forward carries the original's headers, text and files, and Fwd: once", async () => {
+test("a forward carries the original's headers, text and files, and Fwd: once", async () => {
   const { run, sent } = gmail((request) => {
     if (request.path.endsWith("/attachments/att-1")) {
       return ok({ data: Buffer.from("a,b").toString("base64url"), size: 3 });
@@ -557,7 +557,7 @@ await test("a forward carries the original's headers, text and files, and Fwd: o
   assert.ok(both._tag === "Failure" && both.failure instanceof InvalidMessage);
 });
 
-await test("a forward with HTML carries the forwarded message in the HTML too", async () => {
+test("a forward with HTML carries the forwarded message in the HTML too", async () => {
   const { run, sent } = gmail((request) =>
     request.path.endsWith("/messages/m1")
       ? ok({
@@ -592,7 +592,7 @@ await test("a forward with HTML carries the forwarded message in the HTML too", 
   assert.match(html, /The &lt;plan&gt;\./u);
 });
 
-await test("a message over 5 MiB goes to Gmail's upload endpoint, a reply's thread in its metadata", async () => {
+test("a message over 5 MiB goes to Gmail's upload endpoint, a reply's thread in its metadata", async () => {
   const { run, sent } = gmail(routes);
   const result = await run(
     call(createDraft, {

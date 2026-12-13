@@ -1,12 +1,12 @@
 // Every field of Google Contacts' edit form, written and read back, and the edges of
 // changes and batch reads.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Schema } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { bodyOf } from "../src/body.ts";
 import {
@@ -21,7 +21,7 @@ import {
 import { DETAIL_FIELDS, detailsOf, GooglePerson } from "../src/person.ts";
 import { functions } from "./support.ts";
 
-await test("every field of the edit form becomes the Person field Google writes", () => {
+test("every field of the edit form becomes the Person field Google writes", () => {
   const { body, mask } = bodyOf({
     chat: [{ protocol: "jabber", username: "ada.chat@example.com" }],
     custom_fields: [{ key: "Team", value: "Engines" }],
@@ -82,7 +82,7 @@ await test("every field of the edit form becomes the Person field Google writes"
   });
 });
 
-await test("a contact read with every field shows each of them", () => {
+test("a contact read with every field shows each of them", () => {
   const person = Schema.decodeUnknownSync(GooglePerson)({
     events: [{ date: { day: 8, month: 7 }, type: "anniversary" }],
     imClients: [{ protocol: "jabber", type: "work", username: "ada" }],
@@ -158,7 +158,7 @@ const reads =
       : otherwise(sent);
   };
 
-await test("an update reads only the contact's own data, so a profile never adds a second name", async () => {
+test("an update reads only the contact's own data, so a profile never adds a second name", async () => {
   const { run, sent } = withConnect(
     functions(),
     reads(() => ({ body: saved("7", "e8"), status: 200 }))
@@ -169,7 +169,7 @@ await test("an update reads only the contact's own data, so a profile never adds
   assert.equal(sent[0]?.query?.sources, "READ_SOURCE_TYPE_CONTACT");
 });
 
-await test("Google's own refusal of a change made since the read is Changed", async () => {
+test("Google's own refusal of a change made since the read is Changed", async () => {
   const { run } = withConnect(
     functions(),
     reads(() => ({
@@ -190,7 +190,7 @@ await test("Google's own refusal of a change made since the read is Changed", as
   assert.ok(result._tag === "Failure" && result.failure instanceof Changed);
 });
 
-await test("updating many refuses one contact twice, and leaves out a contact that changes nothing", async () => {
+test("updating many refuses one contact twice, and leaves out a contact that changes nothing", async () => {
   const { run, sent } = withConnect(
     functions(),
     reads(() => ({
@@ -237,7 +237,7 @@ await test("updating many refuses one contact twice, and leaves out a contact th
   );
 });
 
-await test("reading many fails on a refusal other than an unknown name", async () => {
+test("reading many fails on a refusal other than an unknown name", async () => {
   const { run } = withConnect(functions(), {
     body: { error: { code: 429, message: "Quota exceeded." } },
     status: 429,
@@ -254,7 +254,7 @@ await test("reading many fails on a refusal other than an unknown name", async (
   );
 });
 
-await test("changing members asks for between 1 and 1000 names", async () => {
+test("changing members asks for between 1 and 1000 names", async () => {
   const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
   const none = await run(call(modifyMembers, { group: "contactGroups/a1" }));
   const tooMany = await run(

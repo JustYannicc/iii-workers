@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, PubSub, Stream } from "effect";
 import type { WideEvent } from "evlog";
@@ -12,6 +11,7 @@ import {
   waitFor,
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { BlankName, greet, greeted, shout, welcome } from "../src/contracts.ts";
@@ -51,25 +51,25 @@ const run = async <A, E>(
   return { events, result };
 };
 
-await test("greets the given name and records it on the wide event", async () => {
+test("greets the given name and records it on the wide event", async () => {
   const { events, result } = await run(call(greet, { name: "Ada" }));
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { message: "Hello, Ada" });
   assert.deepEqual(events[0]?.greeting, { name: "Ada", word: "Hello" });
 });
 
-await test("greets with the greeting word from the settings", async () => {
+test("greets with the greeting word from the settings", async () => {
   const { result } = await run(call(greet, { name: "Ada" }), "Hi");
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { message: "Hi, Ada" });
 });
 
-await test("fails with BlankName for a blank name", async () => {
+test("fails with BlankName for a blank name", async () => {
   const { result } = await run(call(greet, { name: "  " }));
   assert.ok(result._tag === "Failure" && result.failure instanceof BlankName);
 });
 
-await test("welcome greets through greet: two events, one trace, the name on both", async () => {
+test("welcome greets through greet: two events, one trace, the name on both", async () => {
   const { events, result } = await run(call(welcome, { name: "Ada" }));
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { message: "Hello, Ada, welcome aboard" });
@@ -80,7 +80,7 @@ await test("welcome greets through greet: two events, one trace, the name on bot
   assert.deepEqual(outer?.welcome, { greeted: true, name: "Ada" });
 });
 
-await test("welcome passes BlankName on, typed, with no stack in either event", async () => {
+test("welcome passes BlankName on, typed, with no stack in either event", async () => {
   const { events, result } = await run(call(welcome, { name: "" }));
   assert.ok(result._tag === "Failure" && result.failure instanceof BlankName);
   assert.equal(events.length, 2);
@@ -90,7 +90,7 @@ await test("welcome passes BlankName on, typed, with no stack in either event", 
   }
 });
 
-await test("shout puts the message in capitals for the view, through mcp-apps", async () => {
+test("shout puts the message in capitals for the view, through mcp-apps", async () => {
   const { result } = await run(
     call(shout, { message: "Hello, Ada" }),
     "Hello",
@@ -100,7 +100,7 @@ await test("shout puts the message in capitals for the view, through mcp-apps", 
   assert.deepEqual(result.success, { message: "HELLO, ADA" });
 });
 
-await test("shout answers the worker's page in iii's console, which connects as browser:", async () => {
+test("shout answers the worker's page in iii's console, which connects as browser:", async () => {
   const { result } = await run(call(shout, { message: "hi" }), "Hello", {
     worker: "browser:4d58c11a",
   });
@@ -123,15 +123,15 @@ const refusedShout = async (caller?: { readonly worker: string }) => {
   });
 };
 
-await test("shout refuses another worker, such as an agent's harness", async () => {
+test("shout refuses another worker, such as an agent's harness", async () => {
   await refusedShout({ worker: "harness" });
 });
 
-await test("shout refuses a call the engine names no caller for", async () => {
+test("shout refuses a call the engine names no caller for", async () => {
   await refusedShout();
 });
 
-await test("the worker hands out greet's view, which calls greeter::shout", async () => {
+test("the worker hands out greet's view, which calls greeter::shout", async () => {
   const { result } = await run(
     call(viewReader(manifest.name), {
       uri: `ui://${manifest.name}/greet.html`,
@@ -143,7 +143,7 @@ await test("the worker hands out greet's view, which calls greeter::shout", asyn
   assert.ok(result.success.text.includes(`view.call("${shout.id}"`));
 });
 
-await test("a greeting changed in iii is used without a restart", async () => {
+test("a greeting changed in iii is used without a restart", async () => {
   // iii's configuration worker, standing in: the entry holds what a person last set.
   let stored = { greeting: "Hello" };
   // Every part of the worker that listens for a reconnect hears it: a PubSub, not a Queue.
@@ -217,7 +217,7 @@ const raised = async (observed: boolean) => {
   return seen;
 };
 
-await test("a greeting raises greeter::on-greeted while something observes it, and only then", async () => {
+test("a greeting raises greeter::on-greeted while something observes it, and only then", async () => {
   assert.deepEqual(await raised(true), [{ name: "Ada", word: "Hello" }]);
   assert.deepEqual(await raised(false), []);
 });

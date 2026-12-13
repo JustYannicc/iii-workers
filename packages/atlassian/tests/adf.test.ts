@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { fromAdf, toAdf } from "../src/adf.ts";
 
-await test("text becomes paragraphs at blank lines and line breaks within them", () => {
+test("text becomes paragraphs at blank lines and line breaks within them", () => {
   assert.deepEqual(toAdf("First line\nsecond line\n\n\nNext"), {
     content: [
       {
@@ -21,12 +22,12 @@ await test("text becomes paragraphs at blank lines and line breaks within them",
   });
 });
 
-await test("text written as ADF reads back the same", () => {
+test("text written as ADF reads back the same", () => {
   const text = "One\ntwo\n\nThree";
   assert.equal(fromAdf(toAdf(text)), text);
 });
 
-await test("reading keeps lists, headings, mentions, cards and status by what they show", () => {
+test("reading keeps lists, headings, mentions, cards and status by what they show", () => {
   const document = {
     content: [
       {
@@ -76,7 +77,7 @@ await test("reading keeps lists, headings, mentions, cards and status by what th
   );
 });
 
-await test("a field without a document is null, and a string is its own text", () => {
+test("a field without a document is null, and a string is its own text", () => {
   assert.equal(fromAdf(null), null);
   assert.equal(fromAdf("plain"), "plain");
 });
@@ -86,7 +87,7 @@ const paragraph = (text: string) => ({
   type: "paragraph",
 });
 
-await test("a list item's second paragraph is not run into its first", () => {
+test("a list item's second paragraph is not run into its first", () => {
   const document = {
     content: [
       {

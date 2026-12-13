@@ -3,7 +3,6 @@
 // engine.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
@@ -18,6 +17,7 @@ import {
 } from "iii-effect";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";
 import { databaseInMemory } from "iii-effect-adapters/testing/database";
+import { test } from "vitest";
 
 import {
   changed,
@@ -234,7 +234,7 @@ const steps = (
   value,
 });
 
-await test("samples come back in the kind's own unit, on the day the person lived them", async () => {
+test("samples come back in the kind's own unit, on the day the person lived them", async () => {
   const { value } = setup();
   const kept = await value(
     ingestAs("withings", {
@@ -264,7 +264,7 @@ await test("samples come back in the kind's own unit, on the day the person live
   );
 });
 
-await test("handing the same records in again changes nothing; a different value is one change", async () => {
+test("handing the same records in again changes nothing; a different value is one change", async () => {
   const { value } = setup();
   const records = [weight("w1", "2026-12-01T06:30:00Z", 70)];
   await value(
@@ -286,7 +286,7 @@ await test("handing the same records in again changes nothing; a different value
   assert.equal(moved.changed, 1);
 });
 
-await test("a record in a unit its kind does not take is refused by its place, the rest kept", async () => {
+test("a record in a unit its kind does not take is refused by its place, the rest kept", async () => {
   const { value } = setup();
   const kept = await value(
     ingestAs("withings", {
@@ -305,7 +305,7 @@ await test("a record in a unit its kind does not take is refused by its place, t
   );
 });
 
-await test("a day's steps come from the provider first in priority, never two added together", async () => {
+test("a day's steps come from the provider first in priority, never two added together", async () => {
   const { value } = setup();
   await value(
     ingestAs("google-health", {
@@ -357,7 +357,7 @@ await test("a day's steps come from the provider first in priority, never two ad
   assert.equal(days[0]?.source, fitbit?.id);
 });
 
-await test("body measures take the day's last reading; the priority setting can be changed", async () => {
+test("body measures take the day's last reading; the priority setting can be changed", async () => {
   const { value } = setup({
     settings: { priority: { default: ["google-health", "withings"] } },
   });
@@ -393,7 +393,7 @@ await test("body measures take the day's last reading; the priority setting can 
   );
 });
 
-await test("sleep: stage seconds from spans, the night's date, and the mat chosen over the band", async () => {
+test("sleep: stage seconds from spans, the night's date, and the mat chosen over the band", async () => {
   const { value } = setup();
   await value(
     ingestAs("withings", {
@@ -459,7 +459,7 @@ await test("sleep: stage seconds from spans, the night's date, and the mat chose
   assert.equal(band?.date, "2026-12-02");
 });
 
-await test("changes since a cursor name each record's day and kind, deletions included, oldest first", async () => {
+test("changes since a cursor name each record's day and kind, deletions included, oldest first", async () => {
   const { value } = setup();
   const first = await value(
     ingestAs("withings", {
@@ -499,7 +499,7 @@ await test("changes since a cursor name each record's day and kind, deletions in
   assert.equal(paged.more, true);
 });
 
-await test("days handed in whole delete what the source no longer has for them, and nothing else", async () => {
+test("days handed in whole delete what the source no longer has for them, and nothing else", async () => {
   const { value } = setup();
   await value(
     ingestAs("google-health", {
@@ -554,7 +554,7 @@ await test("days handed in whole delete what the source no longer has for them, 
   );
 });
 
-await test("a change is announced on health::on-changed with kinds and days, never a value", async () => {
+test("a change is announced on health::on-changed with kinds and days, never a value", async () => {
   const { announced, dispatched, events, value } = setup();
   await value(
     ingestAs("withings", {
@@ -604,15 +604,15 @@ const ingestWhileRaiseFails = async (code: string) => {
   });
 };
 
-await test("a raise that times out keeps the write, and says so on the wide event", async () => {
+test("a raise that times out keeps the write, and says so on the wide event", async () => {
   await ingestWhileRaiseFails("TIMEOUT");
 });
 
-await test("a raise the engine refuses keeps the write, and says so on the wide event", async () => {
+test("a raise the engine refuses keeps the write, and says so on the wide event", async () => {
   await ingestWhileRaiseFails("FORBIDDEN");
 });
 
-await test("sync pulls each source from its kept cursor until it has no more, and says why one failed", async () => {
+test("sync pulls each source from its kept cursor until it has no more, and says why one failed", async () => {
   const cursors: (string | undefined)[] = [];
   const { value } = setup({
     pulls: {
@@ -658,7 +658,7 @@ await test("sync pulls each source from its kept cursor until it has no more, an
   assert.equal(sources[0]?.account, "personal");
 });
 
-await test("a source listed but not running is a failed pull with that reason, not a failed sync", async () => {
+test("a source listed but not running is a failed pull with that reason, not a failed sync", async () => {
   const { value } = setup({ listed: ["gone::health::pull"] });
   const result = await value(call(sync, {}));
   assert.deepEqual(
@@ -671,7 +671,7 @@ await test("a source listed but not running is a failed pull with that reason, n
   );
 });
 
-await test("coverage says which source has what for which days; forgetting a source deletes it all", async () => {
+test("coverage says which source has what for which days; forgetting a source deletes it all", async () => {
   const { announced, value } = setup();
   await value(
     ingestAs("apple-health", {
@@ -737,7 +737,7 @@ const night = (
   type: "sleep" as const,
 });
 
-await test("sleep stats: debt against the need, bed and wake across midnight, regularity, per window", async () => {
+test("sleep stats: debt against the need, bed and wake across midnight, regularity, per window", async () => {
   const { value } = setup();
   await value(
     ingestAs("withings", {
@@ -780,7 +780,7 @@ await test("sleep stats: debt against the need, bed and wake across midnight, re
   assert.equal(later.windows[0]?.debt_minutes, 30);
 });
 
-await test("two devices' days of one provider stay apart, and the day's value is one of them", async () => {
+test("two devices' days of one provider stay apart, and the day's value is one of them", async () => {
   const { value } = setup();
   await value(
     ingestAs("withings", {
@@ -812,7 +812,7 @@ await test("two devices' days of one provider stay apart, and the day's value is
   assert.equal(days[0]?.value, 8000);
 });
 
-await test("within a batch the last record for a key wins, a deletion included", async () => {
+test("within a batch the last record for a key wins, a deletion included", async () => {
   const { value } = setup();
   await value(
     ingestAs("withings", {
@@ -841,7 +841,7 @@ await test("within a batch the last record for a key wins, a deletion included",
   );
 });
 
-await test("a window deletes only its own provider's records of its kind; a refused record keeps its copy", async () => {
+test("a window deletes only its own provider's records of its kind; a refused record keeps its copy", async () => {
   const { value } = setup();
   await value(
     ingestAs("google-health", {
@@ -922,7 +922,7 @@ await test("a window deletes only its own provider's records of its kind; a refu
   assert.equal(heart.samples.length, 1);
 });
 
-await test("bed and wake come from the moments of the spans, whatever their offsets", async () => {
+test("bed and wake come from the moments of the spans, whatever their offsets", async () => {
   const { value } = setup();
   await value(
     ingestAs("health-connect", {
@@ -959,7 +959,7 @@ await test("bed and wake come from the moments of the spans, whatever their offs
   assert.equal(sessions[0]?.interruptions, 0);
 });
 
-await test("a call from no worker cannot hand records in: the provider is the caller", async () => {
+test("a call from no worker cannot hand records in: the provider is the caller", async () => {
   const { run } = setup();
   const result = await run(
     call(ingest, { records: [weight("w1", "2026-12-01T06:30:00Z", 70)] })
@@ -986,7 +986,7 @@ const everything = (database: ReturnType<typeof databaseInMemory>) =>
     ])
   );
 
-await test("a deleted record keeps its key and day for changes, and nothing of its value or times", async () => {
+test("a deleted record keeps its key and day for changes, and nothing of its value or times", async () => {
   const { database, value } = setup();
   await value(
     ingestAs("withings", {
@@ -1012,7 +1012,7 @@ await test("a deleted record keeps its key and day for changes, and nothing of i
   );
 });
 
-await test("forgetting a provider deletes its rows, sources and cursor; changes say which days to read again", async () => {
+test("forgetting a provider deletes its rows, sources and cursor; changes say which days to read again", async () => {
   const { database, value } = setup();
   await value(
     ingestAs("apple-health", {
@@ -1049,7 +1049,7 @@ await test("forgetting a provider deletes its rows, sources and cursor; changes 
   );
 });
 
-await test("forgetting everything leaves no record, source, device or position, only the days that were forgotten", async () => {
+test("forgetting everything leaves no record, source, device or position, only the days that were forgotten", async () => {
   const { database, run, value } = setup();
   await value(
     ingestAs("withings", {
@@ -1102,7 +1102,7 @@ await test("forgetting everything leaves no record, source, device or position, 
   assert.equal(raw.includes("Sleep Analyzer"), false);
 });
 
-await test("one read spans at most 400 days, so an answer stays bounded", async () => {
+test("one read spans at most 400 days, so an answer stays bounded", async () => {
   const { run } = setup();
   const result = await run(
     call(listDays, { from: "2024-01-01", kinds: ["steps"], to: "2026-01-01" })
@@ -1111,7 +1111,7 @@ await test("one read spans at most 400 days, so an answer stays bounded", async 
   assert.match(String(result.failure), /at most 400/u);
 });
 
-await test("with no priority set, a source's own figure for the day wins, then the most samples", async () => {
+test("with no priority set, a source's own figure for the day wins, then the most samples", async () => {
   const { value } = setup({ settings: { priority: { default: [] } } });
   await value(
     ingestAs("band", {

@@ -1,9 +1,9 @@
 // Chat, clips and what still needs another route, against a stand-in connect: what is sent,
 // what comes back, and that a sign-in without the scope is never sent to Twitch.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   buySubscription,
@@ -31,7 +31,7 @@ const userAlpha = ok({
   data: [{ display_name: "Alpha", id: "11", login: "alpha" }],
 });
 
-await test("a chat message goes as the person to the channel, and a dropped one says why", async () => {
+test("a chat message goes as the person to the channel, and a dropped one says why", async () => {
   gate.clear();
   const { run, sent } = twitch((request) =>
     request.path === "/helix/users"
@@ -72,7 +72,7 @@ await test("a chat message goes as the person to the channel, and a dropped one 
   });
 });
 
-await test("a sign-in without a write's scope asks the person to sign in again, and sends nothing", async () => {
+test("a sign-in without a write's scope asks the person to sign in again, and sends nothing", async () => {
   gate.clear();
   const { run, sent } = twitch(() => ok({ data: [] }), {
     scopes: ["user:read:follows"],
@@ -92,7 +92,7 @@ await test("a sign-in without a write's scope asks the person to sign in again, 
   assert.equal(sent.length, 0);
 });
 
-await test("a channel's clips come back in the worker's shape, a time window passed on", async () => {
+test("a channel's clips come back in the worker's shape, a time window passed on", async () => {
   const { run, sent } = twitch(() =>
     ok({
       data: [
@@ -150,7 +150,7 @@ await test("a channel's clips come back in the worker's shape, a time window pas
   });
 });
 
-await test("clipping a channel asks Twitch for it and hands back where to edit it", async () => {
+test("clipping a channel asks Twitch for it and hands back where to edit it", async () => {
   gate.clear();
   const { run, sent } = twitch((request) =>
     request.path === "/helix/users"
@@ -191,7 +191,7 @@ await test("clipping a channel asks Twitch for it and hands back where to edit i
   });
 });
 
-await test("what needs another route refuses with NotOffered, naming it, and sends nothing", async () => {
+test("what needs another route refuses with NotOffered, naming it, and sends nothing", async () => {
   gate.clear();
   const { run, sent } = twitch(() => ok({}));
   // Those that send or spend refuse first, before anything is asked of the person.

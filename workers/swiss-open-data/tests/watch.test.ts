@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Schema } from "effect";
 import { memoryState } from "iii-effect";
+import { test } from "vitest";
 
 import { Disruption, WarningEvent } from "../src/contracts.ts";
 import { linesOf } from "../src/disruptions.ts";
@@ -20,7 +20,7 @@ const notice = (id: string, lines: string) => ({
   title: `Interrupted service ${id}`,
 });
 
-await test("a new notice is raised once, with its lines; the first check only remembers", async () => {
+test("a new notice is raised once, with its lines; the first check only remembers", async () => {
   const state = memoryState();
   let notices = [notice("1", "Line S9 is")];
   const answers = () => ({
@@ -73,7 +73,7 @@ const alert = (identifier: string) => ({
   },
 });
 
-await test("a new warning is raised with the postcodes whose centre lies in its area", async () => {
+test("a new warning is raised with the postcodes whose centre lies in its area", async () => {
   const state = memoryState();
   let feed = [alert("a")];
   const answers = (sent: Sent) =>
@@ -95,7 +95,7 @@ await test("a new warning is raised with the postcodes whose centre lies in its 
   assert.deepEqual(event.postcodes, ["7250"]);
 });
 
-await test("lines are read the way SBB writes them", () => {
+test("lines are read the way SBB writes them", () => {
   assert.deepEqual(
     linesOf("x. Lines TGV, IC1, IC5, R1 and S41 are affected. Allow"),
     ["TGV", "IC1", "IC5", "R1", "S41"]
@@ -128,15 +128,15 @@ const raisedAfterFailing = async (code: "TIMEOUT" | "FORBIDDEN") => {
   assert.equal(retried.raised.length, 1);
 };
 
-await test("a notice whose event timed out is raised at the next check", async () => {
+test("a notice whose event timed out is raised at the next check", async () => {
   await raisedAfterFailing("TIMEOUT");
 });
 
-await test("a notice whose event the engine refused is raised at the next check", async () => {
+test("a notice whose event the engine refused is raised at the next check", async () => {
   await raisedAfterFailing("FORBIDDEN");
 });
 
-await test("a watch turned off forgets, so turning it on again only remembers", async () => {
+test("a watch turned off forgets, so turning it on again only remembers", async () => {
   const state = memoryState();
   let notices = [notice("1", "Line S9 is")];
   const answers = () => ({

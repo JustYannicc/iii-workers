@@ -2,10 +2,10 @@
 // written and cleared by filter, ranges cleared together, a spreadsheet read by filter, and one
 // made.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   batchClearValues,
@@ -19,7 +19,7 @@ import { functions, ID } from "./harness.ts";
 
 const BASE = `/v4/spreadsheets/${ID}`;
 
-await test("each kind of filter is sent in Google's own shape", async () => {
+test("each kind of filter is sent in Google's own shape", async () => {
   const { run, sent } = withConnect(functions(), {
     body: { spreadsheetId: ID, valueRanges: [] },
     status: 200,
@@ -78,7 +78,7 @@ await test("each kind of filter is sent in Google's own shape", async () => {
   ]);
 });
 
-await test("values read by filter come in Google's order under the shared cap", async () => {
+test("values read by filter come in Google's order under the shared cap", async () => {
   const { run } = withConnect(functions(2), {
     body: {
       spreadsheetId: ID,
@@ -109,7 +109,7 @@ await test("values read by filter come in Google's order under the shared cap", 
   );
 });
 
-await test("values written by filter send each filter with its rows, RAW unless asked", async () => {
+test("values written by filter send each filter with its rows, RAW unless asked", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       responses: [
@@ -150,7 +150,7 @@ await test("values written by filter send each filter with its rows, RAW unless 
   });
 });
 
-await test("clearing several ranges, or what filters select, is one request each", async () => {
+test("clearing several ranges, or what filters select, is one request each", async () => {
   const { run, sent } = withConnect(functions(), {
     body: { clearedRanges: ["Sheet1!A1:B2", "Q1!C3"], spreadsheetId: ID },
     status: 200,
@@ -184,7 +184,7 @@ await test("clearing several ranges, or what filters select, is one request each
   });
 });
 
-await test("a spreadsheet read by filter asks for formatted values only, and caps them", async () => {
+test("a spreadsheet read by filter asks for formatted values only, and caps them", async () => {
   const { run, sent } = withConnect(functions(3), {
     body: {
       properties: { title: "Budget" },
@@ -233,7 +233,7 @@ await test("a spreadsheet read by filter asks for formatted values only, and cap
   ]);
 });
 
-await test("making a spreadsheet sends its title, locale and tabs, and answers what it is", async () => {
+test("making a spreadsheet sends its title, locale and tabs, and answers what it is", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       properties: {

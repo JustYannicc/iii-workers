@@ -1,9 +1,9 @@
 // The functions that list, change, move, import and delete events, against a stand-in for connect:
 // what is sent to Google Calendar and what comes back.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   createEvent,
@@ -40,7 +40,7 @@ const occurrence = {
 };
 const { recurrence: _none, ...single } = occurrence;
 
-await test("a calendar's list gives repeating events once with their recurrence, unless asked for each occurrence", async () => {
+test("a calendar's list gives repeating events once with their recurrence, unless asked for each occurrence", async () => {
   const { run, sent } = withConnect(
     functions(),
     google((asked) =>
@@ -83,7 +83,7 @@ await test("a calendar's list gives repeating events once with their recurrence,
   });
 });
 
-await test("a repeating event's occurrences come from its instances", async () => {
+test("a repeating event's occurrences come from its instances", async () => {
   const { run, sent } = withConnect(
     functions(),
     google(() => ({ items: [single] }))
@@ -97,7 +97,7 @@ await test("a repeating event's occurrences come from its instances", async () =
   assert.equal(result.success.events[0]?.id, "yoga1_20261216T230000Z");
 });
 
-await test("a repeating event with a moment and no time zone asks the calendar for its zone", async () => {
+test("a repeating event with a moment and no time zone asks the calendar for its zone", async () => {
   const { run, sent } = withConnect(
     functions(),
     google((asked) =>
@@ -136,7 +136,7 @@ await test("a repeating event with a moment and no time zone asks the calendar f
   assert.ok(refused._tag === "Failure");
 });
 
-await test("changing the guests keeps the answers of those kept, and only given fields are sent", async () => {
+test("changing the guests keeps the answers of those kept, and only given fields are sent", async () => {
   const { run, sent } = withConnect(
     functions(),
     google(() => series)
@@ -179,7 +179,7 @@ await test("changing the guests keeps the answers of those kept, and only given 
   );
 });
 
-await test("deleting, moving, importing and quick-adding send what Google asks for", async () => {
+test("deleting, moving, importing and quick-adding send what Google asks for", async () => {
   const { run, sent } = withConnect(
     functions(),
     google((asked) => (asked.method === "DELETE" ? "" : series))
@@ -232,7 +232,7 @@ await test("deleting, moving, importing and quick-adding send what Google asks f
   assert.deepEqual(at(sent[2]?.body, "start"), { date: "2026-12-10" });
 });
 
-await test("a destination that is not a calendar id never reaches Google", async () => {
+test("a destination that is not a calendar id never reaches Google", async () => {
   const { run, sent } = withConnect(
     functions(),
     google(() => series)

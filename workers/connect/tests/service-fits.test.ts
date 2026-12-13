@@ -1,9 +1,9 @@
 // What some services ask of a request or a token answer that the rest do not: a token answer whose
 // scope is a list (Twitch), and the OAuth app's client id on every request (Twitch's Client-Id).
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Exit } from "effect";
+import { test } from "vitest";
 
 import type { OAuthService } from "../src/contracts.ts";
 import { listAccountsLive, requestLive } from "../src/functions.ts";
@@ -13,7 +13,7 @@ import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
 
-await test("a token answer whose scope is a list signs in and renews", async () => {
+test("a token answer whose scope is a list signs in and renews", async () => {
   const { close, run } = open(makeWorld());
   provider.scopeAsList = true;
   const exit = await run(
@@ -40,7 +40,7 @@ await test("a token answer whose scope is a list signs in and renews", async () 
   assert.ok(provider.refreshes > 0);
 });
 
-await test("an API that wants the app's client id gets it on every request, as the account's own", async () => {
+test("an API that wants the app's client id gets it on every request, as the account's own", async () => {
   const twitchLike: OAuthService = {
     ...provider.service,
     api: { ...provider.service.api, client_id_header: "Client-Id" },
@@ -91,7 +91,7 @@ await test("an API that wants the app's client id gets it on every request, as t
   );
 });
 
-await test("only a service signed in to with an OAuth app may ask for its client id", () => {
+test("only a service signed in to with an OAuth app may ask for its client id", () => {
   const { api } = provider.service;
   assert.match(
     whyNot({

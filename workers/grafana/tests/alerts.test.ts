@@ -1,9 +1,9 @@
 // Alert rules and their state, firing alerts, and silences.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Schema } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   createSilence,
@@ -61,7 +61,7 @@ const rules = ok({
   status: "success",
 });
 
-await test("alert rules come with their state, recording rules left out", async () => {
+test("alert rules come with their state, recording rules left out", async () => {
   const { run } = grafana({
     "GET /api/prometheus/grafana/api/v1/rules": rules,
   });
@@ -92,7 +92,7 @@ await test("alert rules come with their state, recording rules left out", async 
   ]);
 });
 
-await test("asking for one state asks Grafana for it, and filters here for a Grafana that ignores it", async () => {
+test("asking for one state asks Grafana for it, and filters here for a Grafana that ignores it", async () => {
   const { run, sent } = grafana({
     "GET /api/prometheus/grafana/api/v1/rules": rules,
   });
@@ -108,7 +108,7 @@ await test("asking for one state asks Grafana for it, and filters here for a Gra
   );
 });
 
-await test("a rule's firing count comes from Grafana's totals when it sends them", async () => {
+test("a rule's firing count comes from Grafana's totals when it sends them", async () => {
   const { run } = grafana({
     "GET /api/prometheus/grafana/api/v1/rules": ok({
       data: {
@@ -137,7 +137,7 @@ await test("a rule's firing count comes from Grafana's totals when it sends them
   assert.equal(result.success.rules[0]?.firing, 3);
 });
 
-await test("one rule is read in full, with the text of each query", async () => {
+test("one rule is read in full, with the text of each query", async () => {
   const { run } = grafana({
     "GET /api/v1/provisioning/alert-rules/r1": ok({
       annotations: { summary: "p99 above 1s" },
@@ -206,7 +206,7 @@ const alert = (name: string, silencedBy: string[]) => ({
   },
 });
 
-await test("firing alerts are asked of Grafana's Alertmanager and matched on labels here", async () => {
+test("firing alerts are asked of Grafana's Alertmanager and matched on labels here", async () => {
   const { run, sent } = grafana({
     "GET /api/alertmanager/grafana/api/v2/alerts": ok([
       alert("High latency", []),
@@ -231,7 +231,7 @@ await test("firing alerts are asked of Grafana's Alertmanager and matched on lab
   ]);
 });
 
-await test("a silence starts now, lasts the minutes asked, and says who made it", async () => {
+test("a silence starts now, lasts the minutes asked, and says who made it", async () => {
   const { run, sent } = grafana({
     "POST /api/alertmanager/grafana/api/v2/silences": ok({ silenceID: "s2" }),
   });
@@ -269,7 +269,7 @@ await test("a silence starts now, lasts the minutes asked, and says who made it"
   assert.equal(result.success.endsAt, endsAt);
 });
 
-await test("a silence longer than the setting allows is refused and nothing is sent", async () => {
+test("a silence longer than the setting allows is refused and nothing is sent", async () => {
   const { run, sent } = grafana({}, { longestSilenceHours: 1 });
   const result = await run(
     call(createSilence, {
@@ -284,7 +284,7 @@ await test("a silence longer than the setting allows is refused and nothing is s
   assert.deepEqual(sent, []);
 });
 
-await test("expiring a silence deletes it by id", async () => {
+test("expiring a silence deletes it by id", async () => {
   const { run, sent } = grafana({
     "DELETE /api/alertmanager/grafana/api/v2/silence/s2": ok({
       message: "silence deleted",

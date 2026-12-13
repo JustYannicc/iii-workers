@@ -1,10 +1,10 @@
 // The writes on a test worker with a stand-in for connect: exactly what they ask Trello to change,
 // and nothing that was not given. No engine, no connect, no Trello.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   createCardLive,
@@ -18,7 +18,7 @@ const functions = serve(createCardLive, updateCardLive, createCommentLive);
 const LABEL = "5abbe4b7ddc1b351ef961430";
 const OTHER_LABEL = "5abbe4b7ddc1b351ef961431";
 
-await test("creating a card sends only the given fields, with Trello's names and joined ids", async () => {
+test("creating a card sends only the given fields, with Trello's names and joined ids", async () => {
   const { run, sent } = withConnect(functions, { body: CARD, status: 200 });
   const result = await run(
     call(createCard, {
@@ -47,7 +47,7 @@ await test("creating a card sends only the given fields, with Trello's names and
   assert.equal(result.success.id, CARD.id);
 });
 
-await test("a card without a title is refused before anything is sent", async () => {
+test("a card without a title is refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions, { body: CARD, status: 200 });
   const result = await run(
     call(createCard, { list_id: CARD.idList, name: "" })
@@ -56,7 +56,7 @@ await test("a card without a title is refused before anything is sent", async ()
   assert.deepEqual(sent, []);
 });
 
-await test("updating a card moves, archives and clears only what was asked", async () => {
+test("updating a card moves, archives and clears only what was asked", async () => {
   const { run, sent } = withConnect(functions, { body: CARD, status: 200 });
   await run(
     call(updateCard, {
@@ -84,14 +84,14 @@ await test("updating a card moves, archives and clears only what was asked", asy
   ]);
 });
 
-await test("an update that changes nothing is refused before anything is sent", async () => {
+test("an update that changes nothing is refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions, { body: CARD, status: 200 });
   const result = await run(call(updateCard, { account: "work", id: CARD.id }));
   assert.ok(result._tag === "Failure");
   assert.deepEqual(sent, []);
 });
 
-await test("a comment goes on the card, and comes back as its text, time and id", async () => {
+test("a comment goes on the card, and comes back as its text, time and id", async () => {
   const { run, sent } = withConnect(functions, {
     body: {
       data: { card: { id: CARD.id }, text: "Looks good" },

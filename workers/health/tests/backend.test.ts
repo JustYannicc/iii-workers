@@ -1,11 +1,11 @@
 // What sits around the store: the start check that the database worker keeps values out of the
 // engine's traces, and `health/testing`'s drainPull, which sources test their pull with.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import { pullContract } from "../src/backend.ts";
 import type { HealthRecord, SampleRecord } from "../src/backend.ts";
@@ -66,7 +66,7 @@ const engine = (copies: "payloads" | "nothing" | "no span") => {
   );
 };
 
-await test("health refuses to start while the database worker copies payloads into traces", async () => {
+test("health refuses to start while the database worker copies payloads into traces", async () => {
   const result = await run(
     engine("payloads"),
     probeTraces({ settle: "10 millis", wait: "1 second" })
@@ -77,7 +77,7 @@ await test("health refuses to start while the database worker copies payloads in
   assert.match(result.failure.message, /III_DISABLE_TRACE_PAYLOADS=1/u);
 });
 
-await test("health starts when the probe's trace holds no value", async () => {
+test("health starts when the probe's trace holds no value", async () => {
   const result = await run(
     engine("nothing"),
     probeTraces({ settle: "10 millis", wait: "1 second" })
@@ -87,7 +87,7 @@ await test("health starts when the probe's trace holds no value", async () => {
   });
 });
 
-await test("when the engine keeps no span of the probe, health says it could not tell", async () => {
+test("when the engine keeps no span of the probe, health says it could not tell", async () => {
   const result = await run(
     engine("no span"),
     probeTraces({ settle: "10 millis", wait: "500 millis" })
@@ -109,7 +109,7 @@ const sample = (key: string, unit?: string): HealthRecord => {
   return record;
 };
 
-await test("drainPull follows a source's cursor to the end and names what the layer would refuse", async () => {
+test("drainPull follows a source's cursor to the end and names what the layer would refuse", async () => {
   const source = serve(
     implement(pullContract("example"), ({ cursor }) =>
       Effect.succeed({
@@ -132,7 +132,7 @@ await test("drainPull follows a source's cursor to the end and names what the la
   assert.match(result.success.refused[0]?.reason ?? "", /furlong/u);
 });
 
-await test("drainPull fails a source that never stops saying there is more", async () => {
+test("drainPull fails a source that never stops saying there is more", async () => {
   const source = serve(
     implement(pullContract("endless"), () =>
       Effect.succeed({ account: "", cursor: "x", more: true, records: [] })

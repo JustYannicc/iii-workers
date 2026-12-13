@@ -2,9 +2,9 @@
 // entry, a wider range or a new data key is a change in both places, so it is seen.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
 
 import { Schema } from "effect";
+import { test } from "vitest";
 
 import { EVERYDAY, Everyday } from "../src/everyday.ts";
 
@@ -14,7 +14,7 @@ const reviewed = Schema.decodeUnknownSync(Schema.Array(Everyday))(
   )
 );
 
-await test("the everyday defaults are the reviewed copy, entry by entry and key by key", () => {
+test("the everyday defaults are the reviewed copy, entry by entry and key by key", () => {
   assert.deepEqual(
     EVERYDAY.map((entry) => entry.action),
     reviewed.map((entry) => entry.action),

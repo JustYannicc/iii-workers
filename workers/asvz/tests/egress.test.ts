@@ -6,9 +6,9 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import { createConnection, createServer as createNetServer } from "node:net";
-import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
+import { test } from "vitest";
 
 import { AsvzUnavailable, ExitNodeRequired } from "../src/contracts.ts";
 import { Public, publicLayer } from "../src/http.ts";
@@ -65,7 +65,7 @@ const send = async (setting: string) =>
     ).pipe(Effect.provide(Layer.fresh(publicLayer(origins))), Effect.scoped)
   );
 
-await test("with the exit node's proxy set, the request goes through it and nowhere else", async () => {
+test("with the exit node's proxy set, the request goes through it and nowhere else", async () => {
   const result = await send(`http://127.0.0.1:${proxyPort}`);
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(result.success, {
@@ -78,7 +78,7 @@ await test("with the exit node's proxy set, the request goes through it and nowh
   assert.deepEqual(direct, []);
 });
 
-await test("without a proxy, nothing is sent", async () => {
+test("without a proxy, nothing is sent", async () => {
   const result = await send("");
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ExitNodeRequired
@@ -86,7 +86,7 @@ await test("without a proxy, nothing is sent", async () => {
   assert.deepEqual(direct, []);
 });
 
-await test("with the proxy down, the call fails and nothing goes out directly", async () => {
+test("with the proxy down, the call fails and nothing goes out directly", async () => {
   await close(proxy);
   const result = await send(`http://127.0.0.1:${proxyPort}`);
   assert.ok(
@@ -96,7 +96,7 @@ await test("with the proxy down, the call fails and nothing goes out directly", 
   await close(asvz);
 });
 
-await test("over HTTPS the tunnel goes through the proxy too: refused there, the call fails and nothing goes direct", async () => {
+test("over HTTPS the tunnel goes through the proxy too: refused there, the call fails and nothing goes direct", async () => {
   // A proxy that refuses every tunnel, as one whose exit node is down does.
   const tunnels: string[] = [];
   const refusing = createServer();
@@ -148,7 +148,7 @@ await test("over HTTPS the tunnel goes through the proxy too: refused there, the
   target.close();
 });
 
-await test("through the route's SOCKS5 proxy, host names are resolved at the exit node, not here", async () => {
+test("through the route's SOCKS5 proxy, host names are resolved at the exit node, not here", async () => {
   // A minimal SOCKS5 server, as a userspace tailscaled offers: no auth, CONNECT only. It records
   // the target it was given and joins it to the stand-in ASVZ, whatever the name.
   const targets: string[] = [];

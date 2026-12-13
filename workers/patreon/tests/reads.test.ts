@@ -1,10 +1,10 @@
 // What a patron reads on patreon.com that the API does not give an app: each function refuses with
 // NotOffered naming the web sessions route, sends nothing to Patreon, and says it only reads.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   getNotificationSettings,
@@ -21,7 +21,7 @@ import {
 } from "../src/contracts.ts";
 import { description, identity, served } from "./fixtures.ts";
 
-await test("every read Patreon's API does not give refuses with NotOffered, and sends nothing", async () => {
+test("every read Patreon's API does not give refuses with NotOffered, and sends nothing", async () => {
   const { run, sent } = withConnect(served(), identity(), {
     service: description,
   });
@@ -47,7 +47,7 @@ await test("every read Patreon's API does not give refuses with NotOffered, and 
   assert.equal(sent.length, 0);
 });
 
-await test("the reads say they change nothing", () => {
+test("the reads say they change nothing", () => {
   for (const contract of [
     listPosts,
     listComments,

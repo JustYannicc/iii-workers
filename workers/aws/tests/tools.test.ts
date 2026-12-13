@@ -2,10 +2,10 @@
 // worker refuses for an agent, sending nothing.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
 import { payloadsOffTraces } from "iii-effect/private";
+import { test } from "vitest";
 
 import {
   applicationsList,
@@ -32,7 +32,7 @@ import { rpc, standIn } from "./stand-in.ts";
 const toMcp = (sent: ReturnType<typeof standIn>["sent"]) =>
   sent.filter((each) => each.sign !== undefined);
 
-await test("aws___get_tasks opens a session and calls the tool, every request signed as the chosen role", async () => {
+test("aws___get_tasks opens a session and calls the tool, every request signed as the chosen role", async () => {
   const { run, sent } = standIn({ stream: true });
   const result = await run(
     call(getTasks, {
@@ -78,7 +78,7 @@ await test("aws___get_tasks opens a session and calls the tool, every request si
   assert.equal(lastRoles?.query?.account_id, "123456789012");
 });
 
-await test("without an account, only a saved default fills it; without one nothing is sent", async () => {
+test("without an account, only a saved default fills it; without one nothing is sent", async () => {
   const { run, sent } = standIn();
   const none = await run(call(getTasks, { arguments: {} }));
   assert.ok(none._tag === "Failure" && none.failure instanceof ChooseTarget);
@@ -89,7 +89,7 @@ await test("without an account, only a saved default fills it; without one nothi
   assert.equal(filled.success.ran.role, "Admin");
 });
 
-await test("an account with one role needs no role named; one with two does", async () => {
+test("an account with one role needs no role named; one with two does", async () => {
   const { run } = standIn();
   const one = await run(
     call(getTasks, { arguments: {}, aws_account: "shop-prod" })
@@ -102,7 +102,7 @@ await test("an account with one role needs no role named; one with two does", as
   assert.ok(two._tag === "Failure" && two.failure instanceof ChooseTarget);
 });
 
-await test("what the portal does that an agent may not say why, and send nothing", async () => {
+test("what the portal does that an agent may not say why, and send nothing", async () => {
   const { run, sent } = standIn();
   const target = { aws_account: "Sandbox", role: "Admin" };
   const opened = await run(call(consoleOpen, target));
@@ -136,7 +136,7 @@ await test("what the portal does that an agent may not say why, and send nothing
   assert.equal(sent.length, 0);
 });
 
-await test("signing in asks connect for the link; a connect that does not know AWS says so", async () => {
+test("signing in asks connect for the link; a connect that does not know AWS says so", async () => {
   const { run } = standIn({ unknown: true });
   const result = await run(call(signIn, {}));
   assert.ok(
@@ -144,7 +144,7 @@ await test("signing in asks connect for the link; a connect that does not know A
   );
 });
 
-await test("the worker keeps function payloads out of traces", async () => {
+test("the worker keeps function payloads out of traces", async () => {
   assert.equal(payloadsOffTraces(), true);
   const entry = await readFile(
     new URL("../src/index.ts", import.meta.url),

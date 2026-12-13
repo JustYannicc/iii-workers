@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { SignInRequired } from "connect/contracts";
 import { withConnect } from "connect/testing";
@@ -16,6 +15,7 @@ import {
   ROUTE_LEAD,
 } from "messages/backend";
 import * as hub from "messages/contracts";
+import { test } from "vitest";
 
 import { attachmentId } from "../src/beeper.ts";
 import * as c from "../src/contracts.ts";
@@ -82,7 +82,7 @@ const standIn = (answer: Reply = beeper) => {
   };
 };
 
-await test("lists accounts with the network's state in the model's words", async () => {
+test("lists accounts with the network's state in the model's words", async () => {
   const { run, sent } = standIn();
   const result = await run(call(c.accounts, {}));
   assert.ok(result._tag === "Success");
@@ -100,7 +100,7 @@ await test("lists accounts with the network's state in the model's words", async
   });
 });
 
-await test("lists one account's chats, and filters through Beeper's chat search", async () => {
+test("lists one account's chats, and filters through Beeper's chat search", async () => {
   const plain = standIn();
   const listed = await plain.run(call(c.chats, { account: "whatsapp" }));
   assert.ok(listed._tag === "Success");
@@ -125,7 +125,7 @@ await test("lists one account's chats, and filters through Beeper's chat search"
   });
 });
 
-await test("lists a chat's messages newest first, an attachment named by its message, never its address", async () => {
+test("lists a chat's messages newest first, an attachment named by its message, never its address", async () => {
   const { run } = standIn();
   const result = await run(call(c.list, { chat: ROOM }));
   assert.ok(result._tag === "Success");
@@ -136,7 +136,7 @@ await test("lists a chat's messages newest first, an attachment named by its mes
   assert.ok(!JSON.stringify(result.success).includes("mxc://"));
 });
 
-await test("sends a file by uploading it first, and answers with the pending id", async () => {
+test("sends a file by uploading it first, and answers with the pending id", async () => {
   const { run, sent } = standIn();
   const result = await run(
     call(c.send, {
@@ -172,7 +172,7 @@ await test("sends a file by uploading it first, and answers with the pending id"
   });
 });
 
-await test("creates a group, renames and times out a chat, with the fields Beeper names", async () => {
+test("creates a group, renames and times out a chat, with the fields Beeper names", async () => {
   const created = standIn();
   const group = await created.run(
     call(c.create, {
@@ -201,7 +201,7 @@ await test("creates a group, renames and times out a chat, with the fields Beepe
   });
 });
 
-await test("arranging a chat PATCHes only where it sits for the owner", async () => {
+test("arranging a chat PATCHes only where it sits for the owner", async () => {
   const arranged = standIn();
   const result = await arranged.run(
     call(c.arrange, { archived: true, chat: ROOM, muted: false, pinned: true })
@@ -215,7 +215,7 @@ await test("arranging a chat PATCHes only where it sits for the owner", async ()
   });
 });
 
-await test("deletes for everyone unless told otherwise, and takes a reaction away by its key", async () => {
+test("deletes for everyone unless told otherwise, and takes a reaction away by its key", async () => {
   const deleted = standIn();
   await deleted.run(call(c.remove, { chat: ROOM, message: "m1" }));
   assert.deepEqual(deleted.sent.at(-1)?.query, { forEveryone: "true" });
@@ -231,7 +231,7 @@ await test("deletes for everyone unless told otherwise, and takes a reaction awa
   );
 });
 
-await test("an attachment's bytes come from the address in its message; a made-up id or a file too large is refused", async () => {
+test("an attachment's bytes come from the address in its message; a made-up id or a file too large is refused", async () => {
   const photo = attachmentId(ROOM, "m2", 0);
   const fetched = standIn();
   const result = await fetched.run(call(c.attachment, { attachment: photo }));
@@ -261,7 +261,7 @@ await test("an attachment's bytes come from the address in its message; a made-u
   assert.deepEqual(madeUp.sent, []);
 });
 
-await test("an account that needs a person says where to go, as BackendUnavailable", async () => {
+test("an account that needs a person says where to go, as BackendUnavailable", async () => {
   const { run } = standIn(
     new SignInRequired({
       account: "work",
@@ -325,24 +325,22 @@ const refusals = [
     write: call(c.forward, { chat: ROOM, from_chat: SMS, message: "m1" }),
   },
 ] as const;
-await Promise.all(
-  refusals.map(async (each) => {
-    await test(`${each.what} is refused, naming ${each.route === "another_route" ? "the route that does it" : "why nothing can"}`, async () => {
-      const { run, sent } = standIn();
-      const result = await run(each.write);
-      assert.ok(
-        result._tag === "Failure" && result.failure instanceof NotSupported,
-        JSON.stringify(result)
-      );
-      assert.equal(result.failure.route, each.route);
-      assert.ok(result.failure.reason.startsWith(ROUTE_LEAD[each.route]));
-      // At most the chat is read, to know its network; nothing is written.
-      assert.ok(sent.every((one) => one.method === "GET"));
-    });
-  })
-);
+for (const each of refusals) {
+  test(`${each.what} is refused, naming ${each.route === "another_route" ? "the route that does it" : "why nothing can"}`, async () => {
+    const { run, sent } = standIn();
+    const result = await run(each.write);
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotSupported,
+      JSON.stringify(result)
+    );
+    assert.equal(result.failure.route, each.route);
+    assert.ok(result.failure.reason.startsWith(ROUTE_LEAD[each.route]));
+    // At most the chat is read, to know its network; nothing is written.
+    assert.ok(sent.every((one) => one.method === "GET"));
+  });
+}
 
-await test("a reminder takes the chat id as messages gave it, and refuses another backend's chat", async () => {
+test("a reminder takes the chat id as messages gave it, and refuses another backend's chat", async () => {
   const set = standIn();
   await set.run(
     call(c.remind, {
@@ -363,7 +361,7 @@ await test("a reminder takes the chat id as messages gave it, and refuses anothe
   assert.deepEqual(foreign.sent, []);
 });
 
-await test("what a chat's network does not allow is refused before Beeper is asked to do it", async () => {
+test("what a chat's network does not allow is refused before Beeper is asked to do it", async () => {
   const { run, sent } = standIn();
   const result = await run(
     call(c.edit, { chat: SMS, message: "m1", text: "fixed" })
@@ -377,7 +375,7 @@ await test("what a chat's network does not allow is refused before Beeper is ask
   assert.ok(!sent.some((each) => each.method === "PUT"));
 });
 
-await test("what Beeper cannot do is refused for the chat's network: another route where the network allows it", async () => {
+test("what Beeper cannot do is refused for the chat's network: another route where the network allows it", async () => {
   const onWhatsApp = await standIn().run(
     call(c.pin, { chat: ROOM, message: "m1", pinned: true })
   );
@@ -483,7 +481,7 @@ const SENDS: readonly SendCall[] = [
 /** Every contract served, as the registry reads it. */
 const specs = functions.map((each) => each.spec);
 
-await test("the tables hold every function the hub calls, and the sends are exactly the writes marked as sending, each approved at its hub function", () => {
+test("the tables hold every function the hub calls, and the sends are exactly the writes marked as sending, each approved at its hub function", () => {
   // Beside them: the person's reminders and the worker's own look.
   const own = new Set([c.remind.id, c.unremind.id, c.look.id]);
   assert.deepEqual(
@@ -520,7 +518,7 @@ await test("the tables hold every function the hub calls, and the sends are exac
   assert.ok(!specs.some((spec) => spec.id.endsWith("::describe")));
 });
 
-await test("every read the hub calls answers only the hub: a call from anywhere else is refused, and nothing reaches Beeper", async () => {
+test("every read the hub calls answers only the hub: a call from anywhere else is refused, and nothing reaches Beeper", async () => {
   // Each on its own stand-in, so what one sent cannot hide in another's.
   const outcomes = await Promise.all(
     READS.map(async (each) => {
@@ -539,7 +537,7 @@ await test("every read the hub calls answers only the hub: a call from anywhere 
   }
 });
 
-await test("every send answers the hub, which asked the person, and reaches Beeper's stand-in; any other caller is refused, and nothing reaches Beeper", async () => {
+test("every send answers the hub, which asked the person, and reaches Beeper's stand-in; any other caller is refused, and nothing reaches Beeper", async () => {
   const outcomes = await Promise.all(
     SENDS.flatMap((each) =>
       (["hub", "nowhere"] as const).map(async (from) => {

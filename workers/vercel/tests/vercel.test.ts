@@ -2,12 +2,12 @@
 // what they make of answers shaped as Vercel's API reference shows them. No engine, no connect,
 // no Vercel.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect as connectStandIn } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Schema } from "effect";
 import { call, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   deploymentEvents,
@@ -48,7 +48,7 @@ const withConnect = (answer: Answer | ((sent: Sent) => Answer)) =>
 
 const ok = (body: unknown): Answer => ({ body, status: 200 });
 
-await test("the user is read from /v2/user and keeps the contract's fields", async () => {
+test("the user is read from /v2/user and keeps the contract's fields", async () => {
   const { run, sent } = withConnect(
     ok({
       user: {
@@ -76,7 +76,7 @@ await test("the user is read from /v2/user and keeps the contract's fields", asy
   });
 });
 
-await test("teams come in pages: the cursor is Vercel's until, and its next marker becomes next_cursor", async () => {
+test("teams come in pages: the cursor is Vercel's until, and its next marker becomes next_cursor", async () => {
   const { run, sent } = withConnect(
     ok({
       pagination: { count: 2, next: 1_700_000_000_000, prev: null },
@@ -96,7 +96,7 @@ await test("teams come in pages: the cursor is Vercel's until, and its next mark
   );
 });
 
-await test("a team named by slug is sent as slug, one named by id as teamId, and none as neither", async () => {
+test("a team named by slug is sent as slug, one named by id as teamId, and none as neither", async () => {
   const { run, sent } = withConnect(
     ok({ pagination: { count: 0, next: null, prev: null }, projects: [] })
   );
@@ -147,7 +147,7 @@ const PROJECT = {
   },
 };
 
-await test("a project's continuation token is passed back as from, and its variables never come out", async () => {
+test("a project's continuation token is passed back as from, and its variables never come out", async () => {
   const { run, sent } = withConnect(
     ok({
       pagination: { count: 1, next: "tok_2", prev: null },
@@ -170,7 +170,7 @@ await test("a project's continuation token is passed back as from, and its varia
   assert.ok(!("env" in (project ?? {})));
 });
 
-await test("a project is read by name, with the name passed through encodeURIComponent", async () => {
+test("a project is read by name, with the name passed through encodeURIComponent", async () => {
   const { run, sent } = withConnect(ok(PROJECT));
   const result = await run(
     call(getProject, { project: "shop.web", team: "acme" })
@@ -187,7 +187,7 @@ await test("a project is read by name, with the name passed through encodeURICom
   assert.equal(result.success.id, "prj_1");
 });
 
-await test("names that would move the request elsewhere are refused by the contract", () => {
+test("names that would move the request elsewhere are refused by the contract", () => {
   const valid = Schema.is(getProject.input);
   assert.equal(valid({ project: "shop" }), true);
   for (const project of ["..", ".", "a/b", "a?b", ""]) {
@@ -199,7 +199,7 @@ await test("names that would move the request elsewhere are refused by the contr
   );
 });
 
-await test("deployments are listed newest first with their id and commit, whatever git host", async () => {
+test("deployments are listed newest first with their id and commit, whatever git host", async () => {
   const { run, sent } = withConnect(
     ok({
       deployments: [
@@ -272,7 +272,7 @@ await test("deployments are listed newest first with their id and commit, whatev
   assert.deepEqual(ready?.commit, { ref: "feature" });
 });
 
-await test("a deployment is read by its address; one without a commit has none", async () => {
+test("a deployment is read by its address; one without a commit has none", async () => {
   const { run, sent } = withConnect(
     ok({
       alias: ["shop.example.com"],
@@ -297,7 +297,7 @@ await test("a deployment is read by its address; one without a commit has none",
   assert.ok(!("commit" in result.success));
 });
 
-await test("the build log is read from the end by default, without following, and comes out oldest first", async () => {
+test("the build log is read from the end by default, without following, and comes out oldest first", async () => {
   const { run, sent } = withConnect(
     ok([
       { created: 3, payload: { text: "Error: exited with 1" }, type: "stderr" },
@@ -330,7 +330,7 @@ await test("the build log is read from the end by default, without following, an
   ]);
 });
 
-await test("read from the start, the build log keeps Vercel's order", async () => {
+test("read from the start, the build log keeps Vercel's order", async () => {
   const { run, sent } = withConnect(
     ok([
       { created: 0, text: "Cloning", type: "stdout" },
@@ -352,7 +352,7 @@ await test("read from the start, the build log keeps Vercel's order", async () =
   );
 });
 
-await test("an alias-assigned event, which has date instead of created, does not break the log", async () => {
+test("an alias-assigned event, which has date instead of created, does not break the log", async () => {
   const { run } = withConnect(
     ok([
       {
@@ -373,7 +373,7 @@ await test("an alias-assigned event, which has date instead of created, does not
   ]);
 });
 
-await test("variables set only for custom environments say which, and hidden production ones are counted", async () => {
+test("variables set only for custom environments say which, and hidden production ones are counted", async () => {
   const { run } = withConnect(
     ok({
       envs: [
@@ -403,7 +403,7 @@ await test("variables set only for custom environments say which, and hidden pro
   });
 });
 
-await test("environment variables are listed by name and environment, never with a value", async () => {
+test("environment variables are listed by name and environment, never with a value", async () => {
   const { run, sent } = withConnect(
     ok({
       envs: [
@@ -453,7 +453,7 @@ await test("environment variables are listed by name and environment, never with
   assert.ok(!JSON.stringify(result.success).includes("withheld"));
 });
 
-await test("a project with one variable may be answered with the variable itself", async () => {
+test("a project with one variable may be answered with the variable itself", async () => {
   const { run } = withConnect(
     ok({
       key: "ONLY",
@@ -469,7 +469,7 @@ await test("a project with one variable may be answered with the variable itself
   ]);
 });
 
-await test("an answer Vercel refuses reaches the caller as a typed failure with Vercel's reason", async () => {
+test("an answer Vercel refuses reaches the caller as a typed failure with Vercel's reason", async () => {
   const { run } = withConnect({
     body: {
       error: {

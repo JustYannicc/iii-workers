@@ -1,8 +1,8 @@
 // Requests as an account: where the token may go, how it renews, and what a dead sign-in does.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Deferred, Effect, Exit, Fiber, Option, Predicate } from "effect";
+import { test } from "vitest";
 
 import {
   accountsOf,
@@ -75,7 +75,7 @@ const afterNotice = <A, E, R>(
     }
   });
 
-await test("a request carries the account's token and returns the service's answer", async () => {
+test("a request carries the account's token and returns the service's answer", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* plain() {
@@ -116,7 +116,7 @@ await test("a request carries the account's token and returns the service's answ
   });
 });
 
-await test("the token is sent to the service's own origin only", () => {
+test("the token is sent to the service's own origin only", () => {
   assert.equal(refused("https://evil.example.com/steal"), "RequestRefused");
   assert.equal(refused("//evil.example.com/steal"), "RequestRefused");
   assert.equal(refused("/\\evil.example.com"), "RequestRefused");
@@ -124,7 +124,7 @@ await test("the token is sent to the service's own origin only", () => {
   assert.equal(refused("/api/me"), "Success");
 });
 
-await test("an expired token is renewed once, however many calls wait for it", async () => {
+test("an expired token is renewed once, however many calls wait for it", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   provider.lifetime = 1;
@@ -155,7 +155,7 @@ await test("an expired token is renewed once, however many calls wait for it", a
   });
 });
 
-await test("a token the service refuses early is renewed and the request sent again", async () => {
+test("a token the service refuses early is renewed and the request sent again", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* refusedEarly() {
@@ -171,7 +171,7 @@ await test("a token the service refuses early is renewed and the request sent ag
   assert.deepEqual(exit.value, { refreshes: 1, status: 200 });
 });
 
-await test("a revoked sign-in fails clearly, is recorded once, and is not asked for again", async () => {
+test("a revoked sign-in fails clearly, is recorded once, and is not asked for again", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(
@@ -226,7 +226,7 @@ await test("a revoked sign-in fails clearly, is recorded once, and is not asked 
   assert.equal(fixed.value, 200);
 });
 
-await test("an outage during renewal keeps the sign-in and says the service is unavailable", async () => {
+test("an outage during renewal keeps the sign-in and says the service is unavailable", async () => {
   const world = makeWorld({ renew_again_seconds: 0.001 });
   const { close, run } = open(world);
   const exit = await run(
@@ -262,7 +262,7 @@ await test("an outage during renewal keeps the sign-in and says the service is u
   );
 });
 
-await test("a store that refuses a renewed sign-in does not lose it", async () => {
+test("a store that refuses a renewed sign-in does not lose it", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(
@@ -299,7 +299,7 @@ await test("a store that refuses a renewed sign-in does not lose it", async () =
   });
 });
 
-await test("a sign-in changed in the store is picked up once connect is told", async () => {
+test("a sign-in changed in the store is picked up once connect is told", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(
@@ -323,7 +323,7 @@ await test("a sign-in changed in the store is picked up once connect is told", a
   assert.deepEqual(exit.value, { fresh: "SignInRequired", stale: 200 });
 });
 
-await test("a newer sign-in in the store wins, even when nobody said it changed", async () => {
+test("a newer sign-in in the store wins, even when nobody said it changed", async () => {
   const world = makeWorld();
   const first = open(world);
   const name = tokenName("tasks", "main");
@@ -354,7 +354,7 @@ await test("a newer sign-in in the store wins, even when nobody said it changed"
   );
 });
 
-await test("many calls on a revoked sign-in ask the service once and tell a person once", async () => {
+test("many calls on a revoked sign-in ask the service once and tell a person once", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(
@@ -385,7 +385,7 @@ await test("many calls on a revoked sign-in ask the service once and tell a pers
   );
 });
 
-await test("a renewal whose answer is lost never replays the spent refresh token", async () => {
+test("a renewal whose answer is lost never replays the spent refresh token", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const { replays } = provider;
@@ -416,7 +416,7 @@ await test("a renewal whose answer is lost never replays the spent refresh token
   assert.equal(provider.revoked, false);
 });
 
-await test("a service that keeps its refresh token costs the store nothing after sign-in", async () => {
+test("a service that keeps its refresh token costs the store nothing after sign-in", async () => {
   const world = makeWorld();
   provider.rotates = false;
   const steady = {
@@ -456,7 +456,7 @@ await test("a service that keeps its refresh token costs the store nothing after
   );
 });
 
-await test("a service that replaces its refresh token is saved at every renewal", async () => {
+test("a service that replaces its refresh token is saved at every renewal", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(
@@ -474,7 +474,7 @@ await test("a service that replaces its refresh token is saved at every renewal"
   assert.deepEqual(exit, Exit.succeed(2));
 });
 
-await test("renaming an account keeps its sign-in and its place as the default", async () => {
+test("renaming an account keeps its sign-in and its place as the default", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(
@@ -522,7 +522,7 @@ await test("renaming an account keeps its sign-in and its place as the default",
   );
 });
 
-await test("an account cannot take a name another one has", async () => {
+test("an account cannot take a name another one has", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* taken() {
@@ -540,7 +540,7 @@ await test("an account cannot take a name another one has", async () => {
   assert.equal(tag(exit.value), "NameTaken");
 });
 
-await test("a service re-registered at another address does not get the account's token", async () => {
+test("a service re-registered at another address does not get the account's token", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const other = await startProvider();
@@ -566,7 +566,7 @@ await test("a service re-registered at another address does not get the account'
   assert.deepEqual(other.apiCalls, [], "nothing was sent to the new address");
 });
 
-await test("fields a service marks are withheld from every answer, at any depth", () => {
+test("fields a service marks are withheld from every answer, at any depth", () => {
   assert.deepEqual(
     withhold({ id: 1, nested: [{ name: "x", token: "t-2" }], token: "t-1" }, [
       "token",
@@ -576,7 +576,7 @@ await test("fields a service marks are withheld from every answer, at any depth"
   assert.equal(withhold("text", ["token"]), "text");
 });
 
-await test("an account waiting for a person recovers when a working sign-in is put back in the store", async () => {
+test("an account waiting for a person recovers when a working sign-in is put back in the store", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const name = tokenName("tasks", "main");
@@ -609,7 +609,7 @@ await test("an account waiting for a person recovers when a working sign-in is p
   );
 });
 
-await test("a sign-in in the store with no account behind it becomes an account again", async () => {
+test("a sign-in in the store with no account behind it becomes an account again", async () => {
   const world = makeWorld();
   const first = open(world);
   await first.run(connect(provider, "main"));
@@ -639,7 +639,7 @@ await test("a sign-in in the store with no account behind it becomes an account 
   );
 });
 
-await test("a sign-in put in the store for someone else does not take over an account", async () => {
+test("a sign-in put in the store for someone else does not take over an account", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(
@@ -667,7 +667,7 @@ await test("a sign-in put in the store for someone else does not take over an ac
   assert.deepEqual(exit, Exit.succeed("needs_sign_in"));
 });
 
-await test("a trial that is cut short, or overtaken, leaves the account as it found it", async () => {
+test("a trial that is cut short, or overtaken, leaves the account as it found it", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const name = tokenName("tasks", "main");
@@ -721,7 +721,7 @@ await test("a trial that is cut short, or overtaken, leaves the account as it fo
   );
 });
 
-await test("signing in again ends the wait after a service could not be reached", async () => {
+test("signing in again ends the wait after a service could not be reached", async () => {
   const world = makeWorld({ renew_again_seconds: 3600 });
   const { close, run } = open(world);
   const exit = await run(
@@ -750,7 +750,7 @@ await test("signing in again ends the wait after a service could not be reached"
   );
 });
 
-await test("a sign-in that cannot be saved does not throw away a renewal that is waiting to be", async () => {
+test("a sign-in that cannot be saved does not throw away a renewal that is waiting to be", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const name = tokenName("tasks", "main");
@@ -781,7 +781,7 @@ await test("a sign-in that cannot be saved does not throw away a renewal that is
   );
 });
 
-await test("a service that does not answer is not asked again by every call behind it", async () => {
+test("a service that does not answer is not asked again by every call behind it", async () => {
   const { close, run } = open(makeWorld({ renew_again_seconds: 3600 }));
   const exit = await run(
     Effect.gen(function* outage() {
@@ -809,7 +809,7 @@ await test("a service that does not answer is not asked again by every call behi
   );
 });
 
-await test("the scheduled check finds a revoked sign-in before anything needs it", async () => {
+test("the scheduled check finds a revoked sign-in before anything needs it", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(

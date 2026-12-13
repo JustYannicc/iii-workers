@@ -2,13 +2,13 @@
 // what they make of the answer. No engine, no connect, no PlanetScale. Answers follow the shapes
 // of PlanetScale's OpenAPI document.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Service } from "connect/contracts";
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Schema } from "effect";
 import { call, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   createBranch,
@@ -88,7 +88,7 @@ const BRANCH_OUT = {
   region: { display_name: REGION.display_name, slug: REGION.slug },
 };
 
-await test("listing organizations keeps the contract's fields and the next page", async () => {
+test("listing organizations keeps the contract's fields and the next page", async () => {
   const { run, sent } = connect({
     body: {
       current_page: 1,
@@ -133,7 +133,7 @@ await test("listing organizations keeps the contract's fields and the next page"
   });
 });
 
-await test("a list without a next page says null, and the account named is the one used", async () => {
+test("a list without a next page says null, and the account named is the one used", async () => {
   const { run, sent } = connect({ body: { data: [] }, status: 200 });
   const result = await run(
     call(listDatabases, { account: "personal", organization: "acme", q: "app" })
@@ -151,7 +151,7 @@ await test("a list without a next page says null, and the account named is the o
   assert.deepEqual(result.success, { databases: [], next_page: null });
 });
 
-await test("reading a branch goes to its address and drops fields outside the contract", async () => {
+test("reading a branch goes to its address and drops fields outside the contract", async () => {
   const { run, sent } = connect({ body: BRANCH, status: 200 });
   const result = await run(
     call(getBranch, {
@@ -168,7 +168,7 @@ await test("reading a branch goes to its address and drops fields outside the co
   assert.deepEqual(result.success, BRANCH_OUT);
 });
 
-await test("branch metrics send several names as one comma-separated value", async () => {
+test("branch metrics send several names as one comma-separated value", async () => {
   const { run, sent } = connect({
     body: {
       end_date: "2026-12-08T10:00:00Z",
@@ -214,7 +214,7 @@ await test("branch metrics send several names as one comma-separated value", asy
   ]);
 });
 
-await test("instant metrics go to metrics/instant", async () => {
+test("instant metrics go to metrics/instant", async () => {
   const { run, sent } = connect({
     body: {
       branch: { id: "b1", name: "main" },
@@ -245,7 +245,7 @@ await test("instant metrics go to metrics/instant", async () => {
   assert.equal(result.success.metrics[0]?.values[0]?.value, 41.5);
 });
 
-await test("Query Insights hands back the patterns under queries", async () => {
+test("Query Insights hands back the patterns under queries", async () => {
   const pattern = {
     error_count: 0,
     fingerprint: "f1",
@@ -284,7 +284,7 @@ await test("Query Insights hands back the patterns under queries", async () => {
   assert.deepEqual(result.success, { queries: [kept] });
 });
 
-await test("roles never carry a password, even when the answer has one", async () => {
+test("roles never carry a password, even when the answer has one", async () => {
   const { run } = connect({
     body: {
       data: [
@@ -322,7 +322,7 @@ await test("roles never carry a password, even when the answer has one", async (
   );
 });
 
-await test("connect is told to withhold credentials from every answer", () => {
+test("connect is told to withhold credentials from every answer", () => {
   for (const field of [
     "password",
     "plain_text",
@@ -336,7 +336,7 @@ await test("connect is told to withhold credentials from every answer", () => {
   }
 });
 
-await test("creating a branch sends only the fields that were given", async () => {
+test("creating a branch sends only the fields that were given", async () => {
   const { run, sent } = connect({
     body: { ...BRANCH, name: "fix-index" },
     status: 201,
@@ -360,7 +360,7 @@ await test("creating a branch sends only the fields that were given", async () =
   assert.equal(result.success.name, "fix-index");
 });
 
-await test("deleting a branch hands back its name, as PlanetScale answers with nothing", async () => {
+test("deleting a branch hands back its name, as PlanetScale answers with nothing", async () => {
   const { run, sent } = connect({ body: "", status: 204 });
   const result = await run(
     call(deleteBranch, {
@@ -374,7 +374,7 @@ await test("deleting a branch hands back its name, as PlanetScale answers with n
   assert.deepEqual(result.success, { branch: "fix-index" });
 });
 
-await test("a refusal reaches the caller as a typed failure with PlanetScale's reason", async () => {
+test("a refusal reaches the caller as a typed failure with PlanetScale's reason", async () => {
   const { run } = connect({
     body: { code: "forbidden", message: "Missing scope write_branches" },
     status: 403,
@@ -391,7 +391,7 @@ await test("a refusal reaches the caller as a typed failure with PlanetScale's r
   );
 });
 
-await test("an answer that is not the documented shape is UnexpectedAnswer", async () => {
+test("an answer that is not the documented shape is UnexpectedAnswer", async () => {
   const { run } = connect({ body: { name: "main" }, status: 200 });
   const result = await run(
     call(getBranch, {
@@ -405,7 +405,7 @@ await test("an answer that is not the documented shape is UnexpectedAnswer", asy
   );
 });
 
-await test("a name that is not a name never becomes part of the address", async () => {
+test("a name that is not a name never becomes part of the address", async () => {
   const { run, sent } = connect({ body: BRANCH, status: 200 });
   const results = await Promise.all(
     [
@@ -426,7 +426,7 @@ await test("a name that is not a name never becomes part of the address", async 
   assert.deepEqual(sent, []);
 });
 
-await test("the description is one connect takes: a self-registered sign-in that asks only to read", () => {
+test("the description is one connect takes: a self-registered sign-in that asks only to read", () => {
   const decoded = Schema.decodeUnknownSync(Service)(planetscale.service);
   assert.equal(decoded.auth.type, "oauth2");
   assert.ok(

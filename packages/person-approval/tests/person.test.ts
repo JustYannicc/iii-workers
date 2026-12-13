@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { AccountNotFound, getAccount, UnknownService } from "connect/contracts";
 import { Effect, Layer, Schema } from "effect";
 import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
+import { test } from "vitest";
 
 import { NoPerson, thePerson } from "../src/index.ts";
 
@@ -68,7 +68,7 @@ const send = async (input: { account?: string; text: string }) => {
   );
 };
 
-await test("the person is the owner of the account the call itself acts for", async () => {
+test("the person is the owner of the account the call itself acts for", async () => {
   const mine = await send({ text: "hi" });
   assert.ok(mine._tag === "Success", JSON.stringify(mine));
   assert.equal(mine.success.to, "me@example.com");
@@ -82,7 +82,7 @@ await test("the person is the owner of the account the call itself acts for", as
   assert.deepEqual(asked, [{ account: "work", service: "mail" }]);
 });
 
-await test("an account whose record names nobody is refused", async () => {
+test("an account whose record names nobody is refused", async () => {
   const empty = await send({ account: "empty", text: "hi" });
   assert.ok(
     empty._tag === "Failure" && empty.failure instanceof NoPerson,

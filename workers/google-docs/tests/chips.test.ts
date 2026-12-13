@@ -1,7 +1,8 @@
 // Smart chips on a test worker with a stand-in for connect: people, dates, links and dropdowns,
 // and the ids Google answers for what it made.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import {
   createDropdownDefinition,
@@ -15,7 +16,7 @@ import {
 } from "../src/contracts.ts";
 import { once } from "./fixture.ts";
 
-await test("person, date and link chips go at an index or the end, in a header too", async () => {
+test("person, date and link chips go at an index or the end, in a header too", async () => {
   const person = await once(insertPerson, {
     document_id: "doc1",
     email: "ada@example.com",
@@ -61,7 +62,7 @@ await test("person, date and link chips go at an index or the end, in a header t
   assert.equal(bad.sent.length, 0);
 });
 
-await test("a dropdown is defined with its options, placed, picked, changed and removed", async () => {
+test("a dropdown is defined with its options, placed, picked, changed and removed", async () => {
   const defined = await once(
     createDropdownDefinition,
     {

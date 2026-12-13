@@ -1,12 +1,12 @@
 // Calendars, the calendar list, sharing rules, colours and settings, against a stand-in for
 // connect: what is sent to Google Calendar and what comes back.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { request } from "connect/contracts";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import {
   addListEntry,
@@ -57,7 +57,7 @@ const rule = {
   scope: { type: "user", value: "bo@example.com" },
 };
 
-await test("a calendar is read, made, changed, deleted, cleared and given away", async () => {
+test("a calendar is read, made, changed, deleted, cleared and given away", async () => {
   const { run, sent } = withConnect(
     functions(),
     google((asked) =>
@@ -135,7 +135,7 @@ await test("a calendar is read, made, changed, deleted, cleared and given away",
   );
 });
 
-await test("the calendar list: read one entry, add, change and remove, colours as #rrggbb", async () => {
+test("the calendar list: read one entry, add, change and remove, colours as #rrggbb", async () => {
   const { run, sent } = withConnect(
     functions(),
     google((asked) => (asked.method === "DELETE" ? "" : entry))
@@ -201,7 +201,7 @@ await test("the calendar list: read one entry, add, change and remove, colours a
   );
 });
 
-await test("sharing rules: list, read, share, change, stop; a rule id stays one part of the path", async () => {
+test("sharing rules: list, read, share, change, stop; a rule id stays one part of the path", async () => {
   const { run, sent } = withConnect(
     functions(),
     google((asked) => {
@@ -265,7 +265,7 @@ await test("sharing rules: list, read, share, change, stop; a rule id stays one 
   assert.equal(sent.length, 5);
 });
 
-await test("colours by id, and the account's settings", async () => {
+test("colours by id, and the account's settings", async () => {
   const { run, sent } = withConnect(
     functions(),
     google((asked) => {
@@ -311,7 +311,7 @@ await test("colours by id, and the account's settings", async () => {
   assert.equal(sent.at(-1)?.path, "/calendar/v3/users/me/settings/locale");
 });
 
-await test("sharing puts the role on the wide event, never whom", async () => {
+test("sharing puts the role on the wide event, never whom", async () => {
   const seen: WideEvent[] = [];
   const connect = serve(
     implement(request, (sent) =>

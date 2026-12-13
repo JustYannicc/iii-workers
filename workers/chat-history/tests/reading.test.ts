@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { importConversations, list, read, search } from "../src/contracts.ts";
 import type { Incoming } from "../src/contracts.ts";
@@ -25,7 +25,7 @@ const imported = async () => {
   return folder;
 };
 
-await test("searches titles first, then messages, with a snippet and the message to read from", async () => {
+test("searches titles first, then messages, with a snippet and the message to read from", async () => {
   const folder = await imported();
   const titled = await value(call(search, { query: "sourdough" }), { folder });
   assert.equal(titled.retrieval, "words");
@@ -44,7 +44,7 @@ await test("searches titles first, then messages, with a snippet and the message
   assert.equal(inMessage.note, null);
 });
 
-await test("all words first, any word when none holds all; prefixes and accents match", async () => {
+test("all words first, any word when none holds all; prefixes and accents match", async () => {
   const folder = await imported();
   const any = await value(
     call(search, { mode: "words", query: "invoice zebra" }),
@@ -62,7 +62,7 @@ await test("all words first, any word when none holds all; prefixes and accents 
   assert.equal(nothing._tag, "NoWords");
 });
 
-await test("one long chat does not crowd the others out of a search by words", async () => {
+test("one long chat does not crowd the others out of a search by words", async () => {
   const folder = dataDir();
   const [long] = chats();
   assert.ok(long !== undefined);
@@ -94,7 +94,7 @@ await test("one long chat does not crowd the others out of a search by words", a
   assert.equal(found.hits.length, 6);
 });
 
-await test("dates are ISO 8601 only; a time without an offset is UTC", async () => {
+test("dates are ISO 8601 only; a time without an offset is UTC", async () => {
   const folder = await imported();
   const refused = await Promise.all(
     ["1", "March 1", "2026-03-01 09:00", "hello 5", "2026-02-30"].map(
@@ -137,7 +137,7 @@ await test("dates are ISO 8601 only; a time without an offset is UTC", async () 
   }
 });
 
-await test("lists newest first, a page at a time", async () => {
+test("lists newest first, a page at a time", async () => {
   const folder = await imported();
   const page = await value(call(list, { limit: 2 }), { folder });
   assert.equal(page.total, 3);
@@ -153,7 +153,7 @@ await test("lists newest first, a page at a time", async () => {
   );
 });
 
-await test("reads a conversation in pages, or from a hit's message with its question", async () => {
+test("reads a conversation in pages, or from a hit's message with its question", async () => {
   const folder = await imported();
   const first = await value(
     call(read, { conversationId: "conv-sourdough", limit: 3 }),
@@ -189,7 +189,7 @@ await test("reads a conversation in pages, or from a hit's message with its ques
   assert.equal(otherSource._tag, "NotFound");
 });
 
-await test("no wide event holds a title, a message or a query", async () => {
+test("no wide event holds a title, a message or a query", async () => {
   const folder = dataDir();
   offer(chats());
   const { events } = await run(
@@ -208,7 +208,7 @@ await test("no wide event holds a title, a message or a query", async () => {
   assert.ok(events.length >= 6);
 });
 
-await test("search pages: each answer says where the next page starts, and the last says none", async () => {
+test("search pages: each answer says where the next page starts, and the last says none", async () => {
   const folder = await imported();
   const page = async (offset: number) =>
     await value(

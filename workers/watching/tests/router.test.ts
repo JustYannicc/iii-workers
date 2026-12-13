@@ -3,10 +3,10 @@
 // problem for each that failed, was too slow, speaks another version or was cut short; a call to
 // one passes its failures through typed.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call, implement } from "iii-effect";
+import { test } from "vitest";
 
 import {
   addToList,
@@ -128,7 +128,7 @@ const providers = [
   ),
 ];
 
-await test("lists every account asked for on every service, and says which one needs the person", async () => {
+test("lists every account asked for on every service, and says which one needs the person", async () => {
   const { run } = withWatching(providers);
   const result = await run(
     call(listLists, { accounts: { alpha: ["personal", "work"] } })
@@ -151,7 +151,7 @@ await test("lists every account asked for on every service, and says which one n
   ]);
 });
 
-await test("a list cut short says so, and its cursor reads on from where it stopped", async () => {
+test("a list cut short says so, and its cursor reads on from where it stopped", async () => {
   const { run } = withWatching(providers);
   const first = await run(call(listSubscriptions, { services: ["alpha"] }));
   assert.ok(first._tag === "Success", JSON.stringify(first));
@@ -175,7 +175,7 @@ await test("a list cut short says so, and its cursor reads on from where it stop
   assert.deepEqual(second.success.problems, []);
 });
 
-await test("what is new comes newest first across services; a service asked for and absent is a problem", async () => {
+test("what is new comes newest first across services; a service asked for and absent is a problem", async () => {
   const { run } = withWatching(providers);
   const result = await run(
     call(listReleases, {
@@ -194,7 +194,7 @@ await test("what is new comes newest first across services; a service asked for 
   );
 });
 
-await test("a service on another contract version is not asked, and says so", async () => {
+test("a service on another contract version is not asked, and says so", async () => {
   const old = providerContracts("old");
   let asked = 0;
   const { run } = withWatching([
@@ -217,7 +217,7 @@ await test("a service on another contract version is not asked, and says so", as
   );
 });
 
-await test("one service's refusal reaches the caller typed, and a missing service is NoProvider", async () => {
+test("one service's refusal reaches the caller typed, and a missing service is NoProvider", async () => {
   const { run } = withWatching(providers);
   const refused = await run(
     call(addToList, { item_id: "abc", list: "later", service: "alpha" })
@@ -232,7 +232,7 @@ await test("one service's refusal reaches the caller typed, and a missing servic
   assert.equal(missing.failure._tag, "NoProvider");
 });
 
-await test("the services list says what each service offers and which contract version it speaks", async () => {
+test("the services list says what each service offers and which contract version it speaks", async () => {
   const { run } = withWatching(providers);
   const result = await run(call(listServices, {}));
   assert.ok(result._tag === "Success");
@@ -252,7 +252,7 @@ await test("the services list says what each service offers and which contract v
   ]);
 });
 
-await test("a change is never sent to a service on another contract version", async () => {
+test("a change is never sent to a service on another contract version", async () => {
   const older = providerContracts("older");
   let changed = 0;
   const { run } = withWatching([
@@ -274,7 +274,7 @@ await test("a change is never sent to a service on another contract version", as
   assert.equal(changed, 0);
 });
 
-await test("reading on asks only the sources the cursors name, so none starts over", async () => {
+test("reading on asks only the sources the cursors name, so none starts over", async () => {
   const asked: string[] = [];
   const { run } = withWatching([
     versionLive("alpha"),
@@ -324,7 +324,7 @@ await test("reading on asks only the sources the cursors name, so none starts ov
   assert.deepEqual(asked.toSorted(), ["alpha:first", "alpha:p2", "beta:first"]);
 });
 
-await test("a service sending one of the layer's own codes is read as unexpected", async () => {
+test("a service sending one of the layer's own codes is read as unexpected", async () => {
   const odd = providerContracts("odd");
   const { run } = withWatching([
     versionLive("odd"),
@@ -344,7 +344,7 @@ await test("a service sending one of the layer's own codes is read as unexpected
   );
 });
 
-await test("a releases answer that left sources out gives one skipped problem; none or 0 gives none", async () => {
+test("a releases answer that left sources out gives one skipped problem; none or 0 gives none", async () => {
   const many = providerContracts("many");
   const none = providerContracts("none");
   const zero = providerContracts("zero");
@@ -389,7 +389,7 @@ await test("a releases answer that left sources out gives one skipped problem; n
   ]);
 });
 
-await test("a skipped problem names the account it was read through, when the call names one", async () => {
+test("a skipped problem names the account it was read through, when the call names one", async () => {
   const many = providerContracts("many");
   const { run } = withWatching([
     versionLive("many"),
@@ -419,7 +419,7 @@ await test("a skipped problem names the account it was read through, when the ca
   ]);
 });
 
-await test("a service sending skipped as its own code is read as unexpected", async () => {
+test("a service sending skipped as its own code is read as unexpected", async () => {
   const odd = providerContracts("odd");
   const { run } = withWatching([
     versionLive("odd"),
@@ -439,7 +439,7 @@ await test("a service sending skipped as its own code is read as unexpected", as
   );
 });
 
-await test("a source that fails while reading on keeps its place for the next call", async () => {
+test("a source that fails while reading on keeps its place for the next call", async () => {
   const flaky = providerContracts("flaky");
   let failing = false;
   const { run } = withWatching([
@@ -477,7 +477,7 @@ await test("a source that fails while reading on keeps its place for the next ca
   assert.deepEqual(failed.success.next_cursors, { flaky: "2" });
 });
 
-await test("a cursor key that cannot name a service is dropped, and the rest of the call answers", async () => {
+test("a cursor key that cannot name a service is dropped, and the rest of the call answers", async () => {
   const { run } = withWatching(providers);
   const result = await run(
     call(listReleases, {
@@ -492,7 +492,7 @@ await test("a cursor key that cannot name a service is dropped, and the rest of 
   );
 });
 
-await test("a service sending a layer code to a single call is read as unexpected", async () => {
+test("a service sending a layer code to a single call is read as unexpected", async () => {
   const odd = providerContracts("odd2");
   const { run } = withWatching([
     versionLive("odd2"),
@@ -515,7 +515,7 @@ await test("a service sending a layer code to a single call is read as unexpecte
   assert.equal(result.failure.code, "unexpected");
 });
 
-await test("a service slower than service_timeout_seconds is reported timed out, the rest answer", async () => {
+test("a service slower than service_timeout_seconds is reported timed out, the rest answer", async () => {
   const slow = providerContracts("slow");
   const { runOnTestClock } = withWatching(
     [
@@ -552,7 +552,7 @@ await test("a service slower than service_timeout_seconds is reported timed out,
   );
 });
 
-await test("a service that never says its version holds up only calls that ask it", async () => {
+test("a service that never says its version holds up only calls that ask it", async () => {
   const hung = providerContracts("hung");
   const { run, runOnTestClock } = withWatching(
     [
@@ -593,7 +593,7 @@ await test("a service that never says its version holds up only calls that ask i
   );
 });
 
-await test("a call gets what is left of the deadline, all of it when the version is known at once", async () => {
+test("a call gets what is left of the deadline, all of it when the version is known at once", async () => {
   const steady = providerContracts("steady");
   const { runOnTestClock } = withWatching(
     [
@@ -616,7 +616,7 @@ await test("a call gets what is left of the deadline, all of it when the version
   assert.deepEqual(result.success.problems, []);
 });
 
-await test("asking the version and the call share one deadline", async () => {
+test("asking the version and the call share one deadline", async () => {
   const late = providerContracts("late");
   const { runOnTestClock } = withWatching(
     [
@@ -644,7 +644,7 @@ await test("asking the version and the call share one deadline", async () => {
   );
 });
 
-await test("the services list waits for a version the way a call does, not a moment", async () => {
+test("the services list waits for a version the way a call does, not a moment", async () => {
   const measured = providerContracts("measured");
   const { runOnTestClock } = withWatching([
     implement(measured.version, () =>
@@ -661,7 +661,7 @@ await test("the services list waits for a version the way a call does, not a mom
   ]);
 });
 
-await test("a code of the service's own reaches the caller as it is, in a call to several and to one", async () => {
+test("a code of the service's own reaches the caller as it is, in a call to several and to one", async () => {
   const own = providerContracts("own");
   const quota = new ServiceFailed({
     code: "quota_exceeded",
@@ -688,7 +688,7 @@ await test("a code of the service's own reaches the caller as it is, in a call t
   assert.equal(single.failure.code, "quota_exceeded");
 });
 
-await test("a service on a newer contract version says the layer is behind, not the service", async () => {
+test("a service on a newer contract version says the layer is behind, not the service", async () => {
   const newer = providerContracts("newer");
   const { run } = withWatching([
     implement(newer.version, () => Effect.succeed({ version: 2 })),
@@ -706,7 +706,7 @@ await test("a service on a newer contract version says the layer is behind, not 
   );
 });
 
-await test("what a default account answers carries its name: lists, list items and progress", async () => {
+test("what a default account answers carries its name: lists, list items and progress", async () => {
   const named = providerContracts("named");
   const { run } = withWatching([
     versionLive("named"),
@@ -770,7 +770,7 @@ await test("what a default account answers carries its name: lists, list items a
   );
 });
 
-await test("in a call to several, one service's slow version does not eat another's deadline", async () => {
+test("in a call to several, one service's slow version does not eat another's deadline", async () => {
   const sluggish = providerContracts("sluggish");
   const patient = providerContracts("patient");
   const { runOnTestClock } = withWatching(

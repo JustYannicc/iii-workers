@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { fetchDataset, getDataset, searchDatasets } from "../src/contracts.ts";
 import { csvRows } from "../src/csv.ts";
@@ -41,7 +41,7 @@ const answers = (url: string, file: string, format?: string) => (sent: Sent) =>
     ? { json: { result: dataset(url, format) } }
     : { text: file };
 
-await test("search sends the publisher and format as filters and picks the language asked", async () => {
+test("search sends the publisher and format as filters and picks the language asked", async () => {
   const { result, sent } = await run(
     call(searchDatasets, {
       format: "csv",
@@ -69,7 +69,7 @@ await test("search sends the publisher and format as filters and picks the langu
   assert.deepEqual(found?.formats, ["PDF", "CSV"]);
 });
 
-await test("a dataset is described with its files and which of them become rows", async () => {
+test("a dataset is described with its files and which of them become rows", async () => {
   const { result } = await run(
     call(getDataset, { id: "hundebestand" }),
     () => ({
@@ -87,7 +87,7 @@ await test("a dataset is described with its files and which of them become rows"
   );
 });
 
-await test("an unknown dataset is NotFound", async () => {
+test("an unknown dataset is NotFound", async () => {
   const { result } = await run(call(getDataset, { id: "nothing" }), () => ({
     json: { error: { message: "Not found" }, success: false },
     status: 404,
@@ -95,7 +95,7 @@ await test("an unknown dataset is NotFound", async () => {
   assert.equal((failure(result) as { _tag: string })._tag, "NotFound");
 });
 
-await test("fetch reads the first readable file, filters, picks columns, and caps rows by setting", async () => {
+test("fetch reads the first readable file, filters, picks columns, and caps rows by setting", async () => {
   const { result } = await run(
     call(fetchDataset, {
       columns: ["Name"],
@@ -113,7 +113,7 @@ await test("fetch reads the first readable file, filters, picks columns, and cap
   assert.deepEqual(page.rows, [{ Name: "Bello; der Gute" }, { Name: "Rex" }]);
 });
 
-await test("fetch reads GeoJSON features as rows with their geometry", async () => {
+test("fetch reads GeoJSON features as rows with their geometry", async () => {
   const geojson = JSON.stringify({
     features: [
       {
@@ -134,7 +134,7 @@ await test("fetch reads GeoJSON features as rows with their geometry", async () 
   });
 });
 
-await test("fetch refuses a file at a private address and never asks for it", async () => {
+test("fetch refuses a file at a private address and never asks for it", async () => {
   const { result, sent } = await run(
     call(fetchDataset, { dataset: "hundebestand" }),
     // check-public: allow-next-line made-up address the guard is tested on
@@ -144,7 +144,7 @@ await test("fetch refuses a file at a private address and never asks for it", as
   assert.equal(sent.length, 1);
 });
 
-await test("fetch refuses a public-looking name that resolves to the machine itself", async () => {
+test("fetch refuses a public-looking name that resolves to the machine itself", async () => {
   const { result, sent } = await run(
     call(fetchDataset, { dataset: "hundebestand" }),
     answers("https://loopback.example.org/a.csv", CSV)
@@ -153,7 +153,7 @@ await test("fetch refuses a public-looking name that resolves to the machine its
   assert.equal(sent.length, 1);
 });
 
-await test("fetch refuses a file larger than the setting allows", async () => {
+test("fetch refuses a file larger than the setting allows", async () => {
   const { result } = await run(
     call(fetchDataset, { dataset: "hundebestand" }),
     answers("https://data.bs.ch/a.csv", "x".repeat(1_100_000))
@@ -161,7 +161,7 @@ await test("fetch refuses a file larger than the setting allows", async () => {
   assert.equal((failure(result) as { _tag: string })._tag, "TooLarge");
 });
 
-await test("only public web addresses pass", () => {
+test("only public web addresses pass", () => {
   for (const link of [
     "https://data.bs.ch/a.csv",
     "http://www.bfs.admin.ch/x.json",
@@ -201,7 +201,7 @@ await test("only public web addresses pass", () => {
   }
 });
 
-await test("CSV with quotes, a byte-order mark and CRLF", () => {
+test("CSV with quotes, a byte-order mark and CRLF", () => {
   assert.deepEqual(
     csvRows(`${String.fromCodePoint(0xfe_ff)}a,b\r\n"1,5","say ""hi"""\r\n2,3`),
     {

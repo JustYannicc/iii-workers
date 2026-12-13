@@ -1,10 +1,10 @@
 // Files as bytes: what each function asks connect to send, and what it makes of the answer.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   downloadFile,
@@ -35,7 +35,7 @@ const drive =
       ? { body: bytes, content_type: type, status: 200 }
       : { body: file, status: 200 };
 
-await test("a file is downloaded as it is, by id or link", async () => {
+test("a file is downloaded as it is, by id or link", async () => {
   const { run, sent } = withConnect(
     served,
     drive(
@@ -60,7 +60,7 @@ await test("a file is downloaded as it is, by id or link", async () => {
   assert.deepEqual(sent[1]?.query, { alt: "media", supportsAllDrives: "true" });
 });
 
-await test("a Google file is exported: a Doc as PDF or Word, a Sheet as Excel unless asked", async () => {
+test("a Google file is exported: a Doc as PDF or Word, a Sheet as Excel unless asked", async () => {
   for (const [file, as, mime] of [
     [DOC, undefined, "application/pdf"],
     [
@@ -88,7 +88,7 @@ await test("a Google file is exported: a Doc as PDF or Word, a Sheet as Excel un
   }
 });
 
-await test("a form or a folder has nothing to download, and nothing is fetched", async () => {
+test("a form or a folder has nothing to download, and nothing is fetched", async () => {
   const { run, sent } = withConnect(
     served,
     {
@@ -104,7 +104,7 @@ await test("a form or a folder has nothing to download, and nothing is fetched",
   assert.equal(sent.length, 1);
 });
 
-await test("an upload is one multipart request: metadata, then the bytes", async () => {
+test("an upload is one multipart request: metadata, then the bytes", async () => {
   const { run, sent } = withConnect(
     served,
     {
@@ -139,7 +139,7 @@ await test("an upload is one multipart request: metadata, then the bytes", async
   assert.ok(text.endsWith(`--${boundary}--`));
 });
 
-await test("a new version replaces a file's bytes, and a Google conversion is asked by type", async () => {
+test("a new version replaces a file's bytes, and a Google conversion is asked by type", async () => {
   const { run, sent } = withConnect(
     served,
     { body: DOC, status: 200 },
@@ -161,7 +161,7 @@ await test("a new version replaces a file's bytes, and a Google conversion is as
   assert.match(text, /"mimeType":"application\/vnd\.google-apps\.document"/u);
 });
 
-await test("a new file needs a name", async () => {
+test("a new file needs a name", async () => {
   const { run, sent } = withConnect(
     served,
     { body: DOC, status: 200 },
@@ -184,7 +184,7 @@ const versioned = (sent: Sent): Answer => {
     : { body: TEXT, status: 200 };
 };
 
-await test("an earlier version is downloaded as it was", async () => {
+test("an earlier version is downloaded as it was", async () => {
   const { run, sent } = withConnect(served, versioned, {
     service: service.service,
   });
@@ -201,7 +201,7 @@ await test("an earlier version is downloaded as it was", async () => {
   assert.deepEqual(sent[2]?.query, { alt: "media" });
 });
 
-await test("restoring a version uploads its bytes as the newest", async () => {
+test("restoring a version uploads its bytes as the newest", async () => {
   const { run, sent } = withConnect(served, versioned, {
     service: service.service,
   });
@@ -215,7 +215,7 @@ await test("restoring a version uploads its bytes as the newest", async () => {
   assert.equal(upload?.content_type, "text/plain");
 });
 
-await test("a Google file's version cannot be restored through the API, and says the route", async () => {
+test("a Google file's version cannot be restored through the API, and says the route", async () => {
   const { run, sent } = withConnect(
     served,
     { body: DOC, status: 200 },
@@ -227,7 +227,7 @@ await test("a Google file's version cannot be restored through the API, and says
   assert.equal(sent.length, 1);
 });
 
-await test("an upload refuses what would break it before anything is sent", async () => {
+test("an upload refuses what would break it before anything is sent", async () => {
   const { run, sent } = withConnect(
     served,
     { body: DOC, status: 200 },

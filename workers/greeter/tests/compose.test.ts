@@ -1,12 +1,12 @@
 // greeter::compose against a stand-in model router: the request it sends, the greeting it returns,
 // and its failures. No real model is called.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { CallFailed, call, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { composeLive } from "../src/compose.ts";
@@ -76,7 +76,7 @@ const run = async <A, E>(
   return { events, result };
 };
 
-await test("asks the model in the setting through the router, and returns its greeting", async () => {
+test("asks the model in the setting through the router, and returns its greeting", async () => {
   const sent: SentRequest[] = [];
   const { events, result } = await run(
     call(compose, { name: "Ada" }),
@@ -90,7 +90,7 @@ await test("asks the model in the setting through the router, and returns its gr
   assert.partialDeepStrictEqual(event?.compose, { model: "m", name: "Ada" });
 });
 
-await test("fails with NoModel while the setting is empty, and asks no model", async () => {
+test("fails with NoModel while the setting is empty, and asks no model", async () => {
   const sent: SentRequest[] = [];
   const { result } = await run(call(compose, { name: "Ada" }), "", sent);
   assert.ok(result._tag === "Failure");
@@ -98,7 +98,7 @@ await test("fails with NoModel while the setting is empty, and asks no model", a
   assert.equal(sent.length, 0);
 });
 
-await test("fails with ModelFailed, naming the router's reason, when the model does not answer", async () => {
+test("fails with ModelFailed, naming the router's reason, when the model does not answer", async () => {
   const { result } = await run(
     call(compose, { name: "Ada" }),
     "m",

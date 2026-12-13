@@ -1,10 +1,10 @@
 // What Atlassian's OAuth API does not offer: each function fails with NotOffered, naming why and
 // the planned route, sends nothing to Jira, and puts the capability on its wide event.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import {
   exportIssues,
@@ -88,8 +88,7 @@ const cases = [
 ] as const;
 
 for (const [id, calling, route] of cases) {
-  // oxlint-disable-next-line no-await-in-loop -- one test per function, each named for it
-  await test(`${id} fails with NotOffered naming its route`, async () => {
+  test(`${id} fails with NotOffered naming its route`, async () => {
     const { events, run, sent } = worker();
     const result = await run(calling);
     assert.equal(result._tag, "Failure");
@@ -110,7 +109,7 @@ for (const [id, calling, route] of cases) {
   });
 }
 
-await test("a route's reads are readOnly and its writes are not", () => {
+test("a route's reads are readOnly and its writes are not", () => {
   for (const read of [exportIssues, getReport, listNotifications, listRules]) {
     assert.equal(read.readOnly, true, read.id);
   }

@@ -1,10 +1,10 @@
 // Changing saved contacts, against a stand-in for connect answering in Google's documented shapes.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   Changed,
@@ -62,7 +62,7 @@ const google =
     return { body: {}, status: 200 };
   };
 
-await test("creating a contact sends Google's Person and reads it back in full", async () => {
+test("creating a contact sends Google's Person and reads it back in full", async () => {
   const { run, sent } = withConnect(functions(), {
     body: saved("9", "e9"),
     status: 200,
@@ -96,7 +96,7 @@ await test("creating a contact sends Google's Person and reads it back in full",
   assert.equal(result.success.etag, "e9");
 });
 
-await test("creating many sends them in one batch and answers the people Google created", async () => {
+test("creating many sends them in one batch and answers the people Google created", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       createdPeople: [
@@ -137,7 +137,7 @@ await test("creating many sends them in one batch and answers the people Google 
   );
 });
 
-await test("an update reads the contact, then sends it back with the change and only the changed fields named", async () => {
+test("an update reads the contact, then sends it back with the change and only the changed fields named", async () => {
   const { run, sent } = withConnect(
     functions(),
     google({ 7: saved("7", "e7") })
@@ -167,7 +167,7 @@ await test("an update reads the contact, then sends it back with the change and 
   ]);
 });
 
-await test("an update with an etag that is no longer the contact's writes nothing and fails with Changed", async () => {
+test("an update with an etag that is no longer the contact's writes nothing and fails with Changed", async () => {
   const { run, sent } = withConnect(
     functions(),
     google({ 7: saved("7", "e7-new") })
@@ -186,7 +186,7 @@ await test("an update with an etag that is no longer the contact's writes nothin
   );
 });
 
-await test("an update that changes nothing answers the contact as it is", async () => {
+test("an update that changes nothing answers the contact as it is", async () => {
   const { run, sent } = withConnect(
     functions(),
     google({ 7: saved("7", "e7") })
@@ -196,7 +196,7 @@ await test("an update that changes nothing answers the contact as it is", async 
   assert.equal(sent.length, 1);
 });
 
-await test("updating many sends one mask for all, each contact keeping what it does not change", async () => {
+test("updating many sends one mask for all, each contact keeping what it does not change", async () => {
   const { run, sent } = withConnect(functions(), (asked) =>
     asked.path === "/v1/people:batchUpdateContacts"
       ? {
@@ -233,7 +233,7 @@ await test("updating many sends one mask for all, each contact keeping what it d
   assert.equal(result.success.people.length, 2);
 });
 
-await test("deleting one or many contacts", async () => {
+test("deleting one or many contacts", async () => {
   const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
   const one = await run(call(deletePerson, { resource_name: "people/c7" }));
   const many = await run(
@@ -262,7 +262,7 @@ await test("deleting one or many contacts", async () => {
   assert.deepEqual(many.success.deleted, ["people/c1", "people/c2"]);
 });
 
-await test("setting and removing a photo", async () => {
+test("setting and removing a photo", async () => {
   const withPhoto = saved("7", "e7", {
     photos: [{ url: "https://example.com/photo.png" }],
   });
@@ -285,7 +285,7 @@ await test("setting and removing a photo", async () => {
   assert.equal(removed.success.photo_url, null);
 });
 
-await test("names that are not saved contacts, and photos that are not base64, are refused before anything is sent", async () => {
+test("names that are not saved contacts, and photos that are not base64, are refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
   const results = await Promise.all([
     run(call(deletePerson, { resource_name: "people/c1:deleteContact" })),

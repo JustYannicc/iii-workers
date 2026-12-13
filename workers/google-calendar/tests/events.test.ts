@@ -1,9 +1,9 @@
 // One event at a time against a stand-in for connect: what is sent to Google Calendar and what
 // comes back. No engine, no connect, no Google.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   BadTimes,
@@ -47,7 +47,7 @@ const meeting = {
 
 const { attendees: _guests, ...withoutGuests } = meeting;
 
-await test("reading an event shapes it, with the account's own answer and the video link", async () => {
+test("reading an event shapes it, with the account's own answer and the video link", async () => {
   const { run, sent } = withConnect(functions(), {
     body: meeting,
     status: 200,
@@ -109,7 +109,7 @@ await test("reading an event shapes it, with the account's own answer and the vi
   });
 });
 
-await test("a calendar id that is an address is encoded into one part of the path", async () => {
+test("a calendar id that is an address is encoded into one part of the path", async () => {
   const { run, sent } = withConnect(functions(), {
     body: meeting,
     status: 200,
@@ -128,7 +128,7 @@ await test("a calendar id that is an address is encoded into one part of the pat
   );
 });
 
-await test("ids that are not ids never become part of the address", async () => {
+test("ids that are not ids never become part of the address", async () => {
   const { run, sent } = withConnect(functions(), {
     body: meeting,
     status: 200,
@@ -145,7 +145,7 @@ await test("ids that are not ids never become part of the address", async () => 
   assert.deepEqual(sent, []);
 });
 
-await test("a local time is meant in the calendar's time zone, which is asked for first", async () => {
+test("a local time is meant in the calendar's time zone, which is asked for first", async () => {
   const { run, sent } = withConnect(
     functions(),
     google((asked) =>
@@ -210,7 +210,7 @@ await test("a local time is meant in the calendar's time zone, which is asked fo
   assert.equal(result.success.id, "new1");
 });
 
-await test("an all-day event sends dates, and a moment with its offset needs no time zone", async () => {
+test("an all-day event sends dates, and a moment with its offset needs no time zone", async () => {
   const { run, sent } = withConnect(
     functions(),
     google(() => ({
@@ -248,7 +248,7 @@ await test("an all-day event sends dates, and a moment with its offset needs no 
   );
 });
 
-await test("times that cannot make an event fail before anything is sent", async () => {
+test("times that cannot make an event fail before anything is sent", async () => {
   const { run, sent } = withConnect(functions(), {
     body: meeting,
     status: 200,
@@ -273,7 +273,7 @@ await test("times that cannot make an event fail before anything is sent", async
   assert.deepEqual(sent, []);
 });
 
-await test("answering an invitation patches only the account's own entry and keeps the others", async () => {
+test("answering an invitation patches only the account's own entry and keeps the others", async () => {
   const { run, sent } = withConnect(
     functions(),
     google((asked) =>
@@ -319,7 +319,7 @@ await test("answering an invitation patches only the account's own entry and kee
   });
 });
 
-await test("an event the account is not a guest of has no invitation to answer", async () => {
+test("an event the account is not a guest of has no invitation to answer", async () => {
   const { run, sent } = withConnect(
     functions(),
     google(() => ({ ...meeting, attendees: [meeting.attendees[0]] }))
@@ -329,7 +329,7 @@ await test("an event the account is not a guest of has no invitation to answer",
   assert.equal(sent.length, 1);
 });
 
-await test("Google's error message reaches the caller", async () => {
+test("Google's error message reaches the caller", async () => {
   const { run } = withConnect(functions(), {
     body: { error: { code: 404, message: "Not Found" } },
     status: 404,
@@ -344,7 +344,7 @@ await test("Google's error message reaches the caller", async () => {
   );
 });
 
-await test("an event its organizer deleted reads as cancelled, without times, and cannot be answered", async () => {
+test("an event its organizer deleted reads as cancelled, without times, and cannot be answered", async () => {
   // https://developers.google.com/workspace/calendar/api/v3/reference/events#status: a deleted
   // event is only guaranteed its id.
   const { run, sent } = withConnect(functions(), {
@@ -362,7 +362,7 @@ await test("an event its organizer deleted reads as cancelled, without times, an
   assert.ok(sent.every((each) => each.method === "GET"));
 });
 
-await test("a create with its own id sends it, so a retry is refused rather than made twice", async () => {
+test("a create with its own id sends it, so a retry is refused rather than made twice", async () => {
   const { run, sent } = withConnect(functions(), {
     body: meeting,
     status: 200,

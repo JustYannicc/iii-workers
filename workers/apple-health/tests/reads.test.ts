@@ -3,12 +3,12 @@
 // other types, each as Apple wrote it, a page at a time, through an import's caps, one read at a
 // time, and with nothing of it in a wide event.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import type { WideEvent } from "evlog";
 import { strToU8, zipSync } from "fflate";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   ExportUnreadable,
@@ -71,7 +71,7 @@ const assertQuiet = (events: readonly WideEvent[]) => {
   }
 };
 
-await test("Me is read from the start of the export, without reading it through", async () => {
+test("Me is read from the start of the export, without reading it through", async () => {
   const { events, ranges, result } = await run(
     () => call(getCharacteristics, at),
     { objects }
@@ -92,7 +92,7 @@ await test("Me is read from the start of the export, without reading it through"
   assertQuiet(events);
 });
 
-await test("audiograms and vision prescriptions, each with every part as Apple wrote it", async () => {
+test("audiograms and vision prescriptions, each with every part as Apple wrote it", async () => {
   const { events, result } = await run(
     () =>
       Effect.all([
@@ -135,7 +135,7 @@ await test("audiograms and vision prescriptions, each with every part as Apple w
   assertQuiet(events);
 });
 
-await test("HRV beat-to-beat lists, workout events and activities, with what places them", async () => {
+test("HRV beat-to-beat lists, workout events and activities, with what places them", async () => {
   const { events, result } = await run(
     () => Effect.all([call(listHrvBeats, at), call(listWorkoutEvents, at)]),
     { objects }
@@ -171,7 +171,7 @@ await test("HRV beat-to-beat lists, workout events and activities, with what pla
   assertQuiet(events);
 });
 
-await test("metadata and records of other types, by type, by window and a page at a time", async () => {
+test("metadata and records of other types, by type, by window and a page at a time", async () => {
   const { events, result } = await run(
     () =>
       Effect.all([
@@ -223,7 +223,7 @@ await test("metadata and records of other types, by type, by window and a page a
   assertQuiet(events);
 });
 
-await test("a read fails plainly on a missing object, a file that is not an export, and a capped one", async () => {
+test("a read fails plainly on a missing object, a file that is not an export, and a capped one", async () => {
   const { result } = await run(
     () =>
       Effect.all([
@@ -247,7 +247,7 @@ await test("a read fails plainly on a missing object, a file that is not an expo
   assert.match(deep.reason, /nest more than 16/u);
 });
 
-await test("a read that outlasts read_seconds stops on the worker and says why, whatever the caller waits", async () => {
+test("a read that outlasts read_seconds stops on the worker and says why, whatever the caller waits", async () => {
   const { result } = await run(() => Effect.flip(call(listAudiograms, at)), {
     // Storage that never answers a range: only the read's own bound ends the call.
     intercept: ({ functionId }, proceed) =>
@@ -264,7 +264,7 @@ await test("a read that outlasts read_seconds stops on the worker and says why, 
   assert.match(result.success.reason, /every page is read from the start/u);
 });
 
-await test("a read stops at read_max_mib of XML and says so, whatever the import may read", async () => {
+test("a read stops at read_max_mib of XML and says so, whatever the import may read", async () => {
   assert.ok(large.byteLength > 2 * 1024 * 1024);
   const { result } = await run(
     () =>
@@ -276,7 +276,7 @@ await test("a read stops at read_max_mib of XML and says so, whatever the import
   assert.match(result.success.reason, /1 MiB, the read_max_mib setting/u);
 });
 
-await test("reads of the export run one at a time", async () => {
+test("reads of the export run one at a time", async () => {
   let active = 0;
   let most = 0;
   const read = Effect.gen(function* reading() {

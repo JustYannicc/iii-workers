@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { slice } from "../src/reading.ts";
 import { clock, transcript } from "../src/transcript.ts";
 
-await test("a transcript breaks into paragraphs at pauses, with times when asked", () => {
+test("a transcript breaks into paragraphs at pauses, with times when asked", () => {
   const said = transcript([
     { end: 2, start: 0, text: "One." },
     { end: 4, start: 2, text: "Two." },
@@ -15,7 +16,7 @@ await test("a transcript breaks into paragraphs at pauses, with times when asked
   assert.equal(clock(75), "1:15");
 });
 
-await test("a long text is cut at a line end and says where to read on", () => {
+test("a long text is cut at a line end and says where to read on", () => {
   const text = `${"a".repeat(90)}\n${"b".repeat(50)}`;
   const first = slice(text, 0, 100);
   assert.equal(first.text, `${"a".repeat(90)}\n`);

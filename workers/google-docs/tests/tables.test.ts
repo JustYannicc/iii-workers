@@ -1,7 +1,8 @@
 // Table rows, columns and cells on a test worker with a stand-in for connect: each names the table
 // by a location of its start, and rows and columns from 0.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import {
   deleteTableColumn,
@@ -20,7 +21,7 @@ import { once } from "./fixture.ts";
 const start = { index: 10 };
 const table = { document_id: "doc1", table_start_index: 10 };
 
-await test("rows go below unless above is asked, columns right unless left", async () => {
+test("rows go below unless above is asked, columns right unless left", async () => {
   const below = await once(insertTableRow, { ...table, row: 1 });
   assert.deepEqual(below.request, {
     insertTableRow: {
@@ -70,7 +71,7 @@ await test("rows go below unless above is asked, columns right unless left", asy
   });
 });
 
-await test("merging and unmerging name a rectangle of cells", async () => {
+test("merging and unmerging name a rectangle of cells", async () => {
   const block = { column: 0, column_span: 2, row: 0, row_span: 1 };
   const range = {
     columnSpan: 2,
@@ -87,7 +88,7 @@ await test("merging and unmerging name a rectangle of cells", async () => {
   assert.deepEqual(split.request, { unmergeTableCells: { tableRange: range } });
 });
 
-await test("cell style goes to a rectangle, or to every cell without row and column", async () => {
+test("cell style goes to a rectangle, or to every cell without row and column", async () => {
   const style = { backgroundColor: { color: { rgbColor: { red: 1 } } } };
   const one = await once(updateTableCellStyle, {
     ...table,
@@ -123,7 +124,7 @@ await test("cell style goes to a rectangle, or to every cell without row and col
   assert.equal(half.sent.length, 0);
 });
 
-await test("column widths, row heights and pinned rows name the table's start", async () => {
+test("column widths, row heights and pinned rows name the table's start", async () => {
   const widths = await once(updateTableColumns, {
     ...table,
     columns: [0],

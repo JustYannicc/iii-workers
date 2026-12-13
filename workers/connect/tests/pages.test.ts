@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import type { Account } from "../src/contracts.ts";
 import {
@@ -27,7 +28,7 @@ const account = (over: Partial<Account>): Account => ({
 
 const BASE = "https://engine.example.com";
 
-await test("the accounts page offers each service and marks the account that needs a person", () => {
+test("the accounts page offers each service and marks the account that needs a person", () => {
   const { body } = homePage(
     BASE,
     [
@@ -70,7 +71,7 @@ await test("the accounts page offers each service and marks the account that nee
   assert.doesNotMatch(body, /public_url/u);
 });
 
-await test("a suite offers each of its services, and turns on one an account lacks with a click", () => {
+test("a suite offers each of its services, and turns on one an account lacks with a click", () => {
   const { body } = homePage(
     BASE,
     [
@@ -98,7 +99,7 @@ await test("a suite offers each of its services, and turns on one an account lac
   assert.doesNotMatch(body, /Turn on Mail/u);
 });
 
-await test("a suite nobody can sign in to yet says so instead of offering a button", () => {
+test("a suite nobody can sign in to yet says so instead of offering a button", () => {
   const { body } = homePage(
     BASE,
     [
@@ -117,7 +118,7 @@ await test("a suite nobody can sign in to yet says so instead of offering a butt
   assert.doesNotMatch(body, /connect\/start/u);
 });
 
-await test("a service that takes a key asks where the key is kept, never for the key", () => {
+test("a service that takes a key asks where the key is kept, never for the key", () => {
   const { body } = homePage(
     BASE,
     [
@@ -138,7 +139,7 @@ await test("a service that takes a key asks where the key is kept, never for the
   assert.doesNotMatch(body, /type="password"/u);
 });
 
-await test("an engine without a public address says its links only open on its own machine", () => {
+test("an engine without a public address says its links only open on its own machine", () => {
   assert.match(
     homePage(BASE, [], true).body,
     /only open in a browser on the engine's own machine/u
@@ -149,7 +150,7 @@ await test("an engine without a public address says its links only open on its o
   );
 });
 
-await test("nothing a service or a person supplied reaches the page unescaped", () => {
+test("nothing a service or a person supplied reaches the page unescaped", () => {
   const hostile = '<script>alert("x")</script>';
   const pages = [
     homePage(
@@ -187,7 +188,7 @@ await test("nothing a service or a person supplied reaches the page unescaped", 
   }
 });
 
-await test("names for new accounts do not collide, and typed names are tidied", () => {
+test("names for new accounts do not collide, and typed names are tidied", () => {
   assert.equal(freeName([]), "main");
   assert.equal(freeName(["main"]), "main-2");
   assert.equal(freeName(["main", "main-2", "work"]), "main-3");
@@ -196,7 +197,7 @@ await test("names for new accounts do not collide, and typed names are tidied", 
   assert.equal(tidyName("---"), "");
 });
 
-await test("dither turns density into Bayer cells", () => {
+test("dither turns density into Bayer cells", () => {
   assert.equal(
     dither(4, 4, 1, () => 0),
     ""
@@ -205,7 +206,7 @@ await test("dither turns density into Bayer cells", () => {
   assert.equal(dither(4, 4, 1, () => 0.5).split("M").length - 1, 8);
 });
 
-await test("a service whose address is each account's own asks for it on the page", () => {
+test("a service whose address is each account's own asks for it on the page", () => {
   const { body } = homePage(
     BASE,
     [
@@ -227,7 +228,7 @@ await test("a service whose address is each account's own asks for it on the pag
   );
 });
 
-await test("a product few accounts need is left unticked", () => {
+test("a product few accounts need is left unticked", () => {
   const { body } = homePage(
     BASE,
     [

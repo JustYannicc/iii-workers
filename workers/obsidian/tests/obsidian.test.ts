@@ -10,12 +10,12 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { call, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import {
@@ -137,12 +137,12 @@ const fails = async <A, E>(
   return result.failure;
 };
 
-await test("every function fails with FolderNotSet until the folder is set", async () => {
+test("every function fails with FolderNotSet until the folder is set", async () => {
   const failure = await fails(call(list, {}), { folder: "" });
   assert.ok(failure instanceof FolderNotSet);
 });
 
-await test("a folder that does not exist is FolderUnavailable, naming only the error code", async () => {
+test("a folder that does not exist is FolderUnavailable, naming only the error code", async () => {
   const failure = await fails(call(search, { query: "plan" }), {
     folder: at("nope"),
   });
@@ -150,7 +150,7 @@ await test("a folder that does not exist is FolderUnavailable, naming only the e
   assert.equal(failure.code, "ENOENT");
 });
 
-await test("list skips hidden, excluded and symlinked folders, newest first", async () => {
+test("list skips hidden, excluded and symlinked folders, newest first", async () => {
   const listed = await succeeds(call(list, {}));
   assert.deepEqual(
     listed.notes.map((note) => note.path),
@@ -173,7 +173,7 @@ await test("list skips hidden, excluded and symlinked folders, newest first", as
   assert.equal(projects.total, 2);
 });
 
-await test("search needs every word, ranks name matches first, and keeps the words off the event", async () => {
+test("search needs every word, ranks name matches first, and keeps the words off the event", async () => {
   const quarterly = await run(call(search, { query: "Quarterly PLAN" }));
   assert.ok(quarterly.result._tag === "Success");
   const found = quarterly.result.success;
@@ -199,7 +199,7 @@ await test("search needs every word, ranks name matches first, and keeps the wor
   }
 });
 
-await test("search returns at most the limit, and says how many matched", async () => {
+test("search returns at most the limit, and says how many matched", async () => {
   const found = await succeeds(call(search, { limit: 1, query: "plan" }));
   assert.equal(found.matches.length, 1);
   assert.equal(found.total, 6);
@@ -209,7 +209,7 @@ await test("search returns at most the limit, and says how many matched", async 
   assert.equal(bySetting.matches.length, 2);
 });
 
-await test("read takes a path or a [[link]] name, and resolves the note's links", async () => {
+test("read takes a path or a [[link]] name, and resolves the note's links", async () => {
   const { events, result } = await run(call(read, { path: "Home" }));
   assert.ok(result._tag === "Success");
   const note = result.success;
@@ -226,7 +226,7 @@ await test("read takes a path or a [[link]] name, and resolves the note's links"
   assert.ok(missing instanceof NoteNotFound);
 });
 
-await test("backlinks finds [[links]], Markdown links and links with headings, with their lines", async () => {
+test("backlinks finds [[links]], Markdown links and links with headings, with their lines", async () => {
   const found = await succeeds(call(backlinks, { path: "Projects/Plan" }));
   assert.equal(found.path, "Projects/Plan.md");
   assert.deepEqual(
@@ -247,7 +247,7 @@ await test("backlinks finds [[links]], Markdown links and links with headings, w
   );
 });
 
-await test("a name in several folders means the one beside the linking note, else the shortest path", () => {
+test("a name in several folders means the one beside the linking note, else the shortest path", () => {
   const index = indexNotes([
     "A/Deep/Meeting.md",
     "B/Meeting.md",
@@ -262,7 +262,7 @@ await test("a name in several folders means the one beside the linking note, els
   assert.equal(wiki("photo.png", "C/Notes/Index.md"), undefined);
 });
 
-await test("paths that leave the folder or touch hidden files are refused", async () => {
+test("paths that leave the folder or touch hidden files are refused", async () => {
   const refused = await Promise.all(
     [
       "../outside",
@@ -288,7 +288,7 @@ await test("paths that leave the folder or touch hidden files are refused", asyn
   );
 });
 
-await test("append adds text on a new line of an existing note, and marks the event a write", async () => {
+test("append adds text on a new line of an existing note, and marks the event a write", async () => {
   await write("Inbox.md", "first line");
   const { events, result } = await run(
     call(append, { path: "Inbox", text: "- second" })
@@ -313,7 +313,7 @@ await test("append adds text on a new line of an existing note, and marks the ev
   assert.ok(missing instanceof NoteNotFound);
 });
 
-await test("daily::append creates the day's note, then appends to it", async () => {
+test("daily::append creates the day's note, then appends to it", async () => {
   const first = await succeeds(
     call(appendDaily, { date: "2026-12-08", text: "- woke up" })
   );
@@ -336,7 +336,7 @@ await test("daily::append creates the day's note, then appends to it", async () 
   assert.equal(result._tag, "Failure");
 });
 
-await test("daily::append without a date writes today's note in the time zone", async () => {
+test("daily::append without a date writes today's note in the time zone", async () => {
   const zone = "Pacific/Kiritimati";
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(
     new Date()
@@ -347,7 +347,7 @@ await test("daily::append without a date writes today's note in the time zone", 
   assert.equal(written.path, `Daily/${day}.md`);
 });
 
-await test("create makes the note and its folders, and never replaces one", async () => {
+test("create makes the note and its folders, and never replaces one", async () => {
   const { events, result } = await run(
     call(create, { content: "# Idea\n", path: "Ideas/2026/New idea" })
   );
@@ -364,12 +364,12 @@ await test("create makes the note and its folders, and never replaces one", asyn
   assert.equal(await contents("Ideas/2026/New idea.md"), "# Idea\n");
 });
 
-await test("the date pattern keeps bracketed text and other characters as they are", () => {
+test("the date pattern keeps bracketed text and other characters as they are", () => {
   assert.equal(formatDate("2026-01-05", "YYYY/MM/DD"), "2026/01/05");
   assert.equal(formatDate("2026-01-05", "[Day] D-M-YYYY"), "Day 5-1-2026");
 });
 
-await test("every pattern in the settings' JSON Schema is one the engine's validator accepts", () => {
+test("every pattern in the settings' JSON Schema is one the engine's validator accepts", () => {
   // The engine refused `[^A-Za-z[\]…]` as "not a regex": it wants `[` escaped inside a class,
   // as the v flag does.
   const patterns: string[] = [];
@@ -394,7 +394,7 @@ await test("every pattern in the settings' JSON Schema is one the engine's valid
   }
 });
 
-await test("read finds notes in excluded folders, by path, by name in any case or Unicode form, or as a [[link]]", async () => {
+test("read finds notes in excluded folders, by path, by name in any case or Unicode form, or as a [[link]]", async () => {
   const archived = await succeeds(call(read, { path: "archive/ignored" }));
   assert.equal(archived.path, "Archive/Ignored.md");
   const linked = await succeeds(
@@ -409,7 +409,7 @@ await test("read finds notes in excluded folders, by path, by name in any case o
   assert.equal(listed.total, 2);
 });
 
-await test("a symlinked note is neither read nor written through", async () => {
+test("a symlinked note is neither read nor written through", async () => {
   await symlink(nodePath.join(outside, "Elsewhere.md"), at("Linked.md"));
   const appended = await fails(call(append, { path: "Linked", text: "x" }));
   assert.ok(appended instanceof BadPath);
@@ -421,13 +421,13 @@ await test("a symlinked note is neither read nor written through", async () => {
   );
 });
 
-await test("daily::append starts a new line in a daily note that ends without one", async () => {
+test("daily::append starts a new line in a daily note that ends without one", async () => {
   await write("Daily/2026-12-09.md", "no newline");
   await succeeds(call(appendDaily, { date: "2026-12-09", text: "- next" }));
   assert.equal(await contents("Daily/2026-12-09.md"), "no newline\n- next\n");
 });
 
-await test("the daily format refuses tokens it would get wrong, and a / makes folders", () => {
+test("the daily format refuses tokens it would get wrong, and a / makes folders", () => {
   const decode = Schema.decodeUnknownSync(settings.schema);
   for (const format of ["DD MMMM YYYY", "MMM D, YYYY", "YYYY-DDDD", "dddd"]) {
     assert.throws(() => decode({ dailyFormat: format }), format);

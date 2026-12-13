@@ -1,13 +1,13 @@
 // The pull as the health layer drives it: to the end with health's own drainPull, one account at
 // a time in turns, and refused, saying why, while no Withings sign-in is offered.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { PullRefused } from "health/backend";
 import { drainPull } from "health/testing";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import {
   confirmMeasures,
@@ -28,7 +28,7 @@ import { readCursor } from "../src/cursor.ts";
 import { SignIn } from "../src/service.ts";
 import { accountNamed, fake, measures, ok, withings } from "./fixtures.ts";
 
-await test("drained the way the layer drains it, every record is one the layer keeps, and no answer is over its limit", async () => {
+test("drained the way the layer drains it, every record is one the layer keeps, and no answer is over its limit", async () => {
   const stand = withings(fake());
   const result = await stand.run(drainPull("withings"));
   assert.ok(result._tag === "Success", JSON.stringify(result));
@@ -56,7 +56,7 @@ await test("drained the way the layer drains it, every record is one the layer k
   ]);
 });
 
-await test("with several accounts, each answer is for one, they take turns, and more holds until each has answered", async () => {
+test("with several accounts, each answer is for one, they take turns, and more holds until each has answered", async () => {
   const accounts = [accountNamed("work"), accountNamed("home")];
   const stand = withings(fake(), { accounts, settings: { recentDays: 0 } });
   const result = await stand.run(drainPull("withings"));
@@ -89,7 +89,7 @@ await test("with several accounts, each answer is for one, they take turns, and 
   assert.deepEqual([again.success.account, again.success.more], ["home", true]);
 });
 
-await test("an account with history left goes to the back of the round, so it never holds another back", async () => {
+test("an account with history left goes to the back of the round, so it never holds another back", async () => {
   const accounts = [accountNamed("work"), accountNamed("home")];
   const small = { accounts, settings: { recentDays: 0, requestsPerPull: 4 } };
   // Measures always have another page: an account with years of weigh-ins.
@@ -110,7 +110,7 @@ await test("an account with history left goes to the back of the round, so it ne
   assert.equal(second.success.account, "work");
 });
 
-await test("an account waiting for a person is passed over; when every one waits, the pull says so with its link", async () => {
+test("an account waiting for a person is passed over; when every one waits, the pull says so with its link", async () => {
   const mixed = withings(fake(), {
     accounts: [accountNamed("home", "needs_sign_in"), accountNamed("work")],
     settings: { recentDays: 0 },
@@ -166,7 +166,7 @@ const refusals = Object.entries(asking).map(
     [id, Effect.asVoid<unknown, unknown, IIIWorker>(asked)] as const
 );
 
-await test("while connect cannot sign anyone in to Withings, the pull and every function that asks Withings refuse saying why, and nothing is sent", async () => {
+test("while connect cannot sign anyone in to Withings, the pull and every function that asks Withings refuse saying why, and nothing is sent", async () => {
   const stand = withings(fake(), { signIn: "refused" });
   const pulled = await stand.run(call(pull, {}));
   assert.ok(pulled._tag === "Failure" && pulled.failure instanceof PullRefused);
@@ -188,7 +188,7 @@ await test("while connect cannot sign anyone in to Withings, the pull and every 
   assert.equal(stand.sent.length, 0);
 });
 
-await test("left to its default, the worker offers no Withings sign-in", async () => {
+test("left to its default, the worker offers no Withings sign-in", async () => {
   const signIn = await Effect.runPromise(
     Effect.gen(function* reading() {
       return yield* SignIn;

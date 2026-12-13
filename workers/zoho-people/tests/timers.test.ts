@@ -1,10 +1,10 @@
 // Timers, timesheet decisions and the capabilities that wait for another route, against a
 // stand-in for connect and Zoho People.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   NeedsAnotherRoute,
@@ -22,7 +22,7 @@ import {
 } from "../src/contracts.ts";
 import { standIn, zoho } from "./stand-in.ts";
 
-await test("the running timer is read with its job, its time log and how long it has run", async () => {
+test("the running timer is read with its job, its time log and how long it has run", async () => {
   const { run, sent } = standIn(
     zoho({
       response: {
@@ -62,7 +62,7 @@ await test("the running timer is read with its job, its time log and how long it
   });
 });
 
-await test("no timer running is an empty answer, not a failure", async () => {
+test("no timer running is an empty answer, not a failure", async () => {
   const { run } = standIn(
     zoho({ response: { message: "No timer", status: 0 } })
   );
@@ -71,7 +71,7 @@ await test("no timer running is an empty answer, not a failure", async () => {
   assert.deepEqual(result.success, {});
 });
 
-await test("a timer starts for the signed-in person on a job, and pauses and resumes by its time log", async () => {
+test("a timer starts for the signed-in person on a job, and pauses and resumes by its time log", async () => {
   const { run, sent } = standIn((request) =>
     request.query?.timer === "start" && request.query.timeLogId === undefined
       ? zoho({
@@ -111,7 +111,7 @@ await test("a timer starts for the signed-in person on a job, and pauses and res
   );
 });
 
-await test("a timesheet is approved or rejected, with per-log decisions when given", async () => {
+test("a timesheet is approved or rejected, with per-log decisions when given", async () => {
   const { run, sent } = standIn(
     zoho({
       response: { result: { timesheetId: "900000000000000010" }, status: 0 },
@@ -135,7 +135,7 @@ await test("a timesheet is approved or rejected, with per-log decisions when giv
   });
 });
 
-await test("what Zoho's API does not offer refuses with its route named, and sends nothing", async () => {
+test("what Zoho's API does not offer refuses with its route named, and sends nothing", async () => {
   const { run, sent } = standIn(zoho({}));
   const results = await Promise.all([
     run(Effect.asVoid(call(startBreak, {}))),

@@ -2,12 +2,12 @@
 // what they make of Exa's answer. No engine, no connect, no Exa. The answers are shaped as Exa's
 // OpenAPI document (exa.ai/docs/exa-spec.yaml) describes them.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import type { Answer } from "connect/testing";
 import { Layer, Schema } from "effect";
 import { call, serve } from "iii-effect";
+import { test } from "vitest";
 
 import { answer, readPages, search, ServiceRefused } from "../src/contracts.ts";
 import { answerLive, readPagesLive, searchLive } from "../src/functions.ts";
@@ -29,7 +29,7 @@ const exaWith = (
     reply
   );
 
-await test("a search sends the query with the settings' defaults and keeps the contract's fields", async () => {
+test("a search sends the query with the settings' defaults and keeps the contract's fields", async () => {
   const { run, sent } = exaWith({
     body: {
       costDollars: { search: { neural: 0.005 }, total: 0.005 },
@@ -81,7 +81,7 @@ await test("a search sends the query with the settings' defaults and keeps the c
   });
 });
 
-await test("a deep search asking for text passes every filter and returns Exa's synthesis", async () => {
+test("a deep search asking for text passes every filter and returns Exa's synthesis", async () => {
   const { run, sent } = exaWith(
     {
       body: {
@@ -129,7 +129,7 @@ await test("a deep search asking for text passes every filter and returns Exa's 
   });
 });
 
-await test("a search with no contents tells Exa to send neither text nor highlights", async () => {
+test("a search with no contents tells Exa to send neither text nor highlights", async () => {
   const { run, sent } = exaWith(
     { body: { results: [] }, status: 200 },
     { searchContents: "none" }
@@ -144,7 +144,7 @@ await test("a search with no contents tells Exa to send neither text nor highlig
   });
 });
 
-await test("an answer sends the question with the model and instructions, and names its sources", async () => {
+test("an answer sends the question with the model and instructions, and names its sources", async () => {
   const { run, sent } = exaWith(
     {
       body: {
@@ -190,7 +190,7 @@ await test("an answer sends the question with the model and instructions, and na
   });
 });
 
-await test("reading pages asks for Exa's stored copies only, returns their text and says which ones Exa could not give, and why", async () => {
+test("reading pages asks for Exa's stored copies only, returns their text and says which ones Exa could not give, and why", async () => {
   const { run, sent } = exaWith({
     body: {
       results: [{ text: "Hello", title: "A", url: "https://example.com/a" }],
@@ -235,7 +235,7 @@ await test("reading pages asks for Exa's stored copies only, returns their text 
   });
 });
 
-await test("reading pages Exa gave nothing for, with no cost reported, is an answer with every page missed", async () => {
+test("reading pages Exa gave nothing for, with no cost reported, is an answer with every page missed", async () => {
   const { run, sent } = exaWith({
     body: {
       statuses: [
@@ -271,7 +271,7 @@ await test("reading pages Exa gave nothing for, with no cost reported, is an ans
   });
 });
 
-await test("a search Exa would refuse for its category is refused before anything is sent or spent", async () => {
+test("a search Exa would refuse for its category is refused before anything is sent or spent", async () => {
   const { run, sent } = exaWith({ body: { results: [] }, status: 200 });
   const dated = await run(
     call(search, {
@@ -300,7 +300,7 @@ await test("a search Exa would refuse for its category is refused before anythin
   assert.equal(sent.length, 1);
 });
 
-await test("the description connect keeps sends the key in x-api-key to Exa's API only, and asks Exa whose it is", () => {
+test("the description connect keeps sends the key in x-api-key to Exa's API only, and asks Exa whose it is", () => {
   assert.deepEqual(exa.service, {
     api: { base_url: "https://api.exa.ai" },
     auth: { in: "header", name: "x-api-key", type: "api_key" },
@@ -310,7 +310,7 @@ await test("the description connect keeps sends the key in x-api-key to Exa's AP
   });
 });
 
-await test("Exa refusing a call, as when the team is out of credits, reaches the caller with Exa's reason", async () => {
+test("Exa refusing a call, as when the team is out of credits, reaches the caller with Exa's reason", async () => {
   const { run } = exaWith({
     body: {
       error: "You have exceeded your credits limit",
@@ -329,7 +329,7 @@ await test("Exa refusing a call, as when the team is out of credits, reaches the
   );
 });
 
-await test("an answer that is not Exa's shape is a typed failure, not a guess", async () => {
+test("an answer that is not Exa's shape is a typed failure, not a guess", async () => {
   const { run } = exaWith({ body: { answer: { nested: true } }, status: 200 });
   const result = await run(call(answer, { query: "anything" }));
   assert.ok(result._tag === "Failure");

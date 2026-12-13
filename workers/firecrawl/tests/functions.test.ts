@@ -2,12 +2,12 @@
 // what they make of Firecrawl's answer. No engine, no connect, no Firecrawl. The answers follow
 // Firecrawl's v2 API reference.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect as connectStandIn } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Layer } from "effect";
 import { call, serve } from "iii-effect";
+import { test } from "vitest";
 
 import { skipOf } from "../src/answers.ts";
 import {
@@ -63,7 +63,7 @@ const withConnect = (
 
 const ok = (body: unknown): Answer => ({ body, status: 200 });
 
-await test("a search sends the query with Firecrawl's names, and nulls what Firecrawl left out", async () => {
+test("a search sends the query with Firecrawl's names, and nulls what Firecrawl left out", async () => {
   const { run, sent } = withConnect(
     ok({
       creditsUsed: 2,
@@ -136,7 +136,7 @@ await test("a search sends the query with Firecrawl's names, and nulls what Fire
   });
 });
 
-await test("a plain search asks for web results only and reads no pages", async () => {
+test("a plain search asks for web results only and reads no pages", async () => {
   const { run, sent } = withConnect(ok({ data: {}, success: true }));
   const result = await run(call(search, { query: "iii" }));
   assert.deepEqual(sent[0]?.body, {
@@ -148,7 +148,7 @@ await test("a plain search asks for web results only and reads no pages", async 
   assert.deepEqual(result.success, { credits_used: null, news: [], web: [] });
 });
 
-await test("extracting asks Firecrawl's model for JSON from the page and returns it with the final address", async () => {
+test("extracting asks Firecrawl's model for JSON from the page and returns it with the final address", async () => {
   const schema = {
     properties: { price: { type: "number" } },
     type: "object",
@@ -189,14 +189,14 @@ await test("extracting asks Firecrawl's model for JSON from the page and returns
   });
 });
 
-await test("extracting needs a prompt or a schema, and sends nothing without one", async () => {
+test("extracting needs a prompt or a schema, and sends nothing without one", async () => {
   const { run, sent } = withConnect(ok({}));
   const result = await run(call(extract, { url: "https://example.org/" }));
   assert.ok(result._tag === "Failure");
   assert.deepEqual(sent, []);
 });
 
-await test("an extract answer without the data is UnexpectedAnswer, not an empty success", async () => {
+test("an extract answer without the data is UnexpectedAnswer, not an empty success", async () => {
   const { run } = withConnect(ok({ data: { markdown: "# Page" } }));
   const result = await run(
     call(extract, { prompt: "x", url: "https://example.org/" })
@@ -206,7 +206,7 @@ await test("an extract answer without the data is UnexpectedAnswer, not an empty
   );
 });
 
-await test("a map without a limit takes the map_links setting", async () => {
+test("a map without a limit takes the map_links setting", async () => {
   const { run, sent } = withConnect(
     ok({ links: [{ url: "https://example.org/a" }], success: true })
   );
@@ -224,7 +224,7 @@ await test("a map without a limit takes the map_links setting", async () => {
   });
 });
 
-await test("a crawl without a limit takes the crawl_pages setting and reads pages as Markdown", async () => {
+test("a crawl without a limit takes the crawl_pages setting and reads pages as Markdown", async () => {
   const { run, sent } = withConnect(
     ok({ id: "0b9e5c1e-crawl", success: true, url: "https://docs.example.org" })
   );
@@ -254,7 +254,7 @@ await test("a crawl without a limit takes the crawl_pages setting and reads page
   assert.deepEqual(result.success, { crawl_id: "0b9e5c1e-crawl", limit: 50 });
 });
 
-await test("a crawl asking more than crawl_pages_most is refused before Firecrawl is asked", async () => {
+test("a crawl asking more than crawl_pages_most is refused before Firecrawl is asked", async () => {
   const { run, sent } = withConnect(ok({ id: "c" }));
   const result = await run(
     call(startCrawl, { limit: 201, url: "https://docs.example.org" })
@@ -266,7 +266,7 @@ await test("a crawl asking more than crawl_pages_most is refused before Firecraw
   assert.deepEqual(sent, []);
 });
 
-await test("a crawl default above the most allowed is lowered to it, not refused", async () => {
+test("a crawl default above the most allowed is lowered to it, not refused", async () => {
   const { run, sent } = withConnect(ok({ id: "c1" }), { crawl_pages_most: 20 });
   const result = await run(
     call(startCrawl, { depth: 0, url: "https://docs.example.org" })
@@ -281,7 +281,7 @@ await test("a crawl default above the most allowed is lowered to it, not refused
   });
 });
 
-await test("a search that would read more results than search_read_most is refused before Firecrawl is asked", async () => {
+test("a search that would read more results than search_read_most is refused before Firecrawl is asked", async () => {
   const { run, sent } = withConnect(ok({ data: {} }));
   const result = await run(
     call(search, { limit: 15, news: true, query: "iii", read: true })
@@ -296,14 +296,14 @@ await test("a search that would read more results than search_read_most is refus
   assert.deepEqual(sent, []);
 });
 
-await test("a search that reads nothing is not limited by search_read_most", async () => {
+test("a search that reads nothing is not limited by search_read_most", async () => {
   const { run, sent } = withConnect(ok({ data: {} }));
   const result = await run(call(search, { limit: 100, query: "iii" }));
   assert.ok(result._tag === "Success");
   assert.equal(sent.length, 1);
 });
 
-await test("reading a crawl passes after on as Firecrawl's skip, and gives back only where the next part starts", async () => {
+test("reading a crawl passes after on as Firecrawl's skip, and gives back only where the next part starts", async () => {
   const { run, sent } = withConnect(
     ok({
       completed: 12,
@@ -354,14 +354,14 @@ await test("reading a crawl passes after on as Firecrawl's skip, and gives back 
   });
 });
 
-await test("a crawl id that is not an id never becomes part of the address", async () => {
+test("a crawl id that is not an id never becomes part of the address", async () => {
   const { run, sent } = withConnect(ok({ status: "cancelled" }));
   const result = await run(call(cancelCrawl, { crawl_id: "../team" }));
   assert.ok(result._tag === "Failure");
   assert.deepEqual(sent, []);
 });
 
-await test("cancelling a crawl deletes it at Firecrawl", async () => {
+test("cancelling a crawl deletes it at Firecrawl", async () => {
   const { run, sent } = withConnect(ok({ status: "cancelled" }));
   const result = await run(call(cancelCrawl, { crawl_id: "abc" }));
   assert.equal(sent[0]?.method, "DELETE");
@@ -370,7 +370,7 @@ await test("cancelling a crawl deletes it at Firecrawl", async () => {
   assert.deepEqual(result.success, { crawl_id: "abc", status: "cancelled" });
 });
 
-await test("credits come back under the contract's names", async () => {
+test("credits come back under the contract's names", async () => {
   const { run, sent } = withConnect(
     ok({
       data: {
@@ -393,7 +393,7 @@ await test("credits come back under the contract's names", async () => {
   });
 });
 
-await test("Firecrawl's refusal reaches the caller as a typed failure with its reason", async () => {
+test("Firecrawl's refusal reaches the caller as a typed failure with its reason", async () => {
   const { run } = withConnect({
     body: {
       code: "insufficient_credits",
@@ -412,7 +412,7 @@ await test("Firecrawl's refusal reaches the caller as a typed failure with its r
   );
 });
 
-await test("only a whole-number skip is taken from Firecrawl's next address", () => {
+test("only a whole-number skip is taken from Firecrawl's next address", () => {
   assert.equal(skipOf("https://api.firecrawl.dev/v2/crawl/a?skip=30"), 30);
   assert.equal(skipOf(null), null);
   assert.equal(skipOf("not an address"), null);
@@ -420,7 +420,7 @@ await test("only a whole-number skip is taken from Firecrawl's next address", ()
   assert.equal(skipOf("https://api.firecrawl.dev/v2/crawl/a"), null);
 });
 
-await test("a map asking more links than map_links_most is refused before Firecrawl is asked", async () => {
+test("a map asking more links than map_links_most is refused before Firecrawl is asked", async () => {
   const { run, sent } = withConnect(ok({ links: [] }));
   const result = await run(
     call(map, { limit: 5000, url: "https://example.org" })
@@ -437,7 +437,7 @@ const page = (n: number) => ({
   metadata: { url: `https://docs.example.org/${n}` },
 });
 
-await test("reading a crawl hands out crawl_read_pages pages and asks Firecrawl from after them next", async () => {
+test("reading a crawl hands out crawl_read_pages pages and asks Firecrawl from after them next", async () => {
   const { run } = withConnect(
     ok({
       data: [page(1), page(2), page(3)],

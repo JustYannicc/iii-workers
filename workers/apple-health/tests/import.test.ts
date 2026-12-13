@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Result, Schema } from "effect";
 import type { WideEvent } from "evlog";
@@ -14,6 +13,7 @@ import type {
 import { CallFailed, call, memoryState, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import {
@@ -125,7 +125,7 @@ const assertImportEvent = async (
   }
 };
 
-await test("a zip from storage, read in ranges: every mapped type, in units the layer takes, from the right origin", async () => {
+test("a zip from storage, read in ranges: every mapped type, in units the layer takes, from the right origin", async () => {
   const { events, providers, ranges, records, result } = await run(
     () => importAndWait("exports/export.zip"),
     { objects }
@@ -279,7 +279,7 @@ await test("a zip from storage, read in ranges: every mapped type, in units the 
   await assertImportEvent(events, records.length, { elements: 10, names: 10 });
 });
 
-await test("sleep: one record per night and source, stages in order, spans from anywhere in the file", async () => {
+test("sleep: one record per night and source, stages in order, spans from anywhere in the file", async () => {
   const { records, result } = await run(
     () => importAndWait("exports/export.zip"),
     { objects }
@@ -310,7 +310,7 @@ await test("sleep: one record per night and source, stages in order, spans from 
   );
 });
 
-await test("workouts in the old form and the new, and the activity summary as daily records", async () => {
+test("workouts in the old form and the new, and the activity summary as daily records", async () => {
   const { records, result } = await run(() => importAndWait("export.xml"), {
     objects,
   });
@@ -352,7 +352,7 @@ await test("workouts in the old form and the new, and the activity summary as da
   ]);
 });
 
-await test("importing the same export again hands in the same keys and changes nothing", async () => {
+test("importing the same export again hands in the same keys and changes nothing", async () => {
   const { kept, result } = await run(
     (context) =>
       Effect.gen(function* twice() {
@@ -377,7 +377,7 @@ await test("importing the same export again hands in the same keys and changes n
   assert.equal(result.success.second.changed, 0);
 });
 
-await test("a refused batch and refusals in an answer are counted; a timeout is tried again", async () => {
+test("a refused batch and refusals in an answer are counted; a timeout is tried again", async () => {
   let attempts = 0;
   const { kept, result } = await run(
     () => importAndWait("exports/export.zip"),
@@ -417,7 +417,7 @@ await test("a refused batch and refusals in an answer are counted; a timeout is 
   ]);
 });
 
-await test("one import at a time; a second while the first runs is refused with ImportRunning", async () => {
+test("one import at a time; a second while the first runs is refused with ImportRunning", async () => {
   const { promise: held, resolve: release } =
     Promise.withResolvers<undefined>();
   const { result } = await run(
@@ -456,7 +456,7 @@ await test("one import at a time; a second while the first runs is refused with 
   );
 });
 
-await test("an export cut short fails, saying so: as XML, as a zip, and as a zip cut in a route after it", async () => {
+test("an export cut short fails, saying so: as XML, as a zip, and as a zip cut in a route after it", async () => {
   const { result } = await run(
     () =>
       Effect.gen(function* cutShort() {
@@ -478,7 +478,7 @@ await test("an export cut short fails, saying so: as XML, as a zip, and as a zip
   assert.ok(xml.records_seen > 0 && xml.records_seen < TOP_LEVEL);
 });
 
-await test("an object that changes while it is read fails the import; a range read that times out is tried again", async () => {
+test("an object that changes while it is read fails the import; a range read that times out is tried again", async () => {
   let reads = 0;
   const changing = bucket({ "exports/export.zip": zipped });
   const { result } = await run(
@@ -523,7 +523,7 @@ await test("an object that changes while it is read fails the import; a range re
   );
 });
 
-await test("an import whose source dies or is interrupted while it opens lets the next one in", async () => {
+test("an import whose source dies or is interrupted while it opens lets the next one in", async () => {
   let opens = 0;
   const { result } = await run(
     () =>
@@ -554,7 +554,7 @@ await test("an import whose source dies or is interrupted while it opens lets th
   assert.equal(result.success.next.status, "done", result.success.next.reason);
 });
 
-await test("refuses a missing object and a missing storage worker; what is not an export fails", async () => {
+test("refuses a missing object and a missing storage worker; what is not an export fails", async () => {
   const { result } = await run(
     () =>
       Effect.gen(function* refusals() {
@@ -604,7 +604,7 @@ await test("refuses a missing object and a missing storage worker; what is not a
   assert.match(noStorage.success.reason, /compose::add worker=storage/u);
 });
 
-await test("an import a restart cut short reads as failed, and the store says so too", async () => {
+test("an import a restart cut short reads as failed, and the store says so too", async () => {
   const state = memoryState();
   const stale: ImportProgress = {
     batches: 1,

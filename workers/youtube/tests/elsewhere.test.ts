@@ -5,10 +5,10 @@
 // with NotOffered and its route, asks approval-gate nothing, spends no allow and sends nothing.
 // Each says, in a line, what it would do.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
 import type { GateStandIn } from "person-approval/testing";
+import { test } from "vitest";
 import { NotOffered } from "watching/backend";
 
 import {
@@ -53,7 +53,7 @@ const routeOf = (route: string) => {
   return route.startsWith("the signed-in web sessions") ? "web" : route;
 };
 
-await test("each capability no route of this worker reaches refuses with NotOffered and its route", async () => {
+test("each capability no route of this worker reaches refuses with NotOffered and its route", async () => {
   const { run, sent } = standIn(ok({}));
   const refusals = [
     failure(await run(call(listMemberships, {}))),
@@ -201,8 +201,7 @@ const WHEN = [
 
 for (const held of HELD) {
   for (const when of WHEN) {
-    // oxlint-disable-next-line no-await-in-loop -- one test after another, as node:test runs them
-    await test(`${held.name} under ${when.name} refuses first: NotOffered, no allow spent, nothing sent`, async () => {
+    test(`${held.name} under ${when.name} refuses first: NotOffered, no allow spent, nothing sent`, async () => {
       const { approvals, run, sent } = standIn(
         ok({}),
         {},
@@ -225,7 +224,7 @@ for (const held of HELD) {
   }
 }
 
-await test("the person deciding reads what each call would do, from which account, for how much", async () => {
+test("the person deciding reads what each call would do, from which account, for how much", async () => {
   const { run } = standIn(ok({}));
   const lines = await Promise.all([
     run(

@@ -3,11 +3,11 @@
 // Pacific day starts from nothing, and copies counting at once lose no count. Each test runs its
 // calls in one run: the test layer's state lives as long as the run.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
+import { test } from "vitest";
 import { ServiceFailed } from "watching/backend";
 
 import { apiDay, BUDGET_SCOPE } from "../src/budget.ts";
@@ -16,7 +16,7 @@ import { ok, page, standIn, success, video } from "./fixtures.ts";
 
 const spentToday = call(stateGet, { key: "today", scope: BUDGET_SCOPE });
 
-await test("a call past daily_units is refused before it is sent, and the layer hears quota_budget_spent", async () => {
+test("a call past daily_units is refused before it is sent, and the layer hears quota_budget_spent", async () => {
   // Two units: the channel check and one page of subscriptions.
   const { checks, run, sent } = standIn(ok(page([])), { daily_units: 2 });
   const { first, second, stored } = success(
@@ -48,7 +48,7 @@ await test("a call past daily_units is refused before it is sent, and the layer 
   });
 });
 
-await test("a change is 50 units: one that would go past the budget is refused whole", async () => {
+test("a change is 50 units: one that would go past the budget is refused whole", async () => {
   const { approvals, run, sent } = standIn(
     ok(page([{ id: "v1", snippet: { title: "Mine" } }])),
     { daily_units: 49 }
@@ -72,7 +72,7 @@ await test("a change is 50 units: one that would go past the budget is refused w
   );
 });
 
-await test("searches count against daily_searches, apart from units", async () => {
+test("searches count against daily_searches, apart from units", async () => {
   const { run, sent } = standIn(
     (request) =>
       request.path.endsWith("/search")
@@ -101,7 +101,7 @@ await test("searches count against daily_searches, apart from units", async () =
   });
 });
 
-await test("a new day in Pacific time starts from nothing", async () => {
+test("a new day in Pacific time starts from nothing", async () => {
   const { run } = standIn(ok(page([])), { daily_units: 2 });
   const stored = success(
     await run(
@@ -124,7 +124,7 @@ await test("a new day in Pacific time starts from nothing", async () => {
   });
 });
 
-await test("calls counting at once lose no count and go past the budget by none", async () => {
+test("calls counting at once lose no count and go past the budget by none", async () => {
   // Each call is two units (the channel check and a page): six want twelve of ten.
   const { run } = standIn(ok(page([])), { daily_units: 10 });
   const { results, stored } = success(
@@ -153,7 +153,7 @@ await test("calls counting at once lose no count and go past the budget by none"
   });
 });
 
-await test("the API's day is Pacific time", () => {
+test("the API's day is Pacific time", () => {
   // 07:59 UTC is still the day before in Los Angeles; 08:00 UTC in winter is midnight there.
   assert.equal(apiDay(Date.parse("2026-12-12T07:59:00Z")), "2026-12-11");
   assert.equal(apiDay(Date.parse("2026-12-12T08:00:00Z")), "2026-12-12");

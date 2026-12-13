@@ -4,12 +4,12 @@
 // an exact allow sends once. What would send or spend but cannot run here refuses with NotOffered
 // first, under each of them, and spends no allow.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { Sent } from "connect/testing";
 import { withConnect } from "connect/testing";
 import { Effect, Layer } from "effect";
 import { call, CallFailed, decide, guard, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   buySubscription,
@@ -147,7 +147,7 @@ const refusedFor = (
   result.failure instanceof NeedsPersonApproval &&
   result.failure.reason === reason;
 
-await test("a hold alone sends no chat message: the call is refused before Twitch is asked", async () => {
+test("a hold alone sends no chat message: the call is refused before Twitch is asked", async () => {
   gate.clear();
   const { asked, run, sent } = guarded(held);
   const result = await run(call(sendChat, hi, fromSession));
@@ -159,7 +159,7 @@ await test("a hold alone sends no chat message: the call is refused before Twitc
   assert.equal(asked[0]?.function, "twitch::chat::send");
 });
 
-await test("a hold alone makes no clip either", async () => {
+test("a hold alone makes no clip either", async () => {
   gate.clear();
   const { run, sent } = guarded(held);
   const result = await run(
@@ -170,7 +170,7 @@ await test("a hold alone makes no clip either", async () => {
   assert.equal(sent.length, 0);
 });
 
-await test("a standing allow rule sends no chat message or clip: it leaves no receipt", async () => {
+test("a standing allow rule sends no chat message or clip: it leaves no receipt", async () => {
   gate.clear();
   const { run, sent } = guarded(standing);
   gate.decide("allow_rule", "s_1", sendChat.id, hi);
@@ -187,7 +187,7 @@ await test("a standing allow rule sends no chat message or clip: it leaves no re
   assert.equal(sent.length, 0);
 });
 
-await test("a permissive mode sends nothing either: every call let through, none approved", async () => {
+test("a permissive mode sends nothing either: every call let through, none approved", async () => {
   gate.clear();
   const { run, sent } = guarded(permissive);
   const clipping = { channel_id: "11", channel_login: "alpha" };
@@ -200,7 +200,7 @@ await test("a permissive mode sends nothing either: every call let through, none
   assert.equal(sent.length, 0);
 });
 
-await test("with no guard at all, nothing is sent or spent without the person's approval", async () => {
+test("with no guard at all, nothing is sent or spent without the person's approval", async () => {
   gate.clear();
   const { run, sent } = guarded(undefined);
   const results = await Promise.all([
@@ -219,7 +219,7 @@ await test("with no guard at all, nothing is sent or spent without the person's 
   assert.equal(sent.length, 0);
 });
 
-await test("an approval is for exactly its channel and text, and is used once", async () => {
+test("an approval is for exactly its channel and text, and is used once", async () => {
   gate.clear();
   const { run, sent } = guarded(standing);
   const approved = { ...hi, message: "hello there" };
@@ -249,7 +249,7 @@ await test("an approval is for exactly its channel and text, and is used once", 
   assert.equal(writes(sent).length, 1);
 });
 
-await test("a clip is made once on an exact allow; other arguments or a second use make none", async () => {
+test("a clip is made once on an exact allow; other arguments or a second use make none", async () => {
   gate.clear();
   const { run, sent } = guarded(standing);
   const clipping = {
@@ -269,7 +269,7 @@ await test("a clip is made once on an exact allow; other arguments or a second u
   assert.equal(writes(sent).length, 1);
 });
 
-await test("a login that does not name the channel's id sends nothing, even approved", async () => {
+test("a login that does not name the channel's id sends nothing, even approved", async () => {
   gate.clear();
   const { run, sent } = guarded(standing);
   const mislabelled = { ...hi, channel_login: "beta" };
@@ -282,7 +282,7 @@ await test("a login that does not name the channel's id sends nothing, even appr
   assert.equal(writes(sent).length, 0);
 });
 
-await test("a clip, a reply and an id Twitch does not know are checked the same way", async () => {
+test("a clip, a reply and an id Twitch does not know are checked the same way", async () => {
   gate.clear();
   const { run, sent } = guarded(standing);
   const clip = { channel_id: "11", channel_login: "beta" };
@@ -337,8 +337,8 @@ const callWrites = async (run: ReturnType<typeof guarded>["run"]) =>
   ]);
 
 /** Under the rules answering `answer` (no guard when undefined), each refuses with its route. */
-const refusesUnder = async (name: string, answer: Answer | undefined) => {
-  await test(`under ${name}, a whisper, a follow, a prediction, a redemption, a cheer and a sub refuse with NotOffered and send nothing`, async () => {
+const refusesUnder = (name: string, answer: Answer | undefined) => {
+  test(`under ${name}, a whisper, a follow, a prediction, a redemption, a cheer and a sub refuse with NotOffered and send nothing`, async () => {
     gate.clear();
     const { run, sent } = guarded(answer);
     for (const result of await callWrites(run)) {
@@ -350,12 +350,12 @@ const refusesUnder = async (name: string, answer: Answer | undefined) => {
   });
 };
 
-await refusesUnder("a hold", held);
-await refusesUnder("a standing allow rule", standing);
-await refusesUnder("a permissive mode", permissive);
-await refusesUnder("no guard", undefined);
+refusesUnder("a hold", held);
+refusesUnder("a standing allow rule", standing);
+refusesUnder("a permissive mode", permissive);
+refusesUnder("no guard", undefined);
 
-await test("with the person's exact allow, they still refuse with NotOffered, and no allow is spent", async () => {
+test("with the person's exact allow, they still refuse with NotOffered, and no allow is spent", async () => {
   gate.clear();
   const { run, sent } = guarded(standing);
   gate.allow(sendWhisper, whisper, "s_1");
@@ -374,7 +374,7 @@ await test("with the person's exact allow, they still refuse with NotOffered, an
   assert.equal(sent.length, 0);
 });
 
-await test("what the person reads quotes the text so its own quotes cannot be misread", async () => {
+test("what the person reads quotes the text so its own quotes cannot be misread", async () => {
   const { run } = guarded(standing);
   const chat = await run(
     call(describeSendChat, {

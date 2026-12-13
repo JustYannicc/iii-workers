@@ -1,7 +1,8 @@
 // The suite's description against what connect checks when a service registers, and at each
 // data centre.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { whyNot } from "../../../workers/connect/src/services.ts";
 import { isSite } from "../../../workers/connect/src/sites.ts";
@@ -14,11 +15,11 @@ const people = zoho({
   scopes: ["ZOHOPEOPLE.attendance.ALL"],
 });
 
-await test("connect takes a Zoho product's description", () => {
+test("connect takes a Zoho product's description", () => {
   assert.equal(whyNot(people), undefined);
 });
 
-await test("every Zoho data centre is a site, and an address elsewhere is not", () => {
+test("every Zoho data centre is a site, and an address elsewhere is not", () => {
   for (const centre of DATA_CENTRES) {
     assert.equal(isSite(people, centre), true, centre);
   }

@@ -1,9 +1,9 @@
 // Files in and out, to-dos, variables, and the functions that refuse with their route.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { AnswerTooLarge } from "connect/service";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   changePassword,
@@ -30,7 +30,7 @@ const tooLarge = new AnswerTooLarge({
   service: "gitlab",
 });
 
-await test("an attachment goes up as one multipart form with the file as its file part", async () => {
+test("an attachment goes up as one multipart form with the file as its file part", async () => {
   const uploaded = {
     alt: "shot",
     full_path: "/-/project/42/uploads/abc/shot.png",
@@ -68,7 +68,7 @@ await test("an attachment goes up as one multipart form with the file as its fil
   assert.ok(body.toString("latin1").endsWith(`\r\n--${boundary}--\r\n`));
 });
 
-await test("a commit without a clone sends GitLab's actions", async () => {
+test("a commit without a clone sends GitLab's actions", async () => {
   const commit = { author_name: "Ada", id: "c2", short_id: "c2", title: "Fix" };
   const { run, sent } = gitlab(ok(commit));
   const result = await run(
@@ -102,7 +102,7 @@ await test("a commit without a clone sends GitLab's actions", async () => {
   });
 });
 
-await test("an answer larger than connect hands on names the setting that lets it through", async () => {
+test("an answer larger than connect hands on names the setting that lets it through", async () => {
   const { run } = gitlab(tooLarge);
   const log = await run(call(jobLog, { job_id: 5001, project: "42" }));
   assert.ok(log._tag === "Failure" && log.failure instanceof NotOffered);
@@ -113,7 +113,7 @@ await test("an answer larger than connect hands on names the setting that lets i
   assert.ok(zip._tag === "Failure" && zip.failure instanceof NotOffered);
 });
 
-await test("the to-do list is the pending one unless asked", async () => {
+test("the to-do list is the pending one unless asked", async () => {
   const todo = {
     action_name: "review_requested",
     author: user,
@@ -131,7 +131,7 @@ await test("the to-do list is the pending one unless asked", async () => {
   assert.equal(sent[0]?.query?.state, "pending");
 });
 
-await test("variables come back without values, and a new key is created after a 404", async () => {
+test("variables come back without values, and a new key is created after a 404", async () => {
   const variable = {
     environment_scope: "*",
     key: "DEPLOY_TOKEN",
@@ -188,7 +188,7 @@ await test("variables come back without values, and a new key is created after a
   );
 });
 
-await test("what needs a secret or a route refuses with NotOffered before anything is sent", async () => {
+test("what needs a secret or a route refuses with NotOffered before anything is sent", async () => {
   const { run, sent } = gitlab(ok({}));
   const results = [
     await run(
@@ -222,7 +222,7 @@ await test("what needs a secret or a route refuses with NotOffered before anythi
   assert.equal(sent.length, 0);
 });
 
-await test("the account's password, two-factor sign-in and signing in always refuse with NotPossible", async () => {
+test("the account's password, two-factor sign-in and signing in always refuse with NotPossible", async () => {
   const { run, sent } = gitlab(ok({}));
   const results = [
     await run(call(changePassword, {})),

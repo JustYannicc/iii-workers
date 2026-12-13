@@ -1,7 +1,6 @@
 // The functions that read across accounts, against stand-ins for connect::request and
 // connect::accounts::list: which accounts and calendars they ask, and how the answers combine.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { request } from "connect/contracts";
 import { asSent } from "connect/testing";
@@ -9,6 +8,7 @@ import type { Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import { agenda, BadTimes, freeBusy, listCalendars } from "../src/contracts.ts";
 import { account, functions, google, withConnect } from "./harness.ts";
@@ -111,7 +111,7 @@ const calendarApi = google((sent) => {
 
 const range = { from: "2026-12-08T00:00:00Z", to: "2026-12-15T00:00:00Z" };
 
-await test("the agenda reads every shown calendar of every account with Calendar on, sorted by day and start", async () => {
+test("the agenda reads every shown calendar of every account with Calendar on, sorted by day and start", async () => {
   const { run, sent } = withConnect(functions(accounts), calendarApi);
   const result = await run(call(agenda, range));
   assert.ok(result._tag === "Success", JSON.stringify(result));
@@ -159,7 +159,7 @@ await test("the agenda reads every shown calendar of every account with Calendar
   assert.equal(truncated, false);
 });
 
-await test("an account none of whose calendars answers is missed, and the others still answer", async () => {
+test("an account none of whose calendars answers is missed, and the others still answer", async () => {
   const { run } = withConnect(
     functions(accounts),
     google((sent) =>
@@ -182,7 +182,7 @@ await test("an account none of whose calendars answers is missed, and the others
   assert.ok(result.success.events.every((each) => each.account === "personal"));
 });
 
-await test("named calendars replace the shown ones, pages are followed, and the setting caps a calendar", async () => {
+test("named calendars replace the shown ones, pages are followed, and the setting caps a calendar", async () => {
   const pages: Record<string, unknown> = {
     "": {
       items: [
@@ -246,7 +246,7 @@ await test("named calendars replace the shown ones, pages are followed, and the 
   assert.equal(result.success.truncated, true);
 });
 
-await test("without a range the agenda looks from now as far as the setting says", async () => {
+test("without a range the agenda looks from now as far as the setting says", async () => {
   const { run, sent } = withConnect(
     functions(accounts, { agendaDays: 3 }),
     calendarApi
@@ -260,7 +260,7 @@ await test("without a range the agenda looks from now as far as the setting says
   assert.equal(Date.parse(query.timeMax ?? "") - from, 3 * 86_400_000);
 });
 
-await test("a range that ends before it starts fails before anything is asked", async () => {
+test("a range that ends before it starts fails before anything is asked", async () => {
   const { run, sent } = withConnect(functions(accounts), calendarApi);
   const backwards = {
     from: "2026-12-09T00:00:00Z",
@@ -279,7 +279,7 @@ await test("a range that ends before it starts fails before anything is asked", 
   assert.deepEqual(sent, []);
 });
 
-await test("the calendars of every account, hidden ones too, with what the account may do", async () => {
+test("the calendars of every account, hidden ones too, with what the account may do", async () => {
   const { run, sent } = withConnect(functions(accounts), calendarApi);
   const result = await run(call(listCalendars, {}));
   assert.ok(result._tag === "Success");
@@ -310,7 +310,7 @@ await test("the calendars of every account, hidden ones too, with what the accou
   );
 });
 
-await test("busy times of every account, merged, and each account's own", async () => {
+test("busy times of every account, merged, and each account's own", async () => {
   // https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query#response
   const busy: Record<string, unknown> = {
     personal: {
@@ -370,7 +370,7 @@ await test("busy times of every account, merged, and each account's own", async 
   assert.equal(result.success.complete, false);
 });
 
-await test("the wide event counts what was read and names no title, guest or calendar", async () => {
+test("the wide event counts what was read and names no title, guest or calendar", async () => {
   const seen: WideEvent[] = [];
   const connect = serve(
     implement(request, (sent: Sent) =>
@@ -418,7 +418,7 @@ await test("the wide event counts what was read and names no title, guest or cal
   }
 });
 
-await test("calendars in different time zones interleave by the moment their events start", async () => {
+test("calendars in different time zones interleave by the moment their events start", async () => {
   // Without time_zone Google writes each calendar's times in its own zone, and the day as written
   // differs: 20:00 in New York on the 9th is after 00:30 in Tokyo on the 10th.
   const zoned: Record<string, unknown> = {

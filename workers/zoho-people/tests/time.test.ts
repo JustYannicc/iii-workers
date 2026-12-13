@@ -1,8 +1,8 @@
 // Time tracking against a stand-in for connect and Zoho People.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   createTimeLog,
@@ -53,7 +53,7 @@ const TIME_LOGS = {
   },
 };
 
-await test("time logs are asked for in ISO dates for the signed-in person, with job, project and client", async () => {
+test("time logs are asked for in ISO dates for the signed-in person, with job, project and client", async () => {
   const { run, sent } = standIn(zoho(TIME_LOGS));
   const result = await run(
     call(listTimeLogs, {
@@ -106,7 +106,7 @@ await test("time logs are asked for in ISO dates for the signed-in person, with 
   });
 });
 
-await test("more than a month of time logs is refused before anything is sent, as Zoho would", async () => {
+test("more than a month of time logs is refused before anything is sent, as Zoho would", async () => {
   const { run, sent } = standIn(zoho(TIME_LOGS));
   const result = await run(
     call(listTimeLogs, { from: "2026-03-01", to: "2026-04-15" })
@@ -115,7 +115,7 @@ await test("more than a month of time logs is refused before anything is sent, a
   assert.deepEqual(sent, []);
 });
 
-await test("logging time sends hours or a range, never both", async () => {
+test("logging time sends hours or a range, never both", async () => {
   const { run, sent } = standIn(
     zoho({
       response: { result: [{ timeLogId: "900000000000000011" }], status: 0 },
@@ -162,7 +162,7 @@ await test("logging time sends hours or a range, never both", async () => {
   assert.equal(sent.length, 1);
 });
 
-await test("deleting time logs sends their ids in one request", async () => {
+test("deleting time logs sends their ids in one request", async () => {
   const { run, sent } = standIn(
     zoho({
       response: { message: "Timelog(s) deleted successfully", status: 0 },
@@ -174,7 +174,7 @@ await test("deleting time logs sends their ids in one request", async () => {
   assert.deepEqual(sent[0]?.query, { timeLogId: "1,2" });
 });
 
-await test("jobs come with their project and client, and say when there are more", async () => {
+test("jobs come with their project and client, and say when there are more", async () => {
   const { run, sent } = standIn(
     zoho({
       data: [
@@ -225,7 +225,7 @@ await test("jobs come with their project and client, and say when there are more
   });
 });
 
-await test("a timesheet is created for the range and sent for approval when asked", async () => {
+test("a timesheet is created for the range and sent for approval when asked", async () => {
   const { run, sent } = standIn(
     zoho({
       response: { result: { timesheetId: ["900000000000000010"] }, status: 0 },

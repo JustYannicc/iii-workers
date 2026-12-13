@@ -1,6 +1,5 @@
 // everyAccount inside a real function on a test worker, with connect's account list standing in.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   AccountNotFound,
@@ -18,6 +17,7 @@ import {
   testLayer,
   waitFor,
 } from "iii-effect";
+import { test } from "vitest";
 
 import { everyAccount, Missed, reads, writes } from "../src/index.ts";
 
@@ -112,7 +112,7 @@ const run = async (
   return { asked, fanned, result };
 };
 
-await test("asks every connected account that has the service on, and lists the ones waiting for a person", async () => {
+test("asks every connected account that has the service on, and lists the ones waiting for a person", async () => {
   const { asked, fanned, result } = await run(
     [
       account("personal", ["gmail", "drive"]),
@@ -154,7 +154,7 @@ await test("asks every connected account that has the service on, and lists the 
   );
 });
 
-await test("one account failing does not sink the others", async () => {
+test("one account failing does not sink the others", async () => {
   const { result } = await run(
     [account("personal", ["gmail"]), account("work", ["gmail"])],
     (name) =>
@@ -171,7 +171,7 @@ await test("one account failing does not sink the others", async () => {
   assert.match(result.success.missed[0]?.reason ?? "", /timed out/u);
 });
 
-await test("when every account fails, the caller gets the failure, not an empty result", async () => {
+test("when every account fails, the caller gets the failure, not an empty result", async () => {
   const { result } = await run([account("personal", ["gmail"])], () =>
     Effect.fail(new ServiceUnavailable({ reason: "down", service: "gmail" }))
   );
@@ -180,7 +180,7 @@ await test("when every account fails, the caller gets the failure, not an empty 
   );
 });
 
-await test("a named account is the only one asked, and its failure is the caller's", async () => {
+test("a named account is the only one asked, and its failure is the caller's", async () => {
   const { asked, result } = await run(
     [account("personal", ["gmail"]), account("work", ["gmail"])],
     () =>
@@ -193,7 +193,7 @@ await test("a named account is the only one asked, and its failure is the caller
   );
 });
 
-await test("with no account for the service, connect's own failure and its sign-in link reach the caller", async () => {
+test("with no account for the service, connect's own failure and its sign-in link reach the caller", async () => {
   const { asked, result } = await run([account("personal", ["drive"])], () =>
     Effect.fail(
       new AccountNotFound({
@@ -210,7 +210,7 @@ await test("with no account for the service, connect's own failure and its sign-
   );
 });
 
-await test("marks say read or write, with the account when one is named", () => {
+test("marks say read or write, with the account when one is named", () => {
   assert.equal(reads.readOnly, true);
   assert.deepEqual(reads.guard.facts({}), { effect: "read" });
   assert.deepEqual(writes.guard.facts({ account: "work" }), {
@@ -220,7 +220,7 @@ await test("marks say read or write, with the account when one is named", () => 
   assert.equal("readOnly" in writes, false);
 });
 
-await test("an account whose sign-in ends between the listing and the ask comes with its link", async () => {
+test("an account whose sign-in ends between the listing and the ask comes with its link", async () => {
   const { result } = await run(
     [account("personal", ["gmail"]), account("work", ["gmail"])],
     (name) =>
@@ -242,7 +242,7 @@ await test("an account whose sign-in ends between the listing and the ask comes 
   );
 });
 
-await test("when every account waits for a person, nothing is asked and each is listed", async () => {
+test("when every account waits for a person, nothing is asked and each is listed", async () => {
   const { asked, result } = await run(
     [account("old", ["gmail"], "needs_sign_in")],
     () => Effect.succeed("never")
@@ -256,7 +256,7 @@ await test("when every account waits for a person, nothing is asked and each is 
   );
 });
 
-await test("connect not answering is ServiceUnavailable, and no account is asked", async () => {
+test("connect not answering is ServiceUnavailable, and no account is asked", async () => {
   const { asked, result } = await run(
     [account("personal", ["gmail"])],
     () => Effect.succeed("never"),
@@ -269,12 +269,12 @@ await test("connect not answering is ServiceUnavailable, and no account is asked
   );
 });
 
-await test("a contract input without an account states the effect alone", () => {
+test("a contract input without an account states the effect alone", () => {
   assert.deepEqual(reads.guard.facts({ query: "x" }), { effect: "read" });
   assert.deepEqual(writes.guard.facts({ account: 3 }), { effect: "write" });
 });
 
-await test("with no account for the service, the default account is asked by name, and names the result if it answers", async () => {
+test("with no account for the service, the default account is asked by name, and names the result if it answers", async () => {
   // Connect would refuse this unless the service was turned on between the listing and the call.
   const { asked, result } = await run(
     [account("personal", ["google-drive"]), account("work", ["google-drive"])],
@@ -292,7 +292,7 @@ const notDefault = (name: string): Account => ({
   default: false,
 });
 
-await test("with no account for the service and none listed as default, it asks without a name", async () => {
+test("with no account for the service and none listed as default, it asks without a name", async () => {
   const { asked, result } = await run(
     [notDefault("home"), notDefault("work")],
     () => Effect.succeed("answered")

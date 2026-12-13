@@ -1,6 +1,5 @@
 // Stopping an import, the names a file can give types, and what makes two samples one record.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Schema } from "effect";
 import { strToU8 } from "fflate";
@@ -9,6 +8,7 @@ import type { HealthRecord } from "health/contracts";
 import { call, memoryState, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { stateGet } from "iii-effect/state";
+import { test } from "vitest";
 
 import {
   cancelImport,
@@ -41,7 +41,7 @@ const objects = bucket({
 
 const StoredCancelled = Schema.Struct({ status: Schema.Literal("cancelled") });
 
-await test("a running import can be cancelled: it stops, says cancelled, and lets the next one in", async () => {
+test("a running import can be cancelled: it stops, says cancelled, and lets the next one in", async () => {
   const { promise: held, resolve: release } =
     Promise.withResolvers<undefined>();
   let batches = 0;
@@ -118,7 +118,7 @@ await test("a running import can be cancelled: it stops, says cancelled, and let
   assert.match(after.success.reason ?? "", /cannot be resumed/u);
 });
 
-await test("a type the file calls constructor, toString or __proto__ is counted like any other", async () => {
+test("a type the file calls constructor, toString or __proto__ is counted like any other", async () => {
   const { result } = await run(
     () =>
       Effect.gen(function* names() {
@@ -147,7 +147,7 @@ await test("a type the file calls constructor, toString or __proto__ is counted 
 const device = (address: string, name: string) =>
   `<<HKDevice: ${address}>, name:${name}, manufacturer:Apple Inc., model:Watch, hardware:Watch6,2, software:7.2>`;
 
-await test("a sample's key holds its unit and device, and not the device's address in one export", () => {
+test("a sample's key holds its unit and device, and not the device's address in one export", () => {
   const records: HealthRecord[] = [];
   const translator = new Translator(
     { skipTypes: new Set(), sleepGapMinutes: 120, timeZone: undefined },

@@ -1,9 +1,9 @@
 // What Google's Forms API does not offer: each such function refuses with NeedsAnotherRoute,
 // naming the route planned for it, and asks Google nothing.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   BROWSER,
@@ -17,7 +17,7 @@ import {
 import { routesLive } from "../src/routes.ts";
 import { forms } from "./harness.ts";
 
-await test("every function waiting for a route has its capability and route named", () => {
+test("every function waiting for a route has its capability and route named", () => {
   assert.equal(PLANNED.size, ROUTES.length);
   for (const contract of ROUTES) {
     const planned = PLANNED.get(contract.id);
@@ -26,7 +26,7 @@ await test("every function waiting for a route has its capability and route name
   }
 });
 
-await test("a capability Google's API lacks fails with NeedsAnotherRoute and sends nothing", async () => {
+test("a capability Google's API lacks fails with NeedsAnotherRoute and sends nothing", async () => {
   const { run, sent } = forms();
   const deleted = await run(call(deleteResponses, { all: true, id: "f1" }));
   assert.ok(
@@ -41,11 +41,11 @@ await test("a capability Google's API lacks fails with NeedsAnotherRoute and sen
   assert.equal(sent.length, 0);
 });
 
-await test("every function waiting for a route is served", () => {
+test("every function waiting for a route is served", () => {
   assert.equal(routesLive.length, ROUTES.length);
 });
 
-await test("their inputs are checked before anything is refused", async () => {
+test("their inputs are checked before anything is refused", async () => {
   const { run, sent } = forms();
   const results = [
     await run(call(deleteResponses, { id: "f1" })),

@@ -1,9 +1,9 @@
 // google-sheets::developer-metadata::* against a stand-in for connect.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   getDeveloperMetadata,
@@ -11,7 +11,7 @@ import {
 } from "../src/contracts.ts";
 import { functions, ID } from "./harness.ts";
 
-await test("one entry is read by its id and shaped, a first-tab location keeping sheet id 0", async () => {
+test("one entry is read by its id and shaped, a first-tab location keeping sheet id 0", async () => {
   const { run, sent } = withConnect(functions(), {
     // Google leaves sheetId 0 out.
     body: {
@@ -47,7 +47,7 @@ await test("one entry is read by its id and shaped, a first-tab location keeping
   });
 });
 
-await test("a search sends its filters and answers every entry matched", async () => {
+test("a search sends its filters and answers every entry matched", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       matchedDeveloperMetadata: [
@@ -108,7 +108,7 @@ await test("a search sends its filters and answers every entry matched", async (
   ]);
 });
 
-await test("nothing matched is an empty list", async () => {
+test("nothing matched is an empty list", async () => {
   const { run } = withConnect(functions(), { body: {}, status: 200 });
   const result = await run(
     call(searchDeveloperMetadata, {
@@ -120,7 +120,7 @@ await test("nothing matched is an empty list", async () => {
   assert.deepEqual(result.success.metadata, []);
 });
 
-await test("a row 0 or spreadsheet location, which Google answers without its zeros, keeps them", async () => {
+test("a row 0 or spreadsheet location, which Google answers without its zeros, keeps them", async () => {
   const { run } = withConnect(functions(), {
     body: {
       matchedDeveloperMetadata: [
@@ -185,7 +185,7 @@ await test("a row 0 or spreadsheet location, which Google answers without its ze
   );
 });
 
-await test("a lookup Google would refuse is refused before anything is sent", async () => {
+test("a lookup Google would refuse is refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
   const results = await Promise.all(
     [

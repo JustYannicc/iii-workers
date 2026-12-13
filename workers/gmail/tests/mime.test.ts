@@ -1,6 +1,7 @@
 // The message built for Gmail: line ends, encoded headers, MIME parts and their boundaries.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import {
   compose,
@@ -31,7 +32,7 @@ const headerOf = (message: string, name: string) => {
   );
 };
 
-await test("a plain message: CRLF only, headers, and the text as UTF-8 base64", () => {
+test("a plain message: CRLF only, headers, and the text as UTF-8 base64", () => {
   const message = compose({
     attachments: [],
     bcc: [],
@@ -52,7 +53,7 @@ await test("a plain message: CRLF only, headers, and the text as UTF-8 base64", 
   );
 });
 
-await test("a subject and a name beyond ASCII become encoded words that read back the same", () => {
+test("a subject and a name beyond ASCII become encoded words that read back the same", () => {
   const subject = "Grüße aus Köln — 植物に水をやりましたか？".repeat(2);
   const message = compose({
     attachments: [],
@@ -72,7 +73,7 @@ await test("a subject and a name beyond ASCII become encoded words that read bac
   );
 });
 
-await test("encoded words never cut a character in two", () => {
+test("encoded words never cut a character in two", () => {
   for (const word of encodedWords("😀".repeat(40))) {
     assert.ok(word.length <= 75);
     const data = /\?B\?(?<data>.*)\?=/u.exec(word)?.groups?.data ?? "";
@@ -80,7 +81,7 @@ await test("encoded words never cut a character in two", () => {
   }
 });
 
-await test("a name with punctuation is quoted", () => {
+test("a name with punctuation is quoted", () => {
   const message = compose({
     attachments: [],
     bcc: [],
@@ -95,7 +96,7 @@ await test("a name with punctuation is quoted", () => {
   );
 });
 
-await test("text, HTML and a file: mixed around alternative, each part where it belongs", () => {
+test("text, HTML and a file: mixed around alternative, each part where it belongs", () => {
   let n = 0;
   const message = compose(
     {
@@ -132,7 +133,7 @@ await test("text, HTML and a file: mixed around alternative, each part where it 
   assert.ok(message.trimEnd().endsWith("--=_b2--"));
 });
 
-await test("a reply carries In-Reply-To and References, one id per line", () => {
+test("a reply carries In-Reply-To and References, one id per line", () => {
   const message = compose(
     {
       attachments: [],
@@ -153,7 +154,7 @@ await test("a reply carries In-Reply-To and References, one id per line", () => 
   );
 });
 
-await test("a line break in a header is refused, so nothing can add a header", () => {
+test("a line break in a header is refused, so nothing can add a header", () => {
   assert.throws(() =>
     compose({
       attachments: [],
@@ -166,7 +167,7 @@ await test("a line break in a header is refused, so nothing can add a header", (
   );
 });
 
-await test("addresses as people write them", () => {
+test("addresses as people write them", () => {
   assert.deepEqual(parseAddress("Ada Lovelace <ada@example.com>"), ada);
   assert.deepEqual(parseAddress('"Lovelace, Ada" <ada@example.com>'), {
     email: "ada@example.com",
@@ -184,7 +185,7 @@ await test("addresses as people write them", () => {
   );
 });
 
-await test("long names and file names fold, so no line passes 78 characters", () => {
+test("long names and file names fold, so no line passes 78 characters", () => {
   const message = compose(
     {
       attachments: [
@@ -228,7 +229,7 @@ await test("long names and file names fold, so no line passes 78 characters", ()
   );
 });
 
-await test("an escaped quote inside a name does not split the list", () => {
+test("an escaped quote inside a name does not split the list", () => {
   assert.deepEqual(
     splitAddresses(String.raw`"A \"x, y\" B" <a@example.com>, b@example.com`),
     [String.raw`"A \"x, y\" B" <a@example.com>`, "b@example.com"]

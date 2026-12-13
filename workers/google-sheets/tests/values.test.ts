@@ -1,10 +1,10 @@
 // google-sheets::values::* on a test worker with a stand-in for connect: what they ask connect to send,
 // and what they make of Google's answers. No engine, no connect, no Google.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   appendValues,
@@ -19,7 +19,7 @@ import { functions, ID } from "./harness.ts";
 
 const BASE = `/v4/spreadsheets/${ID}`;
 
-await test("reading a range sends it encoded in the path, with Google's options, and answers its rows", async () => {
+test("reading a range sends it encoded in the path, with Google's options, and answers its rows", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       majorDimension: "ROWS",
@@ -61,7 +61,7 @@ await test("reading a range sends it encoded in the path, with Google's options,
   });
 });
 
-await test("an empty range is no rows", async () => {
+test("an empty range is no rows", async () => {
   const { run } = withConnect(functions(), {
     body: { majorDimension: "ROWS", range: "Sheet1!A1:B2" },
     status: 200,
@@ -73,7 +73,7 @@ await test("an empty range is no rows", async () => {
   assert.deepEqual(result.success.rows, []);
 });
 
-await test("a range over the cell cap keeps whole rows and names the rest", async () => {
+test("a range over the cell cap keeps whole rows and names the rest", async () => {
   const { run } = withConnect(functions(4), {
     body: {
       majorDimension: "ROWS",
@@ -102,7 +102,7 @@ await test("a range over the cell cap keeps whole rows and names the rest", asyn
   });
 });
 
-await test("several ranges go in one JSON body and share the cell cap", async () => {
+test("several ranges go in one JSON body and share the cell cap", async () => {
   const { run, sent } = withConnect(functions(3), {
     body: {
       spreadsheetId: ID,
@@ -151,7 +151,7 @@ await test("several ranges go in one JSON body and share the cell cap", async ()
   );
 });
 
-await test("writing a range puts the rows as Google's ValueRange, RAW unless asked", async () => {
+test("writing a range puts the rows as Google's ValueRange, RAW unless asked", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       spreadsheetId: ID,
@@ -196,7 +196,7 @@ await test("writing a range puts the rows as Google's ValueRange, RAW unless ask
   });
 });
 
-await test("writing several ranges sends one batch and adds up what changed", async () => {
+test("writing several ranges sends one batch and adds up what changed", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       responses: [
@@ -248,7 +248,7 @@ await test("writing several ranges sends one batch and adds up what changed", as
   });
 });
 
-await test("appending inserts rows after the table and says where the table was", async () => {
+test("appending inserts rows after the table and says where the table was", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       spreadsheetId: ID,
@@ -285,7 +285,7 @@ await test("appending inserts rows after the table and says where the table was"
   });
 });
 
-await test("appending to an empty tab has no table", async () => {
+test("appending to an empty tab has no table", async () => {
   const { run } = withConnect(functions(), {
     body: { spreadsheetId: ID, updates: { updatedRange: "Sheet1!A1:A1" } },
     status: 200,
@@ -297,7 +297,7 @@ await test("appending to an empty tab has no table", async () => {
   assert.equal(result.success.table_range, null);
 });
 
-await test("clearing a range posts to its :clear", async () => {
+test("clearing a range posts to its :clear", async () => {
   const { run, sent } = withConnect(functions(), {
     body: { clearedRange: "Sheet1!A1:B2", spreadsheetId: ID },
     status: 200,
@@ -314,7 +314,7 @@ await test("clearing a range posts to its :clear", async () => {
   });
 });
 
-await test("an id or a range that could leave the spreadsheet's path is never sent", async () => {
+test("an id or a range that could leave the spreadsheet's path is never sent", async () => {
   const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
   const results = await Promise.all(
     [
@@ -334,7 +334,7 @@ await test("an id or a range that could leave the spreadsheet's path is never se
   assert.equal(sent[0]?.path, `${BASE}/values/..%2Fx`);
 });
 
-await test("Google's refusal reaches the caller with its reason", async () => {
+test("Google's refusal reaches the caller with its reason", async () => {
   const { run } = withConnect(functions(), {
     body: {
       error: {
@@ -357,7 +357,7 @@ await test("Google's refusal reaches the caller with its reason", async () => {
   );
 });
 
-await test("several ranges come back in the order asked, and a range left out whole is named as it is", async () => {
+test("several ranges come back in the order asked, and a range left out whole is named as it is", async () => {
   // Google promises no order: here it answers the second range first.
   const { run } = withConnect(functions(2), {
     body: {

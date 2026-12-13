@@ -1,8 +1,8 @@
 // Any endpoint, a dashboard drawn as a picture, and the capabilities that wait for another route.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   apiGet,
@@ -20,7 +20,7 @@ import {
 } from "../src/contracts.ts";
 import { grafana, ok } from "./harness.ts";
 
-await test("any API path is read with GET, and its answer passed on as Grafana sent it", async () => {
+test("any API path is read with GET, and its answer passed on as Grafana sent it", async () => {
   const { run, sent } = grafana({
     "GET /api/folders": ok([{ title: "Platform", uid: "platform" }]),
   });
@@ -46,7 +46,7 @@ await test("any API path is read with GET, and its answer passed on as Grafana s
   ]);
 });
 
-await test("a path outside the API, or one that climbs out of it, is refused before anything is sent", async () => {
+test("a path outside the API, or one that climbs out of it, is refused before anything is sent", async () => {
   const { run, sent } = grafana({});
   const paths = [
     "/login",
@@ -72,7 +72,7 @@ await test("a path outside the API, or one that climbs out of it, is refused bef
   assert.ok(fine._tag === "Failure" && fine.failure instanceof ServiceRefused);
 });
 
-await test("a write sends its method and JSON body to the path", async () => {
+test("a write sends its method and JSON body to the path", async () => {
   const { run, sent } = grafana({
     "POST /api/folders": ok({ title: "Runbooks", uid: "runbooks" }),
   });
@@ -89,7 +89,7 @@ await test("a write sends its method and JSON body to the path", async () => {
   assert.deepEqual(result.success.body, { title: "Runbooks", uid: "runbooks" });
 });
 
-await test("a request that would hand over a credential, or delete through a link, is refused before anything is sent", async () => {
+test("a request that would hand over a credential, or delete through a link, is refused before anything is sent", async () => {
   const { run, sent } = grafana({});
   const writes = [
     "/api/serviceaccounts/7/tokens",
@@ -122,7 +122,7 @@ await test("a request that would hand over a credential, or delete through a lin
   assert.deepEqual(sent, []);
 });
 
-await test("a panel is drawn by Grafana's renderer and handed over as a PNG", async () => {
+test("a panel is drawn by Grafana's renderer and handed over as a PNG", async () => {
   const { run, sent } = grafana({
     "GET /api/frontend/settings": ok({ rendererAvailable: true }),
     "GET /render/d-solo/api/_": { body: "iVBORw0KGgo=", status: 200 },
@@ -142,7 +142,7 @@ await test("a panel is drawn by Grafana's renderer and handed over as a PNG", as
   assert.equal(result.success.base64, "iVBORw0KGgo=");
 });
 
-await test("a whole dashboard is asked for at its full height", async () => {
+test("a whole dashboard is asked for at its full height", async () => {
   const { run, sent } = grafana({
     "GET /api/frontend/settings": ok({ rendererAvailable: true }),
     "GET /render/d/api/_": { body: "iVBORw0KGgo=", status: 200 },
@@ -155,7 +155,7 @@ await test("a whole dashboard is asked for at its full height", async () => {
   assert.equal(result._tag, "Success");
 });
 
-await test("a Grafana that does not say whether it has a renderer is taken to have none", async () => {
+test("a Grafana that does not say whether it has a renderer is taken to have none", async () => {
   const { run, sent } = grafana({ "GET /api/frontend/settings": ok({}) });
   const result = await run(call(renderDashboard, { uid: "api" }));
   assert.ok(
@@ -164,7 +164,7 @@ await test("a Grafana that does not say whether it has a renderer is taken to ha
   assert.equal(sent.length, 1);
 });
 
-await test("without the renderer, drawing fails with the route that will do it, and nothing is drawn", async () => {
+test("without the renderer, drawing fails with the route that will do it, and nothing is drawn", async () => {
   const { run, sent } = grafana({
     "GET /api/frontend/settings": ok({ rendererAvailable: false }),
   });
@@ -176,7 +176,7 @@ await test("without the renderer, drawing fails with the route that will do it, 
   assert.equal(sent.length, 1);
 });
 
-await test("each capability the API lacks fails with NeedsAnotherRoute, naming its route, and sends nothing", async () => {
+test("each capability the API lacks fails with NeedsAnotherRoute, naming its route, and sends nothing", async () => {
   const { run, sent } = grafana({});
   const routes = [
     await run(call(listStacks, {})),

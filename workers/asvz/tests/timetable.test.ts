@@ -1,10 +1,10 @@
 // The timetable: the search the timetable page makes, a lesson as its page reads it, and the
 // same class week after week.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   ExitNodeDown,
@@ -16,7 +16,7 @@ import {
 } from "../src/contracts.ts";
 import { hit, lesson, ok, search, standIn } from "./support.ts";
 
-await test("a search asks the timetable page's own search, with its filters, and reads the lesson id from the link", async () => {
+test("a search asks the timetable page's own search, with its filters, and reads the lesson id from the link", async () => {
   const { run, sent } = standIn(() =>
     ok(
       search([hit(800_001, "2026-12-15T07:00:00Z", "2026-12-15T07:55:00Z")], 3)
@@ -66,7 +66,7 @@ await test("a search asks the timetable page's own search, with its filters, and
   assert.equal(result.success.total, 3);
 });
 
-await test("the filters are the timetable's facets, with the ids a search takes", async () => {
+test("the filters are the timetable's facets, with the ids a search takes", async () => {
   const { run } = standIn(() => ok(search([])));
   const result = await run(call(listFilters, { date: "2026-12-15" }));
   assert.ok(result._tag === "Success");
@@ -77,7 +77,7 @@ await test("the filters are the timetable's facets, with the ids a search takes"
   assert.deepEqual(result.success.instructors, []);
 });
 
-await test("a lesson reads as its page shows it: enrolment window, free places, its class", async () => {
+test("a lesson reads as its page shows it: enrolment window, free places, its class", async () => {
   const { run, sent } = standIn(() =>
     ok(lesson({ participantCount: 59, participantsMax: 60 }))
   );
@@ -97,7 +97,7 @@ await test("a lesson reads as its page shows it: enrolment window, free places, 
   assert.equal(result.success.cancelled, false);
 });
 
-await test("an unknown lesson is NoSuchLesson, a cancelled one says so with ASVZ's reason", async () => {
+test("an unknown lesson is NoSuchLesson, a cancelled one says so with ASVZ's reason", async () => {
   const missing = standIn(() => ({ body: null, status: 404 }));
   const gone = await missing.run(call(getLesson, { lesson_id: 1 }));
   assert.ok(gone._tag === "Failure" && gone.failure instanceof NoSuchLesson);
@@ -116,7 +116,7 @@ await test("an unknown lesson is NoSuchLesson, a cancelled one says so with ASVZ
   assert.equal(result.success.cancellation_reason, "Instructor ill");
 });
 
-await test("the class's next lessons are found at the same local time each week and checked to be that class", async () => {
+test("the class's next lessons are found at the same local time each week and checked to be that class", async () => {
   const { run, sent } = standIn((request) => {
     if (request.path === "/asvz_api/event_search") {
       const date = request.query?.date ?? "";
@@ -155,7 +155,7 @@ await test("the class's next lessons are found at the same local time each week 
   assert.ok(sent.some((request) => request.path === "/Lessons/810000"));
 });
 
-await test("every request needs the route's proof that its traffic leaves at the exit node, at most a minute old", async () => {
+test("every request needs the route's proof that its traffic leaves at the exit node, at most a minute old", async () => {
   const { asked, run, sent } = standIn(() => ok(lesson()));
   await run(
     Effect.all([
@@ -169,7 +169,7 @@ await test("every request needs the route's proof that its traffic leaves at the
   assert.equal(sent.length, 2);
 });
 
-await test("a route that cannot prove where its traffic leaves gets nothing sent, public reads included", async () => {
+test("a route that cannot prove where its traffic leaves gets nothing sent, public reads included", async () => {
   const { run, sent } = standIn(() => ok(lesson()), {
     route: { verified: false },
   });
@@ -180,7 +180,7 @@ await test("a route that cannot prove where its traffic leaves gets nothing sent
   assert.deepEqual(sent, []);
 });
 
-await test("a proof older than its trust is asked for again before the next request", async () => {
+test("a proof older than its trust is asked for again before the next request", async () => {
   const { asked, run } = standIn(() => ok(lesson()), { proofTrustMs: 30 });
   await run(
     Effect.all([
@@ -192,7 +192,7 @@ await test("a proof older than its trust is asked for again before the next requ
   assert.equal(asked.verify, 2);
 });
 
-await test("a route found down forgets its proof, and proves itself again when it is back", async () => {
+test("a route found down forgets its proof, and proves itself again when it is back", async () => {
   let statuses = 0;
   const { asked, run } = standIn(() => ok(lesson()), {
     route: {

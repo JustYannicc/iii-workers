@@ -1,11 +1,11 @@
 // What runs only on a person's word: a script runs once, on approval-gate's receipt
 // of a person allowing exactly that call, and are refused before AWS is asked in every other case.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Schema } from "effect";
 import type { JsonObject } from "effect/Schema";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { SCOPE } from "../src/choices.ts";
 import {
@@ -69,7 +69,7 @@ const allowedRun = async (
   return await world.run(agentCall(runScript, approval));
 };
 
-await test("prepare says in words exactly what would run, marked production, and signs nothing; the gate shows the same line", async () => {
+test("prepare says in words exactly what would run, marked production, and signs nothing; the gate shows the same line", async () => {
   const world = standIn();
   const result = await world.run(
     call(prepareScript, {
@@ -96,7 +96,7 @@ await test("prepare says in words exactly what would run, marked production, and
   assert.equal(signed(world).length, 0);
 });
 
-await test("a script runs on a person's recorded allow, once, as exactly the approved account and role", async () => {
+test("a script runs on a person's recorded allow, once, as exactly the approved account and role", async () => {
   const world = standIn();
   const approval = await prepared(world);
   const ran = await allowedRun(world, approval);
@@ -121,7 +121,7 @@ await test("a script runs on a person's recorded allow, once, as exactly the app
   assert.ok(again._tag === "Failure" && again.failure instanceof QuoteGone);
 });
 
-await test("an allow for another call, another function or another session, and a direct call: all refused, nothing signed", async () => {
+test("an allow for another call, another function or another session, and a direct call: all refused, nothing signed", async () => {
   const world = standIn();
   const approval = await prepared(world);
   // A person allowed other arguments, another function, another session: none is this call.
@@ -143,7 +143,7 @@ await test("an allow for another call, another function or another session, and 
   assert.ok(ran._tag === "Success");
 });
 
-await test("an approval changed after it was offered is refused, naming what changed", async () => {
+test("an approval changed after it was offered is refused, naming what changed", async () => {
   const world = standIn();
   const approval = await prepared(world);
   const edited = { ...approval, arguments: { code: "print(2)" } };
@@ -156,7 +156,7 @@ await test("an approval changed after it was offered is refused, naming what cha
   assert.equal(signed(world).length, 0);
 });
 
-await test("a mark changed, a role taken away or an account renamed since the approval: refused before signing", async () => {
+test("a mark changed, a role taken away or an account renamed since the approval: refused before signing", async () => {
   const world = standIn();
   const marked = await prepared(world);
   await world.run(
@@ -180,7 +180,7 @@ await test("a mark changed, a role taken away or an account renamed since the ap
   assert.equal(signed(world).length, 0);
 });
 
-await test("an approved account is matched by id only, never by a name that looks like one", async () => {
+test("an approved account is matched by id only, never by a name that looks like one", async () => {
   const world = standIn({
     accounts: [
       { id: "111122223333", name: "444455556666", roles: ["ReadOnly"] },
@@ -196,7 +196,7 @@ await test("an approved account is matched by id only, never by a name that look
   assert.equal(signed(world).length, 0);
 });
 
-await test("credentials in arguments are refused when preparing", async () => {
+test("credentials in arguments are refused when preparing", async () => {
   const world = standIn();
   const keyId = ["AKIA", "ABCDEFGHIJKLMNOP"].join("");
   const result = await world.run(
@@ -212,7 +212,7 @@ await test("credentials in arguments are refused when preparing", async () => {
   );
 });
 
-await test("a script's answer withholds secrets and a presigned link's signature", async () => {
+test("a script's answer withholds secrets and a presigned link's signature", async () => {
   const world = standIn({
     tools: {
       aws___run_script: () => ({
@@ -264,7 +264,7 @@ await test("a script's answer withholds secrets and a presigned link's signature
   });
 });
 
-await test("a script the engine or connect gave up on says it may have run; one refused before it went out says not", async () => {
+test("a script the engine or connect gave up on says it may have run; one refused before it went out says not", async () => {
   const cases = [
     { fails: { toolCallFails: "FORBIDDEN" }, mayHaveRun: false },
     { fails: { toolCallFails: "TIMEOUT" }, mayHaveRun: true },
@@ -287,7 +287,7 @@ await test("a script the engine or connect gave up on says it may have run; one 
   }
 });
 
-await test("a protocol error from AWS's MCP server is McpError, with secrets withheld", async () => {
+test("a protocol error from AWS's MCP server is McpError, with secrets withheld", async () => {
   const world = standIn({
     tools: {
       aws___run_script: () => ({
@@ -303,7 +303,7 @@ await test("a protocol error from AWS's MCP server is McpError, with secrets wit
   assert.match(result.failure.message, /aws_session_token=\[withheld\]/u);
 });
 
-await test("a passing refusal after the person's allow spends the allow but not the approval", async () => {
+test("a passing refusal after the person's allow spends the allow but not the approval", async () => {
   const world = standIn();
   const approval = await prepared(world);
   world.fake.unknown = true;
@@ -315,7 +315,7 @@ await test("a passing refusal after the person's allow spends the allow but not 
   assert.ok(ran._tag === "Success");
 });
 
-await test("another sign-in connected under the same name cannot use an approval made for the first", async () => {
+test("another sign-in connected under the same name cannot use an approval made for the first", async () => {
   const world = standIn();
   const approval = await prepared(world);
   world.fake.connectedAt = "2026-03-01T00:00:00.000Z";
@@ -351,7 +351,7 @@ const rewriteKept = (
   return approval;
 };
 
-await test("an approval past its time is refused", async () => {
+test("an approval past its time is refused", async () => {
   const world = standIn();
   const approval = await prepared(world);
   const lapsed = rewriteKept(world, approval.quote, (each) => ({
@@ -363,7 +363,7 @@ await test("an approval past its time is refused", async () => {
   assert.match(result.failure.message, /past its time/u);
 });
 
-await test("a call from a worker other than the harness is refused, even with the session stamp", async () => {
+test("a call from a worker other than the harness is refused, even with the session stamp", async () => {
   const world = standIn({}, { worker: "another-worker" });
   const approval = await prepared(world);
   const result = await allowedRun(world, approval);
@@ -373,7 +373,7 @@ await test("a call from a worker other than the harness is refused, even with th
   assert.equal(signed(world).length, 0);
 });
 
-await test("an account renamed since the approval is refused, naming the name", async () => {
+test("an account renamed since the approval is refused, naming the name", async () => {
   const world = standIn();
   const approval = await prepared(world);
   world.fake.accounts = [
@@ -406,17 +406,17 @@ const refusedWhenLetThroughBy =
     assert.equal(signed(world).length, 0);
   };
 
-await test(
+test(
   "a script held, waiting for a person, is refused, nothing signed",
   refusedWhenLetThroughBy("hold")
 );
 
-await test(
+test(
   "a script the gate recorded no decision for is refused, nothing signed",
   refusedWhenLetThroughBy(undefined)
 );
 
-await test("with no approval-gate keeping receipts on the engine, a script is refused, nothing signed", async () => {
+test("with no approval-gate keeping receipts on the engine, a script is refused, nothing signed", async () => {
   const world = standIn({}, { gate: false });
   const approval = await prepared(world);
   const result = await world.run(agentCall(runScript, approval));
@@ -429,22 +429,22 @@ await test("with no approval-gate keeping receipts on the engine, a script is re
   assert.equal(signed(world).length, 0);
 });
 
-await test(
+test(
   "a script a standing allow rule let through is refused, nothing signed",
   refusedWhenLetThroughBy("allow_rule")
 );
 
-await test(
+test(
   "a script an approve-always grant let through is refused, nothing signed",
   refusedWhenLetThroughBy("grant")
 );
 
-await test(
+test(
   "a script a permissive mode let through is refused, nothing signed",
   refusedWhenLetThroughBy("full")
 );
 
-await test("a script the gate let through on a person's allow runs", async () => {
+test("a script the gate let through on a person's allow runs", async () => {
   const world = standIn();
   const approval = await prepared(world);
   world.gate.allow(runScript, approval, AGENT_SESSION);
@@ -452,7 +452,7 @@ await test("a script the gate let through on a person's allow runs", async () =>
   assert.ok(result._tag === "Success");
 });
 
-await test("arguments approval-gate would not show whole are refused when preparing: a long string, a hidden name", async () => {
+test("arguments approval-gate would not show whole are refused when preparing: a long string, a hidden name", async () => {
   const world = standIn();
   for (const args of [
     { code: "x".repeat(257) },
@@ -478,7 +478,7 @@ await test("arguments approval-gate would not show whole are refused when prepar
   assert.equal(signed(world).length, 0);
 });
 
-await test("a script with a character the person cannot see, or one that reorders text, is refused when preparing", async () => {
+test("a script with a character the person cannot see, or one that reorders text, is refused when preparing", async () => {
   const world = standIn();
   for (const [hidden, code] of [
     ["\u202E", "U+202E"],
@@ -505,7 +505,7 @@ await test("a script with a character the person cannot see, or one that reorder
   assert.equal(signed(world).length, 0);
 });
 
-await test("a stored approval whose script the person could not see whole is refused at run, even on their allow", async () => {
+test("a stored approval whose script the person could not see whole is refused at run, even on their allow", async () => {
   const world = standIn();
   const approval = await prepared(world);
   const long = rewriteKept(world, approval.quote, (each) => ({
@@ -530,7 +530,7 @@ await test("a stored approval whose script the person could not see whole is ref
   assert.equal(signed(world).length, 0);
 });
 
-await test("a 5xx to a script says it may have run; a 4xx does not", async () => {
+test("a 5xx to a script says it may have run; a 4xx does not", async () => {
   for (const [status, mayHaveRun] of [
     [502, true],
     [403, false],
@@ -543,7 +543,7 @@ await test("a 5xx to a script says it may have run; a 4xx does not", async () =>
   }
 });
 
-await test("an answer not in AWS's shape fails without quoting it", async () => {
+test("an answer not in AWS's shape fails without quoting it", async () => {
   const world = standIn({
     tools: {
       aws___run_script: () => ({
@@ -557,7 +557,7 @@ await test("an answer not in AWS's shape fails without quoting it", async () => 
   assert.match(result.failure.message, /not in the shape AWS documents/u);
 });
 
-await test("a reason connect gives that quotes a credential reaches nobody with it", async () => {
+test("a reason connect gives that quotes a credential reaches nobody with it", async () => {
   const world = standIn({
     unavailableAt: "tools/call",
     unavailableReason:
@@ -571,7 +571,7 @@ await test("a reason connect gives that quotes a credential reaches nobody with 
   assert.match(result.failure.message, /\[withheld\]/u);
 });
 
-await test("a script names its Region: one that is not an AWS Region is refused before anything is prepared", async () => {
+test("a script names its Region: one that is not an AWS Region is refused before anything is prepared", async () => {
   const world = standIn();
   const result = await world.run(
     call(prepareScript, {
@@ -585,7 +585,7 @@ await test("a script names its Region: one that is not an AWS Region is refused 
   assert.equal(signed(world).length, 0);
 });
 
-await test("the line names the script and every other argument, and says where the output goes", async () => {
+test("the line names the script and every other argument, and says where the output goes", async () => {
   const world = standIn();
   const result = await world.run(
     call(prepareScript, {

@@ -1,12 +1,12 @@
 // Scheduled sends on the workflow engine, over iii-effect's in-memory state: the wait, the send,
 // and what a send ends as. One worker lives through each test, as a process does.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { Answer, Sent } from "connect/testing";
 import { Effect } from "effect";
 import { call, waitFor } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
+import { test } from "vitest";
 
 import {
   cancelScheduled,
@@ -64,7 +64,7 @@ const settled = async (
   return row;
 };
 
-await test("a draft scheduled for soon is sent at its time and listed as sent", async () => {
+test("a draft scheduled for soon is sent at its time and listed as sent", async () => {
   const { dispose, run, sent } = scheduler([
     ok({ id: "m9", labelIds: ["SENT"], threadId: "t9" }),
   ]);
@@ -98,7 +98,7 @@ await test("a draft scheduled for soon is sent at its time and listed as sent", 
   await dispose();
 });
 
-await test("a draft sent or deleted by hand first ends the run quietly as gone", async () => {
+test("a draft sent or deleted by hand first ends the run quietly as gone", async () => {
   const { dispose, run } = scheduler([
     refused(404, "Requested entity was not found."),
   ]);
@@ -115,7 +115,7 @@ await test("a draft sent or deleted by hand first ends the run quietly as gone",
   await dispose();
 });
 
-await test("any other refusal leaves it listed as failed with Gmail's status", async () => {
+test("any other refusal leaves it listed as failed with Gmail's status", async () => {
   const { dispose, run } = scheduler([refused(400, "Invalid To header")]);
   const created = await run(
     call(createScheduled, {
@@ -138,7 +138,7 @@ await test("any other refusal leaves it listed as failed with Gmail's status", a
   await dispose();
 });
 
-await test("a lost answer is asked again, and a 404 after it means the draft went out", async () => {
+test("a lost answer is asked again, and a 404 after it means the draft went out", async () => {
   const { dispose, run, sent } = scheduler([
     ok({ unexpected: true }),
     refused(404, "Requested entity was not found."),
@@ -160,7 +160,7 @@ await test("a lost answer is asked again, and a 404 after it means the draft wen
   await dispose();
 });
 
-await test("a message composed here becomes a draft first, then waits", async () => {
+test("a message composed here becomes a draft first, then waits", async () => {
   const { dispose, run, sent } = scheduler([]);
   const created = await run(
     call(createScheduled, {
@@ -185,7 +185,7 @@ await test("a message composed here becomes a draft first, then waits", async ()
   await dispose();
 });
 
-await test("a cancelled send is not sent at its time", async () => {
+test("a cancelled send is not sent at its time", async () => {
   const { dispose, run, sent } = scheduler([ok({ id: "m9", threadId: "t9" })]);
   const created = await run(
     call(createScheduled, {
@@ -205,7 +205,7 @@ await test("a cancelled send is not sent at its time", async () => {
   await dispose();
 });
 
-await test("a time without its offset, a draft that is gone, and an unknown id are refused", async () => {
+test("a time without its offset, a draft that is gone, and an unknown id are refused", async () => {
   const { dispose, run } = gmail((request) =>
     request.path.endsWith("/drafts/gone") ? refused(404, "Not Found") : DRAFT
   ).runtime();
@@ -255,7 +255,7 @@ const edit = async (
     )
   );
 
-await test("a run replayed after a crash mid-send counts Gmail's 404 as sent, not gone", async () => {
+test("a run replayed after a crash mid-send counts Gmail's 404 as sent, not gone", async () => {
   const { dispose, run } = scheduler([
     refused(404, "Requested entity was not found."),
   ]);
@@ -275,7 +275,7 @@ await test("a run replayed after a crash mid-send counts Gmail's 404 as sent, no
   await dispose();
 });
 
-await test("a cancel that comes once the send has begun stops nothing and says so", async () => {
+test("a cancel that comes once the send has begun stops nothing and says so", async () => {
   const { dispose, run, sent } = scheduler([ok({ id: "m9", threadId: "t9" })]);
   const created = await run(
     call(createScheduled, {
@@ -300,7 +300,7 @@ await test("a cancel that comes once the send has begun stops nothing and says s
   await dispose();
 });
 
-await test("a failed send can be dismissed, and leaves the open list", async () => {
+test("a failed send can be dismissed, and leaves the open list", async () => {
   const { dispose, run } = scheduler([refused(400, "Invalid To header")]);
   const created = await run(
     call(createScheduled, {
@@ -322,7 +322,7 @@ await test("a failed send can be dismissed, and leaves the open list", async () 
   await dispose();
 });
 
-await test("a send left sending ten minutes after it began may be dismissed; a fresh one may not", async () => {
+test("a send left sending ten minutes after it began may be dismissed; a fresh one may not", async () => {
   const { dispose, run } = scheduler([]);
   const created = await run(
     call(createScheduled, {

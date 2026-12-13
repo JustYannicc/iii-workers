@@ -1,11 +1,11 @@
 // The worker's own functions on a test worker with a stand-in for connect: what they ask connect to
 // send, and what they make of Patreon's answer. No engine, no connect, no Patreon.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { SignInRequired } from "connect/contracts";
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   listCampaigns,
@@ -15,7 +15,7 @@ import {
 } from "../src/contracts.ts";
 import { description, identity, served } from "./fixtures.ts";
 
-await test("memberships come from the identity, with campaign, tier and pledge, nulls left out", async () => {
+test("memberships come from the identity, with campaign, tier and pledge, nulls left out", async () => {
   const { run, sent } = withConnect(served(), identity(), {
     service: description,
   });
@@ -69,7 +69,7 @@ await test("memberships come from the identity, with campaign, tier and pledge, 
   assert.equal(former?.patron_status, "former_patron");
 });
 
-await test("memberships filter by status", async () => {
+test("memberships filter by status", async () => {
   const { run } = withConnect(served(), identity(), { service: description });
   const result = await run(
     call(listMemberships, { status: ["active_patron", "declined_patron"] })
@@ -81,7 +81,7 @@ await test("memberships filter by status", async () => {
   );
 });
 
-await test("campaigns are the creators' campaigns in full, asked for without tiers", async () => {
+test("campaigns are the creators' campaigns in full, asked for without tiers", async () => {
   const { run, sent } = withConnect(served(), identity(false), {
     service: description,
   });
@@ -99,7 +99,7 @@ await test("campaigns are the creators' campaigns in full, asked for without tie
   assert.equal(alpha?.image_url, undefined);
 });
 
-await test("a sign-in that ended reaches the caller with the link to sign in again", async () => {
+test("a sign-in that ended reaches the caller with the link to sign in again", async () => {
   const { run } = withConnect(
     served(),
     new SignInRequired({
@@ -120,7 +120,7 @@ await test("a sign-in that ended reaches the caller with the link to sign in aga
   );
 });
 
-await test("posts refuse with NotOffered naming the web sessions route, and send nothing", async () => {
+test("posts refuse with NotOffered naming the web sessions route, and send nothing", async () => {
   const { run, sent } = withConnect(served(), identity(), {
     service: description,
   });
@@ -132,7 +132,7 @@ await test("posts refuse with NotOffered naming the web sessions route, and send
   assert.match(result.failure.reason, /only to the campaign's owner/u);
 });
 
-await test("a membership whose campaign Patreon left out is left out, not the whole answer", async () => {
+test("a membership whose campaign Patreon left out is left out, not the whole answer", async () => {
   const answer = identity();
   const { run } = withConnect(
     served(),
@@ -153,7 +153,7 @@ await test("a membership whose campaign Patreon left out is left out, not the wh
   );
 });
 
-await test("a campaign Patreon gives without an address is left out with its memberships", async () => {
+test("a campaign Patreon gives without an address is left out with its memberships", async () => {
   const answer = identity();
   const { run } = withConnect(
     served(),

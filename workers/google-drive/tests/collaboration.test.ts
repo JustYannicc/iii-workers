@@ -1,10 +1,10 @@
 // Approvals, comments, replies and versions: what each function asks Drive, and what it makes of
 // Drive's documented answers.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   approveApproval,
@@ -58,7 +58,7 @@ const APPROVAL = {
   targetFileId: "file1",
 };
 
-await test("approvals: start with reviewers, then list, get, answer and reassign", async () => {
+test("approvals: start with reviewers, then list, get, answer and reassign", async () => {
   const started = await expectCall(
     startApproval,
     {
@@ -192,7 +192,7 @@ const COMMENT = {
   resolved: true,
 };
 
-await test("comments: list, get, create with a quote, update and delete, always naming fields", async () => {
+test("comments: list, get, create with a quote, update and delete, always naming fields", async () => {
   const listed = await expectCall(
     listComments,
     { file_id: "file1", since: "2026-12-01T00:00:00Z" },
@@ -262,7 +262,7 @@ await test("comments: list, get, create with a quote, update and delete, always 
   });
 });
 
-await test("replies: list, get, resolve a comment, update and delete", async () => {
+test("replies: list, get, resolve a comment, update and delete", async () => {
   const on = { comment_id: "c1", file_id: "file1" };
   const listed = await expectCall(
     listReplies,
@@ -312,7 +312,7 @@ const REVISION = {
   size: "27",
 };
 
-await test("revisions: list, get, keep forever, delete", async () => {
+test("revisions: list, get, keep forever, delete", async () => {
   const listed = await expectCall(
     listRevisions,
     { file_id: "file1", limit: 500 },
@@ -358,7 +358,7 @@ await test("revisions: list, get, keep forever, delete", async () => {
   });
 });
 
-await test("a reply needs words, an action or both", async () => {
+test("a reply needs words, an action or both", async () => {
   const { run, sent } = withConnect(
     served,
     { body: {}, status: 200 },

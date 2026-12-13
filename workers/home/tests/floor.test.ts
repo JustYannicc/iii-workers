@@ -2,9 +2,9 @@
 // a person. These widen the sensitive setting as far as its schema lets them and hold that the
 // floor still stands, end to end through the layer.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { callAction } from "../src/contracts.ts";
 import { withHome } from "../src/testing.ts";
@@ -35,7 +35,7 @@ const verdicts = async (
   };
 };
 
-await test("a setting that makes locks everyday and lists no action leaves a lock to a person", async () => {
+test("a setting that makes locks everyday and lists no action leaves a lock to a person", async () => {
   const { acted, verdicts: got } = await verdicts(
     {
       sensitive: {
@@ -65,7 +65,7 @@ await test("a setting that makes locks everyday and lists no action leaves a loc
   assert.deepEqual(acted, []);
 });
 
-await test("emptied entity and device-class lists leave the floor's entities to a person", async () => {
+test("emptied entity and device-class lists leave the floor's entities to a person", async () => {
   const { acted, verdicts: got } = await verdicts(
     {
       sensitive: {
@@ -94,7 +94,7 @@ await test("emptied entity and device-class lists leave the floor's entities to 
   assert.deepEqual(acted, ["light.turn_on"]);
 });
 
-await test("trusting everything trusts nothing the floor guards", async () => {
+test("trusting everything trusts nothing the floor guards", async () => {
   const { acted, verdicts: got } = await verdicts(
     { sensitive: { trusted: ["*"] } },
     [

@@ -2,13 +2,13 @@
 // file token or its feed's, and a revoked feed for nobody; nothing is served at a public address.
 // The routes run here through Effect's web handler, on the state the worker keeps tokens in.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { call, memoryState, serve, testLayer } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
+import { test } from "vitest";
 
 import {
   fileToken,
@@ -27,7 +27,7 @@ import { keptToken, save, SCOPE } from "../src/store.ts";
 const ASIN = "B0EXAMPLE1";
 const OTHER = "B0EXAMPLE2";
 
-await test("a token matches only its own kept hash, compared whole", () => {
+test("a token matches only its own kept hash, compared whole", () => {
   const kept = hashOf("the token");
   assert.ok(matches("the token", kept));
   assert.ok(!matches("the token ", kept));
@@ -35,7 +35,7 @@ await test("a token matches only its own kept hash, compared whole", () => {
   assert.ok(!matches("the token", undefined));
 });
 
-await test("a file token is the file's and the feed's alone", () => {
+test("a file token is the file's and the feed's alone", () => {
   const kept = hashOf("the token");
   const audio = fileToken(kept, ASIN, `books/${ASIN}/audio/0`);
   assert.notEqual(audio, fileToken(kept, ASIN, `books/${ASIN}/audio/1`));
@@ -47,7 +47,7 @@ await test("a file token is the file's and the feed's alone", () => {
   assert.ok(!audio.includes("the token"));
 });
 
-await test("a token comes as a Basic password, whatever the username or the scheme's case, or as ?key=", () => {
+test("a token comes as a Basic password, whatever the username or the scheme's case, or as ?key=", () => {
   const url = new URL("http://localhost/audiobooks/feed");
   const basic = `Basic ${Buffer.from("anyone:k1").toString("base64")}`;
   assert.deepEqual(
@@ -61,7 +61,7 @@ await test("a token comes as a Basic password, whatever the username or the sche
   assert.deepEqual(presented({}, url), { key: undefined, via: "none" });
 });
 
-await test("only names a private network reaches are private", () => {
+test("only names a private network reaches are private", () => {
   for (const host of [
     "localhost:3111",
     // check-public: allow-next-line a made-up private name the test is about
@@ -170,7 +170,7 @@ const pathIn = (xml: string, pattern: RegExp) => {
   return `${url.pathname}${url.search}`;
 };
 
-await test("minting returns a token once and keeps only its hash", async () => {
+test("minting returns a token once and keeps only its hash", async () => {
   const at = await feeds();
   try {
     const minted = await at.run(call(mintToken, { asin: ASIN }));
@@ -188,7 +188,7 @@ await test("minting returns a token once and keeps only its hash", async () => {
   }
 });
 
-await test("a feed opens only with its own token; its files carry their own, never the feed's", async () => {
+test("a feed opens only with its own token; its files carry their own, never the feed's", async () => {
   const at = await feeds();
   try {
     assert.equal(
@@ -251,7 +251,7 @@ await test("a feed opens only with its own token; its files carry their own, nev
   }
 });
 
-await test("revoking one feed closes it and its file addresses, and no other", async () => {
+test("revoking one feed closes it and its file addresses, and no other", async () => {
   const at = await feeds();
   try {
     const library = await at.run(call(mintToken, {}));
@@ -295,7 +295,7 @@ await test("revoking one feed closes it and its file addresses, and no other", a
   }
 });
 
-await test("nothing is served to a request addressed to a public name, or with a public address set", async () => {
+test("nothing is served to a request addressed to a public name, or with a public address set", async () => {
   const at = await feeds();
   try {
     const library = await at.run(call(mintToken, {}));

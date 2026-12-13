@@ -1,11 +1,11 @@
 // Rating, playlists, collections, players and playback against a stand-in for connect and the
 // server: what is asked of Plex, and what refuses with the route it needs.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
 import { call, serve } from "iii-effect";
+import { test } from "vitest";
 import { NotOffered } from "watching/backend";
 
 import {
@@ -38,7 +38,7 @@ const standIn = (routes: Record<string, unknown> = {}) =>
     service: server.service,
   });
 
-await test("a playlist is made from the server's own item addresses, in order", async () => {
+test("a playlist is made from the server's own item addresses, in order", async () => {
   const { run, sent } = standIn({
     "/playlists": { MediaContainer: { Metadata: [{ ratingKey: "900" }] } },
   });
@@ -53,7 +53,7 @@ await test("a playlist is made from the server's own item addresses, in order", 
   );
 });
 
-await test("taking an item out of a collection names both in the path", async () => {
+test("taking an item out of a collection names both in the path", async () => {
   const { run, sent } = standIn();
   await run(call(removeFromCollection, { collection: "55", item_id: "101" }));
   assert.deepEqual(
@@ -62,7 +62,7 @@ await test("taking an item out of a collection names both in the path", async ()
   );
 });
 
-await test("players come from the server, and commands go through it with the player named", async () => {
+test("players come from the server, and commands go through it with the player named", async () => {
   const { run, sent } = standIn({
     "/clients": {
       MediaContainer: {
@@ -94,7 +94,7 @@ await test("players come from the server, and commands go through it with the pl
   assert.equal(sent.length, asked);
 });
 
-await test("what this worker does not do refuses with its route, and asks Plex nothing", async () => {
+test("what this worker does not do refuses with its route, and asks Plex nothing", async () => {
   const { run, sent } = standIn();
   const downloaded = await run(call(download, { id: "101" }));
   assert.ok(

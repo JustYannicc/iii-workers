@@ -1,11 +1,11 @@
 // The logs refuse with NotOffered and send nothing; the requests they would send are built in
 // Google's shapes and units. The functions the API lacks refuse the same way.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { NotOffered } from "health/backend";
 import { call, eventText, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import {
   community,
@@ -36,7 +36,7 @@ const byId = new Map<string, { readonly reason: string }>(
   Object.values(REFUSALS).map((each) => [each.id, each])
 );
 
-await test("an offset is written as Google's seconds", () => {
+test("an offset is written as Google's seconds", () => {
   assert.equal(offsetOf("2026-12-10T07:00:00+01:00"), "3600s");
   assert.equal(offsetOf("2026-12-10T07:00:00-05:00"), "-18000s");
   assert.equal(offsetOf("2026-12-10T07:00:00+05:30"), "19800s");
@@ -44,7 +44,7 @@ await test("an offset is written as Google's seconds", () => {
   assert.equal(offsetOf("2026-12-10T07:00:00-00:00"), "0s");
 });
 
-await test("a weigh-in's request is a hand-entered weight in grams at its own offset", () => {
+test("a weigh-in's request is a hand-entered weight in grams at its own offset", () => {
   assert.deepEqual(
     logRequest.measurement({
       account: "personal",
@@ -70,7 +70,7 @@ await test("a weigh-in's request is a hand-entered weight in grams at its own of
   );
 });
 
-await test("body fat and height go in their own fields and units", () => {
+test("body fat and height go in their own fields and units", () => {
   const fat = logRequest.measurement({
     at: "2026-12-10T07:00:00Z",
     type: "body-fat",
@@ -99,7 +99,7 @@ await test("body fat and height go in their own fields and units", () => {
   });
 });
 
-await test("a workout's request has its interval at both offsets and its totals in Google's units", () => {
+test("a workout's request has its interval at both offsets and its totals in Google's units", () => {
   const { body, type } = logRequest.exercise({
     activity: "RUNNING",
     distance_metres: 5000,
@@ -129,7 +129,7 @@ await test("a workout's request has its interval at both offsets and its totals 
   });
 });
 
-await test("an exercise type that is not Google's spelling is refused before anything is sent", async () => {
+test("an exercise type that is not Google's spelling is refused before anything is sent", async () => {
   const { run, sent } = standIn({});
   const result = await run(
     call(logExercise, {
@@ -143,7 +143,7 @@ await test("an exercise type that is not Google's spelling is refused before any
   assert.equal(sent.length, 0);
 });
 
-await test("a night's request has its stages, or one asleep span without them", () => {
+test("a night's request has its stages, or one asleep span without them", () => {
   const staged = logRequest.sleep({
     end: "2026-12-10T06:30:00+01:00",
     stages: [
@@ -193,7 +193,7 @@ const LOGS = [
   call(logMindfulness, { end: AT, start: AT }),
 ];
 
-await test("every log refuses with NotOffered and the Google Health app, and sends nothing", async () => {
+test("every log refuses with NotOffered and the Google Health app, and sends nothing", async () => {
   assert.equal(LOGS.length, Object.keys(logRequest).length);
   const { run, sent } = standIn({});
   const results = await Promise.all(LOGS.map(async (each) => await run(each)));
@@ -210,7 +210,7 @@ await test("every log refuses with NotOffered and the Google Health app, and sen
   assert.equal(sent.length, 0);
 });
 
-await test("what the API lacks is refused with NotOffered and the route, and nothing is sent", async () => {
+test("what the API lacks is refused with NotOffered and the route, and nothing is sent", async () => {
   assert.equal(refusalsLive.length, Object.keys(REFUSALS).length);
   const { run, sent } = standIn({}, {});
   for (const contract of [readiness, sleepScore, stress]) {
@@ -227,7 +227,7 @@ await test("what the API lacks is refused with NotOffered and the route, and not
   assert.equal(sent.length, 0);
 });
 
-await test("a send refuses with NotOffered before asking anyone, and sends nothing", async () => {
+test("a send refuses with NotOffered before asking anyone, and sends nothing", async () => {
   const { run, sent } = standIn({});
   const results = await Promise.all(
     [community, sendToFriends, sharing].map(
@@ -249,7 +249,7 @@ await test("a send refuses with NotOffered before asking anyone, and sends nothi
   }
 });
 
-await test("a log's wide event says it refused, never the value or the time", async () => {
+test("a log's wide event says it refused, never the value or the time", async () => {
   const { events, run } = watched({});
   await run(
     call(logMeasurement, {

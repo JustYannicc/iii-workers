@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 // A person's health data must never be copied into the engine's traces: the worker turns
 // the SDK's payload capture off itself, before it serves anything, whatever the environment says.
@@ -8,7 +9,7 @@ import { test } from "node:test";
 process.env.III_DISABLE_TRACE_PAYLOADS = "0";
 const { payloadsOffTraces } = await import("iii-effect/private");
 
-await test("the worker keeps function payloads out of traces, whatever the environment says", async () => {
+test("the worker keeps function payloads out of traces, whatever the environment says", async () => {
   assert.equal(payloadsOffTraces(), true);
   assert.equal(process.env.III_DISABLE_TRACE_PAYLOADS, "1");
   const entry = await readFile(

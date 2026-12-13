@@ -3,13 +3,13 @@
 // libraries gives another person access and refuses with NotOffered before anything is asked of
 // the person. Against a stand-in for connect, the server and approval-gate's receipts.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
 import { call, serve } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
 import type { Mode } from "person-approval/testing";
+import { test } from "vitest";
 import { NotOffered } from "watching/backend";
 
 import {
@@ -82,8 +82,8 @@ const standIn = (gate: GateStandIn) =>
   });
 
 /** However the gate decided short of the person's exact allow, a rating sends nothing. */
-const ratingAsks = async (mode: Mode) => {
-  await test(`a rating after ${mode} asks the person and sends nothing to Plex`, async () => {
+const ratingAsks = (mode: Mode) => {
+  test(`a rating after ${mode} asks the person and sends nothing to Plex`, async () => {
     const gate = new GateStandIn();
     gate.decide(mode, SESSION, rateItem.id, RATING);
     const { run, sent } = standIn(gate);
@@ -95,12 +95,12 @@ const ratingAsks = async (mode: Mode) => {
   });
 };
 
-await ratingAsks("hold");
-await ratingAsks("allow_rule");
-await ratingAsks("full");
-await ratingAsks("grant");
+ratingAsks("hold");
+ratingAsks("allow_rule");
+ratingAsks("full");
+ratingAsks("grant");
 
-await test("a rating the person approved exactly checks the title, rates once, and is not run twice", async () => {
+test("a rating the person approved exactly checks the title, rates once, and is not run twice", async () => {
   const gate = new GateStandIn();
   gate.allow(rateItem, RATING, SESSION);
   const { run, sent } = standIn(gate);
@@ -120,7 +120,7 @@ await test("a rating the person approved exactly checks the title, rates once, a
   assert.equal(sent.length, 2);
 });
 
-await test("a rating other than the one approved sends nothing", async () => {
+test("a rating other than the one approved sends nothing", async () => {
   const gate = new GateStandIn();
   gate.allow(rateItem, RATING, SESSION);
   const { run, sent } = standIn(gate);
@@ -136,11 +136,8 @@ await test("a rating other than the one approved sends nothing", async () => {
 });
 
 /** An approved rating naming another item than its id's rates nothing. */
-const notThatItem = async (
-  name: string,
-  wrong: typeof RATING | typeof EPISODE
-) => {
-  await test(`an approved rating with ${name} rates nothing`, async () => {
+const notThatItem = (name: string, wrong: typeof RATING | typeof EPISODE) => {
+  test(`an approved rating with ${name} rates nothing`, async () => {
     const gate = new GateStandIn();
     gate.allow(rateItem, wrong, SESSION);
     const { run, sent } = standIn(gate);
@@ -155,12 +152,12 @@ const notThatItem = async (
   });
 };
 
-await notThatItem("another title", { ...RATING, title: "Another Film" });
-await notThatItem("another year (a remake)", { ...RATING, year: 2021 });
-await notThatItem("another episode of the show", { ...EPISODE, episode: 2 });
-await notThatItem("another show's pilot", { ...EPISODE, show: "Other Show" });
+notThatItem("another title", { ...RATING, title: "Another Film" });
+notThatItem("another year (a remake)", { ...RATING, year: 2021 });
+notThatItem("another episode of the show", { ...EPISODE, episode: 2 });
+notThatItem("another show's pilot", { ...EPISODE, show: "Other Show" });
 
-await test("an approved episode named by show, season and number is rated", async () => {
+test("an approved episode named by show, season and number is rated", async () => {
   const gate = new GateStandIn();
   gate.allow(rateItem, EPISODE, SESSION);
   const { run, sent } = standIn(gate);
@@ -169,7 +166,7 @@ await test("an approved episode named by show, season and number is rated", asyn
   assert.equal(sent[1]?.query?.rating, "6");
 });
 
-await test("a rating that names neither a year nor an episode is refused before anything", async () => {
+test("a rating that names neither a year nor an episode is refused before anything", async () => {
   const gate = new GateStandIn();
   const { run, sent } = standIn(gate);
   const { year: _year, ...bare } = RATING;
@@ -179,7 +176,7 @@ await test("a rating that names neither a year nor an episode is refused before 
   assert.deepEqual(sent, []);
 });
 
-await test("clearing an approved rating sends -1", async () => {
+test("clearing an approved rating sends -1", async () => {
   const gate = new GateStandIn();
   const clear = { ...RATING, rating: null };
   gate.allow(rateItem, clear, SESSION);
@@ -190,8 +187,8 @@ await test("clearing an approved rating sends -1", async () => {
 });
 
 /** However the gate decided, sharing refuses with NotOffered and spends no allow. */
-const shareRefuses = async (mode: Mode) => {
-  await test(`sharing after ${mode} refuses with NotOffered, spends no allow and sends nothing`, async () => {
+const shareRefuses = (mode: Mode) => {
+  test(`sharing after ${mode} refuses with NotOffered, spends no allow and sends nothing`, async () => {
     const gate = new GateStandIn();
     if (mode === "person_allows") {
       gate.allow(shareLibrary, SHARE, SESSION);
@@ -210,13 +207,13 @@ const shareRefuses = async (mode: Mode) => {
   });
 };
 
-await shareRefuses("hold");
-await shareRefuses("allow_rule");
-await shareRefuses("full");
-await shareRefuses("grant");
-await shareRefuses("person_allows");
+shareRefuses("hold");
+shareRefuses("allow_rule");
+shareRefuses("full");
+shareRefuses("grant");
+shareRefuses("person_allows");
 
-await test("the person deciding reads the item by title, the stars and the account", async () => {
+test("the person deciding reads the item by title, the stars and the account", async () => {
   const { run } = standIn(new GateStandIn());
   const rated = await run(call(describeRating, { arguments: RATING }));
   assert.ok(rated._tag === "Success");

@@ -2,7 +2,6 @@
 // contract as any library worker would serve it: routing, ids, the account a library is given,
 // failures passed on, and the event an add raises. No engine, no Google.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Clock, Deferred, Effect, Fiber, Layer, Option, Schema } from "effect";
 import type { WideEvent } from "evlog";
@@ -19,6 +18,7 @@ import {
 import type { IIIWorker, MemoryState, TestLayerOptions } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { stateGet, stateSet, stateSwap } from "iii-effect/state";
+import { test } from "vitest";
 
 import { backend } from "../src/backend.ts";
 import {
@@ -358,7 +358,7 @@ const run = async <A, E>(
   return { announced, asked, events, result };
 };
 
-await test("listing goes to the default library with its account, and answers ids that lead back", async () => {
+test("listing goes to the default library with its account, and answers ids that lead back", async () => {
   const { asked, result } = await run(call(list, { limit: 10 }));
   assert.deepEqual(asked, [
     {
@@ -375,7 +375,7 @@ await test("listing goes to the default library with its account, and answers id
   });
 });
 
-await test("an id goes back to its own library with the library's own id", async () => {
+test("an id goes back to its own library with the library's own id", async () => {
   const { asked, result } = await run(call(get, { id: home("p1") }));
   assert.deepEqual(asked[0], {
     id: "test-library::photos::get",
@@ -385,7 +385,7 @@ await test("an id goes back to its own library with the library's own id", async
   assert.equal(result.success.filename, "p1.jpg");
 });
 
-await test("an album's photos are listed in the album's library", async () => {
+test("an album's photos are listed in the album's library", async () => {
   const { asked, result } = await run(call(list, { album_id: home("a1") }));
   // With no limit named, the backend is told the layer's page size, never left to return all.
   assert.deepEqual(asked[0]?.input, {
@@ -400,7 +400,7 @@ await test("an album's photos are listed in the album's library", async () => {
   );
 });
 
-await test("adding a photo answers it in the layer's ids and raises photos::on-added", async () => {
+test("adding a photo answers it in the layer's ids and raises photos::on-added", async () => {
   const { asked, events, result } = await run(
     call(add, {
       album_id: home("a1"),
@@ -428,13 +428,13 @@ await test("adding a photo answers it in the layer's ids and raises photos::on-a
   );
 });
 
-await test("what a library cannot do reaches the caller as it said it, with the route", async () => {
+test("what a library cannot do reaches the caller as it said it, with the route", async () => {
   const { result } = await run(call(search, { text: "dog on the beach" }));
   assert.ok(result._tag === "Failure" && result.failure._tag === "NotOffered");
   assert.equal(result.failure.route, "the library's own pages");
 });
 
-await test("a library missing from the settings is named, and nothing is asked", async () => {
+test("a library missing from the settings is named, and nothing is asked", async () => {
   const { asked, result } = await run(
     call(get, { id: "attic:test-library:-:p1" })
   );
@@ -450,7 +450,7 @@ await test("a library missing from the settings is named, and nothing is asked",
   assert.deepEqual(asked, []);
 });
 
-await test("a library whose worker is not running is unavailable, not empty", async () => {
+test("a library whose worker is not running is unavailable, not empty", async () => {
   const { result } = await run(call(listAlbums, { library: "away" }));
   assert.ok(
     result._tag === "Failure" && result.failure._tag === "LibraryUnavailable"
@@ -458,7 +458,7 @@ await test("a library whose worker is not running is unavailable, not empty", as
   assert.match(result.failure.reason, /absent-library is not running/u);
 });
 
-await test("photos of another library cannot go into an album, and nothing is asked", async () => {
+test("photos of another library cannot go into an album, and nothing is asked", async () => {
   const { asked, result } = await run(
     call(addToAlbum, {
       album_id: home("a1"),
@@ -471,7 +471,7 @@ await test("photos of another library cannot go into an album, and nothing is as
   assert.deepEqual(asked, []);
 });
 
-await test("the libraries come from the settings, with the default", async () => {
+test("the libraries come from the settings, with the default", async () => {
   const { result } = await run(call(listLibraries, {}));
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
@@ -486,7 +486,7 @@ await test("the libraries come from the settings, with the default", async () =>
   });
 });
 
-await test("an id that is not an id never reaches a library", async () => {
+test("an id that is not an id never reaches a library", async () => {
   const { asked, result } = await run(call(get, { id: home("../albums") }));
   assert.ok(result._tag === "Failure");
   assert.deepEqual(asked, []);
@@ -495,14 +495,14 @@ await test("an id that is not an id never reaches a library", async () => {
 const raised = (events: WideEvent[]) =>
   events.filter((each) => each.action === "photos::on-added");
 
-await test("nobody observing photos::on-added, the watcher asks no library", async () => {
+test("nobody observing photos::on-added, the watcher asks no library", async () => {
   const { asked, result } = await run(poll, 0);
   assert.ok(result._tag === "Success");
   assert.equal(result.success, 0);
   assert.deepEqual(asked, []);
 });
 
-await test("while observed, the watcher raises photos added elsewhere once each, with ids only", async () => {
+test("while observed, the watcher raises photos added elsewhere once each, with ids only", async () => {
   const { asked, events, result } = await run(
     Effect.gen(function* watched() {
       const first = yield* poll;
@@ -528,7 +528,7 @@ await test("while observed, the watcher raises photos added elsewhere once each,
   );
 });
 
-await test("a photo added through photos::add is not raised again by the watcher", async () => {
+test("a photo added through photos::add is not raised again by the watcher", async () => {
   const { events, result } = await run(
     Effect.gen(function* added() {
       yield* poll;
@@ -547,7 +547,7 @@ await test("a photo added through photos::add is not raised again by the watcher
   );
 });
 
-await test("a burst of photos added elsewhere is read page after page, and each raised once", async () => {
+test("a burst of photos added elsewhere is read page after page, and each raised once", async () => {
   const { events, result } = await run(
     Effect.gen(function* burst() {
       yield* poll;
@@ -570,7 +570,7 @@ await test("a burst of photos added elsewhere is read page after page, and each 
   );
 });
 
-await test("an add before the first poll leaves that poll a first look, which reads one page", async () => {
+test("an add before the first poll leaves that poll a first look, which reads one page", async () => {
   const { asked, result } = await run(
     Effect.gen(function* early() {
       yield* Effect.forEach(
@@ -595,7 +595,7 @@ await test("an add before the first poll leaves that poll a first look, which re
   assert.equal(asked.filter(({ id }) => id === memory.list.id).length, 1);
 });
 
-await test("an album of one library and another library named is MixedLibraries, for add and list", async () => {
+test("an album of one library and another library named is MixedLibraries, for add and list", async () => {
   const { asked, result } = await run(
     Effect.gen(function* mixed() {
       const adding = yield* Effect.result(
@@ -619,7 +619,7 @@ await test("an album of one library and another library named is MixedLibraries,
   assert.deepEqual(asked, []);
 });
 
-await test("a backend on another version of the contract, or on none, is never called", async () => {
+test("a backend on another version of the contract, or on none, is never called", async () => {
   const none = await run(call(list, { library: "odd" }));
   const ahead = await run(call(list, { library: "later" }));
   const speaks = [none, ahead].map(({ result }) =>
@@ -631,7 +631,7 @@ await test("a backend on another version of the contract, or on none, is never c
   assert.deepEqual(none.asked, []);
 });
 
-await test("a photo added through photos::add after a burst from elsewhere does not hide the burst", async () => {
+test("a photo added through photos::add after a burst from elsewhere does not hide the burst", async () => {
   const { result } = await run(
     Effect.gen(function* hidden() {
       yield* poll;
@@ -660,7 +660,7 @@ const addOne = call(add, {
   filename: "IMG_0005.jpg",
 });
 
-await test("a change that ended in the engine with no answer is OutcomeUnknown, a read is LibraryUnavailable", async () => {
+test("a change that ended in the engine with no answer is OutcomeUnknown, a read is LibraryUnavailable", async () => {
   const timedOut = await run(addOne, 0, {
     code: "TIMEOUT",
     functionId: "test-library::photos::add",
@@ -683,7 +683,7 @@ await test("a change that ended in the engine with no answer is OutcomeUnknown, 
   ]);
 });
 
-await test("settings with a name that is not a library name are refused, not dropped", () => {
+test("settings with a name that is not a library name are refused, not dropped", () => {
   const decode = Schema.decodeUnknownResult(settings.schema);
   const bad = decode({
     default: "family",
@@ -697,7 +697,7 @@ await test("settings with a name that is not a library name are refused, not dro
   assert.equal(good._tag, "Success");
 });
 
-await test("deleting the newest photos does not make older ones look new", async () => {
+test("deleting the newest photos does not make older ones look new", async () => {
   const { result } = await run(
     Effect.gen(function* deleted() {
       yield* Effect.forEach(
@@ -722,13 +722,13 @@ await test("deleting the newest photos does not make older ones look new", async
   assert.equal(result.success, 0);
 });
 
-await test("NotFound names the layer's id, as the caller sent it", async () => {
+test("NotFound names the layer's id, as the caller sent it", async () => {
   const { result } = await run(call(get, { id: home("gone") }));
   assert.ok(result._tag === "Failure" && result.failure._tag === "NotFound");
   assert.equal(result.failure.id, home("gone"));
 });
 
-await test("settings whose default is not one of the libraries are refused", () => {
+test("settings whose default is not one of the libraries are refused", () => {
   const decode = Schema.decodeUnknownResult(settings.schema);
   const missing = decode({
     libraries: { family: { backend: "google-photos" } },
@@ -736,7 +736,7 @@ await test("settings whose default is not one of the libraries are refused", () 
   assert.equal(missing._tag, "Failure");
 });
 
-await test("a library empty on its first look still has its first photo from elsewhere raised", async () => {
+test("a library empty on its first look still has its first photo from elsewhere raised", async () => {
   const { result } = await run(
     Effect.gen(function* empty() {
       yield* Effect.sync(() => {
@@ -757,7 +757,7 @@ await test("a library empty on its first look still has its first photo from els
   assert.deepEqual(result.success, [0, 1, 0]);
 });
 
-await test("a library name that is a property of every object is still unknown", async () => {
+test("a library name that is a property of every object is still unknown", async () => {
   const { asked, result } = await run(call(list, { library: "constructor" }));
   assert.ok(
     result._tag === "Failure" && result.failure._tag === "UnknownLibrary"
@@ -765,7 +765,7 @@ await test("a library name that is a property of every object is still unknown",
   assert.deepEqual(asked, []);
 });
 
-await test("a library that empties after its first look still has its next photo raised", async () => {
+test("a library that empties after its first look still has its next photo raised", async () => {
   const { result } = await run(
     Effect.gen(function* emptied() {
       const first = yield* poll;
@@ -784,7 +784,7 @@ await test("a library that empties after its first look still has its next photo
   assert.deepEqual(result.success, [0, 0, 1]);
 });
 
-await test("a library emptied and restored does not raise its old photos as new", async () => {
+test("a library emptied and restored does not raise its old photos as new", async () => {
   const { result } = await run(
     Effect.gen(function* restored() {
       const kept = new Map(current);
@@ -807,7 +807,7 @@ await test("a library emptied and restored does not raise its old photos as new"
   assert.deepEqual(result.success, [0, 0, 0]);
 });
 
-await test("a photo whose event could not be raised is raised on the next look", async () => {
+test("a photo whose event could not be raised is raised on the next look", async () => {
   const { events, result } = await run(
     Effect.gen(function* failing() {
       yield* poll;
@@ -828,7 +828,7 @@ await test("a photo whose event could not be raised is raised on the next look",
   );
 });
 
-await test("a photo whose event photos::add could not raise is raised on the watcher's next look", async () => {
+test("a photo whose event photos::add could not raise is raised on the watcher's next look", async () => {
   const { events, result } = await run(
     Effect.gen(function* addFails() {
       yield* poll;
@@ -849,7 +849,7 @@ await test("a photo whose event photos::add could not raise is raised on the wat
   );
 });
 
-await test("photos added while one was in the trash are raised when it is restored to the top", async () => {
+test("photos added while one was in the trash are raised when it is restored to the top", async () => {
   const { events, result } = await run(
     Effect.gen(function* restoredOnTop() {
       yield* poll;
@@ -879,7 +879,7 @@ await test("photos added while one was in the trash are raised when it is restor
   );
 });
 
-await test("a burst behind a photo restored to the top is read past the first page", async () => {
+test("a burst behind a photo restored to the top is read past the first page", async () => {
   const { result } = await run(
     Effect.gen(function* burstBehind() {
       yield* poll;
@@ -906,7 +906,7 @@ await test("a burst behind a photo restored to the top is read past the first pa
   assert.equal(result.success, 150);
 });
 
-await test("what the engine's codes mean: an unreadable answer, a call too large, unreadable rules", async () => {
+test("what the engine's codes mean: an unreadable answer, a call too large, unreadable rules", async () => {
   const cases = [
     ["invalid_output", "list"],
     ["invalid_output", "add"],
@@ -949,7 +949,7 @@ const addMany = (count: number, prefix: string) =>
     }
   });
 
-await test("a photo restored to the top and pushed to a page's end does not stop the read early", async () => {
+test("a photo restored to the top and pushed to a page's end does not stop the read early", async () => {
   const { result } = await run(
     Effect.gen(function* restoredAtEnd() {
       yield* addMany(120, "k");
@@ -973,7 +973,7 @@ await test("a photo restored to the top and pushed to a page's end does not stop
   assert.equal(result.success, 129);
 });
 
-await test("two photos restored together, in their old order, do not stop the read either", async () => {
+test("two photos restored together, in their old order, do not stop the read either", async () => {
   const { result } = await run(
     Effect.gen(function* restoredPair() {
       yield* addMany(120, "k");
@@ -998,7 +998,7 @@ await test("two photos restored together, in their old order, do not stop the re
   assert.deepEqual(result.success, [99, 0]);
 });
 
-await test("an id goes only to the library, backend and account that gave it out", async () => {
+test("an id goes only to the library, backend and account that gave it out", async () => {
   const otherAccount = await run(
     call(get, { id: "home:test-library:work:p1" })
   );
@@ -1022,7 +1022,7 @@ await test("an id goes only to the library, backend and account that gave it out
   );
 });
 
-await test("a list is read on by its cursor, which goes nowhere else", async () => {
+test("a list is read on by its cursor, which goes nowhere else", async () => {
   const { asked, result } = await run(
     Effect.gen(function* paged() {
       yield* addMany(2, "c");
@@ -1062,7 +1062,7 @@ await test("a list is read on by its cursor, which goes nowhere else", async () 
   );
 });
 
-await test("the libraries page too", async () => {
+test("the libraries page too", async () => {
   const { result } = await run(
     Effect.gen(function* paged() {
       const first = yield* call(listLibraries, { limit: 3 });
@@ -1089,7 +1089,7 @@ await test("the libraries page too", async () => {
   ]);
 });
 
-await test("a backend's own failure code reaches the caller as it came", async () => {
+test("a backend's own failure code reaches the caller as it came", async () => {
   const { result } = await run(call(get, { id: home("quota") }));
   assert.ok(
     result._tag === "Failure" && result.failure._tag === "BackendFailed"
@@ -1097,7 +1097,7 @@ await test("a backend's own failure code reaches the caller as it came", async (
   assert.equal(result.failure.code, "quota_exceeded");
 });
 
-await test("the event names who added the photo from the engine, and carries ids only", async () => {
+test("the event names who added the photo from the engine, and carries ids only", async () => {
   const { announced, result } = await run(addOne);
   assert.ok(result._tag === "Success");
   await Effect.runPromise(
@@ -1122,7 +1122,7 @@ await test("the event names who added the photo from the engine, and carries ids
   assert.equal(event.event_id, event.photo_id);
 });
 
-await test("the longest cursor the layer can give out is one it takes back", () => {
+test("the longest cursor the layer can give out is one it takes back", () => {
   const longest = cursorOf(
     "photos",
     {
@@ -1139,7 +1139,7 @@ await test("the longest cursor the layer can give out is one it takes back", () 
   assert.ok(longest !== null && longest.length <= 4096, `${longest?.length}`);
 });
 
-await test("a cursor carrying something no backend gave is BadCursor, and nothing is asked", async () => {
+test("a cursor carrying something no backend gave is BadCursor, and nothing is asked", async () => {
   const forged = Buffer.from(
     JSON.stringify({
       account: "personal",
@@ -1154,7 +1154,7 @@ await test("a cursor carrying something no backend gave is BadCursor, and nothin
   assert.deepEqual(asked, []);
 });
 
-await test("a library answering short pages is read past ten of them", async () => {
+test("a library answering short pages is read past ten of them", async () => {
   shortPages = 40;
   const { result } = await run(
     Effect.gen(function* short() {
@@ -1216,7 +1216,7 @@ const stoodIn = (code: string) =>
     })
   );
 
-await test("a raise the engine refuses never landed: it stays due past raiseAttempts until the engine takes it", async () => {
+test("a raise the engine refuses never landed: it stays due past raiseAttempts until the engine takes it", async () => {
   const { announced, result } = await run(
     Effect.gen(function* refused() {
       yield* lookHome;
@@ -1242,7 +1242,7 @@ await test("a raise the engine refuses never landed: it stays due past raiseAtte
   assert.equal(announced.length, 6);
 });
 
-await test("a raise that times out counts: at raiseAttempts the event is given up once, by its event_id, for good", async () => {
+test("a raise that times out counts: at raiseAttempts the event is given up once, by its event_id, for good", async () => {
   const { announced, result } = await run(
     Effect.gen(function* timedOut() {
       yield* lookHome;
@@ -1269,7 +1269,7 @@ await test("a raise that times out counts: at raiseAttempts the event is given u
   assert.equal(announced.length, 3);
 });
 
-await test("a look takes in only what maxDue has room for, oldest first; the newer wait above and are raised once it drains", async () => {
+test("a look takes in only what maxDue has room for, oldest first; the newer wait above and are raised once it drains", async () => {
   const { announced, result } = await run(
     Effect.gen(function* full() {
       yield* lookHome;
@@ -1299,7 +1299,7 @@ await test("a look takes in only what maxDue has room for, oldest first; the new
   assert.equal(raisesOf(announced, home("b0")), 1);
 });
 
-await test("a look that finds none of the photos it knew says it took a new starting point", async () => {
+test("a look that finds none of the photos it knew says it took a new starting point", async () => {
   const { result } = await run(
     Effect.gen(function* replaced() {
       const looks = [ended(yield* lookHome)];
@@ -1321,7 +1321,7 @@ await test("a look that finds none of the photos it knew says it took a new star
   ]);
 });
 
-await test("a restart on the same state gives up once, at raiseAttempts raises in all", async () => {
+test("a restart on the same state gives up once, at raiseAttempts raises in all", async () => {
   const state = memoryState();
   const photos = freshPhotos();
   const before = await run(
@@ -1356,7 +1356,7 @@ await test("a restart on the same state gives up once, at raiseAttempts raises i
   assert.equal(before.announced.length + after.announced.length, 3);
 });
 
-await test("two copies on one state, looking at once, never raise one event past raiseAttempts", async () => {
+test("two copies on one state, looking at once, never raise one event past raiseAttempts", async () => {
   const state = memoryState();
   const photos = freshPhotos();
   await run(lookHome, 1, undefined, { photos, state });
@@ -1386,7 +1386,7 @@ await test("two copies on one state, looking at once, never raise one event past
   assert.deepEqual(givenUp, [home("c0")]);
 });
 
-await test("a look never gives up an event while its last raise is out, which a refusal then gives back", async () => {
+test("a look never gives up an event while its last raise is out, which a refusal then gives back", async () => {
   const started = Deferred.makeUnsafe<true>();
   const release = Deferred.makeUnsafe<true>();
   let raises = 0;
@@ -1429,7 +1429,7 @@ await test("a look never gives up an event while its last raise is out, which a 
   assert.equal(announced.length, 4);
 });
 
-await test("a raise another copy counts between a read and the compare-and-set is kept, so the bound holds", async () => {
+test("a raise another copy counts between a read and the compare-and-set is kept, so the bound holds", async () => {
   const state = memoryState();
   let competed = false;
   const { announced, result } = await run(
@@ -1485,7 +1485,7 @@ await test("a raise another copy counts between a read and the compare-and-set i
   assert.equal(announced.length, 2);
 });
 
-await test("an add when the due list is full raises once without waiting there, and a look finds the photo once it drains", async () => {
+test("an add when the due list is full raises once without waiting there, and a look finds the photo once it drains", async () => {
   const { announced, events, result } = await run(
     Effect.gen(function* full() {
       yield* lookHome;
@@ -1515,7 +1515,7 @@ await test("an add when the due list is full raises once without waiting there, 
   assert.equal(raisesOf(announced, result.success.id), 2);
 });
 
-await test("an add of a photo a look put on the due list first keeps the raises counted for it", async () => {
+test("an add of a photo a look put on the due list first keeps the raises counted for it", async () => {
   const { announced, events, result } = await run(
     Effect.gen(function* listedFirst() {
       // A look listed p2, the photo the add is about to make, and raised it twice.
@@ -1546,7 +1546,7 @@ await test("an add of a photo a look put on the due list first keeps the raises 
   );
 });
 
-await test("a raise still out is waited for, unless the copy that sent it stopped long ago", async () => {
+test("a raise still out is waited for, unless the copy that sent it stopped long ago", async () => {
   const { announced, result } = await run(
     Effect.gen(function* stopped() {
       const now = new Date(yield* Clock.currentTimeMillis).toISOString();
@@ -1608,7 +1608,7 @@ const swapsStopAt = (nth: number) => {
   };
 };
 
-await test("a look whose record cannot be written says record_failed, and what it raised stays due", async () => {
+test("a look whose record cannot be written says record_failed, and what it raised stays due", async () => {
   // The look's compare-and-sets: its own (1), the batch's count (2), the batch's end (3).
   const state = memoryState();
   const photos = freshPhotos();
@@ -1629,7 +1629,7 @@ await test("a look whose record cannot be written says record_failed, and what i
   assert.deepEqual(ended(after.result.success), ["ok", 2]);
 });
 
-await test("a batch whose count was written but whose answer was lost still sends what it counted", async () => {
+test("a batch whose count was written but whose answer was lost still sends what it counted", async () => {
   // The look's compare-and-sets: its own (1), the batch's count (2), which lands, its answer lost.
   let swaps = 0;
   const state = memoryState();
@@ -1664,7 +1664,7 @@ await test("a batch whose count was written but whose answer was lost still send
   assert.equal(raisesOf(announced, home("k0")), 1);
 });
 
-await test("a look whose state stops answering reads says record_failed instead of failing, and its events stay due", async () => {
+test("a look whose state stops answering reads says record_failed instead of failing, and its events stay due", async () => {
   // The look's reads of its record: its own (1), its compare-and-set's (2), the batch count's (3),
   // from which on the state worker answers none.
   let reads = 0;
@@ -1698,7 +1698,7 @@ await test("a look whose state stops answering reads says record_failed instead 
   assert.deepEqual(ended(after.result.success), ["ok", 1]);
 });
 
-await test("due events go out in batches: a look raising 30 writes its record five times", async () => {
+test("due events go out in batches: a look raising 30 writes its record five times", async () => {
   const swaps = swapsStopAt(0);
   const { announced, result } = await run(
     Effect.gen(function* many() {
@@ -1717,7 +1717,7 @@ await test("due events go out in batches: a look raising 30 writes its record fi
   assert.equal(swaps.count(), 6);
 });
 
-await test("an add whose raise could not be counted is due, as it is on the list, and a look raises it", async () => {
+test("an add whose raise could not be counted is due, as it is on the list, and a look raises it", async () => {
   // The add's compare-and-sets: putting it on the list (1), counting its raise (2), from which on
   // the state worker takes no writes; the look runs once it does again.
   const state = memoryState();
@@ -1767,7 +1767,7 @@ const landsThenLost = () => {
   };
 };
 
-await test("a write whose answer was lost but which landed counts as written: a give-up is reported, an add's put is counted", async () => {
+test("a write whose answer was lost but which landed counts as written: a give-up is reported, an add's put is counted", async () => {
   const state = memoryState();
   const photos = freshPhotos();
   const given = await run(
@@ -1805,7 +1805,7 @@ await test("a write whose answer was lost but which landed counts as written: a 
   );
 });
 
-await test("an add whose raise fails before any look ends up due, and the first look raises it", async () => {
+test("an add whose raise fails before any look ends up due, and the first look raises it", async () => {
   const { announced, result } = await run(
     Effect.gen(function* addFirst() {
       const added = yield* addOne;
@@ -1830,7 +1830,7 @@ await test("an add whose raise fails before any look ends up due, and the first 
   );
 });
 
-await test("what the backend contract does not carry refuses with its route, asking no library and no approval", async () => {
+test("what the backend contract does not carry refuses with its route, asking no library and no approval", async () => {
   const photoId = home("p1");
   const albumId = home("a1");
   const { asked, result } = await run(

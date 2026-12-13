@@ -1,10 +1,10 @@
 // One sign-in for several services, an OAuth app set up once by whoever runs the engine, and
 // accounts that are API keys, against the stand-in service on this machine.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Deferred, Effect, Exit, Option } from "effect";
 import { stateGet } from "iii-effect/state";
+import { test } from "vitest";
 
 import { findAccount, onOf, services, signsInAt } from "../src/accounts.ts";
 import { sendAs } from "../src/api.ts";
@@ -65,7 +65,7 @@ const get = (service: string, account?: string) =>
     service,
   });
 
-await test("one sign-in turns on every service a person picked, and serves each", async () => {
+test("one sign-in turns on every service a person picked, and serves each", async () => {
   provider.person = ADA;
   provider.withhold = [];
   const world = makeWorld();
@@ -94,7 +94,7 @@ await test("one sign-in turns on every service a person picked, and serves each"
   );
 });
 
-await test("a service turned on later asks for its scopes and keeps what the account had", async () => {
+test("a service turned on later asks for its scopes and keeps what the account had", async () => {
   provider.person = ADA;
   provider.withhold = [];
   const { close, run } = open(makeWorld());
@@ -135,7 +135,7 @@ await test("a service turned on later asks for its scopes and keeps what the acc
   assert.equal(exit.value.mail.status, 200);
 });
 
-await test("a service whose scopes the person did not grant stays off, and the page says so", async () => {
+test("a service whose scopes the person did not grant stays off, and the page says so", async () => {
   provider.person = ADA;
   provider.withhold = ["files.read"];
   const { close, run } = open(makeWorld());
@@ -152,7 +152,7 @@ await test("a service whose scopes the person did not grant stays off, and the p
   assert.deepEqual(exit.value.withheld, ["Files"]);
 });
 
-await test("a service that needs an operator's app cannot be signed in to until one is set", async () => {
+test("a service that needs an operator's app cannot be signed in to until one is set", async () => {
   provider.person = ADA;
   const world = makeWorld();
   const { close, run } = open(world);
@@ -185,7 +185,7 @@ await test("a service that needs an operator's app cannot be signed in to until 
   assert.deepEqual(provider.clientSecrets.slice(sent), ["s3cret"]);
 });
 
-await test("a client secret can never be read from where a sign-in is kept", async () => {
+test("a client secret can never be read from where a sign-in is kept", async () => {
   provider.person = ADA;
   const world = makeWorld();
   const { close, run } = open(world);
@@ -208,7 +208,7 @@ await test("a client secret can never be read from where a sign-in is kept", asy
   );
 });
 
-await test("a suite takes only services that sign in the same way", async () => {
+test("a suite takes only services that sign in the same way", async () => {
   const { close, run } = open(makeWorld());
   const stranger: OAuthService = {
     ...files,
@@ -238,7 +238,7 @@ const notes: Service = {
   name: "Notes",
 };
 
-await test("a key picked from the secret store becomes an account, and is sent only by connect", async () => {
+test("a key picked from the secret store becomes an account, and is sent only by connect", async () => {
   provider.keys.set("k-1", ADA);
   const world = makeWorld();
   world.secrets.set("NOTES_KEY", "k-1");
@@ -266,7 +266,7 @@ await test("a key picked from the secret store becomes an account, and is sent o
   );
 });
 
-await test("a key that cannot be found, or names a sign-in, links nothing", async () => {
+test("a key that cannot be found, or names a sign-in, links nothing", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const [missing, stolen] = await Promise.all([
@@ -289,7 +289,7 @@ await test("a key that cannot be found, or names a sign-in, links nothing", asyn
   assert.deepEqual(world.records("connect.accounts"), []);
 });
 
-await test("a refused key asks a person once, and a new key in its place connects it again", async () => {
+test("a refused key asks a person once, and a new key in its place connects it again", async () => {
   provider.keys.set("k-2", ADA);
   const world = makeWorld();
   world.secrets.set("NOTES_KEY", "k-2");
@@ -342,7 +342,7 @@ const google = (id: string, scope: string) =>
     scopes: [scope],
   });
 
-await test("Gmail and Drive join one Google suite that waits for its app until an operator sets one", async () => {
+test("Gmail and Drive join one Google suite that waits for its app until an operator sets one", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* setUp() {
@@ -381,7 +381,7 @@ await test("Gmail and Drive join one Google suite that waits for its app until a
   assert.match(failure(stolen).message, /names a sign-in/u);
 });
 
-await test("a suite that asks who signed in at an address of its own binds the account to it", async () => {
+test("a suite that asks who signed in at an address of its own binds the account to it", async () => {
   provider.person = ADA;
   provider.withhold = [];
   const asked = `${provider.service.api.base_url}/api/me`;
@@ -429,7 +429,7 @@ const tracker: Service = {
   name: "Tracker",
 };
 
-await test("a key sent as basic auth goes with the user the person gave", async () => {
+test("a key sent as basic auth goes with the user the person gave", async () => {
   provider.keys.set("k-basic", ADA);
   const world = makeWorld();
   world.secrets.set("TRACKER_KEY", "k-basic");
@@ -472,7 +472,7 @@ await test("a key sent as basic auth goes with the user the person gave", async 
   assert.equal(response.status, 200);
 });
 
-await test("an operator's app is used only at the issuer it was registered with", async () => {
+test("an operator's app is used only at the issuer it was registered with", async () => {
   provider.person = ADA;
   // The same service re-registered to sign in somewhere else.
   const moved: OAuthService = {
@@ -503,7 +503,7 @@ await test("an operator's app is used only at the issuer it was registered with"
   assert.equal(provider.clientSecrets.length, sent, "no secret went anywhere");
 });
 
-await test("a key linked to one account cannot be linked to another", async () => {
+test("a key linked to one account cannot be linked to another", async () => {
   provider.keys.set("k-once", ADA);
   const world = makeWorld();
   world.secrets.set("ONCE_KEY", "k-once");
@@ -536,7 +536,7 @@ await test("a key linked to one account cannot be linked to another", async () =
   assert.match(failure(exit.value).message, /already linked as notes "main"/u);
 });
 
-await test("a refresh token goes back only to where it came from", async () => {
+test("a refresh token goes back only to where it came from", async () => {
   provider.person = ADA;
   const { close, run } = open(makeWorld());
   const origin = provider.service.auth.issuer;
@@ -579,7 +579,7 @@ const fleet: Service = {
   name: "Fleet",
 };
 
-await test("a client of the person's own gets its token by itself, and a fresh one when refused", async () => {
+test("a client of the person's own gets its token by itself, and a fresh one when refused", async () => {
   provider.clients.set("client-7", { person: ADA, secret: "client-secret-7" });
   const world = makeWorld();
   world.secrets.set("FLEET_SECRET", "client-secret-7");
@@ -633,7 +633,7 @@ await test("a client of the person's own gets its token by itself, and a fresh o
   );
 });
 
-await test("listing the apps writes nothing; one set before it was bound is bound at its first sign-in", async () => {
+test("listing the apps writes nothing; one set before it was bound is bound at its first sign-in", async () => {
   const world = makeWorld();
   world.secrets.set("DESK_CLIENT_SECRET", "s3cret");
   const { close, run } = open(world);
@@ -664,7 +664,7 @@ await test("listing the apps writes nothing; one set before it was bound is boun
   assert.equal(afterSignIn.value.signs_in_at, signsInAt(operated.auth));
 });
 
-await test("an older app is bound by compare-and-set: one the operator sets meanwhile is kept and used", async () => {
+test("an older app is bound by compare-and-set: one the operator sets meanwhile is kept and used", async () => {
   const at = signsInAt(operated.auth);
   const reached = Effect.runSync(Deferred.make<true>());
   const released = Effect.runSync(Deferred.make<true>());
@@ -727,7 +727,7 @@ await test("an older app is bound by compare-and-set: one the operator sets mean
   );
 });
 
-await test("an operator's app is not used where the token endpoint moved, though the issuer did not", async () => {
+test("an operator's app is not used where the token endpoint moved, though the issuer did not", async () => {
   provider.person = ADA;
   const origin = provider.service.auth.issuer;
   const moved: OAuthService = {
@@ -757,7 +757,7 @@ await test("an operator's app is not used where the token endpoint moved, though
   assert.equal(failure(exit.value).kind, "not_set_up");
 });
 
-await test("a client's secret goes only to the token endpoint it was linked with", async () => {
+test("a client's secret goes only to the token endpoint it was linked with", async () => {
   provider.clients.set("client-8", { person: ADA, secret: "client-secret-8" });
   const world = makeWorld();
   world.secrets.set("FLEET_EIGHT", "client-secret-8");
@@ -793,7 +793,7 @@ await test("a client's secret goes only to the token endpoint it was linked with
   );
 });
 
-await test("a client the service no longer accepts needs a person, not another try", async () => {
+test("a client the service no longer accepts needs a person, not another try", async () => {
   provider.clients.set("client-9", { person: ADA, secret: "client-secret-9" });
   const world = makeWorld();
   world.secrets.set("FLEET_NINE", "client-secret-9");

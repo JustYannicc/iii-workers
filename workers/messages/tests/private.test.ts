@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "node:test";
 
+import { test } from "vitest";
 import "iii-effect/private";
 
-await test("the worker keeps function payloads out of the engine's traces", async () => {
+test("the worker keeps function payloads out of the engine's traces", async () => {
   assert.equal(process.env.III_DISABLE_TRACE_PAYLOADS, "1");
   const entry = await readFile(
     new URL("../src/index.ts", import.meta.url),

@@ -1,7 +1,6 @@
 // A Google Doc as a file: each function calls the google-drive worker's function, which stands in
 // here and records what it was asked. No engine, no Drive.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { Effect, Layer } from "effect";
@@ -18,6 +17,7 @@ import {
   updateRevision,
 } from "google-drive/contracts";
 import { call, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   copyDocument,
@@ -172,7 +172,7 @@ const drive = () => {
   return { asked, changes, run };
 };
 
-await test("copy, rename and trash go to Drive's copy and update with the document's id", async () => {
+test("copy, rename and trash go to Drive's copy and update with the document's id", async () => {
   const { changes, run } = drive();
   const copied = await run(
     call(copyDocument, {
@@ -197,7 +197,7 @@ await test("copy, rename and trash go to Drive's copy and update with the docume
   ]);
 });
 
-await test("moving takes the document out of its folders into the new one; a shortcut leaves it where it is", async () => {
+test("moving takes the document out of its folders into the new one; a shortcut leaves it where it is", async () => {
   const { asked, run } = drive();
   await run(call(moveDocument, { document_id: "doc1", folder_id: "folderB" }));
   await run(
@@ -230,7 +230,7 @@ await test("moving takes the document out of its folders into the new one; a sho
   ]);
 });
 
-await test("details and versions come from Drive in this worker's words", async () => {
+test("details and versions come from Drive in this worker's words", async () => {
   const { run } = drive();
   const details = await run(call(documentDetails, { document_id: "doc1" }));
   assert.ok(details._tag === "Success");
@@ -260,7 +260,7 @@ await test("details and versions come from Drive in this worker's words", async 
   });
 });
 
-await test("publishing updates the latest version, read across every page of versions", async () => {
+test("publishing updates the latest version, read across every page of versions", async () => {
   const { asked, run } = drive();
   const result = await run(
     call(publishDocument, { document_id: "doc1", published: true })
@@ -288,7 +288,7 @@ await test("publishing updates the latest version, read across every page of ver
   );
 });
 
-await test("sharing and approvals pass what Drive takes, and refuse what it would not", async () => {
+test("sharing and approvals pass what Drive takes, and refuse what it would not", async () => {
   const { changes, run } = drive();
   const shared = await run(
     call(shareDocument, {
@@ -359,7 +359,7 @@ await test("sharing and approvals pass what Drive takes, and refuse what it woul
   assert.equal(changes().length, 2);
 });
 
-await test("export gives Markdown as text, PDF and Word as bytes, and names what Drive cannot export yet", async () => {
+test("export gives Markdown as text, PDF and Word as bytes, and names what Drive cannot export yet", async () => {
   const { changes, run } = drive();
   const markdown = await run(
     call(exportDocument, { document_id: "doc1", format: "md" })
@@ -391,7 +391,7 @@ await test("export gives Markdown as text, PDF and Word as bytes, and names what
   assert.ok(epub._tag === "Failure" && epub.failure instanceof NotOffered);
 });
 
-await test("with the google-drive worker away, a file function says Drive is not answering", async () => {
+test("with the google-drive worker away, a file function says Drive is not answering", async () => {
   const { run } = withConnect(functions(), { body: {}, status: 200 });
   const result = await run(
     call(renameDocument, { document_id: "doc1", title: "x" })
@@ -401,7 +401,7 @@ await test("with the google-drive worker away, a file function says Drive is not
   );
 });
 
-await test("exporting a file that is not a Google Doc is refused as Docs would", async () => {
+test("exporting a file that is not a Google Doc is refused as Docs would", async () => {
   const slides = {
     ...DETAILS,
     mime_type: "application/vnd.google-apps.presentation",
@@ -421,7 +421,7 @@ await test("exporting a file that is not a Google Doc is refused as Docs would",
   );
 });
 
-await test("a file function refuses anything that is not a Google Doc before changing it", async () => {
+test("a file function refuses anything that is not a Google Doc before changing it", async () => {
   const asked: string[] = [];
   const folder = {
     ...DETAILS,

@@ -2,13 +2,13 @@
 // difference, from a watched calendar's feed, a watched event, the hosted calendar's events and
 // guests, and the person's own feed.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { AccountNotFound, getAccount } from "connect/contracts";
 import type { Sent } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
 import { CallFailed, call, implement, serve, testLayer } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
+import { test } from "vitest";
 
 import {
   addWatch,
@@ -82,7 +82,7 @@ const answer = (sent: Sent) => {
   }
 };
 
-await test("watching: the first look remembers, the next raises what changed", async () => {
+test("watching: the first look remembers, the next raises what changed", async () => {
   const { raised, run } = luma(answer, {
     web: (url) =>
       url.includes("cal-Club1")
@@ -189,7 +189,7 @@ await test("watching: the first look remembers, the next raises what changed", a
   assert.ok(removed.removed);
 });
 
-await test("a source that cannot be read is reported and the rest still looked at", async () => {
+test("a source that cannot be read is reported and the rest still looked at", async () => {
   const { run } = luma(answer, { web: () => "away" });
   const result = await run(
     call(addWatch, { id: "cal-Gone1" }).pipe(Effect.andThen(call(check, {})))
@@ -200,7 +200,7 @@ await test("a source that cannot be read is reported and the rest still looked a
   assert.ok(result.success.checked.includes("hosted:work"));
 });
 
-await test("a removed watch is forgotten; a feed that is down for a look is not", async () => {
+test("a removed watch is forgotten; a feed that is down for a look is not", async () => {
   let feed = ics(world.club);
   const { raised, run } = luma(answer, {
     web: () => (feed === "away" ? "away" : { body: feed, status: 200 }),
@@ -242,7 +242,7 @@ await test("a removed watch is forgotten; a feed that is down for a look is not"
   assert.ok(result.success.again.first_look.includes("calendar:cal-Down1"));
 });
 
-await test("a look reads the worker's clock: past the hosted event's end, its guests are no longer read", async () => {
+test("a look reads the worker's clock: past the hosted event's end, its guests are no longer read", async () => {
   const later = Date.parse(event.end_at) + 60 * 60 * 1000;
   const { run, sent } = luma(answer, { now: later });
   const result = await run(call(check, {}));
@@ -321,7 +321,7 @@ const watchingWhile = (
   return { raised, worker };
 };
 
-await test("a raise that times out or is refused fails no look; the change is raised on a later one", async () => {
+test("a raise that times out or is refused fails no look; the change is raised on a later one", async () => {
   const talk = {
     end: "20990110T200000Z",
     id: "evt-Talk9",

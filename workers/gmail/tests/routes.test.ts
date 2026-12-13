@@ -2,10 +2,10 @@
 // importance as labels; snooze on the workflow engine; blocking by a filter; unsubscribing by
 // List-Unsubscribe; and the refusals that name what is missing.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Predicate } from "effect";
 import { call, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import {
   blockSender,
@@ -34,7 +34,7 @@ const at = (value: unknown, ...keys: string[]): unknown => {
   return inner;
 };
 
-await test("spam, importance and an inbox tab are label changes", async () => {
+test("spam, importance and an inbox tab are label changes", async () => {
   const { run, sent } = gmail(() => ({ body: null, status: 204 }));
   await run(
     call(modifyMessages, {
@@ -63,7 +63,7 @@ await test("spam, importance and an inbox tab are label changes", async () => {
   });
 });
 
-await test("changes that would add and remove the same label are refused before Gmail is asked", async () => {
+test("changes that would add and remove the same label are refused before Gmail is asked", async () => {
   const { run, sent } = gmail(() => ({ body: null, status: 204 }));
   const result = await run(
     call(modifyMessages, { archive: true, ids: ["m1"], spam: false })
@@ -75,7 +75,7 @@ await test("changes that would add and remove the same label are refused before 
   assert.deepEqual(sent, []);
 });
 
-await test("a snooze archives now and brings the conversation back, unread, at its time", async () => {
+test("a snooze archives now and brings the conversation back, unread, at its time", async () => {
   const harness = gmail(() => ok({ id: "t1" }));
   const { dispose, run } = harness.runtime();
   const until = new Date(Date.now() + 300).toISOString();
@@ -109,7 +109,7 @@ await test("a snooze archives now and brings the conversation back, unread, at i
   await dispose();
 });
 
-await test("a snooze Gmail refuses leaves no row; one whose answer was lost stays, failed, to be put back", async () => {
+test("a snooze Gmail refuses leaves no row; one whose answer was lost stays, failed, to be put back", async () => {
   let answer = refused(404, "Requested entity was not found.");
   const harness = gmail(() => answer);
   const { dispose, run } = harness.runtime();
@@ -135,7 +135,7 @@ await test("a snooze Gmail refuses leaves no row; one whose answer was lost stay
   await dispose();
 });
 
-await test("unsnoozing puts it back at once and stops the wait", async () => {
+test("unsnoozing puts it back at once and stops the wait", async () => {
   const harness = gmail(() => ok({ id: "t1" }));
   const { dispose, run } = harness.runtime();
   const created = await run(
@@ -159,7 +159,7 @@ await test("unsnoozing puts it back at once and stops the wait", async () => {
   await dispose();
 });
 
-await test("blocking is a filter to Spam, or to the trash where Gmail refuses Spam in a filter", async () => {
+test("blocking is a filter to Spam, or to the trash where Gmail refuses Spam in a filter", async () => {
   let refuseSpam = false;
   const filters: unknown[] = [];
   const { run, sent } = gmail((request) => {
@@ -212,7 +212,7 @@ await test("blocking is a filter to Spam, or to the trash where Gmail refuses Sp
 const listMessage = (headers: { name: string; value: string }[]) =>
   ok({ id: "m1", payload: { headers }, threadId: "t1" });
 
-await test("unsubscribing sends the email List-Unsubscribe names", async () => {
+test("unsubscribing sends the email List-Unsubscribe names", async () => {
   const { run, sent } = gmail((request) =>
     request.path.endsWith("/messages/m1")
       ? listMessage([
@@ -238,7 +238,7 @@ await test("unsubscribing sends the email List-Unsubscribe names", async () => {
   assert.match(raw, /^Subject: remove me$/mu);
 });
 
-await test("an unsubscribe address that cannot be read is a typed refusal, not a crash", async () => {
+test("an unsubscribe address that cannot be read is a typed refusal, not a crash", async () => {
   const { run, sent } = gmail(() =>
     listMessage([
       { name: "List-Unsubscribe", value: "<mailto:%E0@example.com>" },
@@ -251,7 +251,7 @@ await test("an unsubscribe address that cannot be read is a typed refusal, not a
   assert.equal(sent.length, 1);
 });
 
-await test("a web-only unsubscribe answers the link, and says what it would take to follow it", async () => {
+test("a web-only unsubscribe answers the link, and says what it would take to follow it", async () => {
   const { run, sent } = gmail(() =>
     listMessage([
       { name: "List-Unsubscribe", value: "<https://example.com/u/1>" },
@@ -272,7 +272,7 @@ await test("a web-only unsubscribe answers the link, and says what it would take
   assert.equal(sent.length, 1);
 });
 
-await test("what Google's API does not offer refuses with the route planned for it", async () => {
+test("what Google's API does not offer refuses with the route planned for it", async () => {
   const { run, sent } = gmail(() => ok({}));
   const mute = await run(call(muteThread, { account: "work", ids: ["t1"] }));
   assert.ok(mute._tag === "Failure" && mute.failure instanceof NotOffered);

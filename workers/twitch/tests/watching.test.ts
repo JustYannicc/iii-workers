@@ -1,10 +1,10 @@
 // Twitch behind the watching layer, against a stand-in connect: followed channels with live and
 // paid, what came out since a moment, connect's failures as ServiceFailed, and the refusals.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { SignInRequired } from "connect/contracts";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   NotOffered,
@@ -24,7 +24,7 @@ import {
   beta,
 } from "./fixtures.ts";
 
-await test("subscriptions are the followed channels, with who is live and who is paid for", async () => {
+test("subscriptions are the followed channels, with who is live and who is paid for", async () => {
   const { run, sent } = twitch((request) => {
     switch (request.path) {
       case "/helix/channels/followed": {
@@ -86,7 +86,7 @@ const onlyAlpha = (request: { path: string }) =>
     ? ok({ data: [alpha] })
     : ok({ data: [] });
 
-await test("without the subscriptions scope, or with the check off, nobody is asked about paying", async () => {
+test("without the subscriptions scope, or with the check off, nobody is asked about paying", async () => {
   const cases = [
     { scopes: ["user:read:follows"] },
     { settings: { check_paid_subscriptions: false } },
@@ -135,7 +135,7 @@ const channelVideosOf = new Map<string, readonly ReturnType<typeof video>[]>([
   ],
 ]);
 
-await test("releases are the live streams and the videos since then, newest first, one live broadcast once", async () => {
+test("releases are the live streams and the videos since then, newest first, one live broadcast once", async () => {
   const { run, sent } = twitch(
     (request) => {
       if (request.path === "/helix/streams/followed") {
@@ -190,7 +190,7 @@ await test("releases are the live streams and the videos since then, newest firs
   );
 });
 
-await test("releases look through release_most_channels followed channels at a time, and the cursor goes on with the next", async () => {
+test("releases look through release_most_channels followed channels at a time, and the cursor goes on with the next", async () => {
   const { run, sent } = twitch(
     (request) => {
       if (request.path === "/helix/channels/followed") {
@@ -243,7 +243,7 @@ await test("releases look through release_most_channels followed channels at a t
   );
 });
 
-await test("a cursor this worker did not give, or one for another since, is refused, not started over", async () => {
+test("a cursor this worker did not give, or one for another since, is refused, not started over", async () => {
   const { run, sent } = twitch(() => ok({ data: [] }));
   const since = "2026-12-01T00:00:00Z";
   const first = await run(call(watching.releases, { since }));
@@ -285,7 +285,7 @@ const secondChannel =
     });
   };
 
-await test("a channel Twitch refuses is left out; one it answers unreadably fails the walk, which the caller sees", async () => {
+test("a channel Twitch refuses is left out; one it answers unreadably fails the walk, which the caller sees", async () => {
   const since = "2026-12-01T00:00:00Z";
   const { run: gone } = twitch(secondChannel(false));
   const left = await gone(call(watching.releases, { since }));
@@ -304,7 +304,7 @@ await test("a channel Twitch refuses is left out; one it answers unreadably fail
   assert.equal(failed.failure.code, "unexpected");
 });
 
-await test("connect's failures reach the layer as ServiceFailed, with the link a person opens", async () => {
+test("connect's failures reach the layer as ServiceFailed, with the link a person opens", async () => {
   const signIn = new SignInRequired({
     account: "work",
     reason: "Twitch ended the sign-in.",
@@ -343,7 +343,7 @@ await test("connect's failures reach the layer as ServiceFailed, with the link a
   ]);
 });
 
-await test("what Twitch has no place for is NotPossible, what needs the web session NotOffered, and nothing is sent", async () => {
+test("what Twitch has no place for is NotPossible, what needs the web session NotOffered, and nothing is sent", async () => {
   const { run, sent } = twitch(() => ok({}));
   const lists = await run(call(watching.lists, {}));
   assert.ok(lists._tag === "Success");
@@ -388,7 +388,7 @@ await test("what Twitch has no place for is NotPossible, what needs the web sess
   assert.equal(sent.length, 0);
 });
 
-await test("a paid check Twitch refuses for one channel leaves its paid out, not the list", async () => {
+test("a paid check Twitch refuses for one channel leaves its paid out, not the list", async () => {
   const { run } = twitch((request) => {
     if (request.path === "/helix/channels/followed") {
       return ok({ data: [alpha, beta] });
@@ -415,7 +415,7 @@ await test("a paid check Twitch refuses for one channel leaves its paid out, not
   );
 });
 
-await test("a VOD held back as maybe recording still comes to a caller asking since its last call", async () => {
+test("a VOD held back as maybe recording still comes to a caller asking since its last call", async () => {
   // It ended eleven minutes ago; the caller last asked six minutes ago, when it was held back.
   const ended = Date.now() - 11 * 60_000;
   const started = new Date(ended - 3_723_000).toISOString();
@@ -439,7 +439,7 @@ await test("a VOD held back as maybe recording still comes to a caller asking si
   );
 });
 
-await test("Twitch's limit on one channel's videos fails releases, so a caller asks again with the same since", async () => {
+test("Twitch's limit on one channel's videos fails releases, so a caller asks again with the same since", async () => {
   const { run } = twitch((request) => {
     if (request.path === "/helix/channels/followed") {
       return ok({ data: [alpha, beta] });
@@ -460,7 +460,7 @@ await test("Twitch's limit on one channel's videos fails releases, so a caller a
   assert.equal(result.failure.code, "unavailable");
 });
 
-await test("past Twitch's 2,000 followed channels, not live is unknown and left out", async () => {
+test("past Twitch's 2,000 followed channels, not live is unknown and left out", async () => {
   const { run } = twitch((request) => {
     if (request.path === "/helix/channels/followed") {
       return ok({ data: [alpha, beta], total: 2500 });
@@ -480,7 +480,7 @@ await test("past Twitch's 2,000 followed channels, not live is unknown and left 
   );
 });
 
-await test("releases page by cursor through one newest-first list, and say whose they are", async () => {
+test("releases page by cursor through one newest-first list, and say whose they are", async () => {
   const many = Array.from({ length: 3 }, (_, index) =>
     video(`u${index}`, alpha, `2026-12-0${index + 2}T10:00:00Z`, {
       type: "upload",
@@ -517,7 +517,7 @@ await test("releases page by cursor through one newest-first list, and say whose
   assert.equal(second.success.next_cursor, null);
 });
 
-await test("a page goes on after the last item given, even when the walk is read again in between", async () => {
+test("a page goes on after the last item given, even when the walk is read again in between", async () => {
   const uploads = [0, 1, 2].map((index) =>
     video(`u${index}`, alpha, `2026-12-0${index + 2}T10:00:00Z`, {
       type: "upload",
@@ -557,7 +557,7 @@ await test("a page goes on after the last item given, even when the walk is read
   assert.equal(second.success.next_cursor, null);
 });
 
-await test("a cursor given for one account is refused for another", async () => {
+test("a cursor given for one account is refused for another", async () => {
   const { run, sent } = twitch(() => ok({ data: [] }));
   const since = "2026-12-01T00:00:00Z";
   const cursor = Buffer.from(

@@ -2,10 +2,10 @@
 // account's data centre, the sign-in left to the person, and the Check-in button when the API
 // refuses the person's role.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   BrowserUnavailable,
@@ -86,7 +86,7 @@ const browser = (options: {
   return { calls, layer };
 };
 
-await test("a page is read only once a sign-in is recorded for the account, at its data centre, and its tab is closed", async () => {
+test("a page is read only once a sign-in is recorded for the account, at its data centre, and its tab is closed", async () => {
   const fake = browser({ busyReads: 2, signedIn: false });
   const { run } = standIn(zoho({}), { others: fake.layer });
   const before = await run(call(readPage, { page: "home/dashboard" }));
@@ -128,7 +128,7 @@ await test("a page is read only once a sign-in is recorded for the account, at i
   assert.equal(fake.calls.at(-1)?.id, "browser::sessions::stop");
 });
 
-await test("signing in hands the tab to the person, with a wait as long as the sign-in may take", async () => {
+test("signing in hands the tab to the person, with a wait as long as the sign-in may take", async () => {
   const fake = browser({ signedIn: false });
   const { run } = standIn(zoho({}), { others: fake.layer });
   const result = await run(call(signIn, {}));
@@ -146,7 +146,7 @@ await test("signing in hands the tab to the person, with a wait as long as the s
   });
 });
 
-await test("a browser signed in to Zoho as someone not recorded is asked to sign out first", async () => {
+test("a browser signed in to Zoho as someone not recorded is asked to sign out first", async () => {
   const fake = browser({ signedIn: true });
   const { run } = standIn(zoho({}), { others: fake.layer });
   const result = await run(call(signIn, {}));
@@ -165,7 +165,7 @@ const REFUSED = zoho({
   },
 });
 
-await test("check-in uses the API, and only a refusal for the person's role sends it to the page's button", async () => {
+test("check-in uses the API, and only a refusal for the person's role sends it to the page's button", async () => {
   const api = standIn(
     zoho({ message: "Request processed successfully.", status: "success" })
   );
@@ -188,7 +188,7 @@ await test("check-in uses the API, and only a refusal for the person's role send
   );
 });
 
-await test("check-in never falls back to the page for a refusal that is not about permission", async () => {
+test("check-in never falls back to the page for a refusal that is not about permission", async () => {
   const fake = browser({ buttons: ["Check-in"], signedIn: true });
   const { run } = standIn(
     zoho({
@@ -206,7 +206,7 @@ await test("check-in never falls back to the page for a refusal that is not abou
   assert.equal(fake.calls.length, 0);
 });
 
-await test("without the button on the page, check-in fails plainly rather than clicking anything else", async () => {
+test("without the button on the page, check-in fails plainly rather than clicking anything else", async () => {
   const fake = browser({ buttons: ["Check-out"], signedIn: false });
   const { run } = standIn(REFUSED, { others: fake.layer });
   const result = await run(Effect.andThen(call(signIn, {}), call(checkIn, {})));

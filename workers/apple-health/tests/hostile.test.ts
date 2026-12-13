@@ -1,12 +1,12 @@
 // Small files that once grew the worker's memory with their size, each built as it was found: the
 // import or the read stops with its own failure, or goes on, and what it holds is measured.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { constVoid } from "effect/Function";
 import { strToU8, zipSync } from "fflate";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { Collector } from "../src/collect.ts";
 import { ExportUnreadable, listAudiograms } from "../src/contracts.ts";
@@ -155,7 +155,7 @@ const report = (name: string, peak: number) => {
   process.stdout.write(`# ${name}: peak ${(peak / MIB).toFixed(1)} MiB\n`);
 };
 
-await test("a processing instruction's target past the cap fails with attribute_too_large, holding no more than the cap", async () => {
+test("a processing instruction's target past the cap fails with attribute_too_large, holding no more than the cap", async () => {
   const { result } = await run(() => importAndWait("pi-target.zip"), {
     objects,
   });
@@ -169,7 +169,7 @@ await test("a processing instruction's target past the cap fails with attribute_
   assert.ok(peak < 24 * MIB, `peak ${peak}`);
 });
 
-await test("a source's name past the cap fails with attribute_too_large before its record is read", async () => {
+test("a source's name past the cap fails with attribute_too_large before its record is read", async () => {
   const { result } = await run(() => importAndWait("long-sources.zip"), {
     objects,
   });
@@ -178,7 +178,7 @@ await test("a source's name past the cap fails with attribute_too_large before i
   assert.equal(result.success.records_seen, 0);
 });
 
-await test("ten thousand sources with names just under the cap keep their names, not the XML they came in", async () => {
+test("ten thousand sources with names just under the cap keep their names, not the XML they came in", async () => {
   // First, before an import fills the origins every import shares: 10,000 origins of 200
   // characters each are a few MiB; the XML they came in is 40 MiB.
   const { peak, stopped } = readHolding(manySources, importing, 50);
@@ -193,7 +193,7 @@ await test("ten thousand sources with names just under the cap keep their names,
   assert.equal(kept.flat().length, SOURCES);
 });
 
-await test("a workout keeps the statistics of 256 types and counts the rest as left, however many it holds", async () => {
+test("a workout keeps the statistics of 256 types and counts the rest as left, however many it holds", async () => {
   const { kept, result } = await run(
     () => importAndWait("workout-statistics.zip"),
     { objects }
@@ -212,7 +212,7 @@ await test("a workout keeps the statistics of 256 types and counts the rest as l
   assert.ok(peak < 8 * MIB, `peak ${peak}`);
 });
 
-await test("sleep from more sources than the cap fails with sleep_too_large as the next source starts", async () => {
+test("sleep from more sources than the cap fails with sleep_too_large as the next source starts", async () => {
   const { result } = await run(() => importAndWait("sleep-sources.zip"), {
     objects,
   });
@@ -225,7 +225,7 @@ await test("sleep from more sources than the cap fails with sleep_too_large as t
   assert.ok(peak < 8 * MIB, `peak ${peak}`);
 });
 
-await test("a zip with more XML files than the cap fails with too_many_xml_files in the first range it reads", async () => {
+test("a zip with more XML files than the cap fails with too_many_xml_files in the first range it reads", async () => {
   assert.ok(emptyFiles.byteLength > 2 * CHUNK);
   const { result } = await run(() => importAndWait("empty-files.zip"), {
     objects,
@@ -239,7 +239,7 @@ await test("a zip with more XML files than the cap fails with too_many_xml_files
   assert.ok(result.success.bytes_read <= CHUNK, `${result.success.bytes_read}`);
 });
 
-await test("a read of points past the attribute cap fails with ExportUnreadable", async () => {
+test("a read of points past the attribute cap fails with ExportUnreadable", async () => {
   const { result } = await run(
     () =>
       Effect.flip(
@@ -252,7 +252,7 @@ await test("a read of points past the attribute cap fails with ExportUnreadable"
   assert.match(result.success.reason, /4096 characters/u);
 });
 
-await test("one element larger than a page fails with ExportUnreadable, and what the read held stays near the page's size", async () => {
+test("one element larger than a page fails with ExportUnreadable, and what the read held stays near the page's size", async () => {
   const { result } = await run(
     () =>
       Effect.flip(
@@ -281,7 +281,7 @@ await test("one element larger than a page fails with ExportUnreadable, and what
   assert.ok(peak < 24 * MIB, `peak ${peak}`);
 });
 
-await test("a page ends early at its characters, and next_offset reads on from there", async () => {
+test("a page ends early at its characters, and next_offset reads on from there", async () => {
   const { result } = await run(
     () =>
       Effect.all([
@@ -302,7 +302,7 @@ await test("a page ends early at its characters, and next_offset reads on from t
   assert.equal(rest.next_offset, undefined);
 });
 
-await test("of two exports in one zip, only the first is read", async () => {
+test("of two exports in one zip, only the first is read", async () => {
   const { records, result } = await run(
     () => importAndWait("two-exports.zip"),
     {

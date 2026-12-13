@@ -1,12 +1,12 @@
 // The item event's poll against a stand-in for connect: what it asks the service, and what it
 // reports. The loop around it is `changes()`'s own, tested in iii-effect-adapters.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { Layer, Schema } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import { PollFailed } from "iii-effect-adapters/changes";
+import { test } from "vitest";
 
 import { ItemChange } from "../src/contracts.ts";
 import { pollItems } from "../src/events.ts";
@@ -36,7 +36,7 @@ const standIn = (answer: Parameters<typeof withConnect>[1]) =>
     { service: service.service }
   );
 
-await test("a poll asks for the changes since the cursor and reports ids and kinds", async () => {
+test("a poll asks for the changes since the cursor and reports ids and kinds", async () => {
   const { run, sent } = standIn({
     body: {
       changes: [{ at: "2026-12-10T10:00:00Z", id: "i1", kind: "created" }],
@@ -63,7 +63,7 @@ await test("a poll asks for the changes since the cursor and reports ids and kin
   });
 });
 
-await test("a refusal fails the poll, so the loop backs off and the cursor stays", async () => {
+test("a refusal fails the poll, so the loop backs off and the cursor stays", async () => {
   const { run } = standIn({ body: "slow down", status: 429 });
   const result = await run(call(pollOnce, { cursor: "c1" }));
   assert.ok(result._tag === "Failure");

@@ -3,13 +3,13 @@
 // accounts, makes one only where its session is, starts the sign-in, forgets the session with the
 // account, and never sends a request for it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Deferred, Effect, Exit, Fiber, Option, Schema } from "effect";
 import type { Layer } from "effect";
 import { CurrentInvocation, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { stateGet, stateSwap } from "iii-effect/state";
+import { test } from "vitest";
 
 import { services } from "../src/accounts.ts";
 import {
@@ -161,7 +161,7 @@ const keeperAs = (
     )
   );
 
-await test("web-sessions' states keep connect's account: connected, then needing a person, announced as they change", async () => {
+test("web-sessions' states keep connect's account: connected, then needing a person, announced as they change", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(
@@ -199,7 +199,7 @@ await test("web-sessions' states keep connect's account: connected, then needing
   );
 });
 
-await test("a state never makes an account, an older one changes nothing, and a removed account stays removed", async () => {
+test("a state never makes an account, an older one changes nothing, and a removed account stays removed", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* onlyKept() {
@@ -250,7 +250,7 @@ const page = (account: string, headers: Record<string, string>) =>
     query_params: { account, service: "network" },
   });
 
-await test("a link only asks; the page's own button makes the account and starts the sign-in, only through a keeper, and takes it back when that fails", async () => {
+test("a link only asks; the page's own button makes the account and starts the sign-in, only through a keeper, and takes it back when that fails", async () => {
   const { close, run } = open(makeWorld());
   const pressed = { "sec-fetch-site": "same-origin" };
   const exit = await run(
@@ -315,7 +315,7 @@ await test("a link only asks; the page's own button makes the account and starts
   );
 });
 
-await test("removing the account deletes its session, then has a keeper forget it; requests and checks leave it alone", async () => {
+test("removing the account deletes its session, then has a keeper forget it; requests and checks leave it alone", async () => {
   const forgotten: unknown[] = [];
   const told: unknown[] = [];
   const world = makeWorld();
@@ -386,7 +386,7 @@ await test("removing the account deletes its session, then has a keeper forget i
   assert.equal(world.secrets.has("connect.web.network.work"), false);
 });
 
-await test("a web service is offered as one, and hands nothing to another worker", async () => {
+test("a web service is offered as one, and hands nothing to another worker", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* described() {
@@ -411,7 +411,7 @@ await test("a web service is offered as one, and hands nothing to another worker
   );
 });
 
-await test("a first sign-in that did not go through is kept, its reason stays current, and a payment changes nothing", async () => {
+test("a first sign-in that did not go through is kept, its reason stays current, and a payment changes nothing", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* lifecycle() {
@@ -439,7 +439,7 @@ await test("a first sign-in that did not go through is kept, its reason stays cu
   assert.equal(byName.get("home")?.reason, reasonOf("second_factor"));
 });
 
-await test("a link does not sign a connected account in again; the page's own button does", async () => {
+test("a link does not sign a connected account in again; the page's own button does", async () => {
   const asked: unknown[] = [];
   const { close, run } = open(makeWorld());
   const signIn = keeperAs("web-sessions", { asked });
@@ -471,7 +471,7 @@ await test("a link does not sign a connected account in again; the page's own bu
   assert.deepEqual(asked, [{ account: "work", site: "network" }]);
 });
 
-await test("a suite is used through a site's own pages or not at all: neither kind joins or replaces the other", async () => {
+test("a suite is used through a site's own pages or not at all: neither kind joins or replaces the other", async () => {
   const { close, run } = open(makeWorld());
   // The same site's worker, with a key it once signed in with.
   const keyed: Service = {
@@ -510,7 +510,7 @@ await test("a suite is used through a site's own pages or not at all: neither ki
   }
 });
 
-await test("a web account keeps its name, and only the site's own worker adds a service to its suite", async () => {
+test("a web account keeps its name, and only the site's own worker adds a service to its suite", async () => {
   const { close, run } = open(makeWorld());
   const feed: Service = {
     ...network,
@@ -567,7 +567,7 @@ await test("a web account keeps its name, and only the site's own worker adds a 
   assert.equal(exit.value.own.service, "network-feed");
 });
 
-await test("the session is connect's secret, which only the keeper is told of and may read", async () => {
+test("the session is connect's secret, which only the keeper is told of and may read", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(
@@ -676,7 +676,7 @@ await test("the session is connect's secret, which only the keeper is told of an
   assert.equal(world.secrets.has("connect.web.network.work"), false);
 });
 
-await test("an event only makes connect read web-sessions' list again: as connect's own observer, from the keeper's list", async () => {
+test("an event only makes connect read web-sessions' list again: as connect's own observer, from the keeper's list", async () => {
   const { close, run } = open(makeWorld());
   const read = { count: 0 };
   const truth = [state("work", "connected")];
@@ -713,7 +713,7 @@ await test("an event only makes connect read web-sessions' list again: as connec
   assert.equal(read.count, 1);
 });
 
-await test("a list served by any worker but the keeper is not read; the scheduled check reads the keeper's", async () => {
+test("a list served by any worker but the keeper is not read; the scheduled check reads the keeper's", async () => {
   const read = { count: 0 };
   const truth = [state("work", "connected")];
   const impostor = open(makeWorld());
@@ -747,7 +747,7 @@ await test("a list served by any worker but the keeper is not read; the schedule
   assert.equal(read.count, 1);
 });
 
-await test("a site's service is the site, or in its suite", () => {
+test("a site's service is the site, or in its suite", () => {
   assert.equal(whyNot(network), undefined);
   assert.equal(
     whyNot({
@@ -763,7 +763,7 @@ await test("a site's service is the site, or in its suite", () => {
   );
 });
 
-await test("of two reads at once, only the write that connected the account announces it; an older state never passes for the newest", async () => {
+test("of two reads at once, only the write that connected the account announces it; an older state never passes for the newest", async () => {
   // A busy engine, in the order that once announced twice: both reads take their snapshot of the
   // account, then one writes, and only then does the other read the account again to change it.
   const firstWrite = Effect.runSync(Deferred.make<true>());
@@ -835,7 +835,7 @@ await test("of two reads at once, only the write that connected the account anno
   );
 });
 
-await test("of two writes from the same read, one lands; the other reads again, and only the first connects the account", async () => {
+test("of two writes from the same read, one lands; the other reads again, and only the first connects the account", async () => {
   // A busy engine: every call lets the other run first, so both read before either writes.
   const swaps: boolean[] = [];
   let racing = false;
@@ -878,7 +878,7 @@ await test("of two writes from the same read, one lands; the other reads again, 
   );
 });
 
-await test("a connected account web-sessions no longer lists needs a sign-in again", async () => {
+test("a connected account web-sessions no longer lists needs a sign-in again", async () => {
   const read = { count: 0 };
   let truth: readonly WebState[] = [state("work", "connected")];
   const { close, run } = open(makeWorld());
@@ -911,7 +911,7 @@ await test("a connected account web-sessions no longer lists needs a sign-in aga
   assert.equal(statusOf(exit.value.gone.accounts, "home"), "needs_sign_in");
 });
 
-await test("a session asked for while its account is removed goes with it, whichever runs first", async () => {
+test("a session asked for while its account is removed goes with it, whichever runs first", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const name = "connect.web.network.work";
@@ -935,7 +935,7 @@ await test("a session asked for while its account is removed goes with it, which
   assert.equal(world.secrets.has(name), false);
 });
 
-await test("an account made again gets no old session, and a reader another worker added is taken off", async () => {
+test("an account made again gets no old session, and a reader another worker added is taken off", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const name = "connect.web.network.home";
@@ -973,7 +973,7 @@ await test("an account made again gets no old session, and a reader another work
   );
 });
 
-await test("every check gives each web session exactly connect and the keepers named now as readers", async () => {
+test("every check gives each web session exactly connect and the keepers named now as readers", async () => {
   // The list changed: old-keeper was a keeper when these sessions were made, new-keeper is now.
   const world = makeWorld({ web_keepers: ["web-sessions", "new-keeper"] });
   const { close, run } = open(world);
@@ -1032,7 +1032,7 @@ await test("every check gives each web session exactly connect and the keepers n
   }
 });
 
-await test("a web session's name has a site and an account after its prefix; a suite named web's sign-in is none", () => {
+test("a web session's name has a site and an account after its prefix; a suite named web's sign-in is none", () => {
   assert.deepEqual(webSessionOf("connect.web.network.work"), {
     account: "work",
     site: "network",
@@ -1048,7 +1048,7 @@ await test("a web session's name has a site and an account after its prefix; a s
   }
 });
 
-await test("a state cannot connect an account before a keeper was told where its session is", async () => {
+test("a state cannot connect an account before a keeper was told where its session is", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* earlyState() {
@@ -1069,7 +1069,7 @@ await test("a state cannot connect an account before a keeper was told where its
   assert.equal(exit.value.placed.accounts[0]?.status, "connected");
 });
 
-await test("a burst of events reads a site's list twice, not once each", async () => {
+test("a burst of events reads a site's list twice, not once each", async () => {
   const read = { count: 0 };
   const firstRead = Effect.runSync(Deferred.make<true>());
   const { close, run } = open(makeWorld());

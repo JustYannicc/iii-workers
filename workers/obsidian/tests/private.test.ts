@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 // The notes and pushed bytes must never be copied into the engine's traces: the worker turns the
 // SDK's payload capture off itself, before it serves anything, whatever the environment says.
-await test("the worker keeps function payloads out of traces, whatever the environment says", async () => {
+test("the worker keeps function payloads out of traces, whatever the environment says", async () => {
   process.env.III_DISABLE_TRACE_PAYLOADS = "0";
   const { payloadsOffTraces } = await import("iii-effect/private");
   assert.equal(payloadsOffTraces(), true);

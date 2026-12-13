@@ -1,11 +1,11 @@
 // The functions on a test worker, with a stand-in for connect::request beside them: what they
 // ask connect for, and what they make of its answer. No engine and no Todoist.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect as connectStandIn } from "connect/testing";
 import type { Answer } from "connect/testing";
 import { call, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   createTask,
@@ -35,7 +35,7 @@ const TASK = {
 const withConnect = (answer: Answer) =>
   connectStandIn(serve(listTasksLive, createTaskLive, getTaskLive), answer);
 
-await test("listing tasks asks connect for the account's tasks and keeps the contract's fields", async () => {
+test("listing tasks asks connect for the account's tasks and keeps the contract's fields", async () => {
   const { run, sent } = withConnect({
     body: { next_cursor: "c2", results: [TASK] },
     status: 200,
@@ -57,7 +57,7 @@ await test("listing tasks asks connect for the account's tasks and keeps the con
   assert.deepEqual(result.success, { next_cursor: "c2", tasks: [task] });
 });
 
-await test("a filter goes to Todoist's filter endpoint, and no account means the default one", async () => {
+test("a filter goes to Todoist's filter endpoint, and no account means the default one", async () => {
   const { run, sent } = withConnect({
     body: { next_cursor: null, results: [] },
     status: 200,
@@ -73,7 +73,7 @@ await test("a filter goes to Todoist's filter endpoint, and no account means the
   ]);
 });
 
-await test("creating a task sends only the fields that were given", async () => {
+test("creating a task sends only the fields that were given", async () => {
   const { run, sent } = withConnect({ body: TASK, status: 200 });
   await run(
     call(createTask, { content: "Water the plants", due_string: "tomorrow" })
@@ -88,7 +88,7 @@ await test("creating a task sends only the fields that were given", async () => 
   ]);
 });
 
-await test("an answer Todoist refuses reaches the caller as a typed failure with its reason", async () => {
+test("an answer Todoist refuses reaches the caller as a typed failure with its reason", async () => {
   const { run } = withConnect({
     body: { error: "Task not found" },
     status: 404,
@@ -103,7 +103,7 @@ await test("an answer Todoist refuses reaches the caller as a typed failure with
   );
 });
 
-await test("an id that is not an id never becomes part of the address", async () => {
+test("an id that is not an id never becomes part of the address", async () => {
   const { run, sent } = withConnect({ body: TASK, status: 200 });
   const result = await run(call(getTask, { id: ".." }));
   assert.ok(result._tag === "Failure");

@@ -2,11 +2,12 @@
 // it; run `pnpm --filter confluence permissions` after the functions change.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { permissionsYaml } from "../scripts/permissions.ts";
 
-await test("iii-permissions.yaml is what scripts/permissions.ts writes", () => {
+test("iii-permissions.yaml is what scripts/permissions.ts writes", () => {
   const written = readFileSync(
     new URL("../iii-permissions.yaml", import.meta.url),
     "utf-8"

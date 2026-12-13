@@ -1,10 +1,10 @@
 // Time in a flow: a send that waits for its time and can be cancelled or moved, and a job that runs
 // on a schedule, one record per fire.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Clock, Effect, Schema } from "effect";
 import { call, memoryState } from "iii-effect";
+import { test } from "vitest";
 
 import { defineFlow, goto } from "../src/index.ts";
 import {
@@ -47,7 +47,7 @@ const scheduled = defineFlow({
 const inMillis = (ms: number) =>
   Clock.currentTimeMillis.pipe(Effect.map((now) => now + ms));
 
-await test("a send waits for its time, then goes once", async () => {
+test("a send waits for its time, then goes once", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const app = await boot(scheduled.layer, { ledger, state });
@@ -62,7 +62,7 @@ await test("a send waits for its time, then goes once", async () => {
   }
 });
 
-await test("a waiting send can be cancelled, or moved to a later time, from outside", async () => {
+test("a waiting send can be cancelled, or moved to a later time, from outside", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const app = await boot(scheduled.layer, { ledger, state });
@@ -126,7 +126,7 @@ const nightly = defineFlow({
   worker: WORKER,
 });
 
-await test("a recurring job is one record per fire: a fire delivered twice runs once", async () => {
+test("a recurring job is one record per fire: a fire delivered twice runs once", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const app = await boot(nightly.layer, { ledger, state });

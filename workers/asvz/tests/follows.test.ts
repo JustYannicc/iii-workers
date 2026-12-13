@@ -1,10 +1,10 @@
 // Following: the job raises each event once for what changed, from what it kept in state, and a
 // restart of the worker raises nothing twice.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Predicate } from "effect";
 import { call, memoryState } from "iii-effect";
+import { test } from "vitest";
 
 import {
   checkFollowsNow as check,
@@ -16,7 +16,7 @@ import { local } from "../src/raw.ts";
 import { fromNow, hit, lesson, ok, search, standIn } from "./support.ts";
 import type { Asvz, LessonFields } from "./support.ts";
 
-await test("a followed lesson raises opening, place freed, moved and cancelled, each once", async () => {
+test("a followed lesson raises opening, place freed, moved and cancelled, each once", async () => {
   const state = memoryState();
   // Enrolment has just opened: the opening is raised as soon as the lesson is seen.
   let fields: LessonFields = {
@@ -101,7 +101,7 @@ const later = () =>
     })
   );
 
-await test("follows are listed and removed; a removed lesson is not looked at again", async () => {
+test("follows are listed and removed; a removed lesson is not looked at again", async () => {
   const state = memoryState();
   // Every check would look again if anything were still followed.
   const { run, sent } = standIn(later, {
@@ -126,7 +126,7 @@ await test("follows are listed and removed; a removed lesson is not looked at ag
   assert.equal(sent.length, before);
 });
 
-await test("unfollowing a class forgets every lesson of it the job kept", async () => {
+test("unfollowing a class forgets every lesson of it the job kept", async () => {
   const state = memoryState();
   const keys = () => {
     const listed = state("state::list_keys", { scope: "asvz" })?.value;
@@ -158,7 +158,7 @@ await test("unfollowing a class forgets every lesson of it the job kept", async 
   assert.deepEqual(keys(), []);
 });
 
-await test("a followed class: next week's lesson is found through the timetable and watched too", async () => {
+test("a followed class: next week's lesson is found through the timetable and watched too", async () => {
   const week = 7 * 86_400_000;
   const seedStarts = Date.now() + 3_600_000;
   const seed = {
@@ -196,7 +196,7 @@ await test("a followed class: next week's lesson is found through the timetable 
   });
 });
 
-await test("a followed class keeps its nearer lessons when it is looked up again", async () => {
+test("a followed class keeps its nearer lessons when it is looked up again", async () => {
   const week = 7 * 86_400_000;
   const base = Date.now() + 3_600_000;
   const state = memoryState();
@@ -252,7 +252,7 @@ await test("a followed class keeps its nearer lessons when it is looked up again
   assert.deepEqual(keys(), first);
 });
 
-await test("a class lesson ASVZ no longer has is dropped, not fetched every minute", async () => {
+test("a class lesson ASVZ no longer has is dropped, not fetched every minute", async () => {
   const state = memoryState();
   const nextWeek = new Date(
     Date.now() + 7 * 86_400_000 + 3_600_000
@@ -294,7 +294,7 @@ await test("a class lesson ASVZ no longer has is dropped, not fetched every minu
   );
 });
 
-await test("a lesson followed long after its enrolment opened raises no opening", async () => {
+test("a lesson followed long after its enrolment opened raises no opening", async () => {
   const { raised, run } = standIn(() =>
     ok(
       lesson({
@@ -310,7 +310,7 @@ await test("a lesson followed long after its enrolment opened raises no opening"
   assert.deepEqual(raised, []);
 });
 
-await test("an opening that is due is raised even when the lesson cannot be read again then", async () => {
+test("an opening that is due is raised even when the lesson cannot be read again then", async () => {
   const state = memoryState();
   let reachable = true;
   const asvz: Asvz = () =>
@@ -348,7 +348,7 @@ const openingSoon = () =>
     })
   );
 
-await test("following a lesson again raises its opening no second time", async () => {
+test("following a lesson again raises its opening no second time", async () => {
   const state = memoryState();
   const asvz = openingSoon;
   const first = standIn(asvz, { state });
@@ -426,10 +426,10 @@ const throughFailedRaises = async (code: "TIMEOUT" | "FORBIDDEN") => {
   assert.equal(listed.success.follows.length, 1);
 };
 
-await test("a raise that times out fails no look, and what was seen is kept", async () => {
+test("a raise that times out fails no look, and what was seen is kept", async () => {
   await throughFailedRaises("TIMEOUT");
 });
 
-await test("a raise the engine refuses fails no look, and what was seen is kept", async () => {
+test("a raise the engine refuses fails no look, and what was seen is kept", async () => {
   await throughFailedRaises("FORBIDDEN");
 });

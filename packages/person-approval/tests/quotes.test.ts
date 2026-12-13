@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Option, Schema } from "effect";
 import {
@@ -12,6 +11,7 @@ import {
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
+import { test } from "vitest";
 
 import {
   approvalOf,
@@ -116,7 +116,7 @@ const fresh = () => {
   minutes = 20;
 };
 
-await test("an approved quote is spent once, with what only the worker kept", async () => {
+test("an approved quote is spent once, with what only the worker kept", async () => {
   fresh();
   const args = await quoted(["milk", "bread"]);
   const first = await run(call(place, args, asAgent));
@@ -142,7 +142,7 @@ await test("an approved quote is spent once, with what only the worker kept", as
   assert.deepEqual(placed, ["cart-1"]);
 });
 
-await test("without the person's approval the quote is left as it was", async () => {
+test("without the person's approval the quote is left as it was", async () => {
   fresh();
   const offered = await run(call(quote, { items: ["milk"] }));
   assert.ok(offered._tag === "Success");
@@ -160,7 +160,7 @@ await test("without the person's approval the quote is left as it was", async ()
   assert.ok(placedNow._tag === "Success");
 });
 
-await test("an expired quote is refused", async () => {
+test("an expired quote is refused", async () => {
   fresh();
   minutes = -1;
   const args = await quoted(["milk"]);
@@ -171,7 +171,7 @@ await test("an expired quote is refused", async () => {
   assert.deepEqual(placed, []);
 });
 
-await test("a call that gives other items or another total than the quote is refused, naming them", async () => {
+test("a call that gives other items or another total than the quote is refused, naming them", async () => {
   fresh();
   const args = await quoted(["milk"]);
   const other = { ...args, items: ["caviar"], total: 1 };
@@ -183,7 +183,7 @@ await test("a call that gives other items or another total than the quote is ref
   assert.deepEqual(placed, []);
 });
 
-await test("a quote another worker rewrote in the state worker is refused, never spent", async () => {
+test("a quote another worker rewrote in the state worker is refused, never spent", async () => {
   fresh();
   const args = await quoted(["milk"]);
   const key = `quote:${args.quote}`;
@@ -206,7 +206,7 @@ await test("a quote another worker rewrote in the state worker is refused, never
   assert.deepEqual(placed, []);
 });
 
-await test("a spent quote set back to unused in the state worker is refused", async () => {
+test("a spent quote set back to unused in the state worker is refused", async () => {
   fresh();
   const args = await quoted(["milk"]);
   const key = `quote:${args.quote}`;
@@ -231,7 +231,7 @@ await test("a spent quote set back to unused in the state worker is refused", as
   assert.deepEqual(placed, ["cart-1"]);
 });
 
-await test("a quote offered for another function is unknown to this one", async () => {
+test("a quote offered for another function is unknown to this one", async () => {
   fresh();
   const offered = await run(
     store.offer({
@@ -262,7 +262,7 @@ const kept = (id: string, expires: string) => ({
   used: false,
 });
 
-await test("sweep reads at most `limit` quotes a run and goes on where the last run stopped", async () => {
+test("sweep reads at most `limit` quotes a run and goes on where the last run stopped", async () => {
   const sweeping = quotes({ minutes: Effect.succeed(20), scope: "sweeping" });
   const later = new Date(Date.now() + 3_600_000).toISOString();
   const earlier = new Date(Date.now() - 60_000).toISOString();
@@ -301,7 +301,7 @@ await test("sweep reads at most `limit` quotes a run and goes on where the last 
   assert.equal(left.success, null);
 });
 
-await test("sweep forgets expired quotes only", async () => {
+test("sweep forgets expired quotes only", async () => {
   fresh();
   minutes = -1;
   await quoted(["old"]);

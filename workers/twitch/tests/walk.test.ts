@@ -1,13 +1,13 @@
 // The walk behind releases, against a stand-in connect: read once for several pages and calls
 // while it is kept, requests for one account a pace apart across calls, and Twitch's limit kept.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { Sent } from "connect/testing";
 import { Clock, Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
+import { test } from "vitest";
 import { listReleases } from "watching/contracts";
 import { untilSettled } from "watching/testing";
 
@@ -39,7 +39,7 @@ const channelsWith =
     });
   };
 
-await test("a walk is read once and kept in state: further pages and calls within release_cache_seconds, from the same since or a later one, ask Twitch nothing", async () => {
+test("a walk is read once and kept in state: further pages and calls within release_cache_seconds, from the same since or a later one, ask Twitch nothing", async () => {
   const many = [0, 1, 2].map((index) =>
     video(`u${index}`, alpha, `2026-12-0${index + 2}T10:00:00Z`, {
       type: "upload",
@@ -93,7 +93,7 @@ await test("a walk is read once and kept in state: further pages and calls withi
   );
 });
 
-await test("requests for one account go pace_ms apart, across calls", async () => {
+test("requests for one account go pace_ms apart, across calls", async () => {
   const sent: Sent[] = [];
   const { runOnTestClock } = behindRouter(
     channelsWith({ now: [] }),
@@ -131,7 +131,7 @@ await test("requests for one account go pace_ms apart, across calls", async () =
   );
 });
 
-await test("at Twitch's limit the account's next request waits until Ratelimit-Reset, and the answer says when", async () => {
+test("at Twitch's limit the account's next request waits until Ratelimit-Reset, and the answer says when", async () => {
   const sent: Sent[] = [];
   const listed = channelsWith({ now: [] });
   // The first request meets Twitch's limit, which resets three seconds after the test clock's start,
@@ -185,7 +185,7 @@ await test("at Twitch's limit the account's next request waits until Ratelimit-R
   );
 });
 
-await test("a kept walk is read again once release_cache_seconds pass", async () => {
+test("a kept walk is read again once release_cache_seconds pass", async () => {
   const sent: Sent[] = [];
   const { runOnTestClock } = behindRouter(
     channelsWith({ now: [] }),
@@ -211,7 +211,7 @@ await test("a kept walk is read again once release_cache_seconds pass", async ()
   assert.deepEqual(result.success, { expired: 2, kept: 1 });
 });
 
-await test("with release_cache_seconds at 0, a walk left in state is deleted", async () => {
+test("with release_cache_seconds at 0, a walk left in state is deleted", async () => {
   const { run } = twitch(channelsWith({ now: [] }));
   const left: Walk = {
     at: 0,
@@ -242,7 +242,7 @@ await test("with release_cache_seconds at 0, a walk left in state is deleted", a
   assert.equal(result.success, null);
 });
 
-await test("a kept walk knows only what it read: a broadcast live or just ended then waits for a later walk", () => {
+test("a kept walk knows only what it read: a broadcast live or just ended then waits for a later walk", () => {
   const read = Date.parse("2026-12-10T12:00:00Z");
   // An hour's broadcast that ended this many minutes before the walk was read.
   const broadcast = (id: string, endedBefore: number, streamId: string) =>

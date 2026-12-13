@@ -1,8 +1,8 @@
 // Google Health's own reads: what each asks connect to send, and what it makes of the answer.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { APPLE_HEALTH, sleep, steps, weight } from "../live/shapes.ts";
 import {
@@ -46,7 +46,7 @@ const data = {
   totals: { [ago(1)]: 2310, [ago(2)]: 2250 },
 };
 
-await test("identity names the Google Health and Fitbit user ids", async () => {
+test("identity names the Google Health and Fitbit user ids", async () => {
   const { run, sent } = standIn(data);
   const result = await run(call(identity, { account: "personal" }));
   assert.equal(sent[0]?.path, "/v4/users/me/identity");
@@ -56,7 +56,7 @@ await test("identity names the Google Health and Fitbit user ids", async () => {
   });
 });
 
-await test("devices never carry the MAC address Google answers", async () => {
+test("devices never carry the MAC address Google answers", async () => {
   const { run } = standIn(data);
   const result = await run(call(listDevices, {}));
   assert.ok(result._tag === "Success");
@@ -77,7 +77,7 @@ await test("devices never carry the MAC address Google answers", async () => {
   assert.ok(!JSON.stringify(result.success).includes("AA:BB"));
 });
 
-await test("listing points filters on the person's own days and keeps each point's origin and fields", async () => {
+test("listing points filters on the person's own days and keeps each point's origin and fields", async () => {
   const { run, sent } = standIn(data);
   const result = await run(
     call(listPoints, {
@@ -116,7 +116,7 @@ await test("listing points filters on the person's own days and keeps each point
   });
 });
 
-await test("sleep is listed 25 at a time, and reconciled points name their point without a source", async () => {
+test("sleep is listed 25 at a time, and reconciled points name their point without a source", async () => {
   const { run, sent } = standIn(data);
   const listed = await run(
     call(listPoints, { data_type: "sleep", limit: 500 })
@@ -141,7 +141,7 @@ await test("sleep is listed 25 at a time, and reconciled points name their point
   });
 });
 
-await test("a daily roll-up sends Google's civil range and answers each day's sums", async () => {
+test("a daily roll-up sends Google's civil range and answers each day's sums", async () => {
   const { run, sent } = standIn(data);
   const result = await run(
     call(rollUp, { data_type: "total-calories", from: ago(2), to: ago(1) })
@@ -166,7 +166,7 @@ await test("a daily roll-up sends Google's civil range and answers each day's su
   );
 });
 
-await test("origins say which platform wrote points and from when to when: the Apple Health question", async () => {
+test("origins say which platform wrote points and from when to when: the Apple Health question", async () => {
   const { run } = standIn(data);
   const result = await run(
     call(listOrigins, { data_types: ["steps", "weight"], from: ago(365) })
@@ -195,7 +195,7 @@ await test("origins say which platform wrote points and from when to when: the A
   );
 });
 
-await test("origins stop at the request limit and say where", async () => {
+test("origins stop at the request limit and say where", async () => {
   const { run, sent } = standIn(data, { requestsPerPull: 1 });
   const result = await run(
     call(listOrigins, { data_types: ["steps", "weight"] })

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
+import { test } from "vitest";
 
 import { checkAddress, isPrivateAddress } from "../src/index.ts";
 
@@ -16,7 +16,7 @@ const PUBLIC =
   // check-public: allow-next-line documentation addresses and the edges of reserved ranges
   "192.0.2.1 198.51.100.1 203.0.113.7 3fff::1 100.63.255.255 100.128.0.0 172.15.255.255 172.32.0.0";
 
-await test("addresses on this host, private networks and tailnets are private", () => {
+test("addresses on this host, private networks and tailnets are private", () => {
   for (const address of NOT_PUBLIC.split(" ")) {
     assert.equal(isPrivateAddress(address), true, address);
   }
@@ -25,7 +25,7 @@ await test("addresses on this host, private networks and tailnets are private", 
   }
 });
 
-await test("a private address is refused before anything is looked up; allowed when the host says so", async () => {
+test("a private address is refused before anything is looked up; allowed when the host says so", async () => {
   const refused = await Effect.runPromise(
     Effect.flip(checkAddress(new URL("http://127.0.0.1/"), false))
   );

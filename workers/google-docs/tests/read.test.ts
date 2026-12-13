@@ -1,20 +1,20 @@
 // Reading documents on a test worker with a stand-in for connect: what is asked of Google, and
 // what the answer becomes. No engine, no connect, no Google.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { request } from "connect/contracts";
 import { withConnect } from "connect/testing";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import { getDocument, getText, TabNotFound } from "../src/contracts.ts";
 import { BODY, DOCUMENT, documentWith, functions, textRun } from "./fixture.ts";
 
 const google = { body: DOCUMENT, status: 200 };
 
-await test("text asks for every tab's content and gives each paragraph with its indexes, tables included", async () => {
+test("text asks for every tab's content and gives each paragraph with its indexes, tables included", async () => {
   const { run, sent } = withConnect(functions(), google);
   const result = await run(
     call(getText, { account: "work", document_id: "doc1" })
@@ -73,7 +73,7 @@ await test("text asks for every tab's content and gives each paragraph with its 
   });
 });
 
-await test("text reads a nested tab by its id", async () => {
+test("text reads a nested tab by its id", async () => {
   const { run } = withConnect(functions(), google);
   const result = await run(
     call(getText, { document_id: "doc1", tab_id: "t.notes" })
@@ -85,7 +85,7 @@ await test("text reads a nested tab by its id", async () => {
   ]);
 });
 
-await test("a tab the document does not have is TabNotFound, naming the tabs it has", async () => {
+test("a tab the document does not have is TabNotFound, naming the tabs it has", async () => {
   const { run } = withConnect(functions(), google);
   const result = await run(
     call(getText, { document_id: "doc1", tab_id: "t.gone" })
@@ -94,7 +94,7 @@ await test("a tab the document does not have is TabNotFound, naming the tabs it 
   assert.deepEqual(result.failure.tabs, ["t.0", "t.notes"]);
 });
 
-await test("a long text comes in parts that meet: next_index is where the next part starts", async () => {
+test("a long text comes in parts that meet: next_index is where the next part starts", async () => {
   const { run } = withConnect(functions({ textMaxChars: 4 }), google);
   const first = await run(call(getText, { document_id: "doc1" }));
   assert.ok(first._tag === "Success");
@@ -131,7 +131,7 @@ await test("a long text comes in parts that meet: next_index is where the next p
   assert.equal(second.success.next_index, 9);
 });
 
-await test("get answers Google's elements with the tab's named ranges, header ids and style", async () => {
+test("get answers Google's elements with the tab's named ranges, header ids and style", async () => {
   const { run, sent } = withConnect(functions(), google);
   const result = await run(
     call(getDocument, {
@@ -172,7 +172,7 @@ await test("get answers Google's elements with the tab's named ranges, header id
   );
 });
 
-await test("get answers at most getMaxChars per part, the parts meet, and an element too large alone becomes a note", async () => {
+test("get answers at most getMaxChars per part, the parts meet, and an element too large alone becomes a note", async () => {
   // Twenty paragraphs of 80 characters, and a table far larger than an answer in the middle.
   const lines = Array.from({ length: 20 }, (_, n) => ({
     endIndex: 1 + (n + 1) * 81,
@@ -246,7 +246,7 @@ await test("get answers at most getMaxChars per part, the parts meet, and an ele
   );
 });
 
-await test("named ranges beyond a quarter of an answer are cut, and lists_cut says so", async () => {
+test("named ranges beyond a quarter of an answer are cut, and lists_cut says so", async () => {
   const many = Object.fromEntries(
     Array.from({ length: 50 }, (_, n) => [
       `range${n}`,
@@ -273,7 +273,7 @@ await test("named ranges beyond a quarter of an answer are cut, and lists_cut sa
   assert.ok(JSON.stringify(result.success.named_ranges).length <= 250);
 });
 
-await test("a cut never splits a character outside the basic plane in two", async () => {
+test("a cut never splits a character outside the basic plane in two", async () => {
   const { run: ask } = withConnect(
     functions({ textMaxChars: 3 }),
     documentWith([
@@ -296,14 +296,14 @@ await test("a cut never splits a character outside the basic plane in two", asyn
   assert.equal(second.success.paragraphs[0]?.text, "\u{1F331}c");
 });
 
-await test("a document id that could leave its path is refused before anything is sent", async () => {
+test("a document id that could leave its path is refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions(), google);
   const result = await run(call(getText, { document_id: "../x" }));
   assert.equal(result._tag, "Failure");
   assert.deepEqual(sent, []);
 });
 
-await test("the wide event names the document and counts, never its title or text", async () => {
+test("the wide event names the document and counts, never its title or text", async () => {
   const events: WideEvent[] = [];
   const connect = serve(
     implement(request, () => Effect.succeed({ account: "work", ...google }))

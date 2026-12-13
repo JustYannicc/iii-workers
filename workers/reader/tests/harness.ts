@@ -1,7 +1,3 @@
-// reader::read with stand-ins for everything outside it: the workers it calls, the media worker
-// and the disk. No engine, no network, no container.
-import type { TestContext } from "node:test";
-
 import { Effect, Exit, Layer, Schema, Scope } from "effect";
 import { createLogger } from "evlog";
 import type { WideEvent } from "evlog";
@@ -16,6 +12,9 @@ import {
 import type { CallFailed } from "iii-effect";
 import { MediaFailed, transcript } from "media/contracts";
 import type { TranscriptDone, Working } from "media/contracts";
+// reader::read with stand-ins for everything outside it: the workers it calls, the media worker
+// and the disk. No engine, no network, no container.
+import type { TestContext } from "vitest";
 
 import { fetch } from "../src/contracts.ts";
 import type { read } from "../src/contracts.ts";
@@ -265,7 +264,7 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
   const stop = async () => {
     await Effect.runPromise(Scope.close(scope, Exit.void));
   };
-  test.after(stop);
+  test.onTestFinished(stop);
   const ask = async (input: typeof read.input.Type) =>
     await Effect.runPromise(
       Effect.result(

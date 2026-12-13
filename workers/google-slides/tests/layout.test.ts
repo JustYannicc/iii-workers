@@ -1,10 +1,10 @@
 // Skipping, backgrounds, grouping, alt text, order, bullets, alignment, lines and videos against
 // the fake of Google Slides: what Google is sent, and the deck after.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Schema } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   alignText,
@@ -30,7 +30,7 @@ const requests = (sent: readonly { path: string; body?: unknown }[]) =>
     .filter((each) => each.path.endsWith(":batchUpdate"))
     .flatMap((each) => Schema.decodeUnknownSync(Batch)(each.body).requests);
 
-await test("a slide is skipped and given a background colour", async () => {
+test("a slide is skipped and given a background colour", async () => {
   const { run, sent } = slides();
   const base = { account: "lay-a", presentation_id: "deck-lay-a" };
   const skipped = await run(
@@ -68,7 +68,7 @@ await test("a slide is skipped and given a background colour", async () => {
   );
 });
 
-await test("elements are grouped and ungrouped, reordered, and given alt text", async () => {
+test("elements are grouped and ungrouped, reordered, and given alt text", async () => {
   const { run, sent } = slides();
   const base = { account: "lay-b", presentation_id: "deck-lay-b" };
   const box = await run(
@@ -175,7 +175,7 @@ await test("elements are grouped and ungrouped, reordered, and given alt text", 
   ]);
 });
 
-await test("paragraphs get bullets, lose them, and are aligned", async () => {
+test("paragraphs get bullets, lose them, and are aligned", async () => {
   const { run, sent } = slides();
   const base = { account: "lay-c", presentation_id: "deck-lay-c" };
   const results = [
@@ -234,7 +234,7 @@ await test("paragraphs get bullets, lose them, and are aligned", async () => {
   ]);
 });
 
-await test("a line and a YouTube video go on a slide, and come back as such", async () => {
+test("a line and a YouTube video go on a slide, and come back as such", async () => {
   const { run, sent } = slides();
   const base = { account: "lay-d", presentation_id: "deck-lay-d" };
   const line = await run(

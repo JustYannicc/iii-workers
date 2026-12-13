@@ -1,12 +1,12 @@
 // The layer over its backends: found by id, used only on its contract, ids namespaced, lists
 // read to the end and paged, a problem for each backend that could not answer.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { stateGet } from "iii-effect/state";
+import { test } from "vitest";
 
 import {
   callAction,
@@ -32,7 +32,7 @@ const PictureRecord = Schema.Struct({
   putAt: Schema.Int,
 });
 
-await test("a backend is found by its function ids and its ids carry its name", async () => {
+test("a backend is found by its function ids and its ids carry its name", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live);
   const result = await run(call(listStates, { kind: "light" }));
@@ -49,7 +49,7 @@ await test("a backend is found by its function ids and its ids carry its name", 
   assert.deepEqual(result.success.problems, []);
 });
 
-await test("every page of a backend is read before the layer filters and pages", async () => {
+test("every page of a backend is read before the layer filters and pages", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live);
   // The fake answers five states a page; the layer still sees all of them.
@@ -66,7 +66,7 @@ await test("every page of a backend is read before the layer filters and pages",
   );
 });
 
-await test("a backend holding more than readLimit is a problem, not a read without bound", async () => {
+test("a backend holding more than readLimit is a problem, not a read without bound", async () => {
   const flat = flatOf();
   const [template] = flat.states;
   assert.ok(template !== undefined);
@@ -89,7 +89,7 @@ await test("a backend holding more than readLimit is a problem, not a read witho
   assert.match(result.success.problems[0]?.reason ?? "", /readLimit/u);
 });
 
-await test("areas from two backends come a page at a time, floors on every page", async () => {
+test("areas from two backends come a page at a time, floors on every page", async () => {
   const one = fakeBackend("one");
   const two = fakeBackend("two");
   const { run } = withHome([...one.live, ...two.live]);
@@ -123,7 +123,7 @@ await test("areas from two backends come a page at a time, floors on every page"
   assert.ok(seen.some((id) => id.startsWith("two:")));
 });
 
-await test("two backends side by side; one down is a problem, not a failure", async () => {
+test("two backends side by side; one down is a problem, not a failure", async () => {
   const one = fakeBackend("one");
   const downFlat = flatOf();
   downFlat.connected = false;
@@ -147,7 +147,7 @@ await test("two backends side by side; one down is a problem, not a failure", as
   );
 });
 
-await test("a backend on another contract is listed and not used", async () => {
+test("a backend on another contract is listed and not used", async () => {
   const oldFlat = flatOf();
   oldFlat.contract = 0;
   const { live } = fakeBackend("old", oldFlat);
@@ -160,7 +160,7 @@ await test("a backend on another contract is listed and not used", async () => {
   assert.ok(state._tag === "Failure" && state.failure._tag === "NotFound");
 });
 
-await test("one entity, one device, an unknown one", async () => {
+test("one entity, one device, an unknown one", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live);
   const state = await run(
@@ -178,7 +178,7 @@ await test("one entity, one device, an unknown one", async () => {
   assert.ok(missing._tag === "Failure" && missing.failure._tag === "NotFound");
 });
 
-await test("devices filter by area and words, and page", async () => {
+test("devices filter by area and words, and page", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live);
   const kitchen = await run(call(listDevices, { area: "fake:kitchen" }));
@@ -192,7 +192,7 @@ await test("devices filter by area and words, and page", async () => {
   assert.equal(page.success.next_cursor, "2");
 });
 
-await test("actions list whether they always need a person", async () => {
+test("actions list whether they always need a person", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live);
   const result = await run(call(listActions, {}));
@@ -204,7 +204,7 @@ await test("actions list whether they always need a person", async () => {
   assert.equal(byName.get("lock.unlock"), true);
 });
 
-await test("history pages through each backend's own pages", async () => {
+test("history pages through each backend's own pages", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live);
   const first = await run(
@@ -236,7 +236,7 @@ const keyFromUpload = (uploads: readonly string[]) => {
   return new URL(upload).pathname.split("/").slice(2).join("/");
 };
 
-await test("pictures use the machine bucket, get random keys and are recorded", async () => {
+test("pictures use the machine bucket, get random keys and are recorded", async () => {
   const storage = new HomeTestStorage();
   const { fake, live } = fakeBackend("fake", flatOf(), storage);
   const { run } = withHome(live, {
@@ -289,7 +289,7 @@ await test("pictures use the machine bucket, get random keys and are recorded", 
   ]);
 });
 
-await test("a picture with a non-image content type is refused and deleted", async () => {
+test("a picture with a non-image content type is refused and deleted", async () => {
   const storage = new HomeTestStorage();
   const { fake, live } = fakeBackend("fake", flatOf(), storage);
   fake.imageContentType = "text/plain";
@@ -310,7 +310,7 @@ await test("a picture with a non-image content type is refused and deleted", asy
   assert.equal(result.failure.message.includes(key), false);
 });
 
-await test("a stored size that differs from the backend answer is refused and deleted", async () => {
+test("a stored size that differs from the backend answer is refused and deleted", async () => {
   const storage = new HomeTestStorage();
   const { fake, live } = fakeBackend("fake", flatOf(), storage);
   fake.imageReportedSize = 3;
@@ -331,7 +331,7 @@ await test("a stored size that differs from the backend answer is refused and de
   assert.equal(result.failure.message.includes(key), false);
 });
 
-await test("a picture above pictures.maxBytes is refused and deleted", async () => {
+test("a picture above pictures.maxBytes is refused and deleted", async () => {
   const storage = new HomeTestStorage();
   const { fake, live } = fakeBackend("fake", flatOf(), storage);
   const { run } = withHome(live, {
@@ -356,7 +356,7 @@ await test("a picture above pictures.maxBytes is refused and deleted", async () 
   assert.equal(result.failure.message.includes(key), false);
 });
 
-await test("the scheduled sweep deletes only recorded pictures past pictures.minutes", async () => {
+test("the scheduled sweep deletes only recorded pictures past pictures.minutes", async () => {
   const storage = new HomeTestStorage();
   const outsider = "pictures/00000000-0000-4000-8000-000000000001";
   storage.put("pictures-test", outsider, {
@@ -411,7 +411,7 @@ await test("the scheduled sweep deletes only recorded pictures past pictures.min
   ]);
 });
 
-await test("home::image::link signs a GET for a recorded picture in the machine bucket", async () => {
+test("home::image::link signs a GET for a recorded picture in the machine bucket", async () => {
   const storage = new HomeTestStorage();
   const { live } = fakeBackend("fake", flatOf(), storage);
   const { run } = withHome(live, {
@@ -433,7 +433,7 @@ await test("home::image::link signs a GET for a recorded picture in the machine 
   assert.ok(Date.parse(result.success.expires) <= Date.now() + 5 * 60_000);
 });
 
-await test("home::image::link refuses an unrecorded key without echoing it", async () => {
+test("home::image::link refuses an unrecorded key without echoing it", async () => {
   const key = "pictures/00000000-0000-4000-8000-000000000001";
   const storage = new HomeTestStorage();
   storage.put("home", key, {
@@ -448,7 +448,7 @@ await test("home::image::link refuses an unrecorded key without echoing it", asy
   assert.notEqual(storage.get("home", key), undefined);
 });
 
-await test("with no backend, reads are empty and say nothing is there", async () => {
+test("with no backend, reads are empty and say nothing is there", async () => {
   const { run } = withHome([]);
   const result = await run(call(listStates, {}));
   assert.ok(result._tag === "Success");
@@ -458,7 +458,7 @@ await test("with no backend, reads are empty and say nothing is there", async ()
   assert.deepEqual(backends.success.backends, []);
 });
 
-await test("what a backend does not find comes back under the layer's id", async () => {
+test("what a backend does not find comes back under the layer's id", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live);
   const noColon = await run(call(getState, { entity: "fake:light.nowhere" }));
@@ -467,7 +467,7 @@ await test("what a backend does not find comes back under the layer's id", async
   assert.equal(noColon.failure.id, "fake:light.nowhere");
 });
 
-await test("a wide event says how many of each kind a call names, never an id", async () => {
+test("a wide event says how many of each kind a call names, never an id", async () => {
   const { live } = fakeBackend("fake");
   const { events, run } = withHome(live);
   await run(
@@ -485,7 +485,7 @@ await test("a wide event says how many of each kind a call names, never an id", 
   assert.ok(logged.includes("light: 2"));
 });
 
-await test("a failure's wide event names kinds only: no id, no data, whatever failed", async () => {
+test("a failure's wide event names kinds only: no id, no data, whatever failed", async () => {
   const { live } = fakeBackend("fake");
   const { events, run } = withHome(live);
   const outcomes = await Promise.all([

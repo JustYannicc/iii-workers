@@ -1,10 +1,10 @@
 // A service belongs to the first worker that registered it, and is offered only while a worker
 // serves it: what the console's Accounts page and the sign-in page list is what can be used now.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Deferred, Effect, Exit } from "effect";
 import { CurrentInvocation, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import { confirmationOf, issuerOf, services } from "../src/accounts.ts";
 import { workersList } from "../src/callees.ts";
@@ -64,7 +64,7 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
   return found.error;
 };
 
-await test("a service id belongs to the first worker that registered it, for good", async () => {
+test("a service id belongs to the first worker that registered it, for good", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* owned() {
@@ -136,7 +136,7 @@ await test("a service id belongs to the first worker that registered it, for goo
   assert.equal(failure(value.unknown)._tag, "UnknownService");
 });
 
-await test("only the owner whoever runs the engine names may move an id", async () => {
+test("only the owner whoever runs the engine names may move an id", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* pinned() {
@@ -181,7 +181,7 @@ await test("only the owner whoever runs the engine names may move an id", async 
   assert.deepEqual(parsePinnedOwners(undefined), {});
 });
 
-await test("only a service a running worker serves is listed, on the list and the page", async () => {
+test("only a service a running worker serves is listed, on the list and the page", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* listed() {
@@ -211,7 +211,7 @@ await test("only a service a running worker serves is listed, on the list and th
   assert.equal(exit.value.one.services[0]?.suite_name, "Chat");
 });
 
-await test("a service registered before owners were kept shows while its worker runs or it has accounts", async () => {
+test("a service registered before owners were kept shows while its worker runs or it has accounts", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* older() {
@@ -250,7 +250,7 @@ const away = (service: OAuthService, host: string): OAuthService => ({
   api: { ...service.api, base_url: `https://${host}/api` },
 });
 
-await test("a service that moved since an account connected says where, and asks before signing in there", async () => {
+test("a service that moved since an account connected says where, and asks before signing in there", async () => {
   const { close, run } = open(makeWorld());
   const moved: OAuthService = {
     ...notes,
@@ -328,7 +328,7 @@ await test("a service that moved since an account connected says where, and asks
   );
 });
 
-await test("every service a sign-in asks for again is checked, not only the one the link names", async () => {
+test("every service a sign-in asks for again is checked, not only the one the link names", async () => {
   const { close, run } = open(makeWorld());
   const suite = { id: "desk", name: "Desk" };
   const deskA: OAuthService = {
@@ -367,7 +367,7 @@ await test("every service a sign-in asks for again is checked, not only the one 
   );
 });
 
-await test("every move is shown at once, and confirming one of them is not enough", async () => {
+test("every move is shown at once, and confirming one of them is not enough", async () => {
   const { close, run } = open(makeWorld());
   const suite = { id: "desk", name: "Desk" };
   const deskA: OAuthService = {
@@ -430,7 +430,7 @@ await test("every move is shown at once, and confirming one of them is not enoug
   assert.equal(both.status_code, 302);
 });
 
-await test("where a service asks who signed in counts as a move, and the page's own ticks are carried", async () => {
+test("where a service asks who signed in counts as a move, and the page's own ticks are carried", async () => {
   const { close, run } = open(makeWorld());
   const suite = { id: "desk", name: "Desk" };
   const deskA: OAuthService = {
@@ -473,7 +473,7 @@ await test("where a service asks who signed in counts as a move, and the page's 
   assert.match(exit.value.body, /name="on\.desk-c" value="1"/u);
 });
 
-await test("a sign-in that moved within one host names the whole issuer", () => {
+test("a sign-in that moved within one host names the whole issuer", () => {
   assert.equal(
     issuerOf("https://id.example.com/realms/acme https://id.example.com/token"),
     "https://id.example.com/realms/acme (tokens at https://id.example.com/token)"
@@ -481,7 +481,7 @@ await test("a sign-in that moved within one host names the whole issuer", () => 
   assert.equal(issuerOf(undefined), "nowhere");
 });
 
-await test("an id connect already describes but nobody owns goes only to the worker named like it", async () => {
+test("an id connect already describes but nobody owns goes only to the worker named like it", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* legacy() {
@@ -513,7 +513,7 @@ await test("an id connect already describes but nobody owns goes only to the wor
   assert.match(failure(after).message, /belongs to the worker chat\./u);
 });
 
-await test("a pin over a stored owner, once taken away, leaves the id to the worker named like it", async () => {
+test("a pin over a stored owner, once taken away, leaves the id to the worker named like it", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* overStored() {
@@ -539,7 +539,7 @@ await test("a pin over a stored owner, once taken away, leaves the id to the wor
   assert.equal(exit.value.named.service, "chat");
 });
 
-await test("of two workers taking a new id at once, one owns it and the other is refused", async () => {
+test("of two workers taking a new id at once, one owns it and the other is refused", async () => {
   // A busy engine: every call lets the other registration run first, and no owner is written
   // until both registrations have reached the owners (read, or tried to write), or one has
   // finished, so whatever claim does, neither waits forever.
@@ -591,7 +591,7 @@ await test("of two workers taking a new id at once, one owns it and the other is
   assert.match(failure(refused).message, /belongs to the worker chat-[ab]\./u);
 });
 
-await test("a registration the engine names no worker for is refused, even for a new id", async () => {
+test("a registration the engine names no worker for is refused, even for a new id", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.exit(registerServiceLive.handler(chat).pipe(asWorker("")))
@@ -601,7 +601,7 @@ await test("a registration the engine names no worker for is refused, even for a
   assert.match(failure(exit.value).message, /no worker name/u);
 });
 
-await test("an id with accounts and no owner goes only to the worker named exactly like it", async () => {
+test("an id with accounts and no owner goes only to the worker named exactly like it", async () => {
   const feed: OAuthService = { ...chat, id: "chat-feed", name: "Chat feed" };
   const { close, run } = open(makeWorld());
   const exit = await run(
@@ -647,7 +647,7 @@ await test("an id with accounts and no owner goes only to the worker named exact
   assert.equal(exit.value.named.service, "chat-feed");
 });
 
-await test("a call that names no worker may register a new id but owns nothing", async () => {
+test("a call that names no worker may register a new id but owns nothing", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* nameless() {
@@ -671,7 +671,7 @@ await test("a call that names no worker may register a new id but owns nothing",
 /** Another service of the same kind, under this id. */
 const extra = (id: string): OAuthService => ({ ...chat, id, name: id });
 
-await test("an owned service is offered only while its owner runs, whoever else is named like it", async () => {
+test("an owned service is offered only while its owner runs, whoever else is named like it", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* ownedListing() {
@@ -687,7 +687,7 @@ await test("an owned service is offered only while its owner runs, whoever else 
   assert.deepEqual(ids(exit.value), []);
 });
 
-await test("a worker that serves more than one service takes the ids named for it", async () => {
+test("a worker that serves more than one service takes the ids named for it", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* several() {
@@ -737,7 +737,7 @@ await test("a worker that serves more than one service takes the ids named for i
   assert.equal(namedFor(undefined, "luma"), false);
 });
 
-await test("when a pin goes, an id falls back to the worker named like it, not to the first comer", async () => {
+test("when a pin goes, an id falls back to the worker named like it, not to the first comer", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* pinGone() {
@@ -767,7 +767,7 @@ await test("when a pin goes, an id falls back to the worker named like it, not t
   assert.match(pinsProblem("[1]") ?? "", /not a JSON object/u);
 });
 
-await test("a description nobody owns in a suite with accounts is kept, so its id never looks new", async () => {
+test("a description nobody owns in a suite with accounts is kept, so its id never looks new", async () => {
   const feed: OAuthService = {
     ...chat,
     id: "chat-feed",

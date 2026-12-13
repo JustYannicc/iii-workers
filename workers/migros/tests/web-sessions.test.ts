@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed } from "iii-effect";
+import { test } from "vitest";
 import type { CallFailure, json } from "web-sessions/contracts";
 import {
   NeedsPerson as SessionNeedsPerson,
@@ -29,7 +29,7 @@ import { throughShop, TODAY, withShop } from "./fixtures.ts";
 
 type Asked = typeof json.input.Type;
 
-await test("the catalogue goes through web-sessions as a visitor, the cart as the account, on the site migros", async () => {
+test("the catalogue goes through web-sessions as a visitor, the cart as the account, on the site migros", async () => {
   const asked: Asked[] = [];
   const result = await withShop(
     () =>
@@ -54,7 +54,7 @@ await test("the catalogue goes through web-sessions as a visitor, the cart as th
 const failing = (failure: typeof CallFailure.Type) => (_input: Asked) =>
   Effect.fail(failure);
 
-await test("web-sessions' failures become this worker's own", async () => {
+test("web-sessions' failures become this worker's own", async () => {
   const cases = [
     {
       failure: new SessionNeedsPerson({
@@ -105,7 +105,7 @@ const matches = (pattern: string, path: string) =>
     "u"
   ).test(path);
 
-await test("every call the worker makes is one the site's description lists", () => {
+test("every call the worker makes is one the site's description lists", () => {
   const made = [
     routes.search("milk", 1),
     routes.cards(["1"]),

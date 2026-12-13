@@ -1,11 +1,11 @@
 // Merge & fix, and the functions for what Google's API does not offer yet.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Effect, Predicate } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   emptyTrash,
@@ -29,7 +29,7 @@ const person = (
   ...more,
 });
 
-await test("duplicates are contacts sharing an email, a phone number or a name, across pages", async () => {
+test("duplicates are contacts sharing an email, a phone number or a name, across pages", async () => {
   const { run, sent } = withConnect(functions(), (asked) =>
     asked.query?.pageToken === undefined
       ? {
@@ -94,7 +94,7 @@ await test("duplicates are contacts sharing an email, a phone number or a name, 
   });
 });
 
-await test("a merge reads each contact, combines them into the first without repeats, then deletes the rest", async () => {
+test("a merge reads each contact, combines them into the first without repeats, then deletes the rest", async () => {
   const ada = person("1", "Ada Lovelace", {
     biographies: [{ value: "Met at the demo." }],
     emailAddresses: [{ metadata: { primary: true }, value: "ada@example.com" }],
@@ -186,7 +186,7 @@ await test("a merge reads each contact, combines them into the first without rep
   assert.deepEqual(result.success.deleted, ["people/c2"]);
 });
 
-await test("a merge names at least two different contacts", async () => {
+test("a merge names at least two different contacts", async () => {
   const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
   const results = await Promise.all([
     run(call(mergePeople, { resource_names: ["people/c1"] })),
@@ -199,7 +199,7 @@ await test("a merge names at least two different contacts", async () => {
   assert.equal(sent.length, 0);
 });
 
-await test("what Google's API does not offer fails with NotOffered naming the route, and asks Google nothing", async () => {
+test("what Google's API does not offer fails with NotOffered naming the route, and asks Google nothing", async () => {
   const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
   const results = await run(
     Effect.all([
@@ -220,7 +220,7 @@ await test("what Google's API does not offer fails with NotOffered naming the ro
   assert.equal(sent.length, 0);
 });
 
-await test("a key many contacts share, such as a switchboard, joins nobody", async () => {
+test("a key many contacts share, such as a switchboard, joins nobody", async () => {
   const switchboard = { phoneNumbers: [{ value: "+1 555 0100 00" }] };
   const { run } = withConnect(functions(), {
     body: {
@@ -236,7 +236,7 @@ await test("a key many contacts share, such as a switchboard, joins nobody", asy
   assert.equal(result.success.ignored_keys, 1);
 });
 
-await test("a merge counts one number written two ways once, and notes merged before only once", async () => {
+test("a merge counts one number written two ways once, and notes merged before only once", async () => {
   const contacts: Record<string, unknown> = {
     "/v1/people/c1": person("1", "Ada", {
       biographies: [{ contentType: "TEXT_PLAIN", value: "First.\n\nSecond." }],

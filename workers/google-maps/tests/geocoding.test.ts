@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { geocode, reverseGeocode, ServiceRefused } from "../src/contracts.ts";
 import { maps } from "./harness.ts";
@@ -17,7 +17,7 @@ const LOUVRE = {
   types: ["street_address"],
 };
 
-await test("geocoding asks the Geocoding host with the settings' language and region, and keeps the contract's fields", async () => {
+test("geocoding asks the Geocoding host with the settings' language and region, and keeps the contract's fields", async () => {
   const { run, sent } = maps({
     body: { results: [LOUVRE], status: "OK" },
     status: 200,
@@ -49,7 +49,7 @@ await test("geocoding asks the Geocoding host with the settings' language and re
   });
 });
 
-await test("a call's own language wins, and an empty region setting sends none", async () => {
+test("a call's own language wins, and an empty region setting sends none", async () => {
   const { run, sent } = maps(
     { body: { status: "ZERO_RESULTS" }, status: 200 },
     { language: "en", region: "", units: "METRIC" }
@@ -65,7 +65,7 @@ await test("a call's own language wins, and an empty region setting sends none",
   assert.deepEqual(result.success, { results: [] });
 });
 
-await test("a refusal inside a 200 answer reaches the caller as ServiceRefused with Google's words", async () => {
+test("a refusal inside a 200 answer reaches the caller as ServiceRefused with Google's words", async () => {
   const { run } = maps({
     body: {
       error_message: "This API project is not authorized to use this API.",
@@ -84,7 +84,7 @@ await test("a refusal inside a 200 answer reaches the caller as ServiceRefused w
   );
 });
 
-await test("reverse geocoding sends the point as latlng", async () => {
+test("reverse geocoding sends the point as latlng", async () => {
   const { run, sent } = maps({
     body: { results: [LOUVRE], status: "OK" },
     status: 200,
@@ -100,7 +100,7 @@ await test("reverse geocoding sends the point as latlng", async () => {
   assert.equal(result.success.results[0]?.place_id, "ChIJx");
 });
 
-await test("Google's own trouble in a 200 answer is ServiceUnavailable, worth asking again", async () => {
+test("Google's own trouble in a 200 answer is ServiceUnavailable, worth asking again", async () => {
   const { run } = maps({ body: { status: "UNKNOWN_ERROR" }, status: 200 });
   const result = await run(call(geocode, { address: "Paris" }));
   assert.ok(

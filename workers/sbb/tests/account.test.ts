@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { call, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import {
@@ -59,7 +59,7 @@ const refusal = (result: {
   return result.failure;
 };
 
-await test("the account's reads wait for the signed-in web route and say so", async () => {
+test("the account's reads wait for the signed-in web route and say so", async () => {
   for (const effect of [
     call(listTickets, { account: "personal" }),
     call(listTravelcards, {}),
@@ -76,7 +76,7 @@ await test("the account's reads wait for the signed-in web route and say so", as
   }
 });
 
-await test("buying takes a quote of exactly what will be bought, and waits for its route", async () => {
+test("buying takes a quote of exactly what will be bought, and waits for its route", async () => {
   const { events, result } = await run(
     call(buyTicket, {
       class: "second",
@@ -119,21 +119,21 @@ await test("buying takes a quote of exactly what will be bought, and waits for i
   }
 });
 
-await test("EasyRide check-in waits for the phone, not for a server", async () => {
+test("EasyRide check-in waits for the phone, not for a server", async () => {
   const { result } = await run(call(easyRideCheckIn, {}));
   const failed = refusal(result);
   assert.ok(failed instanceof NeedsAnotherRoute);
   assert.equal(failed.route, PHONE);
 });
 
-await test("showing a ticket at inspection is not possible, and says what to use instead", async () => {
+test("showing a ticket at inspection is not possible, and says what to use instead", async () => {
   const { result } = await run(call(presentTicket, { id: "t-1" }));
   const failed = refusal(result);
   assert.ok(failed instanceof NotPossible);
   assert.match(failed.reason, /sbb::tickets::document/u);
 });
 
-await test("a price outside what a ticket can cost is refused before the handler runs", async () => {
+test("a price outside what a ticket can cost is refused before the handler runs", async () => {
   const { result } = await run(
     call(buyTicket, {
       class: "second",
@@ -152,7 +152,7 @@ await test("a price outside what a ticket can cost is refused before the handler
   assert.ok(!(result.failure instanceof NeedsAnotherRoute));
 });
 
-await test("every capability added beside tickets waits for the web route", async () => {
+test("every capability added beside tickets waits for the web route", async () => {
   for (const effect of [
     call(getProfile, {}),
     call(listTravellers, {}),
@@ -173,7 +173,7 @@ await test("every capability added beside tickets waits for the web route", asyn
   }
 });
 
-await test("the events hand back what they are raised with", async () => {
+test("the events hand back what they are raised with", async () => {
   const event = {
     days_left: 7,
     travelcard: {

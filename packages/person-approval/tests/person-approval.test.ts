@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
 import {
@@ -12,6 +11,7 @@ import {
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { stateSet } from "iii-effect/state";
+import { test } from "vitest";
 
 import {
   consumeReceipt,
@@ -107,7 +107,7 @@ const fresh = () => {
   placed.length = 0;
 };
 
-await test("the stand-in's digest is the gate's, by the gate's own test vectors", () => {
+test("the stand-in's digest is the gate's, by the gate's own test vectors", () => {
   assert.equal(canonicalJson({ a: [1, 2], b: 1 }), '{"a":[1,2],"b":1}');
   assert.equal(
     argumentsDigest({}),
@@ -145,8 +145,7 @@ for (const mode of [
   "grant",
   "full",
 ] as const) {
-  // oxlint-disable-next-line no-await-in-loop -- the tests share the stand-in, so they run one at a time.
-  await test(`a call the gate decided by ${mode} has no receipt, and is refused as not_allowed`, async () => {
+  test(`a call the gate decided by ${mode} has no receipt, and is refused as not_allowed`, async () => {
     fresh();
     gate.decide(mode, "s_1", order.id, milk);
     const result = await run(call(order, milk, fromSession));
@@ -155,7 +154,7 @@ for (const mode of [
   });
 }
 
-await test("a person's allow for exactly these arguments lets the call run, once", async () => {
+test("a person's allow for exactly these arguments lets the call run, once", async () => {
   fresh();
   gate.decide("person_allows", "s_1", order.id, milk);
   const first = await run(call(order, milk, fromSession));
@@ -165,14 +164,14 @@ await test("a person's allow for exactly these arguments lets the call run, once
   assert.deepEqual(placed, ["2 milk"]);
 });
 
-await test("the allow holds whatever order the arguments' keys arrive in", async () => {
+test("the allow holds whatever order the arguments' keys arrive in", async () => {
   fresh();
   gate.decide("person_allows", "s_1", order.id, { quantity: 2, item: "milk" });
   const result = await run(call(order, milk, fromSession));
   assert.ok(result._tag === "Success", JSON.stringify(result));
 });
 
-await test("arguments changed since the approval are refused, and the gate is asked about the changed ones", async () => {
+test("arguments changed since the approval are refused, and the gate is asked about the changed ones", async () => {
   fresh();
   gate.decide("person_allows", "s_1", order.id, milk);
   const result = await run(
@@ -183,14 +182,14 @@ await test("arguments changed since the approval are refused, and the gate is as
   assert.deepEqual(placed, []);
 });
 
-await test("an allow in another session is no allow here", async () => {
+test("an allow in another session is no allow here", async () => {
   fresh();
   gate.decide("person_allows", "s_2", order.id, milk);
   const result = await run(call(order, milk, fromSession));
   assert.equal(reasonOf(result), "not_allowed");
 });
 
-await test("a pending record forged in the state worker approves nothing: only the gate's own receipt counts", async () => {
+test("a pending record forged in the state worker approves nothing: only the gate's own receipt counts", async () => {
   fresh();
   const result = await run(
     Effect.gen(function* forged() {
@@ -232,7 +231,7 @@ const transferLive = implement(transfer, () =>
   })
 );
 
-await test("the gate is asked about the arguments as they arrived, not as the contract decoded them", async () => {
+test("the gate is asked about the arguments as they arrived, not as the contract decoded them", async () => {
   fresh();
   gate.decide("person_allows", "s_1", transfer.id, {
     amount: "12.5",
@@ -253,7 +252,7 @@ await test("the gate is asked about the arguments as they arrived, not as the co
   assert.deepEqual(gate.asked, [{ amount: "12.5", to: "ada" }]);
 });
 
-await test("another worker that copies the harness's session stamp is refused without asking the gate", async () => {
+test("another worker that copies the harness's session stamp is refused without asking the gate", async () => {
   fresh();
   gate.decide("person_allows", "s_1", order.id, milk);
   const result = await run(call(order, milk, fromSession), { caller: "shop" });
@@ -262,7 +261,7 @@ await test("another worker that copies the harness's session stamp is refused wi
   assert.equal(gate.size, 1);
 });
 
-await test("a call with the harness's session stamp but no caller name is refused as unnamed", async () => {
+test("a call with the harness's session stamp but no caller name is refused as unnamed", async () => {
   fresh();
   gate.decide("person_allows", "s_1", order.id, milk);
   const result = await Effect.runPromise(
@@ -281,7 +280,7 @@ await test("a call with the harness's session stamp but no caller name is refuse
   assert.deepEqual(gate.asked, []);
 });
 
-await test("a call from outside the agent harness is refused without asking the gate", async () => {
+test("a call from outside the agent harness is refused without asking the gate", async () => {
   fresh();
   gate.decide("person_allows", "s_1", order.id, milk);
   const result = await run(call(order, milk));
@@ -289,7 +288,7 @@ await test("a call from outside the agent harness is refused without asking the 
   assert.deepEqual(gate.asked, []);
 });
 
-await test("a call the gate's card could not show whole is refused before its receipt is taken", async () => {
+test("a call the gate's card could not show whole is refused before its receipt is taken", async () => {
   for (const item of ["x".repeat(257), "é".repeat(300)]) {
     fresh();
     const long = { item, quantity: 2 };
@@ -308,7 +307,7 @@ await test("a call the gate's card could not show whole is refused before its re
   assert.ok(fitted._tag === "Success");
 });
 
-await test("what the card hides or collapses is not shown in full", () => {
+test("what the card hides or collapses is not shown in full", () => {
   assert.equal(shownInFull({ to: "a", amount: 10 }), true);
   assert.equal(shownInFull({ note: { api_token: "t" } }), false);
   assert.equal(shownInFull({ Password: "p" }), false);
@@ -335,7 +334,7 @@ await test("what the card hides or collapses is not shown in full", () => {
   assert.equal(shownInFull("\u{1D11E}".repeat(257)), false);
 });
 
-await test("a stock gate and no gate are told apart", async () => {
+test("a stock gate and no gate are told apart", async () => {
   fresh();
   const stock = await run(call(order, milk, fromSession), {
     deployed: "stock",
@@ -375,7 +374,7 @@ const refusedWith = async (code: "TIMEOUT" | "unavailable") =>
     )
   );
 
-await test("a gate that times out or fails is gate_unavailable, and spends nothing", async () => {
+test("a gate that times out or fails is gate_unavailable, and spends nothing", async () => {
   fresh();
   gate.decide("person_allows", "s_1", order.id, milk);
   for (const result of await Promise.all([
@@ -388,7 +387,7 @@ await test("a gate that times out or fails is gate_unavailable, and spends nothi
   assert.equal(gate.size, 1);
 });
 
-await test("the describe function says what the call would do, and the contract names it", async () => {
+test("the describe function says what the call would do, and the contract names it", async () => {
   assert.equal(describeId(order), "shop::order::place::describe");
   assert.equal(order.approvalDescribe, describeId(order));
   assert.equal(order.onBehalf, "spends");
@@ -397,7 +396,7 @@ await test("the describe function says what the call would do, and the contract 
   assert.deepEqual(result.success, { summary: "Order 2 × milk" });
 });
 
-await test("a handler that names another function's contract fails, and spends nothing", async () => {
+test("a handler that names another function's contract fails, and spends nothing", async () => {
   fresh();
   gate.decide("person_allows", "s_1", transfer.id, milk);
   const mixedUp = implement(order, () =>

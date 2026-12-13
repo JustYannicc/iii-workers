@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Duration, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   addToCart,
@@ -26,7 +26,7 @@ import {
 import { paced, Route } from "../src/route.ts";
 import { eventOf, withShop } from "./fixtures.ts";
 
-await test("search finds products with price in centimes, offer and availability", async () => {
+test("search finds products with price in centimes, offer and availability", async () => {
   const result = await withShop(() =>
     call(searchProducts, { query: "spaghetti" })
   );
@@ -45,7 +45,7 @@ await test("search finds products with price in centimes, offer and availability
   ]);
 });
 
-await test("a wide event names the route and status, never a body", async () => {
+test("a wide event names the route and status, never a body", async () => {
   let seen: unknown[] = [];
   await withShop((world) =>
     call(viewCart, {}).pipe(
@@ -61,7 +61,7 @@ await test("a wide event names the route and status, never a body", async () => 
   assert.equal(text.includes("Oat drink"), false);
 });
 
-await test("a product reads with allergens and origin; an unknown one is NotFound", async () => {
+test("a product reads with allergens and origin; an unknown one is NotFound", async () => {
   const found = await withShop(() =>
     call(viewProduct, { product: "100000002" })
   );
@@ -72,7 +72,7 @@ await test("a product reads with allergens and origin; an unknown one is NotFoun
   assert.ok(missing._tag === "Failure" && missing.failure instanceof NotFound);
 });
 
-await test("offers lists only what is on offer", async () => {
+test("offers lists only what is on offer", async () => {
   const result = await withShop(() => call(listOffers, {}));
   assert.ok(result._tag === "Success");
   assert.deepEqual(
@@ -81,7 +81,7 @@ await test("offers lists only what is on offer", async () => {
   );
 });
 
-await test("a second factor the shop wants is NeedsPerson; a 429 is RateLimited, not retried", async () => {
+test("a second factor the shop wants is NeedsPerson; a 429 is RateLimited, not retried", async () => {
   const person = await withShop(({ shop }) =>
     Effect.sync(() => {
       shop.control.needPerson("second_factor");
@@ -116,7 +116,7 @@ const asAccount = (account: string) =>
     path: "/customer/public/v1/addresses",
   }) as const;
 
-await test("requests for one account go at a person's pace; another account's do not wait", async () => {
+test("requests for one account go at a person's pace; another account's do not wait", async () => {
   const sent: string[] = [];
   const counting = Layer.succeed(Route, {
     send: (request) =>
@@ -153,7 +153,7 @@ await test("requests for one account go at a person's pace; another account's do
   assert.deepEqual(result.after, ["a", "b", "a"]);
 });
 
-await test("the cart adds to what is there, sets, removes and keeps a substitution rule", async () => {
+test("the cart adds to what is there, sets, removes and keeps a substitution rule", async () => {
   const result = await withShop(() =>
     Effect.gen(function* cart() {
       const added = yield* call(addToCart, {
@@ -189,7 +189,7 @@ await test("the cart adds to what is there, sets, removes and keeps a substituti
   );
 });
 
-await test("the cart says which products cannot be delivered now", async () => {
+test("the cart says which products cannot be delivered now", async () => {
   const result = await withShop(({ shop }) =>
     Effect.sync(() => {
       shop.control.setAvailable("100000001", false);
@@ -199,7 +199,7 @@ await test("the cart says which products cannot be delivered now", async () => {
   assert.deepEqual(result.success.unavailable, ["100000001"]);
 });
 
-await test("an unknown product is the shop's refusal", async () => {
+test("an unknown product is the shop's refusal", async () => {
   const result = await withShop(() =>
     call(addToCart, { product: "999999999" })
   );
@@ -207,7 +207,7 @@ await test("an unknown product is the shop's refusal", async () => {
   assert.equal(result.failure.status, 400);
 });
 
-await test("the usual: a shopping list goes into the cart in one call", async () => {
+test("the usual: a shopping list goes into the cart in one call", async () => {
   const result = await withShop(() =>
     Effect.gen(function* theUsual() {
       const lists = yield* call(listLists, {});

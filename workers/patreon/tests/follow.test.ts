@@ -4,7 +4,6 @@
 // asks again. The loop's own guarantees are changes()'s, tested in iii-effect-adapters; here only
 // enough of them to show the event goes through it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   AccountNotFound,
@@ -28,6 +27,7 @@ import type { IIIWorker, MemoryState } from "iii-effect";
 import { PollFailed, RestartReason } from "iii-effect-adapters/changes";
 import type { PollOutput } from "iii-effect-adapters/changes";
 import { stateSet } from "iii-effect/state";
+import { test } from "vitest";
 
 import { MembershipEvent, onMembership } from "../src/events.ts";
 import { membershipEvents, pollMemberships } from "../src/follow.ts";
@@ -252,7 +252,7 @@ const failureOf = <E extends Error>(result: Result.Result<object, E>) => {
 const changesOf = (raised: readonly MembershipEvent[]) =>
   raised.map(({ change, membership_id }) => `${membership_id}:${change}`);
 
-await test("the first look raises nothing; a change is raised once, through the engine, with what identifies it and nothing it costs", async () => {
+test("the first look raises nothing; a change is raised once, through the engine, with what identifies it and nothing it costs", async () => {
   const { engine, look, world } = harness();
   const first = await look();
   assert.deepEqual(first.codes, ["starting_point"]);
@@ -284,7 +284,7 @@ await test("the first look raises nothing; a change is raised once, through the 
   );
 });
 
-await test("a refused raise stays due past raise_attempts under the same id, while the held look raises what changed meanwhile", async () => {
+test("a refused raise stays due past raise_attempts under the same id, while the held look raises what changed meanwhile", async () => {
   const { engine, look, world } = harness({ given: { raise_attempts: 2 } });
   await look();
   engine.refusing.push("m-free");
@@ -323,7 +323,7 @@ await test("a refused raise stays due past raise_attempts under the same id, whi
   assert.equal(engine.tries[id], 5);
 });
 
-await test("a raise that may have landed is raised again at the next look under the same id, and given up at raise_attempts, said with its id", async () => {
+test("a raise that may have landed is raised again at the next look under the same id, and given up at raise_attempts, said with its id", async () => {
   const { engine, look, world } = harness({ given: { raise_attempts: 2 } });
   await look();
   world.answer = identity(true, changedFree);
@@ -344,7 +344,7 @@ await test("a raise that may have landed is raised again at the next look under 
   assert.deepEqual(engine.raised, []);
 });
 
-await test("a first look says when the look before changes() left its record, and raises nothing", async () => {
+test("a first look says when the look before changes() left its record, and raises nothing", async () => {
   const { engine, look, run, world } = harness();
   success(
     await run(
@@ -365,7 +365,7 @@ await test("a first look says when the look before changes() left its record, an
   assert.equal(engine.raised.length, 1);
 });
 
-await test("an answer without the memberships relationship fails the poll, and nothing ends", async () => {
+test("an answer without the memberships relationship fails the poll, and nothing ends", async () => {
   const { engine, look, lookOnce, world } = harness();
   await look();
   const full = identity();
@@ -399,7 +399,7 @@ await test("an answer without the memberships relationship fails the poll, and n
   assert.deepEqual(engine.raised, []);
 });
 
-await test("a membership listed without its campaign is said unreadable and kept, not ended", async () => {
+test("a membership listed without its campaign is said unreadable and kept, not ended", async () => {
   const { engine, look, world } = harness();
   await look();
   const full = identity();
@@ -422,7 +422,7 @@ await test("a membership listed without its campaign is said unreadable and kept
   assert.deepEqual(engine.raised, []);
 });
 
-await test("a membership the identity names but leaves out is said unreadable, not ended", async () => {
+test("a membership the identity names but leaves out is said unreadable, not ended", async () => {
   const { engine, look, world } = harness();
   await look();
   const full = identity();
@@ -442,7 +442,7 @@ await test("a membership the identity names but leaves out is said unreadable, n
   assert.deepEqual(engine.raised, []);
 });
 
-await test("a status Patreon does not document reaches the event as null, and the look says so", async () => {
+test("a status Patreon does not document reaches the event as null, and the look says so", async () => {
   const { engine, look, world } = harness();
   await look();
   world.answer = identity(true, {
@@ -454,7 +454,7 @@ await test("a status Patreon does not document reaches the event as null, and th
   assert.equal(engine.raised[0]?.patron_status, null);
 });
 
-await test("Patreon refusing fails the poll so the clock backs off, and what changed meanwhile arrives once after", async () => {
+test("Patreon refusing fails the poll so the clock backs off, and what changed meanwhile arrives once after", async () => {
   const { engine, look, lookOnce, world } = harness();
   await look();
   world.answer = {
@@ -470,7 +470,7 @@ await test("Patreon refusing fails the poll so the clock backs off, and what cha
   assert.deepEqual(changesOf(engine.raised), ["m-free:changed"]);
 });
 
-await test("without a connected account the poll fails and Patreon is asked nothing", async () => {
+test("without a connected account the poll fails and Patreon is asked nothing", async () => {
   const { lookOnce, requests } = harness({ noAccount: true });
   const failure = failureOf(await lookOnce());
   assert.ok(failure instanceof PollFailed);
@@ -478,7 +478,7 @@ await test("without a connected account the poll fails and Patreon is asked noth
   assert.deepEqual(requests, []);
 });
 
-await test("connect not knowing Patreon yet fails the poll, and the next look starts", async () => {
+test("connect not knowing Patreon yet fails the poll, and the next look starts", async () => {
   const { look, lookOnce } = harness({ accountFailsOnce: true });
   const failure = failureOf(await lookOnce());
   assert.ok(failure instanceof PollFailed);
@@ -487,7 +487,7 @@ await test("connect not knowing Patreon yet fails the poll, and the next look st
   assert.deepEqual(started.codes, ["starting_point"]);
 });
 
-await test("poll_minutes 0 looks at nothing: Patreon is asked nothing, and nothing is raised", async () => {
+test("poll_minutes 0 looks at nothing: Patreon is asked nothing, and nothing is raised", async () => {
   const { engine, lookOnce, requests, world } = harness({
     given: { poll_minutes: 0 },
   });
@@ -499,7 +499,7 @@ await test("poll_minutes 0 looks at nothing: Patreon is asked nothing, and nothi
   assert.deepEqual(engine.raised, []);
 });
 
-await test("the reset clears the records, and the next look starts again from now", async () => {
+test("the reset clears the records, and the next look starts again from now", async () => {
   const { engine, look, run, world } = harness();
   await look();
   const cleared = success(await run(call(membershipEvents.reset, {})));
@@ -510,7 +510,7 @@ await test("the reset clears the records, and the next look starts again from no
   assert.deepEqual(engine.raised, []);
 });
 
-await test("asked again from a held cursor, the poll finds the same changes under the same ids, whenever asked, in every copy", async () => {
+test("asked again from a held cursor, the poll finds the same changes under the same ids, whenever asked, in every copy", async () => {
   const one = harness();
   const other = harness();
   const start = success(await one.run(call(pollOnce, {})));
@@ -536,7 +536,7 @@ await test("asked again from a held cursor, the poll finds the same changes unde
   assert.deepEqual(ids[2], ids[0]);
 });
 
-await test("another account's cursor starts again from now; one this version cannot read fails the poll, naming the reset", async () => {
+test("another account's cursor starts again from now; one this version cannot read fails the poll, naming the reset", async () => {
   const { run, world } = harness();
   const start = success(await run(call(pollOnce, {})));
   world.answer = identity(true, changedFree);

@@ -2,9 +2,9 @@
 // would spend money refuses, sending nothing, whatever any rule or mode allows: the worker has no
 // way to pay, and no person's recorded allow to pay with.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   describeEnrol,
@@ -46,7 +46,7 @@ const writes: readonly Write[] = [
   renewMembership,
 ];
 
-await test("every function that changes something at ASVZ is a write, for the account it names", () => {
+test("every function that changes something at ASVZ is a write, for the account it names", () => {
   for (const contract of writes) {
     const facts = contract.guarding?.facts({ account: "personal" });
     assert.deepEqual(
@@ -61,7 +61,7 @@ await test("every function that changes something at ASVZ is a write, for the ac
   }
 });
 
-await test("nothing that would spend money is sent: paid courses, membership renewal, a lesson that is a course", async () => {
+test("nothing that would spend money is sent: paid courses, membership renewal, a lesson that is a course", async () => {
   const { run, sent } = standIn(() => ok(lesson({ webRegistrationType: 1 })));
   const course = await run(call(registerForCourse, { class_id: 710_001 }));
   const renewal = await run(call(renewMembership, {}));
@@ -81,7 +81,7 @@ await test("nothing that would spend money is sent: paid courses, membership ren
   );
 });
 
-await test("each free write names the one line the approval card shows, and that line says what it does", async () => {
+test("each free write names the one line the approval card shows, and that line says what it does", async () => {
   for (const contract of [
     enrol,
     withdraw,

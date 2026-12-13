@@ -1,9 +1,9 @@
 // The stand-in service workers test against holds them to what connect would do.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
 import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
+import { test } from "vitest";
 
 import { request, SignInRequired } from "../src/contracts.ts";
 import { defineService, ServiceRefused } from "../src/kit.ts";
@@ -30,7 +30,7 @@ const functions = serve(
   implement(read, ({ path }) => notes.send({ method: "GET", path }))
 );
 
-await test("a description connect would refuse fails the test at once", () => {
+test("a description connect would refuse fails the test at once", () => {
   assert.throws(
     () =>
       withConnect(
@@ -47,7 +47,7 @@ await test("a description connect would refuse fails the test at once", () => {
   );
 });
 
-await test("a path connect would not send fails as it would on the engine", async () => {
+test("a path connect would not send fails as it would on the engine", async () => {
   const { run } = withConnect(
     functions,
     { body: {}, status: 200 },
@@ -61,7 +61,7 @@ await test("a path connect would not send fails as it would on the engine", asyn
   assert.ok(result._tag === "Success" && result.success._tag === "Failure");
 });
 
-await test("a 200 the description calls a failure reaches the function as a refusal", async () => {
+test("a 200 the description calls a failure reaches the function as a refusal", async () => {
   const { run } = withConnect(
     functions,
     { body: { error: "note_not_found", ok: false }, status: 200 },
@@ -77,7 +77,7 @@ await test("a 200 the description calls a failure reaches the function as a refu
   );
 });
 
-await test("connect's own failures can be the answer", async () => {
+test("connect's own failures can be the answer", async () => {
   const { run } = withConnect(
     functions,
     new SignInRequired({
@@ -94,7 +94,7 @@ await test("connect's own failures can be the answer", async () => {
   );
 });
 
-await test("a download the service refuses says why in words, though the answer came as base64", async () => {
+test("a download the service refuses says why in words, though the answer came as base64", async () => {
   const file = defineFunction({
     description: "Reads one file's bytes.",
     error: notes.Failure,
@@ -134,7 +134,7 @@ const titled = serve(
   )
 );
 
-await test("a templated path is filled in as connect fills it, and recorded and answered filled in", async () => {
+test("a templated path is filled in as connect fills it, and recorded and answered filled in", async () => {
   const { run, sent } = withConnect(
     titled,
     (asked) => ({ body: { path: asked.path }, status: 200 }),
@@ -153,7 +153,7 @@ await test("a templated path is filled in as connect fills it, and recorded and 
   );
 });
 
-await test("a template connect would refuse is recorded as asked and fails as it would on the engine", async () => {
+test("a template connect would refuse is recorded as asked and fails as it would on the engine", async () => {
   const { run, sent } = withConnect(titled, { body: {}, status: 200 });
   const result = await run(
     call(byTitle, { params: { other: "x" } }).pipe(Effect.exit)
@@ -166,7 +166,7 @@ await test("a template connect would refuse is recorded as asked and fails as it
   );
 });
 
-await test("a request without params reaches connect exactly as before: no params key, the path as given", async () => {
+test("a request without params reaches connect exactly as before: no params key, the path as given", async () => {
   const seen: (typeof request.input.Type)[] = [];
   const connect = serve(
     implement(request, (input) =>

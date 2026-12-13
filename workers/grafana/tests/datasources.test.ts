@@ -1,8 +1,8 @@
 // Data sources, and running a query as a panel would.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   listDatasources,
@@ -12,7 +12,7 @@ import {
 } from "../src/contracts.ts";
 import { grafana, ok } from "./harness.ts";
 
-await test("data sources are listed with the uid a query needs", async () => {
+test("data sources are listed with the uid a query needs", async () => {
   const { run } = grafana({
     "GET /api/datasources": ok([
       {
@@ -52,7 +52,7 @@ const frame = {
   },
 };
 
-await test("a query sends only its expr, and its frames come back as columns, cut to the rows setting", async () => {
+test("a query sends only its expr, and its frames come back as columns, cut to the rows setting", async () => {
   const { run, sent } = grafana({
     "POST /api/ds/query": ok({
       results: { A: { frames: [frame], status: 200 } },
@@ -99,7 +99,7 @@ await test("a query sends only its expr, and its frames come back as columns, cu
   });
 });
 
-await test("an instant query says so the way Prometheus and Loki each read it", async () => {
+test("an instant query says so the way Prometheus and Loki each read it", async () => {
   const { run, sent } = grafana({
     "POST /api/ds/query": ok({ results: { A: { frames: [] } } }),
   });
@@ -127,7 +127,7 @@ await test("an instant query says so the way Prometheus and Loki each read it", 
   });
 });
 
-await test("an answer with more series than asked for returns the first ones and counts them all", async () => {
+test("an answer with more series than asked for returns the first ones and counts them all", async () => {
   const { run } = grafana({
     "POST /api/ds/query": ok({
       results: { A: { frames: [frame, frame, frame] } },
@@ -147,7 +147,7 @@ await test("an answer with more series than asked for returns the first ones and
   assert.equal(result.success.frames[0]?.truncated, false);
 });
 
-await test("running a model sends it as it is, with the data source and range added", async () => {
+test("running a model sends it as it is, with the data source and range added", async () => {
   const { run, sent } = grafana({
     "POST /api/ds/query": ok({ results: { A: { frames: [] } } }),
   });
@@ -175,7 +175,7 @@ await test("running a model sends it as it is, with the data source and range ad
   assert.deepEqual(result.success, { frameCount: 0, frames: [], refId: "A" });
 });
 
-await test("a query Grafana refuses with a reason in its result returns that reason", async () => {
+test("a query Grafana refuses with a reason in its result returns that reason", async () => {
   const { run } = grafana({
     "POST /api/ds/query": {
       body: {
@@ -202,7 +202,7 @@ await test("a query Grafana refuses with a reason in its result returns that rea
   });
 });
 
-await test("any other refusal is ServiceRefused with Grafana's message", async () => {
+test("any other refusal is ServiceRefused with Grafana's message", async () => {
   const { run } = grafana({
     "POST /api/ds/query": {
       body: { message: "Data source not found" },

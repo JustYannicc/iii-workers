@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   forget,
@@ -60,7 +60,7 @@ const everyRow = (folder: string) => {
   }
 };
 
-await test("forget removes one conversation from the index and leaves none of its words on disk", async () => {
+test("forget removes one conversation from the index and leaves none of its words on disk", async () => {
   const folder = dataDir();
   offer(chats());
   const { before, after, left, found } = await value(
@@ -105,7 +105,7 @@ await test("forget removes one conversation from the index and leaves none of it
   assert.equal(missing._tag, "NotFound");
 });
 
-await test("forget-all empties the index, its import records and the source's exports, off the disk", async () => {
+test("forget-all empties the index, its import records and the source's exports, off the disk", async () => {
   const folder = dataDir();
   offer(chats());
   const { now, done, bytes, rows } = await value(
@@ -132,7 +132,7 @@ await test("forget-all empties the index, its import records and the source's ex
   }
 });
 
-await test("forget-all stops an import still running: its next batch adds nothing back", async () => {
+test("forget-all stops an import still running: its next batch adds nothing back", async () => {
   const folder = dataDir();
   const [sourdough, taxes] = chats();
   assert.ok(sourdough !== undefined && taxes !== undefined);
@@ -155,7 +155,7 @@ await test("forget-all stops an import still running: its next batch adds nothin
   assert.equal(total, 0);
 });
 
-await test("forget-all names a source it could not reach: its exports are still there", async () => {
+test("forget-all names a source it could not reach: its exports are still there", async () => {
   const folder = dataDir();
   offer(chats());
   await value(call(importConversations, { source: SOURCE }), { folder });

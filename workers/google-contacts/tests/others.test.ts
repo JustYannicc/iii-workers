@@ -1,10 +1,10 @@
 // Other contacts and the Workspace directory against a stand-in for connect, and reading many
 // people at once.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   copyOtherContact,
@@ -23,7 +23,7 @@ const grace = {
   resourceName: "otherContacts/c5",
 };
 
-await test("listing other contacts asks only for the fields Google allows them", async () => {
+test("listing other contacts asks only for the fields Google allows them", async () => {
   const { run, sent } = withConnect(functions(), {
     body: { nextPageToken: "n2", otherContacts: [grace], totalSize: 7 },
     status: 200,
@@ -47,7 +47,7 @@ await test("listing other contacts asks only for the fields Google allows them",
   assert.equal(result.success.total, 7);
 });
 
-await test("copying an other contact saves its name, emails and phones and answers the new contact", async () => {
+test("copying an other contact saves its name, emails and phones and answers the new contact", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       ...grace,
@@ -72,7 +72,7 @@ await test("copying an other contact saves its name, emails and phones and answe
   assert.equal(result.success.etag, "e1");
 });
 
-await test("the directory is searched and listed by one source at a time", async () => {
+test("the directory is searched and listed by one source at a time", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       people: [
@@ -108,7 +108,7 @@ await test("the directory is searched and listed by one source at a time", async
   assert.equal(found.success.people[0]?.resource_name, "people/1001");
 });
 
-await test("reading many people reads each, and lists the ones Google refused as missing", async () => {
+test("reading many people reads each, and lists the ones Google refused as missing", async () => {
   const { run, sent } = withConnect(functions(), (asked) =>
     asked.path === "/v1/people/c404"
       ? {
@@ -158,7 +158,7 @@ await test("reading many people reads each, and lists the ones Google refused as
   ]);
 });
 
-await test("a directory call naming no account goes to an account with the directory on, not the default", async () => {
+test("a directory call naming no account goes to an account with the directory on, not the default", async () => {
   const { run, sent } = withConnect(
     functions([
       account("personal", ["google-contacts"]),

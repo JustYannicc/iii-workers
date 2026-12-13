@@ -1,9 +1,9 @@
 // An account signed in elsewhere comes in without a new sign-in: its refresh token is exported
 // into the secret store, and connect takes it from there by reference.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Exit, Option, Schema } from "effect";
+import { test } from "vitest";
 
 import { findAccount, services, signsInAt } from "../src/accounts.ts";
 import { requestLive } from "../src/functions.ts";
@@ -45,7 +45,7 @@ const elsewhere = async () => {
   return { clientId, refreshToken };
 };
 
-await test("an exported sign-in becomes an account without signing in again", async () => {
+test("an exported sign-in becomes an account without signing in again", async () => {
   provider.person = { email: "ada@example.com", id: "u-1" };
   const { clientId, refreshToken } = await elsewhere();
   const world = makeWorld();
@@ -93,7 +93,7 @@ await test("an exported sign-in becomes an account without signing in again", as
   assert.ok(world.secrets.has(tokenName("tasks", "main")));
 });
 
-await test("a sign-in from another app, or one the service no longer accepts, is refused", async () => {
+test("a sign-in from another app, or one the service no longer accepts, is refused", async () => {
   provider.person = { email: "bo@example.com", id: "u-2" };
   const { clientId, refreshToken } = await elsewhere();
   const world = makeWorld();
@@ -135,7 +135,7 @@ await test("a sign-in from another app, or one the service no longer accepts, is
   );
 });
 
-await test("only a secret made for the import is read, never a key or an app's secret", async () => {
+test("only a secret made for the import is read, never a key or an app's secret", async () => {
   provider.person = { email: "cy@example.com", id: "u-3" };
   const { clientId, refreshToken } = await elsewhere();
   const world = makeWorld();
@@ -172,7 +172,7 @@ await test("only a secret made for the import is read, never a key or an app's s
   assert.ok(world.secrets.has("IMPORT_APP_SECRET"), "nothing deleted");
 });
 
-await test("a refused import of a rotating sign-in leaves the renewed token to try again with", async () => {
+test("a refused import of a rotating sign-in leaves the renewed token to try again with", async () => {
   provider.rotates = true;
   provider.person = { email: "di@example.com", id: "u-4" };
   const { clientId, refreshToken } = await elsewhere();
@@ -220,7 +220,7 @@ await test("a refused import of a rotating sign-in leaves the renewed token to t
   assert.equal(world.secrets.has("IMPORT_TASKS_MAIN"), false);
 });
 
-await test("an export changed while it was renewed is left alone, and the renewed sign-in kept beside it", async () => {
+test("an export changed while it was renewed is left alone, and the renewed sign-in kept beside it", async () => {
   provider.rotates = true;
   provider.person = { email: "ed@example.com", id: "u-5" };
   const { clientId, refreshToken } = await elsewhere();
@@ -267,7 +267,7 @@ await test("an export changed while it was renewed is left alone, and the renewe
   assert.ok(aside !== undefined && aside !== refreshToken);
 });
 
-await test("a spent export is removed when the renewed sign-in is kept beside it", async () => {
+test("a spent export is removed when the renewed sign-in is kept beside it", async () => {
   provider.rotates = true;
   provider.person = { email: "fa@example.com", id: "u-6" };
   const { clientId, refreshToken } = await elsewhere();
@@ -315,7 +315,7 @@ await test("a spent export is removed when the renewed sign-in is kept beside it
   assert.ok(world.secrets.has("IMPORT_TASKS_MAIN_RENEWED"));
 });
 
-await test("a dry run says what an import needs and would do, renews nothing and shows no value", async () => {
+test("a dry run says what an import needs and would do, renews nothing and shows no value", async () => {
   provider.person = { email: "gu@example.com", id: "u-7" };
   const { clientId, refreshToken } = await elsewhere();
   const world = makeWorld();
@@ -370,7 +370,7 @@ await test("a dry run says what an import needs and would do, renews nothing and
   assert.ok(world.secrets.has("IMPORT_TASKS_MAIN"), "the export stays");
 });
 
-await test("a dry run binds nothing: an app set before apps were bound stays unbound", async () => {
+test("a dry run binds nothing: an app set before apps were bound stays unbound", async () => {
   provider.person = { email: "ha@example.com", id: "u-8" };
   const { clientId, refreshToken } = await elsewhere();
   const world = makeWorld();

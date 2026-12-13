@@ -2,11 +2,11 @@
 // two lists read through connect's contracts, read again when a function that changes them runs,
 // a sign-in opened in a tab of its own, its typed failure, and the account event that ends a wait.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import * as Effect from "effect/Effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
+import { test } from "vitest";
 
 import { ServiceRejected, UnknownService } from "../src/contracts.ts";
 import type { AccountEvent } from "../src/contracts.ts";
@@ -119,7 +119,7 @@ const startTodoist = async (
   );
 };
 
-await test("the page reads both lists through connect's contracts, watching what changes them", async () => {
+test("the page reads both lists through connect's contracts, watching what changes them", async () => {
   const console = fakeConsole(connect());
   const registry = console.registry();
   registry.mount(shown);
@@ -139,7 +139,7 @@ await test("the page reads both lists through connect's contracts, watching what
   );
 });
 
-await test("the page reads again when an account's default changes anywhere", async () => {
+test("the page reads again when an account's default changes anywhere", async () => {
   let listed = sample.accounts;
   const console = fakeConsole((functionId, payload) =>
     functionId === "connect::accounts::list"
@@ -161,7 +161,7 @@ await test("the page reads again when an account's default changes anywhere", as
   assert.deepEqual(registry.get(shown).data?.accounts, listed);
 });
 
-await test("a read that fails says why, and keeps nothing it never had", async () => {
+test("a read that fails says why, and keeps nothing it never had", async () => {
   const console = fakeConsole(() => {
     throw Object.assign(new Error("function not found"), {
       code: "function_not_found",
@@ -177,7 +177,7 @@ await test("a read that fails says why, and keeps nothing it never had", async (
   assert.equal(error, "function not found");
 });
 
-await test("a sign-in asks connect for its link and opens it in a tab of its own, waiting for it", async () => {
+test("a sign-in asks connect for its link and opens it in a tab of its own, waiting for it", async () => {
   const console = fakeConsole(connect());
   const registry = console.registry();
   registry.mount(waitState);
@@ -205,7 +205,7 @@ await test("a sign-in asks connect for its link and opens it in a tab of its own
   );
 });
 
-await test("connect's account event ends the wait and is said out loud", async () => {
+test("connect's account event ends the wait and is said out loud", async () => {
   const console = fakeConsole(connect());
   const registry = console.registry();
   registry.mount(waitState);
@@ -226,7 +226,7 @@ await test("connect's account event ends the wait and is said out loud", async (
   });
 });
 
-await test("a sign-in connect refuses with a typed failure shows its sentence and stops waiting", async () => {
+test("a sign-in connect refuses with a typed failure shows its sentence and stops waiting", async () => {
   const refusal = new UnknownService({ known: ["gmail"], service: "todoist" });
   const console = fakeConsole(
     connect(() => {
@@ -247,7 +247,7 @@ await test("a sign-in connect refuses with a typed failure shows its sentence an
   assert.equal(opener.tabs[0]?.at, null);
 });
 
-await test("a sign-in opens its tab before anything is awaited, and a second click on the suite is ignored", async () => {
+test("a sign-in opens its tab before anything is awaited, and a second click on the suite is ignored", async () => {
   const console = fakeConsole(connect());
   const registry = console.registry();
   registry.mount(waitState);
@@ -268,7 +268,7 @@ await test("a sign-in opens its tab before anything is awaited, and a second cli
   assert.equal(opener.tabs.length, 1);
 });
 
-await test("a read again that fails keeps the lists it had and says why", async () => {
+test("a read again that fails keeps the lists it had and says why", async () => {
   let fail = false;
   const console = fakeConsole((functionId, payload) => {
     if (fail) {
@@ -291,7 +291,7 @@ await test("a read again that fails keeps the lists it had and says why", async 
   assert.equal(error, "the engine did not answer");
 });
 
-await test("a console that refuses to observe still shows the lists", async () => {
+test("a console that refuses to observe still shows the lists", async () => {
   const console = fakeConsole(connect());
   console.refuseObserve();
   const registry = console.registry();
@@ -317,7 +317,7 @@ const writes = (answer: Answer) => {
   return { asked, console };
 };
 
-await test("an app given on the page goes to connect with the secret's reference only, and is said out loud", async () => {
+test("an app given on the page goes to connect with the secret's reference only, and is said out loud", async () => {
   const { asked, console } = writes(() => ({
     client_id: "zd-app",
     name: "Zendesk",
@@ -355,7 +355,7 @@ await test("an app given on the page goes to connect with the secret's reference
   );
 });
 
-await test("an app connect refuses keeps its sentence for the suite", async () => {
+test("an app connect refuses keeps its sentence for the suite", async () => {
   const refusal = new ServiceRejected({
     reason:
       "Zendesk's apps belong to one site: give the site this one was registered at",
@@ -374,7 +374,7 @@ await test("an app connect refuses keeps its sentence for the suite", async () =
   assert.deepEqual(registry.get(problems), { zendesk: refusal.message });
 });
 
-await test("a key given on the page links the account by the key's reference", async () => {
+test("a key given on the page links the account by the key's reference", async () => {
   const { asked, console } = writes(() => sample.accounts[0]);
   const registry = console.registry();
   registry.set(linkKeyHere, {

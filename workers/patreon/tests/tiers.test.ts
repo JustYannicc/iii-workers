@@ -2,16 +2,16 @@
 // failed one is asked again without tiers, and a refusal of another kind is not. A question that
 // takes too long is in watching.test.ts, on the layer's test clock.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { ServiceUnavailable } from "connect/contracts";
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { listMemberships } from "../src/contracts.ts";
 import { description, identity, served } from "./fixtures.ts";
 
-await test("when Patreon times out on tiers, the memberships are asked for again without them", async () => {
+test("when Patreon times out on tiers, the memberships are asked for again without them", async () => {
   const { run, sent } = withConnect(
     served(),
     (request) =>
@@ -31,7 +31,7 @@ await test("when Patreon times out on tiers, the memberships are asked for again
   );
 });
 
-await test("with the tiers setting off, Patreon is asked once and without tiers", async () => {
+test("with the tiers setting off, Patreon is asked once and without tiers", async () => {
   const { run, sent } = withConnect(served({ tiers: false }), identity(false), {
     service: description,
   });
@@ -41,7 +41,7 @@ await test("with the tiers setting off, Patreon is asked once and without tiers"
   assert.ok(result._tag === "Success");
 });
 
-await test("a refusal that is not a timeout is not asked again", async () => {
+test("a refusal that is not a timeout is not asked again", async () => {
   const { run, sent } = withConnect(
     served(),
     { body: { errors: [{ detail: "Forbidden" }] }, status: 403 },
@@ -55,7 +55,7 @@ await test("a refusal that is not a timeout is not asked again", async () => {
   assert.equal(result.failure._tag, "ServiceRefused");
 });
 
-await test("when connect gives up on the question with tiers, it is asked again without them", async () => {
+test("when connect gives up on the question with tiers, it is asked again without them", async () => {
   const { run, sent } = withConnect(
     served(),
     (request) =>

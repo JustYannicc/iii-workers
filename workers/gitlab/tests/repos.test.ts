@@ -1,9 +1,9 @@
 // Projects and repositories: what is asked of connect, and what comes back.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Schema } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   apiGet,
@@ -15,7 +15,7 @@ import {
 } from "../src/contracts.ts";
 import { gitlab, ok, project } from "./fixtures.ts";
 
-await test("connect would take the description: one GitLab address per account", async () => {
+test("connect would take the description: one GitLab address per account", async () => {
   // withConnect refuses a description connect would refuse, and sends each request to the
   // account's own site. Two accounts on two instances each read their own project.
   await Promise.all(
@@ -30,7 +30,7 @@ await test("connect would take the description: one GitLab address per account",
   );
 });
 
-await test("a project is named by its full path or its id, and never climbs out of its path", () => {
+test("a project is named by its full path or its id, and never climbs out of its path", () => {
   const valid = Schema.is(ProjectId);
   for (const good of ["42", "team/engine", "a/b/c.d", "x_y/z-1"]) {
     assert.ok(valid(good), good);
@@ -49,7 +49,7 @@ await test("a project is named by its full path or its id, and never climbs out 
   }
 });
 
-await test("a project's runner token never reaches the caller, even through gitlab::api::get", async () => {
+test("a project's runner token never reaches the caller, even through gitlab::api::get", async () => {
   const { run } = gitlab(ok(project));
   const result = await run(call(apiGet, { path: "/api/v4/projects/42" }));
   assert.ok(result._tag === "Success");
@@ -58,7 +58,7 @@ await test("a project's runner token never reaches the caller, even through gitl
   assert.ok(!text.includes("GR1348941"));
 });
 
-await test("listing projects asks for the account's own, newest activity first, a page of the setting's size", async () => {
+test("listing projects asks for the account's own, newest activity first, a page of the setting's size", async () => {
   const { run, sent } = gitlab(ok([project]));
   const result = await run(call(listRepos, { search: "eng" }));
   assert.ok(result._tag === "Success");
@@ -75,7 +75,7 @@ await test("listing projects asks for the account's own, newest activity first, 
   assert.equal(inGroup.sent[0]?.query?.include_subgroups, "true");
 });
 
-await test("reading a file without a ref reads it on the default branch, as text", async () => {
+test("reading a file without a ref reads it on the default branch, as text", async () => {
   const { run, sent } = gitlab((request) =>
     request.path.includes("/files/")
       ? ok({
@@ -111,7 +111,7 @@ await test("reading a file without a ref reads it on the default branch, as text
   assert.equal(result.success.content, '{"token": "kept", "value": 1}\n');
 });
 
-await test("a file that is not text comes back as base64", async () => {
+test("a file that is not text comes back as base64", async () => {
   const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff]).toString(
     "base64"
   );
@@ -136,7 +136,7 @@ await test("a file that is not text comes back as base64", async () => {
   );
 });
 
-await test("a refusal reaches the caller with GitLab's reason", async () => {
+test("a refusal reaches the caller with GitLab's reason", async () => {
   const { run } = gitlab({
     body: { message: "404 Project Not Found" },
     status: 404,

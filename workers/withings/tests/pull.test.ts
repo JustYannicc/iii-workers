@@ -1,13 +1,13 @@
 // withings::health::pull on a stand-in for connect: what it asks Withings, the records it makes
 // of the answers, and where the next pull goes on from.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { SignInRequired } from "connect/contracts";
 import { Predicate } from "effect";
 import type { HealthRecord, PullOutput } from "health/contracts";
 import { PullRefused } from "health/contracts";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { pull } from "../src/contracts.ts";
 import { readCursor, writeCursor } from "../src/cursor.ts";
@@ -48,7 +48,7 @@ const keysOf = (out: PullOutput) =>
 const find = (records: readonly HealthRecord[], key: string) =>
   records.find((record) => "key" in record && record.key === key);
 
-await test("a first pull reads all history and hands each endpoint in as the layer's records, in its units", async () => {
+test("a first pull reads all history and hands each endpoint in as the layer's records, in its units", async () => {
   const stand = withings(fake(), { settings: { recentDays: 0 } });
   const out = await pulled(stand);
 
@@ -187,7 +187,7 @@ await test("a first pull reads all history and hands each endpoint in as the lay
   assert.equal(out.complete, undefined);
 });
 
-await test("paging and watermarks live in the cursor: the next pull goes on where this one stopped", async () => {
+test("paging and watermarks live in the cursor: the next pull goes on where this one stopped", async () => {
   const pages = fake({
     "/measure getmeas": (sent) => {
       if (sent.query?.lastupdate !== "0") {
@@ -253,7 +253,7 @@ await test("paging and watermarks live in the cursor: the next pull goes on wher
   );
 });
 
-await test("a night longer than 24 hours is read from Sleep Get in two pieces and handed in whole", async () => {
+test("a night longer than 24 hours is read from Sleep Get in two pieces and handed in whole", async () => {
   const long = { ...night, enddate: NIGHT_START + 108_000 };
   const stand = withings(
     fake({
@@ -280,7 +280,7 @@ await test("a night longer than 24 hours is read from Sleep Get in two pieces an
   assert.equal(sleep.stages.length, 10);
 });
 
-await test("nights beyond nightsPerPull wait in the cursor, and a later pull hands them in with their stages", async () => {
+test("nights beyond nightsPerPull wait in the cursor, and a later pull hands them in with their stages", async () => {
   const stand = withings(fake(), {
     settings: { nightsPerPull: 1, recentDays: 0 },
   });
@@ -312,7 +312,7 @@ await test("nights beyond nightsPerPull wait in the cursor, and a later pull han
   assert.equal(second.more, false);
 });
 
-await test("once caught up, recent days are read again whole and declared complete, so deletions show", async () => {
+test("once caught up, recent days are read again whole and declared complete, so deletions show", async () => {
   const stand = withings(fake(), { settings: { recentDays: 3 } });
   const out = await pulled(stand);
   const from = day(NOW - 2 * 86_400_000);
@@ -336,7 +336,7 @@ await test("once caught up, recent days are read again whole and declared comple
   assert.equal(recent?.query?.startdateymd, day(NOW - 3 * 86_400_000));
 });
 
-await test("while history is still being swept, no day is declared complete", async () => {
+test("while history is still being swept, no day is declared complete", async () => {
   const out = await pulled(
     withings(
       fake({
@@ -350,7 +350,7 @@ await test("while history is still being swept, no day is declared complete", as
   assert.equal(out.more, true);
 });
 
-await test("a token Withings refuses means a person signs in again, with connect's link", async () => {
+test("a token Withings refuses means a person signs in again, with connect's link", async () => {
   const stand = withings(
     refusal(
       401,
@@ -363,7 +363,7 @@ await test("a token Withings refuses means a person signs in again, with connect
   assert.equal(result.failure.sign_in_url, "http://127.0.0.1:3111/connect");
 });
 
-await test("a sign-in connect could not renew reaches the layer with its link", async () => {
+test("a sign-in connect could not renew reaches the layer with its link", async () => {
   const stand = withings(
     new SignInRequired({
       account: "work",
@@ -380,7 +380,7 @@ await test("a sign-in connect could not renew reaches the layer with its link", 
   );
 });
 
-await test("Withings' rate limit (601) fails the pull saying so, with no sign-in", async () => {
+test("Withings' rate limit (601) fails the pull saying so, with no sign-in", async () => {
   const stand = withings(refusal(601, "Too many requests"));
   const result = await stand.run(call(pull, {}));
   assert.ok(result._tag === "Failure" && result.failure instanceof PullRefused);
@@ -388,13 +388,13 @@ await test("Withings' rate limit (601) fails the pull saying so, with no sign-in
   assert.equal(result.failure.sign_in_url, undefined);
 });
 
-await test("a cursor this worker cannot read starts from the beginning", async () => {
+test("a cursor this worker cannot read starts from the beginning", async () => {
   const stand = withings(fake(), { settings: { recentDays: 0 } });
   await pulled(stand, "not json");
   assert.equal(stand.sent[0]?.query?.lastupdate, "0");
 });
 
-await test("however many nights wait for their stages, the cursor drops none", async () => {
+test("however many nights wait for their stages, the cursor drops none", async () => {
   const caught = { since: 1_765_000_000 };
   const waiting = Array.from(
     { length: 3100 },
@@ -431,7 +431,7 @@ await test("however many nights wait for their stages, the cursor drops none", a
   assert.equal(out.more, true);
 });
 
-await test("a night Withings got from another app, with only time asleep, counts as asleep", () => {
+test("a night Withings got from another app, with only time asleep, counts as asleep", () => {
   const imported = {
     ...night,
     data: {
@@ -452,7 +452,7 @@ await test("a night Withings got from another app, with only time asleep, counts
   );
 });
 
-await test("a page larger than one answer is handed in over two pulls, none twice, each answer within the layer's limit", async () => {
+test("a page larger than one answer is handed in over two pulls, none twice, each answer within the layer's limit", async () => {
   // 1800 weigh-ins of three layer kinds each: 5400 records on one Getmeas page.
   const big = {
     ...measures(),

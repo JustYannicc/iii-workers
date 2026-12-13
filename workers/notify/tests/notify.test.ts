@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
 import { call, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { NoOwnChat, notesSend } from "messages/contracts";
 import { engineInfo, GateStandIn } from "person-approval/testing";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { NowhereToTell, notify } from "../src/contracts.ts";
@@ -62,7 +62,7 @@ const urgent = {
   urgency: "urgent" as const,
 };
 
-await test("unattended, it tells the person in their own chat without asking anyone: title, body, link and each action, urgent marked", async () => {
+test("unattended, it tells the person in their own chat without asking anyone: title, body, link and each action, urgent marked", async () => {
   const result = await run(call(notify, urgent));
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(result.success, {
@@ -81,7 +81,7 @@ await test("unattended, it tells the person in their own chat without asking any
   assert.deepEqual(gate.asked, []);
 });
 
-await test("with no own chat that holds only the person, nothing is delivered", async () => {
+test("with no own chat that holds only the person, nothing is delivered", async () => {
   const result = await run(call(notify, { body: "x", title: "x" }), "none");
   assert.ok(
     result._tag === "Failure" && result.failure instanceof NowhereToTell,

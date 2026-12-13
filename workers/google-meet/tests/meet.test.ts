@@ -2,7 +2,6 @@
 // what they make of Meet's answers, in the shapes Google documents. No engine, no connect, no
 // Google.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { listAccounts } from "connect/contracts";
 import type { Account } from "connect/contracts";
@@ -10,6 +9,7 @@ import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import { call, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   batchUpdateMembers,
@@ -73,7 +73,7 @@ const meet = (
 
 const ok = (body: unknown): Answer => ({ body, status: 200 });
 
-await test("listing conferences without an account asks every account with Meet on, and says where to read on", async () => {
+test("listing conferences without an account asks every account with Meet on, and says where to read on", async () => {
   const { run, sent } = meet((request) =>
     ok(
       request.account === "work"
@@ -122,7 +122,7 @@ await test("listing conferences without an account asks every account with Meet 
   });
 });
 
-await test("a page token without its account is refused before anything is sent", async () => {
+test("a page token without its account is refused before anything is sent", async () => {
   const { run, sent } = meet(ok({}));
   const result = await run(call(listConferences, { page_token: "p2" }));
   assert.ok(
@@ -131,7 +131,7 @@ await test("a page token without its account is refused before anything is sent"
   assert.deepEqual(sent, []);
 });
 
-await test("a participant says how they joined, without leaking other kinds' fields", async () => {
+test("a participant says how they joined, without leaking other kinds' fields", async () => {
   const { run, sent } = meet(
     ok({
       earliestStartTime: "2026-12-07T10:00:00Z",
@@ -154,7 +154,7 @@ await test("a participant says how they joined, without leaking other kinds' fie
   });
 });
 
-await test("a recording answers its Drive file, for drive or the media worker to take on", async () => {
+test("a recording answers its Drive file, for drive or the media worker to take on", async () => {
   const { run } = meet(
     ok({
       driveDestination: {
@@ -181,7 +181,7 @@ await test("a recording answers its Drive file, for drive or the media worker to
   });
 });
 
-await test("transcript entries are cut at the setting and say so", async () => {
+test("transcript entries are cut at the setting and say so", async () => {
   const { run, sent } = meet(
     ok({
       nextPageToken: "e2",
@@ -249,7 +249,7 @@ const space = {
   name: "spaces/s1",
 };
 
-await test("making a space sends only the settings given, nested as Google wants them", async () => {
+test("making a space sends only the settings given, nested as Google wants them", async () => {
   const { run, sent } = meet(ok(space));
   const result = await run(
     call(createSpace, {
@@ -269,7 +269,7 @@ await test("making a space sends only the settings given, nested as Google wants
   assert.equal(result.success.config.moderation, null);
 });
 
-await test("changing a space names exactly the settings given in the update mask", async () => {
+test("changing a space names exactly the settings given in the update mask", async () => {
   const { run, sent } = meet(ok(space));
   await run(
     call(updateSpace, {
@@ -294,7 +294,7 @@ await test("changing a space names exactly the settings given in the update mask
   });
 });
 
-await test("a space is read by its meeting code too", async () => {
+test("a space is read by its meeting code too", async () => {
   const { run, sent } = meet(ok(space));
   const result = await run(call(getSpace, { space_id: "abc-mnop-xyz" }));
   assert.equal(sent[0]?.path, "/v2/spaces/abc-mnop-xyz");
@@ -305,7 +305,7 @@ await test("a space is read by its meeting code too", async () => {
   );
 });
 
-await test("ending a conference posts to the space's custom method", async () => {
+test("ending a conference posts to the space's custom method", async () => {
   const { run, sent } = meet(ok({}));
   const result = await run(
     call(endConference, { account: "work", space_id: "s1" })
@@ -321,7 +321,7 @@ await test("ending a conference posts to the space's custom method", async () =>
   assert.deepEqual(result.success, { space_id: "s1" });
 });
 
-await test("changing many members sends one request with each member's full name", async () => {
+test("changing many members sends one request with each member's full name", async () => {
   const { run, sent } = meet(
     ok({
       members: [
@@ -354,7 +354,7 @@ await test("changing many members sends one request with each member's full name
   ]);
 });
 
-await test("removing a member deletes it and says which", async () => {
+test("removing a member deletes it and says which", async () => {
   const { run, sent } = meet(ok({}));
   const result = await run(
     call(deleteMember, { member_id: "m1", space_id: "s1" })
@@ -365,7 +365,7 @@ await test("removing a member deletes it and says which", async () => {
   assert.deepEqual(result.success, { member_id: "m1" });
 });
 
-await test("an id that is not an id never becomes part of the address", async () => {
+test("an id that is not an id never becomes part of the address", async () => {
   const { run, sent } = meet(ok({}));
   const results = [
     await run(
@@ -381,7 +381,7 @@ await test("an id that is not an id never becomes part of the address", async ()
   assert.deepEqual(sent, []);
 });
 
-await test("Google's error message reaches the caller", async () => {
+test("Google's error message reaches the caller", async () => {
   const { run } = meet({
     body: {
       error: {
@@ -407,7 +407,7 @@ const recordIn = (name: string, start: string) => ({
   conferenceRecords: [{ name: `conferenceRecords/${name}`, startTime: start }],
 });
 
-await test("conferences from every account are merged newest first", async () => {
+test("conferences from every account are merged newest first", async () => {
   const { run } = meet((request) =>
     ok(
       request.account === "personal"
@@ -423,14 +423,14 @@ await test("conferences from every account are merged newest first", async () =>
   );
 });
 
-await test("changing a space with no setting is refused before anything is sent", async () => {
+test("changing a space with no setting is refused before anything is sent", async () => {
   const { run, sent } = meet(ok(space));
   const result = await run(call(updateSpace, { config: {}, space_id: "s1" }));
   assert.ok(result._tag === "Failure");
   assert.deepEqual(sent, []);
 });
 
-await test("one transcript entry is read under its conference and transcript, and never cut inside a character", async () => {
+test("one transcript entry is read under its conference and transcript, and never cut inside a character", async () => {
   const { run, sent } = meet(
     ok({
       name: "conferenceRecords/c1/transcripts/t1/entries/e1",
@@ -454,7 +454,7 @@ await test("one transcript entry is read under its conference and transcript, an
   assert.equal(result.success.truncated, true);
 });
 
-await test("adding a member sends the email and role to the space", async () => {
+test("adding a member sends the email and role to the space", async () => {
   const { run, sent } = meet(
     ok({
       email: "bo@example.com",
@@ -481,7 +481,7 @@ await test("adding a member sends the email and role to the space", async () => 
   assert.equal(result.success.id, "m2");
 });
 
-await test("a space says how to dial in by phone and by SIP", async () => {
+test("a space says how to dial in by phone and by SIP", async () => {
   const { run } = meet(
     ok({
       ...space,
@@ -519,7 +519,7 @@ await test("a space says how to dial in by phone and by SIP", async () => {
   ]);
 });
 
-await test("taking part in a call is not built yet, and says the route planned", async () => {
+test("taking part in a call is not built yet, and says the route planned", async () => {
   const { run, sent } = meet(ok({}));
   const result = await run(
     call(joinConference, { account: "work", space_id: "abc-mnop-xyz" })
@@ -532,7 +532,7 @@ await test("taking part in a call is not built yet, and says the route planned",
   assert.deepEqual(sent, []);
 });
 
-await test("downloading a recording waits on connect, and says so", async () => {
+test("downloading a recording waits on connect, and says so", async () => {
   const { run, sent } = meet(ok({}));
   const result = await run(
     call(downloadRecording, { conference_id: "c1", recording_id: "r1" })

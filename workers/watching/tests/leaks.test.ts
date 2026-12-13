@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { test } from "vitest";
 
 import {
   contractTexts,
@@ -37,7 +37,7 @@ const PROSE = [
   /\b(?:bearer|authorization|cookies?|tokens?|headers?)\b/iu,
 ];
 
-await test("an address, a host, a path and a credential word are caught as prose writes them", () => {
+test("an address, a host, a path and a credential word are caught as prose writes them", () => {
   const caught = [
     "Authorization: Bearer abc",
     "Cookie: visit=1",
@@ -59,7 +59,7 @@ await test("an address, a host, a path and a credential word are caught as prose
   }
 });
 
-await test("a bare identifier is caught in every shape code writes it, which no prose pattern matches", () => {
+test("a bare identifier is caught in every shape code writes it, which no prose pattern matches", () => {
   const planted = [
     "feed_items",
     "sessionKey",
@@ -86,7 +86,7 @@ await test("a bare identifier is caught in every shape code writes it, which no 
   }
 });
 
-await test("a name after a dot is caught, and a credential word inside a code name", () => {
+test("a name after a dot is caught, and a credential word inside a code name", () => {
   assert.deepEqual(found("It reads data.feed_items."), ["feed_items"]);
   assert.deepEqual(found("It keeps visit_token."), ["token", "visit_token"]);
   assert.deepEqual(found("It sends visitCookie."), ["Cookie", "visitCookie"]);
@@ -107,7 +107,7 @@ await test("a name after a dot is caught, and a credential word inside a code na
   }
 });
 
-await test("a name the service or the layer publishes is not a leak, and plain prose is not one", () => {
+test("a name the service or the layer publishes is not a leak, and plain prose is not one", () => {
   assert.deepEqual(found("Pass next_cursor back.", ["next_cursor"]), []);
   const names = layerNames();
   assert.ok(names.has("next_cursor"));
@@ -132,7 +132,7 @@ await test("a name the service or the layer publishes is not a leak, and plain p
   );
 });
 
-await test("a bare name planted anywhere in a contract's schema is caught: description, example, failure, type name, pattern", () => {
+test("a bare name planted anywhere in a contract's schema is caught: description, example, failure, type name, pattern", () => {
   class Refused extends Schema.TaggedError<Refused>()("Refused", {
     reason: Schema.String.annotate({ description: "It sends feed_cookie_id." }),
   }) {}
@@ -181,7 +181,7 @@ await test("a bare name planted anywhere in a contract's schema is caught: descr
   }
 });
 
-await test("a bare name in a string a source holds is caught, on one line or across several, past a quote in a comment or a comment's opening in a string", () => {
+test("a bare name in a string a source holds is caught, on one line or across several, past a quote in a comment or a comment's opening in a string", () => {
   const source = [
     'call(f, { id: "feed_items" });',
     "// a `thing in a comment",
@@ -206,7 +206,7 @@ const inner = (body: string) => ["`", body, "`"].join("");
 /** A template string's substitution, written so this file itself holds none. */
 const sub = (code: string) => ["$", "{", code, "}"].join("");
 
-await test("a template string is read without its substitutions: the code in them is not text, and a path after one is caught", () => {
+test("a template string is read without its substitutions: the code in them is not text, and a path after one is caught", () => {
   const source = `const a = \`x ${sub("WAITS_NOTE")} y\`; const b = \`${sub("base")}/library/videos\`;`;
   assert.deepEqual(literals(source), ["x   y", " /library/videos"]);
   assert.deepEqual(
@@ -219,7 +219,7 @@ await test("a template string is read without its substitutions: the code in the
   );
 });
 
-await test("a regular expression literal opens nothing: the strings after it are still read", () => {
+test("a regular expression literal opens nothing: the strings after it are still read", () => {
   const source = [
     'const slug = raw.replace(/^\\/*/u, "");',
     'const quoted = /["\'`]/u.test(raw) ? "feed_items" : "";',
@@ -237,7 +237,7 @@ await test("a regular expression literal opens nothing: the strings after it are
   ]);
 });
 
-await test("a host, a path or a name in a regular expression literal is caught", () => {
+test("a host, a path or a name in a regular expression literal is caught", () => {
   const source = [
     "const VIDEO = /^https:\\/\\/api\\.example\\.app\\/v2\\/videos\\/(?<id>\\d+)$/u;",
     "const SLUG = /example\\.tv\\/videos\\/([a-z0-9-]+)/u;",
@@ -256,7 +256,7 @@ await test("a host, a path or a name in a regular expression literal is caught",
   }
 });
 
-await test("a template nested in a substitution is read, and the strings in it", () => {
+test("a template nested in a substitution is read, and the strings in it", () => {
   const source = `const u = \`${sub("base")}/${sub(`kind === 'podcast' ? ${inner(`feed_items/${sub("slug")}`)} : ${inner("visitRef")}`)}\`;`;
   const caught = scanForLeaks(
     literals(source).map((text) => ({ text, where: "sample" })),
@@ -266,7 +266,7 @@ await test("a template nested in a substitution is read, and the strings in it",
   assert.deepEqual(caught.toSorted(), ["feed_items", "visitRef"]);
 });
 
-await test("the strings inside a substitution are read on their own", () => {
+test("the strings inside a substitution are read on their own", () => {
   const source = `const url = \`${sub("base")}/${sub('kind === "podcast" ? "feed_items" : "visit_ref"')}\`;`;
   assert.deepEqual(
     scanForLeaks(
@@ -278,7 +278,7 @@ await test("the strings inside a substitution are read on their own", () => {
   );
 });
 
-await test("the strings a source file holds are read, and where it imports from is not", () => {
+test("the strings a source file holds are read, and where it imports from is not", () => {
   const folder = mkdtempSync(path.join(tmpdir(), "leaks-"));
   try {
     writeFileSync(
@@ -344,7 +344,7 @@ const inComment = (text: string) =>
     ({ what }) => what
   );
 
-await test("a comment naming a cookie or a host is caught, in any case and on any domain a site's hosts use", () => {
+test("a comment naming a cookie or a host is caught, in any case and on any domain a site's hosts use", () => {
   for (const [text, caught] of [
     ["// It sets VISITSESSION when it signs in.", ["VISITSESSION"]],
     ["// It reads _visit_ref from the jar.", ["_visit_ref"]],
@@ -368,7 +368,7 @@ await test("a comment naming a cookie or a host is caught, in any case and on an
   );
 });
 
-await test("an object's key written without quotes is read for a credential's, a request header's or a cookie's name", () => {
+test("an object's key written without quotes is read for a credential's, a request header's or a cookie's name", () => {
   const source = [
     "const request = {",
     "  Cookie: jar,",
@@ -402,7 +402,7 @@ await test("an object's key written without quotes is read for a credential's, a
   );
 });
 
-await test("the service's own public site may be named on its own, and no other host, path, port or query", () => {
+test("the service's own public site may be named on its own, and no other host, path, port or query", () => {
   for (const own of [
     "Open example.tv to do it there.",
     "Open EXAMPLE.TV.",
@@ -427,7 +427,7 @@ await test("the service's own public site may be named on its own, and no other 
   );
 });
 
-await test("an address, a path of one segment or more, and a credential word are caught", () => {
+test("an address, a path of one segment or more, and a credential word are caught", () => {
   assert.deepEqual(found("See https://example.com"), [
     "https://example.com",
     "example.com",
@@ -445,7 +445,7 @@ await test("an address, a path of one segment or more, and a credential word are
   assert.deepEqual(found("It sends a bearer."), ["bearer"]);
 });
 
-await test("a string naming where a module imports from is skipped, and a string holding `from '…'` is not", () => {
+test("a string naming where a module imports from is skipped, and a string holding `from '…'` is not", () => {
   const source = [
     'import { a } from "./a.ts";',
     "export const refusals = {",
@@ -460,7 +460,7 @@ await test("a string naming where a module imports from is skipped, and a string
   ]);
 });
 
-await test("a service's every file under src/ and tests/ is read, in a subfolder or not TypeScript, except the ones skipped, and all of its manifest and permissions", () => {
+test("a service's every file under src/ and tests/ is read, in a subfolder or not TypeScript, except the ones skipped, and all of its manifest and permissions", () => {
   const root = mkdtempSync(path.join(tmpdir(), "service-"));
   try {
     for (const folder of ["src/web", "tests/fixtures", "skills"]) {

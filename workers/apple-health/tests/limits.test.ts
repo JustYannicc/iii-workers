@@ -1,9 +1,9 @@
 // The import's caps: each stops the import with its own failure, before the file is read through.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { strToU8, zipSync } from "fflate";
+import { test } from "vitest";
 
 import {
   MAX_ATTRIBUTE,
@@ -69,7 +69,7 @@ const objects = bucket({
   ),
 });
 
-await test("a zip bomb stops at max_xml_mib, before its XML is inflated whole", async () => {
+test("a zip bomb stops at max_xml_mib, before its XML is inflated whole", async () => {
   assert.ok(
     bombXml.byteLength / bomb.byteLength > 100,
     `the bomb inflates ${Math.round(bombXml.byteLength / bomb.byteLength)} times`
@@ -93,7 +93,7 @@ await test("a zip bomb stops at max_xml_mib, before its XML is inflated whole", 
   assert.ok(kept.flat().length <= progress.records_seen);
 });
 
-await test("elements nested past the cap fail the import with too_deep, before the rest is read", async () => {
+test("elements nested past the cap fail the import with too_deep, before the rest is read", async () => {
   assert.ok(deep.byteLength < 16 * 1024, `${deep.byteLength} bytes zipped`);
   const { kept, result } = await run(() => importAndWait("deep.zip"), {
     objects,
@@ -105,7 +105,7 @@ await test("elements nested past the cap fail the import with too_deep, before t
   assert.equal(kept.length, 0);
 });
 
-await test("an element with more attributes than the cap fails the import with too_many_attributes, however long its tag", async () => {
+test("an element with more attributes than the cap fails the import with too_many_attributes, however long its tag", async () => {
   const { result } = await run(
     () =>
       Effect.all([
@@ -125,7 +125,7 @@ await test("an element with more attributes than the cap fails the import with t
   assert.ok(million.xml_bytes > 0);
 });
 
-await test("more records than max_records fails the import with too_many_records", async () => {
+test("more records than max_records fails the import with too_many_records", async () => {
   const { kept, result } = await run(() => importAndWait("two.xml"), {
     objects,
     settings: { max_records: 1 },
@@ -137,7 +137,7 @@ await test("more records than max_records fails the import with too_many_records
   assert.ok(kept.flat().length <= 1);
 });
 
-await test("a text node longer than the cap fails the import with text_too_large", async () => {
+test("a text node longer than the cap fails the import with text_too_large", async () => {
   const { result } = await run(() => importAndWait("text.xml"), { objects });
   assert.ok(result._tag === "Success");
   assert.equal(result.success.status, "failed");
@@ -146,7 +146,7 @@ await test("a text node longer than the cap fails the import with text_too_large
   assert.equal(result.success.records_seen, 1);
 });
 
-await test("an attribute value longer than the cap fails the import with attribute_too_large", async () => {
+test("an attribute value longer than the cap fails the import with attribute_too_large", async () => {
   const { result } = await run(() => importAndWait("attribute.xml"), {
     objects,
   });
@@ -156,7 +156,7 @@ await test("an attribute value longer than the cap fails the import with attribu
   assert.equal(result.success.records_seen, 1);
 });
 
-await test("an entity declared in the DOCTYPE fails the import before any record; one in a comment does not", async () => {
+test("an entity declared in the DOCTYPE fails the import before any record; one in a comment does not", async () => {
   const { kept, result } = await run(() => importAndWait("entity.xml"), {
     objects,
   });
@@ -179,7 +179,7 @@ await test("an entity declared in the DOCTYPE fails the import before any record
 const written = (ms: number) =>
   `${new Date(ms - 6 * 3_600_000).toISOString().slice(0, 19).replace("T", " ")} -0600`;
 
-await test("sleep spans are held up to the cap, a decade of two staging sources is a third of it, and one more fails with sleep_too_large", () => {
+test("sleep spans are held up to the cap, a decade of two staging sources is a third of it, and one more fails with sleep_too_large", () => {
   // A Watch that records stages writes a few dozen spans a night.
   const decade = 10 * 365 * 40 * 2;
   assert.ok(MAX_SLEEP_SPANS >= 3 * decade, `cap ${MAX_SLEEP_SPANS}`);
@@ -217,7 +217,7 @@ await test("sleep spans are held up to the cap, a decade of two staging sources 
   );
 });
 
-await test("one night with more spans than a night has is skipped and counted, and the nights around it are imported", () => {
+test("one night with more spans than a night has is skipped and counted, and the nights around it are imported", () => {
   const emitted: unknown[] = [];
   const translator = new Translator(
     { skipTypes: new Set(), sleepGapMinutes: 120, timeZone: undefined },

@@ -2,7 +2,8 @@
 // agent permissions that follow from that, and dates read the ways Zoho writes them.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { parseExact } from "../src/answers.ts";
 import * as contractsModule from "../src/contracts.ts";
@@ -45,7 +46,7 @@ const WRITES = new Set([
   "zoho-people::timesheets::create",
 ]);
 
-await test("exactly the functions that change nothing are read-only, and only those are open to agents", async () => {
+test("exactly the functions that change nothing are read-only, and only those are open to agents", async () => {
   const exported: readonly unknown[] = Object.values(contractsModule);
   const contracts = exported.filter(
     (value): value is { id: string; readOnly?: boolean } =>
@@ -82,7 +83,7 @@ await test("exactly the functions that change nothing are read-only, and only th
   assert.match(permissions, /^ {2}- "!zoho-people::on-config-change"$/mu);
 });
 
-await test("dates go out in the organisation's format and come back as ISO from every way Zoho writes them", () => {
+test("dates go out in the organisation's format and come back as ISO from every way Zoho writes them", () => {
   assert.equal(formatDate("2026-03-05", "dd-MMM-yyyy"), "05-Mar-2026");
   assert.equal(formatDate("2026-03-05", "MM/dd/yyyy"), "03/05/2026");
   assert.equal(
@@ -111,7 +112,7 @@ await test("dates go out in the organisation's format and come back as ISO from 
   assert.equal(hoursOf("-"), undefined);
 });
 
-await test("long numbers in an answer keep every digit, and strings and amounts are left alone", () => {
+test("long numbers in an answer keep every digit, and strings and amounts are left alone", () => {
   assert.deepEqual(
     parseExact(
       '{"id":900000000000000001,"name":"a 12345678901234567 b","n":[1.5,900000000000000006],"rate":200}'

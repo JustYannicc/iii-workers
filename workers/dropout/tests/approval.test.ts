@@ -3,7 +3,6 @@
 // a standing rule, its permissive mode, no guard, or the person's exact allow), the call refuses
 // with NotOffered, no allow is spent, and nothing is sent. A call the rules hold never runs.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Exit, Layer, Option, Schema } from "effect";
 import type { WideEvent } from "evlog";
@@ -17,6 +16,7 @@ import {
 } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
 import type { Mode } from "person-approval/testing";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import {
@@ -115,7 +115,7 @@ const attempt = async (decision: Decision | "no guard", mode: Mode) => {
   return { asked, events, failure, gate, ran };
 };
 
-await test("a call the rules hold never runs", async () => {
+test("a call the rules hold never runs", async () => {
   const { asked, events, failure, gate, ran } = await attempt(HOLD, "hold");
   assert.ok(failure instanceof CallFailed);
   assert.equal(failure.code, "held");
@@ -127,12 +127,12 @@ await test("a call the rules hold never runs", async () => {
 });
 
 /** However approval-gate decided, the call refuses with NotOffered and spends no allow. */
-const refusesWhatever = async (
+const refusesWhatever = (
   name: string,
   decision: Decision | "no guard",
   mode: Mode
 ) => {
-  await test(`a call after ${name} refuses with NotOffered, spends no allow and sends nothing`, async () => {
+  test(`a call after ${name} refuses with NotOffered, spends no allow and sends nothing`, async () => {
     const { failure, gate, ran } = await attempt(decision, mode);
     assert.ok(failure instanceof NotOffered);
     const { membershipChange } = refusals;
@@ -162,13 +162,13 @@ const refusesWhatever = async (
   });
 };
 
-await refusesWhatever("a hold the gate kept", CONTINUE, "hold");
-await refusesWhatever("a standing rule", CONTINUE, "allow_rule");
-await refusesWhatever("the rules' permissive mode", CONTINUE, "full");
-await refusesWhatever("no guard at all", "no guard", "grant");
-await refusesWhatever("the person's exact allow", CONTINUE, "person_allows");
+refusesWhatever("a hold the gate kept", CONTINUE, "hold");
+refusesWhatever("a standing rule", CONTINUE, "allow_rule");
+refusesWhatever("the rules' permissive mode", CONTINUE, "full");
+refusesWhatever("no guard at all", "no guard", "grant");
+refusesWhatever("the person's exact allow", CONTINUE, "person_allows");
 
-await test("the refused change says on its wide event what it refused, for which account and profile", async () => {
+test("the refused change says on its wide event what it refused, for which account and profile", async () => {
   const { events, failure } = await attempt("no guard", "grant");
   assert.ok(failure instanceof NotOffered);
   const event = events.find(
@@ -185,7 +185,7 @@ await test("the refused change says on its wide event what it refused, for which
   assert.equal(event?.refused, changeMembership.refuses);
 });
 
-await test("the change tells the rules it writes, for the account it names, and is marked as spending", () => {
+test("the change tells the rules it writes, for the account it names, and is marked as spending", () => {
   const { guarding } = changeMembership;
   assert.ok(guarding !== undefined && "facts" in guarding);
   assert.deepEqual(guarding.facts({ account: "home", action: "cancel" }), {
@@ -207,7 +207,7 @@ const inputs: (typeof changeMembership.input.Type)[] = [
   },
 ];
 
-await test("the person approving reads what, which account and how much", async () => {
+test("the person approving reads what, which account and how much", async () => {
   const worker = serve(describeMembershipChangeLive).pipe(
     Layer.provideMerge(testLayer({ name: manifest.name }))
   );
@@ -227,7 +227,7 @@ await test("the person approving reads what, which account and how much", async 
   ]);
 });
 
-await test("a change that charges must say how much: the contract refuses one without its amount", () => {
+test("a change that charges must say how much: the contract refuses one without its amount", () => {
   const decode = Schema.decodeUnknownExit(changeMembership.input);
   for (const missing of [
     { action: "change_plan", plan: "annual" },

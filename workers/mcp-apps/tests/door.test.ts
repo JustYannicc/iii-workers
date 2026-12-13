@@ -1,7 +1,6 @@
 // The door on a test worker: stand-ins for the engine's function listing and for two apps, and
 // MCP requests sent the way iii's http worker hands them over.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { createLogger } from "evlog";
@@ -13,6 +12,7 @@ import {
   serve,
   testLayer,
 } from "iii-effect";
+import { test } from "vitest";
 
 import { mcp } from "../src/contracts.ts";
 import { functionsInfo, functionsList } from "../src/engine.ts";
@@ -320,7 +320,7 @@ const rpc = async (
   return Schema.decodeUnknownSync(Answer)(body);
 };
 
-await test("the door answers the http worker only: another worker handing it a request passes as nobody's view", async () => {
+test("the door answers the http worker only: another worker handing it a request passes as nobody's view", async () => {
   const callers = [
     { function: "shop-other::relay", worker: "shop-other" },
     { worker: "iii-cli:call" },
@@ -341,7 +341,7 @@ await test("the door answers the http worker only: another worker handing it a r
   }
 });
 
-await test("MCP_APPS_HTTP_WORKER names the worker the door answers, in place of http", async () => {
+test("MCP_APPS_HTTP_WORKER names the worker the door answers, in place of http", async () => {
   const list = { id: 1, jsonrpc: "2.0", method: "tools/list" };
   const env = { MCP_APPS_HTTP_WORKER: "edge-http" };
   const [named, stock] = await Promise.all([
@@ -353,7 +353,7 @@ await test("MCP_APPS_HTTP_WORKER names the worker the door answers, in place of 
   assert.match(JSON.stringify(stock.body), /edge-http worker only/u);
 });
 
-await test("the door run outside any invocation answers nobody: it fails closed", async () => {
+test("the door run outside any invocation answers nobody: it fails closed", async () => {
   const answer = await Effect.runPromise(
     mcpLive
       .handler({
@@ -383,7 +383,7 @@ await test("the door run outside any invocation answers nobody: it fails closed"
   assert.equal(answer?.status_code, 403);
 });
 
-await test("an app's address lists its functions with ui metadata, and only them", async () => {
+test("an app's address lists its functions with ui metadata, and only them", async () => {
   const { result } = await rpc("shop", "tools/list");
   const tools = Schema.decodeUnknownSync(Tools)(result?.tools);
   assert.deepEqual(
@@ -409,7 +409,7 @@ await test("an app's address lists its functions with ui metadata, and only them
   assert.equal(tools[0]?.inputSchema.$schema, undefined);
 });
 
-await test("a call runs the app's function and answers its output as text and structured content", async () => {
+test("a call runs the app's function and answers its output as text and structured content", async () => {
   const { result } = await rpc("shop", "tools/call", {
     arguments: { message: "Hi" },
     name: "shop__shout",
@@ -420,7 +420,7 @@ await test("a call runs the app's function and answers its output as text and st
   });
 });
 
-await test("an MCP server through mcp-client has an address of its own, with its tools under their own names", async () => {
+test("an MCP server through mcp-client has an address of its own, with its tools under their own names", async () => {
   const { result } = await rpc("mcp::board", "tools/list");
   const tools = Schema.decodeUnknownSync(
     Schema.Array(
@@ -454,7 +454,7 @@ await test("an MCP server through mcp-client has an address of its own, with its
   });
 });
 
-await test("an MCP server's tool result passes through as the server sent it", async () => {
+test("an MCP server's tool result passes through as the server sent it", async () => {
   const { result } = await rpc("mcp::board", "tools/call", {
     arguments: {},
     name: "draw_board",
@@ -469,7 +469,7 @@ await test("an MCP server's tool result passes through as the server sent it", a
   });
 });
 
-await test("an MCP server's view is read through its own reader, at the server's own address", async () => {
+test("an MCP server's view is read through its own reader, at the server's own address", async () => {
   const { result } = await rpc("mcp::board", "resources/read", {
     uri: "ui://board/app.html",
   });
@@ -485,7 +485,7 @@ await test("an MCP server's view is read through its own reader, at the server's
   });
 });
 
-await test("another server's tools, and the server's own non-tools, are unknown at its address", async () => {
+test("another server's tools, and the server's own non-tools, are unknown at its address", async () => {
   const names = ["wipe", "mcp__other__wipe", "instructions", "read"];
   const answers = await Promise.all(
     names.map(
@@ -499,7 +499,7 @@ await test("another server's tools, and the server's own non-tools, are unknown 
   );
 });
 
-await test("mcp-client's servers are never offered together under its own name", async () => {
+test("mcp-client's servers are never offered together under its own name", async () => {
   const together = await post("mcp-client", {
     id: 1,
     jsonrpc: "2.0",
@@ -515,7 +515,7 @@ await test("mcp-client's servers are never offered together under its own name",
   assert.equal(closed.status, 404);
 });
 
-await test("an MCP server whose view has no reader of its own is offered without the view", () => {
+test("an MCP server whose view has no reader of its own is offered without the view", () => {
   const offer = offerOfServer("board", [
     {
       function_id: "mcp::board::draw_board",
@@ -531,7 +531,7 @@ await test("an MCP server whose view has no reader of its own is offered without
   assert.match(offer.left.join("\n"), /no reader of board/u);
 });
 
-await test("an MCP server has no address until a person opens it", async () => {
+test("an MCP server has no address until a person opens it", async () => {
   const closed = await post(
     "mcp::board",
     { id: 1, jsonrpc: "2.0", method: "tools/list" },
@@ -541,7 +541,7 @@ await test("an MCP server has no address until a person opens it", async () => {
   assert.match(JSON.stringify(closed.body), /openServers/u);
 });
 
-await test("a view of one app cannot reach another app's function or view through its address", async () => {
+test("a view of one app cannot reach another app's function or view through its address", async () => {
   calls.length = 0;
   const cross = await rpc("shop", "tools/call", {
     arguments: { message: "x" },
@@ -563,7 +563,7 @@ await test("a view of one app cannot reach another app's function or view throug
   assert.deepEqual(calls, []);
 });
 
-await test("a function whose tool name would read back as another id is left out", () => {
+test("a function whose tool name would read back as another id is left out", () => {
   const offer = offerOf("shop", [
     { function_id: "shop::a__b", metadata: { ui: { visibility: ["app"] } } },
     { function_id: "shop_::c", metadata: { ui: { visibility: ["app"] } } },
@@ -572,7 +572,7 @@ await test("a function whose tool name would read back as another id is left out
   assert.equal(offer.left.length, 2);
 });
 
-await test("an empty batch is an invalid request", async () => {
+test("an empty batch is an invalid request", async () => {
   const { body, status } = await post("shop", []);
   assert.equal(status, 400);
   assert.deepEqual(body, {
@@ -582,7 +582,7 @@ await test("an empty batch is an invalid request", async () => {
   });
 });
 
-await test("a view address that climbs out of the app's own is refused", () => {
+test("a view address that climbs out of the app's own is refused", () => {
   const offer = offerOf("probe", [
     {
       function_id: "probe::show",
@@ -598,7 +598,7 @@ await test("a view address that climbs out of the app's own is refused", () => {
   assert.equal(offer.tools.get("probe__show")?.view, undefined);
 });
 
-await test("an app cannot claim another app's view address", () => {
+test("an app cannot claim another app's view address", () => {
   const offer = offerOf("vault", [
     {
       function_id: "vault::show",
@@ -612,7 +612,7 @@ await test("an app cannot claim another app's view address", () => {
   assert.equal(offer.left.length, 1);
 });
 
-await test("the views are resources, read through the app's ui_read function", async () => {
+test("the views are resources, read through the app's ui_read function", async () => {
   const listed = await rpc("shop", "resources/list");
   assert.deepEqual(listed.result, {
     resources: [
@@ -638,7 +638,7 @@ await test("the views are resources, read through the app's ui_read function", a
   });
 });
 
-await test("initialize answers the protocol version asked for when it knows it", async () => {
+test("initialize answers the protocol version asked for when it knows it", async () => {
   const { result } = await rpc("shop", "initialize", {
     capabilities: {},
     clientInfo: { name: "test", version: "1" },
@@ -651,7 +651,7 @@ await test("initialize answers the protocol version asked for when it knows it",
   });
 });
 
-await test("a notification gets 202 and no body; an unknown method an error", async () => {
+test("a notification gets 202 and no body; an unknown method an error", async () => {
   const note = await post("shop", {
     jsonrpc: "2.0",
     method: "notifications/initialized",
@@ -661,7 +661,7 @@ await test("a notification gets 202 and no body; an unknown method an error", as
   assert.equal(unknown.error?.code, -32_601);
 });
 
-await test("an app with nothing for the door, or a closed one, has no address", async () => {
+test("an app with nothing for the door, or a closed one, has no address", async () => {
   const shop = { id: 1, jsonrpc: "2.0", method: "initialize" };
   const nobody = await post("nobody", shop);
   assert.equal(nobody.status, 404);
@@ -671,7 +671,7 @@ await test("an app with nothing for the door, or a closed one, has no address", 
   assert.equal(closed.status, 404);
 });
 
-await test("a browser page is let in only from a listed origin; a request with no origin is let in", async () => {
+test("a browser page is let in only from a listed origin; a request with no origin is let in", async () => {
   const message = { id: 1, jsonrpc: "2.0", method: "ping" };
   const from = async (origin?: string) => {
     const answer = await post(
@@ -690,7 +690,7 @@ await test("a browser page is let in only from a listed origin; a request with n
   assert.equal(await from(), 200);
 });
 
-await test("a failing function answers isError with what it said", async () => {
+test("a failing function answers isError with what it said", async () => {
   const { result } = await rpc("shop", "tools/call", {
     arguments: { message: 42 },
     name: "shop__greet",
@@ -702,7 +702,7 @@ await test("a failing function answers isError with what it said", async () => {
   );
 });
 
-await test("a typed failure answers isError with its tag and fields", async () => {
+test("a typed failure answers isError with its tag and fields", async () => {
   const { result } = await rpc("shop", "tools/call", {
     arguments: { message: "x" },
     name: "shop__refuse",
@@ -713,7 +713,7 @@ await test("a typed failure answers isError with its tag and fields", async () =
   ]);
 });
 
-await test("when the engine cannot be listed, each message says so", async () => {
+test("when the engine cannot be listed, each message says so", async () => {
   const { body, status } = await post("broken", [
     { id: 1, jsonrpc: "2.0", method: "tools/list" },
     { id: 2, jsonrpc: "2.0", method: "ping" },
@@ -724,7 +724,7 @@ await test("when the engine cannot be listed, each message says so", async () =>
   assert.deepEqual(answers[1]?.result, {});
 });
 
-await test("a batch reads the app's functions from the engine once", async () => {
+test("a batch reads the app's functions from the engine once", async () => {
   listings = 0;
   const { body } = await post("shop", [
     { id: 1, jsonrpc: "2.0", method: "tools/list" },

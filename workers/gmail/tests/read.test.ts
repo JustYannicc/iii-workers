@@ -1,8 +1,8 @@
 // Reading: what the functions ask Gmail (through connect) and what they make of its answers.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   getAttachment,
@@ -33,7 +33,7 @@ const metadata = (id: string, at: string, subject: string) => ({
   threadId: `t-${id}`,
 });
 
-await test("listing messages passes the search to Gmail and answers ids with the next page", async () => {
+test("listing messages passes the search to Gmail and answers ids with the next page", async () => {
   const { run, sent } = gmail(() =>
     ok({
       messages: [{ id: "m1", threadId: "t1" }],
@@ -64,7 +64,7 @@ await test("listing messages passes the search to Gmail and answers ids with the
   });
 });
 
-await test("getting a message asks for its headers only and picks out who, what and when", async () => {
+test("getting a message asks for its headers only and picks out who, what and when", async () => {
   const { run, sent } = gmail(() =>
     ok(metadata("m1", "2026-12-07T10:00:00.000Z", "Plants"))
   );
@@ -84,7 +84,7 @@ await test("getting a message asks for its headers only and picks out who, what 
   });
 });
 
-await test("an id that is not an id never becomes part of the address", async () => {
+test("an id that is not an id never becomes part of the address", async () => {
   const { run, sent } = gmail(() => ok({}));
   const results = await Promise.all([
     run(call(getMessage, { id: "../labels" })),
@@ -104,7 +104,7 @@ await test("an id that is not an id never becomes part of the address", async ()
   assert.deepEqual(sent, []);
 });
 
-await test("Google's error message reaches the caller", async () => {
+test("Google's error message reaches the caller", async () => {
   const { run } = gmail(() => refused(404, "Requested entity was not found."));
   const result = await run(call(getMessage, { id: "gone" }));
   assert.ok(
@@ -116,7 +116,7 @@ await test("Google's error message reaches the caller", async () => {
   );
 });
 
-await test("a search asks every account with Gmail on, newest first across them, each with its account", async () => {
+test("a search asks every account with Gmail on, newest first across them, each with its account", async () => {
   const { eventOf, run, sent } = gmail(
     (request) => {
       if (request.path.endsWith("/messages")) {
@@ -175,7 +175,7 @@ await test("a search asks every account with Gmail on, newest first across them,
   assert.doesNotMatch(JSON.stringify(event), /ada@example\.com|from:ada/u);
 });
 
-await test("an account name connect could never have is refused before anything is asked", async () => {
+test("an account name connect could never have is refused before anything is asked", async () => {
   const { run, sent } = gmail(() => ok({}), {
     accounts: [account("personal")],
   });
@@ -186,7 +186,7 @@ await test("an account name connect could never have is refused before anything 
   assert.deepEqual(sent, []);
 });
 
-await test("a search names the account it could not ask and still answers from the others", async () => {
+test("a search names the account it could not ask and still answers from the others", async () => {
   const { run } = gmail(
     (request) => {
       if (request.account === "work") {
@@ -240,7 +240,7 @@ const FULL = {
   threadId: "t1",
 };
 
-await test("reading a message asks for all of it and answers its text and attachments", async () => {
+test("reading a message asks for all of it and answers its text and attachments", async () => {
   const { eventOf, run, sent } = gmail(() => ok(FULL));
   const result = await run(call(readMessage, { id: "m1" }));
   assert.deepEqual(sent[0]?.query, { format: "full" });
@@ -261,7 +261,7 @@ await test("reading a message asks for all of it and answers its text and attach
   assert.doesNotMatch(JSON.stringify(event), /plan|ada@/iu);
 });
 
-await test("a long text is cut at the maxBodyChars setting and says so", async () => {
+test("a long text is cut at the maxBodyChars setting and says so", async () => {
   const long = {
     ...FULL,
     payload: { body: { data: b64("x".repeat(900)) }, mimeType: "text/plain" },
@@ -273,7 +273,7 @@ await test("a long text is cut at the maxBodyChars setting and says so", async (
   assert.equal(result.success.truncated, true);
 });
 
-await test("reading a thread answers every message, oldest first as Gmail lists them", async () => {
+test("reading a thread answers every message, oldest first as Gmail lists them", async () => {
   const { run, sent } = gmail(() =>
     ok({ id: "t1", messages: [FULL, { ...FULL, id: "m2" }] })
   );
@@ -286,7 +286,7 @@ await test("reading a thread answers every message, oldest first as Gmail lists 
   );
 });
 
-await test("a text attachment comes back as text", async () => {
+test("a text attachment comes back as text", async () => {
   const { run, sent } = gmail(() => ok({ data: b64("a,b\n1,2\n"), size: 8 }));
   const result = await run(
     call(getAttachment, {
@@ -310,7 +310,7 @@ await test("a text attachment comes back as text", async () => {
   });
 });
 
-await test("any other attachment comes back as its bytes, and a too-large one as its size", async () => {
+test("any other attachment comes back as its bytes, and a too-large one as its size", async () => {
   const pdf = Buffer.from("%PDF-1.4 tiny");
   const { run } = gmail((request) =>
     request.path.endsWith("/big")
@@ -343,7 +343,7 @@ await test("any other attachment comes back as its bytes, and a too-large one as
   assert.match(big.success.note ?? "", /maxAttachmentMegabytes/u);
 });
 
-await test("labels of every account, with counts asked one label at a time", async () => {
+test("labels of every account, with counts asked one label at a time", async () => {
   const { run, sent } = gmail(
     (request) =>
       request.path.endsWith("/labels")
@@ -380,7 +380,7 @@ await test("labels of every account, with counts asked one label at a time", asy
   assert.equal(sent.length, 4);
 });
 
-await test("labels without counts are one request per account", async () => {
+test("labels without counts are one request per account", async () => {
   const { run, sent } = gmail(() =>
     ok({ labels: [{ id: "Label_1", name: "Receipts", type: "user" }] })
   );
@@ -392,7 +392,7 @@ await test("labels without counts are one request per account", async () => {
   assert.equal(sent.length, 1);
 });
 
-await test("Show original: the message as it arrived, asked for as raw", async () => {
+test("Show original: the message as it arrived, asked for as raw", async () => {
   const source =
     "From: Ada <ada@example.com>\r\nSubject: Plants\r\n\r\nDid you water them?";
   const { run, sent } = gmail(() =>

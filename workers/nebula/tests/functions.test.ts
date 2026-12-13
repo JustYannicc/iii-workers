@@ -3,12 +3,12 @@
 // the site is reached (tests/scan.test.ts scans the rest).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 import { backendContracts, OPERATIONS } from "watching/backend";
 import { listReleases } from "watching/contracts";
 import { layerNames, scanForLeaks, withWatching } from "watching/testing";
@@ -86,7 +86,7 @@ const FIXTURES = {
   video: "a-video",
 } as const;
 
-await test("serves every operation of the watching layer for nebula, and its version", () => {
+test("serves every operation of the watching layer for nebula, and its version", () => {
   assert.deepEqual(
     watchingLive.map(({ spec }) => spec.id).toSorted(),
     [...OPERATIONS, "version"]
@@ -144,7 +144,7 @@ const REFUSING = [
   [call(getMembership, {}), refusals.membership],
 ] as const;
 
-await test("every refusal has all its parts, and its capability reads lower-case mid-sentence", async () => {
+test("every refusal has all its parts, and its capability reads lower-case mid-sentence", async () => {
   const { failures } = await failuresOf(REFUSING.map(([each]) => each));
   for (const failure of failures) {
     const { capability, reason, route } = asRefusal(failure);
@@ -155,7 +155,7 @@ await test("every refusal has all its parts, and its capability reads lower-case
   }
 });
 
-await test("the README quotes a refusal as the layer writes it", async () => {
+test("the README quotes a refusal as the layer writes it", async () => {
   const { failures } = await failuresOf([
     call(watching.releases, { since: "2026-12-01T00:00:00Z" }),
   ]);
@@ -170,7 +170,7 @@ await test("the README quotes a refusal as the layer writes it", async () => {
   );
 });
 
-await test("each function refuses with its own capability and reason, and the route in words", async () => {
+test("each function refuses with its own capability and reason, and the route in words", async () => {
   const { failures } = await failuresOf(REFUSING.map(([each]) => each));
   assert.deepEqual(
     failures.map((failure) => {
@@ -185,7 +185,7 @@ await test("each function refuses with its own capability and reason, and the ro
   );
 });
 
-await test("no refusal names how the site is reached", async () => {
+test("no refusal names how the site is reached", async () => {
   const { failures } = await failuresOf(REFUSING.map(([each]) => each));
   const texts = failures.map((failure) => {
     assert.ok(failure instanceof NotOffered || failure instanceof NotPossible);
@@ -195,7 +195,7 @@ await test("no refusal names how the site is reached", async () => {
   assert.deepEqual(scanForLeaks(texts, "nebula.tv", layerNames()), []);
 });
 
-await test("following a creator is a write the rules see, with its account", () => {
+test("following a creator is a write the rules see, with its account", () => {
   const { guarding } = setFollowing;
   assert.ok(guarding !== undefined && "facts" in guarding);
   assert.deepEqual(
@@ -212,7 +212,7 @@ await test("following a creator is a write the rules see, with its account", () 
   );
 });
 
-await test("the contract refuses a channel or video that is not a slug or an id, before anything is sent", async () => {
+test("the contract refuses a channel or video that is not a slug or an id, before anything is sent", async () => {
   const { events, failures } = await failuresOf([
     call(getChannel, { channel: "A Creator" }),
     call(getChannel, { channel: "a creator!" }),
@@ -226,7 +226,7 @@ await test("the contract refuses a channel or video that is not a slug or an id,
   assert.ok(events.every(({ nebula }) => nebula === undefined));
 });
 
-await test("the account and the settings reach the wide event", async () => {
+test("the account and the settings reach the wide event", async () => {
   const { events } = await failuresOf([
     call(watching.lists, { account: "personal" }),
     call(getChannel, { channel: FIXTURES.channel }),
@@ -244,7 +244,7 @@ await test("the account and the settings reach the wide event", async () => {
   );
 });
 
-await test("the watching layer finds nebula on its own version, and reports its refusal as a problem", async () => {
+test("the watching layer finds nebula on its own version, and reports its refusal as a problem", async () => {
   const layer = withWatching(
     [...watchingLive, ...nebulaLive],
     {},

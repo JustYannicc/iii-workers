@@ -1,7 +1,6 @@
 // A form as a file in Drive: each function checks the file is a Google Form, then calls the
 // google-drive worker's function, which stands in here and records what it was asked.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { ServiceRefused } from "connect/service";
 import { withConnect } from "connect/testing";
@@ -13,6 +12,7 @@ import {
   updateFile,
 } from "google-drive/contracts";
 import { call, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   copyForm,
@@ -103,7 +103,7 @@ const drive = (mimeType = DETAILS.mime_type) => {
   return { asked, changes, run, sent };
 };
 
-await test("copy, rename and trash go to Drive's copy and update with the form's id", async () => {
+test("copy, rename and trash go to Drive's copy and update with the form's id", async () => {
   const { changes, run, sent } = drive();
   const copied = await run(
     call(copyForm, {
@@ -152,7 +152,7 @@ await test("copy, rename and trash go to Drive's copy and update with the form's
   assert.equal(sent.length, 0);
 });
 
-await test("an editor is added as a Drive writer; a responder waits for google-drive to set the published view", async () => {
+test("an editor is added as a Drive writer; a responder waits for google-drive to set the published view", async () => {
   const { changes, run } = drive();
   const editor = await run(
     call(shareForm, {
@@ -187,7 +187,7 @@ await test("an editor is added as a Drive writer; a responder waits for google-d
   ]);
 });
 
-await test("a file that is not a Google Form is refused before anything changes", async () => {
+test("a file that is not a Google Form is refused before anything changes", async () => {
   const { changes, run } = drive("application/vnd.google-apps.document");
   const result = await run(call(renameForm, { id: "doc1", name: "x" }));
   assert.ok(
@@ -197,7 +197,7 @@ await test("a file that is not a Google Form is refused before anything changes"
   assert.deepEqual(changes(), []);
 });
 
-await test("google-drive not running is ServiceUnavailable, not a crash", async () => {
+test("google-drive not running is ServiceUnavailable, not a crash", async () => {
   const { run } = withConnect(functions, { body: {}, status: 500 });
   const result = await run(call(trashForm, { id: "form1" }));
   assert.ok(result._tag === "Failure");

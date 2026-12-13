@@ -2,10 +2,10 @@
 // after the person allowed exactly what luma::prepare showed, once, and only while the page shows
 // exactly that again right before the step that acts.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   accountSettings,
@@ -60,7 +60,7 @@ const prepareRegister = call(prepare, {
   ticket: "General",
 });
 
-await test("a registration form is read as a visitor when no sign-in is named", async () => {
+test("a registration form is read as a visitor when no sign-in is named", async () => {
   const site = lumaSite();
   const h = await onLuma(site.pages);
   const result = await h.run(call(registrationForm, { event_id: EVENT }));
@@ -80,7 +80,7 @@ await test("a registration form is read as a visitor when no sign-in is named", 
   );
 });
 
-await test("prepare stops before the step that acts, with what the page showed, and changes nothing", async () => {
+test("prepare stops before the step that acts, with what the page showed, and changes nothing", async () => {
   const site = lumaSite();
   site.page.flow = "one-click";
   site.page.button = "One-Click RSVP";
@@ -103,7 +103,7 @@ await test("prepare stops before the step that acts, with what the page showed, 
   assert.deepEqual(site.writes, []);
 });
 
-await test("a person's allow of exactly the prepared words registers once", async () => {
+test("a person's allow of exactly the prepared words registers once", async () => {
   const site = lumaSite();
   site.page.flow = "one-click";
   site.page.button = "One-Click RSVP";
@@ -131,7 +131,7 @@ await test("a person's allow of exactly the prepared words registers once", asyn
   assert.deepEqual(site.writes, ["register"]);
 });
 
-await test("a registration with a form answers the host's questions before, and registers only at its submit", async () => {
+test("a registration with a form answers the host's questions before, and registers only at its submit", async () => {
   const site = lumaSite();
   site.page.flow = "form";
   site.page.button = "Register";
@@ -164,7 +164,7 @@ await test("a registration with a form answers the host's questions before, and 
   assert.deepEqual(site.writes, ["register (Company: Acme)"]);
 });
 
-await test("answers for an event that registers in one click are refused, and nothing is pressed", async () => {
+test("answers for an event that registers in one click are refused, and nothing is pressed", async () => {
   const site = lumaSite();
   site.page.flow = "one-click";
   site.page.button = "One-Click RSVP";
@@ -208,17 +208,17 @@ const withoutAllow = async (mode: "hold" | "grant" | "full") => {
   assert.deepEqual(site.writes, []);
 };
 
-await test("a call the gate only holds acts on nothing", async () => {
+test("a call the gate only holds acts on nothing", async () => {
   await withoutAllow("hold");
 });
-await test("an always-allow grant acts on nothing", async () => {
+test("an always-allow grant acts on nothing", async () => {
   await withoutAllow("grant");
 });
-await test("mode full acts on nothing", async () => {
+test("mode full acts on nothing", async () => {
   await withoutAllow("full");
 });
 
-await test("words other than the prepared ones are refused, even with an allow, and nothing acts", async () => {
+test("words other than the prepared ones are refused, even with an allow, and nothing acts", async () => {
   const site = lumaSite();
   const h = await onLuma(site.pages);
   const result = await h.run(
@@ -238,7 +238,7 @@ await test("words other than the prepared ones are refused, even with an allow, 
   assert.deepEqual(site.writes, []);
 });
 
-await test("buy reads checkout's total before the click that pays, and pays it once allowed", async () => {
+test("buy reads checkout's total before the click that pays, and pays it once allowed", async () => {
   const site = lumaSite();
   const h = await onLuma(site.pages);
   const result = await h.run(
@@ -262,7 +262,7 @@ await test("buy reads checkout's total before the click that pays, and pays it o
   assert.deepEqual(site.writes, ["pay"]);
 });
 
-await test("a total that moved between prepare and the action is NotAsAgreed, and nothing is paid", async () => {
+test("a total that moved between prepare and the action is NotAsAgreed, and nothing is paid", async () => {
   const site = lumaSite();
   const h = await onLuma(site.pages);
   const result = await h.run(
@@ -278,7 +278,7 @@ await test("a total that moved between prepare and the action is NotAsAgreed, an
   assert.deepEqual(site.writes, []);
 });
 
-await test("a second total that reads differently is PageChanged, and nothing is paid", async () => {
+test("a second total that reads differently is PageChanged, and nothing is paid", async () => {
   const site = lumaSite();
   const h = await onLuma(site.pages);
   const result = await h.run(
@@ -294,7 +294,7 @@ await test("a second total that reads differently is PageChanged, and nothing is
   assert.deepEqual(site.writes, []);
 });
 
-await test("buying a ticket that reads as free stops before any click", async () => {
+test("buying a ticket that reads as free stops before any click", async () => {
   const site = lumaSite();
   site.page.price = "Free";
   site.page.flow = "one-click";
@@ -309,7 +309,7 @@ await test("buying a ticket that reads as free stops before any click", async ()
   assert.ok(h.seen.every((r) => r.method === "GET"));
 });
 
-await test("register refuses a ticket that may cost money, and presses nothing", async () => {
+test("register refuses a ticket that may cost money, and presses nothing", async () => {
   const site = lumaSite();
   site.page.flow = "one-click";
   site.page.button = "One-Click RSVP";
@@ -329,7 +329,7 @@ await test("register refuses a ticket that may cost money, and presses nothing",
   assert.deepEqual(site.writes, []);
 });
 
-await test("a run that fails after the click that pays is read back: done when the page says so", async () => {
+test("a run that fails after the click that pays is read back: done when the page says so", async () => {
   const site = lumaSite();
   const h = await onLuma({
     ...site.pages,
@@ -354,7 +354,7 @@ await test("a run that fails after the click that pays is read back: done when t
   assert.deepEqual(site.writes, ["pay"]);
 });
 
-await test("a run that fails after acting, with a page that does not show it took, is OutcomeUnknown", async () => {
+test("a run that fails after acting, with a page that does not show it took, is OutcomeUnknown", async () => {
   const site = lumaSite();
   const h = await onLuma({
     ...site.pages,
@@ -384,7 +384,7 @@ await test("a run that fails after acting, with a page that does not show it too
   assert.deepEqual(site.writes, ["pay"]);
 });
 
-await test("follow on a calendar already followed is refused at prepare; otherwise it follows once", async () => {
+test("follow on a calendar already followed is refused at prepare; otherwise it follows once", async () => {
   const site = lumaSite();
   const h = await onLuma(site.pages);
   const result = await h.run(
@@ -417,7 +417,7 @@ await test("follow on a calendar already followed is refused at prepare; otherwi
   assert.deepEqual(site.writes, ["follow"]);
 });
 
-await test("check-in opens its guest by email and checks in exactly that guest", async () => {
+test("check-in opens its guest by email and checks in exactly that guest", async () => {
   const site = lumaSite();
   const h = await onLuma(site.pages);
   const result = await h.run(
@@ -441,7 +441,7 @@ await test("check-in opens its guest by email and checks in exactly that guest",
   assert.deepEqual(site.writes, ["check-in"]);
 });
 
-await test("the person's ticket comes back as the page states it, never its QR code", async () => {
+test("the person's ticket comes back as the page states it, never its QR code", async () => {
   const site = lumaSite();
   site.page.button = "You're In";
   const h = await onLuma(site.pages);
@@ -455,7 +455,7 @@ await test("the person's ticket comes back as the page states it, never its QR c
   });
 });
 
-await test("changing the account itself is NotPossible, and nothing runs", async () => {
+test("changing the account itself is NotPossible, and nothing runs", async () => {
   const site = lumaSite();
   const h = await onLuma(site.pages);
   const result = await h.run(call(accountSettings, { what: "delete" }));
@@ -464,7 +464,7 @@ await test("changing the account itself is NotPossible, and nothing runs", async
   assert.deepEqual(h.seen, []);
 });
 
-await test("a cancellation acts at its first click, after the person allowed it", async () => {
+test("a cancellation acts at its first click, after the person allowed it", async () => {
   const site = lumaSite();
   site.page.button = "You're In";
   const h = await onLuma(site.pages);
@@ -492,7 +492,7 @@ await test("a cancellation acts at its first click, after the person allowed it"
   assert.deepEqual(site.writes, ["cancel"]);
 });
 
-await test("a host that changed between prepare and the action is NotAsAgreed, and nothing is registered", async () => {
+test("a host that changed between prepare and the action is NotAsAgreed, and nothing is registered", async () => {
   const site = lumaSite();
   site.page.flow = "one-click";
   site.page.button = "One-Click RSVP";
@@ -509,7 +509,7 @@ await test("a host that changed between prepare and the action is NotAsAgreed, a
   assert.deepEqual(site.writes, []);
 });
 
-await test("a page whose button says the same after submitting is not done", async () => {
+test("a page whose button says the same after submitting is not done", async () => {
   const site = lumaSite();
   site.page.flow = "form";
   site.page.button = "Register";
@@ -533,7 +533,7 @@ await test("a page whose button says the same after submitting is not done", asy
   assert.deepEqual(result.success, { done: false, page_says: "Register" });
 });
 
-await test("a quote prepared for one sign-in is refused for another, even with an allow", async () => {
+test("a quote prepared for one sign-in is refused for another, even with an allow", async () => {
   const site = lumaSite();
   site.page.flow = "one-click";
   site.page.button = "One-Click RSVP";
@@ -554,7 +554,7 @@ await test("a quote prepared for one sign-in is refused for another, even with a
   assert.deepEqual(site.writes, []);
 });
 
-await test("an event page without its title is UnexpectedPage", async () => {
+test("an event page without its title is UnexpectedPage", async () => {
   const site = lumaSite();
   site.page.title = "";
   const h = await onLuma(site.pages);

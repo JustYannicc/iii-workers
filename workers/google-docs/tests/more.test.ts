@@ -1,9 +1,9 @@
 // Find, word count, headers' text, and the functions for what no Google API offers yet.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   countDocument,
@@ -26,7 +26,7 @@ const plannedIds = [...insertGaps, ...toolGaps, ...fileGaps].map(
   (contract) => contract.id
 );
 
-await test("find answers each match's range, tables included, and case matters only when asked", async () => {
+test("find answers each match's range, tables included, and case matters only when asked", async () => {
   const { run } = withConnect(functions(), google);
   const result = await run(call(findText, { document_id: "doc1", find: "l" }));
   assert.ok(result._tag === "Success");
@@ -53,7 +53,7 @@ await test("find answers each match's range, tables included, and case matters o
   ]);
 });
 
-await test("find refuses a pattern that is not a regular expression before asking Google", async () => {
+test("find refuses a pattern that is not a regular expression before asking Google", async () => {
   const { run, sent } = withConnect(functions(), google);
   const result = await run(
     call(findText, { document_id: "doc1", find: "(", regex: true })
@@ -62,7 +62,7 @@ await test("find refuses a pattern that is not a regular expression before askin
   assert.deepEqual(sent, []);
 });
 
-await test("count counts words and characters of the body, not images", async () => {
+test("count counts words and characters of the body, not images", async () => {
   const { run } = withConnect(functions(), google);
   const result = await run(call(countDocument, { document_id: "doc1" }));
   assert.ok(result._tag === "Success");
@@ -74,7 +74,7 @@ await test("count counts words and characters of the body, not images", async ()
   });
 });
 
-await test("text goes into a header from index 0 by its segment id, and bullets come off a range", async () => {
+test("text goes into a header from index 0 by its segment id, and bullets come off a range", async () => {
   const header = await once(insertText, {
     document_id: "doc1",
     index: 0,
@@ -94,7 +94,7 @@ await test("text goes into a header from index 0 by its segment id, and bullets 
   });
 });
 
-await test("every capability no API offers is a function that says so and names its route, asking Google nothing", async () => {
+test("every capability no API offers is a function that says so and names its route, asking Google nothing", async () => {
   assert.equal(plannedIds.length, 28);
   assert.ok(plannedIds.every((id) => id.startsWith("google-docs::")));
   assert.equal(new Set(plannedIds).size, plannedIds.length);
@@ -135,7 +135,7 @@ const withHeader = {
   status: 200,
 };
 
-await test("a header's text is read and found by its segment id, from index 0", async () => {
+test("a header's text is read and found by its segment id, from index 0", async () => {
   const { run } = withConnect(functions(), withHeader);
   const text = await run(
     call(getText, { document_id: "doc1", segment_id: "kix.h1" })
@@ -161,7 +161,7 @@ await test("a header's text is read and found by its segment id, from index 0", 
   );
 });
 
-await test("a pattern that would run for ever is stopped and named, and matched text is bounded", async () => {
+test("a pattern that would run for ever is stopped and named, and matched text is bounded", async () => {
   const slow = {
     body: {
       ...DOCUMENT,

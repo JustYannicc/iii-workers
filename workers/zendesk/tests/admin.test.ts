@@ -1,9 +1,9 @@
 // Zendesk's own credentials, listed and removed without ever coming back, and the capabilities
 // whose route is not built: each refuses with NotOffered, naming its route, and sends nothing.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   changePassword,
@@ -31,7 +31,7 @@ import {
 } from "../src/contracts.ts";
 import { ok, success, zendesk } from "./harness.ts";
 
-await test("API tokens, OAuth clients and their sign-ins are listed without a token or secret", async () => {
+test("API tokens, OAuth clients and their sign-ins are listed without a token or secret", async () => {
   const { run, sent } = zendesk({
     "GET /api/v2/api_tokens.json": ok({
       api_tokens: [
@@ -99,7 +99,7 @@ await test("API tokens, OAuth clients and their sign-ins are listed without a to
   });
 });
 
-await test("an API token is turned off before it is removed; a client and a sign-in are removed at once", async () => {
+test("an API token is turned off before it is removed; a client and a sign-in are removed at once", async () => {
   const { run, sent } = zendesk({
     "DELETE /api/v2/api_tokens/4.json": { body: null, status: 204 },
     "DELETE /api/v2/oauth/clients/9.json": { body: null, status: 204 },
@@ -129,7 +129,7 @@ await test("an API token is turned off before it is removed; a client and a sign
   assert.deepEqual(sent[0]?.body, { api_token: { active: false } });
 });
 
-await test("every capability without a built route refuses with its route and sends nothing", async () => {
+test("every capability without a built route refuses with its route and sends nothing", async () => {
   const { run, sent } = zendesk({});
   const store = "ZENDESK_PROOF";
   const results = await Promise.all([
@@ -169,7 +169,7 @@ await test("every capability without a built route refuses with its route and se
   assert.equal(sent.length, 0);
 });
 
-await test("a password is only ever named by reference", async () => {
+test("a password is only ever named by reference", async () => {
   const { run } = zendesk({});
   const result = await run(call(changePassword, { password: "hunter2" }));
   assert.ok(
@@ -177,7 +177,7 @@ await test("a password is only ever named by reference", async () => {
   );
 });
 
-await test("editing an API token or an OAuth client sends only what changes, and no secret comes back", async () => {
+test("editing an API token or an OAuth client sends only what changes, and no secret comes back", async () => {
   const { run, sent } = zendesk({
     "PUT /api/v2/api_tokens/4.json": ok({
       api_token: { active: false, description: "Reporting", id: 4 },

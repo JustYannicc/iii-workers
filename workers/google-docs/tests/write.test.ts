@@ -1,11 +1,11 @@
 // Edits on a test worker with a stand-in for connect: the batchUpdate request each one sends, and
 // what it makes of Google's replies. No engine, no connect, no Google.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { Schema } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   appendText,
@@ -43,7 +43,7 @@ const requestsOf = (sent: readonly { body?: unknown }[]) => {
   return Schema.decodeUnknownSync(Batch)(sent[0]?.body).requests;
 };
 
-await test("inserting text sends one insertText at the index, with the revision it must still be at", async () => {
+test("inserting text sends one insertText at the index, with the revision it must still be at", async () => {
   const { run, sent } = withConnect(functions(), edited());
   const result = await run(
     call(insertText, {
@@ -82,7 +82,7 @@ await test("inserting text sends one insertText at the index, with the revision 
   });
 });
 
-await test("appending goes to the end of the body, or of the tab named", async () => {
+test("appending goes to the end of the body, or of the tab named", async () => {
   const { run, sent } = withConnect(functions(), edited());
   await run(call(appendText, { document_id: "doc1", text: "End" }));
   await run(
@@ -106,7 +106,7 @@ await test("appending goes to the end of the body, or of the tab named", async (
   );
 });
 
-await test("replacing all text counts what changed, and a count Google leaves out is 0", async () => {
+test("replacing all text counts what changed, and a count Google leaves out is 0", async () => {
   const changed = withConnect(
     functions(),
     edited([{ replaceAllText: { occurrencesChanged: 3 } }])
@@ -143,7 +143,7 @@ await test("replacing all text counts what changed, and a count Google leaves ou
   assert.equal(nothing.success.occurrences_changed, 0);
 });
 
-await test("ranges go to Google as startIndex and endIndex, and an end before the start is refused", async () => {
+test("ranges go to Google as startIndex and endIndex, and an end before the start is refused", async () => {
   const { run, sent } = withConnect(functions(), edited());
   await run(
     call(deleteContent, { document_id: "doc1", end_index: 5, start_index: 2 })
@@ -158,7 +158,7 @@ await test("ranges go to Google as startIndex and endIndex, and an end before th
   assert.equal(sent.length, 1);
 });
 
-await test("styles name their own fields unless fields says which", async () => {
+test("styles name their own fields unless fields says which", async () => {
   const { run, sent } = withConnect(functions(), edited());
   await run(
     call(updateTextStyle, {
@@ -196,7 +196,7 @@ await test("styles name their own fields unless fields says which", async () => 
   ]);
 });
 
-await test("a style with nothing in it and no fields is refused before anything is sent", async () => {
+test("a style with nothing in it and no fields is refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions(), edited());
   const result = await run(
     call(updateTextStyle, {
@@ -210,7 +210,7 @@ await test("a style with nothing in it and no fields is refused before anything 
   assert.deepEqual(sent, []);
 });
 
-await test("edits that address no index still carry the revision they must be at", async () => {
+test("edits that address no index still carry the revision they must be at", async () => {
   const { run, sent } = withConnect(functions(), edited());
   await run(
     call(replaceAllText, {
@@ -240,7 +240,7 @@ await test("edits that address no index still carry the revision they must be at
   );
 });
 
-await test("bullets use the preset given, or plain discs", async () => {
+test("bullets use the preset given, or plain discs", async () => {
   const { run, sent } = withConnect(functions(), edited());
   await run(
     call(createBullets, { document_id: "doc1", end_index: 10, start_index: 1 })
@@ -268,7 +268,7 @@ await test("bullets use the preset given, or plain discs", async () => {
   );
 });
 
-await test("tables, images and page breaks go at the index given or the end of the body", async () => {
+test("tables, images and page breaks go at the index given or the end of the body", async () => {
   const { run, sent } = withConnect(
     functions(),
     edited([{ insertInlineImage: { objectId: "kix.image2" } }])
@@ -298,7 +298,7 @@ await test("tables, images and page breaks go at the index given or the end of t
   assert.equal(image.success.object_id, "kix.image2");
 });
 
-await test("an image address that is not http or https is refused before anything is sent", async () => {
+test("an image address that is not http or https is refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions(), edited());
   const result = await run(
     call(insertImage, { document_id: "doc1", uri: "file:///etc/passwd" })
@@ -307,7 +307,7 @@ await test("an image address that is not http or https is refused before anythin
   assert.deepEqual(sent, []);
 });
 
-await test("named ranges: created with an id, deleted and replaced by name or id, never both", async () => {
+test("named ranges: created with an id, deleted and replaced by name or id, never both", async () => {
   const create = withConnect(
     functions(),
     edited([{ createNamedRange: { namedRangeId: "kix.range2" } }])
@@ -366,7 +366,7 @@ await test("named ranges: created with an id, deleted and replaced by name or id
   assert.equal(sent.length, 2);
 });
 
-await test("batch-update passes Google's requests through and answers every reply", async () => {
+test("batch-update passes Google's requests through and answers every reply", async () => {
   const { run, sent } = withConnect(
     functions(),
     edited([{}, { createHeader: { headerId: "kix.header2" } }])
@@ -392,7 +392,7 @@ await test("batch-update passes Google's requests through and answers every repl
   assert.equal(empty._tag, "Failure");
 });
 
-await test("creating a document sends only its title and answers where to open it", async () => {
+test("creating a document sends only its title and answers where to open it", async () => {
   const { run, sent } = withConnect(functions(), {
     body: { documentId: "doc9", revisionId: "rev1", title: "Notes" },
     status: 200,
@@ -415,7 +415,7 @@ await test("creating a document sends only its title and answers where to open i
   });
 });
 
-await test("an edit at a revision that has moved on reaches the caller as Google's refusal", async () => {
+test("an edit at a revision that has moved on reaches the caller as Google's refusal", async () => {
   const { run } = withConnect(functions(), {
     body: {
       error: {

@@ -1,8 +1,8 @@
 // Merge requests and issues: lists, a view with approvals, comments on a line, replies.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   closeIssue,
@@ -24,7 +24,7 @@ import {
   user,
 } from "./fixtures.ts";
 
-await test("listing merge requests across GitLab means the account's assigned ones, open", async () => {
+test("listing merge requests across GitLab means the account's assigned ones, open", async () => {
   const { run, sent } = gitlab(ok([mergeRequest]));
   const result = await run(call(listMrs, { labels: ["bug", "p1"] }));
   assert.ok(result._tag === "Success");
@@ -52,7 +52,7 @@ await test("listing merge requests across GitLab means the account's assigned on
   assert.equal(inProject.sent[0]?.query?.scope, undefined);
 });
 
-await test("a merge request's view carries its pipeline and who approved it", async () => {
+test("a merge request's view carries its pipeline and who approved it", async () => {
   const { run } = gitlab((request) =>
     request.path.endsWith("/approvals")
       ? ok({ approvals_left: 1, approved_by: [{ user }] })
@@ -68,7 +68,7 @@ await test("a merge request's view carries its pipeline and who approved it", as
   assert.equal(result.success.head_pipeline?.status, "failed");
 });
 
-await test("a comment on a line is pinned to the versions of the diff it was written against", async () => {
+test("a comment on a line is pinned to the versions of the diff it was written against", async () => {
   const refs = { base_sha: "b", head_sha: "h", start_sha: "s" };
   const { run, sent } = gitlab((request) =>
     request.method === "GET"
@@ -133,7 +133,7 @@ await test("a comment on a line is pinned to the versions of the diff it was wri
   assert.equal(loose.sent.length, 0);
 });
 
-await test("a reply that also resolves answers first, then resolves the thread", async () => {
+test("a reply that also resolves answers first, then resolves the thread", async () => {
   const { run, sent } = gitlab(ok(discussion));
   const result = await run(
     call(replyMr, {
@@ -158,7 +158,7 @@ await test("a reply that also resolves answers first, then resolves the thread",
   );
 });
 
-await test("opening a merge request without a target opens it into the default branch", async () => {
+test("opening a merge request without a target opens it into the default branch", async () => {
   const { run, sent } = gitlab((request) =>
     request.method === "GET" ? ok(project) : ok(mergeRequest)
   );
@@ -178,7 +178,7 @@ await test("opening a merge request without a target opens it into the default b
   });
 });
 
-await test("merging once the pipeline passes names it both ways, for old and new GitLab", async () => {
+test("merging once the pipeline passes names it both ways, for old and new GitLab", async () => {
   const { run, sent } = gitlab(ok(mergeRequest));
   await run(
     call(mergeMr, {
@@ -196,7 +196,7 @@ await test("merging once the pipeline passes names it both ways, for old and new
   assert.equal(sent[0]?.method, "PUT");
 });
 
-await test("issues: the account's assigned ones by default, and a close with a comment comments first", async () => {
+test("issues: the account's assigned ones by default, and a close with a comment comments first", async () => {
   const issue = {
     assignees: [],
     author: user,

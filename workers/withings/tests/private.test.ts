@@ -3,13 +3,13 @@
 // which measurement a person said was theirs.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "node:test";
 
 import { request } from "connect/contracts";
 import { Effect, Layer, Predicate } from "effect";
 import type { WideEvent } from "evlog";
 import { drainPull } from "health/testing";
 import { call, eventText, implement, serve, testLayer } from "iii-effect";
+import { test } from "vitest";
 
 import {
   confirmMeasures,
@@ -29,7 +29,7 @@ import { fake, ok, withings, workerLayer } from "./fixtures.ts";
 process.env.III_DISABLE_TRACE_PAYLOADS = "0";
 const { payloadsOffTraces } = await import("iii-effect/private");
 
-await test("no wide event carries a measured value, a day measured, a device id or a time zone", async () => {
+test("no wide event carries a measured value, a day measured, a device id or a time zone", async () => {
   const events: WideEvent[] = [];
   const answer = fake();
   const connect = serve(
@@ -105,7 +105,7 @@ await test("no wide event carries a measured value, a day measured, a device id 
   }
 });
 
-await test("an answer Withings shapes differently names where, never the moment measured", async () => {
+test("an answer Withings shapes differently names where, never the moment measured", async () => {
   const stand = withings(
     ok({
       series: [
@@ -131,7 +131,7 @@ await test("an answer Withings shapes differently names where, never the moment 
   assert.match(result.failure.message, /hr\.\*/u);
 });
 
-await test("the worker keeps function payloads out of traces, whatever the environment says", async () => {
+test("the worker keeps function payloads out of traces, whatever the environment says", async () => {
   assert.equal(payloadsOffTraces(), true);
   assert.equal(process.env.III_DISABLE_TRACE_PAYLOADS, "1");
   const entry = await readFile(
@@ -147,7 +147,7 @@ await test("the worker keeps function payloads out of traces, whatever the envir
   assert.ok(first < entry.indexOf("runMain("), "before it serves anything");
 });
 
-await test("what a pull leaves out of the layer is counted by why on its wide event, as codes and counts", async () => {
+test("what a pull leaves out of the layer is counted by why on its wide event, as codes and counts", async () => {
   const events: WideEvent[] = [];
   const answer = fake({
     // A night with a state the layer has no stage for, and a segment that ends where it starts.

@@ -1,13 +1,13 @@
 // Annotations, read and written.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { createAnnotation, listAnnotations } from "../src/contracts.ts";
 import { grafana, ok } from "./harness.ts";
 
-await test("annotations are listed without Grafana's blanks: no panel, no end, no dashboard", async () => {
+test("annotations are listed without Grafana's blanks: no panel, no end, no dashboard", async () => {
   const { run, sent } = grafana({
     "GET /api/annotations": ok([
       {
@@ -60,7 +60,7 @@ await test("annotations are listed without Grafana's blanks: no panel, no end, n
   ]);
 });
 
-await test("an annotation is written at the time given, with only the fields given", async () => {
+test("an annotation is written at the time given, with only the fields given", async () => {
   const { run, sent } = grafana({
     "POST /api/annotations": ok({ id: 42, message: "Annotation added" }),
   });
@@ -76,7 +76,7 @@ await test("an annotation is written at the time given, with only the fields giv
   assert.deepEqual(result.success, { id: 42 });
 });
 
-await test("one end of a range alone is made whole, as Grafana filters only on both", async () => {
+test("one end of a range alone is made whole, as Grafana filters only on both", async () => {
   const { run, sent } = grafana({ "GET /api/annotations": ok([]) });
   const before = Date.now();
   await run(call(listAnnotations, { from: 500 }));

@@ -2,10 +2,10 @@
 // send, what they make of Jira's answers, which site they pick, and what their wide events hold.
 // No engine, no connect, no Atlassian.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import {
   ChoiceNotFound,
@@ -30,7 +30,7 @@ import {
 } from "../src/contracts.ts";
 import { ok, worker } from "./worker.ts";
 
-await test("the sites are the account's, and a call goes to the one site under its cloud id", async () => {
+test("the sites are the account's, and a call goes to the one site under its cloud id", async () => {
   const { run, sent } = worker();
   assert.deepEqual(ok(await run(call(listSites, { account: "work" }))), {
     sites: [
@@ -47,7 +47,7 @@ await test("the sites are the account's, and a call goes to the one site under i
   assert.equal(sent[1]?.method, "POST");
 });
 
-await test("a search answers each issue as a list shows it, with where to open it", async () => {
+test("a search answers each issue as a list shows it, with where to open it", async () => {
   const { run } = worker();
   const found = ok(
     await run(call(searchIssues, { jql: "project = PROJ", limit: 10 }))
@@ -74,7 +74,7 @@ await test("a search answers each issue as a list shows it, with where to open i
   });
 });
 
-await test("a search pages with Jira's token and passes extra fields through", async () => {
+test("a search pages with Jira's token and passes extra fields through", async () => {
   const { run, jira } = worker();
   for (const summary of ["Two", "Three"]) {
     jira.answer({
@@ -111,7 +111,7 @@ await test("a search pages with Jira's token and passes extra fields through", a
   assert.equal(second.next_page_token, null);
 });
 
-await test("an issue reads with its description as text", async () => {
+test("an issue reads with its description as text", async () => {
   const { run } = worker();
   const issue = ok(await run(call(getIssue, { key: "PROJ-1" })));
   assert.equal(issue.description, "The roof leaks.");
@@ -120,7 +120,7 @@ await test("an issue reads with its description as text", async () => {
   assert.equal(issue.parent, null);
 });
 
-await test("creating an issue sends its fields in Jira's shape and answers where it is", async () => {
+test("creating an issue sends its fields in Jira's shape and answers where it is", async () => {
   const { run, sent } = worker();
   const created = ok(
     await run(
@@ -171,7 +171,7 @@ await test("creating an issue sends its fields in Jira's shape and answers where
   assert.deepEqual(read.labels, ["roof"]);
 });
 
-await test("Jira's refusal of a create reaches the caller", async () => {
+test("Jira's refusal of a create reaches the caller", async () => {
   const { run } = worker();
   const result = await run(
     call(createIssue, { issue_type: "Epic", project: "PROJ", summary: "x" })
@@ -182,7 +182,7 @@ await test("Jira's refusal of a create reaches the caller", async () => {
   assert.equal(result.failure.status, 400);
 });
 
-await test("an update sends only the fields given, and null unassigns", async () => {
+test("an update sends only the fields given, and null unassigns", async () => {
   const { run, sent, jira } = worker();
   ok(
     await run(
@@ -205,7 +205,7 @@ await test("an update sends only the fields given, and null unassigns", async ()
   assert.equal(jira.issues.get("PROJ-1")?.fields.summary, "Fix the whole roof");
 });
 
-await test("a transition is found by the status it moves to, and carries its comment", async () => {
+test("a transition is found by the status it moves to, and carries its comment", async () => {
   const { run, sent, jira } = worker();
   const moved = ok(
     await run(
@@ -247,7 +247,7 @@ await test("a transition is found by the status it moves to, and carries its com
   });
 });
 
-await test("a transition the issue does not offer fails naming the ones it does", async () => {
+test("a transition the issue does not offer fails naming the ones it does", async () => {
   const { run, sent } = worker();
   const result = await run(
     call(transitionIssue, { key: "PROJ-1", to: "Archived" })
@@ -261,7 +261,7 @@ await test("a transition the issue does not offer fails naming the ones it does"
   assert.equal(listed.transitions.length, 3);
 });
 
-await test("comments are added, listed newest first, changed and deleted", async () => {
+test("comments are added, listed newest first, changed and deleted", async () => {
   const { run } = worker();
   const first = ok(
     await run(call(createComment, { key: "PROJ-1", text: "First" }))
@@ -289,7 +289,7 @@ await test("comments are added, listed newest first, changed and deleted", async
   assert.equal(after.next_start_at, null);
 });
 
-await test("deleting an issue sends deleteSubtasks and the issue is gone", async () => {
+test("deleting an issue sends deleteSubtasks and the issue is gone", async () => {
   const { run, sent } = worker();
   assert.deepEqual(ok(await run(call(deleteIssue, { key: "PROJ-1" }))), {
     key: "PROJ-1",
@@ -303,7 +303,7 @@ await test("deleting an issue sends deleteSubtasks and the issue is gone", async
   );
 });
 
-await test("create metadata: the project's types, and a type's fields by its name", async () => {
+test("create metadata: the project's types, and a type's fields by its name", async () => {
   const { run } = worker();
   const types = ok(await run(call(listIssueTypes, { project: "PROJ" })));
   assert.deepEqual(types.issue_types[0], {
@@ -332,7 +332,7 @@ await test("create metadata: the project's types, and a type's fields by its nam
   );
 });
 
-await test("projects and people are found", async () => {
+test("projects and people are found", async () => {
   const { run } = worker();
   const projects = ok(await run(call(listProjects, { query: "proj" })));
   assert.deepEqual(projects, {
@@ -345,7 +345,7 @@ await test("projects and people are found", async () => {
   ]);
 });
 
-await test("with several sites a call names one, or the default_site setting picks it", async () => {
+test("with several sites a call names one, or the default_site setting picks it", async () => {
   const several = worker({ sites: 2 });
   const unnamed = await several.run(call(getIssue, { key: "PROJ-1" }));
   assert.ok(
@@ -370,14 +370,14 @@ await test("with several sites a call names one, or the default_site setting pic
   assert.equal(issue.url, "https://example2.atlassian.net/browse/PROJ-1");
 });
 
-await test("a key that is not a key never becomes part of an address", async () => {
+test("a key that is not a key never becomes part of an address", async () => {
   const { run, sent } = worker();
   const result = await run(call(getIssue, { key: "../myself" }));
   assert.equal(result._tag, "Failure");
   assert.deepEqual(sent, []);
 });
 
-await test("wide events carry keys and the site, never an issue's or a comment's text", async () => {
+test("wide events carry keys and the site, never an issue's or a comment's text", async () => {
   const { run, events } = worker();
   ok(
     await run(
@@ -406,7 +406,7 @@ await test("wide events carry keys and the site, never an issue's or a comment's
   assert.match(written, /"issue":"PROJ-2"/u);
 });
 
-await test("an API token account serves the same functions: its site by name, never a site list", async () => {
+test("an API token account serves the same functions: its site by name, never a site list", async () => {
   const unnamed = worker({ token: true });
   const refused = await unnamed.run(call(getIssue, { key: "PROJ-1" }));
   assert.ok(
@@ -447,7 +447,7 @@ await test("an API token account serves the same functions: its site by name, ne
   );
 });
 
-await test("a token account lists the default_site as its site, and nothing without one", async () => {
+test("a token account lists the default_site as its site, and nothing without one", async () => {
   const bare = worker({ token: true });
   assert.deepEqual(ok(await bare.run(call(listSites, {}))), { sites: [] });
   const preferring = worker({ default_site: "example", token: true });
@@ -460,7 +460,7 @@ await test("a token account lists the default_site as its site, and nothing with
   assert.deepEqual(preferring.sent, []);
 });
 
-await test("connect not answering fails the call and is not remembered: a token never lists sites", async () => {
+test("connect not answering fails the call and is not remembered: a token never lists sites", async () => {
   const { connectAnswers, run, sent } = worker({ token: true });
   connectAnswers.down = true;
   const away = await run(call(getIssue, { key: "PROJ-1", site: "example" }));
@@ -472,7 +472,7 @@ await test("connect not answering fails the call and is not remembered: a token 
   );
 });
 
-await test("without a default account a call fails with connect's AccountNotFound, which carries the link", async () => {
+test("without a default account a call fails with connect's AccountNotFound, which carries the link", async () => {
   const { run } = worker({ noDefault: true });
   const result = await run(call(getIssue, { key: "PROJ-1" }));
   assert.ok(

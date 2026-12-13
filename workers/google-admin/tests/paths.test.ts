@@ -1,10 +1,10 @@
 // Whatever a caller gives that lands in a path stays one segment of it, and the few inputs that
 // change what is sent are read the way Google expects.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   addMember,
@@ -31,14 +31,14 @@ const refused = async (
   assert.deepEqual(sent, []);
 };
 
-await test("an org unit path with a dot segment, or not starting at the root, never reaches connect", async () => {
+test("an org unit path with a dot segment, or not starting at the root, never reaches connect", async () => {
   for (const org_unit of ["/Sales/../x", "/..", "Sales", "/Sales//x"]) {
     // oxlint-disable-next-line no-await-in-loop -- one stand-in at a time keeps what each sent apart
     await refused(async (run) => await run(call(getOrgUnit, { org_unit })));
   }
 });
 
-await test("ids of only dots never reach connect", async () => {
+test("ids of only dots never reach connect", async () => {
   await refused(
     async (run) => await run(call(deleteFeature, { feature: ".." }))
   );
@@ -49,7 +49,7 @@ await test("ids of only dots never reach connect", async () => {
   );
 });
 
-await test("a name is escaped into one segment, and a slash in it is refused", async () => {
+test("a name is escaped into one segment, and a slash in it is refused", async () => {
   const { run, sent } = withConnect(served, { body: null, status: 204 });
   await run(call(deleteFeature, { feature: "Projector a+b?" }));
   assert.equal(
@@ -61,13 +61,13 @@ await test("a name is escaped into one segment, and a slash in it is refused", a
   );
 });
 
-await test("a new member is named by address, as Google requires", async () => {
+test("a new member is named by address, as Google requires", async () => {
   await refused(
     async (run) => await run(call(addMember, { group: "g1", member: "1002" }))
   );
 });
 
-await test("changing only how a member gets mail keeps their role, by a full update", async () => {
+test("changing only how a member gets mail keeps their role, by a full update", async () => {
   const { run, sent } = withConnect(served, {
     body: {
       delivery_settings: "ALL_MAIL",
@@ -94,7 +94,7 @@ await test("changing only how a member gets mail keeps their role, by a full upd
   });
 });
 
-await test("conditions Google puts on a write are checked before anyone approves it", async () => {
+test("conditions Google puts on a write are checked before anyone approves it", async () => {
   await refused(
     async (run) =>
       await run(
@@ -121,7 +121,7 @@ await test("conditions Google puts on a write are checked before anyone approves
   );
 });
 
-await test("Google takes at most 50 devices to move at once", async () => {
+test("Google takes at most 50 devices to move at once", async () => {
   const devices = Array.from({ length: 51 }, (_, index) => `d${index}`);
   await refused(
     async (run) => await run(call(moveChromeOs, { devices, org_unit: "/" }))

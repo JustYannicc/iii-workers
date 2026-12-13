@@ -1,7 +1,6 @@
 // The feed's functions on a test worker: the audible worker and iii's storage stand in, iii's state
 // is the test layer's own. What a book's record goes through: copying, ready, failed, taken out.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   downloadBook,
@@ -13,6 +12,7 @@ import { Effect, Layer } from "effect";
 import { call, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
+import { test } from "vitest";
 
 import {
   addBookLive,
@@ -167,7 +167,7 @@ const worker = (state: World, options: Partial<typeof defaults> = {}) => {
     await Effect.runPromise(Effect.result(effect).pipe(Effect.provide(layer)));
 };
 
-await test("adding a book records it copying, then ready with its own feed address", async () => {
+test("adding a book records it copying, then ready with its own feed address", async () => {
   const state = world({ readyAfter: 2 });
   const run = worker(state);
   const result = await run(
@@ -207,7 +207,7 @@ await test("adding a book records it copying, then ready with its own feed addre
   assert.equal(result.success.listed.books.length, 1);
 });
 
-await test("a copy Audible refuses is recorded failed, with its reason", async () => {
+test("a copy Audible refuses is recorded failed, with its reason", async () => {
   const state = world({ failing: new Set(["B000000002"]) });
   const run = worker(state);
   const result = await run(
@@ -228,7 +228,7 @@ await test("a copy Audible refuses is recorded failed, with its reason", async (
   assert.match(result.success.listed.books[0]?.reason ?? "", /did not grant/u);
 });
 
-await test("files already in storage come into the feeds without Audible; missing ones are refused", async () => {
+test("files already in storage come into the feeds without Audible; missing ones are refused", async () => {
   const state = world({
     stored: new Set([
       "media/imported/B0EXAMPLE2/000.mp3",
@@ -275,7 +275,7 @@ await test("files already in storage come into the feeds without Audible; missin
   assert.ok(bad._tag === "Failure" && bad.failure instanceof MissingFile);
 });
 
-await test("a book taken out stays out of the sync, and its files go only when asked", async () => {
+test("a book taken out stays out of the sync, and its files go only when asked", async () => {
   const state = world({ library: ["B000000003"] });
   const run = worker(state, { copy: "all" });
   const result = await run(
@@ -303,7 +303,7 @@ await test("a book taken out stays out of the sync, and its files go only when a
   assert.equal(state.downloads.get("B000000003"), 1, "not copied again");
 });
 
-await test("with copy all, a sync starts at most parallelCopies books and the rest wait", async () => {
+test("with copy all, a sync starts at most parallelCopies books and the rest wait", async () => {
   const state = world({
     library: ["B000000011", "B000000012", "B000000013"],
     readyAfter: 99,
@@ -330,7 +330,7 @@ const purchase = (asin: string, kind: "owned" | "plus") => ({
   input: { account: "us", asin, authors: [], kind, title: `Book ${asin}` },
 });
 
-await test("a new book from Audible is copied at once, unless it is a Plus loan or copying is off", async () => {
+test("a new book from Audible is copied at once, unless it is a Plus loan or copying is off", async () => {
   const state = world();
   const on = worker(state);
   const result = await on(
@@ -351,7 +351,7 @@ await test("a new book from Audible is copied at once, unless it is a Plus loan 
   assert.ok(none._tag === "Success" && !none.success.started);
 });
 
-await test("any refusal from the audible worker marks the book failed with its reason, freeing its place", async () => {
+test("any refusal from the audible worker marks the book failed with its reason, freeing its place", async () => {
   const state = world({ refusing: new Set(["B000000031"]) });
   const run = worker(state);
   const result = await run(
@@ -366,7 +366,7 @@ await test("any refusal from the audible worker marks the book failed with its r
   assert.match(book?.reason ?? "", /403/u);
 });
 
-await test("a purchase event for a book already in the feeds leaves it as it is", async () => {
+test("a purchase event for a book already in the feeds leaves it as it is", async () => {
   const state = world();
   const run = worker(state);
   const result = await run(

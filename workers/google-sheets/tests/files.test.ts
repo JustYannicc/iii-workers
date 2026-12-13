@@ -1,10 +1,10 @@
 // A spreadsheet as a Drive file: until its route is built, each function fails with NotOffered
 // naming it, and sends nothing; inputs Google would refuse are refused first.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   addComment,
@@ -20,7 +20,7 @@ import {
 } from "../src/contracts.ts";
 import { functions, ID } from "./harness.ts";
 
-await test("every Drive-side function refuses with its route, and sends nothing", async () => {
+test("every Drive-side function refuses with its route, and sends nothing", async () => {
   const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
   const results = [
     await run(call(copySpreadsheet, { spreadsheet_id: ID })),
@@ -70,7 +70,7 @@ await test("every Drive-side function refuses with its route, and sends nothing"
   assert.equal(sent.length, 0);
 });
 
-await test("inputs that name two things, or leave out what a mode needs, are refused as invalid", async () => {
+test("inputs that name two things, or leave out what a mode needs, are refused as invalid", async () => {
   const { run } = withConnect(functions(), { body: {}, status: 200 });
   const results = [
     await run(
