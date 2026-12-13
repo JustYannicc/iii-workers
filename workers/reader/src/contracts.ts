@@ -191,7 +191,8 @@ export const read = defineFunction({
     "Deprecated where web's page_reader setting names this worker: there, read a link with web::fetch and format markdown. Reads one http(s) link and returns what it says as Markdown: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X. It answers status done with the text, its title, url and kind, or status working when the read takes longer than wait_seconds (a long video takes minutes): call again at once with the same link, as often as needed; each call waits up to wait_seconds and joins the same read, nothing is started twice. A long text comes in parts: while next_offset is not null, call again with offset set to it. Check complete, paywalled and warnings before relying on the text. It fails with ReadFailed and a reason: not_a_link (it does not search), blocked_address, not_found, refused (sign-in, bot check, consent wall), no_text (a scan, a live stream), too_large, timeout, unavailable (a worker or tool is missing: call reader::status) or failed. A failure is remembered for a short while; pass fresh: true to try again.",
   error: ReadFailed,
   id: "reader::read",
-  readOnly: true,
+  // It keeps what it read as a cache on the worker's own disk, and reaches nobody else.
+  onBehalf: "nobody_else",
   input: Input,
   output: Schema.Union([Done, Working]),
 });
@@ -295,7 +296,8 @@ export const fetch = defineFunction({
   description:
     "The web worker's page reader. web::fetch asks it in page-reading mode when web's page_reader setting names this worker; it answers with web::fetch's envelope, or passes. Call web::fetch, not this.",
   id: "reader::web::fetch",
-  readOnly: true,
+  // It keeps what it read as a cache on the worker's own disk, and reaches nobody else.
+  onBehalf: "nobody_else",
   input: FetchRequest,
   internal: true,
   output: Schema.Union([Read, StillReading, Unread, Pass]),

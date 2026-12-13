@@ -26,6 +26,7 @@ import { Store } from "./kept.ts";
 import type { Shelf } from "./kept.ts";
 import { notHeld } from "./network.ts";
 import { Progress } from "./progress.ts";
+import { onLogs } from "./redact.ts";
 import { settings } from "./settings.ts";
 import { Storage } from "./storage.ts";
 import type { Trouble } from "./trouble.ts";
@@ -95,7 +96,7 @@ const answer = <A extends { readonly cached: boolean }, R>(
     const store = yield* Store;
     const { fn, id, input, subject } = asked;
     const fresh = input.fresh === true;
-    log.set({ media: { fresh, id, subject } });
+    log.set({ media: { fresh, id, subject: onLogs(subject) } });
 
     if (fresh) {
       yield* jobs.forget(id, FRESH);

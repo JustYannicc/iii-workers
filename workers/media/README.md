@@ -181,7 +181,7 @@ YouTube and many video sites refuse datacenter addresses with a "sign in to conf
 
 ## Observability
 
-- **Every call** is one wide event (`action: "media::transcript"` and so on): what was asked and answered, with `media.id`, `media.subject`, `media.status`, `media.cached`, `media.started`.
+- **Every call** is one wide event (`action: "media::transcript"` and so on): what was asked and answered, with `media.id`, `media.subject` (a link as its host and a short hash, a stored file as a hash: never the whole address or file name), `media.status`, `media.cached`, `media.started`.
 - **Every job actually done** is one more (`action: "media.job"`), in the trace of the call that started it: each step with its time and what it gave, and how the job ended. A job that outlives its caller ends there.
 - **`media::on-job`** carries each stage and the end to observers, and each raise is a wide event of its own.
 
