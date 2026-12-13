@@ -153,13 +153,17 @@ await test("a templated path is filled in as connect fills it, and recorded and 
   );
 });
 
-await test("a template connect would refuse fails as it would on the engine", async () => {
+await test("a template connect would refuse is recorded as asked and fails as it would on the engine", async () => {
   const { run, sent } = withConnect(titled, { body: {}, status: 200 });
   const result = await run(
     call(byTitle, { params: { other: "x" } }).pipe(Effect.exit)
   );
   assert.ok(result._tag === "Success" && result.success._tag === "Failure");
-  assert.deepEqual(sent, []);
+  // Recorded as asked, as a path connect refuses is, and answered with the refusal.
+  assert.deepEqual(
+    sent.map((each) => each.path),
+    ["/v1/notes/{title}"]
+  );
 });
 
 await test("a request without params reaches connect exactly as before: no params key, the path as given", async () => {

@@ -103,16 +103,16 @@ export const withConnect = (
     implement(request, (input) =>
       Effect.gen(function* standIn() {
         // A templated path is filled in as connect fills it, and refused where connect would
-        // refuse it; what was sent is recorded, and answered, with the path filled in.
+        // refuse it; what was asked is recorded first, with the path filled in where it can be.
+        const filled = filledIn(input);
+        const one = filled.ok ? filled.sent : input;
+        sent.push(one);
         if (at !== undefined) {
           yield* urlOf(at, input);
         }
-        const filled = filledIn(input);
         if (!filled.ok) {
           return yield* new RequestRefused({ reason: filled.reason });
         }
-        const one = filled.sent;
-        sent.push(one);
         const reply = typeof answer === "function" ? answer(one) : answer;
         if (isFailure(reply)) {
           return yield* Effect.fail(reply);
