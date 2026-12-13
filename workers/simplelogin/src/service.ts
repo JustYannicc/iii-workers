@@ -8,6 +8,7 @@ import {
 } from "connect/service";
 import type { ServiceCall } from "connect/service";
 import { Effect, Schema } from "effect";
+import { flow } from "effect/Function";
 import { EvlogLogger } from "iii-effect";
 
 const kit = defineService({
@@ -39,6 +40,20 @@ const ADDRESS = /[^\s<>"'(),;:]*@[^\s<>"'(),;:]*/gu;
 export const hideAddresses = (text: string) =>
   text.replaceAll(ADDRESS, "<address>");
 
+/** Send a request as an account; a non-2xx answer is `ServiceRefused`, its reason without addresses. */
+export const send = (input: ServiceCall) =>
+  kit.send(input).pipe(
+    Effect.catchTag("ServiceRefused", (refused) =>
+      Effect.fail(
+        new ServiceRefused({
+          reason: hideAddresses(refused.reason),
+          service: refused.service,
+          status: refused.status,
+        })
+      )
+    )
+  );
+
 // A failure's message lands on the invocation's wide event, and SimpleLogin's refusals name
 // addresses ("alias … already exists", "Incorrect mailbox, please recheck …"), as can a decoding
 // failure that quotes what it read. Both reach the caller and the event without them.
@@ -46,8 +61,9 @@ export const service = {
   ...kit,
   /** Decode an answer with the function's schema; a mismatch is `UnexpectedAnswer`. */
   as: <A>(schema: Schema.Codec<A, unknown>) =>
-    Effect.flatMap((body: unknown) =>
-      Schema.decodeUnknownEffect(schema)(body).pipe(
+    Effect.flatMap(
+      flow(
+        Schema.decodeUnknownEffect(schema),
         Effect.mapError(
           (issue) =>
             new UnexpectedAnswer({
@@ -57,20 +73,14 @@ export const service = {
         )
       )
     ),
-  /** Send a request as an account; a non-2xx answer is `ServiceRefused`, its reason without addresses. */
-  send: (input: ServiceCall) =>
-    kit.send(input).pipe(
-      Effect.catchTag("ServiceRefused", (refused) =>
-        Effect.fail(
-          new ServiceRefused({
-            reason: hideAddresses(refused.reason),
-            service: refused.service,
-            status: refused.status,
-          })
-        )
-      )
-    ),
+  send,
 };
+
+/** An account as a describe line names it to the person approving. */
+export const accountName = (account: string | undefined) =>
+  account === undefined
+    ? "the default SimpleLogin account"
+    : `SimpleLogin account ${account}`;
 
 /** Puts what a function learned on its wide event, under simplelogin; undefined fields are left off. */
 export const note = (

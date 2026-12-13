@@ -2,7 +2,7 @@
 // activity and contacts, the notifications, the mailboxes, the custom domains.
 import { Effect, Schema } from "effect";
 
-import { service } from "./service.ts";
+import { send, service } from "./service.ts";
 import {
   Activity,
   Alias,
@@ -30,14 +30,12 @@ const Options = Schema.Struct({
 
 /** Alias options, for a host name when given. */
 export const options = (account: Account, hostname?: string) =>
-  service
-    .send({
-      account,
-      method: "GET",
-      path: "/api/v5/alias/options",
-      query: { hostname },
-    })
-    .pipe(service.as(Options));
+  send({
+    account,
+    method: "GET",
+    path: "/api/v5/alias/options",
+    query: { hostname },
+  }).pipe(service.as(Options));
 
 /** One page of aliases: all, or one kind, or those matching a search. */
 export const aliasesPage = (
@@ -52,75 +50,73 @@ export const aliasesPage = (
     readonly query?: string | undefined;
   }
 ) =>
-  service
-    .send({
-      account,
-      // A search goes in the body, which SimpleLogin takes on POST as well as GET.
-      ...(query === undefined
-        ? { method: "GET" as const }
-        : { body: { query }, method: "POST" as const }),
-      path: "/api/v2/aliases",
-      query: { page_id: page, ...(only === undefined ? {} : { [only]: true }) },
-    })
-    .pipe(service.as(Schema.Struct({ aliases: Schema.Array(Alias) })));
+  send({
+    account,
+    // A search goes in the body, which SimpleLogin takes on POST as well as GET.
+    ...(query === undefined
+      ? { method: "GET" as const }
+      : { body: { query }, method: "POST" as const }),
+    path: "/api/v2/aliases",
+    query:
+      only === undefined ? { page_id: page } : { [only]: true, page_id: page },
+  }).pipe(service.as(Schema.Struct({ aliases: Schema.Array(Alias) })));
 
-export const aliasPath = (id: number) => `/api/aliases/${id}`;
+/**
+ * An alias's address under the API, and what follows it: the id is a param connect fills in, so
+ * the request's span names only the template.
+ */
+export const aliasAt = (
+  id: number,
+  rest: "" | "/activities" | "/contacts" | "/toggle" = ""
+) => ({ params: { id }, path: `/api/aliases/{id}${rest}` });
 
 /** One page of an alias's activity, newest first. */
 export const activitiesPage = (account: Account, id: number, page: number) =>
-  service
-    .send({
-      account,
-      method: "GET",
-      path: `${aliasPath(id)}/activities`,
-      query: { page_id: page },
-    })
-    .pipe(
-      service.as(Schema.Struct({ activities: Schema.Array(Activity) })),
-      Effect.map(({ activities }) => activities)
-    );
+  send({
+    account,
+    method: "GET",
+    ...aliasAt(id, "/activities"),
+    query: { page_id: page },
+  }).pipe(
+    service.as(Schema.Struct({ activities: Schema.Array(Activity) })),
+    Effect.map(({ activities }) => activities)
+  );
 
 /** One page of an alias's contacts, newest first. */
 export const contactsPage = (account: Account, aliasId: number, page: number) =>
-  service
-    .send({
-      account,
-      method: "GET",
-      path: `${aliasPath(aliasId)}/contacts`,
-      query: { page_id: page },
-    })
-    .pipe(
-      service.as(Schema.Struct({ contacts: Schema.Array(Contact) })),
-      Effect.map(({ contacts }) => contacts)
-    );
+  send({
+    account,
+    method: "GET",
+    ...aliasAt(aliasId, "/contacts"),
+    query: { page_id: page },
+  }).pipe(
+    service.as(Schema.Struct({ contacts: Schema.Array(Contact) })),
+    Effect.map(({ contacts }) => contacts)
+  );
 
 /** One page of notifications, unread first, newest first; `more` when another follows. */
 export const notificationsPage = (account: Account, page: number) =>
-  service
-    .send({
-      account,
-      method: "GET",
-      path: "/api/notifications",
-      query: { page },
-    })
-    .pipe(
-      service.as(
-        Schema.Struct({
-          more: Schema.Boolean,
-          notifications: Schema.Array(Notification),
-        })
-      )
-    );
+  send({
+    account,
+    method: "GET",
+    path: "/api/notifications",
+    query: { page },
+  }).pipe(
+    service.as(
+      Schema.Struct({
+        more: Schema.Boolean,
+        notifications: Schema.Array(Notification),
+      })
+    )
+  );
 
 export const readAlias = (account: Account, id: number) =>
-  service
-    .send({ account, method: "GET", path: aliasPath(id) })
-    .pipe(service.as(Alias));
+  send({ account, method: "GET", ...aliasAt(id) }).pipe(service.as(Alias));
 
 export const mailboxes = (account: Account) =>
-  service
-    .send({ account, method: "GET", path: "/api/v2/mailboxes" })
-    .pipe(service.as(Schema.Struct({ mailboxes: Schema.Array(Mailbox) })));
+  send({ account, method: "GET", path: "/api/v2/mailboxes" }).pipe(
+    service.as(Schema.Struct({ mailboxes: Schema.Array(Mailbox) }))
+  );
 
 // The docs show a bare list; SimpleLogin's code answers { custom_domains: [...] }. Both are read.
 const Domains = Schema.Union([
@@ -129,7 +125,7 @@ const Domains = Schema.Union([
 ]);
 
 export const domains = (account: Account) =>
-  service.send({ account, method: "GET", path: "/api/custom_domains" }).pipe(
+  send({ account, method: "GET", path: "/api/custom_domains" }).pipe(
     service.as(Domains),
     Effect.map((found) =>
       "custom_domains" in found ? found.custom_domains : found

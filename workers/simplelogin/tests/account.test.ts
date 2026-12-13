@@ -2,9 +2,10 @@
 // test worker with connect standing in and a small SimpleLogin behind it.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { NeedsPersonApproval } from "person-approval/contract";
+import { test } from "vitest";
 
 import {
   changePassword,
@@ -25,9 +26,9 @@ import {
   updateSettings,
   upgradePlan,
 } from "../src/contracts.ts";
-import { standIn, success } from "./support.ts";
+import { fromSession, gate, standIn, success } from "./support.ts";
 
-await test("the account says who it is, its plan and limits, and its totals", async () => {
+test("the account says who it is, its plan and limits, and its totals", async () => {
   const { run } = standIn();
   assert.deepEqual(success(await run(call(getAccount, {}))), {
     can_create_alias: true,
@@ -42,10 +43,34 @@ await test("the account says who it is, its plan and limits, and its totals", as
   });
 });
 
-await test("a mailbox is added unverified, made the default, and the old default can then go", async () => {
+test("a mailbox is added and changed only on the person's approval of exactly that call", async () => {
   const { run, sent } = standIn();
+  gate.clear();
+  const unasked = await run(
+    call(createMailbox, { email: "new@example.com" }, fromSession)
+  );
+  assert.ok(
+    unasked._tag === "Failure" &&
+      unasked.failure instanceof NeedsPersonApproval,
+    "no approval, no mailbox"
+  );
+  gate.allow(createMailbox, { email: "new@example.com" }, "s_1");
+  const other = await run(
+    call(createMailbox, { email: "someone@example.org" }, fromSession)
+  );
+  assert.ok(
+    other._tag === "Failure" && other.failure instanceof NeedsPersonApproval,
+    "an approval is for its own arguments"
+  );
+  assert.deepEqual(sent, []);
+});
+
+test("a mailbox is added unverified, made the default, and the old default can then go", async () => {
+  const { run, sent } = standIn();
+  gate.clear();
+  gate.allow(createMailbox, { email: "new@example.com" }, "s_1");
   const added = success(
-    await run(call(createMailbox, { email: "new@example.com" }))
+    await run(call(createMailbox, { email: "new@example.com" }, fromSession))
   );
   assert.deepEqual(added, {
     default: false,
@@ -53,8 +78,9 @@ await test("a mailbox is added unverified, made the default, and the old default
     id: added.id,
     verified: false,
   });
+  gate.allow(updateMailbox, { default: true, id: added.id }, "s_1");
   const made = success(
-    await run(call(updateMailbox, { default: true, id: added.id }))
+    await run(call(updateMailbox, { default: true, id: added.id }, fromSession))
   );
   assert.equal(made.default, true);
   assert.deepEqual(
@@ -73,7 +99,7 @@ await test("a mailbox is added unverified, made the default, and the old default
   assert.deepEqual(sent.at(-1)?.body, { transfer_aliases_to: -1 });
 });
 
-await test("custom domains are read from SimpleLogin's wrapped answer", async () => {
+test("custom domains are read from SimpleLogin's wrapped answer", async () => {
   const { run } = standIn();
   const { domains } = success(await run(call(listDomains, {})));
   assert.deepEqual(
@@ -82,7 +108,7 @@ await test("custom domains are read from SimpleLogin's wrapped answer", async ()
   );
 });
 
-await test("settings come with the domains random aliases can use, and only given fields change", async () => {
+test("settings come with the domains random aliases can use, and only given fields change", async () => {
   const { run, sent } = standIn();
   const before = success(await run(call(getSettings, {})));
   assert.deepEqual(
@@ -97,14 +123,14 @@ await test("settings come with the domains random aliases can use, and only give
   assert.deepEqual(sent.at(-1)?.body, { alias_generator: "uuid" });
 });
 
-await test("notifications page by SimpleLogin's more", async () => {
+test("notifications page by SimpleLogin's more", async () => {
   const { run } = standIn();
   const found = success(await run(call(listNotifications, {})));
   assert.equal(found.next_page, null);
   assert.equal(found.notifications[0]?.title, null);
 });
 
-await test("what the API cannot do refuses with its route, and what only the person does refuses with why; neither sends", async () => {
+test("what the API cannot do refuses with its route, and what only the person does refuses with why; neither sends", async () => {
   const { run, sent } = standIn();
   const domain = await run(call(createDomain, { domain: "example.net" }));
   assert.ok(domain._tag === "Failure" && domain.failure instanceof NotOffered);
@@ -121,17 +147,26 @@ await test("what the API cannot do refuses with its route, and what only the per
   assert.deepEqual(sent, []);
 });
 
-await test("exactly the functions that change nothing are read-only and open to agents, and every event and its poll is denied", async () => {
+test("exactly the functions that change nothing are read-only and open to agents, and every event and its poll is denied", async () => {
   const exported: readonly unknown[] = Object.values(
     await import("../src/contracts.ts")
   );
-  const all = exported.filter(
-    (value): value is { id: string; private?: boolean; readOnly?: boolean } =>
-      typeof value === "object" &&
-      value !== null &&
-      "id" in value &&
-      typeof value.id === "string"
-  );
+  const all = exported
+    .filter(
+      (
+        value
+      ): value is {
+        id: string;
+        internal?: boolean;
+        private?: boolean;
+        readOnly?: boolean;
+      } =>
+        typeof value === "object" &&
+        value !== null &&
+        "id" in value &&
+        typeof value.id === "string"
+    )
+    .filter(({ internal }) => internal !== true);
   const permissions = await readFile(
     new URL("../iii-permissions.yaml", import.meta.url),
     "utf-8"
@@ -149,7 +184,7 @@ await test("exactly the functions that change nothing are read-only and open to 
           /^ {2}- "!(?<id>simplelogin::\S+)"$/u.exec(line)?.groups?.id ?? []
       )
   );
-  const events = all.filter((one) => one.private === true).map(({ id }) => id);
+  const events = all.flatMap((fn) => (fn.private === true ? [fn.id] : []));
   assert.equal(all.length - events.length, 35);
   assert.equal(events.length, 4);
   for (const event of events) {
@@ -157,14 +192,11 @@ await test("exactly the functions that change nothing are read-only and open to 
   }
   assert.deepEqual(
     open.toSorted(),
-    all
-      .filter((one) => one.readOnly === true)
-      .map((one) => one.id)
-      .toSorted()
+    all.flatMap((fn) => (fn.readOnly === true ? [fn.id] : [])).toSorted()
   );
 });
 
-await test("a domain is changed in place, an empty change only reads it, and its trash lists deleted aliases", async () => {
+test("a domain is changed in place, an empty change only reads it, and its trash lists deleted aliases", async () => {
   const { run, sent } = standIn();
   const changed = success(
     await run(call(updateDomain, { catch_all: true, id: 7 }))
@@ -188,7 +220,7 @@ await test("a domain is changed in place, an empty change only reads it, and its
   );
 });
 
-await test("a notification is marked read under SimpleLogin's /read path", async () => {
+test("a notification is marked read under SimpleLogin's /read path", async () => {
   const { run, sent } = standIn();
   assert.deepEqual(success(await run(call(readNotification, { id: 1 }))), {
     id: 1,

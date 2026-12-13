@@ -4,6 +4,8 @@
 export {
   createMailbox,
   deleteMailbox,
+  describeCreateMailbox,
+  describeUpdateMailbox,
   domainTrash,
   getAccount,
   getSettings,
@@ -36,6 +38,7 @@ export {
   changePassword,
   createApiKey,
   deleteAccount,
+  describeUpgradePlan,
   twoFactor,
   upgradePlan,
   type Impossible,

@@ -18,5 +18,21 @@ export const settings = defineSettings({
           "Seconds between two questions to SimpleLogin for each event something observes.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
+    due_limit: Schema.Int.check(
+      Schema.isBetween({ maximum: 100_000, minimum: 1 })
+    )
+      .annotate({
+        description:
+          "How many changes of one event may wait to be sent before its look is held (the cursor stays, due_full on the poll's wide event) until they go out.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(1000))),
+    event_attempts: Schema.Int.check(
+      Schema.isBetween({ maximum: 100, minimum: 1 })
+    )
+      .annotate({
+        description:
+          "Tries a change may have (its call timed out, or it was sent and its record not saved) before it is passed over, said as gave_up on the poll's wide event. A call the engine refused does not count.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
   }),
 });

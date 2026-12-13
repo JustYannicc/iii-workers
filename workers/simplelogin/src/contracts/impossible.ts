@@ -3,7 +3,12 @@
 // money. Each has a function anyway, so an agent that reaches for it learns why and where the
 // person does it; it always fails with NotPossible and sends nothing.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 
 import { account, Failure, Done } from "../shapes.ts";
 
@@ -31,12 +36,17 @@ const impossible = <C extends object>(
   make: (parts: {
     description: string;
     error: Schema.Union<readonly [typeof Failure, typeof NotPossible]>;
+    onBehalf: "nobody_else";
+    refuses: string;
   }) => C
 ) =>
   Object.assign(
     make({
       description: `${does} An agent never does this, so it always fails with NotPossible: ${why.reason}`,
       error: Schema.Union([Failure, NotPossible]),
+      // The person's own account; paying is marked a spend where it is defined.
+      onBehalf: "nobody_else",
+      refuses: why.reason,
     }),
     { why }
   );
@@ -84,9 +94,28 @@ export const deleteAccount = accountAction(
   "Deleting the account"
 );
 
-export const upgradePlan = accountAction(
-  "simplelogin::account::upgrade",
+const UPGRADE = "simplelogin::account::upgrade";
+
+// Paying is a spend: were it ever offered, it would run only on the person's approval of exactly
+// that call, so the contract keeps that failure and the line approval-gate would show.
+export const upgradePlan = impossible(
   "Buys or changes the SimpleLogin plan.",
-  "Paying for a plan",
-  "payment details never pass through an agent; the person upgrades on SimpleLogin's (Proton's) own checkout."
+  {
+    capability: "Paying for a plan",
+    reason:
+      "payment details never pass through an agent; the person upgrades on SimpleLogin's (Proton's) own checkout.",
+  },
+  (parts) =>
+    defineFunction({
+      ...parts,
+      approvalDescribe: describeId({ id: UPGRADE }),
+      error: Schema.Union([Failure, NotPossible, NeedsPersonApproval]),
+      id: UPGRADE,
+      input: Schema.Struct({ account }),
+      onBehalf: "spends",
+      output: Done,
+    })
 );
+
+/** What approval-gate would show the person deciding on a plan bought. */
+export const describeUpgradePlan = describeContract(upgradePlan);

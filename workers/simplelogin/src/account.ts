@@ -2,10 +2,13 @@
 import { given, ServiceRefused, UnexpectedAnswer } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
+import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
   createMailbox,
   deleteMailbox,
+  describeCreateMailbox,
+  describeUpdateMailbox,
   domainTrash,
   getAccount,
   getSettings,
@@ -18,7 +21,7 @@ import {
   updateSettings,
 } from "./contracts.ts";
 import { domains, mailboxes, notificationsPage, options } from "./requests.ts";
-import { note, service } from "./service.ts";
+import { accountName, note, send, service } from "./service.ts";
 import {
   Domain,
   Mailbox,
@@ -33,12 +36,12 @@ export const getAccountLive = implement(getAccount, ({ account }) =>
   Effect.all(
     {
       offer: options(account),
-      stats: service
-        .send({ account, method: "GET", path: "/api/stats" })
-        .pipe(service.as(Stats)),
-      user: service
-        .send({ account, method: "GET", path: "/api/user_info" })
-        .pipe(service.as(UserInfo)),
+      stats: send({ account, method: "GET", path: "/api/stats" }).pipe(
+        service.as(Stats)
+      ),
+      user: send({ account, method: "GET", path: "/api/user_info" }).pipe(
+        service.as(UserInfo)
+      ),
     },
     { concurrency: "unbounded" }
   ).pipe(
@@ -57,20 +60,45 @@ export const listMailboxesLive = implement(listMailboxes, ({ account }) =>
   )
 );
 
+// Both mail the address given a link: only on the person's approval of exactly that call.
 export const createMailboxLive = implement(
   createMailbox,
   ({ account, email }) =>
-    service
-      .send({
+    Effect.gen(function* create() {
+      yield* requirePersonApproval(createMailbox);
+      const made = yield* send({
         account,
         body: { email },
         method: "POST",
         path: "/api/mailboxes",
-      })
-      .pipe(
-        service.as(Mailbox),
-        Effect.tap((made) => note({ mailbox: made.id }))
-      )
+      }).pipe(service.as(Mailbox));
+      yield* note({ mailbox: made.id });
+      return made;
+    })
+);
+
+export const describeCreateMailboxLive = implementDescription(
+  describeCreateMailbox,
+  ({ account, email }: typeof createMailbox.input.Type) =>
+    `Add ${email} as a mailbox of ${accountName(account)}; SimpleLogin mails it a link to verify`
+);
+
+export const describeUpdateMailboxLive = implementDescription(
+  describeUpdateMailbox,
+  (input: typeof updateMailbox.input.Type) => {
+    const changes = [
+      ...(input.email === undefined
+        ? []
+        : [
+            `change its address to ${input.email} (SimpleLogin mails it a link to confirm)`,
+          ]),
+      ...(input.default === true ? ["make it the default"] : []),
+      ...(input.cancel_email_change === true
+        ? ["cancel its address change"]
+        : []),
+    ];
+    return `Mailbox ${input.id} of ${accountName(input.account)}: ${changes.join(", ") || "no change"}`;
+  }
 );
 
 // SimpleLogin answers a change with { updated: true }; the mailbox is read back after it.
@@ -78,11 +106,13 @@ export const updateMailboxLive = implement(
   updateMailbox,
   ({ account, id, ...fields }) =>
     Effect.gen(function* update() {
-      yield* service.send({
+      yield* requirePersonApproval(updateMailbox);
+      yield* send({
         account,
         body: given(fields),
         method: "PUT",
-        path: `/api/mailboxes/${id}`,
+        params: { id },
+        path: "/api/mailboxes/{id}",
       });
       const { mailboxes: all } = yield* mailboxes(account);
       const changed = all.find((one) => one.id === id);
@@ -100,15 +130,14 @@ export const updateMailboxLive = implement(
 export const deleteMailboxLive = implement(
   deleteMailbox,
   ({ account, id, transfer_aliases_to }) =>
-    service
-      .send({
-        account,
-        // -1 tells SimpleLogin to delete the aliases with the mailbox.
-        body: { transfer_aliases_to: transfer_aliases_to ?? -1 },
-        method: "DELETE",
-        path: `/api/mailboxes/${id}`,
-      })
-      .pipe(Effect.as({ id }))
+    send({
+      account,
+      // -1 tells SimpleLogin to delete the aliases with the mailbox.
+      body: { transfer_aliases_to: transfer_aliases_to ?? -1 },
+      method: "DELETE",
+      params: { id },
+      path: "/api/mailboxes/{id}",
+    }).pipe(Effect.as({ id }))
 );
 
 export const listDomainsLive = implement(listDomains, ({ account }) =>
@@ -138,35 +167,39 @@ export const updateDomainLive = implement(
               : Effect.succeed(found);
           })
         )
-      : service
-          .send({
-            account,
-            body: changes,
-            method: "PATCH",
-            path: `/api/custom_domains/${id}`,
-          })
-          .pipe(
-            service.as(Schema.Struct({ custom_domain: Domain })),
-            Effect.map(({ custom_domain }) => custom_domain)
-          );
+      : send({
+          account,
+          body: changes,
+          method: "PATCH",
+          params: { id },
+          path: "/api/custom_domains/{id}",
+        }).pipe(
+          service.as(Schema.Struct({ custom_domain: Domain })),
+          Effect.map(({ custom_domain }) => custom_domain)
+        );
   }
 );
 
 export const domainTrashLive = implement(domainTrash, ({ account, id }) =>
-  service
-    .send({ account, method: "GET", path: `/api/custom_domains/${id}/trash` })
-    .pipe(service.as(Trash))
+  send({
+    account,
+    method: "GET",
+    params: { id },
+    path: "/api/custom_domains/{id}/trash",
+  }).pipe(service.as(Trash))
 );
 
 export const getSettingsLive = implement(getSettings, ({ account }) =>
   Effect.all(
     {
-      random_alias_domains: service
-        .send({ account, method: "GET", path: "/api/v2/setting/domains" })
-        .pipe(service.as(Schema.Array(RandomDomain))),
-      settings: service
-        .send({ account, method: "GET", path: "/api/setting" })
-        .pipe(service.as(Settings)),
+      random_alias_domains: send({
+        account,
+        method: "GET",
+        path: "/api/v2/setting/domains",
+      }).pipe(service.as(Schema.Array(RandomDomain))),
+      settings: send({ account, method: "GET", path: "/api/setting" }).pipe(
+        service.as(Settings)
+      ),
     },
     { concurrency: "unbounded" }
   )
@@ -175,14 +208,12 @@ export const getSettingsLive = implement(getSettings, ({ account }) =>
 export const updateSettingsLive = implement(
   updateSettings,
   ({ account, ...fields }) =>
-    service
-      .send({
-        account,
-        body: given(fields),
-        method: "PATCH",
-        path: "/api/setting",
-      })
-      .pipe(service.as(Settings))
+    send({
+      account,
+      body: given(fields),
+      method: "PATCH",
+      path: "/api/setting",
+    }).pipe(service.as(Settings))
 );
 
 export const listNotificationsLive = implement(
@@ -200,7 +231,10 @@ export const listNotificationsLive = implement(
 export const readNotificationLive = implement(
   readNotification,
   ({ account, id }) =>
-    service
-      .send({ account, method: "POST", path: `/api/notifications/${id}/read` })
-      .pipe(Effect.as({ id }))
+    send({
+      account,
+      method: "POST",
+      params: { id },
+      path: "/api/notifications/{id}/read",
+    }).pipe(Effect.as({ id }))
 );

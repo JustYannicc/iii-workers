@@ -24,12 +24,14 @@ iii call simplelogin::aliases::for-site site=www.example.com
 
 ## Configuration
 
-Two settings, for the events (entry `simplelogin`, changed with `configuration::set`):
+Four settings, for the events (entry `simplelogin`, changed with `configuration::set`):
 
 | Setting | Default | Means |
 | --- | --- | --- |
 | `poll_seconds` | `60` | Seconds between two questions to SimpleLogin for each event something observes (10 to 3600) |
 | `events_account` | empty | The connected account the events report on; empty for the default account |
+| `event_attempts` | `5` | Tries a change may have (its raise timed out, or it was raised and its record not saved) before it is passed over, said as `gave_up` with its `event_id` on the poll's wide event; a raise the engine refused does not count (1 to 100) |
+| `due_limit` | `1000` | Changes of one event that may wait to be raised before its look is held: the cursor stays and each look says `due_full` until they go out (1 to 100,000) |
 
 SimpleLogin accounts are connected through `connect`. Make an API key on SimpleLogin's **API Keys** page, put it in the engine's secret store and allow `connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://SIMPLELOGIN_KEY`, and press **Link SimpleLogin key**. Connect checks the key against `/api/user_info` and names the account by its email address. The key itself is never typed on the page or into a chat.
 
@@ -115,11 +117,12 @@ SimpleLogin sends no webhooks, so each event asks SimpleLogin's API what changed
 
 What a subscriber may rely on:
 
-- **At least once:** the cursor in `state` moves only after every change of a poll was sent. Act once per `event_id`.
-- **Oldest first** within one poll.
-- **Two copies of the worker** may both poll and write the cursor, an older one last. That repeats changes, never loses one: a cursor is written only after everything before it was sent, and a change's `event_id` does not depend on where a poll started.
-- **While nothing observes, nothing is lost:** the cursor waits, and the first subscriber back gets what changed. While others observe, one that is away misses what they got.
-- **Across restarts** of the worker, a subscriber or the engine, it resumes from the cursor. The very first poll only marks where now is; so does a change of `events_account`.
+- **At least once while observed, except a change given up on:** each change is claimed in the due list immediately before it is raised through the engine, and the cursor moves only once nothing behind it is due. A crash in between raises it again under the same `event_id`: act once per `event_id`. A change whose raise may have landed but was not recorded is tried up to `event_attempts` times, then passed over for good and reported as `gave_up` with its id; a raise the engine refused stays due.
+- **Ids that do not depend on the look:** an alias's, contact's or notification's own id, and for mail the alias, SimpleLogin's second, the action and its place among the same action in that second (counted oldest first, by SimpleLogin's own log order). Two copies, or a held look asked again from the same cursor, raise a change under the same id.
+- **Raised in the order a poll found them**, oldest first; not promised across changes when a raise fails and later ones go first.
+- **While nothing observes, nothing is polled:** the cursor waits, and the first subscriber back gets what changed. While others observe, one that is away misses what they got.
+- **Across restarts** of the worker, a subscriber or the engine, it resumes from the cursor. The very first look only marks where now is; so does a change of `events_account` (`account_changed`) or a cursor this version cannot read (`token_dropped`), each said as `restarted` on the poll's wide event.
+- **A full due list holds the look** (`due_limit`), and a record `changes()` cannot read stops it until `<event>::poll::reset` clears it (a write agents are denied); the [`changes()` section](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-adapters#changes) says the rest.
 
 **Not raised:** an alias turned on or off, or deleted. SimpleLogin's API shows neither short of reading every alias on every tick; read `simplelogin::aliases::get` when it matters.
 
@@ -134,14 +137,15 @@ What a subscriber may rely on:
 | `UnexpectedAnswer` | SimpleLogin answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `NotOffered` | SimpleLogin's API cannot do it | Tell the person; `route` says what will |
 | `NotPossible` | Only the person does it | Tell the person where in SimpleLogin |
+| `NeedsPersonApproval` | A mailbox added or changed without the person's approval of exactly that call, or on an engine without a receipt-issuing approval-gate | The person approves the held call; its `reason` says which |
 
 ## Permissions
 
-Reads may be called by agents without approval. Everything that changes SimpleLogin needs approval, as do the functions that refuse. The events are observed, never called, and their polls run on the worker's own clock: both are denied. See `iii-permissions.yaml`.
+Reads may be called by agents without approval. Everything that changes SimpleLogin needs approval, as do the functions that refuse. Every write says in whose name (`onBehalf`): the person's own aliases, contacts, domains, settings and notifications are `nobody_else`. Adding a mailbox or changing its address makes SimpleLogin mail that address a link naming the account, and the address may be someone else's: `simplelogin::mailboxes::create` and `simplelogin::mailboxes::update` are sends, run only on the person's approval of exactly that call through approval-gate (put them in its `always_ask`), and fail with `NeedsPersonApproval` otherwise. Paying for a plan is a spend and refuses. The events are observed, never called, and their polls run on the worker's own clock: both are denied. See `iii-permissions.yaml`.
 
 ## Observability
 
-Each invocation is one wide event in the engine's logs with the account, SimpleLogin's status and ids (alias, contact, mailbox), never an address, note, site or search. A failure's message is on the event too: the worker takes every email address out of SimpleLogin's refusals and of a decoding failure (`alias <address> already exists`) before they reach the caller or the event. Each event's poll is an invocation of its own, whose wide event says which event and how many changes it sent. The worker also turns off the SDK's copying of every function's input and output into the engine's traces (`III_DISABLE_TRACE_PAYLOADS`): those are the person's addresses and who they write to.
+Each invocation is one wide event in the engine's logs with the account, SimpleLogin's status and ids (alias, contact, mailbox), never an address, note, site or search. A failure's message is on the event too: the worker takes every email address out of SimpleLogin's refusals and of a decoding failure (`alias <address> already exists`) before they reach the caller or the event. Each event's poll is an invocation of its own, whose wide event says which event and how many changes it sent. The worker keeps function payloads out of the engine's traces (`import "iii-effect/private"`): they are the person's addresses and who they write to. An id in a request path goes to connect as a param, so its span names only the template.
 
 ## Files
 
@@ -155,3 +159,4 @@ Each invocation is one wide event in the engine's logs with the account, SimpleL
 | `src/events.ts`, `src/polling.ts`, `src/settings.ts` | The events, the polls behind them and their cursor, and how often they run |
 | `tests/fake.ts` | A small SimpleLogin in memory, written from its documented API and its code |
 | `tests/support.ts`, `tests/*.test.ts` | The handlers against connect's stand-in with that SimpleLogin behind it; `tests/events.test.ts` the polls, against a SimpleLogin that changes between them |
+| `live/alias-events.ts` | The proof on a scratch engine (`pnpm engine`), against a stand-in for connect and SimpleLogin: an alias made, listed and turned off; a first look raises nothing; one alias made raises one event |

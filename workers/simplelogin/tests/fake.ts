@@ -63,7 +63,7 @@ const SUFFIXES = [
   },
 ];
 
-const ok = (body: unknown, status = 200): Answer => ({ body, status });
+const ok = (body: Answer["body"], status = 200): Answer => ({ body, status });
 const refused = (error: string, status = 400): Answer => ({
   body: { error },
   status,
@@ -174,14 +174,16 @@ export const fakeSimpleLogin = () => {
       hostname === undefined
         ? undefined
         : aliases.find((one) => one.hostnames.includes(hostname));
-    return ok({
+    const offer = {
       can_create: true,
       prefix_suggestion: hostname?.split(".").at(-2) ?? "",
       suffixes: SUFFIXES,
-      ...(used === undefined
-        ? {}
-        : { recommendation: { alias: used.email, hostname } }),
-    });
+    };
+    return ok(
+      used === undefined
+        ? offer
+        : { ...offer, recommendation: { alias: used.email, hostname } }
+    );
   };
 
   const newAlias = (sent: Sent, body: Body): Answer => {
@@ -233,9 +235,9 @@ export const fakeSimpleLogin = () => {
   const aliasContacts = (alias: Alias, sent: Sent, body: Body): Answer => {
     if (sent.method === "GET") {
       return ok({
-        contacts: contacts
-          .filter((one) => one.alias_id === alias.id)
-          .map((one) => serializeContact(one)),
+        contacts: contacts.flatMap((one) =>
+          one.alias_id === alias.id ? [serializeContact(one)] : []
+        ),
       });
     }
     const address = body.contact ?? "";
@@ -344,48 +346,55 @@ export const fakeSimpleLogin = () => {
     return ok({ deleted: true });
   };
 
-  const fixed: Readonly<Record<string, (sent: Sent, body: Body) => Answer>> = {
-    "GET /api/custom_domains": () => ok({ custom_domains: [DOMAIN] }),
-    "GET /api/notifications": () =>
-      ok({
-        more: false,
-        notifications: [
-          {
-            created_at: "2 minutes ago",
-            id: 1,
-            message: "<p>Hi</p>",
-            read: false,
-            title: null,
-          },
-        ],
-      }),
-    "GET /api/setting": () => ok(settings),
-    "GET /api/stats": () =>
-      ok({ nb_alias: aliases.length, nb_block: 0, nb_forward: 3, nb_reply: 1 }),
-    "GET /api/user_info": () => ok(USER),
-    "GET /api/v2/aliases": listAliases,
-    "GET /api/v2/mailboxes": listMailboxes,
-    "GET /api/v2/setting/domains": () =>
-      ok([
-        { domain: "example.net", is_custom: false },
-        { domain: "example.org", is_custom: true },
-      ]),
-    "GET /api/v5/alias/options": (sent) => aliasOptions(sent.query?.hostname),
-    "PATCH /api/setting": (_sent, body) => ok(Object.assign(settings, body)),
-    "POST /api/alias/random/new": newAlias,
-    "POST /api/mailboxes": newMailbox,
-    "POST /api/notifications/1/read": () => ok({ done: true }),
-    "GET /api/custom_domains/7/trash": () =>
-      ok({ aliases: [{ alias: "old@example.org", deletion_timestamp: T }] }),
-    "PATCH /api/custom_domains/7": (_sent, body) =>
-      ok({ custom_domain: { ...DOMAIN, ...body } }),
-    "POST /api/v2/aliases": listAliases,
-    "POST /api/v3/alias/custom/new": newAlias,
-  };
+  const fixed = new Map<string, (sent: Sent, body: Body) => Answer>(
+    Object.entries({
+      "GET /api/custom_domains": () => ok({ custom_domains: [DOMAIN] }),
+      "GET /api/notifications": () =>
+        ok({
+          more: false,
+          notifications: [
+            {
+              created_at: "2 minutes ago",
+              id: 1,
+              message: "<p>Hi</p>",
+              read: false,
+              title: null,
+            },
+          ],
+        }),
+      "GET /api/setting": () => ok(settings),
+      "GET /api/stats": () =>
+        ok({
+          nb_alias: aliases.length,
+          nb_block: 0,
+          nb_forward: 3,
+          nb_reply: 1,
+        }),
+      "GET /api/user_info": () => ok(USER),
+      "GET /api/v2/aliases": listAliases,
+      "GET /api/v2/mailboxes": listMailboxes,
+      "GET /api/v2/setting/domains": () =>
+        ok([
+          { domain: "example.net", is_custom: false },
+          { domain: "example.org", is_custom: true },
+        ]),
+      "GET /api/v5/alias/options": (sent) => aliasOptions(sent.query?.hostname),
+      "PATCH /api/setting": (_sent, body) => ok(Object.assign(settings, body)),
+      "POST /api/alias/random/new": newAlias,
+      "POST /api/mailboxes": newMailbox,
+      "POST /api/notifications/1/read": () => ok({ done: true }),
+      "GET /api/custom_domains/7/trash": () =>
+        ok({ aliases: [{ alias: "old@example.org", deletion_timestamp: T }] }),
+      "PATCH /api/custom_domains/7": (_sent, body) =>
+        ok({ custom_domain: { ...DOMAIN, ...body } }),
+      "POST /api/v2/aliases": listAliases,
+      "POST /api/v3/alias/custom/new": newAlias,
+    })
+  );
 
   const answer = (sent: Sent): Answer => {
     const body = bodyOf(sent);
-    const route = fixed[`${sent.method} ${sent.path}`];
+    const route = fixed.get(`${sent.method} ${sent.path}`);
     if (route !== undefined) {
       return route(sent, body);
     }
