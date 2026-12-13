@@ -298,6 +298,20 @@ export const startStandIn = async (
         send(res, 200, "application/json", '{"removed":"milk"}');
       },
     ],
+    // Giving up a place in a lesson, as asvz's member app does: the lesson in the path or the query,
+    // an empty body.
+    ...["/api/lessons/800001/enrollment", "/api/lessons/enrollment"].map(
+      (path): [string, Route] => [
+        `DELETE ${path}`,
+        (req, res) => {
+          if (!signedIn(req)) {
+            send(res, 401, "application/json", '{"error":"signed out"}');
+            return;
+          }
+          send(res, 200, "application/json", "{}");
+        },
+      ]
+    ),
     [
       // A legitimate redirect that has nothing to do with signing in.
       "GET /api/moved",
