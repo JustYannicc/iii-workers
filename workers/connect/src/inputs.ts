@@ -6,11 +6,15 @@
 // anywhere else, such as inside free-form data a caller passed, is refused unsent.
 import { Effect, Option, Redacted, Schema } from "effect";
 
-import { updateAccount } from "./accounts.ts";
+import { accountsOf, updateAccount } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { DEFAULT_INPUT_BYTES, RequestRefused } from "./contracts.ts";
 import type { Service, ServiceInput } from "./contracts.ts";
-import { inputSecret } from "./input-names.ts";
+import {
+  fitsEveryAccount,
+  inputSecret,
+  MOST_SECRET_NAME,
+} from "./input-names.ts";
 import {
   sharedBeyondConnect,
   TokenStore,
@@ -388,13 +392,16 @@ const whyNotFills = (input: ServiceInput, base: string) =>
         .find((why) => why !== undefined);
 
 /** Why a description's inputs and captures cannot be taken, if they cannot. */
-export const whyNotInputs = ({ api }: Service): string | undefined => {
+export const whyNotInputs = ({ api, id }: Service): string | undefined => {
   const names = new Set<string>();
   for (const input of api.inputs ?? []) {
     if (names.has(input.name)) {
       return `api.inputs names ${input.name} twice`;
     }
     names.add(input.name);
+    if (!fitsEveryAccount(id, input.name)) {
+      return `the input ${input.name} would be kept under a secret name longer than the ${MOST_SECRET_NAME} characters iii's console takes for some account names: give it, or the service, a shorter name`;
+    }
     const why = whyNotFills(input, api.base_url);
     if (why !== undefined) {
       return why;
@@ -423,44 +430,76 @@ export const forgetInputs = (record: AccountRecord) =>
 
 /**
  * Moves every input secret of an account to its new name: each is written for connect alone under
- * the new name first, and the old ones go only once every write held. When one does not, the
- * copies made are taken back and it fails, the old ones untouched: never in neither place.
+ * the new name first, and the old ones go only once every write held. When one does not, it fails
+ * with the old ones untouched, and each new name is left as it was before: a copy made is deleted,
+ * and what a new name held before is put back. Never in neither place.
  */
 export const moveInputs = (record: AccountRecord, to: string) =>
   Effect.gen(function* move() {
     const store = yield* TokenStore;
-    const moved: { readonly from: string; readonly next: string }[] = [];
+    const moved: {
+      readonly from: string;
+      readonly next: string;
+      readonly value: Redacted.Redacted;
+      /** What the new name held before this move, put back if the move is taken back. */
+      readonly before: Option.Option<Redacted.Redacted>;
+    }[] = [];
     const copies = Effect.gen(function* copy() {
       for (const given of record.inputs ?? []) {
         const from = keptUnder(record.account, given);
         const value = yield* store.read(from);
         if (Option.isSome(value)) {
           const next = keptUnder(to, given);
-          const written = yield* store.write(
-            next,
-            value.value,
-            yield* store.read(next)
-          );
+          const before = yield* store.read(next);
+          const written = yield* store.write(next, value.value, before);
           if (!written) {
             return yield* new TokenStoreFailed({
               operation: "move an input",
               reason: `${next} was written meanwhile`,
             });
           }
-          moved.push({ from, next });
+          moved.push({ before, from, next, value: value.value });
         }
       }
     });
-    yield* copies.pipe(
-      Effect.tapError(() =>
-        Effect.gen(function* takeBack() {
-          for (const { next } of moved) {
-            yield* store.remove(next).pipe(Effect.ignore);
-          }
-        })
-      )
-    );
+    // Taken back: only what this move wrote, and what the new name held before it put back.
+    const takeBack = Effect.gen(function* takeBack() {
+      for (const { before, next, value } of moved) {
+        yield* Option.match(before, {
+          onNone: () => store.remove(next),
+          onSome: (held) =>
+            store.write(next, held, Option.some(value)).pipe(Effect.asVoid),
+        }).pipe(Effect.ignore);
+      }
+    });
+    yield* copies.pipe(Effect.tapError(() => takeBack));
     for (const { from } of moved) {
       yield* store.remove(from).pipe(Effect.ignore);
     }
   });
+
+/**
+ * Takes off every account the inputs recorded as given whose secret is not there (given under a
+ * name connect no longer derives, or deleted in the store), so the page says Not given as a
+ * request would. Run at start. A secret the store cannot answer for is left recorded.
+ */
+export const dropStaleInputs = Effect.gen(function* dropStale() {
+  const store = yield* TokenStore;
+  for (const record of yield* accountsOf()) {
+    const stale: string[] = [];
+    for (const given of record.inputs ?? []) {
+      const readers = yield* store
+        .readersOf(keptUnder(record.account, given))
+        .pipe(Effect.option);
+      if (Option.isSome(readers) && Option.isNone(readers.value)) {
+        stale.push(given);
+      }
+    }
+    if (stale.length > 0) {
+      yield* updateAccount(record, (current) => ({
+        ...current,
+        inputs: (current.inputs ?? []).filter((each) => !stale.includes(each)),
+      }));
+    }
+  }
+});

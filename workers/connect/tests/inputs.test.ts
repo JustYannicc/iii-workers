@@ -8,12 +8,17 @@ import type { WideEvent } from "evlog";
 import { call, serve } from "iii-effect";
 import { test } from "vitest";
 
-import { services, storedAccount } from "../src/accounts.ts";
+import { services, storedAccount, updateAccount } from "../src/accounts.ts";
 import { request } from "../src/contracts.ts";
 import type { OAuthService, ServiceInput } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { removeInputLive, setInputLive } from "../src/input-functions.ts";
-import { inputSecret, moveInputs, whyNotInputs } from "../src/inputs.ts";
+import {
+  dropStaleInputs,
+  inputSecret,
+  moveInputs,
+  whyNotInputs,
+} from "../src/inputs.ts";
 import { TokenStore } from "../src/token-store.ts";
 import { connect, makeWorld } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -433,7 +438,7 @@ test("inputs are kept under names no two of them share", () => {
   );
 });
 
-test("a rename whose copy of an input fails keeps every input under the old name", async () => {
+test("a rename whose copy of an input fails keeps every input under the old name, and the new name as it was", async () => {
   const { made, run } = world();
   const exit = await run(
     Effect.gen(function* rename() {
@@ -445,6 +450,8 @@ test("a rename whose copy of an input fails keeps every input under the old name
         secret: `secret://${inputSecret("tasks", "main", "code")}`,
         service: "tasks",
       });
+      // The new name already holds something of its own, which the rename must leave as it was.
+      made.secrets.set(inputSecret("tasks", "home", "password"), "held-before");
       // The first copy lands; the second write fails.
       made.afterWrite = () => {
         made.failNextWrite = true;
@@ -462,8 +469,12 @@ test("a rename whose copy of an input fails keeps every input under the old name
   assert.ok(Exit.isFailure(exit.value), "the move went through");
   for (const name of ["password", "code"]) {
     assert.ok(made.secrets.has(inputSecret("tasks", "main", name)), name);
-    assert.ok(!made.secrets.has(inputSecret("tasks", "home", name)), name);
   }
+  assert.equal(
+    made.secrets.get(inputSecret("tasks", "home", "password")),
+    "held-before"
+  );
+  assert.ok(!made.secrets.has(inputSecret("tasks", "home", "code")));
 });
 
 /** A request to one of the stand-in's minting paths, as its exit. */
@@ -485,4 +496,52 @@ test("a capture that is not text, or an answer that is not JSON, is refused and 
     assert.ok(!JSON.stringify(error).includes("minted-secret"));
   }
   assert.ok(!made.secrets.has(inputSecret("tasks", "main", "minted")));
+});
+
+test("an input recorded as given whose secret is gone comes off the account at start", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* stale() {
+      yield* ready(made);
+      const record = yield* storedAccount({
+        account: "main",
+        service: "tasks",
+      });
+      assert.ok(Option.isSome(record));
+      // Given once under a name connect no longer derives: recorded, with nothing behind it.
+      yield* updateAccount(record.value, (current) => ({
+        ...current,
+        inputs: [...(current.inputs ?? []), "tasks:code"],
+      }));
+      yield* dropStaleInputs;
+      return yield* storedAccount({ account: "main", service: "tasks" });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(Option.isSome(exit.value));
+  assert.deepEqual(exit.value.value.inputs, ["tasks:password"]);
+});
+
+/** What connect says of one input called `name` of a service with a 32-character id. */
+const long = (name: string) =>
+  whyNotInputs({
+    ...tasks,
+    api: {
+      ...tasks.api,
+      captures: [],
+      inputs: [
+        {
+          fills: [{ path: "/api/body", pointers: ["/password"] }],
+          kind: "text",
+          label: "x",
+          name,
+        },
+      ],
+    },
+    id: "a-very-long-service-name-here-xx",
+  }) ?? "";
+
+test("an input whose secret name could pass the console's 128 characters is refused at registration", () => {
+  assert.match(long("a-much-too-long-input-name-here"), /longer than the 128/u);
+  assert.equal(long("pw"), "");
 });
