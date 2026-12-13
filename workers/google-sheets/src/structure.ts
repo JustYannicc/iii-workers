@@ -17,7 +17,7 @@ import {
   SheetProperties,
   tabOf,
 } from "./google-spreadsheet.ts";
-import { spreadsheetPath } from "./google.ts";
+import { SPREADSHEET } from "./google.ts";
 import { service } from "./service.ts";
 
 // The request kinds Google documents, for the wide event: a kind not among them is logged as
@@ -114,7 +114,8 @@ const batchUpdate = Effect.fn("google-sheets.batchUpdate")(
         account,
         body: { requests },
         method: "POST",
-        path: `${spreadsheetPath(spreadsheet)}:batchUpdate`,
+        params: { spreadsheetId: spreadsheet },
+        path: `${SPREADSHEET}:batchUpdate`,
       })
       .pipe(service.as(BatchUpdateSpreadsheetResponse));
   }
@@ -196,7 +197,11 @@ export const copyTabLive = implement(copyTab, (input) =>
         account: input.account,
         body: { destinationSpreadsheetId: input.destination_spreadsheet_id },
         method: "POST",
-        path: `${spreadsheetPath(input.spreadsheet_id)}/sheets/${input.sheet_id}:copyTo`,
+        params: {
+          sheet_id: String(input.sheet_id),
+          spreadsheetId: input.spreadsheet_id,
+        },
+        path: `${SPREADSHEET}/sheets/{sheet_id}:copyTo`,
       })
       .pipe(service.as(SheetProperties));
     return {

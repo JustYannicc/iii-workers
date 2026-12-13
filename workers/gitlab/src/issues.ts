@@ -14,18 +14,19 @@ import {
   viewIssue,
 } from "./contracts.ts";
 import {
+  below,
   get,
   givenKeys,
   joined,
-  listPath,
+  listAt,
   pageOf,
-  projectPath,
+  projectAt,
   write,
 } from "./requests.ts";
 import { note } from "./service.ts";
 
-const issuePath = (project: string, iid: number) =>
-  `${projectPath(project)}/issues/${iid}`;
+const issueAt = (project: string, iid: number) =>
+  below(projectAt(project), "/issues/{iid}", { iid });
 
 export const listIssuesLive = implement(
   listIssues,
@@ -42,7 +43,7 @@ export const listIssuesLive = implement(
         : scope;
       const issues = yield* get(
         account,
-        listPath("issues", { group, project }),
+        listAt("issues", { group, project }),
         Schema.Array(Issue),
         {
           assignee_username: assignee,
@@ -62,7 +63,7 @@ export const listIssuesLive = implement(
 
 export const viewIssueLive = implement(viewIssue, ({ account, iid, project }) =>
   note({ iid, project }).pipe(
-    Effect.andThen(get(account, issuePath(project, iid), Issue))
+    Effect.andThen(get(account, issueAt(project, iid), Issue))
   )
 );
 
@@ -75,7 +76,7 @@ export const listIssueNotesLive = implement(
       return {
         notes: yield* get(
           account,
-          `${issuePath(project, iid)}/notes`,
+          below(issueAt(project, iid), "/notes"),
           Schema.Array(Note),
           {
             order_by: "created_at",
@@ -92,7 +93,7 @@ export const createIssueLive = implement(
   ({ account, labels, project, ...fields }) =>
     note({ project }).pipe(
       Effect.andThen(
-        write(account, "POST", `${projectPath(project)}/issues`, Issue, {
+        write(account, "POST", below(projectAt(project), "/issues"), Issue, {
           ...fields,
           labels: joined(labels),
         })
@@ -128,9 +129,7 @@ export const editIssueLive = implement(
       iid,
       project,
     }).pipe(
-      Effect.andThen(
-        write(account, "PUT", issuePath(project, iid), Issue, body)
-      )
+      Effect.andThen(write(account, "PUT", issueAt(project, iid), Issue, body))
     );
   }
 );
@@ -140,9 +139,11 @@ export const closeIssueLive = implement(
   ({ account, comment, iid, project }) =>
     Effect.gen(function* close() {
       yield* note({ iid, project, with_comment: comment !== undefined });
-      const at = issuePath(project, iid);
+      const at = issueAt(project, iid);
       if (comment !== undefined) {
-        yield* write(account, "POST", `${at}/notes`, Note, { body: comment });
+        yield* write(account, "POST", below(at, "/notes"), Note, {
+          body: comment,
+        });
       }
       return yield* write(account, "PUT", at, Issue, { state_event: "close" });
     })
@@ -153,7 +154,7 @@ export const commentIssueLive = implement(
   ({ account, body, iid, project }) =>
     note({ iid, project }).pipe(
       Effect.andThen(
-        write(account, "POST", `${issuePath(project, iid)}/notes`, Note, {
+        write(account, "POST", below(issueAt(project, iid), "/notes"), Note, {
           body,
         })
       )

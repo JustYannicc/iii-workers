@@ -205,5 +205,110 @@ await test("fillPath encodes {name} as one segment and {name*} segment by segmen
     assert.equal(fillPath("/a/{x*}", { x: value }).ok, false, value);
   }
   assert.equal(fillPath("/a/{1x}", { "1x": "y" }).ok, false);
-  assert.equal(fillPath("/a/{+x}", { x: "y" }).ok, false);
+  assert.equal(fillPath("/{+x}", { x: "y" }).ok, false);
+});
+
+const RAW_TEMPLATE = "/api/v4/{+raw}";
+const RAW_VALUE =
+  "projects/group%2Fproject/repository/files/lib%2Fclass%2Erb/raw";
+
+await test("{+raw} puts a path the caller encoded in as it is, byte for byte", () => {
+  for (const raw of [
+    "projects/group%2Fproject/wikis",
+    RAW_VALUE,
+    "projects/1/repository/tags/v1.0~rc+2",
+    "a-b._~!$&'()*+,;=:@c",
+  ]) {
+    assert.deepEqual(fillPath(RAW_TEMPLATE, { raw }), {
+      ok: true,
+      path: `/api/v4/${raw}`,
+    });
+  }
+});
+
+await test("{+raw} holds only a path's characters: ?, #, a space, a bare % and the rest are refused", () => {
+  for (const raw of [
+    "projects?x=1",
+    "projects#top",
+    "projects/a b",
+    "projects/50%",
+    "projects/%zz",
+    'projects/"x"',
+    "projects/<x>",
+    "projects/\\x",
+    "projects/é",
+  ]) {
+    assert.equal(fillPath(RAW_TEMPLATE, { raw }).ok, false, raw);
+  }
+});
+
+await test("{+raw} has no segment that is empty or a dot segment, once or twice decoded", () => {
+  for (const raw of [
+    "",
+    "a//b",
+    "a/",
+    "/a",
+    "a/./b",
+    "a/../b",
+    "a/%2e/b",
+    "a/%2E%2e/b",
+    "a/%252e%252E/b",
+    "%252e",
+  ]) {
+    assert.equal(fillPath(RAW_TEMPLATE, { raw }).ok, false, raw);
+  }
+});
+
+await test("{+raw} comes only after a fixed prefix, once, and never as the whole path", () => {
+  const misplaced: [string, Record<string, string>][] = [
+    ["{+raw}", { raw: "a" }],
+    ["/{+raw}", { raw: "a" }],
+    ["/api{+raw}", { raw: "a" }],
+    ["/api/{x}/{+raw}", { raw: "a", x: "b" }],
+    ["/api/v4/{+raw}/{+other}", { other: "b", raw: "a" }],
+    ["/api/v4/{+raw*}", { raw: "a" }],
+    ["/./{+raw}", { raw: "a" }],
+    ["/../{+raw}", { raw: "a" }],
+    ["/%2e/{+raw}", { raw: "a" }],
+    ["/api/v4/../../{+raw}", { raw: "a" }],
+    ["/x?/{+raw}", { raw: "a" }],
+    ["/x#/{+raw}", { raw: "a" }],
+    ["/x\\/{+raw}", { raw: "a" }],
+  ];
+  for (const [template, params] of misplaced) {
+    assert.equal(fillPath(template, params).ok, false, template);
+  }
+  assert.equal(fillPath("/api/v4/{+raw}", { raw: "a" }).ok, true);
+});
+
+await test("a {+raw} request goes out byte for byte, its URL checked, and connect records <raw path>, never the value", async () => {
+  const request: ApiRequest = {
+    method: "GET",
+    params: { raw: RAW_VALUE },
+    path: RAW_TEMPLATE,
+  };
+  const sent = await sendOne(request, answered);
+  assert.ok(Exit.isSuccess(sent.exit), String(sent.exit));
+  assert.deepEqual(sent.urls, [`https://example.com/api/v4/${RAW_VALUE}`]);
+  const text = sent.traced.join("\n");
+  assert.ok(text.includes("url.template=/api/v4/<raw path>"), text);
+  assert.ok(text.includes("url.path=/api/v4/<raw path>"), text);
+  for (const part of ["group", "class", "lib%2F"]) {
+    assert.equal(text.includes(part), false, `${part} in ${text}`);
+  }
+  const failed = await sendOne(request, unreachable);
+  assert.ok(Exit.isFailure(failed.exit));
+  const failure = String(failed.exit.cause);
+  assert.ok(failure.includes("GET /api/v4/<raw path>"), failure);
+  assert.equal(failure.includes("group"), false, failure);
+  const refused = await sendOne(
+    { ...request, params: { raw: "group%2Fproject/a b" } },
+    answered
+  );
+  assert.ok(Exit.isFailure(refused.exit));
+  const reason = String(refused.exit.cause);
+  assert.ok(reason.includes("RequestRefused"), reason);
+  assert.ok(reason.includes("<raw path>"), reason);
+  assert.equal(reason.includes("group"), false, reason);
+  assert.deepEqual(refused.urls, []);
 });

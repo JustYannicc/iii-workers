@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { Effect } from "effect";
 import { call } from "iii-effect";
 
 import {
@@ -14,6 +15,8 @@ import {
   runPipeline,
   searchCode,
   viewPipeline,
+  viewRelease,
+  viewJob,
 } from "../src/contracts.ts";
 import { logLines } from "../src/requests.ts";
 import { gitlab, job, ok, pipeline, project } from "./fixtures.ts";
@@ -173,6 +176,25 @@ await test("gitlab::api::get reaches any endpoint, passes GitLab's status on, an
     call(apiGet, { path: "/api/v4/projects/9/wikis" })
   );
   assert.ok(answered._tag === "Success" && answered.success.status === 404);
+});
+
+await test("gitlab::api sends the path it was given byte for byte: an encoded / in an id, a %2E in a file's path", async () => {
+  const paths = [
+    "/api/v4/projects/group%2Fproject/wikis",
+    "/api/v4/projects/group%2Fproject/repository/files/lib%2Fclass%2Erb/raw",
+    "/api/v4/projects/team%2Fengine/wikis/a%20page",
+  ];
+  const { run, sent } = gitlab({ body: [], status: 200 });
+  const result = await run(
+    Effect.all(paths.map((path) => call(apiGet, { path })))
+  );
+  assert.ok(result._tag === "Success", String(result));
+  const viaApi = await run(call(api, { method: "GET", path: paths[1] ?? "" }));
+  assert.ok(viaApi._tag === "Success", String(viaApi));
+  assert.deepEqual(
+    sent.map((each) => each.path),
+    [...paths, paths[1]]
+  );
 });
 
 await test("gitlab::api stays inside GitLab's API", async () => {
@@ -630,4 +652,29 @@ await test("a credential of any shape in what gitlab::api sends is refused befor
       assert.equal(sent.length, 1, JSON.stringify(request));
     })
   );
+});
+
+await test("an artifact path with an empty part, and a tag or ref of ., fail as typed failures before anything is sent", async () => {
+  const { run, sent } = gitlab(ok({}));
+  const results = await run(
+    Effect.all([
+      Effect.result(
+        call(jobArtifact, {
+          job_id: 5001,
+          path: "reports//a.xml",
+          project: "42",
+        })
+      ),
+      Effect.result(
+        call(jobArtifact, { job_id: 5001, path: "reports/", project: "42" })
+      ),
+      Effect.result(call(viewRelease, { project: "42", tag: "." })),
+      Effect.result(call(viewJob, { job_id: 5001, project: "." })),
+    ])
+  );
+  assert.ok(results._tag === "Success", String(results));
+  for (const each of results.success) {
+    assert.equal(each._tag, "Failure");
+  }
+  assert.deepEqual(sent, []);
 });

@@ -16,6 +16,7 @@ import {
   optional,
   paging,
   ProjectId,
+  Ref,
   User,
 } from "./shapes.ts";
 
@@ -128,7 +129,7 @@ export const viewRelease = defineFunction({
   input: Schema.Struct({
     account,
     project: ProjectId,
-    tag: Schema.NonEmptyString.annotate({ description: "The release's tag." }),
+    tag: Ref.annotate({ description: "The release's tag." }),
   }),
   output: Release,
   readOnly: true,
@@ -190,11 +191,11 @@ const noSecretsWhole = Schema.makeFilter(
 
 const RestPath = pathOf(
   /^\/api\/v4\/[^?#]*$/u,
-  "A path of GitLab's REST API, such as /api/v4/projects/group%2Fproject/wikis, with ids passed through encodeURIComponent."
+  "A path of GitLab's REST API, such as /api/v4/projects/group%2Fproject/wikis, with ids passed through encodeURIComponent. No ? or #: a query string does not pass through the path, it goes in query. No // and no trailing /."
 ).check(noSecretsWhole);
 const ApiPath = pathOf(
   /^\/api\/(?:v4\/[^?#]*|graphql)$/u,
-  "A path of GitLab's REST API, such as /api/v4/projects/group%2Fproject/wikis, with ids passed through encodeURIComponent; or /api/graphql. Not secure files or Terraform state."
+  "A path of GitLab's REST API, such as /api/v4/projects/group%2Fproject/wikis, with ids passed through encodeURIComponent; or /api/graphql. Not secure files or Terraform state. No ? or #: a query string does not pass through the path, it goes in query. No // and no trailing /."
 ).check(noSecretsWhole);
 
 const ApiAnswer = Schema.Struct({

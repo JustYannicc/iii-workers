@@ -19,12 +19,12 @@ import {
   viewPipeline,
 } from "./contracts.ts";
 import {
+  below,
   everyPage,
   get,
   logLines,
   pageOf,
-  projectPath,
-  segments,
+  projectAt,
   textOrBase64,
   tooLarge,
   variablesOf,
@@ -33,10 +33,10 @@ import {
 import { note, service } from "./service.ts";
 import { settings } from "./settings.ts";
 
-const pipelinePath = (project: string, id: number) =>
-  `${projectPath(project)}/pipelines/${id}`;
-const jobPath = (project: string, id: number) =>
-  `${projectPath(project)}/jobs/${id}`;
+const pipelineAt = (project: string, id: number) =>
+  below(projectAt(project), "/pipelines/{id}", { id });
+const jobAt = (project: string, id: number) =>
+  below(projectAt(project), "/jobs/{id}", { id });
 
 export const listPipelinesLive = implement(
   listPipelines,
@@ -47,7 +47,7 @@ export const listPipelinesLive = implement(
       const pipelines = yield* mr === undefined
         ? get(
             account,
-            `${projectPath(project)}/pipelines`,
+            below(projectAt(project), "/pipelines"),
             Schema.Array(PipelineSummary),
             {
               ref,
@@ -58,7 +58,7 @@ export const listPipelinesLive = implement(
           )
         : get(
             account,
-            `${projectPath(project)}/merge_requests/${mr}/pipelines`,
+            below(projectAt(project), "/merge_requests/{mr}/pipelines", { mr }),
             Schema.Array(PipelineSummary),
             page
           );
@@ -71,9 +71,12 @@ export const viewPipelineLive = implement(
   ({ account, pipeline_id, project }) =>
     Effect.gen(function* view() {
       yield* note({ pipeline_id, project });
-      const at = pipelinePath(project, pipeline_id);
+      const at = pipelineAt(project, pipeline_id);
       const [pipeline, jobs] = yield* Effect.all(
-        [get(account, at, Pipeline), everyPage(account, `${at}/jobs`, Job)],
+        [
+          get(account, at, Pipeline),
+          everyPage(account, below(at, "/jobs"), Job),
+        ],
         { concurrency: 2 }
       );
       yield* note({ jobs: jobs.items.length, status: pipeline.status });
@@ -86,10 +89,16 @@ export const runPipelineLive = implement(
   ({ account, project, ref, variables }) =>
     note({ project, ref }).pipe(
       Effect.andThen(
-        write(account, "POST", `${projectPath(project)}/pipeline`, Pipeline, {
-          ref,
-          variables: variablesOf(variables),
-        })
+        write(
+          account,
+          "POST",
+          below(projectAt(project), "/pipeline"),
+          Pipeline,
+          {
+            ref,
+            variables: variablesOf(variables),
+          }
+        )
       ),
       Effect.tap(({ id }) => note({ pipeline_id: id }))
     )
@@ -103,7 +112,7 @@ export const retryPipelineLive = implement(
         write(
           account,
           "POST",
-          `${pipelinePath(project, pipeline_id)}/retry`,
+          below(pipelineAt(project, pipeline_id), "/retry"),
           Pipeline
         )
       )
@@ -118,7 +127,7 @@ export const cancelPipelineLive = implement(
         write(
           account,
           "POST",
-          `${pipelinePath(project, pipeline_id)}/cancel`,
+          below(pipelineAt(project, pipeline_id), "/cancel"),
           Pipeline
         )
       )
@@ -127,7 +136,7 @@ export const cancelPipelineLive = implement(
 
 export const viewJobLive = implement(viewJob, ({ account, job_id, project }) =>
   note({ job_id, project }).pipe(
-    Effect.andThen(get(account, jobPath(project, job_id), Job))
+    Effect.andThen(get(account, jobAt(project, job_id), Job))
   )
 );
 
@@ -142,7 +151,7 @@ export const jobLogLive = implement(
           account,
           accept: "text/plain",
           method: "GET",
-          path: `${jobPath(project, job_id)}/trace`,
+          ...below(jobAt(project, job_id), "/trace"),
         })
         .pipe(tooLarge("Reading a job log this large"));
       // A log is text; one that happens to read as JSON came back parsed, and an empty one as null.
@@ -168,7 +177,7 @@ export const retryJobLive = implement(
   ({ account, job_id, project }) =>
     note({ job_id, project }).pipe(
       Effect.andThen(
-        write(account, "POST", `${jobPath(project, job_id)}/retry`, Job)
+        write(account, "POST", below(jobAt(project, job_id), "/retry"), Job)
       ),
       Effect.tap(({ id }) => note({ new_job_id: id }))
     )
@@ -179,7 +188,7 @@ export const cancelJobLive = implement(
   ({ account, job_id, project }) =>
     note({ job_id, project }).pipe(
       Effect.andThen(
-        write(account, "POST", `${jobPath(project, job_id)}/cancel`, Job)
+        write(account, "POST", below(jobAt(project, job_id), "/cancel"), Job)
       )
     )
 );
@@ -189,7 +198,7 @@ export const playJobLive = implement(
   ({ account, job_id, project, variables }) =>
     note({ job_id, project }).pipe(
       Effect.andThen(
-        write(account, "POST", `${jobPath(project, job_id)}/play`, Job, {
+        write(account, "POST", below(jobAt(project, job_id), "/play"), Job, {
           job_variables_attributes: variablesOf(variables),
         })
       )
@@ -204,7 +213,7 @@ export const jobArtifactLive = implement(
         service.download({
           account,
           method: "GET",
-          path: `${jobPath(project, job_id)}/artifacts/${segments(path)}`,
+          ...below(jobAt(project, job_id), "/artifacts/{path*}", { path }),
         })
       ),
       tooLarge("Reading an artifact this large"),

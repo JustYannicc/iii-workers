@@ -20,19 +20,21 @@ import {
   viewUser,
 } from "./contracts.ts";
 import {
+  below,
   everyPage,
+  fixedAt,
   get,
-  groupPath,
+  groupAt,
   pageOf,
-  projectPath,
+  projectAt,
   textOrBase64,
 } from "./requests.ts";
 import { API, note } from "./service.ts";
 
-const repo = (project: string) => `${projectPath(project)}/repository`;
+const repoAt = (project: string) => below(projectAt(project), "/repository");
 
 export const viewUserLive = implement(viewUser, ({ account }) =>
-  get(account, `${API}/user`, User)
+  get(account, fixedAt(`${API}/user`), User)
 );
 
 export const listReposLive = implement(
@@ -43,22 +45,27 @@ export const listReposLive = implement(
       const page = yield* pageOf(paging);
       const query = { archived, order_by: "last_activity_at", search, ...page };
       const projects = yield* group === undefined
-        ? get(account, `${API}/projects`, Schema.Array(Project), {
+        ? get(account, fixedAt(`${API}/projects`), Schema.Array(Project), {
             ...query,
             membership: member ?? true,
             starred,
           })
-        : get(account, `${groupPath(group)}/projects`, Schema.Array(Project), {
-            ...query,
-            include_subgroups: true,
-          });
+        : get(
+            account,
+            below(groupAt(group), "/projects"),
+            Schema.Array(Project),
+            {
+              ...query,
+              include_subgroups: true,
+            }
+          );
       return { projects };
     })
 );
 
 export const viewRepoLive = implement(viewRepo, ({ account, project }) =>
   note({ project }).pipe(
-    Effect.andThen(get(account, projectPath(project), Project))
+    Effect.andThen(get(account, projectAt(project), Project))
   )
 );
 
@@ -70,7 +77,7 @@ export const listTreeLive = implement(
       const page = yield* pageOf(paging);
       const entries = yield* get(
         account,
-        `${repo(project)}/tree`,
+        below(repoAt(project), "/tree"),
         Schema.Array(TreeEntry),
         {
           path,
@@ -99,7 +106,7 @@ const refOf = (
   ref: string | undefined
 ) =>
   ref === undefined
-    ? get(account, projectPath(project), Project).pipe(
+    ? get(account, projectAt(project), Project).pipe(
         Effect.map(({ default_branch }) => default_branch ?? "HEAD")
       )
     : Effect.succeed(ref);
@@ -114,7 +121,7 @@ export const readFileLive = implement(
       const at = yield* refOf(account, project, ref);
       const file = yield* get(
         account,
-        `${repo(project)}/files/${encodeURIComponent(path)}`,
+        below(repoAt(project), "/files/{path}", { path }),
         FileAnswer,
         { ref: at }
       );
@@ -137,7 +144,7 @@ export const compareRefsLive = implement(
       Effect.andThen(
         get(
           account,
-          `${repo(project)}/compare`,
+          below(repoAt(project), "/compare"),
           Schema.Struct({
             commits: Schema.Array(Commit),
             compare_timeout: Schema.optionalKey(Schema.Boolean),
@@ -158,7 +165,7 @@ export const listBranchesLive = implement(
       return {
         branches: yield* get(
           account,
-          `${repo(project)}/branches`,
+          below(repoAt(project), "/branches"),
           Schema.Array(Branch),
           {
             search,
@@ -178,7 +185,7 @@ export const listCommitsLive = implement(
       return {
         commits: yield* get(
           account,
-          `${repo(project)}/commits`,
+          below(repoAt(project), "/commits"),
           Schema.Array(Commit),
           {
             author,
@@ -198,9 +205,12 @@ export const viewCommitLive = implement(
   ({ account, project, sha }) =>
     Effect.gen(function* commit() {
       yield* note({ project, sha });
-      const at = `${repo(project)}/commits/${encodeURIComponent(sha)}`;
+      const at = below(repoAt(project), "/commits/{sha}", { sha });
       const [found, diffs] = yield* Effect.all(
-        [get(account, at, Commit), everyPage(account, `${at}/diff`, Diff)],
+        [
+          get(account, at, Commit),
+          everyPage(account, below(at, "/diff"), Diff),
+        ],
         { concurrency: 2 }
       );
       return { commit: found, diffs: diffs.items, more_diffs: diffs.more };

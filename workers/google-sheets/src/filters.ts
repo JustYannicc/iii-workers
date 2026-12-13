@@ -16,12 +16,15 @@ import {
   BatchClearValuesResponse,
   BatchUpdateValuesResponse,
   MatchedValueRanges,
-  spreadsheetPath,
+  SPREADSHEET,
 } from "./google.ts";
 import { service } from "./service.ts";
 
-const valuesMethod = (id: string, method: string) =>
-  `${spreadsheetPath(id)}/values:${method}`;
+/** A values method of a spreadsheet, such as batchGetByDataFilter. */
+const valuesMethod = (id: string, method: string) => ({
+  params: { method, spreadsheetId: id },
+  path: `${SPREADSHEET}/values:{method}`,
+});
 
 export const batchGetValuesByDataFilterLive = implement(
   batchGetValuesByDataFilter,
@@ -36,7 +39,7 @@ export const batchGetValuesByDataFilterLive = implement(
           valueRenderOption: input.value_render_option,
         }),
         method: "POST",
-        path: valuesMethod(input.spreadsheet_id, "batchGetByDataFilter"),
+        ...valuesMethod(input.spreadsheet_id, "batchGetByDataFilter"),
       })
       .pipe(
         service.as(MatchedValueRanges),
@@ -67,7 +70,7 @@ export const batchUpdateValuesByDataFilterLive = implement(
           valueInputOption: input.value_input_option ?? "RAW",
         },
         method: "POST",
-        path: valuesMethod(input.spreadsheet_id, "batchUpdateByDataFilter"),
+        ...valuesMethod(input.spreadsheet_id, "batchUpdateByDataFilter"),
       })
       .pipe(
         service.as(BatchUpdateValuesResponse),
@@ -90,7 +93,7 @@ export const batchClearValuesByDataFilterLive = implement(
         account: input.account,
         body: { dataFilters: input.data_filters.map(filterOf) },
         method: "POST",
-        path: valuesMethod(input.spreadsheet_id, "batchClearByDataFilter"),
+        ...valuesMethod(input.spreadsheet_id, "batchClearByDataFilter"),
       })
       .pipe(
         service.as(BatchClearValuesResponse),

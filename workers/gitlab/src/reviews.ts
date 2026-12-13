@@ -11,7 +11,7 @@ import {
   listMrDiscussions,
   replyMr,
 } from "./contracts.ts";
-import { get, mrPath, pageOf, write } from "./requests.ts";
+import { below, get, mrAt, pageOf, write } from "./requests.ts";
 import { note, service } from "./service.ts";
 
 export const listMrDiscussionsLive = implement(
@@ -23,7 +23,7 @@ export const listMrDiscussionsLive = implement(
       return {
         discussions: yield* get(
           account,
-          `${mrPath(project, iid)}/discussions`,
+          below(mrAt(project, iid), "/discussions"),
           Schema.Array(Discussion),
           page
         ),
@@ -40,7 +40,9 @@ export const approveMrLive = implement(
           account,
           body: revoke === true ? undefined : { sha },
           method: "POST",
-          path: `${mrPath(project, iid)}/${revoke === true ? "unapprove" : "approve"}`,
+          ...below(mrAt(project, iid), "/{verb}", {
+            verb: revoke === true ? "unapprove" : "approve",
+          }),
         })
       ),
       Effect.as({ approved: revoke !== true })
@@ -60,7 +62,7 @@ export const commentMrLive = implement(
   ({ account, body, iid, line, old_line, old_path, path, project }) =>
     Effect.gen(function* comment() {
       yield* note({ iid, on_line: path !== undefined, project });
-      const at = mrPath(project, iid);
+      const at = mrAt(project, iid);
       // A comment on a line names the versions of the diff it was written against.
       const position =
         path === undefined
@@ -76,7 +78,7 @@ export const commentMrLive = implement(
       const discussion = yield* write(
         account,
         "POST",
-        `${at}/discussions`,
+        below(at, "/discussions"),
         Discussion,
         {
           body,
@@ -99,13 +101,15 @@ export const replyMrLive = implement(
   ({ account, body, discussion_id, iid, project, resolve }) =>
     Effect.gen(function* reply() {
       yield* note({ discussion_id, iid, project, resolve });
-      const at = `${mrPath(project, iid)}/discussions/${discussion_id}`;
+      const at = below(mrAt(project, iid), "/discussions/{discussion_id}", {
+        discussion_id,
+      });
       if (body !== undefined) {
         yield* service.send({
           account,
           body: { body },
           method: "POST",
-          path: `${at}/notes`,
+          ...below(at, "/notes"),
         });
       }
       return resolve === undefined

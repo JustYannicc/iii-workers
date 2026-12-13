@@ -136,7 +136,7 @@ GraphQL can rename any field, so no field list holds there. `gitlab::api` parses
 | `NotPossible` | Something only the person does to their own account | Tell the person where in GitLab |
 | `NotOffered` | A capability this worker cannot serve yet, a download above connect's limit, or a GraphQL query that selects a credential; `reason` says why, `route` what serves it | Tell the person; follow the route, or select other fields |
 
-`gitlab::api` and `gitlab::api::get` return GitLab's status and body as they are, a refusal included.
+`gitlab::api` and `gitlab::api::get` return GitLab's status and body as they are, a refusal included. A query string does not pass through their `path`, which refuses `?` and `#`: it goes in `query`. A REST path goes to GitLab byte for byte as it was given, while connect's span and failures record it as `/api/v4/<raw path>`; this worker's own wide event still names the path. It holds only a path's characters and `%XX` (write a space as `%20`, `[` and `]` as `%5B` and `%5D`), and a path that ends in `/`, holds `//`, or has a `.` or `..` segment, encoded or not, is refused.
 
 ## Permissions
 

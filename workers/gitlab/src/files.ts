@@ -17,7 +17,8 @@ import {
   downloadArtifacts,
   downloadRepo,
 } from "./contracts.ts";
-import { projectPath, tooLarge, write } from "./requests.ts";
+import { below, projectAt, tooLarge, write } from "./requests.ts";
+import type { At } from "./requests.ts";
 import { note, service } from "./service.ts";
 
 /** One multipart/form-data body with the file as its `file` part, as GitLab's uploads take it. */
@@ -51,7 +52,7 @@ export const createUploadLive = implement(
           account,
           bytes: formWith(filename, content_type, base64),
           method: "POST",
-          path: `${projectPath(project)}/uploads`,
+          ...below(projectAt(project), "/uploads"),
         })
       ),
       service.as(Uploaded)
@@ -66,7 +67,7 @@ export const commitFilesLive = implement(
         write(
           account,
           "POST",
-          `${projectPath(project)}/repository/commits`,
+          below(projectAt(project), "/repository/commits"),
           Commit,
           {
             actions: actions.map(({ base64, executable, ...action }) =>
@@ -94,7 +95,7 @@ export const createBranchLive = implement(
         write(
           account,
           "POST",
-          `${projectPath(project)}/repository/branches`,
+          below(projectAt(project), "/repository/branches"),
           Branch,
           {
             branch: name,
@@ -113,7 +114,7 @@ export const deleteBranchLive = implement(
         service.send({
           account,
           method: "DELETE",
-          path: `${projectPath(project)}/repository/branches/${encodeURIComponent(name)}`,
+          ...below(projectAt(project), "/repository/branches/{name}", { name }),
         })
       ),
       Effect.as({ deleted: true })
@@ -124,10 +125,10 @@ export const deleteBranchLive = implement(
 const download = (
   capability: string,
   account: string | undefined,
-  path: string,
+  where: At,
   query = {}
 ) =>
-  service.download({ account, method: "GET", path, query }).pipe(
+  service.download({ account, method: "GET", ...where, query }).pipe(
     Effect.tap(({ base64 }) =>
       note({ bytes: Math.floor((base64.length * 3) / 4) })
     ),
@@ -142,7 +143,9 @@ export const downloadRepoLive = implement(
         download(
           "Downloading a repository this large",
           account,
-          `${projectPath(project)}/repository/archive.${format ?? "zip"}`,
+          below(projectAt(project), "/repository/archive.{format}", {
+            format: format ?? "zip",
+          }),
           { path, sha: ref }
         )
       )
@@ -157,7 +160,7 @@ export const downloadArtifactsLive = implement(
         download(
           "Downloading artifacts this large",
           account,
-          `${projectPath(project)}/jobs/${job_id}/artifacts`
+          below(projectAt(project), "/jobs/{job_id}/artifacts", { job_id })
         )
       )
     )

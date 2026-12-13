@@ -19,7 +19,7 @@ import {
 } from "./contracts.ts";
 import type { Service, Withheld } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
-import { fillPath } from "./path-template.ts";
+import { fillPath, shownTemplate } from "./path-template.ts";
 import { settings } from "./settings.ts";
 
 export interface ApiRequest {
@@ -100,11 +100,12 @@ export const urlOf = (
           });
     }
     // A templated path is checked filled in, and named by its template.
-    const shown = request.path;
+    const shown =
+      request.params === undefined ? request.path : shownTemplate(request.path);
     const filled =
       request.params === undefined
-        ? { ok: true as const, path: shown }
-        : fillPath(shown, request.params);
+        ? { ok: true as const, path: request.path }
+        : fillPath(request.path, request.params);
     if (!filled.ok) {
       // Shown to agents: the service and the template, never a value.
       return yield* new RequestRefused({
@@ -575,7 +576,7 @@ const traceTemplated = <A extends ApiResponse, E, R>(
   url: URL,
   exchange: Effect.Effect<A, E, R>
 ): Effect.Effect<A, E, R> => {
-  const template = request.path;
+  const template = shownTemplate(request.path);
   const query = UrlParams.redactUrl(url.search, EVERY_NAME).slice(1);
   const always = {
     "http.request.method": request.method,
@@ -626,7 +627,6 @@ export const send = Effect.fn("connect.send")(function* send(
     new AnswerTooLarge({ bytes, most, service: service.id });
   // Withheld fields are matched on the path as given, or, for a template, on the URL it made.
   const sentPath = request.params === undefined ? request.path : url.pathname;
-  // A failure names the URL it was sent to: a templated request's names its template instead.
   // A failure's message names the URL it was sent to, a redirect's included: for a templated
   // request only the service, the template and the kind of failure are said, never a value.
   const shown = (failure: {
@@ -635,7 +635,7 @@ export const send = Effect.fn("connect.send")(function* send(
   }) =>
     request.params === undefined
       ? failure.message
-      : `${service.name} did not answer ${request.method} ${request.path}: ${kindOf(failure)}`;
+      : `${service.name} did not answer ${request.method} ${shownTemplate(request.path)}: ${kindOf(failure)}`;
   const exchanged = Effect.gen(function* exchange() {
     const { at, carried, response } = yield* follow(
       client,

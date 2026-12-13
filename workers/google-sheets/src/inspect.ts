@@ -8,7 +8,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { cap, columnLetters, restOf } from "./cells.ts";
 import { getCells, getStructure } from "./contracts.ts";
 import type { CellInfo } from "./contracts/cells.ts";
-import { spreadsheetPath } from "./google.ts";
+import { SPREADSHEET } from "./google.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -114,7 +114,8 @@ export const getCellsLive = implement(getCells, (input) =>
       .send({
         account: input.account,
         method: "GET",
-        path: spreadsheetPath(input.spreadsheet_id),
+        params: { spreadsheetId: input.spreadsheet_id },
+        path: SPREADSHEET,
         query: {
           fields: CELL_FIELDS,
           // The fields mask is what brings the grid data; Google ignores includeGridData with one.
@@ -207,7 +208,8 @@ export const getStructureLive = implement(getStructure, (input) =>
       .send({
         account: input.account,
         method: "GET",
-        path: spreadsheetPath(input.spreadsheet_id),
+        params: { spreadsheetId: input.spreadsheet_id },
+        path: SPREADSHEET,
         query: { fields: STRUCTURE_FIELDS, includeGridData: false },
       })
       .pipe(service.as(StructureAnswer));

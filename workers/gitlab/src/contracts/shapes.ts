@@ -48,12 +48,24 @@ export const FilePath = Schema.NonEmptyString.check(
   Schema.makeFilter(notDots)
 ).annotate({ description: "The path in the repository, such as src/a.ts." });
 
+/** A path inside a job's artifacts, such as coverage/index.html: no empty part, so no // or trailing /. */
+export const ArtifactPath = FilePath.check(
+  Schema.makeFilter(
+    (value: string) =>
+      value.split("/").every((part) => part !== "") ||
+      "an artifact's path has no empty part: no leading, trailing or doubled /"
+  )
+).annotate({
+  description:
+    "The file's path inside the artifacts, such as coverage/index.html.",
+});
+
 /** A branch, tag or commit. Git allows no .. in one, so none can climb out of a path. */
 export const Ref = Schema.NonEmptyString.check(
   Schema.makeFilter(
     (value: string) =>
-      (!/\p{Cc}/u.test(value) && !value.includes("..")) ||
-      "a ref holds no control characters and no .."
+      (!/\p{Cc}/u.test(value) && !value.includes("..") && value !== ".") ||
+      "a ref holds no control characters and no .., and is not ."
   )
 );
 

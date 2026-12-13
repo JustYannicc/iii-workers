@@ -96,7 +96,8 @@ export interface ServiceCall {
   /**
    * A path under the service's base_url. With `params`, a template of one: `{name}` is filled
    * with the value encoded as one segment, `{name*}` with each of its `/`-separated segments
-   * encoded. Connect records the template, so a person's words in a path stay off traces: every
+   * encoded, `{+name}` (after a fixed prefix) with a path a caller gave whole and already
+   * encoded, as it is. Connect records the template, so a person's words in a path stay off traces: every
    * value goes through `params`.
    */
   readonly path: string;
