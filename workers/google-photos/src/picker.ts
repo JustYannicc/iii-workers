@@ -66,7 +66,10 @@ const sessionOf = (session: typeof PickingSession.Type) => ({
   stop_polling_after_seconds: secondsOf(session.pollingConfig?.timeoutIn),
 });
 
-const sessionPath = (id: string) => `/v1/sessions/${encodeURIComponent(id)}`;
+const sessionPath = (id: string) => ({
+  params: { session: id },
+  path: `/v1/sessions/{session}`,
+});
 
 export const createSessionLive = implement(
   createSession,
@@ -92,7 +95,7 @@ export const createSessionLive = implement(
 export const getSessionLive = implement(getSession, ({ account, id }) =>
   note({ session: id }).pipe(
     Effect.andThen(
-      service.send({ account, method: "GET", path: sessionPath(id) })
+      service.send({ account, method: "GET", ...sessionPath(id) })
     ),
     service.as(PickingSession),
     Effect.map(sessionOf),
@@ -103,7 +106,7 @@ export const getSessionLive = implement(getSession, ({ account, id }) =>
 export const deleteSessionLive = implement(deleteSession, ({ account, id }) =>
   note({ session: id }).pipe(
     Effect.andThen(
-      service.send({ account, method: "DELETE", path: sessionPath(id) })
+      service.send({ account, method: "DELETE", ...sessionPath(id) })
     ),
     Effect.as({ id })
   )

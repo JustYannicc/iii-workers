@@ -24,7 +24,10 @@ import {
 import type { Item } from "./contracts.ts";
 import { service } from "./service.ts";
 
-const boardPath = (id: string) => `/v2/boards/${encodeURIComponent(id)}`;
+const boardPath = (id: string) => ({
+  params: { board: id },
+  path: `/v2/boards/{board}`,
+});
 const READ_ITEMS = 1000;
 const PAGE = 50;
 
@@ -60,7 +63,7 @@ export const listBoardsLive = implement(listBoards, (input) =>
 
 const fetchBoard = (account: string | undefined, id: string) =>
   service
-    .send({ account, method: "GET", path: boardPath(id) })
+    .send({ account, method: "GET", ...boardPath(id) })
     .pipe(service.as(MiroBoard), Effect.map(board));
 
 export const getBoardLive = implement(getBoard, ({ account, board_id }) =>
@@ -80,7 +83,8 @@ const itemPage = (
     .send({
       account,
       method: "GET",
-      path: `${boardPath(boardId)}/items`,
+      params: boardPath(boardId).params,
+      path: `${boardPath(boardId).path}/items`,
       query,
     })
     .pipe(
@@ -112,7 +116,8 @@ export const getItemLive = implement(
       .send({
         account,
         method: "GET",
-        path: `${boardPath(board_id)}/items/${encodeURIComponent(item_id)}`,
+        params: { ...boardPath(board_id).params, item_id },
+        path: `${boardPath(board_id).path}/items/{item_id}`,
       })
       .pipe(service.as(MiroItem), Effect.map(item))
 );
@@ -181,7 +186,8 @@ const created = (
         account,
         body,
         method: "POST",
-        path: `${boardPath(boardId)}/${kind}`,
+        params: { ...boardPath(boardId).params, kind },
+        path: `${boardPath(boardId).path}/{kind}`,
       })
       .pipe(service.as(MiroItem), Effect.map(item));
     log.set({ miro: { board: boardId, created: made.id } });

@@ -132,7 +132,7 @@ export const getPageLive = implement(
         .send({
           account,
           method: "GET",
-          path: pagePath(presentation_id, page_id),
+          ...pagePath(presentation_id, page_id),
         })
         .pipe(service.as(Page));
       const described = pageOf(page, elementTextLimit);
@@ -161,7 +161,8 @@ export const getThumbnailLive = implement(
         .send({
           account,
           method: "GET",
-          path: `${pagePath(presentation_id, page_id)}/thumbnail`,
+          params: pagePath(presentation_id, page_id).params,
+          path: `${pagePath(presentation_id, page_id).path}/thumbnail`,
           query: {
             "thumbnailProperties.mimeType": "PNG",
             "thumbnailProperties.thumbnailSize":

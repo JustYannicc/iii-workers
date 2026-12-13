@@ -1,5 +1,5 @@
 import { request } from "connect/contracts";
-import { withConnect } from "connect/testing";
+import { asSent, withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 // The worker's functions with connect standing in, answered either by a fixed Google answer or by
 // the in-memory fake of Google Slides (live/fake.ts), which refuses a request Google would refuse.
@@ -32,11 +32,11 @@ export const slides = (
 export const watched = (answer: (sent: Sent) => Answer = google) => {
   const events: WideEvent[] = [];
   const connect = serve(
-    implement(request, (input) =>
-      Effect.sync(() => ({
-        account: input.account ?? "work",
-        ...answer(input),
-      }))
+    implement(request, (asked) =>
+      Effect.sync(() => {
+        const input = asSent(asked);
+        return { account: input.account ?? "work", ...answer(input) };
+      })
     )
   );
   const layer = Layer.mergeAll(served({}), connect).pipe(

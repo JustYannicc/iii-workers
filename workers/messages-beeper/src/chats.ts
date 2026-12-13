@@ -17,7 +17,7 @@ import {
   person,
   User,
 } from "./beeper.ts";
-import { BACKEND, done, json, part } from "./client.ts";
+import { BACKEND, done, json } from "./client.ts";
 import * as c from "./contracts.ts";
 import { create, markRead, start, update } from "./contracts.ts";
 import { chatPath, INBOX, KIND, note } from "./shared.ts";
@@ -81,7 +81,7 @@ export const chatLive = implement(c.chat, (input) =>
     const found = yield* json(
       {
         method: "GET",
-        path: chatPath(input.chat),
+        ...chatPath(input.chat),
         query: { maxParticipantCount: 50 },
       },
       BeeperChat
@@ -178,7 +178,7 @@ const updateChat = (input: In<typeof update>) =>
       title: input.title,
     }),
     method: "PATCH",
-    path: chatPath(input.chat),
+    ...chatPath(input.chat),
   });
 
 export const updateLive = implement(update, (input) =>
@@ -199,7 +199,7 @@ export const arrangeLive = implement(c.arrange, (input) =>
         isPinned: input.pinned,
       }),
       method: "PATCH",
-      path: chatPath(input.chat),
+      ...chatPath(input.chat),
     });
   })
 );
@@ -209,7 +209,8 @@ const markChatRead = (input: In<typeof markRead>) =>
   done({
     body: input.message === undefined ? {} : { messageID: input.message },
     method: "POST",
-    path: `${chatPath(input.chat)}/read`,
+    params: chatPath(input.chat).params,
+    path: `${chatPath(input.chat).path}/read`,
   });
 
 export const markReadLive = implement(markRead, (input) =>
@@ -225,7 +226,8 @@ export const markUnreadLive = implement(c.markUnread, (input) =>
     return yield* done({
       body: {},
       method: "POST",
-      path: `${chatPath(input.chat)}/unread`,
+      params: chatPath(input.chat).params,
+      path: `${chatPath(input.chat).path}/unread`,
     });
   })
 );
@@ -236,7 +238,8 @@ export const peopleLive = implement(c.people, (input) =>
     const { items } = yield* json(
       {
         method: "GET",
-        path: `/v1/accounts/${part(input.account)}/contacts`,
+        params: { account: input.account },
+        path: `/v1/accounts/{account}/contacts`,
         query: { query: input.query },
       },
       Schema.Struct({ items: Schema.Array(User) })
@@ -272,7 +275,8 @@ export const remindLive = implement(c.remind, (input) =>
           }),
         },
         method: "POST",
-        path: `${chatPath(chatId)}/reminders`,
+        params: chatPath(chatId).params,
+        path: `${chatPath(chatId).path}/reminders`,
       })
     )
   )
@@ -281,7 +285,11 @@ export const remindLive = implement(c.remind, (input) =>
 export const unremindLive = implement(c.unremind, (input) =>
   beeperChat(input.chat).pipe(
     Effect.flatMap((chatId) =>
-      done({ method: "DELETE", path: `${chatPath(chatId)}/reminders` })
+      done({
+        method: "DELETE",
+        params: chatPath(chatId).params,
+        path: `${chatPath(chatId).path}/reminders`,
+      })
     )
   )
 );

@@ -7,11 +7,15 @@ import { EvlogLogger } from "iii-effect";
 import { BatchUpdateAnswer, Presentation } from "./google.ts";
 import { service } from "./service.ts";
 
-export const presentationPath = (id: string) =>
-  `/v1/presentations/${encodeURIComponent(id)}`;
+export const presentationPath = (id: string) => ({
+  params: { presentation: id },
+  path: `/v1/presentations/{presentation}`,
+});
 
-export const pagePath = (presentation: string, page: string) =>
-  `${presentationPath(presentation)}/pages/${encodeURIComponent(page)}`;
+export const pagePath = (presentation: string, page: string) => ({
+  params: { ...presentationPath(presentation).params, page },
+  path: `${presentationPath(presentation).path}/pages/{page}`,
+});
 
 /**
  * The presentation as presentations.get answers it, cut to `fields`: a mask in Google's syntax
@@ -28,7 +32,7 @@ export const fetchPresentation = (
     .send({
       account,
       method: "GET",
-      path: presentationPath(id),
+      ...presentationPath(id),
       query: { fields: `presentationId,${fields}` },
     })
     .pipe(service.as(Presentation));
@@ -119,7 +123,8 @@ export const apply = Effect.fn("google-slides.apply")(function* apply(
           : { writeControl: { requiredRevisionId: batch.revision } }),
       },
       method: "POST",
-      path: `${presentationPath(batch.presentation_id)}:batchUpdate`,
+      params: presentationPath(batch.presentation_id).params,
+      path: `${presentationPath(batch.presentation_id).path}:batchUpdate`,
     })
     .pipe(service.as(BatchUpdateAnswer));
 });

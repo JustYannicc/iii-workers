@@ -91,7 +91,8 @@ export const setPublishSettingsLive = implement(
             updateMask: "publishState",
           },
           method: "POST",
-          path: `${formPath(id)}:setPublishSettings`,
+          params: formPath(id).params,
+          path: `${formPath(id).path}:setPublishSettings`,
         })
         .pipe(service.as(SetPublishSettingsAnswer));
       const state = stateOf(answer.publishSettings) ?? {

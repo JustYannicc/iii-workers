@@ -78,7 +78,7 @@ const refuseOn = (
 
 const chatNetwork = (chat: string) =>
   json(
-    { method: "GET", path: chatPath(chat), query: { maxParticipantCount: 1 } },
+    { method: "GET", ...chatPath(chat), query: { maxParticipantCount: 1 } },
     BeeperChat
   ).pipe(Effect.map((found) => found.network));
 const accountNetwork = (account: string) =>

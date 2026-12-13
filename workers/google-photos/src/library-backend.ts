@@ -105,8 +105,6 @@ const note = (fields: Readonly<Record<string, string | number>>) =>
     log.set({ "google-photos": { library: fields } });
   });
 
-const at = encodeURIComponent;
-
 export const addLive = implement(contracts.add, () =>
   note({ add: "refused" }).pipe(
     Effect.andThen(
@@ -128,7 +126,8 @@ export const getLive = implement(contracts.get, ({ account, id }) =>
       library.send({
         account,
         method: "GET",
-        path: `/v1/mediaItems/${at(id)}`,
+        params: { id },
+        path: `/v1/mediaItems/{id}`,
       })
     ),
     library.as(GoogleItem),
@@ -293,7 +292,8 @@ const members =
           account: input.account,
           body: { mediaItemIds: input.photo_ids },
           method: "POST",
-          path: `/v1/albums/${at(input.album_id)}:${verb}`,
+          params: { album_id: input.album_id, verb },
+          path: `/v1/albums/{album_id}:{verb}`,
         })
       ),
       Effect.as({ count: input.photo_ids.length }),

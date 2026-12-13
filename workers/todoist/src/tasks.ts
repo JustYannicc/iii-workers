@@ -16,7 +16,10 @@ import {
 } from "./contracts.ts";
 import { todoist } from "./service.ts";
 
-const task = (id: string) => `/api/v1/tasks/${encodeURIComponent(id)}`;
+const task = (id: string) => ({
+  params: { task: id },
+  path: `/api/v1/tasks/{task}`,
+});
 
 export const listTasksLive = implement(listTasks, (input) =>
   Effect.gen(function* listTasksHandler() {
@@ -51,9 +54,7 @@ export const listTasksLive = implement(listTasks, (input) =>
 );
 
 export const getTaskLive = implement(getTask, ({ account, id }) =>
-  todoist
-    .send({ account, method: "GET", path: task(id) })
-    .pipe(todoist.as(Task))
+  todoist.send({ account, method: "GET", ...task(id) }).pipe(todoist.as(Task))
 );
 
 // Completed tasks come back under `items`, and the last page leaves `next_cursor` out.
@@ -105,7 +106,7 @@ export const updateTaskLive = implement(
         account,
         body: given(fields),
         method: "POST",
-        path: task(id),
+        ...task(id),
       })
       .pipe(todoist.as(Task))
 );
@@ -115,7 +116,12 @@ const act =
   (method: "POST" | "DELETE", suffix = "") =>
   ({ account, id }: { readonly account?: string; readonly id: string }) =>
     todoist
-      .send({ account, method, path: `${task(id)}${suffix}` })
+      .send({
+        account,
+        method,
+        params: { ...task(id).params, suffix },
+        path: `${task(id).path}{suffix}`,
+      })
       .pipe(Effect.as({ id }));
 
 export const closeTaskLive = implement(closeTask, act("POST", "/close"));

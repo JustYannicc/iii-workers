@@ -17,7 +17,10 @@ import { note } from "./note.ts";
 import { library } from "./service.ts";
 import { settings } from "./settings.ts";
 
-const itemPath = (id: string) => `/v1/mediaItems/${encodeURIComponent(id)}`;
+const itemPath = (id: string) => ({
+  params: { item: id },
+  path: `/v1/mediaItems/{item}`,
+});
 const Item = library.as(GoogleItem);
 
 const page = Effect.map((answer: typeof ItemPage.Type) => ({
@@ -26,7 +29,7 @@ const page = Effect.map((answer: typeof ItemPage.Type) => ({
 }));
 
 const readOne = (account: string | undefined, id: string) =>
-  library.send({ account, method: "GET", path: itemPath(id) }).pipe(Item);
+  library.send({ account, method: "GET", ...itemPath(id) }).pipe(Item);
 
 export const getLibraryItemLive = implement(getLibraryItem, ({ account, id }) =>
   note({ item: id }).pipe(
@@ -172,7 +175,7 @@ export const updateLibraryItemLive = implement(
           account,
           body: { description },
           method: "PATCH",
-          path: itemPath(id),
+          ...itemPath(id),
           query: { updateMask: "description" },
         })
       ),

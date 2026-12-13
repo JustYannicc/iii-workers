@@ -210,7 +210,8 @@ const punch =
         account: input.account,
         form: { description: input.note },
         method: "POST",
-        path: `/api/v3/attendance/entries/${direction}`,
+        params: { direction },
+        path: `/api/v3/attendance/entries/{direction}`,
       }).pipe(
         Effect.as({ ok: true as const }),
         Effect.catchIf(
@@ -291,7 +292,8 @@ export const updateAttendanceLive = implement(updateAttendance, (input) =>
         punch_out_note: input.check_out_note,
       },
       method: "PUT",
-      path: `/api/v3/attendance/entries/${encodeURIComponent(input.id)}`,
+      params: { id: input.id },
+      path: `/api/v3/attendance/entries/{id}`,
     }).pipe(Effect.as({ ok: true as const }));
   })
 );
@@ -302,7 +304,8 @@ export const deleteAttendanceLive = implement(deleteAttendance, (input) =>
     return yield* ask({
       account: input.account,
       method: "DELETE",
-      path: `/api/v3/attendance/entries/${encodeURIComponent(input.id)}`,
+      params: { id: input.id },
+      path: `/api/v3/attendance/entries/{id}`,
       query: { date: formatDate(input.date, format) },
     }).pipe(Effect.as({ ok: true as const }));
   })

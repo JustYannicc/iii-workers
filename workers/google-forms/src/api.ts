@@ -9,7 +9,10 @@ import { BatchUpdateAnswer, GoogleForm } from "./google.ts";
 import type { GoogleItem, PublishSettings } from "./google.ts";
 import { service } from "./service.ts";
 
-export const formPath = (id: string) => `/v1/forms/${encodeURIComponent(id)}`;
+export const formPath = (id: string) => ({
+  params: { form: id },
+  path: `/v1/forms/{form}`,
+});
 
 /** The question ids of an item: its question, or each question of a grid. */
 const questionIdsOf = (item: GoogleItem) =>
@@ -73,7 +76,7 @@ export const formOf = (form: GoogleForm): Form => ({
 /** The form as forms.get answers it. */
 export const readForm = (account: string | undefined, id: string) =>
   service
-    .send({ account, method: "GET", path: formPath(id) })
+    .send({ account, method: "GET", ...formPath(id) })
     .pipe(service.as(GoogleForm));
 
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/request
@@ -129,7 +132,8 @@ export const apply = Effect.fn("google-forms.apply")(function* apply(
           : { writeControl: { requiredRevisionId: batch.revision } }),
       },
       method: "POST",
-      path: `${formPath(batch.id)}:batchUpdate`,
+      params: formPath(batch.id).params,
+      path: `${formPath(batch.id).path}:batchUpdate`,
     })
     .pipe(service.as(BatchUpdateAnswer));
 });

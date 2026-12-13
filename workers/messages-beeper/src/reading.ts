@@ -3,7 +3,7 @@
 import { Effect, Option } from "effect";
 
 import { BeeperChat, BeeperMessage, pageOf } from "./beeper.ts";
-import { json, part } from "./client.ts";
+import { json } from "./client.ts";
 import { eventIdOf } from "./followed.ts";
 import type { Found, stretchOf } from "./followed.ts";
 
@@ -22,7 +22,8 @@ export const networks = () => {
       const found = yield* json(
         {
           method: "GET",
-          path: `/v1/chats/${part(chat)}`,
+          params: { chat },
+          path: `/v1/chats/{chat}`,
           query: { maxParticipantCount: 1 },
         },
         BeeperChat

@@ -41,7 +41,8 @@ export const getProjectLive = implement(getProject, ({ account, id }) =>
     .send({
       account,
       method: "GET",
-      path: `/api/v1/projects/${encodeURIComponent(id)}`,
+      params: { id },
+      path: `/api/v1/projects/{id}`,
     })
     .pipe(todoist.as(Project))
 );

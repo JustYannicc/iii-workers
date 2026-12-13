@@ -16,7 +16,7 @@ import {
   updateSpace,
 } from "./contracts.ts";
 import { GoogleMember, GoogleSpace, memberOf, spaceOf } from "./google.ts";
-import { getOne, getPage, note, pageOf, paths } from "./request.ts";
+import { below, getOne, getPage, note, pageOf, paths } from "./request.ts";
 import { service } from "./service.ts";
 import type { SpaceConfigInput } from "./shared.ts";
 
@@ -47,11 +47,11 @@ const placed = (tree: Tree, path: string, value: string): Tree => {
     return { ...tree, [path]: value };
   }
   const head = path.slice(0, dot);
-  const below = tree[head];
+  const under = tree[head];
   return {
     ...tree,
     [head]: placed(
-      typeof below === "object" ? below : {},
+      typeof under === "object" ? under : {},
       path.slice(dot + 1),
       value
     ),
@@ -111,7 +111,7 @@ export const updateSpaceLive = implement(
           account,
           body: { config: changes.config },
           method: "PATCH",
-          path: paths.space(space_id),
+          ...paths.space(space_id),
           // The contract asks for at least one setting, so the mask is never empty: without one
           // Google would change every field of the body.
           query: { updateMask: changes.mask },
@@ -132,7 +132,7 @@ export const endConferenceLive = implement(
           account,
           body: {},
           method: "POST",
-          path: `${paths.space(space_id)}:endActiveConference`,
+          ...below(paths.space(space_id), ":endActiveConference"),
         })
       ),
       Effect.as({ space_id })
@@ -144,7 +144,7 @@ export const listMembersLive = implement(listMembers, (input) =>
     Effect.andThen(
       getPage(
         input,
-        `${paths.space(input.space_id)}/members`,
+        below(paths.space(input.space_id), "/members"),
         "members",
         GoogleMember
       )
@@ -176,7 +176,7 @@ export const createMemberLive = implement(
           account,
           body: role === undefined ? { email } : { email, role },
           method: "POST",
-          path: `${paths.space(space_id)}/members`,
+          ...below(paths.space(space_id), "/members"),
         })
       ),
       Member,
@@ -194,7 +194,7 @@ export const updateMemberLive = implement(
           account,
           body: { role },
           method: "PATCH",
-          path: paths.member(space_id, member_id),
+          ...paths.member(space_id, member_id),
           query: { updateMask: "role" },
         })
       ),
@@ -218,7 +218,7 @@ export const batchUpdateMembersLive = implement(
             updateMask: "role",
           },
           method: "POST",
-          path: `${paths.space(space_id)}/members:batchUpdate`,
+          ...below(paths.space(space_id), "/members:batchUpdate"),
         })
       ),
       Effect.flatMap(pageOf("members", GoogleMember)),
@@ -234,7 +234,7 @@ export const deleteMemberLive = implement(
         service.send({
           account,
           method: "DELETE",
-          path: paths.member(space_id, member_id),
+          ...paths.member(space_id, member_id),
         })
       ),
       Effect.as({ member_id })

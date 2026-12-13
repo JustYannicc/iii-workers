@@ -508,7 +508,8 @@ export const cancelCompOffLive = implement(cancelCompOff, (input) =>
   ask({
     account: input.account,
     method: "PATCH",
-    path: `/api/v3/leave-tracker/compensatory/${encodeURIComponent(input.id)}`,
+    params: { id: input.id },
+    path: `/api/v3/leave-tracker/compensatory/{id}`,
   }).pipe(Effect.as(OK))
 );
 
@@ -594,6 +595,7 @@ export const cancelGrantLive = implement(cancelGrant, (input) =>
   ask({
     account: input.account,
     method: "PATCH",
-    path: `/api/v3/leave-tracker/grant/${encodeURIComponent(input.id)}`,
+    params: { id: input.id },
+    path: `/api/v3/leave-tracker/grant/{id}`,
   }).pipe(Effect.as(OK))
 );

@@ -2,8 +2,6 @@
 import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
-import { part } from "./client.ts";
-
 /** Counts, networks and flags only: message text and people's names never go on a wide event. */
 type Noted = Readonly<
   Record<string, string | number | boolean | readonly string[] | undefined>
@@ -31,6 +29,11 @@ export const INBOX = {
 export const newestFirst = (a: { sent_at: string }, b: { sent_at: string }) =>
   Date.parse(b.sent_at) - Date.parse(a.sent_at);
 
-export const chatPath = (id: string) => `/v1/chats/${part(id)}`;
-export const messagePath = (chatId: string, id: string) =>
-  `${chatPath(chatId)}/messages/${part(id)}`;
+export const chatPath = (id: string) => ({
+  params: { chat: id },
+  path: `/v1/chats/{chat}`,
+});
+export const messagePath = (chatId: string, id: string) => ({
+  params: { ...chatPath(chatId).params, message: id },
+  path: `${chatPath(chatId).path}/messages/{message}`,
+});
