@@ -20,6 +20,7 @@ import { set, withLogger } from "evlog/effect";
 import type { JobEvent, Reason, Step } from "./contracts.ts";
 import { newProgress, Progress } from "./progress.ts";
 import type { ProgressState } from "./progress.ts";
+import { onLogs } from "./redact.ts";
 import { Trouble } from "./trouble.ts";
 
 export interface Failure {
@@ -143,7 +144,7 @@ export const jobsLive = Layer.effect(
           id: options.id,
           seconds: (job.endedAt - job.startedAt) / 1000,
           steps: progress.steps,
-          subject: options.subject,
+          subject: onLogs(options.subject),
         };
         if (Exit.isSuccess(exit)) {
           yield* options.keep(exit.value);

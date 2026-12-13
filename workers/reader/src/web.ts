@@ -12,6 +12,7 @@ import { Host } from "./host.ts";
 import { setKind, stage, step } from "./progress.ts";
 import { plainReading } from "./reading.ts";
 import type { Reading } from "./reading.ts";
+import { onLogs } from "./redact.ts";
 import { settings } from "./settings.ts";
 import { Trouble } from "./trouble.ts";
 import { Upstream } from "./upstream.ts";
@@ -215,7 +216,7 @@ export const readWeb = (url: URL) =>
         seconds: current.fetchTimeoutSeconds,
       }),
       (got) =>
-        `HTTP ${got.status}, ${got.contentType || "no content type"}, ${megabytes(got.bytes.length)}${got.truncated ? ", cut off" : ""}${got.url === url.href ? "" : `, from ${got.url}`}`
+        `HTTP ${got.status}, ${got.contentType || "no content type"}, ${megabytes(got.bytes.length)}${got.truncated ? ", cut off" : ""}${got.url === url.href ? "" : `, from ${onLogs(got.url)}`}`
     );
     // A reading says which addresses the link led through before the one that answered.
     const done = (reading: Reading): WebResult => {
