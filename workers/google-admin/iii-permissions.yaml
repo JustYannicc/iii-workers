@@ -8,4 +8,7 @@
 # entry of the deployment. This file records the posture the worker is written for.
 version: 1
 
-rules: []
+rules:
+  # A user's backup verification codes sign them in: credentials, for an administrator to hand to
+  # a user who is locked out, never for an agent (agent-guard's default denies it too).
+  - "!google-admin::verification-codes::list"

@@ -19,7 +19,7 @@ import {
   createFile,
   createPermission,
   createReply,
-  cseToken,
+  cseKeyService,
   declineApproval,
   deleteComment,
   deleteDrive,
@@ -422,8 +422,8 @@ const cases: readonly Case[] = [
     ["GET /drive/v3/files/generateIds?count=10&space=drive"],
   ],
   [
-    "getting a key token",
-    call(cseToken, { file_id: FILE }),
+    "finding the key service",
+    call(cseKeyService, { file_id: FILE }),
     ["GET /drive/v3/files/generateCseToken?fileId=1Fi_le-A"],
   ],
   [

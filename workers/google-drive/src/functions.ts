@@ -49,7 +49,7 @@ import {
 import {
   copyFileLive,
   createFileLive,
-  cseTokenLive,
+  cseKeyServiceLive,
   deleteFileLive,
   emptyTrashLive,
   generateIdsLive,
@@ -112,7 +112,7 @@ export const functions = serve(
   deleteFileLive,
   emptyTrashLive,
   generateIdsLive,
-  cseTokenLive,
+  cseKeyServiceLive,
   listLabelsLive,
   modifyLabelsLive,
   listPermissionsLive,

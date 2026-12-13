@@ -11,6 +11,7 @@ import {
   deleteLabel,
   DraftNotFound,
   enableCseKeyPair,
+  getCseKeyPair,
   getCseIdentity,
   getDraft,
   getForwardingAddress,
@@ -169,11 +170,22 @@ test("an S/MIME key goes in, and never comes back out", async () => {
 });
 
 test("client-side encryption key pairs: uploaded, turned on by :enable, obliterated", async () => {
-  const pair = { enablementState: "enabled", keyPairId: "k1" };
+  const pair = {
+    enablementState: "enabled",
+    keyPairId: "k1",
+    privateKeyMetadata: [
+      {
+        kaclsKeyMetadata: {
+          kaclsData: "wrapped",
+          kaclsUri: "https://kacls.example.com",
+        },
+      },
+    ],
+  };
   const { run, sent } = gmail((request) =>
     request.path.endsWith(":obliterate") ? ok({}) : ok(pair)
   );
-  await run(
+  const made = await run(
     call(createCseKeyPair, {
       pkcs7: "-----BEGIN PKCS7-----",
       privateKeyMetadata: [
@@ -186,12 +198,22 @@ test("client-side encryption key pairs: uploaded, turned on by :enable, oblitera
       ],
     })
   );
+  // The wrapped private key goes to Google and never comes back in an answer.
+  assert.match(JSON.stringify(sent[0]?.body), /"kaclsData":"d"/u);
+  assert.ok(made._tag === "Success");
+  assert.deepEqual(made.success.privateKeyMetadata, [
+    { kaclsKeyMetadata: { kaclsUri: "https://kacls.example.com" } },
+  ]);
+  const read = await run(call(getCseKeyPair, { keyPairId: "k1" }));
+  assert.ok(read._tag === "Success");
+  assert.doesNotMatch(JSON.stringify(read.success), /kaclsData|wrapped/u);
   await run(call(enableCseKeyPair, { keyPairId: "k1" }));
   const gone = await run(call(obliterateCseKeyPair, { keyPairId: "k1" }));
   assert.deepEqual(
     sent.map((each) => [each.method, each.path]),
     [
       ["POST", `${ME}/settings/cse/keypairs`],
+      ["GET", `${ME}/settings/cse/keypairs/k1`],
       ["POST", `${ME}/settings/cse/keypairs/k1:enable`],
       ["POST", `${ME}/settings/cse/keypairs/k1:obliterate`],
     ]

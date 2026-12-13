@@ -10,7 +10,7 @@ import {
   copyFile,
   createFile,
   createPermission,
-  cseToken,
+  cseKeyService,
   deleteFile,
   deletePermission,
   emptyTrash,
@@ -139,7 +139,7 @@ test("update renames, stars, trashes and moves in one patch", async () => {
   );
 });
 
-test("copy, delete, empty-trash, generate-ids and cse-token", async () => {
+test("copy, delete, empty-trash, generate-ids and cse-key-service", async () => {
   await expectCall(
     copyFile,
     { id: "file1", name: "Copy" },
@@ -181,7 +181,7 @@ test("copy, delete, empty-trash, generate-ids and cse-token", async () => {
   );
   assert.deepEqual(
     await expectCall(
-      cseToken,
+      cseKeyService,
       { parent_id: "folder1" },
       { currentKaclsId: "k1", fileId: "n3", jwt: "eyJ.x.y" },
       {
@@ -190,7 +190,7 @@ test("copy, delete, empty-trash, generate-ids and cse-token", async () => {
         query: { parent: "folder1" },
       }
     ),
-    { file_id: "n3", jwt: "eyJ.x.y", kacls_id: "k1", kacls_name: null }
+    { file_id: "n3", kacls_id: "k1", kacls_name: null }
   );
 });
 

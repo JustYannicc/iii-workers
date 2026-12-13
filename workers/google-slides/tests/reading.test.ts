@@ -12,8 +12,9 @@ import {
   getThumbnail,
   readPresentation,
   ServiceRefused,
+  UnexpectedAnswer,
 } from "../src/contracts.ts";
-import { slides, watched } from "./harness.ts";
+import { imageHost, slides, watched } from "./harness.ts";
 
 const EMU = 12_700;
 const text = (content: string) => ({
@@ -276,18 +277,24 @@ test("a reading longer than textLimit is cut there and says so", async () => {
   assert.equal(result.success.slides[0]?.notes, null);
 });
 
-test("a page is read by its id, and a thumbnail asks Google for a PNG of the size named", async () => {
-  const { run, sent } = slides((asked) =>
-    asked.path.endsWith("/thumbnail")
-      ? {
-          body: {
-            contentUrl: "https://lh7.example.com/t.png",
-            height: 113,
-            width: 200,
-          },
-          status: 200,
-        }
-      : { body: DECK.slides[0], status: 200 }
+const PNG = Uint8Array.from([137, 80, 78, 71]);
+
+test("a page is read by its id, and a thumbnail is the PNG itself, never Google's link to it", async () => {
+  const { fetched, host } = imageHost(PNG);
+  const { run, sent } = slides(
+    (asked) =>
+      asked.path.endsWith("/thumbnail")
+        ? {
+            body: {
+              contentUrl: "https://lh7.googleusercontent.com/t.png",
+              height: 113,
+              width: 200,
+            },
+            status: 200,
+          }
+        : { body: DECK.slides[0], status: 200 },
+    {},
+    host
   );
   const page = await run(
     call(getPage, { page_id: "s1", presentation_id: "deck1" })
@@ -304,10 +311,12 @@ test("a page is read by its id, and a thumbnail asks Google for a PNG of the siz
   assert.equal(page.success.elements.length, 5);
   assert.ok(thumbnail._tag === "Success");
   assert.deepEqual(thumbnail.success, {
-    content_url: "https://lh7.example.com/t.png",
+    base64: Buffer.from(PNG).toString("base64"),
     height: 113,
+    mime_type: "image/png",
     width: 200,
   });
+  assert.deepEqual(fetched, ["https://lh7.googleusercontent.com/t.png"]);
   assert.deepEqual(
     sent.map((each) => [each.path, each.query]),
     [
@@ -321,6 +330,29 @@ test("a page is read by its id, and a thumbnail asks Google for a PNG of the siz
       ],
     ]
   );
+});
+
+test("a thumbnail link anywhere but Google's image host is not fetched, and is not told", async () => {
+  const { fetched, host } = imageHost(PNG);
+  const { run } = slides(
+    () => ({
+      body: {
+        contentUrl: "https://googleusercontent.com.example.net/t.png",
+        height: 1,
+        width: 1,
+      },
+      status: 200,
+    }),
+    {},
+    host
+  );
+  const thumbnail = await run(
+    call(getThumbnail, { page_id: "p", presentation_id: "deck1" })
+  );
+  assert.deepEqual(fetched, []);
+  assert.ok(thumbnail._tag === "Failure");
+  assert.ok(thumbnail.failure instanceof UnexpectedAnswer);
+  assert.doesNotMatch(thumbnail.failure.message, /example\.net|t\.png/u);
 });
 
 test("an id that would change the address is refused before anything is sent", async () => {

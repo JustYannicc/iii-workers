@@ -37,7 +37,7 @@ It needs `connect` on the same engine and a Google account with Drive turned on.
 
 - `google-drive::files::search`, `google-drive::files::list`, `google-drive::files::get`, `google-drive::files::read` — find files, and read one's details or text.
 - `google-drive::files::create`, `google-drive::files::update`, `google-drive::files::copy`, `google-drive::files::delete`, `google-drive::files::empty-trash` — make and change files and folders without their bytes.
-- `google-drive::files::generate-ids`, `google-drive::files::cse-token` — ids for later creates; a client-side encryption token.
+- `google-drive::files::generate-ids`, `google-drive::files::cse-key-service` — ids for later creates; which key service holds a file's client-side encryption keys (never its token).
 - `google-drive::labels::list`, `google-drive::labels::modify` — Workspace labels on a file.
 - `google-drive::permissions::list`, `google-drive::permissions::get`, `google-drive::permissions::create`, `google-drive::permissions::update`, `google-drive::permissions::delete` — who a file or shared drive is shared with.
 - `google-drive::access-proposals::list`, `google-drive::access-proposals::get`, `google-drive::access-proposals::resolve` — requests for access, accepted or denied.

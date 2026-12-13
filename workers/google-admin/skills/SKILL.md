@@ -26,6 +26,7 @@ It needs `connect` running on the same engine. It is off by default: it runs onl
 - Every write changes the Workspace for everyone in it; each needs a person's approval. Deleting a user is permanent after 20 days, deprovisioning a ChromeOS device needs a wipe before it enrolls again, and a remote wipe erases the phone.
 - Users, groups and members come back in this worker's own field names; everything else, and every `changes` given, uses Google's field names from its reference.
 - Lists come in pages: pass `next_page_token` back as `page_token` until it is null.
+- `google-admin::verification-codes::list` answers a user's backup codes, which sign them in: agents are denied it. To help a locked-out user, `google-admin::verification-codes::generate` makes new codes, and an administrator reads them in the Admin console.
 - Watching for changes is not here: Google delivers a watch to a public HTTPS address the engine does not have. Read again instead.
 - Licences, group access settings, domain verification, billing, recovery settings, support cases, Chrome policies and browsers, endpoint devices, alerts, organization export, data migration, Vault, security and app settings, SSO, third-party app access, SAML apps and access levels are not built yet. Their functions exist and fail with `NotOffered`, which names the planned route; tell the person, and that the Admin console does it meanwhile.
 

@@ -104,7 +104,7 @@ export const deleteAsp = defineFunction({
 export const listVerificationCodes = defineFunction({
   ...reads,
   description:
-    "Lists a user's unused backup verification codes: each signs them in once in place of a second step.",
+    "Lists a user's unused backup verification codes: each signs them in once in place of a second step. The codes are credentials: this is for an administrator handing them to a user who is locked out, never for an agent, and agent-guard denies it to agents.",
   error: Failure,
   id: "google-admin::verification-codes::list",
   input: Schema.Struct({ account, user: Key }),

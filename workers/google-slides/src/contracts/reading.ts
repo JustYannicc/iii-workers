@@ -93,7 +93,7 @@ export const getPage = defineFunction({
 export const getThumbnail = defineFunction({
   ...reads,
   description:
-    "Renders a slide as a PNG and answers a link to it. Anyone with the link sees the image as the account that asked, for 30 minutes. Each one counts as an expensive read against Google's quota.",
+    "Renders a slide as a PNG and answers the image itself, base64-encoded. Each one counts as an expensive read against Google's quota.",
   error: Failure,
   id: "google-slides::pages::thumbnail",
   input: Schema.Struct({
@@ -108,8 +108,9 @@ export const getThumbnail = defineFunction({
     ),
   }),
   output: Schema.Struct({
-    content_url: Schema.String,
+    base64: Schema.String.annotate({ description: "The PNG's bytes." }),
     height: Schema.Int,
+    mime_type: Schema.Literal("image/png"),
     width: Schema.Int,
   }),
 });
