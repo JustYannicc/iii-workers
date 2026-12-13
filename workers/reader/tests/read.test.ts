@@ -577,6 +577,26 @@ test("without the media worker, video fails as unavailable and pages still read"
   );
 });
 
+test("a transcript kept from before keeps no tool's words in its caption warning", async (t) => {
+  const world = await makeWorld(t, {
+    media: () =>
+      Effect.succeed(
+        transcribed({
+          warnings: [
+            'It lists captions, and they could not be fetched (The captions could not be fetched: ERROR: HTTP Error 429). The transcript was made from the audio by the Whisper "base" speech model: names and rare words may be wrong.',
+          ],
+        })
+      ),
+  });
+  const answer = done(await world.ask({ link: VIDEO }));
+  const said = answer.warnings.join(" ");
+  assert.match(
+    said,
+    /It lists captions, and they could not be fetched\. The transcript/u
+  );
+  assert.doesNotMatch(said, /ERROR|429/u);
+});
+
 test("a page whose video the media worker cannot read says so in the reader's words, not the worker's", async (t) => {
   const video = `<meta property="og:type" content="video.other">`;
   const clip = await makeWorld(t, {

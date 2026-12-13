@@ -129,7 +129,7 @@ A read that fails does so with `ReadFailed`: a `reason` to branch on, a `message
 | `unavailable` | A worker the link needs is missing, the media worker among them, or the media worker's container is not held to the internet, which every video and audio read needs where the reader refuses private addresses, its default (`MEDIA_CONTAINER_ARGS`); `reader::status` says which. |
 | `failed` | Anything else, the site's own errors (HTTP 5xx) among them. |
 
-A failure is remembered, so callers that ask again get it at once: for a minute when it may pass (`timeout`, `failed`, `unavailable`), for ten when it will not. `fresh: true` tries again at once. For a video or audio that could be opened and not read, the message names it: its title, who made it, how long it is.
+A failure is remembered, so callers that ask again get it at once: for a minute when it may pass (`timeout`, `failed`, `unavailable`), for ten when it will not. `fresh: true` tries again once the failure is `retryFailedSeconds` old (30 by default). For a video or audio that could be opened and not read, the message names it: its title, who made it, how long it is.
 
 ## Behind web::fetch
 

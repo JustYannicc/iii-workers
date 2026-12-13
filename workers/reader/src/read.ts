@@ -21,6 +21,18 @@ import { KIND_OF_WAY, limitOf, readLink } from "./ways.ts";
 // caller polling with `fresh: true` must not restart the read it is waiting for.
 const FRESH = Duration.minutes(1);
 
+// A media worker from before it kept yt-dlp's words out of this warning put them in brackets, and
+// both it and the reader keep a transcript for up to a year: the brackets are left out wherever a
+// read is answered, kept or new.
+const CAPTIONS_UNFETCHED =
+  /^(?<said>.*It lists captions, and they could not be fetched) \(.*\)\.(?<rest>.*)$/su;
+
+/** A warning as the reader says it: without what a tool once put in brackets. */
+const ownWords = (warning: string): string => {
+  const groups = CAPTIONS_UNFETCHED.exec(warning)?.groups;
+  return groups === undefined ? warning : `${groups.said}.${groups.rest}`;
+};
+
 const done = (
   kept: Kept,
   input: typeof read.input.Type,
@@ -58,7 +70,7 @@ const done = (
     title: reading.title,
     total_chars: whole.length,
     url: reading.url,
-    warnings: reading.warnings,
+    warnings: reading.warnings.map(ownWords),
   };
   // The addresses the link led through, where the reader followed them.
   if (reading.redirects === undefined) {
