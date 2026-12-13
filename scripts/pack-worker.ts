@@ -307,6 +307,13 @@ if (existsSync(path.join(dir, "python"))) {
     recursive: true,
   });
 }
+// A worker that runs its tools in a container it starts (media) ships the image's recipe beside its
+// code, so whoever installs it can build the image there: container/.
+if (existsSync(path.join(dir, "container"))) {
+  cpSync(path.join(dir, "container"), path.join(out, "container"), {
+    recursive: true,
+  });
+}
 // Agents read SKILL.md from the bundle; `registry publish --skills` publishes the same folder.
 cpSync(path.join(dir, "skills"), path.join(out, "skills"), { recursive: true });
 // The bundle's manifest: everything is in dist/index.js, so it declares no dependencies, and no

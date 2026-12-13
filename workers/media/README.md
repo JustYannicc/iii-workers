@@ -124,12 +124,14 @@ A failure is remembered, so callers that ask again get it at once: for a minute 
 
 ### The image
 
-yt-dlp, ffmpeg and whisper.cpp run in a container, never on the host: they parse whatever a link serves. The worker starts one container per job with rootless [Podman](https://podman.io) (`podman run`), runs the programs in it with `podman exec`, moves a file in or out with `podman cp`, and removes it. Nothing of the host is mounted, all capabilities are dropped, and the container ends by itself after `timeoutMinutes` if the worker dies. Build the image once on the worker's host from the [Containerfile](https://github.com/JustYannicc/iii-workers/blob/main/workers/media/container/Containerfile) in the worker's repository; it is not part of the registry bundle:
+yt-dlp, ffmpeg and whisper.cpp run in a container, never on the host: they parse whatever a link serves. The worker starts one container per job with rootless [Podman](https://podman.io) (`podman run`), runs the programs in it with `podman exec`, moves a file in or out with `podman cp`, and removes it. Nothing of the host is mounted, all capabilities are dropped, and the container ends by itself after `timeoutMinutes` if the worker dies. Build the image once on the worker's host from its [Containerfile](https://github.com/JustYannicc/iii-workers/blob/main/workers/media/container/Containerfile), which the worker ships with in its bundle's `container/` folder. iii's Compose (0.27) keeps each installed bundle in a folder of its own under `~/.iii/compose/packages/`, an older version's beside the newer one's until it is cleaned up:
 
 ```sh
-git clone https://github.com/JustYannicc/iii-workers && cd iii-workers
-podman build -t media:1 workers/media/container
+ls -d ~/.iii/compose/packages/*/container    # the installed bundles that ship one
+podman build -t media:1 <that folder>
 ```
+
+From a clone of this repository it is `podman build -t media:1 workers/media/container`. When the image is missing, `media::status` says so and gives the command.
 
 A host that built the image under its earlier name, `signalbox-media:1`, keeps it without a rebuild: `podman tag localhost/signalbox-media:1 localhost/media:1`, or set `MEDIA_IMAGE=localhost/signalbox-media:1`.
 
