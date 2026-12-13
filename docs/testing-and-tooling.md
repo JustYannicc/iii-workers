@@ -32,7 +32,7 @@ Every package runs `node --test "tests/*.test.ts"` on Node 24 type stripping; th
 
 `pnpm test` on the tree as committed: 1,827 tests in 42 packages, all passing, in 29 to 43 seconds of wall time (four runs). `workers/obsidian` alone takes 23 seconds; the other packages take under 7 seconds each.
 
-One gap: `packages/iii-effect-workflow/tests/effect-suite/suite.test.ts` (Effect's 49 workflow-engine cases) does not match `tests/*.test.ts`. It runs only through that package's `test:effect-suite` script, which CI does not call.
+`packages/iii-effect-workflow/tests/effect-suite/suite.test.ts` (Effect's 49 workflow-engine cases) is in a subfolder, so that package's `test` names it beside `tests/*.test.ts`.
 
 ### What `@effect/vitest` adds
 
@@ -135,7 +135,7 @@ After the four patterns below and the hand edits in the table, the whole suite, 
 | A stack-frame regex expecting `(tests/wire.test.ts:L:C)`; under Vitest the frame has no parentheses | 1 | person |
 | Helpers that wrapped `await test(...)` are now `async` with no `await` (`require-await`), or keep an unused `t` | 4 | person |
 | `prefer-await-to-callbacks` newly reported in `packages/iii-effect/tests/contract.test.ts` | 2 | person |
-| The Effect suite's shim, onto `@effect/vitest`; drop `test:effect-suite` | 1 | person |
+| The Effect suite's shim, onto `@effect/vitest`; drop its glob from the package's `test` | 1 | person |
 | A 5-second test (`workers/gateway` front door) over Vitest's default timeout | config | `testTimeout` |
 
 Nothing changes in `src/`. Tests that spawn `node` on `.ts` files (`packages/iii-effect/tests/main.test.ts`, `workers/agent-guard`, `workers/obsidian`) still run those files on Node's type stripping.
@@ -184,7 +184,7 @@ One mechanical change. A pull request open beside it that adds tests conflicts w
 1. **A script, `scripts/to-vitest.ts`,** written like `scripts/rename-plain.ts`: safe to run again, with `--check` that lists what is left and exits 1. It does the four scripted patterns above and nothing else.
 2. **Dependencies.** Add `vitest` 5.1.2 and `@effect/vitest` 4.2.1 as exact root `devDependencies`; `pnpm install`.
 3. **Config.** Add `vitest.config.ts` and `vitest.setup.ts` at the root (above). Change the root `test` script to `vitest run && node --test "scripts/*.test.ts"`, or move `scripts/` in as one more project.
-4. **Run the script, then the hand edits** in the table above (about fifteen sites, each named). Replace the Effect suite's shim with `@effect/vitest`; drop `test:effect-suite`, since the include now covers it.
+4. **Run the script, then the hand edits** in the table above (about fifteen sites, each named). Replace the Effect suite's shim with `@effect/vitest`; the include covers its folder.
 5. **Guard.** Add `node scripts/to-vitest.ts --check` to CI, so a pull request that still imports `node:test` fails with the command that fixes it.
 6. **Docs.** `AGENTS.md` (how tests are written), `packages/iii-effect/README.md` (testing on `testLayer` under `it.effect`), `docs/iii-way.md` (the conventions row on tests), and `workers/greeter/tests` so `pnpm new-worker` scaffolds Vitest.
 
