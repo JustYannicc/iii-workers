@@ -110,9 +110,14 @@ const newestFirst = (check: Check): string =>
  * run for an edited description), and only the newest says what the head is now: an older failure
  * does not refuse, and a newer failure after an older success does.
  */
+// A job whose matrix was never expanded, because the run was cancelled before the job that plans
+// it finished, is named with the expression itself (`test (${{ matrix.shard }})`). No later run
+// reports that name again, so it says nothing about the head.
+const UNEXPANDED = /\$\{\{/u;
+
 export const newestPerCheck = (checks: readonly Check[]): readonly Check[] => {
   const newest = new Map<string, Check>();
-  for (const check of checks) {
+  for (const check of checks.filter((each) => !UNEXPANDED.test(nameOf(each)))) {
     const seen = newest.get(nameOf(check));
     if (seen === undefined || newestFirst(check) > newestFirst(seen)) {
       newest.set(nameOf(check), check);
