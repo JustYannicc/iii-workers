@@ -27,6 +27,17 @@ const CALL_TIMEOUT = Duration.seconds(ASK_SECONDS + 15);
 /** The longest the reader waits for one video or audio: the media worker's own limit is two hours at most. */
 export const MEDIA_LIMIT = Duration.minutes(125);
 
+/**
+ * What the reader says of the media worker's failure to whoever asked, in its own words: the media
+ * worker's can be a program's error output or the host's network, and stay on the read's wide
+ * event. It names MEDIA_CONTAINER_ARGS when that is what is missing, and reader::status otherwise,
+ * which also says when the media worker is not on the engine at all.
+ */
+export const mediaCannot = (theirs: string): string =>
+  theirs.includes("MEDIA_CONTAINER_ARGS")
+    ? "its container's network is not held to the internet (MEDIA_CONTAINER_ARGS; see media::status)"
+    : "the media worker could not read it here (see reader::status)";
+
 const toReading = (done: TranscriptDone, link: string): Reading => {
   const said = asText(done.segments);
   const { details } = done;

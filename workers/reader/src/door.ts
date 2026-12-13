@@ -20,6 +20,7 @@ import type {
   read,
 } from "./contracts.ts";
 import { Host } from "./host.ts";
+import { mediaCannot } from "./media.ts";
 import { readLive } from "./read.ts";
 
 const PASS: Pass = { pass: true };
@@ -539,9 +540,7 @@ export const fetchLive = implement(fetch, (input) =>
             // is missing.
             const note = mediaUnread(
               input.url,
-              failed.message.includes("MEDIA_CONTAINER_ARGS")
-                ? "its container's network is not held to the internet (MEDIA_CONTAINER_ARGS; see media::status)."
-                : "see media::status for what it is missing."
+              `${mediaCannot(failed.message)}.`
             );
             remember(input.url, { note });
             log.set({

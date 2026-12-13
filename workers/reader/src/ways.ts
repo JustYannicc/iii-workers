@@ -9,7 +9,7 @@ import { checkAddress } from "./guard.ts";
 import { Host } from "./host.ts";
 import { isShortener, route } from "./link.ts";
 import type { Route } from "./link.ts";
-import { MEDIA_LIMIT, readMedia } from "./media.ts";
+import { MEDIA_LIMIT, mediaCannot, readMedia } from "./media.ts";
 import { readPost } from "./post.ts";
 import { stage, step } from "./progress.ts";
 import type { Reading } from "./reading.ts";
@@ -32,7 +32,12 @@ const readPage = (url: URL, mediaTried: boolean, fresh: boolean) =>
     const { page, pageTrouble } = result;
     // What is left when the media's words cannot be had: the page's own text, said to be only
     // that, or the reason the page itself could not be read.
-    const onlyPage = (why: string): Effect.Effect<Reading, Trouble> =>
+    // `said` is what the warning says; `why`, which may be another worker's words, only ends up in
+    // a failure, which never reaches a web::fetch caller as such.
+    const onlyPage = (
+      why: string,
+      said: string = why
+    ): Effect.Effect<Reading, Trouble> =>
       page === null
         ? Effect.fail(
             pageTrouble ?? new Trouble({ message: why, reason: "failed" })
@@ -42,7 +47,7 @@ const readPage = (url: URL, mediaTried: boolean, fresh: boolean) =>
             complete: false,
             warnings: [
               ...page.warnings,
-              `The page is a video or audio, and its words could not be read (${why}): this is only the text on the page.`,
+              `The page is a video or audio, and its words could not be read (${said}): this is only the text on the page.`,
             ],
           });
     if (mediaTried) {
@@ -77,7 +82,7 @@ const readPage = (url: URL, mediaTried: boolean, fresh: boolean) =>
         }
         // The page's own refusal says more than the media worker's failure on the same address.
         return pageTrouble === null
-          ? onlyPage(trouble.message)
+          ? onlyPage(trouble.message, mediaCannot(trouble.message))
           : Effect.fail(pageTrouble);
       })
     );
