@@ -12,7 +12,6 @@ import {
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
-import manifest from "../package.json" with { type: "json" };
 import {
   changedLive,
   checkLive,
@@ -116,6 +115,9 @@ const callerOf = (
 ): { caller?: { worker: string } } =>
   worker === undefined ? {} : { caller: { worker } };
 
+/** The worker the stand-in site belongs to: the shop's service worker, as on an engine. */
+export const SHOP = "stand-in-shop";
+
 export const harness = (
   options: {
     readonly vault?: Readonly<Record<string, string>>;
@@ -159,11 +161,12 @@ export const harness = (
           : failingWrites(sessions, options.writes),
         // Tests run below the floor to stay quick; the worker itself never does.
         paceWith(0),
-        // The test layer names every caller by its own name: it is the stand-in's worker, pinned
-        // as the owner of the stand-in site, and an account manager as Connect would be.
+        // The test layer names every caller by its own name: it is the stand-in shop's worker,
+        // which owns the stand-in site as its service worker would, and an account manager as
+        // Connect would be.
         Layer.succeed(Operator)({
-          managers: [manifest.name, "connect"],
-          owners: { "stand-in": manifest.name },
+          managers: [SHOP, "connect"],
+          owners: { "stand-in": SHOP },
         }),
         held.layer
       )
@@ -175,7 +178,7 @@ export const harness = (
           options.onCall?.(request);
           return secrets(request, proceed);
         },
-        name: manifest.name,
+        name: SHOP,
         onEvent: (event) => {
           events.push(event);
         },
@@ -257,7 +260,7 @@ export const approvalFrom = (
   },
   steps: readonly Step[],
   _write: string,
-  owner = "stand-in-shop"
+  owner = SHOP
 ): Approval => {
   const previews = steps.filter((step) => step.do === "preview");
   const shows = Object.fromEntries(

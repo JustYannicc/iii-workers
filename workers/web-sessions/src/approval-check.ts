@@ -2,14 +2,15 @@
 // person-approval's proof, and this holds it to the same rules on the way in. The function the
 // person approved is marked as a spend, send or physical act (the schema allows no other); every
 // fact a preview must show is among the arguments they approved; and the terms are among them.
-// That a person approved at all, and that the function is the calling worker's own, is
-// person-approval's and the kit's, in the service worker's handler: this cannot see the decision,
-// only that the approval it was given holds together.
-import { Effect } from "effect";
+// The function must be one of the site owner's own, so one worker's approval never drives another
+// worker's site by a mis-wired call. That a person approved at all is person-approval's, in the
+// service worker's handler: this cannot see the decision, only that the approval holds together.
+import { Effect, Option } from "effect";
 
 import { approvalHolds, factsIn } from "./approval.ts";
 import { NotAllowed } from "./contracts.ts";
 import type { Intent, Step } from "./contracts.ts";
+import { ownerOf } from "./owners.ts";
 
 /** NotAllowed unless an approved write's approval holds what one must; nothing for any other run. */
 export const checkApproval = (
@@ -31,14 +32,28 @@ export const checkApproval = (
       })
     );
   }
-  return approvalHolds(
-    site,
-    intent.approval.contract.on_behalf,
-    new Set(factsIn(intent.approval.arguments)),
-    {
-      audience: intent.approval.audience,
-      shows: intent.approval.shows,
-      steps,
-    }
+  const { approval } = intent;
+  return ownerOf(site).pipe(
+    Effect.flatMap((owner) => {
+      const named = Option.getOrUndefined(owner);
+      // The approval is for one of the site owner's own functions, or for none of this site's.
+      return named !== undefined &&
+        approval.contract.id.startsWith(`${named}::`)
+        ? Effect.void
+        : Effect.fail(
+            new NotAllowed({
+              reason: `the approval is for ${approval.contract.id}, which is not a function of ${named ?? "the site's owner"}; nothing was sent`,
+              site,
+            })
+          );
+    }),
+    Effect.andThen(
+      approvalHolds(
+        site,
+        approval.contract.on_behalf,
+        new Set(factsIn(approval.arguments)),
+        { audience: approval.audience, shows: approval.shows, steps }
+      )
+    )
   );
 };

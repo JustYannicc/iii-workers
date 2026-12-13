@@ -709,6 +709,47 @@ await test("an approved write runs with the steps and the account it was built f
   });
 });
 
+await test("an approval for another worker's function never drives this site: refused before anything is sent", async () => {
+  const h = harness({ vault });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      const before = checkouts();
+      const sent = site.requests.length;
+      // Coherent in every other way, but approved for a function of another worker.
+      const refused = yield* outcome(
+        approvedVia(
+          { id: "other-shop::orders::place", onBehalf: "spends" },
+          {
+            account,
+            shows: {
+              order: cart.items.map((i) => ({ name: i.name, price: i.price })),
+              pays: { amount: cart.total, currency: "USD" },
+            },
+            steps: orderSteps,
+            write: wordsFor(cart),
+          }
+        ).pipe(
+          Effect.flatMap((intent) =>
+            shop.run({ account, intent, steps: orderSteps })
+          )
+        )
+      );
+      return {
+        clicks: checkouts() - before,
+        refused,
+        sent: site.requests.length - sent,
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    clicks: 0,
+    refused: "NotAllowed",
+    sent: 0,
+  });
+});
+
 await test("a preview reads a switch as it is now, not as the page was sent, right before the commit", async () => {
   const h = harness({ vault });
   const share: Step = {
