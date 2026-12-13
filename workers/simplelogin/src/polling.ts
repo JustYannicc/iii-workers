@@ -5,6 +5,7 @@
 import { Effect, Schema } from "effect";
 import { constUndefined } from "effect/Function";
 import { PollFailed } from "iii-effect-adapters/changes";
+import type { RestartReason } from "iii-effect-adapters/changes";
 
 import { note, service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -45,9 +46,9 @@ export const advance = <C>(
       mark.seen !== null &&
       !mark.seen.includes(change.event_id));
   const at = Math.max(mark.at, ...read, ...found.map(({ ts }) => ts));
-  const top = found
-    .filter(({ ts }) => ts === at)
-    .map(({ change }) => change.event_id);
+  const top = found.flatMap(({ change, ts }) =>
+    ts === at ? [change.event_id] : []
+  );
   let seen: readonly string[] | null = top;
   if (at === mark.at) {
     seen = mark.seen === null ? null : [...new Set([...mark.seen, ...top])];
@@ -103,11 +104,13 @@ export const begin = (stored: string | undefined) =>
             // A cursor from an older version: start again from now.
             Effect.orElseSucceed(constUndefined)
           );
-    // Another account's mark says nothing about this one: start again from now.
-    return {
-      account,
-      mark: decoded?.account === account ? decoded : undefined,
-    };
+    // Another account's mark says nothing about this one: start again from now, and say why.
+    const mark = decoded?.account === account ? decoded : undefined;
+    let restarted: RestartReason | undefined;
+    if (stored !== undefined && mark === undefined) {
+      restarted = decoded === undefined ? "token_dropped" : "account_changed";
+    }
+    return { account, mark, restarted };
   });
 
 /** What changes() is handed, with ids and counts on the wide event. */
@@ -115,12 +118,14 @@ export const answer = <C>(
   event: string,
   mark: Mark,
   found: readonly C[],
-  fresh: boolean
+  fresh: boolean,
+  restarted?: RestartReason
 ) =>
   Effect.gen(function* answerPoll() {
     yield* note({ emitted: found.length, event, started_from_now: fresh });
-    return {
+    const answered = {
       changes: found,
       cursor: yield* Schema.encodeEffect(Cursor)(mark).pipe(Effect.orDie),
     };
+    return restarted === undefined ? answered : { ...answered, restarted };
   });

@@ -1,7 +1,12 @@
 // The account around the aliases: who it is and its plan, its mailboxes, its own domains, its
 // settings and SimpleLogin's notifications.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
 
 import {
   account,
@@ -45,11 +50,19 @@ export const listMailboxes = defineFunction({
   readOnly: true,
 });
 
+// Adding a mailbox, or giving one a new address, makes SimpleLogin mail that address a link,
+// naming the account: the address may be someone else's, so it is a send, on the person's
+// approval of exactly that call.
+const CREATE_MAILBOX = "simplelogin::mailboxes::create";
+const UPDATE_MAILBOX = "simplelogin::mailboxes::update";
+
 export const createMailbox = defineFunction({
+  approvalDescribe: describeId({ id: CREATE_MAILBOX }),
   description:
-    "Adds a mailbox. SimpleLogin mails it a link to verify it; aliases can forward to it once that is clicked.",
-  error: Failure,
-  id: "simplelogin::mailboxes::create",
+    "Adds a mailbox. SimpleLogin mails it a link to verify it; aliases can forward to it once that is clicked. Runs only on the person's approval of exactly this call.",
+  error: Schema.Union([Failure, NeedsPersonApproval]),
+  id: CREATE_MAILBOX,
+  onBehalf: "sends",
   input: Schema.Struct({
     account,
     email: Schema.NonEmptyString.annotate({
@@ -61,9 +74,11 @@ export const createMailbox = defineFunction({
 
 export const updateMailbox = defineFunction({
   description:
-    "Makes a mailbox the default, or changes its address (SimpleLogin mails the new one a link to confirm), or cancels a change not yet confirmed.",
-  error: Failure,
-  id: "simplelogin::mailboxes::update",
+    "Makes a mailbox the default, or changes its address (SimpleLogin mails the new one a link to confirm), or cancels a change not yet confirmed. Runs only on the person's approval of exactly this call.",
+  approvalDescribe: describeId({ id: UPDATE_MAILBOX }),
+  error: Schema.Union([Failure, NeedsPersonApproval]),
+  id: UPDATE_MAILBOX,
+  onBehalf: "sends",
   input: Schema.Struct({
     account,
     cancel_email_change: optional(
@@ -82,6 +97,7 @@ export const deleteMailbox = defineFunction({
     "Removes a mailbox that is not the default. Its aliases move to transfer_aliases_to, or are deleted with it when that is left out.",
   error: Failure,
   id: "simplelogin::mailboxes::delete",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     id: NumericId,
@@ -108,6 +124,7 @@ export const updateDomain = defineFunction({
     "Changes one of the account's own domains: catch-all, random prefixes, the display name, or which mailboxes its aliases forward to. Only the fields given change.",
   error: Failure,
   id: "simplelogin::domains::update",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     catch_all: optional(
@@ -158,6 +175,7 @@ export const updateSettings = defineFunction({
   description: "Changes the account's settings. Only the fields given change.",
   error: Failure,
   id: "simplelogin::settings::update",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     alias_generator: optional(AliasGenerator, "How random aliases are made."),
@@ -198,6 +216,11 @@ export const readNotification = defineFunction({
   description: "Marks one notification read.",
   error: Failure,
   id: "simplelogin::notifications::read",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ account, id: NumericId }),
   output: Schema.Struct({ id: Schema.Int }),
 });
+
+/** What approval-gate shows the person deciding on a mailbox added or changed. */
+export const describeCreateMailbox = describeContract(createMailbox);
+export const describeUpdateMailbox = describeContract(updateMailbox);

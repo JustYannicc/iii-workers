@@ -19,13 +19,13 @@ import {
 import {
   activitiesPage,
   aliasesPage,
-  aliasPath as alias,
+  aliasAt as alias,
   mailboxes,
   options,
   readAlias,
 } from "./requests.ts";
 import type { Account } from "./requests.ts";
-import { note, service } from "./service.ts";
+import { note, send, service } from "./service.ts";
 import { Alias, hostOf, hostnameOf, nextPage } from "./shapes.ts";
 import type { AliasGenerator } from "./shapes.ts";
 
@@ -37,15 +37,13 @@ const randomAlias = (
     readonly note?: string | undefined;
   }
 ) =>
-  service
-    .send({
-      account,
-      body: given({ note: input.note }),
-      method: "POST",
-      path: "/api/alias/random/new",
-      query: { hostname: input.hostname, mode: input.mode },
-    })
-    .pipe(service.as(Alias));
+  send({
+    account,
+    body: given({ note: input.note }),
+    method: "POST",
+    path: "/api/alias/random/new",
+    query: { hostname: input.hostname, mode: input.mode },
+  }).pipe(service.as(Alias));
 
 export const listAliasesLive = implement(
   listAliases,
@@ -166,21 +164,19 @@ export const createCustomAliasLive = implement(
           status: 400,
         });
       }
-      const made = yield* service
-        .send({
-          account,
-          body: given({
-            alias_prefix: prefix,
-            mailbox_ids: forwardTo,
-            name,
-            note: text,
-            signed_suffix: chosen.signed_suffix,
-          }),
-          method: "POST",
-          path: "/api/v3/alias/custom/new",
-          query: { hostname },
-        })
-        .pipe(service.as(Alias));
+      const made = yield* send({
+        account,
+        body: given({
+          alias_prefix: prefix,
+          mailbox_ids: forwardTo,
+          name,
+          note: text,
+          signed_suffix: chosen.signed_suffix,
+        }),
+        method: "POST",
+        path: "/api/v3/alias/custom/new",
+        query: { hostname },
+      }).pipe(service.as(Alias));
       yield* note({ alias: made.id });
       return made;
     })
@@ -193,14 +189,12 @@ export const updateAliasLive = implement(
     // SimpleLogin refuses an empty change; with nothing to change the alias is only read.
     return Object.keys(changes).length === 0
       ? readAlias(account, id)
-      : service
-          .send({
-            account,
-            body: changes,
-            method: "PATCH",
-            path: alias(id),
-          })
-          .pipe(Effect.andThen(readAlias(account, id)));
+      : send({
+          account,
+          body: changes,
+          method: "PATCH",
+          ...alias(id),
+        }).pipe(Effect.andThen(readAlias(account, id)));
   }
 );
 
@@ -214,16 +208,16 @@ export const setAliasEnabledLive = implement(
         yield* note({ alias: id, changed: false });
         return { enabled, id };
       }
-      const flipped = yield* service
-        .send({ account, method: "POST", path: `${alias(id)}/toggle` })
-        .pipe(service.as(Schema.Struct({ enabled: Schema.Boolean })));
+      const flipped = yield* send({
+        account,
+        method: "POST",
+        ...alias(id, "/toggle"),
+      }).pipe(service.as(Schema.Struct({ enabled: Schema.Boolean })));
       yield* note({ alias: id, changed: true });
       return { enabled: flipped.enabled, id };
     })
 );
 
 export const deleteAliasLive = implement(deleteAlias, ({ account, id }) =>
-  service
-    .send({ account, method: "DELETE", path: alias(id) })
-    .pipe(Effect.as({ id }))
+  send({ account, method: "DELETE", ...alias(id) }).pipe(Effect.as({ id }))
 );

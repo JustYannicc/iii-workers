@@ -1,11 +1,11 @@
 // Aliases and contacts on a test worker, with connect standing in and a small SimpleLogin behind
 // it: what the functions ask for, and what they make of the answers. No engine, no SimpleLogin.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   aliasActivity,
@@ -26,7 +26,7 @@ import { service } from "../src/service.ts";
 import { fakeSimpleLogin } from "./fake.ts";
 import { standIn, success } from "./support.ts";
 
-await test("an alias for a site is made once, remembered by host name, and handed back after that", async () => {
+test("an alias for a site is made once, remembered by host name, and handed back after that", async () => {
   const { fake, run, sent } = standIn();
   const first = success(
     await run(
@@ -76,14 +76,14 @@ await test("an alias for a site is made once, remembered by host name, and hande
   assert.notEqual(other.alias.id, first.alias.id);
 });
 
-await test("a site that is not an address or host name is refused before anything is sent", async () => {
+test("a site that is not an address or host name is refused before anything is sent", async () => {
   const { run, sent } = standIn();
   const result = await run(call(aliasForSite, { site: "not a site" }));
   assert.equal(result._tag, "Failure");
   assert.deepEqual(sent, []);
 });
 
-await test("a custom alias is made with the suffix's signature from alias options, to the default mailbox", async () => {
+test("a custom alias is made with the suffix's signature from alias options, to the default mailbox", async () => {
   const { run, sent } = standIn();
   const made = success(
     await run(
@@ -110,7 +110,7 @@ await test("a custom alias is made with the suffix's signature from alias option
   );
 });
 
-await test("a suffix the account does not have is refused without naming the account's domains, and nothing is made", async () => {
+test("a suffix the account does not have is refused without naming the account's domains, and nothing is made", async () => {
   const { fake, run } = standIn();
   const result = await run(
     call(createCustomAlias, { prefix: "shop", suffix: "@example.com" })
@@ -123,7 +123,7 @@ await test("a suffix the account does not have is refused without naming the acc
   assert.equal(fake.aliases.length, 0);
 });
 
-await test("aliases are searched through the body, filtered by kind, and paged by 20", async () => {
+test("aliases are searched through the body, filtered by kind, and paged by 20", async () => {
   const { run, sent } = standIn();
   success(
     await run(
@@ -151,7 +151,7 @@ await test("aliases are searched through the body, filtered by kind, and paged b
   });
 });
 
-await test("an alias is updated, then read back; turning it off twice flips it once", async () => {
+test("an alias is updated, then read back; turning it off twice flips it once", async () => {
   const { run, sent } = standIn();
   const { alias } = success(
     await run(call(aliasForSite, { site: "shop.example.com" }))
@@ -188,7 +188,7 @@ await test("an alias is updated, then read back; turning it off twice flips it o
   );
 });
 
-await test("a contact gives the reverse alias to write from the alias; blocking is said, not flipped", async () => {
+test("a contact gives the reverse alias to write from the alias; blocking is said, not flipped", async () => {
   const { run } = standIn();
   const { alias } = success(
     await run(call(aliasForSite, { site: "shop.example.com" }))
@@ -228,7 +228,7 @@ await test("a contact gives the reverse alias to write from the alias; blocking 
   );
 });
 
-await test("an alias SimpleLogin does not know reaches the caller as a refusal with its reason", async () => {
+test("an alias SimpleLogin does not know reaches the caller as a refusal with its reason", async () => {
   const { run } = standIn();
   const result = await run(call(getAlias, { id: 9999 }));
   assert.ok(
@@ -240,7 +240,7 @@ await test("an alias SimpleLogin does not know reaches the caller as a refusal w
   );
 });
 
-await test("a sign-up address with another address in its query is the site of the page itself", async () => {
+test("a sign-up address with another address in its query is the site of the page itself", async () => {
   const { run, sent } = standIn();
   const { alias } = success(
     await run(
@@ -256,7 +256,7 @@ await test("a sign-up address with another address in its query is the site of t
   assert.deepEqual(again, { alias, created: false });
 });
 
-await test("an alias SimpleLogin suggests but cannot find, handed back by random/new, is not called new", async () => {
+test("an alias SimpleLogin suggests but cannot find, handed back by random/new, is not called new", async () => {
   const fake = fakeSimpleLogin();
   // An alias due to be deleted: suggested for the site, left out of searches, and given back
   // again by random/new when the account names one-click aliases after the site.
@@ -295,7 +295,7 @@ await test("an alias SimpleLogin suggests but cannot find, handed back by random
   assert.equal(result.alias.email, doomed.email);
 });
 
-await test("an update with nothing to change reads the alias and sends no change", async () => {
+test("an update with nothing to change reads the alias and sends no change", async () => {
   const { run, sent } = standIn();
   const { alias } = success(
     await run(call(aliasForSite, { site: "shop.example.com" }))
@@ -311,7 +311,7 @@ await test("an update with nothing to change reads the alias and sends no change
   );
 });
 
-await test("a contact flipped the wrong way and not flipped back fails saying it may have changed", async () => {
+test("a contact flipped the wrong way and not flipped back fails saying it may have changed", async () => {
   let flips = 0;
   const { run } = withConnect(
     functions,
@@ -330,7 +330,7 @@ await test("a contact flipped the wrong way and not flipped back fails saying it
   assert.match(result.failure.message, /may have taken effect/u);
 });
 
-await test("an alias's activity is paged with SimpleLogin's page_id", async () => {
+test("an alias's activity is paged with SimpleLogin's page_id", async () => {
   const { run, sent } = standIn();
   const { alias } = success(
     await run(call(aliasForSite, { site: "shop.example.com" }))
@@ -343,7 +343,7 @@ await test("an alias's activity is paged with SimpleLogin's page_id", async () =
   assert.equal(found.next_page, null);
 });
 
-await test("SimpleLogin's refusals reach the caller, and the wide event, without the addresses in them", async () => {
+test("SimpleLogin's refusals reach the caller, and the wide event, without the addresses in them", async () => {
   const events: unknown[] = [];
   const { run } = standIn({
     onEvent: (event) => {
@@ -365,7 +365,7 @@ await test("SimpleLogin's refusals reach the caller, and the wide event, without
   assert.doesNotMatch(refusal, /shop\.cat@example\.net/u);
 });
 
-await test("a malformed address SimpleLogin echoes back in its refusal is taken out too", async () => {
+test("a malformed address SimpleLogin echoes back in its refusal is taken out too", async () => {
   const { run } = standIn();
   const { alias } = success(
     await run(call(aliasForSite, { site: "shop.example.com" }))

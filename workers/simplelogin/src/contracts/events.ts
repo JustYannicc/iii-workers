@@ -3,7 +3,7 @@
 // Each carries ids and what happened, never an address or a mail's words; a subscriber reads the
 // rest through the worker's functions, so nothing from the account reaches every observer.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 const account = Schema.String.annotate({
   description: "The connected SimpleLogin account it happened in.",

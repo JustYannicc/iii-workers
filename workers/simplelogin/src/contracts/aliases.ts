@@ -1,7 +1,7 @@
 // Aliases and their contacts. A contact's reverse alias is how mail goes out as an alias: sent
 // from one of the alias's mailboxes to the reverse alias, it reaches the contact from the alias.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import {
   account,
@@ -98,6 +98,7 @@ export const aliasForSite = defineFunction({
     "The alias for a website, in one step: the one already used there if there is one, else a new random alias remembered for that site. Use it when signing up somewhere.",
   error: Failure,
   id: "simplelogin::aliases::for-site",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     mode,
@@ -121,6 +122,7 @@ export const createRandomAlias = defineFunction({
     "Makes a new random SimpleLogin alias forwarding to the default mailbox. With site, SimpleLogin remembers it for that website.",
   error: Failure,
   id: "simplelogin::aliases::create-random",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     mode,
@@ -135,6 +137,7 @@ export const createCustomAlias = defineFunction({
     "Makes a SimpleLogin alias with a chosen prefix and one of the suffixes simplelogin::aliases::options lists, forwarding to the given mailboxes or the default one.",
   error: Failure,
   id: "simplelogin::aliases::create-custom",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     mailbox_ids: optional(
@@ -161,6 +164,7 @@ export const updateAlias = defineFunction({
     "Changes an alias's note, display name, pin, PGP, or which mailboxes receive its mail. Only the fields given change.",
   error: Failure,
   id: "simplelogin::aliases::update",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     disable_pgp: optional(
@@ -187,6 +191,7 @@ export const setAliasEnabled = defineFunction({
     "Turns an alias on (mail is forwarded) or off (mail to it is blocked). Doing it twice changes nothing.",
   error: Failure,
   id: "simplelogin::aliases::set-enabled",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ account, enabled: Schema.Boolean, id: NumericId }),
   output: Schema.Struct({ enabled: Schema.Boolean, id: Schema.Int }),
 });
@@ -196,6 +201,7 @@ export const deleteAlias = defineFunction({
     "Deletes an alias for good: SimpleLogin never gives the address out again, and mail to it bounces.",
   error: Failure,
   id: "simplelogin::aliases::delete",
+  onBehalf: "nobody_else",
   input: ById,
   output: Schema.Struct({ id: Schema.Int }),
 });
@@ -218,6 +224,7 @@ export const createContact = defineFunction({
     "Adds someone as a contact of an alias, so mail can go to them from the alias: send it from one of the alias's mailboxes (email::send, gmail) to the reverse_alias_address returned. An existing contact is returned as it is.",
   error: Failure,
   id: "simplelogin::contacts::create",
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     alias_id: NumericId,
@@ -237,6 +244,7 @@ export const setContactBlocked = defineFunction({
     "Blocks or unblocks mail from one contact to its alias. Doing it twice changes nothing.",
   error: Failure,
   id: "simplelogin::contacts::set-blocked",
+  onBehalf: "nobody_else",
   input: Schema.Struct({ account, blocked: Schema.Boolean, id: NumericId }),
   output: Schema.Struct({ blocked: Schema.Boolean, id: Schema.Int }),
 });
@@ -246,6 +254,7 @@ export const deleteContact = defineFunction({
     "Removes a contact from its alias; their reverse alias stops working.",
   error: Failure,
   id: "simplelogin::contacts::delete",
+  onBehalf: "nobody_else",
   input: ById,
   output: Schema.Struct({ id: Schema.Int }),
 });

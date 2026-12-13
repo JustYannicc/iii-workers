@@ -1,8 +1,8 @@
 // The functions that refuse: NotOffered names why and the route planned; NotPossible says why no
-// route will do it for an agent. Neither sends anything.
-import { Effect } from "effect";
+// route will do it for an agent. Each is served by person-approval's refusing(), which puts why
+// on the wide event and fails, reaching nothing.
 import { implement } from "iii-effect";
-import type { FunctionSpec } from "iii-effect";
+import { implementDescription, refusing } from "person-approval";
 
 import {
   changePassword,
@@ -10,6 +10,7 @@ import {
   createDirectory,
   createDomain,
   deleteAccount,
+  describeUpgradePlan,
   importAliases,
   NotOffered,
   NotPossible,
@@ -17,36 +18,48 @@ import {
   twoFactor,
   upgradePlan,
 } from "./contracts.ts";
-import type { Impossible, Plan } from "./contracts.ts";
-import { note } from "./service.ts";
+import { accountName } from "./service.ts";
 
-const noted = (capability: string) => note({ refused: capability });
+export const createDomainLive = implement(
+  createDomain,
+  refusing(createDomain, () => new NotOffered(createDomain.plan))
+);
+export const createDirectoryLive = implement(
+  createDirectory,
+  refusing(createDirectory, () => new NotOffered(createDirectory.plan))
+);
+export const setMailboxPgpLive = implement(
+  setMailboxPgp,
+  refusing(setMailboxPgp, () => new NotOffered(setMailboxPgp.plan))
+);
+export const importAliasesLive = implement(
+  importAliases,
+  refusing(importAliases, () => new NotOffered(importAliases.plan))
+);
 
-const refuse = <I, O, E>(
-  contract: FunctionSpec<I, O, E | NotOffered> & { readonly plan: Plan }
-) =>
-  implement(contract, () =>
-    noted(contract.plan.capability).pipe(
-      Effect.andThen(Effect.fail(new NotOffered(contract.plan)))
-    )
-  );
+export const changePasswordLive = implement(
+  changePassword,
+  refusing(changePassword, () => new NotPossible(changePassword.why))
+);
+export const twoFactorLive = implement(
+  twoFactor,
+  refusing(twoFactor, () => new NotPossible(twoFactor.why))
+);
+export const createApiKeyLive = implement(
+  createApiKey,
+  refusing(createApiKey, () => new NotPossible(createApiKey.why))
+);
+export const deleteAccountLive = implement(
+  deleteAccount,
+  refusing(deleteAccount, () => new NotPossible(deleteAccount.why))
+);
+export const upgradePlanLive = implement(
+  upgradePlan,
+  refusing(upgradePlan, () => new NotPossible(upgradePlan.why))
+);
 
-const notPossible = <I, O, E>(
-  contract: FunctionSpec<I, O, E | NotPossible> & { readonly why: Impossible }
-) =>
-  implement(contract, () =>
-    noted(contract.why.capability).pipe(
-      Effect.andThen(Effect.fail(new NotPossible(contract.why)))
-    )
-  );
-
-export const createDomainLive = refuse(createDomain);
-export const createDirectoryLive = refuse(createDirectory);
-export const setMailboxPgpLive = refuse(setMailboxPgp);
-export const importAliasesLive = refuse(importAliases);
-
-export const changePasswordLive = notPossible(changePassword);
-export const twoFactorLive = notPossible(twoFactor);
-export const createApiKeyLive = notPossible(createApiKey);
-export const deleteAccountLive = notPossible(deleteAccount);
-export const upgradePlanLive = notPossible(upgradePlan);
+export const describeUpgradePlanLive = implementDescription(
+  describeUpgradePlan,
+  ({ account }: typeof upgradePlan.input.Type) =>
+    `Buy or change the plan of ${accountName(account)}`
+);

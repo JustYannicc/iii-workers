@@ -52,7 +52,7 @@ const aliasPoll =
   ) =>
   (stored: string | undefined) =>
     Effect.gen(function* pollAliases() {
-      const { account, mark } = yield* begin(stored);
+      const { account, mark, restarted } = yield* begin(stored);
       const page = (index: number) =>
         aliasesPage(account, { page: index }).pipe(
           Effect.map(({ aliases }) => byTwenty(aliases))
@@ -65,7 +65,7 @@ const aliasPoll =
       const read = aliases.map(recency);
       if (mark === undefined) {
         const now = { account, at: Math.max(0, ...read), seen: null };
-        return yield* answer<C>(event, now, [], true);
+        return yield* answer<C>(event, now, [], true, restarted);
       }
       const found = yield* collect(account, mark.at, aliases).pipe(
         Effect.mapError(refused)
@@ -74,12 +74,13 @@ const aliasPoll =
       return yield* answer(event, next.mark, next.changes, false);
     });
 
-const KINDS: Readonly<Record<string, AliasActivity["kind"]>> = {
-  block: "blocked",
-  bounced: "bounced",
-  forward: "forwarded",
-  reply: "replied",
-};
+// SimpleLogin's action, and the kind the event names; any other action is left out.
+const KINDS = new Map<string, AliasActivity["kind"]>([
+  ["block", "blocked"],
+  ["bounced", "bounced"],
+  ["forward", "forwarded"],
+  ["reply", "replied"],
+]);
 
 /** Mail at the aliases with mail since the mark, read from each one's activity. */
 export const pollAliasActivity = aliasPoll(
@@ -95,7 +96,7 @@ export const pollAliasActivity = aliasPoll(
           // Oldest first, so the nth of a second and action is the nth on every poll.
           const counted = new Map<string, number>();
           return read.toReversed().flatMap((activity) => {
-            const kind = KINDS[activity.action];
+            const kind = KINDS.get(activity.action);
             if (kind === undefined || activity.timestamp < since) {
               return [];
             }
@@ -170,7 +171,7 @@ export const pollContactCreated = aliasPoll(
  */
 export const pollNotifications = (stored: string | undefined) =>
   Effect.gen(function* pollNotes() {
-    const { account, mark } = yield* begin(stored);
+    const { account, mark, restarted } = yield* begin(stored);
     const page = (index: number) =>
       notificationsPage(account, index).pipe(
         Effect.map(({ more, notifications }) => ({
@@ -198,20 +199,27 @@ export const pollNotifications = (stored: string | undefined) =>
         at: Math.max(0, ...found.map(({ ts }) => ts)),
         seen: null,
       };
-      return yield* answer(onNotification.id, now, [], true);
+      return yield* answer(onNotification.id, now, [], true, restarted);
     }
     const next = advance(mark, found);
     return yield* answer(onNotification.id, next.mark, next.changes, false);
   });
 
-const every = settings.get.pipe(
-  Effect.map(({ poll_seconds }) => `${poll_seconds} seconds` as const)
-);
+// How often, how many tries a change gets, and how many may wait: settings, shared by the four.
+const looks = {
+  attempts: settings.get.pipe(
+    Effect.map(({ event_attempts }) => event_attempts)
+  ),
+  dueLimit: settings.get.pipe(Effect.map(({ due_limit }) => due_limit)),
+  every: settings.get.pipe(
+    Effect.map(({ poll_seconds }) => `${poll_seconds} seconds` as const)
+  ),
+};
 
 /** The events and the polls behind them. */
 export const events = [
-  changes({ event: onAliasActivity, every, poll: pollAliasActivity }),
-  changes({ event: onAliasCreated, every, poll: pollAliasCreated }),
-  changes({ event: onContactCreated, every, poll: pollContactCreated }),
-  changes({ event: onNotification, every, poll: pollNotifications }),
+  changes({ event: onAliasActivity, ...looks, poll: pollAliasActivity }),
+  changes({ event: onAliasCreated, ...looks, poll: pollAliasCreated }),
+  changes({ event: onContactCreated, ...looks, poll: pollContactCreated }),
+  changes({ event: onNotification, ...looks, poll: pollNotifications }),
 ];

@@ -10,11 +10,14 @@ import {
   listContacts,
   setContactBlocked,
 } from "./contracts.ts";
-import { aliasPath as alias, contactsPage } from "./requests.ts";
-import { note, service } from "./service.ts";
+import { aliasAt as alias, contactsPage } from "./requests.ts";
+import { note, send, service } from "./service.ts";
 import { Contact, nextPage } from "./shapes.ts";
 
-const contact = (id: number) => `/api/contacts/${id}`;
+const contact = (id: number, rest: "" | "/toggle" = "") => ({
+  params: { id },
+  path: `/api/contacts/{id}${rest}`,
+});
 
 export const listContactsLive = implement(
   listContacts,
@@ -30,22 +33,18 @@ export const listContactsLive = implement(
 export const createContactLive = implement(
   createContact,
   ({ account, alias_id, contact: address }) =>
-    service
-      .send({
-        account,
-        body: { contact: address },
-        method: "POST",
-        path: `${alias(alias_id)}/contacts`,
-      })
-      .pipe(
-        service.as(
-          Schema.Struct({ ...Contact.fields, existed: Schema.Boolean })
-        ),
-        Effect.map(({ existed, ...made }) => ({ contact: made, existed })),
-        Effect.tap(({ contact: made, existed }) =>
-          note({ contact: made.id, existed })
-        )
+    send({
+      account,
+      body: { contact: address },
+      method: "POST",
+      ...alias(alias_id, "/contacts"),
+    }).pipe(
+      service.as(Schema.Struct({ ...Contact.fields, existed: Schema.Boolean })),
+      Effect.map(({ existed, ...made }) => ({ contact: made, existed })),
+      Effect.tap(({ contact: made, existed }) =>
+        note({ contact: made.id, existed })
       )
+    )
 );
 
 // SimpleLogin only flips a contact, and has no way to read one contact alone: it is flipped,
@@ -54,9 +53,11 @@ export const setContactBlockedLive = implement(
   setContactBlocked,
   ({ account, blocked, id }) =>
     Effect.gen(function* setBlocked() {
-      const flip = service
-        .send({ account, method: "POST", path: `${contact(id)}/toggle` })
-        .pipe(service.as(Schema.Struct({ block_forward: Schema.Boolean })));
+      const flip = send({
+        account,
+        method: "POST",
+        ...contact(id, "/toggle"),
+      }).pipe(service.as(Schema.Struct({ block_forward: Schema.Boolean })));
       const first = yield* flip;
       if (first.block_forward === blocked) {
         yield* note({ changed: true, contact: id });
@@ -78,7 +79,5 @@ export const setContactBlockedLive = implement(
 );
 
 export const deleteContactLive = implement(deleteContact, ({ account, id }) =>
-  service
-    .send({ account, method: "DELETE", path: contact(id) })
-    .pipe(Effect.as({ id }))
+  send({ account, method: "DELETE", ...contact(id) }).pipe(Effect.as({ id }))
 );

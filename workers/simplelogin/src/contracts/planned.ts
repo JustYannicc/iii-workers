@@ -4,7 +4,7 @@
 // under the name it will keep, so an agent that reaches for it learns why and the route planned
 // rather than finding nothing. It fails with NotOffered and sends nothing.
 import { Schema } from "effect";
-import { defineFunction } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 
 import { account, Failure, NumericId, optional, Done } from "../shapes.ts";
 
@@ -36,12 +36,17 @@ const planned = <C extends object>(
   make: (parts: {
     description: string;
     error: Schema.Union<readonly [typeof Failure, typeof NotOffered]>;
+    onBehalf: "nobody_else";
+    refuses: string;
   }) => C
 ) =>
   Object.assign(
     make({
       description: `${does} Not possible yet: ${plan.reason} It fails with NotOffered, naming the planned route.`,
       error: Schema.Union([Failure, NotOffered]),
+      // Each changes only the person's own account; none can act until its route is built.
+      onBehalf: "nobody_else",
+      refuses: `${plan.reason} Planned route: ${plan.route}`,
     }),
     { plan }
   );

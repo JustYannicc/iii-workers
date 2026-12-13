@@ -2,13 +2,13 @@
 // what each reports, and when. The loop around them is changes()'s own, tested in
 // iii-effect-adapters.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Layer, Schema } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import { PollFailed } from "iii-effect-adapters/changes";
+import { test } from "vitest";
 
 import {
   pollAliasActivity,
@@ -39,6 +39,7 @@ const pollOnce = defineFunction({
   output: Schema.Struct({
     changes: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
     cursor: Schema.String,
+    restarted: Schema.optionalKey(Schema.String),
   }),
 });
 
@@ -201,7 +202,12 @@ const standIn = (eventsAccount = "") => {
       implement(pollOnce, ({ cursor, which }) => POLLS[which](cursor))
     ).pipe(
       Layer.provide(
-        settings.of({ events_account: eventsAccount, poll_seconds: 60 })
+        settings.of({
+          due_limit: 1000,
+          event_attempts: 5,
+          events_account: eventsAccount,
+          poll_seconds: 60,
+        })
       )
     ),
     sl.answer,
@@ -228,7 +234,7 @@ const standIn = (eventsAccount = "") => {
   return { events, poller, run, sent, sl };
 };
 
-await test("mail at an alias is reported once, oldest first, from the poll after the first", async () => {
+test("mail at an alias is reported once, oldest first, from the poll after the first", async () => {
   const { poller, sl } = standIn();
   sl.aliases.push({
     contacts: [],
@@ -262,7 +268,7 @@ await test("mail at an alias is reported once, oldest first, from the poll after
   assert.deepEqual(await poll(), [], "nothing new, nothing reported");
 });
 
-await test("mail in the same second as the last poll's newest is still reported, once", async () => {
+test("mail in the same second as the last poll's newest is still reported, once", async () => {
   const { poller, sl } = standIn();
   sl.aliases.push({ contacts: [], created: T, id: 1, mail: [] });
   const poll = poller("activity");
@@ -279,7 +285,7 @@ await test("mail in the same second as the last poll's newest is still reported,
   assert.deepEqual(await poll(), []);
 });
 
-await test("a pinned alias with old mail at the top of the list does not stop the poll reading on", async () => {
+test("a pinned alias with old mail at the top of the list does not stop the poll reading on", async () => {
   const { poller, sl } = standIn();
   sl.aliases.push({
     contacts: [],
@@ -301,7 +307,7 @@ await test("a pinned alias with old mail at the top of the list does not stop th
   assert.ok(found.every(({ kind }) => kind === "blocked"));
 });
 
-await test("an alias made is reported once, whoever made it", async () => {
+test("an alias made is reported once, whoever made it", async () => {
   const { poller, sl } = standIn();
   sl.aliases.push({ contacts: [], created: T, id: 1, mail: [] });
   const poll = poller("alias");
@@ -318,7 +324,7 @@ await test("an alias made is reported once, whoever made it", async () => {
   assert.deepEqual(await poll(), []);
 });
 
-await test("someone new writing to an alias is reported as its new contact", async () => {
+test("someone new writing to an alias is reported as its new contact", async () => {
   const { poller, sl } = standIn();
   sl.aliases.push({
     contacts: [{ created: T, id: 5 }],
@@ -342,7 +348,7 @@ await test("someone new writing to an alias is reported as its new contact", asy
   assert.deepEqual(await poll(), []);
 });
 
-await test("a notification is reported by its id, never its words", async () => {
+test("a notification is reported by its id, never its words", async () => {
   const { events, poller, sl } = standIn();
   sl.notifications.push({ id: 3, read: true });
   const poll = poller("notification");
@@ -355,7 +361,7 @@ await test("a notification is reported by its id, never its words", async () => 
   assert.doesNotMatch(JSON.stringify(events), /@example\.|was disabled/u);
 });
 
-await test("a poll's wide events carry counts, never an address", async () => {
+test("a poll's wide events carry counts, never an address", async () => {
   const { events, poller, sl } = standIn();
   sl.aliases.push({ contacts: [], created: T, id: 1, mail: [] });
   const poll = poller("activity");
@@ -367,7 +373,7 @@ await test("a poll's wide events carry counts, never an address", async () => {
   assert.match(JSON.stringify(events.at(-1)), /"emitted":1/u);
 });
 
-await test("another account in the settings starts again from now", async () => {
+test("another account in the settings starts again from now, and says so", async () => {
   const first = standIn();
   first.sl.aliases.push({ contacts: [], created: T, id: 1, mail: [] });
   const { cursor } = success(
@@ -379,10 +385,23 @@ await test("another account in the settings starts again from now", async () => 
     await other.run(call(pollOnce, { cursor, which: "alias" }))
   );
   assert.deepEqual(result.changes, []);
+  assert.equal(result.restarted, "account_changed");
   assert.match(result.cursor, /"account":"personal"/u);
 });
 
-await test("a refusal fails the poll, so the loop backs off, and the next poll still finds what changed", async () => {
+test("a cursor this version cannot read starts again from now, and says so; a first look says nothing", async () => {
+  const { run, sl } = standIn();
+  sl.aliases.push({ contacts: [], created: T, id: 1, mail: [] });
+  const first = success(await run(call(pollOnce, { which: "alias" })));
+  assert.equal(first.restarted, undefined);
+  const result = success(
+    await run(call(pollOnce, { cursor: "not a cursor", which: "alias" }))
+  );
+  assert.deepEqual(result.changes, []);
+  assert.equal(result.restarted, "token_dropped");
+});
+
+test("a refusal fails the poll, so the loop backs off, and the next poll still finds what changed", async () => {
   const { poller, run, sl } = standIn();
   const poll = poller("notification");
   await poll();
@@ -399,7 +418,7 @@ await test("a refusal fails the poll, so the loop backs off, and the next poll s
   );
 });
 
-await test("a notification read before the poll, behind 20 older unread, is still reported", async () => {
+test("a notification read before the poll, behind 20 older unread, is still reported", async () => {
   const { poller, sl } = standIn();
   for (let id = 1; id <= 25; id += 1) {
     sl.notifications.push({ id, read: false });
@@ -415,7 +434,7 @@ await test("a notification read before the poll, behind 20 older unread, is stil
   );
 });
 
-await test("two copies sharing a cursor, the later write the older, lose nothing and repeat a change only with its event_id", async () => {
+test("two copies sharing a cursor, the later write the older, lose nothing and repeat a change only with its event_id", async () => {
   const { run, sl } = standIn();
   sl.aliases.push({ contacts: [], created: T, id: 1, mail: [] });
   const poll = async (which: "activity" | "notification", cursor: string) =>
