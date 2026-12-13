@@ -128,10 +128,17 @@ export const rewriteImport = (run: Run, program: NodePath<T.Program>) => {
       rewriteSpecifier(run, program, specifier)
     );
     const typeOnly = statement.node.importKind === "type" ? "type " : "";
+    // A file's header comment sits on its first import; a blank line keeps it at the top when
+    // the formatter sorts the imports.
+    const header =
+      statement.node === program.node.body[0] &&
+      (statement.node.leadingComments ?? []).length > 0
+        ? "\n"
+        : "";
     run.edits.push({
       end: statement.node.end ?? 0,
       start: statement.node.start ?? 0,
-      text: `import ${typeOnly}{ ${parts.join(", ")} } from "vitest";`,
+      text: `${header}import ${typeOnly}{ ${parts.join(", ")} } from "vitest";`,
     });
   }
 };
@@ -316,11 +323,50 @@ const holdsAwait = (program: NodePath<T.Program>, node: T.Node): boolean => {
   return found;
 };
 
-// What runs, rather than declares: a statement that is not a declaration, or a declaration that
-// waits on something.
+// A value that reads nothing a test could change: a literal, a function, or a list or record of
+// those.
+const inert = (node: T.Node | null | undefined): boolean => {
+  if (node === null || node === undefined) {
+    return true;
+  }
+  if (
+    node.type === "ArrowFunctionExpression" ||
+    node.type === "FunctionExpression" ||
+    node.type === "StringLiteral" ||
+    node.type === "NumericLiteral" ||
+    node.type === "BooleanLiteral" ||
+    node.type === "NullLiteral" ||
+    node.type === "RegExpLiteral"
+  ) {
+    return true;
+  }
+  if (node.type === "TemplateLiteral") {
+    return node.expressions.length === 0;
+  }
+  if (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression") {
+    return inert(node.expression);
+  }
+  if (node.type === "ArrayExpression") {
+    return node.elements.every((each) => each === null || inert(each));
+  }
+  if (node.type === "ObjectExpression") {
+    return node.properties.every(
+      (each) =>
+        each.type === "ObjectMethod" ||
+        (each.type === "ObjectProperty" && inert(each.value))
+    );
+  }
+  return false;
+};
+
+// What runs, rather than declares: a statement that is not a declaration, or a declaration whose
+// value is computed (it may read what an earlier test changed) or waited on.
 const acts = (program: NodePath<T.Program>, statement: T.Statement) => {
   if (statement.type === "VariableDeclaration") {
-    return holdsAwait(program, statement);
+    return (
+      holdsAwait(program, statement) ||
+      !statement.declarations.every((each) => inert(each.init))
+    );
   }
   return !(
     statement.type === "ImportDeclaration" ||

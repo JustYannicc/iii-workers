@@ -176,7 +176,25 @@ const mappedStatement = (run: Run, fn: Fn) => {
 };
 
 // `await Promise.all(xs.map((x) => { … }))` as a statement becomes `for (const x of xs) { … }`.
+const returnsOwn = (fn: Fn) => {
+  let found = false;
+  fn.traverse({
+    Function(path) {
+      path.skip();
+    },
+    ReturnStatement(path) {
+      found = true;
+      path.stop();
+    },
+  });
+  return found;
+};
+
 const loopOverMap = (run: Run, queue: Fn[], fn: Fn): boolean => {
+  if (returnsOwn(fn)) {
+    // In a loop, its `return` would leave the function around it, and skip what follows.
+    return false;
+  }
   const found = mappedStatement(run, fn);
   const binding = loopBinding(run, fn);
   const { body } = fn.node;
