@@ -57,7 +57,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-slides::presentations::get` | Title, page size, layouts, and each slide's elements: kind, position and size in points, the start of their text |
 | `google-slides::presentations::read` | Every slide's text in order with object ids, table cells, and speaker notes |
 | `google-slides::pages::get` | One slide, layout or master, described as above |
-| `google-slides::pages::thumbnail` | A PNG of a slide, as base64 |
+| `google-slides::pages::thumbnail` | A PNG of a slide, as base64, at most 8 MB |
 | `google-slides::presentations::create` | A new presentation with one slide |
 | `google-slides::presentations::batch-update` | Google's own batchUpdate requests, for anything the functions below do not do |
 | `google-slides::slides::create` | Adds a slide, on a predefined layout or one of the deck's |

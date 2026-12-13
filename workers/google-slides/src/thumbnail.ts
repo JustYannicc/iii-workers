@@ -7,7 +7,8 @@ import { UnexpectedAnswer } from "connect/service";
 import { Context, Effect } from "effect";
 
 const IMAGE_HOST = /(?:^|\.)googleusercontent\.com$/u;
-const MOST_BYTES = 8 * 1024 * 1024;
+/** The contract says this cap: change both together. */
+export const MOST_BYTES = 8 * 1024 * 1024;
 
 const unreadable = (reason: string) =>
   new UnexpectedAnswer({ reason, service: "Google Slides" });
