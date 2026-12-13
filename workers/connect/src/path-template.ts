@@ -4,15 +4,29 @@
 // person's words in a path (an address, a calendar id, a sheet's tab, a file in a repository) stay
 // off traces in a process with payloads off, as their words in a query already do.
 //
-// Two forms, after RFC 6570's: `{name}` is the value encoded with encodeURIComponent, so it is one
-// segment or part of one; `{+name}` is the value as it is, slashes and all, for a path the caller
-// was given whole. Either way the filled-in path goes through every check a plain path does.
+// Two forms: `{name}` is the value encoded with encodeURIComponent, one segment, a `/` in it sent
+// as `%2F` (as GitLab wants a project's full path); `{name*}` is several segments, the value split
+// on `/` and each part encoded, joined with real slashes (an artifact's path in a repository).
+// encodeURIComponent leaves `.` and `..` as they are, and a URL resolves them, so a value or a
+// segment that is empty, `.` or `..`, or decodes to one, is refused. The filled-in path then goes
+// through every check a plain path does, on the URL it makes.
 
-/** `{name}` or `{+name}`; the name is letters, digits and `_`, not starting with a digit. */
-const PLACEHOLDER = /\{(?<whole>\+?)(?<name>[A-Za-z_]\w*)\}/gu;
+/** `{name}` or `{name*}`; the name is letters, digits and `_`, not starting with a digit. */
+const PLACEHOLDER = /\{(?<name>[A-Za-z_]\w*)(?<many>\*?)\}/gu;
 
-/** A value that, encoded on its own, is no segment of a path or a dot segment the URL resolves. */
+/** What names no segment of a path, or a dot segment the URL resolves. */
 const NOT_A_SEGMENT = new Set(["", ".", ".."]);
+
+const decoded = (value: string) => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
+const namesNoSegment = (value: string) =>
+  NOT_A_SEGMENT.has(value) || NOT_A_SEGMENT.has(decoded(value));
 
 export type Filled =
   | { readonly ok: true; readonly path: string }
@@ -22,8 +36,8 @@ const refused = (reason: string): Filled => ({ ok: false, reason });
 
 /**
  * The path with every placeholder filled from `params`, or why it cannot be: a placeholder with
- * no param, a param with no placeholder, a brace that is not a placeholder, or a `{name}` whose
- * value would name no segment (empty, `.` or `..`).
+ * no param, a param with no placeholder, a brace that is not a placeholder, or a value or segment
+ * that would name nothing (empty, `.` or `..`, or one of them encoded).
  */
 export const fillPath = (
   template: string,
@@ -35,7 +49,7 @@ export const fillPath = (
   }
   if (/[{}]/u.test(template.replaceAll(PLACEHOLDER, ""))) {
     return refused(
-      `${template} holds a { or } that is not a placeholder: write {name} or {+name}, the name letters, digits and _`
+      `${template} holds a { or } that is not a placeholder: write {name} or {name*}, the name letters, digits and _`
     );
   }
   const missing = [...named].filter((name) => !Object.hasOwn(params, name));
@@ -50,23 +64,29 @@ export const fillPath = (
       `params ${unused.join(", ")} have no placeholder in ${template}: put {${unused[0] ?? ""}} where each goes, or leave it out`
     );
   }
-  const empty = [...template.matchAll(PLACEHOLDER)].find(
-    (match) =>
-      match.groups?.whole === "" &&
-      NOT_A_SEGMENT.has(params[match.groups.name ?? ""] ?? "")
-  );
+  const empty = [...template.matchAll(PLACEHOLDER)].find((match) => {
+    const value = params[match.groups?.name ?? ""] ?? "";
+    return match.groups?.many === "*"
+      ? value.split("/").some(namesNoSegment)
+      : namesNoSegment(value);
+  });
   if (empty !== undefined) {
+    const { many = "", name = "" } = empty.groups ?? {};
     return refused(
-      `{${empty.groups?.name ?? ""}} in ${template} is empty, . or .., which names no segment`
+      many === "*"
+        ? `{${name}*} in ${template} has a segment that is empty, . or .., which names nothing`
+        : `{${name}} in ${template} is empty, . or .., which names no segment`
     );
   }
   return {
     ok: true,
     path: template.replaceAll(
       PLACEHOLDER,
-      (_match, whole: string, name: string) => {
+      (_match, name: string, many: string) => {
         const value = params[name] ?? "";
-        return whole === "+" ? value : encodeURIComponent(value);
+        return many === "*"
+          ? value.split("/").map(encodeURIComponent).join("/")
+          : encodeURIComponent(value);
       }
     ),
   };

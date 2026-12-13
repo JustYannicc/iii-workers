@@ -894,7 +894,7 @@ export const request = defineFunction({
     params: Schema.optionalKey(
       Schema.Record(Schema.String, Schema.String).annotate({
         description:
-          "The values of path's placeholders, by name: {name} is filled with the value encoded, {+name} with it as it is, slashes and all. Each placeholder needs its param and each param its placeholder. What connect records of the request names the template, not the values: put a person's words (an address, a calendar id, a file's name) here, never in path itself.",
+          "The values of path's placeholders, by name: {name} is filled with the value encoded as one segment (a / in it sent as %2F), {name*} with the value split on / and each segment encoded. A value or segment that is empty, . or .. is refused. Each placeholder needs its param and each param its placeholder. What connect records of the request names the template, not the values: put a person's words (an address, a calendar id, a file's name) here, never in path itself.",
       })
     ),
     path: Schema.String.annotate({
