@@ -60,7 +60,32 @@ export interface StandIn {
    * sent and then stays open, as LinkedIn's dialog does when its script fails after the save.
    */
   readonly mode: { checkpoint: boolean; captcha: boolean; stuck: boolean };
+  /** Every post that changed the profile, in order: where it went and what it carried. */
+  readonly writes: Write[];
   readonly close: () => Promise<void>;
+}
+
+/** A post that changed the profile: its path and its fields, the CSRF token left out. */
+export interface Write {
+  readonly path: string;
+  readonly form: Readonly<Record<string, string>>;
+}
+
+/** What a control sees of the stand-in: the profile as it stands, and the writes so far. */
+export type Live = Pick<StandIn, "profile" | "writes">;
+
+/**
+ * Where the stand-in listens (a free port when left out), and what answers a path under `/__`
+ * before any page: a live proof's controls. `true` from `control` means it answered.
+ */
+export interface StandInOptions {
+  readonly port?: number;
+  readonly control?: (
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL,
+    live: Live
+  ) => boolean;
 }
 
 const esc = (s: string) =>
@@ -581,8 +606,11 @@ const newProfile = (): Profile => ({
   skills: new Map([["5", "Effect"]]),
 });
 
-export const startStandIn = async (): Promise<StandIn> => {
+export const startStandIn = async (
+  options: StandInOptions = {}
+): Promise<StandIn> => {
   const sessions = new Set<string>();
+  const writes: Write[] = [];
   const mode = { captcha: false, checkpoint: false, stuck: false };
   const profile = newProfile();
   let next = 100;
@@ -658,6 +686,8 @@ export const startStandIn = async (): Promise<StandIn> => {
       } else if ("confirm" in posted) {
         send(res, 200, page(posted.over + confirm(posted.confirm)));
       } else {
+        const { csrfToken: _, ...fields } = Object.fromEntries(form);
+        writes.push({ form: fields, path });
         // Stuck, the form saved and stays open: LinkedIn shows it again instead of the profile.
         to(res, mode.stuck ? path : posted.to);
       }
@@ -673,7 +703,14 @@ export const startStandIn = async (): Promise<StandIn> => {
 
   const server = createServer((req, res) => {
     void (async () => {
-      const { pathname } = new URL(req.url ?? "/", "http://127.0.0.1");
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      const { pathname } = url;
+      if (
+        pathname.startsWith("/__") &&
+        options.control?.(req, res, url, { profile, writes }) === true
+      ) {
+        return;
+      }
       const body = req.method === "POST" ? await text(req) : "";
       if (pathname === "/login") {
         signIn(res, req.method, body);
@@ -689,7 +726,7 @@ export const startStandIn = async (): Promise<StandIn> => {
       }
     })();
   });
-  server.listen(0, "127.0.0.1");
+  server.listen(options.port ?? 0, "127.0.0.1");
   await once(server, "listening");
   const { port } = Schema.decodeUnknownSync(Listening)(server.address());
   return {
@@ -702,6 +739,7 @@ export const startStandIn = async (): Promise<StandIn> => {
     mode,
     origin: `http://127.0.0.1:${port}`,
     profile,
+    writes,
   };
 };
 
