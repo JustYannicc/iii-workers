@@ -13,6 +13,7 @@ import { webAccountsList } from "./callees.ts";
 import { webAccountChanged } from "./contracts.ts";
 import { applyWebState, webMembers, webSites } from "./web-accounts.ts";
 import { servedByKeeper } from "./web-keepers.ts";
+import { keepWebReaders } from "./web-session-custody.ts";
 
 /**
  * The id connect observes web-sessions' account events under, made at start: the engine gives an
@@ -154,4 +155,25 @@ export const webAccountChangedLive = implement(webAccountChanged, ({ input }) =>
     yield* readOnHint(input.site);
     return {};
   })
+);
+
+/**
+ * What web-sessions says of every account, so events lost while connect was away are made up
+ * for, and who may read each session: at start and with every scheduled check. One failing leaves
+ * the other done.
+ */
+export const syncWebSessions = Effect.all(
+  [
+    reconcileWebAccounts(undefined).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("web-sessions' accounts were not read", cause)
+      )
+    ),
+    keepWebReaders().pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("who may read web sessions was not checked", cause)
+      )
+    ),
+  ],
+  { concurrency: "unbounded", discard: true }
 );

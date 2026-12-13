@@ -34,16 +34,16 @@ import {
   registerServiceLive,
   whyNot,
 } from "../src/services.ts";
-import {
-  applyWebState,
-  keepWaitingWebAccount,
-  reasonOf,
-} from "../src/web-accounts.ts";
+import { applyWebState, reasonOf } from "../src/web-accounts.ts";
 import {
   WEB_OBSERVER_ID,
   webAccountChangedLive,
 } from "../src/web-reconcile.ts";
-import { webSessionLive } from "../src/web-session-custody.ts";
+import {
+  keepWaitingWebAccount,
+  webSessionLive,
+  webSessionOf,
+} from "../src/web-session-custody.ts";
 import { inScope, makeWorld, open } from "./harness.ts";
 
 const network: Service = {
@@ -469,6 +469,45 @@ await test("a link does not sign a connected account in again; the page's own bu
   assert.match(exit.value.linked.body, /Sign in to Network again\?/u);
   assert.match(exit.value.pressed.body, /Finish signing in to Network/u);
   assert.deepEqual(asked, [{ account: "work", site: "network" }]);
+});
+
+await test("a suite is used through a site's own pages or not at all: neither kind joins or replaces the other", async () => {
+  const { close, run } = open(makeWorld());
+  // The same site's worker, with a key it once signed in with.
+  const keyed: Service = {
+    api: { base_url: "https://network.example.com" },
+    auth: { in: "header", name: "x-api-key", type: "api_key" },
+    id: "network",
+    name: "Network",
+  };
+  const keyedChat: Service = {
+    ...keyed,
+    id: "chat",
+    suite: { id: "network", name: "Network" },
+  };
+  const exit = await run(
+    Effect.gen(function* kinds() {
+      yield* registerServiceLive.handler(keyed).pipe(asWorker("network"));
+      // A web service in place of the key one, under the same id.
+      const replaced = yield* Effect.exit(
+        registerServiceLive.handler(network).pipe(asWorker("network"))
+      );
+      yield* services.remove(keyed.id);
+      yield* registerServiceLive.handler(network).pipe(asWorker("network"));
+      // A key service joining the web suite.
+      const joined = yield* Effect.exit(
+        registerServiceLive.handler(keyedChat).pipe(asWorker("network"))
+      );
+      return { joined, replaced };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  for (const refused of [exit.value.replaced, exit.value.joined]) {
+    const reason = failure(refused);
+    assert.equal(reason._tag, "ServiceRejected");
+    assert.match(reason.message, /a suite is one or the other/u);
+  }
 });
 
 await test("a web account keeps its name, and only the site's own worker adds a service to its suite", async () => {
@@ -962,6 +1001,11 @@ await test("every check gives each web session exactly connect and the keepers n
         yield* keepWaiting(account);
       }
       // keepWaiting clears what was under each name: the sessions are put back as they were.
+      // The store fails on one more, listed first: the others are set all the same.
+      yield* keepWaiting("down");
+      world.secrets.set("connect.web.network.down", "{}");
+      world.readersOf.set("connect.web.network.down", ["old-keeper"]);
+      world.refuseReaders.add("connect.web.network.down");
       for (const [name, readers] of Object.entries(sessions)) {
         world.secrets.set(name, "{}");
         world.readersOf.set(name, readers);
@@ -971,9 +1015,9 @@ await test("every check gives each web session exactly connect and the keepers n
   );
   await close();
   assert.ok(Exit.isSuccess(exit));
-  assert.deepEqual(world.readersOf.get("connect.web.network.gone"), [
-    "old-keeper",
-  ]);
+  for (const name of ["connect.web.network.gone", "connect.web.network.down"]) {
+    assert.deepEqual(world.readersOf.get(name), ["old-keeper"], name);
+  }
   for (const name of Object.keys(sessions)) {
     assert.deepEqual(
       [...(world.readersOf.get(name) ?? [])].toSorted((a, b) =>
@@ -985,6 +1029,22 @@ await test("every check gives each web session exactly connect and the keepers n
   }
   for (const name of ["connect.network.main", "connect.web.main"]) {
     assert.deepEqual(world.readersOf.get(name), ["todo-worker"], name);
+  }
+});
+
+await test("a web session's name has a site and an account after its prefix; a suite named web's sign-in is none", () => {
+  assert.deepEqual(webSessionOf("connect.web.network.work"), {
+    account: "work",
+    site: "network",
+  });
+  for (const name of [
+    "connect.web.main",
+    "connect.web.network.work.more",
+    "connect.web..work",
+    "connect.web.network.",
+    "connect.network.work",
+  ]) {
+    assert.equal(webSessionOf(name), undefined, name);
   }
 });
 

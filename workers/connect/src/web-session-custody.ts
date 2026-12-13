@@ -3,10 +3,17 @@
 // it on a sign-in's first save. Only for an account connect keeps, which a person makes by asking
 // to connect it on connect's page: neither this nor anything an event says makes one, so an
 // account that was removed stays removed. Removing an account deletes its session first.
-import { Effect, Option, Redacted } from "effect";
+//
+// The whole life of that secret is here, from the account made on the page (which clears what was
+// left under its name) to who may read it and its deletion; web-accounts.ts applies what
+// web-sessions says of an account.
+import { isDeepStrictEqual } from "node:util";
+
+import { Effect, Option, Redacted, Result } from "effect";
 import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
 import {
+  createAccount,
   findAccount,
   membersOf,
   modifyAccount,
@@ -14,7 +21,9 @@ import {
   services,
   storedAccount,
   suiteOf,
+  takeAccountIf,
 } from "./accounts.ts";
+import type { AccountRecord } from "./accounts.ts";
 import { webForget } from "./callees.ts";
 import {
   NotAKeeper,
@@ -22,16 +31,112 @@ import {
   UnknownService,
   webSession,
 } from "./contracts.ts";
+import type { Service } from "./contracts.ts";
 import { Operator } from "./operator.ts";
 import { secretRef, TokenStore, WORKER } from "./token-store.ts";
-import {
-  WEB_SESSIONS,
-  webMembers,
-  webSessionName,
-  webSessionOf,
-  webSites,
-} from "./web-accounts.ts";
+import { reasonOf, webMembers, webRecord, webSites } from "./web-accounts.ts";
 import { servedByKeeper } from "./web-keepers.ts";
+
+/** What every web session's name starts with. */
+export const WEB_SESSIONS = "connect.web.";
+
+/** The name a web account's session is kept under: connect's, three parts, never a sign-in. */
+export const webSessionName = (site: string, account: string) =>
+  `${WEB_SESSIONS}${site}.${account}`;
+
+/**
+ * The site and account a stored name keeps a web session for: two parts after the prefix. A
+ * sign-in of a suite named `web` (`connect.web.<account>`) has one there, and is none.
+ */
+export const webSessionOf = (
+  name: string
+): { readonly site: string; readonly account: string } | undefined => {
+  const [site, account, ...more] = name.slice(WEB_SESSIONS.length).split(".");
+  return name.startsWith(WEB_SESSIONS) &&
+    site !== undefined &&
+    site !== "" &&
+    account !== undefined &&
+    account !== "" &&
+    more.length === 0
+    ? { account, site }
+    : undefined;
+};
+
+/**
+ * A web account waiting for its first sign-in, kept when a person asks to connect it on connect's
+ * own page, so the page shows it and web-sessions' states have an account to change. An account
+ * already kept is left as it is. A new one is stored only if nothing is stored under its name yet,
+ * after any session left under its name is deleted, so an old session never comes back with it;
+ * when that cannot be deleted, nothing is kept. It becomes the suite's default on its first
+ * sign-in, not here, so one never finished is nobody's default.
+ */
+export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
+  function* keepWaitingWebAccount(
+    service: Service,
+    site: string,
+    account: string
+  ) {
+    const suite = suiteOf(service);
+    const kept = yield* storedAccount({ account, service: suite });
+    if (Option.isSome(kept)) {
+      return { created: false, kept, why: "" };
+    }
+    const members = webMembers(yield* services.list, site);
+    const at = yield* now;
+    const record: AccountRecord = {
+      ...webRecord(
+        { account, site, state: "needs_person" },
+        undefined,
+        members.length === 0 ? [service] : members,
+        suite,
+        at
+      ),
+      last_error: "never_signed_in",
+      reason: reasonOf("never_signed_in"),
+      status: "needs_sign_in",
+    };
+    if (!(yield* createAccount(record))) {
+      // Made by another request meanwhile: that one is the account, and clears its leftover.
+      return {
+        created: false,
+        kept: yield* storedAccount({ account, service: suite }),
+        why: "it was removed while it was being made. Try again.",
+      };
+    }
+    // A session left under the name (its account removed while the store was away) goes before
+    // the sign-in starts, which is before any keeper asks for it; the account goes when it cannot.
+    const cleared = yield* (yield* TokenStore)
+      .remove(webSessionName(site, account))
+      .pipe(Effect.result);
+    if (Result.isFailure(cleared)) {
+      // Taken back while no session is placed for it, whatever else changed it meanwhile.
+      yield* takeAccountIf(
+        record,
+        (stored) =>
+          stored.web_session_at === undefined && stored.status !== "connected"
+      );
+      return {
+        created: false,
+        kept: Option.none<AccountRecord>(),
+        why: `a session left under ${account} could not be deleted (${cleared.failure.reason}). Try again.`,
+      };
+    }
+    // A keeper told of the leftover meanwhile (a second request's sign-in) placed nothing.
+    yield* modifyAccount(
+      { account, service: suite },
+      ({ web_session_at: placed, ...current }) =>
+        placed === undefined ? Option.none() : Option.some(current)
+    );
+    return { created: true, kept: Option.some(record), why: "" };
+  }
+);
+
+/**
+ * Takes back a waiting account this page just made, when its sign-in could not be started: only
+ * while it is still exactly as made, so nothing anyone wrote since is lost.
+ */
+export const takeBackWaitingWebAccount = (made: AccountRecord) =>
+  takeAccountIf(made, (stored) => isDeepStrictEqual(stored, made));
 
 export const webSessionLive = implement(webSession, ({ account, site }) =>
   Effect.gen(function* webSessionHandler() {

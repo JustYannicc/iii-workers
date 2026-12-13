@@ -67,6 +67,7 @@ export const DEFAULT_DENY: readonly string[] = [
   "connect::pages::*",
   "connect::web-sessions::*",
   "connect::accounts::remove",
+  "connect::accounts::rename",
   "connect::accounts::set-default",
   "connect::tokens::*",
   // Bring in an exported sign-in, or set an OAuth app's secret: whoever runs the engine does.

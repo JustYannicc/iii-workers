@@ -56,6 +56,8 @@ export interface World {
   afterRemove: ((name: string) => void) | undefined;
   /** Runs after a write landed, as what happens right after would. */
   afterWrite: ((name: string) => void) | undefined;
+  /** Names whose readers the token store refuses to set, as a store failing on one would. */
+  readonly refuseReaders: Set<string>;
   /** How many values the token store has taken. */
   writes: number;
   /** How many times the token store has been read. */
@@ -78,6 +80,7 @@ type StoreWorld = Pick<
   World,
   | "afterRemove"
   | "afterWrite"
+  | "refuseReaders"
   | "failNextWrite"
   | "readersOf"
   | "reads"
@@ -122,7 +125,7 @@ const makeLayer = (
       ),
     setReaders: (name, readers) =>
       Effect.suspend(() => {
-        if (world.storeDown) {
+        if (world.storeDown || world.refuseReaders.has(name)) {
           return Effect.fail(
             new TokenStoreFailed({
               operation: "set who may read a secret",
@@ -240,6 +243,7 @@ export const makeWorld = (
   const world: StoreWorld = {
     afterRemove: undefined,
     afterWrite: undefined,
+    refuseReaders: new Set<string>(),
     failNextWrite: false,
     reads: 0,
     readersOf: new Map<string, readonly string[]>(),

@@ -1,5 +1,6 @@
 import { Effect, Layer, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { withLogger } from "evlog/effect";
 import {
   call,
   defineFunction,
@@ -68,7 +69,11 @@ import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { signInsLive } from "./sign-in.ts";
 import { engineTokenStore, TokenStore } from "./token-store.ts";
-import { WEB_OBSERVER_ID, webAccountChangedLive } from "./web-reconcile.ts";
+import {
+  syncWebSessions,
+  WEB_OBSERVER_ID,
+  webAccountChangedLive,
+} from "./web-reconcile.ts";
 import { webSessionLive } from "./web-session-custody.ts";
 
 // The SDK copies every function's input and output into its traces, and reads this each time it
@@ -214,12 +219,10 @@ const observers = Layer.effectDiscard(
       ),
       Effect.forkScoped
     );
-    // The scheduled check once at start, as its own invocation: among its work it reads what
-    // web-sessions says of every account, so events lost while connect was away are made up for.
-    yield* call(checkAccounts, {}).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("the check at start did not run", cause)
-      ),
+    // At start, only what web sessions need; the cron does the rest of the scheduled check.
+    yield* syncWebSessions.pipe(
+      // One wide event of its own, as an invocation would be.
+      withLogger("connect.start"),
       Effect.delay("5 seconds"),
       Effect.forkScoped
     );

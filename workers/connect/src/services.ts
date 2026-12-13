@@ -32,6 +32,7 @@ import { SelfFetch } from "./self-fetch.ts";
 import { claim, liveServices, servesSite } from "./service-owners.ts";
 import { atSite, isSite, whyNotSite } from "./sites.ts";
 import { keyName } from "./token-store.ts";
+import { isWebSession } from "./web-accounts.ts";
 
 // What connect itself puts on the consent address, or what would move the answer away from
 // its callback.
@@ -251,9 +252,17 @@ const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(
   service: Service
 ) {
   const suite = suiteOf(service);
-  const others = (yield* membersOf(suite)).filter(
-    (member) => member.id !== service.id
+  const members = yield* membersOf(suite);
+  const others = members.filter((member) => member.id !== service.id);
+  // A suite is all web_session or none, its own earlier description included: web-sessions' list
+  // would otherwise mark the other kind's accounts as needing a sign-in and stop their renewal.
+  const otherKind = members.find(
+    (member) => isWebSession(member) !== isWebSession(service)
   );
+  if (otherKind !== undefined) {
+    const kind = isWebSession(service) ? "is" : "is not";
+    return `a suite is one or the other: ${service.id} ${kind} used through a site's own pages and ${otherKind.id} in ${suite} is the other kind; connect::services::remove forgets ${otherKind.id} first`;
+  }
   const other = (yield* services.get(suite)).pipe(Option.getOrUndefined);
   if (
     other !== undefined &&
@@ -263,8 +272,9 @@ const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(
     return `${suite} is a service of its own and cannot be a suite`;
   }
   if (
+    // With no suite named, the suite is the service's own id: `others` are its members.
     service.suite === undefined &&
-    (yield* membersOf(service.id)).some((member) => member.id !== service.id)
+    others.length > 0
   ) {
     return `${service.id} is the suite of other services; register it with suite ${service.id}`;
   }
