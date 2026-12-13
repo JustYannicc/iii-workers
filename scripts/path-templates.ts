@@ -8,10 +8,11 @@
 //    string, template literal and `+` of them in `src/` whose text, once the worker's own constants
 //    are put in, starts with `/`: a constant is a top-level `const` of the worker (in its file or
 //    imported from another of its files) holding a string, a template, a `+` of those or a choice
-//    between them. A placeholder right after something read from a `path` property, or from a name
-//    ending in `path`, counts as side by side too, since that is a template the worker made
-//    elsewhere (`${task(id).path}{suffix}`). What else a template is made of at run time is not
-//    seen; the stand-in of `connect/testing` refuses the same templates, so a test sending one fails.
+//    between them. A placeholder right after something read from a `path` property counts as side
+//    by side too, since that is a template the worker made elsewhere (`${task(id).path}{suffix}`),
+//    unless it is a raw path (`{+name}`), whose prefix may come from anywhere. What else a template
+//    is made of at run time is not seen; the stand-in of `connect/testing` refuses the same
+//    templates, so a test sending one fails.
 // 2. A worker that depends on connect and has such a path with a placeholder, outside a request it
 //    hands web-sessions (request-paths.ts finds those), has a test that asserts a path connect's
 //    stand-in recorded: its `tests/` import `connect/testing` (in any file, a shared helper
@@ -30,8 +31,11 @@ const PLACEHOLDER = new RegExp(NAME, "u");
 /** Something read at run time; a `path` read from elsewhere is PATH_READ. */
 const UNKNOWN = "\u0000";
 const PATH_READ = "\u0001";
-const SIDE_BY_SIDE = new RegExp(`(?:${NAME}|${PATH_READ})${NAME}`, "u");
-const PATHISH = /path$/iu;
+// A raw path (`{+name}`) after a path made elsewhere is the raw passthrough's own shape.
+const SIDE_BY_SIDE = new RegExp(
+  `${NAME}${NAME}|${PATH_READ}\\{(?!\\+)[A-Za-z_]\\w*\\*?\\}`,
+  "u"
+);
 /** How many texts one literal may stand for, choices multiplied. */
 const MOST_TEXTS = 32;
 const MOST_DEPTH = 12;
@@ -123,7 +127,7 @@ class Texts {
     if (imported !== undefined && other !== undefined) {
       return this.name(other, imported.name, depth + 1);
     }
-    return [PATHISH.test(name) ? PATH_READ : UNKNOWN];
+    return [UNKNOWN];
   }
 
   /** The texts a template can be, each expression in it read as `of` reads it. */
@@ -180,7 +184,7 @@ class Texts {
     ) {
       const { property } = node;
       const key = property.type === "Identifier" ? property.name : "";
-      return [!node.computed && PATHISH.test(key) ? PATH_READ : UNKNOWN];
+      return [!node.computed && key === "path" ? PATH_READ : UNKNOWN];
     }
     return [UNKNOWN];
   }

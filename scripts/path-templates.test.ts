@@ -74,6 +74,9 @@ test("literal parts between placeholders, a fixed prefix, and text that is no pa
           'const c = "/schedules/{scheduleId}.ics";',
           'const d = "As typed, such as \\\\frac{a}{b}.";',
           `const e = \`${at("DIRECTORY")}/users/{key}\`;`,
+          `const f = (rootPath: string) => \`${at("rootPath")}{+raw}\`;`,
+          `const g = (folderPath: string) => \`${at("folderPath")}/{name}\`;`,
+          `const h = (at: { path: string }) => \`${at("at.path")}{+raw}\`;`,
         ].join("\n")
       )
     ),

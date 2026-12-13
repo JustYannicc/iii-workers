@@ -46,41 +46,50 @@ export const isPrivate = (files: readonly SourceFile[]): boolean =>
 const optOut = (files: readonly SourceFile[]): string | undefined =>
   OPT_OUT.exec(entryOf(files))?.groups?.reason?.trim();
 
-/** The methods of a service's kit (`defineService`) and a site's kit (`defineSite`) that send a request, by the argument that is it. */
-const KIT_SENDS = new Map([
-  [
-    "defineService",
-    new Map([
-      ["download", 0],
-      ["send", 0],
-    ]),
-  ],
-  [
-    "defineSite",
-    new Map([
-      ["approvedJson", 1],
-      ["download", 0],
-      ["json", 0],
-    ]),
-  ],
-]);
-
-/** The contracts whose call sends a request: `call(request, …)` and web-sessions' own. */
-const CONTRACT_SENDS = new Map([
-  ["connect/contracts", ["request"]],
-  ["web-sessions/contracts", ["download", "json"]],
-]);
-
 /** Who a request goes to: connect, or web-sessions (a site's kit, its contracts, a json step). */
 type Receiver = "connect" | "web-sessions";
 
-const KIT_RECEIVER = new Map<string, Receiver>([
-  ["defineService", "connect"],
-  ["defineSite", "web-sessions"],
+/**
+ * The methods of a service's kit (`defineService`) and a site's kit (`defineSite`) that send a
+ * request, by the argument that is it, and who each kit sends to.
+ */
+const KIT_SENDS = new Map<
+  string,
+  { readonly to: Receiver; readonly methods: ReadonlyMap<string, number> }
+>([
+  [
+    "defineService",
+    {
+      methods: new Map([
+        ["download", 0],
+        ["send", 0],
+      ]),
+      to: "connect",
+    },
+  ],
+  [
+    "defineSite",
+    {
+      methods: new Map([
+        ["approvedJson", 1],
+        ["download", 0],
+        ["json", 0],
+      ]),
+      to: "web-sessions",
+    },
+  ],
 ]);
-const CONTRACT_RECEIVER = new Map<string, Receiver>([
-  ["connect/contracts", "connect"],
-  ["web-sessions/contracts", "web-sessions"],
+
+/** The contracts whose call sends a request (`call(request, …)` and web-sessions' own), and who to. */
+const CONTRACT_SENDS = new Map<
+  string,
+  { readonly to: Receiver; readonly names: readonly string[] }
+>([
+  ["connect/contracts", { names: ["request"], to: "connect" }],
+  [
+    "web-sessions/contracts",
+    { names: ["download", "json"], to: "web-sessions" },
+  ],
 ]);
 
 type Sent = { readonly request: NodePath; readonly to: Receiver } | undefined;
@@ -94,13 +103,13 @@ const kitSent = (
 ): Sent => {
   const object = child(child(call, "callee") ?? call, "object");
   const kit = object === undefined ? undefined : flow.madeBy(object, file);
-  const index = kit === undefined ? undefined : KIT_SENDS.get(kit)?.get(method);
+  const sends = kit === undefined ? undefined : KIT_SENDS.get(kit);
+  const index = sends?.methods.get(method);
   const request =
     index === undefined ? undefined : children(call, "arguments")[index];
-  const to = kit === undefined ? undefined : KIT_RECEIVER.get(kit);
-  return request === undefined || to === undefined
+  return request === undefined || sends === undefined
     ? undefined
-    : { request, to };
+    : { request, to: sends.to };
 };
 
 /** The request `call(<contract>, …)` sends with connect's or web-sessions' contract, and to whom. */
@@ -111,10 +120,10 @@ const contractSent = (call: NodePath): Sent => {
   if (imported === undefined || request === undefined) {
     return undefined;
   }
-  const sends =
-    CONTRACT_SENDS.get(imported.source)?.includes(imported.name) ?? false;
-  const to = CONTRACT_RECEIVER.get(imported.source);
-  return sends && to !== undefined ? { request, to } : undefined;
+  const sends = CONTRACT_SENDS.get(imported.source);
+  return sends?.names.includes(imported.name) === true
+    ? { request, to: sends.to }
+    : undefined;
 };
 
 /** The request a call sends, and to whom, when it is a call of connect's or web-sessions' that sends one. */

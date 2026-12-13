@@ -162,8 +162,8 @@ export const requestOf = (
       return (Array.isArray(values) ? values : []).map(
         (each: unknown, index) => {
           const value = queryValue(each) ?? "";
-          // Connect refuses a param that is empty, `.` or `..`; such an item holds nothing of
-          // anyone's, so it goes in the template as written, as it was sent before params.
+          // Connect refuses a param that is empty, `.` or `..`, though in a query such an item is
+          // a value Atlassian reads; it holds nothing of anyone's, so it goes in the template.
           if (NOT_A_PARAM.has(value)) {
             return `${encodeURIComponent(param.name)}=${value}`;
           }

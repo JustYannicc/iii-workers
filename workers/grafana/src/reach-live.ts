@@ -23,9 +23,10 @@ import { grafana } from "./service.ts";
 const API = "/api/";
 const APIS = "/apis/";
 
-// What a URL would encode in a path itself (letters beyond ASCII, `"`, `<`, `{`, …) and what it
-// leaves bare but `{+raw}` takes only encoded (`[`, `]`, `|`, `^`). A `%` and a `\` stay as given:
-// a `%` starts the caller's own encoding, and a `\` (or a bare `%`) is refused, as it always was.
+// What `{+raw}` takes only encoded: what a URL encodes in a path itself (letters beyond ASCII, `"`,
+// `<`, `{`, …), and `[`, `]`, `|`, `^`, which a URL leaves bare and Grafana decodes to the same
+// path. A `%` stays as given, since it starts the caller's own encoding; a `\` stays too, and
+// connect refuses it, as it refuses a bare `%`.
 const NOT_PATH = /[^A-Za-z0-9\-._~!$&'()*+,;=:@/%\\]/gu;
 
 /**

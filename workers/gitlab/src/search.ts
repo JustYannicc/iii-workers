@@ -133,6 +133,10 @@ const GRAPHQL = "/api/graphql";
 
 const REST = `${API}/`;
 
+// What the contract lets through that `{+raw}` takes only encoded: `[`, `]` and `|`, which a URL
+// leaves bare in a path and GitLab decodes to the same path. A `%` starts the caller's own encoding.
+const NOT_PATH = /[^A-Za-z0-9\-._~!$&'()*+,;=:@/%]/gu;
+
 /**
  * A path the caller gave whole, already encoded: GraphQL's own address, and a REST path as `{+raw}`
  * after the API's prefix, which connect puts in byte for byte and records as `<raw path>`.
@@ -140,7 +144,14 @@ const REST = `${API}/`;
 // The contract lets through nothing but a REST path and GraphQL's one address.
 const asRaw = (path: string) =>
   path.startsWith(REST)
-    ? { params: { raw: path.slice(REST.length) }, path: `${REST}{+raw}` }
+    ? {
+        params: {
+          raw: path
+            .slice(REST.length)
+            .replaceAll(NOT_PATH, (character) => encodeURIComponent(character)),
+        },
+        path: `${REST}{+raw}`,
+      }
     : { path: GRAPHQL };
 
 const anything = (input: {
