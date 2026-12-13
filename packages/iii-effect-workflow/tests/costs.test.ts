@@ -1,11 +1,11 @@
 // What a step costs in calls to the state worker, counted by a stand-in that records them.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Exit, Schema } from "effect";
 import { Activity, DurableDeferred, Workflow } from "effect/workflow";
 import { memoryState } from "iii-effect";
 import type { MemoryState } from "iii-effect";
+import { test } from "vitest";
 
 import {
   attention,
@@ -58,18 +58,18 @@ const runSteps = async (activities: number) => {
   return calls.length;
 };
 
-await test("each new activity costs a read and a set-if-absent", async (context) => {
+test("each new activity costs a read and a set-if-absent", async (context) => {
   const none = await runSteps(0);
   const one = await runSteps(1);
   const three = await runSteps(3);
-  context.diagnostic(
+  await context.annotate(
     `state calls: execution with no step ${none}, 1 activity ${one}, 3 activities ${three}`
   );
   assert.equal(one - none, 2);
   assert.equal(three - one, 4);
 });
 
-await test("a deferred completed from outside costs a fixed number of calls", async (context) => {
+test("a deferred completed from outside costs a fixed number of calls", async (context) => {
   const real = memoryState();
   const calls: StateCall[] = [];
   const worker = await boot(WaitsLive, {
@@ -87,7 +87,7 @@ await test("a deferred completed from outside costs a fixed number of calls", as
   await worker.run(DurableDeferred.done(Wait, { exit: Exit.void, token }));
   await worker.run(Waits.execute({ id: "w1" }));
   await until("the run row to go", () => keysIn(real, attention).length === 0);
-  context.diagnostic(
+  await context.annotate(
     `state calls: start until parked ${parked}; completion until complete ${calls.length - parked}: ${calls
       .slice(parked)
       .map((call) => `${call.fn} ${call.key}`)
@@ -100,7 +100,7 @@ await test("a deferred completed from outside costs a fixed number of calls", as
 const reads = (calls: readonly StateCall[], key: string) =>
   calls.filter((call) => call.fn === "get" && call.key === key).length;
 
-await test("a fired clock is read once in the replay it wakes", async () => {
+test("a fired clock is read once in the replay it wakes", async () => {
   ran.clear();
   const real = memoryState();
   const calls: StateCall[] = [];
@@ -113,7 +113,7 @@ await test("a fired clock is read once in the replay it wakes", async () => {
   await worker.close();
 });
 
-await test("an interrupt does not read back the signal it recorded", async () => {
+test("an interrupt does not read back the signal it recorded", async () => {
   const real = memoryState();
   const calls: StateCall[] = [];
   const worker = await boot(WaitsLive, { state: counting(real, calls) });

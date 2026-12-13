@@ -1,13 +1,13 @@
 // The journal answering in an awkward order: a result whose swap keeps losing, a write retried
 // after it had landed, a row deleted while a resume runs, a completion while a caller looks away.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Deferred, Effect, Predicate, Schedule, Schema } from "effect";
 import { Activity, DurableDeferred, Workflow } from "effect/workflow";
 import { implement, memoryState, serve } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { stateGet } from "iii-effect/state";
+import { test } from "vitest";
 
 import {
   attention,
@@ -43,7 +43,7 @@ const Quick = Workflow.make("Quick", {
 });
 const QuickLive = Quick.toLayer(() => Effect.succeed("done"));
 
-await test("a result that keeps losing its swap is a failed run: the row stays and a sweep finishes it", async () => {
+test("a result that keeps losing its swap is a failed run: the row stays and a sweep finishes it", async () => {
   const real = memoryState();
   const fault = { on: true };
   // The stored exec is never what the engine compares with, as a record with extra fields would be.
@@ -87,7 +87,7 @@ await test("a result that keeps losing its swap is a failed run: the row stays a
   await worker.close();
 });
 
-await test("a completion whose writes landed but answered with an error still wakes the run", async () => {
+test("a completion whose writes landed but answered with an error still wakes the run", async () => {
   const real = memoryState();
   const armed = { on: false };
   const landed = new Set<string>();
@@ -148,7 +148,7 @@ const TwiceLive = Twice.toLayer(() =>
   })
 );
 
-await test("a completion repeated with the same value while the run works does not run the work again", async () => {
+test("a completion repeated with the same value while the run works does not run the work again", async () => {
   ran.clear();
   const state = memoryState();
   const worker = await boot(TwiceLive, { state });
@@ -179,7 +179,7 @@ const Waiter = Workflow.make("Waiter", {
 });
 const WaiterLive = Waiter.toLayer(() => DurableDeferred.await(Approval));
 
-await test("a caller waiting on an execution sees a completion that lands while it reads the record", async () => {
+test("a caller waiting on an execution sees a completion that lands while it reads the record", async () => {
   const real = memoryState();
   const hold = { armed: false, held: false };
   const entered = Promise.withResolvers<undefined>();
@@ -242,7 +242,7 @@ const PickyLive = Picky.toLayer(() =>
   })
 );
 
-await test("an automatic wake of a failed execution does not delete the row of a resume running beside it", async () => {
+test("an automatic wake of a failed execution does not delete the row of a resume running beside it", async () => {
   const real = memoryState();
   const hold = { armed: false, held: false };
   const entered = Promise.withResolvers<undefined>();

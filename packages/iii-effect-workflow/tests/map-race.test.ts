@@ -2,7 +2,6 @@
 // winner is a deferred record, so an approval can race a durable timeout and a replay in another
 // process reads the winner back without running the arms.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -14,6 +13,7 @@ import {
 } from "effect/workflow";
 import { memoryState } from "iii-effect";
 import type { MemoryState } from "iii-effect";
+import { test } from "vitest";
 
 import {
   attention,
@@ -75,7 +75,7 @@ const GateLive = Gate.toLayer(() =>
 
 const clockOf = (executionId: string) => `clock/${executionId}/timeout`;
 
-await test("DurableDeferred.raceAll: an approval beats a durable timeout and is recorded as the winner", async () => {
+test("DurableDeferred.raceAll: an approval beats a durable timeout and is recorded as the winner", async () => {
   ran.clear();
   const state = memoryState();
   const worker = await boot(GateLive, { state });
@@ -114,7 +114,7 @@ await test("DurableDeferred.raceAll: an approval beats a durable timeout and is 
   await later.close();
 });
 
-await test("DurableDeferred.raceAll: a timeout fired by the next process's sweep wins, and a late approval changes nothing", async () => {
+test("DurableDeferred.raceAll: a timeout fired by the next process's sweep wins, and a late approval changes nothing", async () => {
   ran.clear();
   const state = memoryState();
   const first = await boot(GateLive, { state });
@@ -173,7 +173,7 @@ const FastestLive = Fastest.toLayer(() =>
   })
 );
 
-await test("Activity.raceAll records the winner, and a replay in a new process runs neither arm", async () => {
+test("Activity.raceAll records the winner, and a replay in a new process runs neither arm", async () => {
   ran.clear();
   const state = memoryState();
   const first = await boot(FastestLive, { state });
@@ -228,7 +228,7 @@ const IntoLive = Into.toLayer(() =>
   })
 );
 
-await test("DurableDeferred.into runs its effect again on every replay; the deferred keeps the first exit", async () => {
+test("DurableDeferred.into runs its effect again on every replay; the deferred keeps the first exit", async () => {
   ran.clear();
   const state = memoryState();
   const worker = await boot(IntoLive, { state });

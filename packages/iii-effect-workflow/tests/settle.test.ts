@@ -1,7 +1,6 @@
 // How a run ends when something other than its body decides: an unsafe interrupt, a finalizer of
 // an earlier run that dies, a result its schema refuses, the layer closing, the run that woke it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   Cause,
@@ -20,6 +19,7 @@ import {
   WorkflowEngine,
 } from "effect/workflow";
 import { CallFailed, memoryState } from "iii-effect";
+import { test } from "vitest";
 
 import {
   attention,
@@ -49,7 +49,7 @@ const BlockedLive = Blocked.toLayer(() =>
   })
 );
 
-await test("interruptUnsafe ends a run mid-activity without waiting for a sweep", async () => {
+test("interruptUnsafe ends a run mid-activity without waiting for a sweep", async () => {
   const state = memoryState();
   const worker = await boot(BlockedLive, { state });
   const id = await worker.run(Blocked.execute({ id: "u1" }, { discard: true }));
@@ -85,7 +85,7 @@ const FinalizedLive = Finalized.toLayer(() =>
   })
 );
 
-await test("a finalizer of an earlier run that dies completes the execution with the defect", async () => {
+test("a finalizer of an earlier run that dies completes the execution with the defect", async () => {
   const state = memoryState();
   const worker = await boot(FinalizedLive, { state });
   const id = await worker.run(
@@ -113,7 +113,7 @@ const Misfit = Workflow.make("Misfit", {
 });
 const MisfitLive = Misfit.toLayer(() => Effect.succeed(1.5));
 
-await test("a result its schema refuses completes the execution with a defect", async () => {
+test("a result its schema refuses completes the execution with a defect", async () => {
   const state = memoryState();
   const worker = await boot(MisfitLive, { state });
   const exit = await bounded(
@@ -125,7 +125,7 @@ await test("a result its schema refuses completes the execution with a defect", 
   await worker.close();
 });
 
-await test("closing the layer interrupts a caller waiting on a run", async () => {
+test("closing the layer interrupts a caller waiting on a run", async () => {
   const state = memoryState();
   const running = Promise.withResolvers<undefined>();
   const worker = await boot(
@@ -179,7 +179,7 @@ const CarefulLive = Layer.mergeAll(
   )
 );
 
-await test("a run woken from inside another run's Activity.retry still suspends on its failure", async () => {
+test("a run woken from inside another run's Activity.retry still suspends on its failure", async () => {
   const state = memoryState();
   const worker = await boot(CarefulLive, { state });
   const id = await worker.run(Careful.execute({ id: "c1" }, { discard: true }));
@@ -297,7 +297,7 @@ const closeDuring = async (point: string, then: "proceed" | "fail") => {
   return { exit: describeExit(exit), writesAfterClose };
 };
 
-await test("closing the layer while execute starts the execution interrupts the caller at every point", async (context) => {
+test("closing the layer while execute starts the execution interrupts the caller at every point", async (context) => {
   const outcomes: string[] = [];
   for (const point of Object.keys(startPoints)) {
     for (const then of ["proceed", "fail"] as const) {
@@ -308,7 +308,7 @@ await test("closing the layer while execute starts the execution interrupts the 
       );
     }
   }
-  context.diagnostic(outcomes.join("\n"));
+  await context.annotate(outcomes.join("\n"));
   for (const outcome of outcomes) {
     assert.match(outcome, /: interrupted;/u);
   }

@@ -1,7 +1,6 @@
 // The store misbehaving: a wake racing a run that settles, a state worker that fails for a
 // while, and the flush option. Each wraps the in-memory state worker to record, fail or hold calls.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { Effect, Schema } from "effect";
@@ -9,6 +8,7 @@ import { Activity, DurableDeferred, Workflow } from "effect/workflow";
 import { implement, memoryState, serve } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { stateSwap, stateTake } from "iii-effect/state";
+import { test } from "vitest";
 
 import {
   attention,
@@ -67,7 +67,7 @@ const holding = (
     )
   );
 
-await test("a wake that arrives while a parked run deletes its row writes the row again after the delete", async () => {
+test("a wake that arrives while a parked run deletes its row writes the row again after the delete", async () => {
   const real = memoryState();
   const calls: StateCall[] = [];
   const entered = Promise.withResolvers<undefined>();
@@ -106,7 +106,7 @@ await test("a wake that arrives while a parked run deletes its row writes the ro
   await worker.close();
 });
 
-await test("a wake that arrives while a run records its suspension replays it", async () => {
+test("a wake that arrives while a run records its suspension replays it", async () => {
   const real = memoryState();
   const calls: StateCall[] = [];
   const entered = Promise.withResolvers<undefined>();
@@ -177,7 +177,7 @@ const flaky = (real: MemoryState, upWhen: (seen: StateCall) => boolean) =>
     return false;
   });
 
-await test("a state outage the retries outlast is invisible to the workflow", async () => {
+test("a state outage the retries outlast is invisible to the workflow", async () => {
   ran.clear();
   Object.assign(outage, { armed: true, down: false, failedCalls: 0 });
   // Three failed attempts at the step's record, then the store is back; retries go on for the
@@ -191,7 +191,7 @@ await test("a state outage the retries outlast is invisible to the workflow", as
   await worker.close();
 });
 
-await test("a longer state outage stops the run without a result; a sweep finishes it", async () => {
+test("a longer state outage stops the run without a result; a sweep finishes it", async () => {
   ran.clear();
   const real = memoryState();
   Object.assign(outage, { armed: true, down: false, failedCalls: 0 });
@@ -229,7 +229,7 @@ await test("a longer state outage stops the run without a result; a sweep finish
   await worker.close();
 });
 
-await test("flush is on by default: it claims a private scope once and flushes after every write", async () => {
+test("flush is on by default: it claims a private scope once and flushes after every write", async () => {
   ran.clear();
   const real = memoryState();
   const calls: StateCall[] = [];

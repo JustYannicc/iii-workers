@@ -1,11 +1,11 @@
 // The journal is a seam: a store of the author's replaces iii's state. Here a Map, with no state
 // worker behind the test layer at all, runs the order workflow to completion.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Option, Schema } from "effect";
 import { DurableDeferred } from "effect/workflow";
 import { memoryState } from "iii-effect";
+import { test } from "vitest";
 
 import type { Journal } from "../src/index.ts";
 import { boot, count, ran } from "./harness.ts";
@@ -59,7 +59,7 @@ const mapJournal = (rows: Map<string, string>): Journal => ({
     }),
 });
 
-await test("a journal of the author's replaces iii's state", async () => {
+test("a journal of the author's replaces iii's state", async () => {
   ran.clear();
   const rows = new Map<string, string>();
   const noState = memoryState();

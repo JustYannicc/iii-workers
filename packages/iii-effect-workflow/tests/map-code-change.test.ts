@@ -2,11 +2,11 @@
 // on. The next process registers new code under the same name, and the replay runs that code
 // against the journal, matched by step name.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Schema } from "effect";
 import { Activity, DurableDeferred, Workflow } from "effect/workflow";
 import { memoryState } from "iii-effect";
+import { test } from "vitest";
 
 import {
   attention,
@@ -43,7 +43,7 @@ const V2 = Versioned.toLayer(() =>
   })
 );
 
-await test("a waiting run replays on whatever code is registered under its name now", async () => {
+test("a waiting run replays on whatever code is registered under its name now", async () => {
   ran.clear();
   const state = memoryState();
   const first = await boot(V1, { state });

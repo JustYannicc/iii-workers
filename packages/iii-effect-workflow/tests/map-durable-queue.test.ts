@@ -2,7 +2,6 @@
 // SqlClient and the node:sqlite stand-in of iii's `database` worker (no engine). A run hands work
 // to the queue and parks; a consumer in the next process completes it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
 import { PersistedQueue } from "effect/persistence";
@@ -12,6 +11,7 @@ import type { MemoryState } from "iii-effect";
 // The adapter and its test stand-in, from the package that owns them.
 import * as Sql from "iii-effect-adapters/sql-client";
 import { databaseInMemory } from "iii-effect-adapters/testing/database";
+import { test } from "vitest";
 
 import {
   attention,
@@ -63,7 +63,7 @@ const settled = (state: MemoryState, executionId: string) => () =>
   field(recordAt(state, execution(executionId), "exec"), "result") !==
     undefined && keysIn(state, attention).length === 0;
 
-await test("DurableQueue: a run offers its work and parks; a consumer in the next process completes it", async () => {
+test("DurableQueue: a run offers its work and parks; a consumer in the next process completes it", async () => {
   ran.clear();
   const state = memoryState();
   const database = databaseInMemory();

@@ -1,12 +1,12 @@
 // The engine in one process: steps are recorded once, replays read them, a deferred keeps its
 // first value, an interrupt compensates, a child wakes its parent.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { DurableDeferred } from "effect/workflow";
 import { memoryState } from "iii-effect";
 import type { MemoryState } from "iii-effect";
+import { test } from "vitest";
 
 import {
   attention,
@@ -56,7 +56,7 @@ const parkedOnApproval = (state: MemoryState, executionId: string) => () => {
   );
 };
 
-await test("an activity, a durable sleep and a deferred complete the workflow", async () => {
+test("an activity, a durable sleep and a deferred complete the workflow", async () => {
   ran.clear();
   const state = memoryState();
   const worker = await boot(OrderLive, { state });
@@ -91,7 +91,7 @@ await test("an activity, a durable sleep and a deferred complete the workflow", 
   await worker.close();
 });
 
-await test("a second completion keeps the first value; the same payload joins the same execution", async () => {
+test("a second completion keeps the first value; the same payload joins the same execution", async () => {
   ran.clear();
   const state = memoryState();
   const worker = await boot(OrderLive, { state });
@@ -110,7 +110,7 @@ await test("a second completion keeps the first value; the same payload joins th
   await worker.close();
 });
 
-await test("interrupt runs the compensation and ends the execution interrupted", async () => {
+test("interrupt runs the compensation and ends the execution interrupted", async () => {
   ran.clear();
   const state = memoryState();
   const worker = await boot(BookingLive, { state });
@@ -138,7 +138,7 @@ await test("interrupt runs the compensation and ends the execution interrupted",
   await worker.close();
 });
 
-await test("a child's completion wakes its parent", async () => {
+test("a child's completion wakes its parent", async () => {
   ran.clear();
   const state = memoryState();
   const worker = await boot(Layer.mergeAll(ParentLive, ChildLive), { state });
@@ -163,7 +163,7 @@ await test("a child's completion wakes its parent", async () => {
   await worker.close();
 });
 
-await test("each execution's records live in a scope of its own", async () => {
+test("each execution's records live in a scope of its own", async () => {
   ran.clear();
   const state = memoryState();
   const worker = await boot(OrderLive, { state });

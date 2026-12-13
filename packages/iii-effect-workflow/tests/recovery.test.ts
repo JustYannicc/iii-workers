@@ -2,12 +2,12 @@
 // resumes. Closing a built worker's scope plays the death; a second build over the same store
 // plays the restart.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { memoryState } from "iii-effect";
 import type { MemoryState } from "iii-effect";
+import { test } from "vitest";
 
 import {
   attention,
@@ -28,7 +28,7 @@ import {
   slowMode,
 } from "./workflows.ts";
 
-await test("a run cut mid-activity resumes on the next process's first sweep", async () => {
+test("a run cut mid-activity resumes on the next process's first sweep", async () => {
   ran.clear();
   const state = memoryState();
   slowMode.block = true;
@@ -95,7 +95,7 @@ const parkedOnNap = async (state: MemoryState, id: string) => {
   return executionId;
 };
 
-await test("a clock that fell due while no process ran fires on the sweep", async () => {
+test("a clock that fell due while no process ran fires on the sweep", async () => {
   ran.clear();
   const state = memoryState();
   const executionId = await parkedOnNap(state, "s1");
@@ -115,7 +115,7 @@ await test("a clock that fell due while no process ran fires on the sweep", asyn
   await second.close();
 });
 
-await test("a clock not yet due when the process restarts is armed by the sweep", async () => {
+test("a clock not yet due when the process restarts is armed by the sweep", async () => {
   ran.clear();
   const state = memoryState();
   const executionId = await parkedOnNap(state, "s2");
@@ -137,7 +137,7 @@ await test("a clock not yet due when the process restarts is armed by the sweep"
   await second.close();
 });
 
-await test("a process that dies between writing a clock and parking leaves a run the sweep replays; the clock keeps its deadline", async () => {
+test("a process that dies between writing a clock and parking leaves a run the sweep replays; the clock keeps its deadline", async () => {
   ran.clear();
   const state = memoryState();
   const held = Promise.withResolvers<undefined>();
