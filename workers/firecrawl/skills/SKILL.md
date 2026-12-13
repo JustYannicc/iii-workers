@@ -1,7 +1,7 @@
 ---
 name: firecrawl
 description: >-
-  Searches the web, lists and crawls whole sites, and pulls structured data out of pages through a person's Firecrawl account. Use it to find pages, take in a site, or get fields out of a page as JSON; to read one known link, use web::fetch or reader::read.
+  Searches the web, lists and crawls whole sites, and pulls structured data out of pages through a person's Firecrawl account. Use it to find pages, take in a site, or get fields out of a page as JSON; to read one known link, use web::fetch with format markdown, or reader::read as the reader's skill says.
 ---
 
 # firecrawl
@@ -21,7 +21,7 @@ Each function acts as one Firecrawl account that a person connected through `con
 
 ## Boundaries
 
-- Reading one known link belongs to `web::fetch` or `reader::read`, which run on the engine for free; rendering a page and acting on it belongs to `browser`.
+- Reading one known link belongs to `web::fetch` with `format: "markdown"` and `offset: 0` (the reader's skill says when `reader::read` reads it instead), which runs on the engine for free; rendering a page and acting on it belongs to `browser`.
 - It cannot connect an account. A person links a key on the Accounts page in iii's console (`connect::accounts::link` answers that page alone). Never ask anyone to paste a key into a chat.
 - A crawl is limited by the worker's `crawl_pages_most` setting, a search with `read` by `search_read_most` and a map by `map_links_most`; asking more fails with `TooManyPages` and spends nothing. Starting and cancelling a crawl need a person's approval.
 - A crawl runs at Firecrawl, not in the call: start it, then look at it later. Its pages are kept there for 24 hours.

@@ -2,7 +2,7 @@
 
 Give it a link, get back what the link says: readable Markdown with its title, its source and what kind of thing it was, whether the link is an article, a PDF, a video or a post.
 
-**With a released `web` worker,** `web::fetch` reads HTML pages only, and `reader::read` is how an agent or a worker reads any other link. **With a `web` that has the `page_reader` setting** (in iii's `web` worker on the [`web/page-reader`](https://github.com/JustYannicc/workers/tree/web/page-reader/web) branch; no release has it) set to `reader`, `web::fetch` in page-reading mode reads the same links through the reader's `reader::web::fetch`, and a caller needs to know nothing of the reader ([Behind web::fetch](#behind-webfetch)). `reader::read` is deprecated: on such an engine, `web::fetch` is the way to read a link.
+**With a released `web` worker,** `web::fetch` reads HTML pages only, and `reader::read` is how an agent or a worker reads any other link. **With a `web` that has the `page_reader` setting** (in iii's `web` worker on the [`web/page-reader`](https://github.com/JustYannicc/workers/tree/web/page-reader/web) branch; no release has it) set to `reader`, `web::fetch` in page-reading mode reads the same links through the reader's `reader::web::fetch`, and a caller needs to know nothing of the reader ([Behind web::fetch](#behind-webfetch)). On such an engine `web::fetch` is the way to read a link, and `reader::read` is for an answer that was not the reader's (not marked `page_reader: true`). A caller cannot see `web`'s settings, so it reads with `web::fetch` first either way and goes by the mark, as [the skill](skills/SKILL.md) says.
 
 ## Install
 
