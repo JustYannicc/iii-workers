@@ -24,6 +24,7 @@
     "check:effect": "node scripts/effect-map.ts --check",
     "check:imports": "node scripts/contract-imports.ts --check",
     "effect-version": "node scripts/effect-version.ts",
+    "layers:listed": "node scripts/layers-listed.ts",
     "lint:counts": "node scripts/lint-counts.ts"
   },
   "devDependencies": {

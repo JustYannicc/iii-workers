@@ -11,7 +11,7 @@ import { ImportRefused } from "./failures/import-refused.ts";
 import { ImportRunning } from "./failures/import-running.ts";
 import { NoSuchImport } from "./failures/no-such-import.ts";
 
-export { NotOffered } from "health/backend";
+export { NotOffered } from "health/contracts";
 export { EcgEntry, getEcg, listEcgs } from "./contracts/ecgs.ts";
 export { ExportObject } from "./contracts/object.ts";
 export {

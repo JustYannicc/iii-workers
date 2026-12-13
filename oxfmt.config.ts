@@ -17,5 +17,7 @@ export default defineConfig({
     "scripts/on-behalf-baseline.json",
     // One exit per line, so a reviewer reads each whole.
     "scripts/on-behalf-exits.json",
+    // Written by `pnpm --filter messages contract`; a test keeps it equal to the code.
+    "workers/messages/backend-contract.json",
   ],
 });
