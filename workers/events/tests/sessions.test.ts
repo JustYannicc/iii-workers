@@ -1,7 +1,6 @@
 // Sessions as iii-effect writes them, followed with events::session: a real session on a test
 // layer, its wide events delivered to the recorder as the engine would deliver them.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
 import {
@@ -12,6 +11,7 @@ import {
   serve,
   testLayer,
 } from "iii-effect";
+import { test } from "vitest";
 
 import { search, session } from "../src/contracts.ts";
 import { onLog, Recorder } from "../src/recorder.ts";
@@ -86,13 +86,13 @@ const chatEvents = async (): Promise<Record<string, unknown>[]> => {
 
 const target = onLog("events::on-log");
 
-await test("a session of iii-effect is followed both ways, and on to the session that continues it", async (t) => {
+test("a session of iii-effect is followed both ways, and on to the session that continues it", async (t) => {
   const events = await chatEvents();
   const own = events.filter((event) => event.action === "chat");
   assert.equal(own.length, 2, "the chat left two session events");
   const worker = workerOn(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
   const result = await runOn(

@@ -1,10 +1,10 @@
 /* oxlint-disable max-classes-per-file -- a tagged error and two services, one line each. */
 // serve and call on the test layer: no engine, the same failure path and wide events.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Context, Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
+import { test } from "vitest";
 
 import {
   CallFailed,
@@ -66,7 +66,7 @@ const run = async <A, E>(
   return { events, result };
 };
 
-await test("a call returns the decoded output and leaves one wide event", async () => {
+test("a call returns the decoded output and leaves one wide event", async () => {
   const { events, result } = await run(call(greet, { name: "Ada" }));
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { message: "Hello, Ada" });
@@ -86,7 +86,7 @@ await test("a call returns the decoded output and leaves one wide event", async 
   assert.match(String(event?.traceId), /^[0-9a-f]{32}$/u);
 });
 
-await test("a typed failure comes back typed; its event records it with no stack", async () => {
+test("a typed failure comes back typed; its event records it with no stack", async () => {
   const { events, result } = await run(call(greet, { name: "" }));
   assert.ok(result._tag === "Failure" && result.failure instanceof Shy);
   const [event] = events;
@@ -96,7 +96,7 @@ await test("a typed failure comes back typed; its event records it with no stack
   assert.equal(JSON.stringify(event).includes("stack"), false);
 });
 
-await test("invalid input fails the call with code invalid_input before the handler runs", async () => {
+test("invalid input fails the call with code invalid_input before the handler runs", async () => {
   // A caller with an outdated contract sends a number where the function expects a string.
   const outdated = defineFunction({
     ...greet,
@@ -110,7 +110,7 @@ await test("invalid input fails the call with code invalid_input before the hand
   assert.equal(events[0]?.failure, "InvalidInput");
 });
 
-await test("input the caller's own schema refuses fails with invalid_input and is never sent", async () => {
+test("input the caller's own schema refuses fails with invalid_input and is never sent", async () => {
   const strict = defineFunction({
     ...greet,
     input: Schema.Struct({ name: Schema.NonEmptyString }),
@@ -121,7 +121,7 @@ await test("input the caller's own schema refuses fails with invalid_input and i
   assert.equal(events.length, 0);
 });
 
-await test("a defect fails the call; its event keeps a stack without this host's directories", async () => {
+test("a defect fails the call; its event keeps a stack without this host's directories", async () => {
   const crash = defineFunction({ ...greet, id: "test::crash" });
   const message = `fetch https://api.example.com/v1/users failed for ${process.cwd()}/data/a b.json`;
   const crashLive = implement(crash, () => Effect.die(new Error(message)));
@@ -139,7 +139,7 @@ await test("a defect fails the call; its event keeps a stack without this host's
   assert.ok(!stack.includes(process.cwd()));
 });
 
-await test("a handler's own logged error loses host paths in its cause too", async () => {
+test("a handler's own logged error loses host paths in its cause too", async () => {
   const logs = defineFunction({ ...greet, id: "test::logs" });
   const logsLive = implement(logs, () =>
     Effect.gen(function* logsHandler() {
@@ -158,7 +158,7 @@ await test("a handler's own logged error loses host paths in its cause too", asy
   assert.match(text, /open secret\/x\.json/u);
 });
 
-await test("fields evlog cannot take do not fail the invocation", async () => {
+test("fields evlog cannot take do not fail the invocation", async () => {
   const odd = defineFunction({ ...greet, id: "test::getter" });
   const shared = { id: 1 };
   const oddLive = implement(odd, () =>
@@ -187,7 +187,7 @@ await test("fields evlog cannot take do not fail the invocation", async () => {
   assert.deepEqual(at(events[0], "second"), { id: 1 });
 });
 
-await test("resources a handler acquires are released when its invocation ends", async () => {
+test("resources a handler acquires are released when its invocation ends", async () => {
   const log: string[] = [];
   const scoped = defineFunction({ ...greet, id: "test::scoped" });
   const scopedLive = implement(scoped, ({ name }) =>
@@ -208,7 +208,7 @@ await test("resources a handler acquires are released when its invocation ends",
   assert.deepEqual(log, ["open a", "close a", "between", "open b", "close b"]);
 });
 
-await test("an event with a value JSON cannot hold still arrives", async () => {
+test("an event with a value JSON cannot hold still arrives", async () => {
   const odd = defineFunction({ ...greet, id: "test::odd" });
   const oddLive = implement(odd, () =>
     Effect.gen(function* oddHandler() {
@@ -241,7 +241,7 @@ class Suffix extends Context.Service<Suffix, { readonly suffix: string }>()(
   "test/Suffix"
 ) {}
 
-await test("handlers with different requirements are served together", async () => {
+test("handlers with different requirements are served together", async () => {
   const shout = defineFunction({ ...greet, id: "test::shout" });
   const sign = defineFunction({ ...greet, id: "test::sign" });
   const shoutLive = implement(shout, ({ name }) =>
@@ -265,7 +265,7 @@ await test("handlers with different requirements are served together", async () 
   assert.deepEqual(result.success, [{ message: "ADA" }, { message: "ada!" }]);
 });
 
-await test("a nested call: two events in one trace, the inner one naming the outer as caller", async () => {
+test("a nested call: two events in one trace, the inner one naming the outer as caller", async () => {
   const welcome = defineFunction({
     description: "Welcomes through test::greet.",
     error: Schema.Union([Shy, CallFailed]),
@@ -303,7 +303,7 @@ await test("a nested call: two events in one trace, the inner one naming the out
   );
 });
 
-await test("onObserve receives each observer the worker sets up; none of them fires", async () => {
+test("onObserve receives each observer the worker sets up; none of them fires", async () => {
   const observers: unknown[] = [];
   let greeted = 0;
   const counted = implement(greet, () =>
@@ -353,7 +353,7 @@ await test("onObserve receives each observer the worker sets up; none of them fi
   assert.equal(greeted, 0);
 });
 
-await test("a handler sees the call's payload as it arrived, and the wide event never carries it", async () => {
+test("a handler sees the call's payload as it arrived, and the wide event never carries it", async () => {
   const counted = defineFunction({
     description: "Counts.",
     id: "test::counted",
@@ -378,7 +378,7 @@ await test("a handler sees the call's payload as it arrived, and the wide event 
   assert.equal(eventText(events).includes("41237"), false);
 });
 
-await test("eventText leaves out what the runtime makes up for each wide event, and keeps the rest", () => {
+test("eventText leaves out what the runtime makes up for each wide event, and keeps the rest", () => {
   const event: WideEvent = {
     duration: "72500ms",
     durationMs: 72_500,
@@ -400,7 +400,7 @@ await test("eventText leaves out what the runtime makes up for each wide event, 
   );
 });
 
-await test("a test layer's caller stands for the worker that made a call from outside any invocation", async () => {
+test("a test layer's caller stands for the worker that made a call from outside any invocation", async () => {
   const events: WideEvent[] = [];
   const live = serve(greetLive).pipe(
     Layer.provideMerge(

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, serve, testLayer, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import { turn } from "../src/turn-contract.ts";
 import type { TurnFacts } from "../src/turn-contract.ts";
@@ -25,7 +25,7 @@ const facts = (over: Partial<TurnFacts> = {}): TurnFacts => ({
   ...over,
 });
 
-await test("each turn is one wide event, and a conversation adds up its turns into one more", async () => {
+test("each turn is one wide event, and a conversation adds up its turns into one more", async () => {
   const events: WideEvent[] = [];
   const worker = serve(turnLive).pipe(
     Layer.provideMerge(conversation.layer),

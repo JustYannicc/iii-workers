@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   accountsList,
@@ -56,30 +56,28 @@ const denied = [
   },
 ] as const;
 
-await Promise.all(
-  denied.map(async ({ fn, config, field }) => {
-    await test(`rejects a setting outside GATEWAY_INSTANCES for ${field}`, async () => {
-      const stub = harness({}, { instances: [config], destinations });
-      const result = await (fn === historySync
-        ? stub.run(call(historySync, {}))
-        : stub.run(call(accountsList, {})));
-      assert.ok(
-        result._tag === "Failure" &&
-          result.failure instanceof DestinationNotAllowed
-      );
-      assert.equal(result.failure.instance, "main");
-      assert.equal(result.failure.field, field);
-      assert.doesNotMatch(
-        JSON.stringify(result.failure),
-        /OTHER_KEY|other\.example\.com/u
-      );
-      assert.equal(stub.resolved(), 0);
-      assert.deepEqual(stub.seen, []);
-    });
-  })
-);
+for (const { fn, config, field } of denied) {
+  test(`rejects a setting outside GATEWAY_INSTANCES for ${field}`, async () => {
+    const stub = harness({}, { instances: [config], destinations });
+    const result = await (fn === historySync
+      ? stub.run(call(historySync, {}))
+      : stub.run(call(accountsList, {})));
+    assert.ok(
+      result._tag === "Failure" &&
+        result.failure instanceof DestinationNotAllowed
+    );
+    assert.equal(result.failure.instance, "main");
+    assert.equal(result.failure.field, field);
+    assert.doesNotMatch(
+      JSON.stringify(result.failure),
+      /OTHER_KEY|other\.example\.com/u
+    );
+    assert.equal(stub.resolved(), 0);
+    assert.deepEqual(stub.seen, []);
+  });
+}
 
-await test("sends an allowed secret only to the allowed origin", async () => {
+test("sends an allowed secret only to the allowed origin", async () => {
   const stub = harness(
     { "auth-files": { body: { files: [] } } },
     { destinations }
@@ -96,7 +94,7 @@ await test("sends an allowed secret only to the allowed origin", async () => {
   );
 });
 
-await test("a GATEWAY_INSTANCES that is unset or does not decode is named once by its code, and allows nothing", () => {
+test("a GATEWAY_INSTANCES that is unset or does not decode is named once by its code, and allows nothing", () => {
   assert.equal(destinationsProblem(undefined), "gateway_instances_missing");
   assert.equal(
     destinationsProblem('{"main":{"trafficOrigin":"http://127.0.0.1:8317"}}'),

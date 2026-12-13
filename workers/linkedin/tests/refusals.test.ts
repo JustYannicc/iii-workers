@@ -3,11 +3,11 @@
 // on web-sessions, whatever the machine's egress says. What would reach another person is declared
 // as the send it would be and refuses before it asks anyone, a person's allow included.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
 import type { FunctionSpec, IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import {
   addReaction,
@@ -108,7 +108,7 @@ const TABLE = [
   },
 ];
 
-await test("each thing this worker does not do refuses with NeedsAnotherRoute, naming the route and why, and opens no page", async () => {
+test("each thing this worker does not do refuses with NeedsAnotherRoute, naming the route and why, and opens no page", async () => {
   // With nowhere to leave from: a refusal sends nothing, so the machine's egress does not matter.
   const h = harness(undefined, { engineAddress: false });
   const results = await Promise.all(
@@ -137,7 +137,7 @@ const SENDS = TABLE.filter(
   (row) => ![readFeed.id, searchJobs.id, changeAccount.id].includes(row.id)
 );
 
-await test("each that would reach another person is a send that refuses before it asks: marked, described, its allow left unspent", async () => {
+test("each that would reach another person is a send that refuses before it asks: marked, described, its allow left unspent", async () => {
   const h = harness(undefined, { engineAddress: false });
   for (const row of SENDS) {
     assert.equal(row.fn.onBehalf, "sends", row.id);
@@ -168,7 +168,7 @@ await test("each that would reach another person is a send that refuses before i
   assert.equal(changeAccount.readOnly, undefined);
 });
 
-await test("the describe lines of the sends say what would be sent, as which account, to whom", async () => {
+test("the describe lines of the sends say what would be sent, as which account, to whom", async () => {
   const h = harness();
   const lines = await h.go(
     Effect.all([

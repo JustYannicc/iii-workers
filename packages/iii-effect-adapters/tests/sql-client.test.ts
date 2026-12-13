@@ -1,7 +1,6 @@
 // SqlClient against the node:sqlite stand-in of the `database` worker: what the client sends, how
 // its transactions end, and Effect's SQL modules on top of it, with no engine.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   Deferred,
@@ -20,6 +19,7 @@ import type { SqlError } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { CallFailed, implement, serve } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
+import { test } from "vitest";
 
 import * as Database from "../src/database.ts";
 import * as Sql from "../src/sql-client.ts";
@@ -59,7 +59,7 @@ const reasonOf = (error: SqlError.SqlError) => ({
   tag: error.reason._tag,
 });
 
-await test("the template tag compiles to the SQL and parameters the worker binds", async () => {
+test("the template tag compiles to the SQL and parameters the worker binds", async () => {
   const { calls, run } = setup();
   await run(
     Effect.gen(function* compile() {
@@ -96,7 +96,7 @@ await test("the template tag compiles to the SQL and parameters the worker binds
   );
 });
 
-await test("reads go to database::query and everything else to database::execute", async () => {
+test("reads go to database::query and everything else to database::execute", async () => {
   const { calls, run } = setup();
   const out = await run(
     Effect.gen(function* route() {
@@ -132,7 +132,7 @@ await test("reads go to database::query and everything else to database::execute
   });
 });
 
-await test("a transaction runs begin, its statements on the transaction, then commit", async () => {
+test("a transaction runs begin, its statements on the transaction, then commit", async () => {
   const { calls, ids, open, run } = setup();
   const out = await run(
     Effect.gen(function* commit() {
@@ -160,7 +160,7 @@ await test("a transaction runs begin, its statements on the transaction, then co
   assert.equal(open.size, 0);
 });
 
-await test("a failed transaction rolls back", async () => {
+test("a failed transaction rolls back", async () => {
   const { calls, ids, open, run } = setup();
   const out = await run(
     Effect.gen(function* failed() {
@@ -187,7 +187,7 @@ await test("a failed transaction rolls back", async () => {
   assert.equal(open.size, 0);
 });
 
-await test("an interrupted transaction rolls back and frees the write lock", async () => {
+test("an interrupted transaction rolls back and frees the write lock", async () => {
   const { calls, ids, open, run } = setup();
   const out = await run(
     Effect.gen(function* interrupted() {
@@ -219,7 +219,7 @@ await test("an interrupted transaction rolls back and frees the write lock", asy
   assert.equal(open.size, 0);
 });
 
-await test("a rollback that fails is sent once more when the transaction's scope closes", async () => {
+test("a rollback that fails is sent once more when the transaction's scope closes", async () => {
   let rollbacks = 0;
   const { ids, open, run } = setup({}, (made, proceed) => {
     if (made.functionId !== "database::rollbackTransaction") {
@@ -255,7 +255,7 @@ await test("a rollback that fails is sent once more when the transaction's scope
   assert.equal(open.size, 0);
 });
 
-await test("cells of BLOB columns come back as bytes", async () => {
+test("cells of BLOB columns come back as bytes", async () => {
   const { run } = setup();
   const rows = await run(
     Effect.gen(function* blobs() {
@@ -272,7 +272,7 @@ await test("cells of BLOB columns come back as bytes", async () => {
   ]);
 });
 
-await test("worker errors become SqlError reasons with the failed call as cause", async () => {
+test("worker errors become SqlError reasons with the failed call as cause", async () => {
   const { run } = setup();
   const out = await run(
     Effect.gen(function* errors() {
@@ -334,7 +334,7 @@ await test("worker errors become SqlError reasons with the failed call as cause"
   });
 });
 
-await test("a read the worker refuses as a write is sent again to execute", async () => {
+test("a read the worker refuses as a write is sent again to execute", async () => {
   const calls: string[] = [];
   const refusing = serve(
     implement(Database.query, () =>
@@ -367,7 +367,7 @@ await test("a read the worker refuses as a write is sent again to execute", asyn
   assert.deepEqual(calls, ["query", "execute"]);
 });
 
-await test("a statement that hangs fails after statementTimeout on this side", async () => {
+test("a statement that hangs fails after statementTimeout on this side", async () => {
   const hanging = serve(
     implement(Database.execute, () => Effect.never),
     implement(Database.query, () => Effect.never)
@@ -401,7 +401,7 @@ await test("a statement that hangs fails after statementTimeout on this side", a
   );
 });
 
-await test(".values keeps the SQL's column order, or fails where the worker lost it", async () => {
+test(".values keeps the SQL's column order, or fails where the worker lost it", async () => {
   const { run } = setup();
   const out = await run(
     Effect.gen(function* positions() {
@@ -423,7 +423,7 @@ await test(".values keeps the SQL's column order, or fails where the worker lost
   assert.match(out.returning.message, /column order/u);
 });
 
-await test("bigint parameters in the safe range bind as numbers", async () => {
+test("bigint parameters in the safe range bind as numbers", async () => {
   const { run } = setup();
   const [row] = await run(
     Effect.gen(function* bigints() {
@@ -476,7 +476,7 @@ const unansweredCommit = (rollback: "gone" | "rolled back") => {
   return { calls, error };
 };
 
-await test("a commit with no answer is an unknown outcome unless a rollback proves it did not run", async () => {
+test("a commit with no answer is an unknown outcome unless a rollback proves it did not run", async () => {
   const gone = unansweredCommit("gone");
   const unknown = await gone.error;
   assert.deepEqual(gone.calls, ["begin", "execute", "commit", "rollback"]);
@@ -519,7 +519,7 @@ const lostAnswer = async (
   };
 };
 
-await test("a plain write whose answer was lost is an UnknownError, not retryable, and applied once", async () => {
+test("a plain write whose answer was lost is an UnknownError, not retryable, and applied once", async () => {
   const out = await lostAnswer(
     "database::execute",
     2,
@@ -533,7 +533,7 @@ await test("a plain write whose answer was lost is an UnknownError, not retryabl
   assert.equal(out.rows, 1);
 });
 
-await test("a statement in a transaction whose answer was lost rolls the transaction back", async () => {
+test("a statement in a transaction whose answer was lost rolls the transaction back", async () => {
   const out = await lostAnswer("database::transactionExecute", 1, (sql) =>
     sql.withTransaction(sql`INSERT INTO t (n) VALUES (1)`)
   );
@@ -549,7 +549,7 @@ await test("a statement in a transaction whose answer was lost rolls the transac
   assert.equal(out.open, 0);
 });
 
-await test("a begin whose answer was lost leaves its transaction open until the worker's deadline", async () => {
+test("a begin whose answer was lost leaves its transaction open until the worker's deadline", async () => {
   const out = await lostAnswer("database::beginTransaction", 1, (sql) =>
     sql.withTransaction(sql`INSERT INTO t (n) VALUES (1)`)
   );
@@ -561,7 +561,7 @@ await test("a begin whose answer was lost leaves its transaction open until the 
   assert.equal(out.open, 1);
 });
 
-await test("a commit whose answer was lost is an UnknownError, not retryable, and committed once", async () => {
+test("a commit whose answer was lost is an UnknownError, not retryable, and committed once", async () => {
   const out = await lostAnswer("database::commitTransaction", 1, (sql) =>
     sql.withTransaction(sql`INSERT INTO t (n) VALUES (1)`)
   );
@@ -578,7 +578,7 @@ await test("a commit whose answer was lost is an UnknownError, not retryable, an
   assert.equal(out.rows, 1);
 });
 
-await test("maxRows and statementTimeout reach database::query", async () => {
+test("maxRows and statementTimeout reach database::query", async () => {
   const { calls, run } = setup({ maxRows: 2, statementTimeout: "2 seconds" });
   const out = await run(
     Effect.gen(function* limits() {
@@ -601,7 +601,7 @@ await test("maxRows and statementTimeout reach database::query", async () => {
   assert.equal(query?.input.timeout_ms, 2000);
 });
 
-await test('nested: "fail" refuses a nested transaction', async () => {
+test('nested: "fail" refuses a nested transaction', async () => {
   const { calls, ids, run } = setup();
   const error = await run(
     Effect.gen(function* nested() {
@@ -620,7 +620,7 @@ await test('nested: "fail" refuses a nested transaction', async () => {
   ]);
 });
 
-await test('nested: "join" runs the inner level in the outer transaction, all or nothing', async () => {
+test('nested: "join" runs the inner level in the outer transaction, all or nothing', async () => {
   const { calls, ids, run } = setup({ nested: "join" });
   const out = await run(
     Effect.gen(function* joined() {
@@ -677,7 +677,7 @@ class Person extends Model.Class<Person>("Person")({
   name: Schema.String,
 }) {}
 
-await test("Migrator, SqlModel and SqlSchema run on the worker unchanged", async () => {
+test("Migrator, SqlModel and SqlSchema run on the worker unchanged", async () => {
   const { run } = setup();
   const out = await run(
     Effect.gen(function* modules() {
@@ -721,7 +721,7 @@ await test("Migrator, SqlModel and SqlSchema run on the worker unchanged", async
   assert.deepEqual(out.adults, ["grace"]);
 });
 
-await test("PersistedQueue.layerStoreSql offers, takes and redelivers a failed element", async () => {
+test("PersistedQueue.layerStoreSql offers, takes and redelivers a failed element", async () => {
   const database = databaseInMemory();
   const live = PersistedQueue.layer.pipe(
     Layer.provide(
@@ -762,7 +762,7 @@ await test("PersistedQueue.layerStoreSql offers, takes and redelivers a failed e
   assert.deepEqual({ ...row }, { attempts: 2, state: "completed" });
 });
 
-await test("Persistence.layerBackingSql stores, expires and clears, and a second client reads it", async () => {
+test("Persistence.layerBackingSql stores, expires and clears, and a second client reads it", async () => {
   const database = databaseInMemory();
   // Each client is its own SqlClient and worker on the same database, as two processes are.
   const client = () =>

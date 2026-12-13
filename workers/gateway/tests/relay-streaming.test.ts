@@ -3,14 +3,15 @@ import { once } from "node:events";
 import { createServer, request } from "node:http";
 import type { ServerResponse } from "node:http";
 import { connect } from "node:net";
-import { test } from "node:test";
 import { gzipSync } from "node:zlib";
+
+import { test, vi } from "vitest";
 
 import { relayHttp } from "../src/relay.ts";
 import type { TurnFacts } from "../src/turn-contract.ts";
 import { SSE, listen, responseOf, setUp, until } from "./relay-fixtures.ts";
 
-await test("a WebSocket upgrade and its frames pass byte for byte", async () => {
+test("a WebSocket upgrade and its frames pass byte for byte", async () => {
   const { close, doorPort, facts, proxy } = await setUp(() => {});
   proxy.on("upgrade", (req, socket) => {
     socket.write(
@@ -49,7 +50,7 @@ await test("a WebSocket upgrade and its frames pass byte for byte", async () => 
   }
 });
 
-await test("a compressed answer passes compressed, and its usage is still read", async () => {
+test("a compressed answer passes compressed, and its usage is still read", async () => {
   const body = gzipSync(SSE.join(""));
   const { close, doorPort, facts } = await setUp((_req, res) => {
     res.writeHead(200, {
@@ -82,8 +83,11 @@ await test("a compressed answer passes compressed, and its usage is still read",
   }
 });
 
-await test("an answer can wait past the idle limit for its first byte", async (context) => {
-  context.mock.timers.enable({ apis: ["setTimeout"] });
+test("an answer can wait past the idle limit for its first byte", async (context) => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  context.onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const waiting = Promise.withResolvers<ServerResponse>();
   const recorded = Promise.withResolvers<TurnFacts>();
   const proxy = createServer((_req, res) => {
@@ -116,7 +120,7 @@ await test("an answer can wait past the idle limit for its first byte", async (c
     req.end("{}");
     const upstream = await waiting.promise;
     // The proxy thinks for three idle limits before its first byte.
-    context.mock.timers.tick(150);
+    vi.advanceTimersByTime(150);
     upstream.writeHead(200, { "content-type": "application/json" });
     upstream.end('{"model":"m","usage":{"input_tokens":1,"output_tokens":1}}');
     const res = await response;
@@ -133,7 +137,7 @@ await test("an answer can wait past the idle limit for its first byte", async (c
   }
 });
 
-await test("the caller's priority is recorded and not passed on; its conversation headers are", async () => {
+test("the caller's priority is recorded and not passed on; its conversation headers are", async () => {
   const { close, doorPort, facts, seen } = await setUp((_req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
     res.end("{}");

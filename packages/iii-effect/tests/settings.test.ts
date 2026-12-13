@@ -1,6 +1,5 @@
 // Settings against a stand-in for the SDK client and the configuration worker: no engine.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   Duration,
@@ -15,6 +14,7 @@ import {
 import type { WideEvent } from "evlog";
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import { InvocationError } from "iii-sdk";
+import { test } from "vitest";
 
 import { defineSettings, SecretRef, waitFor } from "../src/index.ts";
 import { isRecord } from "../src/is-record.ts";
@@ -39,7 +39,7 @@ const decode = (stored: unknown) =>
     Effect.result(decodeSettings(settings.schema, "test-worker", stored))
   );
 
-await test("the console's schema carries each field's description and default", () => {
+test("the console's schema carries each field's description and default", () => {
   const format = settingsFormat(settings.schema, {
     greeting: "Hello",
     retries: 3,
@@ -61,7 +61,7 @@ await test("the console's schema carries each field's description and default", 
   assert.equal(format.required, undefined);
 });
 
-await test("a stored value wins, a missing field takes its default, an unknown field is ignored", () => {
+test("a stored value wins, a missing field takes its default, an unknown field is ignored", () => {
   const empty = decode(null);
   assert.ok(empty._tag === "Success");
   assert.deepEqual(empty.success, { greeting: "Hello", retries: 3 });
@@ -73,7 +73,7 @@ await test("a stored value wins, a missing field takes its default, an unknown f
   assert.equal(refused.failure._tag, "SettingsRejected");
 });
 
-await test("SecretRef takes the names the secrets worker takes, and nothing else", () => {
+test("SecretRef takes the names the secrets worker takes, and nothing else", () => {
   const isRef = Schema.is(SecretRef);
   const taken = [
     "secret://OPENAI_API_KEY",
@@ -101,7 +101,7 @@ await test("SecretRef takes the names the secrets worker takes, and nothing else
   assert.deepEqual(refused.filter(isRef), []);
 });
 
-await test("a SecretRef field shows its pattern in the console's schema", () => {
+test("a SecretRef field shows its pattern in the console's schema", () => {
   const withRef = defineSettings({
     description: "x",
     schema: Schema.Struct({
@@ -232,7 +232,7 @@ const greeting = <R>(
   get: Effect.Effect<{ readonly greeting: string }, never, R>
 ) => get.pipe(Effect.map((value) => value.greeting));
 
-await test("first boot seeds the defaults, reads the entry raw and observes its own entry", async () => {
+test("first boot seeds the defaults, reads the entry raw and observes its own entry", async () => {
   const tools = standIn();
   const value = await Effect.runPromise(
     tools.program(() =>
@@ -275,7 +275,7 @@ await test("first boot seeds the defaults, reads the entry raw and observes its 
   ]);
 });
 
-await test("a change reaches readers once, a refused value keeps the last good one, events name keys not values", async () => {
+test("a change reaches readers once, a refused value keeps the last good one, events name keys not values", async () => {
   const { events, notify, program, store } = standIn();
   store.set("test-worker", { greeting: "Hi" });
   const seen = await Effect.runPromise(
@@ -335,7 +335,7 @@ await test("a change reaches readers once, a refused value keeps the last good o
   assert.ok(!JSON.stringify(events).includes("Howdy"));
 });
 
-await test("a change made between the first read and the observer becoming active is read", async () => {
+test("a change made between the first read and the observer becoming active is read", async () => {
   const active = Promise.withResolvers<undefined>();
   const { events, program, store } = standIn({
     observerReady: async () => {
@@ -361,7 +361,7 @@ await test("a change made between the first read and the observer becoming activ
   assert.equal(word, "Between");
 });
 
-await test("a change made while the connection was lost is read when it comes back", async () => {
+test("a change made while the connection was lost is read when it comes back", async () => {
   const { events, program, store } = standIn();
   const word = await Effect.runPromise(
     program(({ reconnect }) =>
@@ -380,7 +380,7 @@ await test("a change made while the connection was lost is read when it comes ba
   assert.equal(word, "Back");
 });
 
-await test("without the configuration worker the worker starts on the defaults, says so once, and converges", async () => {
+test("without the configuration worker the worker starts on the defaults, says so once, and converges", async () => {
   const { away, events, program, store } = standIn();
   store.set("test-worker", { greeting: "Stored" });
   away.ensure = true;
@@ -410,7 +410,7 @@ await test("without the configuration worker the worker starts on the defaults, 
   assert.equal(told()[0]?.failure, "SettingsUnavailable");
 });
 
-await test("a read that fails for a passing reason is tried again", async () => {
+test("a read that fails for a passing reason is tried again", async () => {
   const { away, events, notify, program, reads, store } = standIn();
   const word = await Effect.runPromise(
     program(() =>
@@ -438,7 +438,7 @@ await test("a read that fails for a passing reason is tried again", async () => 
   assert.equal(word, "Later");
 });
 
-await test("the reload function has typed input and output", async () => {
+test("the reload function has typed input and output", async () => {
   const { program, sdk } = standIn();
   await Effect.runPromise(program(() => Effect.void));
   const registered = sdk.registrations.get("test-worker::on-config-change");
@@ -456,7 +456,7 @@ await test("the reload function has typed input and output", async () => {
   assert.deepEqual(at(registered, "metadata"), { internal: true });
 });
 
-await test("a second settings declaration in one worker fails at start, saying why", async () => {
+test("a second settings declaration in one worker fails at start, saying why", async () => {
   const other = defineSettings({
     description: "Another.",
     schema: Schema.Struct({
@@ -497,7 +497,7 @@ await test("a second settings declaration in one worker fails at start, saying w
   assert.deepEqual(values, [{ greeting: "A", retries: 1 }, { word: "B" }]);
 });
 
-await test("loaded says whether the stored value has been read: false while the configuration worker is away, true once it answers", async () => {
+test("loaded says whether the stored value has been read: false while the configuration worker is away, true once it answers", async () => {
   const { away, events, program, reads } = standIn();
   away.get = true;
   const seen = await Effect.runPromise(
@@ -517,7 +517,7 @@ await test("loaded says whether the stored value has been read: false while the 
   assert.deepEqual(seen, { after: true, before: false });
 });
 
-await test("fixed settings for tests count as loaded", async () => {
+test("fixed settings for tests count as loaded", async () => {
   const loaded = await Effect.runPromise(
     settings.loaded.pipe(
       Effect.provide(settings.of({ greeting: "Hi", retries: 1 }))

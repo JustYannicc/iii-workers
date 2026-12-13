@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import fsPath from "node:path";
-import type { TestContext } from "node:test";
 
 import { Schema } from "effect";
 import type { Mutable } from "effect/Types";
 import type { MemoryState } from "iii-effect";
+import type { TestContext } from "vitest";
 
 import type { ManagerRow } from "../src/usage/manager-event.ts";
 import { accountList, claudeActive, FIXTURE_NOW } from "./fixtures.ts";
@@ -114,7 +114,7 @@ export const historyHarness = (
       ? mkdtempSync(fsPath.join(tmpdir(), "gateway-history-"))
       : undefined;
   if (directory !== undefined) {
-    context.after(() => {
+    context.onTestFinished(() => {
       rmSync(directory, { recursive: true, force: true });
     });
   }

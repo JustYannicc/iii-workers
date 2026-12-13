@@ -1,6 +1,7 @@
 /* oxlint-disable no-non-null-assertion -- the fixture indexes are fixed by the preceding input. */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import type {
   UsageSummaryBucket,
@@ -68,7 +69,7 @@ const group = (
 const now = Date.parse("2026-11-28T14:00:00Z");
 const bounds = (days: 7 | 30 | 90) => summaryRange({ kind: "days", days }, now);
 
-void test("the sparkline shows 12 weeks only when the range holds them, else names the range", () => {
+test("the sparkline shows 12 weeks only when the range holds them, else names the range", () => {
   const ninety = bounds(90);
   const wide = sparkWindow(ninety.from, ninety.to);
   assert.equal(wide.label, "Last 12 weeks");
@@ -80,7 +81,7 @@ void test("the sparkline shows 12 weeks only when the range holds them, else nam
   assert.equal(narrow.days.length, 30);
 });
 
-void test("the title names a fixed range by its days and a since-start range by its first day", () => {
+test("the title names a fixed range by its days and a since-start range by its first day", () => {
   const ninety = bounds(90);
   assert.equal(rangeText(ninety.from, ninety.to), "last 90 days");
   const since = summaryRange(
@@ -90,7 +91,7 @@ void test("the title names a fixed range by its days and a since-start range by 
   assert.equal(rangeText(since.from, since.to, "UTC", "en-GB"), "since 5 May");
 });
 
-void test("a lab the records never named is no row; shares still count it", () => {
+test("a lab the records never named is no row; shares still count it", () => {
   const range = bounds(7);
   const table = summaryTable(
     [
@@ -122,7 +123,7 @@ void test("a lab the records never named is no row; shares still count it", () =
   );
 });
 
-void test("the model breakdown keeps an unrecorded model as its own row", () => {
+test("the model breakdown keeps an unrecorded model as its own row", () => {
   const range = bounds(7);
   const table = summaryTable(
     [{ ...group("codex", [bucket("2026-11-27", 4, "1")]), model: null }],
@@ -137,7 +138,7 @@ void test("the model breakdown keeps an unrecorded model as its own row", () => 
   );
 });
 
-void test("a sparkline day breaks where it is unknown and reads zero only where proven", () => {
+test("a sparkline day breaks where it is unknown and reads zero only where proven", () => {
   const range = bounds(7);
   const table = summaryTable(
     [
@@ -154,13 +155,13 @@ void test("a sparkline day breaks where it is unknown and reads zero only where 
   assert.equal(table.sparkLabel, "Last 7 days");
 });
 
-void test("a share under one percent keeps a decimal; a whole share has none", () => {
+test("a share under one percent keeps a decimal; a whole share has none", () => {
   assert.equal(formatTableShare(0.004), "0.4%");
   assert.equal(formatTableShare(0.413), "41%");
   assert.equal(formatTableShare(0), "0%");
 });
 
-void test("≥ is explained only when some request lacks a price or token count", () => {
+test("≥ is explained only when some request lacks a price or token count", () => {
   const range = bounds(7);
   const table = summaryTable(
     [group("codex", [bucket("2026-11-27", 10, "1", 7)])],

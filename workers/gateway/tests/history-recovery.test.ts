@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { test } from "node:test";
 
 import { Effect, Schema } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   historyStatus,
@@ -25,7 +25,7 @@ const hour = 3_600_000;
 const day = 24 * hour;
 const iso = (at: number) => new Date(at).toISOString();
 
-await test("non-proxy auth indexes are hashed on ingest and remain unknown in the account view", async (context) => {
+test("non-proxy auth indexes are hashed on ingest and remain unknown in the account view", async (context) => {
   const privateIndex = "example-account@example.com";
   const rows = [
     event(1, now - hour),
@@ -85,7 +85,7 @@ await test("non-proxy auth indexes are hashed on ingest and remain unknown in th
   }
 });
 
-await test("a sync repairs only days with backdated Manager Plus rows and waits a day to check again", async (context) => {
+test("a sync repairs only days with backdated Manager Plus rows and waits a day to check again", async (context) => {
   const today = usageDay(now, "UTC");
   const oldDay = usageDayStart(addUsageDays(today, -12), "UTC");
   const sameDay = usageDayStart(addUsageDays(today, -8), "UTC");
@@ -124,7 +124,7 @@ await test("a sync repairs only days with backdated Manager Plus rows and waits 
   assert.ok(recentPages.every(({ from_ms }) => from_ms > sameDay));
 });
 
-await test("noon compares equal calendar windows and suppresses deltas without coverage", async (context) => {
+test("noon compares equal calendar windows and suppresses deltas without coverage", async (context) => {
   const to = Date.parse("2025-02-14T12:00:00Z");
   const from = Date.parse("2025-02-08T00:00:00Z");
   const previousFrom = from - 7 * day;

@@ -6,7 +6,6 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingHttpHeaders } from "node:http";
 import { connect } from "node:net";
-import { test } from "node:test";
 
 import {
   NodeHttpClient,
@@ -24,6 +23,7 @@ import {
 import { SocketServer } from "effect/socket";
 import type { Socket } from "effect/socket";
 import { call, defineFunction, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import { at, eventOf, runServed } from "./support/in-process-served.ts";
 
@@ -76,11 +76,11 @@ const fetchLive = implement(fetchUrl, ({ url }) =>
   }).pipe(Effect.orDie)
 );
 
-const clientTest = async (
+const clientTest = (
   name: string,
   client: Layer.Layer<HttpClient.HttpClient>
 ) => {
-  await test(`${name} sends a request in the invocation's trace`, async () => {
+  test(`${name} sends a request in the invocation's trace`, async () => {
     const server = await recordingServer();
     try {
       const { events, exit } = await runServed(
@@ -102,9 +102,9 @@ const clientTest = async (
   });
 };
 
-await clientTest("FetchHttpClient", FetchHttpClient.layer);
-await clientTest("NodeHttpClient undici", NodeHttpClient.layerUndici);
-await clientTest("NodeHttpClient node:http", NodeHttpClient.layerNodeHttp);
+clientTest("FetchHttpClient", FetchHttpClient.layer);
+clientTest("NodeHttpClient undici", NodeHttpClient.layerUndici);
+clientTest("NodeHttpClient node:http", NodeHttpClient.layerNodeHttp);
 
 const ping = defineFunction({
   description: "Answers pong.",
@@ -115,7 +115,7 @@ const ping = defineFunction({
 
 const pingLive = implement(ping, () => Effect.succeed({ pong: true }));
 
-await test("an HttpServer on a port of the worker's own serves next to iii functions and stops with the worker", async () => {
+test("an HttpServer on a port of the worker's own serves next to iii functions and stops with the worker", async () => {
   const server = createServer();
   const portOf = () => {
     const address = server.address();
@@ -207,7 +207,7 @@ const echoConnection = (socket: Socket.Socket) =>
     }
   }).pipe(Effect.scoped, Effect.ignore);
 
-await test("NodeSocket reaches a NodeSocketServer of the worker's own from a handler; the server stops with the worker", async () => {
+test("NodeSocket reaches a NodeSocketServer of the worker's own from a handler; the server stops with the worker", async () => {
   let port = 0;
   const echoServer = Layer.effectDiscard(
     Effect.gen(function* runEcho() {

@@ -1,6 +1,7 @@
 /* oxlint-disable consistent-function-scoping, no-non-null-assertion -- keep typed forecast fixtures beside their tests. */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { addUsageDays, usageDayStart } from "../ui/src/pool/usage-calendar.ts";
 import { usageForecast } from "../ui/src/pool/usage-forecast.ts";
@@ -21,7 +22,7 @@ const history = (
     }))
   );
 
-void test("four full UTC weeks supply the median and weekday shape; the partial week never trains", () => {
+test("four full UTC weeks supply the median and weekday shape; the partial week never trains", () => {
   const days = [
     ...history([70, 70, 70, 70, 140, 210, 280, 350], [1, 1, 1, 1, 1, 3, 2]),
     { day: today, value: 1000, requests: 500 },
@@ -43,7 +44,7 @@ void test("four full UTC weeks supply the median and weekday shape; the partial 
   assert.equal(forecast.month.through, "2026-12-01");
 });
 
-void test("back-tests use the same four-week median with only earlier weeks, and ranges use actual misses", () => {
+test("back-tests use the same four-week median with only earlier weeks, and ranges use actual misses", () => {
   const forecast = usageForecast({
     timeZone: "UTC",
     days: history([70, 70, 70, 70, 140, 140, 140, 140]),
@@ -67,7 +68,7 @@ void test("back-tests use the same four-week median with only earlier weeks, and
   assert.equal(forecast.interval, 0.8);
 });
 
-void test("unknown days break a week; missing days are never silently filled with zero", () => {
+test("unknown days break a week; missing days are never silently filled with zero", () => {
   const days = history([70, 70, 70, 70]);
   days.splice(4, 1);
   const result = usageForecast({
@@ -79,7 +80,7 @@ void test("unknown days break a week; missing days are never silently filled wit
   assert.equal(result.reason, "insufficient-history");
 });
 
-void test("four observed weeks can produce a Low forecast without inventing an 80% interval", () => {
+test("four observed weeks can produce a Low forecast without inventing an 80% interval", () => {
   const result = usageForecast({
     timeZone: "UTC",
     days: history([70, 70, 70, 70]),
@@ -95,7 +96,7 @@ void test("four observed weeks can produce a Low forecast without inventing an 8
   assert.equal(result.misses.length, 0);
 });
 
-void test("sparse history and invalid or duplicate observations withhold a forecast", () => {
+test("sparse history and invalid or duplicate observations withhold a forecast", () => {
   const days = history([70, 70, 70, 70, 70, 70, 70, 70]);
   const reason = (value: ReturnType<typeof usageForecast>) =>
     value.status === "unavailable" ? value.reason : null;
@@ -131,7 +132,7 @@ void test("sparse history and invalid or duplicate observations withhold a forec
   );
 });
 
-void test("future observations cannot train or alter a forecast", () => {
+test("future observations cannot train or alter a forecast", () => {
   const days = history([70, 70, 70, 70, 70, 70, 70, 70]);
   assert.deepEqual(
     usageForecast({
@@ -143,7 +144,7 @@ void test("future observations cannot train or alter a forecast", () => {
   );
 });
 
-void test("New York day boundaries retain the spring and autumn DST day lengths", () => {
+test("New York day boundaries retain the spring and autumn DST day lengths", () => {
   const timeZone = "America/New_York";
   assert.equal(
     usageDayStart("2026-03-08", timeZone),
@@ -162,7 +163,7 @@ void test("New York day boundaries retain the spring and autumn DST day lengths"
   assert.equal(addUsageDays("2026-03-29", 1), "2026-03-30");
 });
 
-void test("five full weeks still explain a recent week with missing and unknown days", () => {
+test("five full weeks still explain a recent week with missing and unknown days", () => {
   const days = history([70, 70, 70, 70, 70, 70])
     .filter((entry) => entry.day !== "2026-10-13")
     .map((entry) =>

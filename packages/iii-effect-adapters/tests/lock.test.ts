@@ -1,7 +1,6 @@
 // withLock on an in-memory state worker: it excludes across two workers, a claim expires after
 // its lease on TestClock, a holder past its lease does not release the new claim, waiters time out.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   Cause,
@@ -18,6 +17,7 @@ import { TestClock } from "effect/testing";
 import { call, memoryState } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { stateGet, stateSet, stateSwap, stateTake } from "iii-effect/state";
+import { test } from "vitest";
 
 import { LockTimeout, withLock } from "../src/lock.ts";
 import type { LockOptions } from "../src/lock.ts";
@@ -42,7 +42,7 @@ const holderOf = (claim: unknown) =>
 const untilOf = (claim: unknown) =>
   Predicate.hasProperty(claim, "until") ? claim.until : undefined;
 
-await test("two workers never hold the lock at once", async () => {
+test("two workers never hold the lock at once", async () => {
   const shared = memoryState();
   let inside = 0;
   let most = 0;
@@ -71,7 +71,7 @@ await test("two workers never hold the lock at once", async () => {
   assert.deepEqual(left, free);
 });
 
-await test("a claim expires after its lease, and its late holder leaves the new claim alone", async () => {
+test("a claim expires after its lease, and its late holder leaves the new claim alone", async () => {
   const program = Effect.gen(function* expiry() {
     const options: LockOptions = {
       lease: "1 second",
@@ -210,7 +210,7 @@ const sectionAfterLost = async (
   };
 };
 
-await test("a claim that landed but timed out is found by its own id and renewed before the section runs", async () => {
+test("a claim that landed but timed out is found by its own id and renewed before the section runs", async () => {
   const seen = await sectionAfterLost([1]);
   assert.equal(seen.lost, 1);
   assert.equal(seen.entries, 1);
@@ -224,7 +224,7 @@ await test("a claim that landed but timed out is found by its own id and renewed
   assert.deepEqual(seen.after, free);
 });
 
-await test("a takeover of an expired claim whose answer was lost is renewed, and the section runs once", async () => {
+test("a takeover of an expired claim whose answer was lost is renewed, and the section runs once", async () => {
   // Turn 1 meets the expired claim; turn 2 takes it over and loses the answer.
   const seen = await sectionAfterLost([2], { holder: "crashed", until: 0 });
   assert.equal(seen.lost, 1);
@@ -235,7 +235,7 @@ await test("a takeover of an expired claim whose answer was lost is renewed, and
   assert.deepEqual(seen.after, free);
 });
 
-await test("a renewal whose answer was lost is renewed again, and the section runs once", async () => {
+test("a renewal whose answer was lost is renewed again, and the section runs once", async () => {
   // Turn 1 claims (lost), turn 2 finds it, turn 3 renews it (lost), turns 4 and 5 find and renew.
   const seen = await sectionAfterLost([1, 3]);
   assert.equal(seen.lost, 2);
@@ -246,7 +246,7 @@ await test("a renewal whose answer was lost is renewed again, and the section ru
   assert.deepEqual(seen.after, free);
 });
 
-await test("a release whose answer was lost still freed the lock, and the section's result stands", async () => {
+test("a release whose answer was lost still freed the lock, and the section's result stands", async () => {
   // Turn 1 claims a new key, turn 2 gives it back.
   const seen = await sectionAfterLost([2], undefined, "1 minute");
   assert.equal(seen.lost, 1);
@@ -255,7 +255,7 @@ await test("a release whose answer was lost still freed the lock, and the sectio
   assert.deepEqual(seen.after, free);
 });
 
-await test("a lock used before is taken and given back in two state calls", async () => {
+test("a lock used before is taken and given back in two state calls", async () => {
   let calls = 0;
   const counting = testWorker({
     intercept: (made, proceed) => {
@@ -279,7 +279,7 @@ await test("a lock used before is taken and given back in two state calls", asyn
 });
 
 // A lock function remembers its key held a claim; what the key holds next must still decide.
-await test("a lock used before takes its key again after the key was deleted", async () => {
+test("a lock used before takes its key again after the key was deleted", async () => {
   const locked = withLock(at.key, {
     lease: "5 seconds",
     scope: at.scope,
@@ -296,7 +296,7 @@ await test("a lock used before takes its key again after the key was deleted", a
   assert.deepEqual(entered, free);
 });
 
-await test("a lock used before waits out another holder's live claim and takes over an expired one", async () => {
+test("a lock used before waits out another holder's live claim and takes over an expired one", async () => {
   const locked = withLock(at.key, {
     lease: "1 second",
     poll: "10 millis",
@@ -328,7 +328,7 @@ await test("a lock used before waits out another holder's live claim and takes o
 
 // Every state call is held up 0-3 ms at random, so the tries of two processes and of several
 // fibers sharing one lock function interleave in many orders.
-await test("under interleaved state calls no two sections overlap", async () => {
+test("under interleaved state calls no two sections overlap", async () => {
   const shared = memoryState();
   let seed = 7;
   const jitter = () => {
@@ -385,7 +385,7 @@ await test("under interleaved state calls no two sections overlap", async () => 
   );
 });
 
-await test("a waiter that times out gives back a claim whose answer it lost", async () => {
+test("a waiter that times out gives back a claim whose answer it lost", async () => {
   const state = memoryState();
   const program = Effect.gen(function* lostReplyThenTimeout() {
     const waiter = yield* Effect.forkChild(
@@ -418,7 +418,7 @@ await test("a waiter that times out gives back a claim whose answer it lost", as
   assert.deepEqual(left, free);
 });
 
-await test("an interrupted waiter leaves no claim behind", async () => {
+test("an interrupted waiter leaves no claim behind", async () => {
   let swaps = 0;
   const counting = testWorker({
     intercept: (made, proceed) => {

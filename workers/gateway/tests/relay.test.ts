@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { relayHttp } from "../src/relay.ts";
 import type { TurnFacts } from "../src/turn-contract.ts";
@@ -10,7 +11,7 @@ import { SSE, listen, responseOf, setUp, until } from "./relay-fixtures.ts";
 const KEY = "client-key-that-must-not-leak";
 const PROMPT = "a prompt marker that must not leak";
 
-await test("relays a stream piece by piece, the same bytes both ways, and records model and tokens only", async () => {
+test("relays a stream piece by piece, the same bytes both ways, and records model and tokens only", async () => {
   let clientGotFirst = false;
   const { close, doorPort, facts, seen } = await setUp((_req, res) => {
     res.writeHead(200, [
@@ -84,7 +85,7 @@ await test("relays a stream piece by piece, the same bytes both ways, and record
   }
 });
 
-await test("a caller that hangs up closes the request to the proxy", async () => {
+test("a caller that hangs up closes the request to the proxy", async () => {
   const { close, doorPort, facts, seen } = await setUp((_req, res) => {
     res.writeHead(200, { "content-type": "text/event-stream" });
     res.write(SSE[0]);
@@ -109,7 +110,7 @@ await test("a caller that hangs up closes the request to the proxy", async () =>
   }
 });
 
-await test("a proxy that cannot be reached is a 502 and an upstream-failed turn", async () => {
+test("a proxy that cannot be reached is a 502 and an upstream-failed turn", async () => {
   const facts: TurnFacts[] = [];
   const unused = createServer();
   const port = await listen(unused);

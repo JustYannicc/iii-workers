@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -7,6 +6,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
+import { test } from "vitest";
 
 import {
   setEnabled,
@@ -47,10 +47,10 @@ const summary = async (registry: AtomRegistry.AtomRegistry) => {
   return state;
 };
 
-await test("the page reads accounts and balance and refreshes them after a write and a balance run", async (context) => {
+test("the page reads accounts and balance and refreshes them after a write and a balance run", async (context) => {
   const console = fixtureConsole();
   const registry = console.registry();
-  context.after(() => {
+  context.onTestFinished(() => {
     registry.dispose();
   });
   registry.mount(State.accounts);
@@ -84,7 +84,7 @@ await test("the page reads accounts and balance and refreshes them after a write
   );
 });
 
-await test("account writes expose typed failures and still re-read the list", async (context) => {
+test("account writes expose typed failures and still re-read the list", async (context) => {
   const fixture = fixtureConsole();
   const console = fakeConsole(async (id, payload) => {
     if (id === setEnabled.id) {
@@ -100,7 +100,7 @@ await test("account writes expose typed failures and still re-read the list", as
     );
   });
   const registry = console.registry();
-  context.after(() => {
+  context.onTestFinished(() => {
     registry.dispose();
   });
   const change = State.accountWrite("gone");
@@ -117,7 +117,7 @@ await test("account writes expose typed failures and still re-read the list", as
   );
 });
 
-await test("history refreshes after sync, follows the worker calendar, and loads models when chosen", async (context) => {
+test("history refreshes after sync, follows the worker calendar, and loads models when chosen", async (context) => {
   const fixture = fixtureConsole();
   const timeZone = "America/New_York";
   let rows = 0;
@@ -139,7 +139,7 @@ await test("history refreshes after sync, follows the worker calendar, and loads
     );
   });
   const registry = console.registry();
-  context.after(() => {
+  context.onTestFinished(() => {
     registry.dispose();
   });
   registry.mount(State.usage);
@@ -165,10 +165,10 @@ await test("history refreshes after sync, follows the worker calendar, and loads
   assert.ok(models.summary.value.models);
 });
 
-await test("a failed usage read can be retried and paginated accounts are merged", async (context) => {
+test("a failed usage read can be retried and paginated accounts are merged", async (context) => {
   const console = fixtureConsole({ fail: true });
   const registry = console.registry();
-  context.after(() => {
+  context.onTestFinished(() => {
     registry.dispose();
   });
   registry.set(State.clock, { read: () => fixtureNow });
@@ -188,9 +188,9 @@ await test("a failed usage read can be retried and paginated accounts are merged
   assert.equal(page.truncated, false);
 });
 
-await test("empty history gives no usage in the model breakdown", async (context) => {
+test("empty history gives no usage in the model breakdown", async (context) => {
   const registry = fixtureConsole({ empty: true }).registry();
-  context.after(() => {
+  context.onTestFinished(() => {
     registry.dispose();
   });
   registry.set(State.clock, { read: () => fixtureNow });
@@ -204,7 +204,7 @@ await test("empty history gives no usage in the model breakdown", async (context
   assert.equal(state.summary.value.heatmap.status, "unavailable");
 });
 
-await test("instants take the selected locale and zone while bucket dates keep their calendar day", () => {
+test("instants take the selected locale and zone while bucket dates keep their calendar day", () => {
   const at = "2026-11-29T23:14:00Z";
   assert.equal(
     whenText(at, { locale: "en-GB", timeZone: "Asia/Tokyo" }),
@@ -224,7 +224,7 @@ await test("instants take the selected locale and zone while bucket dates keep t
   );
 });
 
-await test("leaving the page cancels a sign-in even if its start answers later", async () => {
+test("leaving the page cancels a sign-in even if its start answers later", async () => {
   const sent = Promise.withResolvers<boolean>();
   const started = Promise.withResolvers<typeof signInStart.output.Type>();
   const cancelled = Promise.withResolvers<typeof signInCancel.input.Type>();

@@ -1,9 +1,9 @@
 // raise: an event goes through the engine whatever the caller passes, and a failure says whether
 // it could have reached anyone.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
+import { test } from "vitest";
 
 import {
   CallFailed,
@@ -24,7 +24,7 @@ const onThing = defineFunction({
   private: true,
 });
 
-await test("raise goes through the engine, even for a function this worker hosts", async () => {
+test("raise goes through the engine, even for a function this worker hosts", async () => {
   const dispatched: (string | undefined)[] = [];
   const worker = serve(implement(onThing, Effect.succeed)).pipe(
     Layer.provideMerge(
@@ -48,7 +48,7 @@ await test("raise goes through the engine, even for a function this worker hosts
 const failed = (code: string) =>
   new CallFailed({ code, functionId: onThing.id, message: code });
 
-await test("neverLanded: only the engine's refusals; anything else may have landed", () => {
+test("neverLanded: only the engine's refusals; anything else may have landed", () => {
   assert.equal(neverLanded(failed("function_not_found")), true);
   assert.equal(neverLanded(failed("FORBIDDEN")), true);
   for (const code of [

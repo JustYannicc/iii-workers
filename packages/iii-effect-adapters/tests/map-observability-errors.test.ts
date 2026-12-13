@@ -1,9 +1,9 @@
 // `ErrorReporter` around a served function, with no engine: `serve` reports a failed invocation's
 // cause to the reporters in its context, as `HttpEffect` does a request's.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, ErrorReporter, Exit } from "effect";
+import { test } from "vitest";
 
 import { invoke, Refused } from "./support/map-obs-invoke.ts";
 
@@ -17,7 +17,7 @@ const recording = () => {
 
 const refuse = new Refused({ reason: "no" });
 
-await test("serve reports a failed invocation's cause to the reporters in its context", async () => {
+test("serve reports a failed invocation's cause to the reporters in its context", async () => {
   const { around, seen } = recording();
   const died = await invoke(Effect.die(new Error("broken")), { around });
   assert.ok(Exit.isFailure(died.exit));
@@ -34,7 +34,7 @@ await test("serve reports a failed invocation's cause to the reporters in its co
   );
 });
 
-await test("a handler that reports its own failure is reported once", async () => {
+test("a handler that reports its own failure is reported once", async () => {
   const { around, seen } = recording();
   await invoke(Effect.withErrorReporting(Effect.fail(refuse)), { around });
   await invoke(

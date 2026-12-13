@@ -1,7 +1,6 @@
 // resolveSecret against a stand-in `secrets::resolve`: the reference grammar, the error mapping,
 // and that the resolved value shows nowhere it is printed, logged or serialized.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { format, inspect } from "node:util";
 
 import {
@@ -15,6 +14,7 @@ import {
   Schema,
 } from "effect";
 import { defineFunction, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import { resolveSecret } from "../src/secrets.ts";
 import { testWorker } from "./support/test-worker.ts";
@@ -67,7 +67,7 @@ const outcomeOf = async (ref: string) => {
   return Exit.isFailure(exit) ? failureOf(exit).code : "resolved";
 };
 
-await test("resolveSecret calls for the references secrets::set names, and only those", async () => {
+test("resolveSecret calls for the references secrets::set names, and only those", async () => {
   const valid = [
     "secret://OPENAI_API_KEY",
     "env://OPENAI_API_KEY",
@@ -103,13 +103,13 @@ await test("resolveSecret calls for the references secrets::set names, and only 
   );
 });
 
-await test("resolveSecret returns the value as a Redacted", async () => {
+test("resolveSecret returns the value as a Redacted", async () => {
   const exit = await run(resolveSecret("secret://OPENAI_API_KEY"));
   assert.ok(Exit.isSuccess(exit));
   assert.equal(Redacted.value(exit.value), PLAINTEXT);
 });
 
-await test("a refused secret fails with the engine's code and the reference", async () => {
+test("a refused secret fails with the engine's code and the reference", async () => {
   const error = failureOf(await run(resolveSecret("secret://SOMEONE_ELSES")));
   assert.equal(error._tag, "SecretUnavailable");
   // The stand-in cannot set a code: the engine passes the secrets worker's own (SECRET_FORBIDDEN).
@@ -117,7 +117,7 @@ await test("a refused secret fails with the engine's code and the reference", as
   assert.equal(error.ref, "secret://SOMEONE_ELSES");
 });
 
-await test("a missing secrets worker is function_not_found", async () => {
+test("a missing secrets worker is function_not_found", async () => {
   const error = failureOf(
     await Effect.runPromiseExit(
       resolveSecret("env://X").pipe(Effect.provide(testWorker()))
@@ -127,7 +127,7 @@ await test("a missing secrets worker is function_not_found", async () => {
   assert.equal(error.ref, "env://X");
 });
 
-await test("a malformed reference fails without a call and is not repeated", async () => {
+test("a malformed reference fails without a call and is not repeated", async () => {
   const before = asked.length;
   const error = failureOf(await run(resolveSecret(PLAINTEXT)));
   assert.equal(error.code, "INVALID_REFERENCE");
@@ -136,14 +136,14 @@ await test("a malformed reference fails without a call and is not repeated", asy
   assert.equal(asked.length, before);
 });
 
-await test("a malformed answer does not put the value in the error", async () => {
+test("a malformed answer does not put the value in the error", async () => {
   const error = failureOf(await run(resolveSecret("secret://BROKEN")));
   assert.equal(error.code, "invalid_output");
   assert.ok(!error.message.includes(PLAINTEXT));
   assert.ok(!inspect(error).includes(PLAINTEXT));
 });
 
-await test("printing, logging and serializing the result never show the value", async () => {
+test("printing, logging and serializing the result never show the value", async () => {
   const lines: string[] = [];
   const capture = Logger.layer([
     Logger.make((options) => {

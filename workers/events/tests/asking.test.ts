@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Exit } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
+import type { TestContext } from "vitest";
 
 import {
   count,
@@ -42,22 +43,21 @@ const shop = Array.from({ length: 300 }, (_, index) => {
   ] as const;
 });
 
-const stocked =
-  (searchSeconds?: number) => (t: { after: (fn: () => void) => void }) => {
-    const worker = workerOn(
-      temporaryFile((remove) => {
-        t.after(remove);
-      }),
-      searchSeconds === undefined ? {} : { settings: { searchSeconds } }
-    );
-    const filled = Effect.gen(function* filling() {
-      for (const [event, time] of shop) {
-        yield* call(target, { input: logRecord(event, time) });
-      }
-      yield* (yield* Recorder).flush;
-    });
-    return { filled, worker };
-  };
+const stocked = (searchSeconds?: number) => (t: TestContext) => {
+  const worker = workerOn(
+    temporaryFile((remove) => {
+      t.onTestFinished(remove);
+    }),
+    searchSeconds === undefined ? {} : { settings: { searchSeconds } }
+  );
+  const filled = Effect.gen(function* filling() {
+    for (const [event, time] of shop) {
+      yield* call(target, { input: logRecord(event, time) });
+    }
+    yield* (yield* Recorder).flush;
+  });
+  return { filled, worker };
+};
 
 /** A search's own wide event, as the worker named `by` would leave it. */
 const searchEvent = (by: string, action: string) =>
@@ -70,7 +70,7 @@ const searchEvent = (by: string, action: string) =>
     NOON - 1000
   );
 
-await test("an empty answer says what in the question may be why", async (t) => {
+test("an empty answer says what in the question may be why", async (t) => {
   const { filled, worker } = stocked()(t);
   const asked = [
     [
@@ -130,7 +130,7 @@ await test("an empty answer says what in the question may be why", async (t) => 
   assert.deepEqual(result.success.plain.events, []);
 });
 
-await test("a cursor is followed only by the search it came from; times are UTC and said back", async (t) => {
+test("a cursor is followed only by the search it came from; times are UTC and said back", async (t) => {
   const { filled, worker } = stocked()(t);
   const where = [{ equals: "failure", field: "outcome" }];
   const result = await runOn(
@@ -179,7 +179,7 @@ await test("a cursor is followed only by the search it came from; times are UTC 
   assert.equal(first.window, undefined);
 });
 
-await test("counting says how many match and which values of a field they hold", async (t) => {
+test("counting says how many match and which values of a field they hold", async (t) => {
   const { filled, worker } = stocked()(t);
   const result = await runOn(
     worker,
@@ -250,7 +250,7 @@ await test("counting says how many match and which values of a field they hold",
   assert.match(missing.hints?.[0] ?? "", /did you mean `outcome`\?/u);
 });
 
-await test("a count that runs out of time says so, and its parts add up", async (t) => {
+test("a count that runs out of time says so, and its parts add up", async (t) => {
   const { filled, worker } = stocked(0)(t);
   const where = [{ exists: true, field: "order.id" }];
   const result = await runOn(
@@ -286,10 +286,10 @@ await test("a count that runs out of time says so, and its parts add up", async 
   assert.equal(failures, 43);
 });
 
-await test("the worker's own events are not stored; everyone else's are", async (t) => {
+test("the worker's own events are not stored; everyone else's are", async (t) => {
   const worker = workerOn(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
   const result = await runOn(
@@ -322,11 +322,11 @@ await test("the worker's own events are not stored; everyone else's are", async 
   assert.equal(result.success.counts.skipped, 2);
 });
 
-await test("under Compose, own events carry the container's name: those are skipped", async (t) => {
+test("under Compose, own events carry the container's name: those are skipped", async (t) => {
   // The engine knows the worker as `events` (III_WORKER_NAME), and iii-effect writes that name.
   const worker = workerOn(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     }),
     { own: "events" }
   );
@@ -351,9 +351,9 @@ await test("under Compose, own events carry the container's name: those are skip
   assert.equal(result.success.counts.skipped, 1);
 });
 
-await test("closing the recorder writes what still waits before the store closes", async (t) => {
+test("closing the recorder writes what still waits before the store closes", async (t) => {
   const file = temporaryFile((remove) => {
-    t.after(remove);
+    t.onTestFinished(remove);
   });
   // Delivered and not flushed: the layer closes right after.
   const result = await runOn(
@@ -368,14 +368,14 @@ await test("closing the recorder writes what still waits before the store closes
   assert.ok(result._tag === "Success");
   assert.equal(result.success, 40);
   const store = openStore(file);
-  t.after(store.close);
+  t.onTestFinished(store.close);
   assert.equal(store.writer.span().events, 40);
 });
 
-await test("only what SQLite throws is the store being unavailable; a bug stays a bug", async (t) => {
+test("only what SQLite throws is the store being unavailable; a bug stays a bug", async (t) => {
   const closed = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
   closed.close();

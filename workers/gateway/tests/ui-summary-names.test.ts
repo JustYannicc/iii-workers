@@ -1,6 +1,7 @@
 /* oxlint-disable no-non-null-assertion -- the fixture always supplies the unknown lab row. */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import {
   summaryLabName,
@@ -14,28 +15,28 @@ const providers = [
   { id: "kimi", name: "Authoritative lab name", site: "example.test" },
 ];
 
-void test("summary lab names stay neutral until their authoritative name is available", () => {
+test("summary lab names stay neutral until their authoritative name is available", () => {
   assert.equal(summaryLabName([], "codex"), "…");
   assert.equal(summaryLabName([], "claude"), "…");
   assert.equal(summaryLabName(providers, "not-in-the-view"), "…");
 });
 
 // The approved overview mock names labs, not products: OpenAI, Anthropic and xAI.
-void test("summary lab names show the lab behind a subscription product", () => {
+test("summary lab names show the lab behind a subscription product", () => {
   assert.equal(summaryLabName(providers, "codex"), "OpenAI");
   assert.equal(summaryLabName(providers, "claude"), "Anthropic");
   assert.equal(summaryLabName(providers, "xai"), "xAI");
 });
 
-void test("summary lab names use the pool view's exact name for every other provider", () => {
+test("summary lab names use the pool view's exact name for every other provider", () => {
   assert.equal(summaryLabName(providers, "kimi"), "Authoritative lab name");
 });
 
-void test("unattributed summary usage remains an unknown lab", () => {
+test("unattributed summary usage remains an unknown lab", () => {
   assert.equal(summaryLabName(providers, null), "Unknown lab");
 });
 
-void test("unknown labs explain gateway refusals without attributing other missing or withheld requests", () => {
+test("unknown labs explain gateway refusals without attributing other missing or withheld requests", () => {
   const groups = [
     {
       provider: null,

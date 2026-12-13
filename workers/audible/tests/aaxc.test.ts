@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { decryptInPlace, encryptInPlace, NotAaxcError } from "../src/aaxc.ts";
 import { BadVoucherError, openVoucher, sealVoucher } from "../src/voucher.ts";
@@ -23,7 +24,7 @@ const scratch = async () => {
 
 const brandAt = (bytes: Buffer) => bytes.toString("latin1", 8, 12);
 
-await test("an encrypted book decrypts back to the same bytes, but for the brand that says M4B", async () => {
+test("an encrypted book decrypts back to the same bytes, but for the brand that says M4B", async () => {
   const { folder, path } = await scratch();
   try {
     const plain = await readFile(FIXTURE);
@@ -46,7 +47,7 @@ await test("an encrypted book decrypts back to the same bytes, but for the brand
   }
 });
 
-await test("the wrong key gives other audio, not the book", async () => {
+test("the wrong key gives other audio, not the book", async () => {
   const { folder, path } = await scratch();
   try {
     await encryptInPlace(path, KEY, IV);
@@ -59,7 +60,7 @@ await test("the wrong key gives other audio, not the book", async () => {
   }
 });
 
-await test("a file without an aavd track is refused, not changed", async () => {
+test("a file without an aavd track is refused, not changed", async () => {
   const { folder, path } = await scratch();
   try {
     await assert.rejects(decryptInPlace(path, KEY, IV), NotAaxcError);
@@ -75,14 +76,14 @@ const device = {
   device_type: "A2CZJZGLK2JJVM",
 };
 
-await test("a voucher sealed for a device opens with that device's facts and gives the book's key", () => {
+test("a voucher sealed for a device opens with that device's facts and gives the book's key", () => {
   const voucher = sealVoucher(device, "B000000001", KEY, IV);
   const opened = openVoucher(device, "B000000001", voucher);
   assert.deepEqual(opened.key, KEY);
   assert.deepEqual(opened.iv, IV);
 });
 
-await test("a voucher does not open for another device or another book", () => {
+test("a voucher does not open for another device or another book", () => {
   const voucher = sealVoucher(device, "B000000001", KEY, IV);
   assert.throws(
     () =>
@@ -99,7 +100,7 @@ await test("a voucher does not open for another device or another book", () => {
   );
 });
 
-await test("a sample table claiming more samples than the file holds is refused before anything is built", async () => {
+test("a sample table claiming more samples than the file holds is refused before anything is built", async () => {
   const { folder, path } = await scratch();
   try {
     await encryptInPlace(path, KEY, IV);

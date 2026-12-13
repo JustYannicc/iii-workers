@@ -1,7 +1,6 @@
 // The settings view as a ConfigProvider, without an engine: paths, the environment fallback, a
 // change seen on the next read, secret leaves through a stand-in `secrets::resolve`, and leaks.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { format, inspect } from "node:util";
 
 import {
@@ -25,6 +24,7 @@ import {
   SecretRef,
   serve,
 } from "iii-effect";
+import { test } from "vitest";
 
 import * as ConfigView from "../src/config.ts";
 import { testWorker } from "./support/test-worker.ts";
@@ -118,7 +118,7 @@ const failureOf = <A, E>(exit: Exit.Exit<A, E>): E => {
   return failure.value;
 };
 
-await test("scalars, nested objects and arrays read from the settings", async () => {
+test("scalars, nested objects and arrays read from the settings", async () => {
   const read = await run(
     Effect.gen(function* readSettings() {
       return {
@@ -144,7 +144,7 @@ await test("scalars, nested objects and arrays read from the settings", async ()
   });
 });
 
-await test("a declared setting wins over the environment; an undeclared key falls back to it", async () => {
+test("a declared setting wins over the environment; an undeclared key falls back to it", async () => {
   const read = await run(
     Effect.gen(function* readBoth() {
       return {
@@ -165,7 +165,7 @@ await test("a declared setting wins over the environment; an undeclared key fall
   });
 });
 
-await test("a secret leaf resolves through secrets::resolve as a Redacted, on every read", async () => {
+test("a secret leaf resolves through secrets::resolve as a Redacted, on every read", async () => {
   const before = asked.length;
   const exit = await run(
     Effect.gen(function* readSecret() {
@@ -187,7 +187,7 @@ await test("a secret leaf resolves through secrets::resolve as a Redacted, on ev
   ]);
 });
 
-await test("a secret that does not resolve fails loudly: no environment, no default", async () => {
+test("a secret that does not resolve fails loudly: no environment, no default", async () => {
   const failed = await run(
     Config.Redacted("other").pipe(Config.withDefault(Redacted.make("default")))
   );
@@ -248,7 +248,7 @@ const readShapes = async <A, E>(
   effect: Effect.Effect<A, E, Layer.Success<typeof shapesView>>
 ) => await Effect.runPromiseExit(effect.pipe(Effect.provide(shapesView)));
 
-await test("a plain string that looks like a reference is returned as written, with no call", async () => {
+test("a plain string that looks like a reference is returned as written, with no call", async () => {
   const before = asked.length;
   const read = await readShapes(
     Effect.gen(function* plainStrings() {
@@ -264,7 +264,7 @@ await test("a plain string that looks like a reference is returned as written, w
   assert.deepEqual(asked.slice(before), []);
 });
 
-await test("SecretRef fields resolve: described, optional, nullable, nested and in an array", async () => {
+test("SecretRef fields resolve: described, optional, nullable, nested and in an array", async () => {
   const before = asked.length;
   const read = await readShapes(
     Effect.gen(function* secretShapes() {
@@ -285,7 +285,7 @@ await test("SecretRef fields resolve: described, optional, nullable, nested and 
   assert.equal(asked.length - before, 7);
 });
 
-await test("a declared key falls through to the environment only when null or left unset", async () => {
+test("a declared key falls through to the environment only when null or left unset", async () => {
   const read = await readShapes(
     Effect.gen(function* fallThrough() {
       return [
@@ -321,7 +321,7 @@ const unionsView = ConfigView.layer(unions).pipe(
   Layer.provideMerge(testWorker())
 );
 
-await test("a plain string another union member declares at the same path is not resolved", async () => {
+test("a plain string another union member declares at the same path is not resolved", async () => {
   const before = asked.length;
   const read = await Effect.runPromiseExit(
     Effect.gen(function* unionStrings() {
@@ -335,7 +335,7 @@ await test("a plain string another union member declares at the same path is not
   assert.deepEqual(asked.slice(before), []);
 });
 
-await test("a SecretRef beside a literal, and the values of a Record of SecretRef, resolve", async () => {
+test("a SecretRef beside a literal, and the values of a Record of SecretRef, resolve", async () => {
   const read = await Effect.runPromiseExit(
     Effect.gen(function* unionSecrets() {
       return [
@@ -347,7 +347,7 @@ await test("a SecretRef beside a literal, and the values of a Record of SecretRe
   assert.deepEqual(valueOf(read), [PLAINTEXT, PLAINTEXT]);
 });
 
-await test("nothing printed, logged or put on a wide event shows the secret", async () => {
+test("nothing printed, logged or put on a wide event shows the secret", async () => {
   const events: WideEvent[] = [];
   const show = defineFunction({
     description: "Reads the key and logs it every way.",
@@ -393,7 +393,7 @@ await test("nothing printed, logged or put on a wide event shows the secret", as
 
 // The real settings layer against stand-ins for the configuration worker: a change is read by the
 // next Config read, through the same reload the worker already runs.
-await test("a changed setting is seen by the next Config read", async () => {
+test("a changed setting is seen by the next Config read", async () => {
   const stored = { current: { holdMinutes: 20 } as unknown };
   const ensure = defineFunction({
     description: "Stand-in.",

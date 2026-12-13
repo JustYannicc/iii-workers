@@ -4,12 +4,12 @@ import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import vm from "node:vm";
 
 import { Duration, Effect, Exit, Layer, Schema, Stream } from "effect";
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
+import { test } from "vitest";
 
 import {
   CallFailed,
@@ -114,7 +114,7 @@ const onTestLayer = async <A, E>(
     )
   );
 
-await test("a view, a visibility, a read-only and an internal mark become the function's metadata", async () => {
+test("a view, a visibility, a read-only and an internal mark become the function's metadata", async () => {
   const seen = await registrations(
     echo(show),
     echo(save),
@@ -141,12 +141,12 @@ await test("a view, a visibility, a read-only and an internal mark become the fu
   assert.deepEqual(metadata("test-worker::ui-read"), { internal: true });
 });
 
-await test("a worker without views registers no ui-read", async () => {
+test("a worker without views registers no ui-read", async () => {
   const seen = await registrations(echo(plain));
   assert.deepEqual([...seen.keys()], ["test::plain"]);
 });
 
-await test("ui-read hands out the view with the helper first in its head", async () => {
+test("ui-read hands out the view with the helper first in its head", async () => {
   const exit = await onTestLayer(
     call(viewReader("test-worker"), { uri: "ui://test-worker/board.html" })
   );
@@ -161,7 +161,7 @@ await test("ui-read hands out the view with the helper first in its head", async
   assert.ok(view.text.includes('<h1 id="out"></h1>'));
 });
 
-await test("ui-read refuses an address that is not one of the worker's views", async () => {
+test("ui-read refuses an address that is not one of the worker's views", async () => {
   const uris = [
     "ui://test-worker/other.html",
     "ui://another-worker/board.html",
@@ -182,7 +182,7 @@ await test("ui-read refuses an address that is not one of the worker's views", a
   }
 });
 
-await test("a declared view whose file is missing stops the worker at start, naming the file", async () => {
+test("a declared view whose file is missing stops the worker at start, naming the file", async () => {
   const exit = await onTestLayer(
     Effect.void,
     serve(echo(show)).pipe(
@@ -193,7 +193,7 @@ await test("a declared view whose file is missing stops the worker at start, nam
   assert.match(String(exit.cause), /nowhere\/board\.html cannot be read/u);
 });
 
-await test("views served from two serve calls of one worker stop it at start", async () => {
+test("views served from two serve calls of one worker stop it at start", async () => {
   const other = defineFunction({ ...show, id: "test::other" });
   const exit = await onTestLayer(
     Effect.void,
@@ -205,7 +205,7 @@ await test("views served from two serve calls of one worker stop it at start", a
   assert.match(String(exit.cause), /serves views from two serve calls/u);
 });
 
-await test("functions that share a view agree when their fields do, in any order", async () => {
+test("functions that share a view agree when their fields do, in any order", async () => {
   const fields = {
     csp: { resourceDomains: ["https://esm.sh"] },
     prefersBorder: true,
@@ -241,7 +241,7 @@ await test("functions that share a view agree when their fields do, in any order
   );
 });
 
-await test("a view whose file is gone after start fails ui-read as a defect, not as NoSuchView", async () => {
+test("a view whose file is gone after start fails ui-read as a defect, not as NoSuchView", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "views-"));
   cpSync(new URL("board.html", FIXTURES), path.join(directory, "board.html"));
   const exit = await onTestLayer(
@@ -267,7 +267,7 @@ await test("a view whose file is gone after start fails ui-read as a defect, not
   );
 });
 
-await test("defineFunction refuses an internal function with a view, which door would never offer", () => {
+test("defineFunction refuses an internal function with a view, which door would never offer", () => {
   assert.throws(
     () =>
       defineFunction({
@@ -282,7 +282,7 @@ await test("defineFunction refuses an internal function with a view, which door 
   );
 });
 
-await test("defineFunction refuses a view name that is not a file name, and an empty visibility", () => {
+test("defineFunction refuses a view name that is not a file name, and an empty visibility", () => {
   const base = { description: "x", id: "test::x", input: Text, output: Text };
   assert.throws(
     () => defineFunction({ ...base, view: "../secret" }),
@@ -294,7 +294,7 @@ await test("defineFunction refuses a view name that is not a file name, and an e
   );
 });
 
-await test("the helper goes after the doctype when there is no head tag, and never into a comment", () => {
+test("the helper goes after the doctype when there is no head tag, and never into a comment", () => {
   assert.match(
     withViewClient("<!doctype html><title>x</title><p>hi"),
     /^<!doctype html><script>.*<\/script><title>x<\/title>/su
@@ -305,7 +305,7 @@ await test("the helper goes after the doctype when there is no head tag, and nev
   );
 });
 
-await test("a document without a head gets the helper at its start", () => {
+test("a document without a head gets the helper at its start", () => {
   assert.match(
     withViewClient("<p>hi</p>"),
     /^<script>.*<\/script><p>hi<\/p>$/su
@@ -353,7 +353,7 @@ const fakeHost = () => {
   return { dataset, deliver, last, sent, style, win };
 };
 
-await test("the helper does the MCP Apps handshake, takes input and result, and calls a function by id", async () => {
+test("the helper does the MCP Apps handshake, takes input and result, and calls a function by id", async () => {
   const host = fakeHost();
   const connecting = host.win.iiiView?.();
   const [hello] = host.sent;
@@ -448,7 +448,7 @@ await test("the helper does the MCP Apps handshake, takes input and result, and 
   assert.deepEqual(host.last(), { id: 99, jsonrpc: "2.0", result: {} });
 });
 
-await test("a failed or cancelled call reaches onError", async () => {
+test("a failed or cancelled call reaches onError", async () => {
   const host = fakeHost();
   const connecting = host.win.iiiView?.();
   host.deliver({ id: field(host.sent[0], "id"), jsonrpc: "2.0", result: {} });

@@ -2,11 +2,11 @@
 // key's lock, so a look of another copy may come between its two takes, or between a look's own
 // two reads. Copies share the engine's state; a copy pauses where the test says.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Deferred, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call, defineFunction, memoryState } from "iii-effect";
+import { test } from "vitest";
 
 import { changes } from "../src/changes.ts";
 import { testWorker } from "./support/test-worker.ts";
@@ -133,7 +133,7 @@ const world = () => {
 
 const due = `${onChanged.id}#due`;
 
-await test("a look between a reset's two takes writes nothing, and the key starts again from now after the reset", async () => {
+test("a look between a reset's two takes writes nothing, and the key starts again from now after the reset", async () => {
   const at = world();
   const a = at.copy();
   const b = at.copy();
@@ -161,7 +161,7 @@ await test("a look between a reset's two takes writes nothing, and the key start
   assert.deepEqual(at.raised, ["a", "c"]);
 });
 
-await test("a look that read the due list before a reset and the cursor after another look started again stops, asking the service nothing", async () => {
+test("a look that read the due list before a reset and the cursor after another look started again stops, asking the service nothing", async () => {
   const at = world();
   const a = at.copy();
   const b = at.copy();

@@ -8,10 +8,10 @@ import { createServer } from "node:net";
 import type { Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
 
 import { Effect, Option, Schema } from "effect";
 import { waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import {
   holderOf,
@@ -44,7 +44,7 @@ const alive = (pid: number) => {
   }
 };
 
-await test("a port held by another program is named, and that program is left alone", async () => {
+test("a port held by another program is named, and that program is left alone", async () => {
   const folder = mkdtempSync(path.join(tmpdir(), "anki-held-"));
   const held = createServer().listen(0, "127.0.0.1");
   await once(held, "listening");
@@ -71,7 +71,7 @@ await test("a port held by another program is named, and that program is left al
   }
 });
 
-await test("a listener on every interface holds the port for loopback too", async () => {
+test("a listener on every interface holds the port for loopback too", async () => {
   // On macOS a bind at 127.0.0.1 would succeed beside it; the devices would reach this one.
   const everywhere = createServer().listen(0, "0.0.0.0");
   await once(everywhere, "listening");
@@ -121,7 +121,7 @@ await needs(
   pythonMissing(),
   async () => {
     const leftover = await leftoverServer();
-    await test("a sync server a killed worker left behind is stopped at the next start", async () => {
+    test("a sync server a killed worker left behind is stopped at the next start", async () => {
       try {
         assert.deepEqual(
           await Effect.runPromise(stopLeftover(leftover.folder)),

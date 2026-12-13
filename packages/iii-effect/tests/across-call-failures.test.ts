@@ -4,9 +4,9 @@
 // class; everything else becomes one `CallFailed`, and the callee's Cause structure, a defect's
 // class and stack, and every failure but the first stay with the callee.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Cause, Data, Effect, Exit, Layer, Schema } from "effect";
+import { test } from "vitest";
 
 import {
   CallFailed,
@@ -117,7 +117,7 @@ const failureOf = (exit: Exit.Exit<unknown, unknown>) => {
   return reason.error;
 };
 
-await test("a declared failure comes back as its own class with its fields, and a stack made on the caller", async () => {
+test("a declared failure comes back as its own class with its fields, and a stack made on the caller", async () => {
   const { exit } = await exitOf(call(declared, { name: "Ada" }));
   const failure = failureOf(exit);
   assert.ok(failure instanceof Shy);
@@ -126,7 +126,7 @@ await test("a declared failure comes back as its own class with its fields, and 
   assert.match(String(failure.stack), /SchemaParser/u);
 });
 
-await test("a caller whose contract declares no failures gets undecodable_failure naming the tag", async () => {
+test("a caller whose contract declares no failures gets undecodable_failure naming the tag", async () => {
   const { exit } = await exitOf(call(declaredOld, { name: "Ada" }));
   const failure = failureOf(exit);
   assert.ok(failure instanceof CallFailed);
@@ -134,7 +134,7 @@ await test("a caller whose contract declares no failures gets undecodable_failur
   assert.match(failure.message, /failed with Shy/u);
 });
 
-await test("a failure outside the contract crosses as a defect: CallFailed with its message, its tag and fields gone", async () => {
+test("a failure outside the contract crosses as a defect: CallFailed with its message, its tag and fields gone", async () => {
   const { events, exit } = await exitOf(call(undeclared, { name: "Ada" }));
   const failure = failureOf(exit);
   assert.ok(failure instanceof CallFailed);
@@ -144,7 +144,7 @@ await test("a failure outside the contract crosses as a defect: CallFailed with 
   assert.equal(events[0]?.failure, "Undeclared");
 });
 
-await test("a defect is a CallFailed on the caller, a failure and not a defect: its message only, not its class or stack", async () => {
+test("a defect is a CallFailed on the caller, a failure and not a defect: its message only, not its class or stack", async () => {
   const { exit } = await exitOf(call(defect, { name: "Ada" }));
   const failure = failureOf(exit);
   assert.ok(failure instanceof CallFailed);
@@ -153,21 +153,21 @@ await test("a defect is a CallFailed on the caller, a failure and not a defect: 
   assert.ok(!String(failure.stack).includes("TypeError"));
 });
 
-await test("a defect that is not an Error arrives as its String(): an object reads [object Object]", async () => {
+test("a defect that is not an Error arrives as its String(): an object reads [object Object]", async () => {
   const { exit } = await exitOf(call(oddDefect, { name: "Ada" }));
   const failure = failureOf(exit);
   assert.ok(failure instanceof CallFailed);
   assert.equal(failure.message, "[object Object]");
 });
 
-await test("a callee that interrupts itself is CallFailed interrupted on the caller, not an interruption of the caller", async () => {
+test("a callee that interrupts itself is CallFailed interrupted on the caller, not an interruption of the caller", async () => {
   const { exit } = await exitOf(call(interrupted, { name: "Ada" }));
   const failure = failureOf(exit);
   assert.ok(failure instanceof CallFailed);
   assert.equal(failure.code, "interrupted");
 });
 
-await test("Effect.all failing twice, concurrently, keeps one failure already in the callee; the caller gets it", async () => {
+test("Effect.all failing twice, concurrently, keeps one failure already in the callee; the caller gets it", async () => {
   const { exit } = await exitOf(call(twice, { name: "x" }));
   const callee = calleeCauses.get(twice.id);
   assert.ok(callee !== undefined);
@@ -178,14 +178,14 @@ await test("Effect.all failing twice, concurrently, keeps one failure already in
   assert.equal(failure.name, "x-1");
 });
 
-await test("a Cause with two failures reaches the caller as its first only", async () => {
+test("a Cause with two failures reaches the caller as its first only", async () => {
   const { exit } = await exitOf(call(both, { name: "x" }));
   const failure = failureOf(exit);
   assert.ok(failure instanceof Shy);
   assert.equal(failure.name, "x-1");
 });
 
-await test("a Cause with a failure and a defect reaches the caller as the failure; the defect stays with the callee", async () => {
+test("a Cause with a failure and a defect reaches the caller as the failure; the defect stays with the callee", async () => {
   const { events, exit } = await exitOf(call(failAndDie, { name: "Ada" }));
   const failure = failureOf(exit);
   assert.ok(failure instanceof Shy);
@@ -194,7 +194,7 @@ await test("a Cause with a failure and a defect reaches the caller as the failur
   assert.ok(!JSON.stringify(events[0]).includes("and a defect"));
 });
 
-await test("what a caller that is not Effect receives: one message, the envelope as JSON", async () => {
+test("what a caller that is not Effect receives: one message, the envelope as JSON", async () => {
   const worker = wireWorker();
   const thrown = await Effect.runPromise(
     Effect.gen(function* rawCall() {

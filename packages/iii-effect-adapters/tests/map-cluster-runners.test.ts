@@ -1,11 +1,11 @@
 // effect/cluster inside one worker: TestRunner in memory, and SingleRunner with cluster's SQL
 // storage and workflow engine on the `database` worker's SqlClient (the node:sqlite stand-in).
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Deferred, Effect, Layer, Schema } from "effect";
 import { Singleton, TestRunner } from "effect/cluster";
 import { call, defineFunction, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import * as Sql from "../src/sql-client.ts";
 import { databaseInMemory } from "./support/database.ts";
@@ -38,7 +38,7 @@ const depositLive = implement(deposit, ({ account, amount, ref }) =>
   }).pipe(Effect.orDie)
 );
 
-await test("TestRunner in a served worker: one account's messages run one at a time, and a repeated ref is answered from the first reply", async () => {
+test("TestRunner in a served worker: one account's messages run one at a time, and a repeated ref is answered from the first reply", async () => {
   const runs = makeRuns();
   const worker = serve(depositLive).pipe(
     Layer.provideMerge(accountLayer(runs)),
@@ -67,7 +67,7 @@ await test("TestRunner in a served worker: one account's messages run one at a t
   assert.equal(out.repeat.balance, out.balances[0]);
 });
 
-await test('SingleRunner\'s SQL storage needs nested: "join" for its migrations', async () => {
+test('SingleRunner\'s SQL storage needs nested: "join" for its migrations', async () => {
   const database = databaseInMemory();
   const exit = await Effect.runPromiseExit(
     Effect.void.pipe(
@@ -82,7 +82,7 @@ await test('SingleRunner\'s SQL storage needs nested: "join" for its migrations'
   assert.match(String(exit), /SAVEPOINT/u);
 });
 
-await test("SingleRunner with SQL storage on the worker: messages, a singleton and a workflow survive a restart of the runner", async () => {
+test("SingleRunner with SQL storage on the worker: messages, a singleton and a workflow survive a restart of the runner", async () => {
   const database = databaseInMemory();
   const runs = makeRuns();
   const runner = () =>

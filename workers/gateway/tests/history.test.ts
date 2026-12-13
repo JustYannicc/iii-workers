@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { test } from "node:test";
 
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { call, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import {
   historyStatus,
@@ -29,7 +29,7 @@ const hour = 3_600_000;
 const day = 24 * hour;
 const midday = Math.floor(now / day) * day - 12 * hour;
 
-await test("backfills keyset pages including rows at the same time, then imports late arrivals without double-counting", async (context) => {
+test("backfills keyset pages including rows at the same time, then imports late arrivals without double-counting", async (context) => {
   const older = now - 5 * day;
   const rows = [
     event(6, midday),
@@ -79,7 +79,7 @@ await test("backfills keyset pages including rows at the same time, then imports
   assert.equal(stub.priceRequests(), 1);
 });
 
-await test("resumes from a committed page after a failed call and worker restart", async (context) => {
+test("resumes from a committed page after a failed call and worker restart", async (context) => {
   const rows = [event(3, midday), event(2, midday), event(1, midday - day)];
   const first = historyHarness(context, { rows, pageSize: 1 });
   first.control.fail = 503;
@@ -114,7 +114,7 @@ await test("resumes from a committed page after a failed call and worker restart
   assert.equal(restarted.priceRequests(), 0);
 });
 
-await test("a refused admin key is remembered in memory and retried after restart", async (context) => {
+test("a refused admin key is remembered in memory and retried after restart", async (context) => {
   const rows = [event(1, now - hour)];
   const first = historyHarness(context, { rows });
   first.control.fail = 401;
@@ -162,7 +162,7 @@ const waitForAlarm = (at: number) =>
     )
   );
 
-await test("the worker syncs at startup and rearms its stale timer after each run", async (context) => {
+test("the worker syncs at startup and rearms its stale timer after each run", async (context) => {
   const rows = [event(1, now - hour)];
   const stub = historyHarness(context, { rows, start: true, staleMinutes: 1 });
   const firstAlarm = now + 60_000;
@@ -181,7 +181,7 @@ await test("the worker syncs at startup and rearms its stale timer after each ru
   assert.equal(result._tag, "Success");
 });
 
-await test("all usage reads leave a missing history file absent and a stale file unchanged", async (context) => {
+test("all usage reads leave a missing history file absent and a stale file unchanged", async (context) => {
   const rows = [event(1, now - hour)];
   const stub = historyHarness(context, { rows });
   const range = { from: iso(now - day), to: iso(now) };
@@ -217,7 +217,7 @@ await test("all usage reads leave a missing history file absent and a stale file
   assert.deepEqual(readFileSync(stub.path), before);
 });
 
-await test("the importer waits on the Effect clock between history pages", async (context) => {
+test("the importer waits on the Effect clock between history pages", async (context) => {
   const stub = historyHarness(context, {
     rows: [event(1, now - 2), event(2, now - 1)],
     pageSize: 1,
@@ -241,7 +241,7 @@ await test("the importer waits on the Effect clock between history pages", async
   assert.equal(result.success.rowsAdded, 2);
 });
 
-await test("sync bounds its import and prunes events, day totals and hour totals to the retention window", async (context) => {
+test("sync bounds its import and prunes events, day totals and hour totals to the retention window", async (context) => {
   const rows = [event(1, now - 2 * day), event(2, now - 1)];
   const original = historyHarness(context, { rows });
   const initial = await original.run(call(historySync, {}));

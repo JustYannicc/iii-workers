@@ -5,8 +5,9 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { test } from "vitest";
 
 const entry = new URL("fixtures/private-first.ts", import.meta.url);
 
@@ -40,27 +41,27 @@ const staysOff = (value: string) => () => {
   );
 };
 
-await test(
+test(
   'III_DISABLE_TRACE_PAYLOADS="0" does not turn payloads back on',
   staysOff("0")
 );
-await test(
+test(
   'III_DISABLE_TRACE_PAYLOADS="" does not turn payloads back on',
   staysOff("")
 );
-await test(
+test(
   'III_DISABLE_TRACE_PAYLOADS="false" does not turn payloads back on',
   staysOff("false")
 );
-await test(
+test(
   'III_DISABLE_TRACE_PAYLOADS="no" does not turn payloads back on',
   staysOff("no")
 );
-await test("an unset III_DISABLE_TRACE_PAYLOADS is turned on", staysOff(UNSET));
+test("an unset III_DISABLE_TRACE_PAYLOADS is turned on", staysOff(UNSET));
 
 // The helper is only right while the SDK reads the switch per invocation with this test. An SDK
 // that reads it once at load, under another name or with another test fails here.
-await test("iii-sdk reads the switch on each invocation, as the helper sets it", () => {
+test("iii-sdk reads the switch on each invocation, as the helper sets it", () => {
   const require = createRequire(import.meta.url);
   const sdk = path.join(path.dirname(require.resolve("iii-sdk")), "index.mjs");
   const source = readFileSync(sdk, "utf-8");

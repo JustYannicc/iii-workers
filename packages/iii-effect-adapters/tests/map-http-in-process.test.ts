@@ -2,7 +2,6 @@
 // port of the worker's own through `NodeHttpServer`, whose requests are not invocations.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { test } from "node:test";
 
 import { NodeHttpServer } from "@effect/platform-node";
 import { Effect, Layer, Schema } from "effect";
@@ -14,6 +13,7 @@ import {
 } from "effect/http";
 import type { WideEvent } from "evlog";
 import { call, defineFunction, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import { testWorker } from "./support/test-worker.ts";
 
@@ -23,7 +23,7 @@ const Hello = HttpRouter.add(
   HttpServerResponse.text("hello")
 ).pipe(Layer.provide(HttpServer.layerServices));
 
-await test("HttpRouter.toWebHandler answers a web Request with no port and no engine", async () => {
+test("HttpRouter.toWebHandler answers a web Request with no port and no engine", async () => {
   const { dispose, handler } = HttpRouter.toWebHandler(Hello, {
     disableLogger: true,
   });
@@ -38,7 +38,7 @@ await test("HttpRouter.toWebHandler answers a web Request with no port and no en
   }
 });
 
-await test("HttpEffect.toWebHandler turns one Effect into a web handler", async () => {
+test("HttpEffect.toWebHandler turns one Effect into a web handler", async () => {
   const handler = HttpEffect.toWebHandler(
     Effect.succeed(HttpServerResponse.jsonUnsafe({ ok: true }))
   );
@@ -54,7 +54,7 @@ const ping = defineFunction({
   output: Schema.String,
 });
 
-await test("NodeHttpServer.layer serves a port of the worker's own: its requests are not invocations, so they leave no wide event", async () => {
+test("NodeHttpServer.layer serves a port of the worker's own: its requests are not invocations, so they leave no wide event", async () => {
   const events: WideEvent[] = [];
   const worker = Layer.mergeAll(
     serve(implement(ping, () => Effect.succeed("pong"))),

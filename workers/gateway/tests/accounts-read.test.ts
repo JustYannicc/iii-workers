@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { accountsList } from "../src/contracts.ts";
 import { accountList, claudeActive } from "./fixtures.ts";
 import { assertNothingPrivate, harness, instance, KEY } from "./harness.ts";
 
-await test("lists accounts with state, cooldowns and limits, with email in the output only", async () => {
+test("lists accounts with state, cooldowns and limits, with email in the output only", async () => {
   const { eventsOf, run, seen } = harness({
     "auth-files": { body: accountList },
   });
@@ -122,7 +122,7 @@ await test("lists accounts with state, cooldowns and limits, with email in the o
   });
 });
 
-await test("names accounts by the instance's labels setting", async () => {
+test("names accounts by the instance's labels setting", async () => {
   const { eventsOf, run } = harness(
     {
       "auth-files": {
@@ -146,7 +146,7 @@ await test("names accounts by the instance's labels setting", async () => {
   );
 });
 
-await test("the public README documents the account email output and storage boundaries", () => {
+test("the public README documents the account email output and storage boundaries", () => {
   const readme = readFileSync(
     new URL("../README.md", import.meta.url),
     "utf-8"

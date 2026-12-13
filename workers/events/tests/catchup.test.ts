@@ -1,10 +1,10 @@
 // The recorder reading the engine's recent logs for what did not arrive live: at its start, when
 // the engine says it dropped records for the observer, and when the connection comes back.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, PubSub, Schema, Stream } from "effect";
 import { defineFunction, implement, serve, testLayer } from "iii-effect";
+import { test } from "vitest";
 
 import { Recorder, recorder } from "../src/recorder.ts";
 import {
@@ -34,9 +34,9 @@ const observerGet = defineFunction({
 
 const wide = (n: number) => logRecord({ n, spanId: `s${n}` }, NOON - n * 1000);
 
-await test("the recorder reads the engine's logs at its start and again when the connection comes back", async (t) => {
+test("the recorder reads the engine's logs at its start and again when the connection comes back", async (t) => {
   const file = temporaryFile((remove) => {
-    t.after(remove);
+    t.onTestFinished(remove);
   });
   const engine = {
     dropped: {} as Record<string, number>,
@@ -108,13 +108,13 @@ await test("the recorder reads the engine's logs at its start and again when the
     [3, 2]
   );
   const store = openStore(file);
-  t.after(store.close);
+  t.onTestFinished(store.close);
   assert.equal(store.writer.span().events, 3);
 });
 
-await test("when the engine reports drops for the observer, the recorder reads its logs again", async (t) => {
+test("when the engine reports drops for the observer, the recorder reads its logs again", async (t) => {
   const file = temporaryFile((remove) => {
-    t.after(remove);
+    t.onTestFinished(remove);
   });
   const engine = { reads: 0 };
   const counts = await Effect.runPromise(

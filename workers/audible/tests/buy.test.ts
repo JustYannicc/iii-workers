@@ -2,9 +2,9 @@
 // of exactly that purchase in approval-gate, used once, and only when the title and cost they
 // approved are what Audible sells now. A standing allow or a permissive mode is not that.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   buyBook,
@@ -64,7 +64,7 @@ const store =
 const orders = (sent: readonly Sent[]) =>
   sent.filter((each) => each.path === "/1.0/orders");
 
-await test("a credit buys the title the person approved, sending Audible's own flag as text", async () => {
+test("a credit buys the title the person approved, sending Audible's own flag as text", async () => {
   const input = { asin: ASIN, pay: BY_CREDIT, title: TITLE };
   allowing(input);
   const { run, sent } = standIn(store());
@@ -82,7 +82,7 @@ await test("a credit buys the title the person approved, sending Audible's own f
   );
 });
 
-await test("paying by card sends the card flag and the approved price must be the lowest now", async () => {
+test("paying by card sends the card flag and the approved price must be the lowest now", async () => {
   const input = { asin: ASIN, pay: BY_CARD, title: TITLE };
   allowing(input);
   const { run, sent } = standIn(store());
@@ -104,7 +104,7 @@ const refused = async (input: Input, answer: ReturnType<typeof store>) => {
   return result.failure;
 };
 
-await test("another title than the one approved spends nothing", async () => {
+test("another title than the one approved spends nothing", async () => {
   const failure = await refused(
     {
       asin: ASIN,
@@ -117,7 +117,7 @@ await test("another title than the one approved spends nothing", async () => {
   assert.match(failure.message, /The Quiet Harbour/u);
 });
 
-await test("a price that moved after approval spends nothing", async () => {
+test("a price that moved after approval spends nothing", async () => {
   const failure = await refused(
     {
       asin: ASIN,
@@ -130,7 +130,7 @@ await test("a price that moved after approval spends nothing", async () => {
   assert.match(failure.message, /9\.95 EUR/u);
 });
 
-await test("a title a credit cannot buy, or one already owned, spends nothing", async () => {
+test("a title a credit cannot buy, or one already owned, spends nothing", async () => {
   const noCredit = await refused(
     {
       asin: ASIN,
@@ -157,7 +157,7 @@ await test("a title a credit cannot buy, or one already owned, spends nothing", 
   assert.match(owned.message, /already in the library/u);
 });
 
-await test("Audible refusing the order is CannotBuy with its reason", async () => {
+test("Audible refusing the order is CannotBuy with its reason", async () => {
   const input = { asin: ASIN, pay: BY_CREDIT, title: TITLE };
   allowing(input);
   const { run } = standIn((sent) =>
@@ -170,7 +170,7 @@ await test("Audible refusing the order is CannotBuy with its reason", async () =
   assert.match(result.failure.message, /Insufficient credits/u);
 });
 
-await test("no person's allow, no purchase: a standing allow, a grant or mode full sends nothing to Audible", async () => {
+test("no person's allow, no purchase: a standing allow, a grant or mode full sends nothing to Audible", async () => {
   const input = { asin: ASIN, pay: BY_CREDIT, title: TITLE };
   gate.clear();
   for (const mode of ["hold", "allow_rule", "grant", "full"] as const) {
@@ -182,7 +182,7 @@ await test("no person's allow, no purchase: a standing allow, a grant or mode fu
   assert.equal(sent.length, 0, "nothing is sent to Audible, not even a read");
 });
 
-await test("an approval is for exactly its purchase, and is used once", async () => {
+test("an approval is for exactly its purchase, and is used once", async () => {
   allowing({ asin: ASIN, pay: BY_CARD, title: TITLE });
   const { run, sent } = standIn(store());
   const byCredit = await run(buy({ asin: ASIN, pay: BY_CREDIT, title: TITLE }));
@@ -200,7 +200,7 @@ await test("an approval is for exactly its purchase, and is used once", async ()
   assert.equal(orders(sent).length, 1);
 });
 
-await test("what the person reads names the title, the account and the cost", async () => {
+test("what the person reads names the title, the account and the cost", async () => {
   const { run } = standIn(store());
   const byCard = await run(
     call(describeBuy, {

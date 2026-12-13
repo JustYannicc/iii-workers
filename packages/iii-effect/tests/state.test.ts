@@ -1,7 +1,8 @@
 // The state worker's contracts and its in-memory twin: the twin answers as iii 0.27.1's state
 // worker does, and the contracts' JSON forms are the request and response the engine shows.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { jsonFormat } from "../src/contract.ts";
 import { memoryState } from "../src/index.ts";
@@ -21,7 +22,7 @@ const answer = (
 
 const at = { key: "k", scope: "s" };
 
-await test("state::set stores whatever is there and answers the new and the old value", () => {
+test("state::set stores whatever is there and answers the new and the old value", () => {
   const state = memoryState();
   assert.deepEqual(answer(state, stateSet.id, { ...at, value: { a: 1 } }), {
     new_value: { a: 1 },
@@ -34,7 +35,7 @@ await test("state::set stores whatever is there and answers the new and the old 
   assert.equal(answer(state, stateGet.id, at), "b");
 });
 
-await test("state::list_keys lists a scope's keys in the order they were first set, a null one too", () => {
+test("state::list_keys lists a scope's keys in the order they were first set, a null one too", () => {
   const state = memoryState();
   for (const [key, value] of [
     ["b", 1],
@@ -53,7 +54,7 @@ await test("state::list_keys lists a scope's keys in the order they were first s
   });
 });
 
-await test("compare-and-set treats a stored null as absent, with or without expected null", () => {
+test("compare-and-set treats a stored null as absent, with or without expected null", () => {
   const state = memoryState();
   answer(state, stateSet.id, { ...at, value: null });
   assert.deepEqual(answer(state, stateSwap.id, { ...at, value: 1 }), {
@@ -70,7 +71,7 @@ await test("compare-and-set treats a stored null as absent, with or without expe
   });
 });
 
-await test("the set and list_keys contracts take and return what the state worker's do", () => {
+test("the set and list_keys contracts take and return what the state worker's do", () => {
   assert.deepEqual(jsonFormat(stateSet.input), {
     additionalProperties: true,
     properties: {

@@ -3,7 +3,6 @@
 // built in the worker's layer are shared by its invocations; built in a handler, released when the
 // invocation ends; idle ones are dropped on the clock.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   Context,
@@ -20,6 +19,7 @@ import {
 import { TestClock } from "effect/testing";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import { advanceUntil, testWorker } from "./support/test-worker.ts";
 import { until } from "./support/wait.ts";
@@ -69,7 +69,7 @@ class Items extends Context.Service<
   Pool.Pool<{ readonly id: number }>
 >()("in-process/Items") {}
 
-await test("a Pool in the worker's layer is shared: 20 concurrent invocations never hold more than its size", async () => {
+test("a Pool in the worker's layer is shared: 20 concurrent invocations never hold more than its size", async () => {
   const { acquire, stats } = tally();
   const worker = serve(
     implement(use, () =>
@@ -98,7 +98,7 @@ await test("a Pool in the worker's layer is shared: 20 concurrent invocations ne
   assert.equal(stats.released, 2, "released when the worker closed");
 });
 
-await test("a Pool made inside a handler is released when its invocation ends", async () => {
+test("a Pool made inside a handler is released when its invocation ends", async () => {
   const { acquire, stats } = tally();
   const worker = serve(
     implement(use, () =>
@@ -121,7 +121,7 @@ class Shared extends Context.Service<
   RcRef.RcRef<{ readonly id: number }>
 >()("in-process/Shared") {}
 
-await test("an RcRef in the worker's layer is shared while used and released after it is idle", async () => {
+test("an RcRef in the worker's layer is shared while used and released after it is idle", async () => {
   const { acquire, stats } = tally();
   const worker = serve(
     implement(use, () =>
@@ -164,7 +164,7 @@ class Current extends Context.Service<
   }
 >()("in-process/Current") {}
 
-await test("a ScopedRef set and a Resource refreshed by one invocation are what the next one sees", async () => {
+test("a ScopedRef set and a Resource refreshed by one invocation are what the next one sees", async () => {
   const scoped = tally();
   const manual = tally();
   const worker = serve(
@@ -219,7 +219,7 @@ class Accounts extends Context.Service<
   LayerMap.LayerMap<string, Account>
 >()("in-process/Accounts") {}
 
-await test("LayerMap builds one resource per account on first use and drops it when idle", async () => {
+test("LayerMap builds one resource per account on first use and drops it when idle", async () => {
   const { acquire, stats } = tally();
   const built: string[] = [];
   // The worker's LayerMap, to look into from the test.

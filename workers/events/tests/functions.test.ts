@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   fields,
@@ -97,10 +97,10 @@ const purchase: (readonly [Record<string, unknown>, number])[] = [
   ],
 ];
 
-await test("an order number alone finds both events of the purchase, each with its trace", async (t) => {
+test("an order number alone finds both events of the purchase, each with its trace", async (t) => {
   const worker = workerOn(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
   const result = await runOn(
@@ -134,10 +134,10 @@ await test("an order number alone finds both events of the purchase, each with i
   ]);
 });
 
-await test("conditions, a time window and select combine; next continues", async (t) => {
+test("conditions, a time window and select combine; next continues", async (t) => {
   const worker = workerOn(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
   const result = await runOn(
@@ -186,10 +186,10 @@ await test("conditions, a time window and select combine; next continues", async
   );
 });
 
-await test("a search that cannot be answered says what to change", async (t) => {
+test("a search that cannot be answered says what to change", async (t) => {
   const worker = workerOn(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
   const reasons: [
@@ -228,10 +228,10 @@ await test("a search that cannot be answered says what to change", async (t) => 
   }
 });
 
-await test("a session is reached from its invocations and they from it", async (t) => {
+test("a session is reached from its invocations and they from it", async (t) => {
   const worker = workerOn(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
   const result = await runOn(
@@ -283,10 +283,10 @@ await test("a session is reached from its invocations and they from it", async (
   assert.match(none.hints?.[0] ?? "", /no stored event belongs to a session/u);
 });
 
-await test("fields and status say what is stored and what the recorder did", async (t) => {
+test("fields and status say what is stored and what the recorder did", async (t) => {
   const worker = workerOn(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
   const result = await runOn(
@@ -339,11 +339,11 @@ await test("fields and status say what is stored and what the recorder did", asy
   assert.equal(recorder?.since, "2026-12-04T12:00:00.000Z");
 });
 
-await test("a search past its time budget answers with what it has and a cursor", async (t) => {
+test("a search past its time budget answers with what it has and a cursor", async (t) => {
   // No time at all: the search stops at its first pause, whatever the machine.
   const worker = workerOn(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     }),
     { settings: { searchSeconds: 0 } }
   );
@@ -387,10 +387,10 @@ await test("a search past its time budget answers with what it has and a cursor"
   );
 });
 
-await test("before anything was recorded a search says so, and status still answers", async (t) => {
+test("before anything was recorded a search says so, and status still answers", async (t) => {
   const worker = workerWithoutRecorder(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
   const result = await runOn(

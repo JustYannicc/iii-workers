@@ -2,7 +2,6 @@
 // @effect/platform-node) write to the process, never to the invocation's wide event, while
 // `Effect.log` lands on the event.
 import assert from "node:assert/strict";
-import { mock, test } from "node:test";
 
 import { NodeStdio, NodeTerminal } from "@effect/platform-node";
 import {
@@ -16,6 +15,7 @@ import {
   Terminal,
 } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
+import { test, vi } from "vitest";
 
 import { at, eventOf, runServed } from "./support/in-process-served.ts";
 
@@ -40,35 +40,10 @@ const speakLive = implement(speak, () =>
   }).pipe(Effect.orDie)
 );
 
-await test("Console, Stdio and Terminal go to the process's own output, not the wide event; Effect.log goes on the event", async () => {
-  const consoleLines: string[] = [];
-  const stdoutWrites: string[] = [];
-  const consoleSpy = mock.method(console, "log", (...args: unknown[]) => {
-    consoleLines.push(args.map(String).join(" "));
-  });
-  const write = process.stdout.write.bind(process.stdout);
-  // Keeps our own lines out of the test runner's output, and lets everything else through.
-  const stdoutSpy = mock.method(
-    process.stdout,
-    "write",
-    (chunk: unknown, ...rest: unknown[]): boolean => {
-      const text =
-        chunk instanceof Uint8Array
-          ? new TextDecoder().decode(chunk)
-          : String(chunk);
-      if (!text.includes(MARK)) {
-        return Boolean(Reflect.apply(write, process.stdout, [chunk, ...rest]));
-      }
-      stdoutWrites.push(text);
-      const done = rest.find((each) => typeof each === "function");
-      if (typeof done === "function") {
-        queueMicrotask(() => {
-          Reflect.apply(done, undefined, [null]);
-        });
-      }
-      return true;
-    }
-  );
+test("Console, Stdio and Terminal go to the process's own output, not the wide event; Effect.log goes on the event", async () => {
+  // Watched, not replaced: everything still reaches the process's output.
+  const consoleSpy = vi.spyOn(console, "log");
+  const stdoutSpy = vi.spyOn(process.stdout, "write");
   try {
     const { events, exit } = await runServed(
       serve(speakLive).pipe(
@@ -77,6 +52,14 @@ await test("Console, Stdio and Terminal go to the process's own output, not the 
       call(speak, {})
     );
     assert.ok(Exit.isSuccess(exit), String(exit));
+    const consoleLines = consoleSpy.mock.calls.map((args) =>
+      args.map(String).join(" ")
+    );
+    const stdoutWrites = stdoutSpy.mock.calls
+      .map(([chunk]) =>
+        chunk instanceof Uint8Array ? new TextDecoder().decode(chunk) : chunk
+      )
+      .filter((text) => text.includes(MARK));
     assert.deepEqual(consoleLines, [`${MARK} console`]);
     assert.deepEqual(stdoutWrites.toSorted(), [
       `${MARK} stdio\n`,
@@ -95,7 +78,7 @@ await test("Console, Stdio and Terminal go to the process's own output, not the 
     assert.equal(event.includes(`${MARK} stdio`), false);
     assert.equal(event.includes(`${MARK} terminal`), false);
   } finally {
-    consoleSpy.mock.restore();
-    stdoutSpy.mock.restore();
+    consoleSpy.mockRestore();
+    stdoutSpy.mockRestore();
   }
 });

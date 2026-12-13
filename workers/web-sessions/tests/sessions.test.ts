@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { afterAll, test } from "vitest";
 
 import { isPublic } from "../src/addresses.ts";
 import { jwtExpiry, sapisidhash } from "../src/auth.ts";
@@ -103,12 +103,12 @@ const signedIn = () =>
     assert.equal(out.state, "connected");
   });
 
-await test("TOTP matches RFC 6238's test vector", () => {
+test("TOTP matches RFC 6238's test vector", () => {
   assert.equal(totp(SEED, 59_000), "287082");
   assert.equal(totp(SEED, 1_111_111_109_000), "081804");
 });
 
-await test("signs in from the vault, then reads the cart as the account", async () => {
+test("signs in from the vault, then reads the cart as the account", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -144,7 +144,7 @@ await test("signs in from the vault, then reads the cart as the account", async 
   assert.equal(h.browser.opened.open, 0, "every tab was closed");
 });
 
-await test("signs in with a one-time code from the vault when the site asks", async () => {
+test("signs in with a one-time code from the vault when the site asks", async () => {
   fresh();
   site.mode.secondFactor = true;
   const h = harness({ vault });
@@ -164,7 +164,7 @@ await test("signs in with a one-time code from the vault when the site asks", as
   );
 });
 
-await test("a second factor with no seed in the vault needs the person, then fails fast", async () => {
+test("a second factor with no seed in the vault needs the person, then fails fast", async () => {
   fresh();
   site.mode.secondFactor = true;
   const h = harness({ vault });
@@ -207,7 +207,7 @@ await test("a second factor with no seed in the vault needs the person, then fai
   );
 });
 
-await test("the person signs in in the tab; the account is connected", async () => {
+test("the person signs in in the tab; the account is connected", async () => {
   fresh();
   const h = harness({ vault });
   h.browser.person = async (tab) => {
@@ -257,7 +257,7 @@ await test("the person signs in in the tab; the account is connected", async () 
   );
 });
 
-await test("a site that signed everyone out is renewed from the vault once, transparently", async () => {
+test("a site that signed everyone out is renewed from the vault once, transparently", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -277,7 +277,7 @@ await test("a site that signed everyone out is renewed from the vault once, tran
   );
 });
 
-await test("a captcha needs the person and says how to fix it", async () => {
+test("a captcha needs the person and says how to fix it", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -296,7 +296,7 @@ await test("a captcha needs the person and says how to fix it", async () => {
   assert.match(result.success.message, /sign-in/u);
 });
 
-await test("a changed page is PageChanged, naming the step", async () => {
+test("a changed page is PageChanged, naming the step", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -325,7 +325,7 @@ await test("a changed page is PageChanged, naming the step", async () => {
   assert.equal((result.success as { step?: number }).step, 2);
 });
 
-await test("a path or endpoint the site does not list is refused before anything is sent", async () => {
+test("a path or endpoint the site does not list is refused before anything is sent", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -350,7 +350,7 @@ await test("a path or endpoint the site does not list is refused before anything
   assert.equal(result.success.endpoint._tag, "NotAllowed");
 });
 
-await test("the site's own JSON, with no page; a session value it echoes is withheld", async () => {
+test("the site's own JSON, with no page; a session value it echoes is withheld", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -382,7 +382,7 @@ await test("the site's own JSON, with no page; a session value it echoes is with
   });
 });
 
-await test("an account set to run on a device fails with RouteUnavailable, opening nothing", async () => {
+test("an account set to run on a device fails with RouteUnavailable, opening nothing", async () => {
   fresh();
   const h = harness({
     settings: { routes: { "stand-in/personal": { runs_on: "device" } } },
@@ -401,7 +401,7 @@ await test("an account set to run on a device fails with RouteUnavailable, openi
   assert.equal(h.browser.opened.count, 0);
 });
 
-await test("a site nobody registered is UnknownSite; an account never signed in needs its person", async () => {
+test("a site nobody registered is UnknownSite; an account never signed in needs its person", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -421,7 +421,7 @@ await test("a site nobody registered is UnknownSite; an account never signed in 
   assert.equal(result.success.never._tag, "NeedsPerson");
 });
 
-await test("no wide event holds a cookie, a password or page content", async () => {
+test("no wide event holds a cookie, a password or page content", async () => {
   fresh();
   const h = harness({ vault });
   await h.run(
@@ -441,7 +441,7 @@ await test("no wide event holds a cookie, a password or page content", async () 
   assert.ok(!text.includes("Bread"), "no page content");
 });
 
-await test("an API on another host gets the credential its pages derive from the session", async () => {
+test("an API on another host gets the credential its pages derive from the session", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -489,7 +489,7 @@ await test("an API on another host gets the credential its pages derive from the
   assert.equal(result.success.pageCall._tag, "NotAllowed");
 });
 
-await test("a description naming a host it does not list is refused", async () => {
+test("a description naming a host it does not list is refused", async () => {
   const h = harness({ vault });
   const result = await h.run(
     Effect.flip(
@@ -509,7 +509,7 @@ await test("a description naming a host it does not list is refused", async () =
   assert.equal(result.success._tag, "NotAllowed");
 });
 
-await test("SAPISIDHASH is SHA-1 of seconds, SAPISID and origin, as Google's pages send it", () => {
+test("SAPISIDHASH is SHA-1 of seconds, SAPISID and origin, as Google's pages send it", () => {
   // sha1("1700000000 abc https://www.youtube.com")
   assert.equal(
     sapisidhash("abc", "https://www.youtube.com", 1_700_000_000_500),
@@ -517,7 +517,7 @@ await test("SAPISIDHASH is SHA-1 of seconds, SAPISID and origin, as Google's pag
   );
 });
 
-await test("an app's short-lived token is renewed by revisiting its pages, not from the vault", async () => {
+test("an app's short-lived token is renewed by revisiting its pages, not from the vault", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -582,7 +582,7 @@ await test("an app's short-lived token is renewed by revisiting its pages, not f
   );
 });
 
-await test("a two-step sign-in form (user first, password next) signs in from the vault", async () => {
+test("a two-step sign-in form (user first, password next) signs in from the vault", async () => {
   fresh();
   site.mode.twoStep = true;
   const h = harness({ vault });
@@ -604,7 +604,7 @@ await test("a two-step sign-in form (user first, password next) signs in from th
   );
 });
 
-await test("signed out, as a visitor: no account, a visitor's session of its own, 401 is an answer", async () => {
+test("signed out, as a visitor: no account, a visitor's session of its own, 401 is an answer", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -637,7 +637,7 @@ await test("signed out, as a visitor: no account, a visitor's session of its own
   assert.equal(result.success.both._tag, "NotAllowed");
 });
 
-await test("a caller's own header passes; one the description derives is refused", async () => {
+test("a caller's own header passes; one the description derives is refused", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -670,7 +670,7 @@ await test("a caller's own header passes; one the description derives is refused
   assert.equal(result.success.clash._tag, "NotAllowed");
 });
 
-await test("a payment waiting for the person stops the run; the account stays connected", async () => {
+test("a payment waiting for the person stops the run; the account stays connected", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -702,7 +702,7 @@ await test("a payment waiting for the person stops the run; the account stays co
   assert.equal(result.success.accounts.accounts[0]?.state, "connected");
 });
 
-await test("a bot wall answering instead of the site is a captcha for the person", async () => {
+test("a bot wall answering instead of the site is a captcha for the person", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -723,7 +723,7 @@ await test("a bot wall answering instead of the site is a captcha for the person
   assert.equal(result.success.why, "captcha");
 });
 
-await test("discovery keeps what the pages called as method, host and path pattern", async () => {
+test("discovery keeps what the pages called as method, host and path pattern", async () => {
   fresh();
   assert.equal(pattern("/api/orders/12345/items"), "/api/orders/*/items");
   assert.equal(pattern("/api/v2/me"), "/api/v2/me");
@@ -821,7 +821,7 @@ const priced = (price: string) => [
   },
 ];
 
-await test("expect stops the run before the commit when the page says another price", async () => {
+test("expect stops the run before the commit when the page says another price", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -859,7 +859,7 @@ await test("expect stops the run before the commit when the page says another pr
   assert.equal(result.success.right.why, "payment_confirmation");
 });
 
-await test("a file the site's pages offer comes back as its exact bytes", async () => {
+test("a file the site's pages offer comes back as its exact bytes", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -880,7 +880,7 @@ await test("a file the site's pages offer comes back as its exact bytes", async 
   assert.deepEqual(Buffer.from(result.success.base64, "base64"), TICKET);
 });
 
-await test("a path that resolves elsewhere is refused before anything is sent", async () => {
+test("a path that resolves elsewhere is refused before anything is sent", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -919,7 +919,7 @@ await test("a path that resolves elsewhere is refused before anything is sent", 
   assert.equal(result.success.sent, 0);
 });
 
-await test("a click that leaves the site stops the run there", async () => {
+test("a click that leaves the site stops the run there", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -943,7 +943,7 @@ await test("a click that leaves the site stops the run there", async () => {
   assert.equal(result.success._tag, "NotAllowed");
 });
 
-await test("a cookie scoped to another path survives a run; a rotated one is saved even when the run fails", async () => {
+test("a cookie scoped to another path survives a run; a rotated one is saved even when the run fails", async () => {
   fresh();
   const h = harness({ vault });
   const value = (name: string) =>
@@ -991,7 +991,7 @@ await test("a cookie scoped to another path survives a run; a rotated one is sav
   );
 });
 
-await test("after a renewal, the new session is withheld too", async () => {
+test("after a renewal, the new session is withheld too", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -1013,7 +1013,7 @@ await test("after a renewal, the new session is withheld too", async () => {
   assert.deepEqual(result.success.body, { name: "Ada", sid: "[withheld]" });
 });
 
-await test("a seed that is not base32 sends the sign-in to the person instead of crashing", async () => {
+test("a seed that is not base32 sends the sign-in to the person instead of crashing", async () => {
   fresh();
   site.mode.secondFactor = true;
   const h = harness({ vault: { ...vault, SHOP_CODE: "not base32 at all!" } });
@@ -1035,7 +1035,7 @@ await test("a seed that is not base32 sends the sign-in to the person instead of
   assert.equal(result.success.state, "signing_in");
 });
 
-await test("a redirect that is not to the sign-in page is an answer, not a sign-out", async () => {
+test("a redirect that is not to the sign-in page is an answer, not a sign-out", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -1059,7 +1059,7 @@ await test("a redirect that is not to the sign-in page is an answer, not a sign-
   assert.equal(result.success.accounts.accounts[0]?.state, "connected");
 });
 
-await test("a site with accounts cannot be moved to other hosts by registering it again", async () => {
+test("a site with accounts cannot be moved to other hosts by registering it again", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -1081,7 +1081,7 @@ await test("a site with accounts cannot be moved to other hosts by registering i
   );
 });
 
-await test("Set-Cookie follows RFC 6265: no name, an empty or foreign domain, a bad max-age", () => {
+test("Set-Cookie follows RFC 6265: no name, an empty or foreign domain, a bad max-age", () => {
   const url = new URL("https://shop.example.com/x");
   assert.equal(parseSetCookie("foo", url, 0), undefined);
   assert.equal(
@@ -1107,7 +1107,7 @@ const fetched = () =>
 /** How often the stand-in was posted a sign-in. */
 const signIns = () => site.requests.filter((r) => r === "POST /login").length;
 
-await test("a token the pages fetch and keep in memory is fetched the same way, reused, and refetched once spent", async () => {
+test("a token the pages fetch and keep in memory is fetched the same way, reused, and refetched once spent", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -1145,7 +1145,7 @@ await test("a token the pages fetch and keep in memory is fetched the same way, 
   assert.ok(result.success.refetched >= 2, "a spent token is fetched again");
 });
 
-await test("a visitor's token from a response header is sent back, with no account", async () => {
+test("a visitor's token from a response header is sent back, with no account", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -1166,7 +1166,7 @@ await test("a visitor's token from a response header is sent back, with no accou
   assert.deepEqual(result.success.body, { products: ["Milk", "Bread"] });
 });
 
-await test("a token endpoint the description does not declare is refused at registration", async () => {
+test("a token endpoint the description does not declare is refused at registration", async () => {
   const h = harness({ vault });
   const described = describeStandIn(site.origin);
   const result = await h.run(
@@ -1181,7 +1181,7 @@ await test("a token endpoint the description does not declare is refused at regi
   assert.equal(result.success._tag, "NotAllowed");
 });
 
-await test("a visitor's run reads a page whose header has a sign-in box", async () => {
+test("a visitor's run reads a page whose header has a sign-in box", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -1205,7 +1205,7 @@ await test("a visitor's run reads a page whose header has a sign-in box", async 
   assert.deepEqual(result.success.results.home, { title: "Fresh today" });
 });
 
-await test("a description whose own paths leave the site is refused", async () => {
+test("a description whose own paths leave the site is refused", async () => {
   const h = harness({ vault });
   const described = describeStandIn(site.origin);
   const result = await h.run(
@@ -1232,7 +1232,7 @@ await test("a description whose own paths leave the site is refused", async () =
   );
 });
 
-await test("calls that are signed out together share one sign-in", async () => {
+test("calls that are signed out together share one sign-in", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -1266,7 +1266,7 @@ await test("calls that are signed out together share one sign-in", async () => {
   assert.equal(result.success.signIns, 1, "one sign-in for three calls");
 });
 
-await test("withhold blanks credentials, not ordinary text the session happens to hold", () => {
+test("withhold blanks credentials, not ordinary text the session happens to hold", () => {
   const saved = {
     cookies: [{ name: "sid", value: "a1b2c3d4e5f6a7b8c9d0" }],
     saved_at: "",
@@ -1298,7 +1298,7 @@ await test("withhold blanks credentials, not ordinary text the session happens t
   );
 });
 
-await test("only a redirect to the sign-in page or provider means signed out", () => {
+test("only a redirect to the sign-in page or provider means signed out", () => {
   const described = {
     ...describeStandIn("https://shop.example.com"),
     origins: ["https://shop.example.com", "https://login.example.com"],
@@ -1341,7 +1341,7 @@ await test("only a redirect to the sign-in page or provider means signed out", (
   );
 });
 
-await test("discovery does not keep tokens or emails that sit in a path", () => {
+test("discovery does not keep tokens or emails that sit in a path", () => {
   assert.equal(pattern("/files/eyJhbGciOi.eyJzdWIi.c2ln"), "/files/*");
   assert.equal(
     pattern("/users/jane.doe@example.com/orders"),
@@ -1350,7 +1350,7 @@ await test("discovery does not keep tokens or emails that sit in a path", () => 
   assert.equal(pattern("/api/search%20terms"), "/api/*");
 });
 
-await test("a token endpoint is never callable by a caller: its answer is the token", async () => {
+test("a token endpoint is never callable by a caller: its answer is the token", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -1370,7 +1370,7 @@ await test("a token endpoint is never callable by a caller: its answer is the to
   assert.equal(result.success._tag, "NotAllowed");
 });
 
-await test("a json step in a run sends the token its page would fetch, and withholds it", async () => {
+test("a json step in a run sends the token its page would fetch, and withholds it", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -1397,7 +1397,7 @@ await test("a json step in a run sends the token its page would fetch, and withh
   });
 });
 
-await test("forgetting an account drops the tokens fetched with its session", async () => {
+test("forgetting an account drops the tokens fetched with its session", async () => {
   fresh();
   const h = harness({ vault });
   const result = await h.run(
@@ -1432,7 +1432,7 @@ const c = (name: string, value: string) => ({
   value,
 });
 
-await test("a call's changes are applied to the session stored by then, not its old snapshot", () => {
+test("a call's changes are applied to the session stored by then, not its old snapshot", () => {
   const before = {
     cookies: [c("sid", "old"), c("rot", "1")],
     saved_at: "a",
@@ -1456,13 +1456,13 @@ await test("a call's changes are applied to the session stored by then, not its 
   assert.deepEqual(merged.storage, { o: { t: "fresh" } });
 });
 
-await test("discovery keeps plain words and versions, not handles", () => {
+test("discovery keeps plain words and versions, not handles", () => {
   assert.equal(pattern("/users/jane_doe/orders"), "/users/*/orders");
   assert.equal(pattern("/oauth2/token"), "/oauth2/token");
   assert.equal(pattern("/api/v2/me"), "/api/v2/me");
 });
 
-await test("withhold finds the credential in a stored Bearer value, and leaves dates alone", () => {
+test("withhold finds the credential in a stored Bearer value, and leaves dates alone", () => {
   const saved = {
     cookies: [],
     saved_at: "",
@@ -1479,7 +1479,7 @@ await test("withhold finds the credential in a stored Bearer value, and leaves d
   );
 });
 
-await test("only public addresses are followed, however an address is written", () => {
+test("only public addresses are followed, however an address is written", () => {
   for (const ok of ["93.184.216.34", "2606:4700::1111"]) {
     assert.equal(isPublic(ok), true, ok);
   }
@@ -1506,7 +1506,7 @@ await test("only public addresses are followed, however an address is written", 
   }
 });
 
-await test("a merge keeps a newer stored value over this call's older view", () => {
+test("a merge keeps a newer stored value over this call's older view", () => {
   const before = {
     cookies: [c("sid", "auth")],
     saved_at: "2026-01-01",
@@ -1531,7 +1531,7 @@ await test("a merge keeps a newer stored value over this call's older view", () 
   assert.equal(merged.saved_at, "2026-01-03", "the store never looks older");
 });
 
-await test("a token endpoint is recognised whatever query, slash or parameter it is written with", () => {
+test("a token endpoint is recognised whatever query, slash or parameter it is written with", () => {
   const described = {
     ...describeStandIn("https://shop.example.com"),
     apis: [
@@ -1566,7 +1566,7 @@ await test("a token endpoint is recognised whatever query, slash or parameter it
   }
 });
 
-await test("a run that ends signed out does not replace the stored session", async () => {
+test("a run that ends signed out does not replace the stored session", async () => {
   fresh();
   const h = harness({ settings: {}, vault: {} });
   const result = await h.run(
@@ -1633,4 +1633,7 @@ await test("a run that ends signed out does not replace the stored session", asy
   );
 });
 
-await site.close();
+// After every test: Vitest runs top-level code while it collects the tests, before any runs.
+afterAll(async () => {
+  await site.close();
+});

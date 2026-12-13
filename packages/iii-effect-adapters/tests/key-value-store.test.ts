@@ -1,7 +1,6 @@
 // KeyValueStore on an in-memory state worker: Effect's own suite, the state encoding, atomic
 // modify, error mapping, and Persistence/PersistedCache on top with no extra code.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Cause, Effect, Exit, Layer, Option, Predicate, Schema } from "effect";
 import { Base64 } from "effect/encoding";
@@ -20,6 +19,7 @@ import {
   stateSwap,
   stateTake,
 } from "iii-effect/state";
+import { test } from "vitest";
 
 import { layer } from "../src/key-value-store.ts";
 import { loseAnswer } from "./support/lost-answer.ts";
@@ -35,13 +35,13 @@ const run = async <A, E>(
   state?: MemoryState
 ) => await Effect.runPromise(effect.pipe(Effect.provide(stores(state))));
 
-const kvTest = async (
+const kvTest = (
   name: string,
   body: (
     kv: KeyValueStore.KeyValueStore
   ) => Effect.Effect<void, KeyValueStore.KeyValueStoreError>
 ) => {
-  await test(name, async () => {
+  test(name, async () => {
     await run(
       Effect.service(KeyValueStore.KeyValueStore).pipe(Effect.flatMap(body))
     );
@@ -51,7 +51,7 @@ const kvTest = async (
 const utf8 = (value: string) => new TextEncoder().encode(value);
 
 // Ported from effect 4.2.0 test/persistence/KeyValueStoreTest.ts.
-await kvTest("set, get and size", (kv) =>
+kvTest("set, get and size", (kv) =>
   Effect.gen(function* setGetSize() {
     yield* kv.set("key", "value");
     assert.equal(yield* kv.get("key"), "value");
@@ -62,7 +62,7 @@ await kvTest("set, get and size", (kv) =>
   })
 );
 
-await kvTest("binary values read as base64 and as bytes", (kv) =>
+kvTest("binary values read as base64 and as bytes", (kv) =>
   Effect.gen(function* binary() {
     const bytes = new Uint8Array([0, 42, 255, 128]);
     yield* kv.set("binary", bytes);
@@ -71,19 +71,17 @@ await kvTest("binary values read as base64 and as bytes", (kv) =>
   })
 );
 
-await kvTest(
-  "strings that look like base64 or the bytes tag stay strings",
-  (kv) =>
-    Effect.gen(function* lookalikes() {
-      for (const value of ["Zm9v", '{"$bytes":"AQID"}']) {
-        yield* kv.set("string", value);
-        assert.equal(yield* kv.get("string"), value);
-        assert.deepEqual(yield* kv.getUint8Array("string"), utf8(value));
-      }
-    })
+kvTest("strings that look like base64 or the bytes tag stay strings", (kv) =>
+  Effect.gen(function* lookalikes() {
+    for (const value of ["Zm9v", '{"$bytes":"AQID"}']) {
+      yield* kv.set("string", value);
+      assert.equal(yield* kv.get("string"), value);
+      assert.deepEqual(yield* kv.getUint8Array("string"), utf8(value));
+    }
+  })
 );
 
-await kvTest("utf8 strings round-trip", (kv) =>
+kvTest("utf8 strings round-trip", (kv) =>
   Effect.gen(function* utf8Strings() {
     const value = "﻿héllo 👋";
     yield* kv.set("utf-8", value);
@@ -92,7 +90,7 @@ await kvTest("utf8 strings round-trip", (kv) =>
   })
 );
 
-await kvTest("keys, remove and clear", (kv) =>
+kvTest("keys, remove and clear", (kv) =>
   Effect.gen(function* keysRemoveClear() {
     assert.deepEqual(yield* kv.keys, []);
     yield* kv.set("a", "1");
@@ -108,7 +106,7 @@ await kvTest("keys, remove and clear", (kv) =>
   })
 );
 
-await kvTest("clearPrefix is literal and case-sensitive", (kv) =>
+kvTest("clearPrefix is literal and case-sensitive", (kv) =>
   Effect.gen(function* clearPrefix() {
     for (const prefix of ["literal%", "literal_", "literal!"]) {
       yield* kv.set(prefix, "exact");
@@ -127,26 +125,24 @@ await kvTest("clearPrefix is literal and case-sensitive", (kv) =>
   })
 );
 
-await kvTest(
-  "clearPrefix clears keys beyond a prefix followed by U+FFFF",
-  (kv) =>
-    Effect.gen(function* clearPrefixEdge() {
-      for (const prefix of ["edge", "edge￿"]) {
-        const keys = [prefix, `${prefix}￿`, `${prefix}￿tail`];
-        for (const key of keys) {
-          yield* kv.set(key, "match");
-        }
-        yield* kv.set("edgf", "unrelated");
-        yield* kv.clearPrefix(prefix);
-        for (const key of keys) {
-          assert.equal(yield* kv.get(key), undefined);
-        }
-        assert.equal(yield* kv.get("edgf"), "unrelated");
+kvTest("clearPrefix clears keys beyond a prefix followed by U+FFFF", (kv) =>
+  Effect.gen(function* clearPrefixEdge() {
+    for (const prefix of ["edge", "edge￿"]) {
+      const keys = [prefix, `${prefix}￿`, `${prefix}￿tail`];
+      for (const key of keys) {
+        yield* kv.set(key, "match");
       }
-    })
+      yield* kv.set("edgf", "unrelated");
+      yield* kv.clearPrefix(prefix);
+      for (const key of keys) {
+        assert.equal(yield* kv.get(key), undefined);
+      }
+      assert.equal(yield* kv.get("edgf"), "unrelated");
+    }
+  })
 );
 
-await kvTest("clearing a prefixed view keeps keys outside it", (kv) =>
+kvTest("clearing a prefixed view keeps keys outside it", (kv) =>
   Effect.gen(function* prefixedClear() {
     const parent = KeyValueStore.prefix(kv, "parent/");
     const child = KeyValueStore.prefix(parent, "child/");
@@ -161,7 +157,7 @@ await kvTest("clearing a prefixed view keeps keys outside it", (kv) =>
 );
 
 // Beyond Effect's suite.
-await kvTest("modify and has", (kv) =>
+kvTest("modify and has", (kv) =>
   Effect.gen(function* modify() {
     yield* kv.set("greeting", "hello");
     assert.equal(
@@ -182,7 +178,7 @@ await kvTest("modify and has", (kv) =>
   })
 );
 
-await kvTest("25 concurrent modify calls on one key end at 25", (kv) =>
+kvTest("25 concurrent modify calls on one key end at 25", (kv) =>
   Effect.gen(function* concurrentModify() {
     yield* kv.set("counter", "0");
     yield* Effect.forEach(
@@ -196,7 +192,7 @@ await kvTest("25 concurrent modify calls on one key end at 25", (kv) =>
 
 // The in-memory state worker answers at once, so concurrent modify calls never race above; this
 // writes between the read and the compare-and-set, as another worker would.
-await test("a modify that loses a race starts again from the winner's value", async () => {
+test("a modify that loses a race starts again from the winner's value", async () => {
   const real = memoryState();
   let swaps = 0;
   const state: MemoryState = (functionId, payload) => {
@@ -219,7 +215,7 @@ await test("a modify that loses a race starts again from the winner's value", as
   assert.deepEqual([result, swaps], ["11", 2]);
 });
 
-await kvTest("toSchemaStore works on a prefixed view", (kv) =>
+kvTest("toSchemaStore works on a prefixed view", (kv) =>
   Effect.gen(function* schemaStore() {
     const User = Schema.Struct({ name: Schema.String, visits: Schema.Int });
     const users = KeyValueStore.toSchemaStore(
@@ -240,7 +236,7 @@ await kvTest("toSchemaStore works on a prefixed view", (kv) =>
   }).pipe(Effect.orDie)
 );
 
-await test("state::get reads strings as written and bytes tagged", async () => {
+test("state::get reads strings as written and bytes tagged", async () => {
   const stored = await run(
     Effect.gen(function* plainState() {
       const kv = yield* KeyValueStore.KeyValueStore;
@@ -255,7 +251,7 @@ await test("state::get reads strings as written and bytes tagged", async () => {
   assert.deepEqual(stored, { bytes: { $bytes: "AQID" }, text: "hello" });
 });
 
-await test("a structured value another worker wrote reads as its JSON text", async () => {
+test("a structured value another worker wrote reads as its JSON text", async () => {
   const read = await run(
     Effect.gen(function* foreignValue() {
       yield* call(stateSet, { key: "foreign", scope: SCOPE, value: { a: 1 } });
@@ -265,7 +261,7 @@ await test("a structured value another worker wrote reads as its JSON text", asy
   assert.equal(read, '{"a":1}');
 });
 
-await test("a key another worker set to null reads as absent but stays in keys and size", async () => {
+test("a key another worker set to null reads as absent but stays in keys and size", async () => {
   const read = await run(
     Effect.gen(function* foreignNull() {
       const kv = yield* KeyValueStore.KeyValueStore;
@@ -287,7 +283,7 @@ await test("a key another worker set to null reads as absent but stays in keys a
   });
 });
 
-await test("another worker's object with a $bytes field among others is not read as bytes", async () => {
+test("another worker's object with a $bytes field among others is not read as bytes", async () => {
   const foreign = { $bytes: "AQID", owner: "billing" };
   const read = await run(
     Effect.gen(function* foreignTag() {
@@ -302,7 +298,7 @@ await test("another worker's object with a $bytes field among others is not read
   ]);
 });
 
-await test("an engine failure is a KeyValueStoreError with the CallFailed as cause", async () => {
+test("an engine failure is a KeyValueStoreError with the CallFailed as cause", async () => {
   const exit = await Effect.runPromiseExit(
     Effect.service(KeyValueStore.KeyValueStore).pipe(
       Effect.flatMap((kv) => kv.get("x")),
@@ -368,7 +364,7 @@ const afterLostAnswer = async (
   return { lostKey, method: error.method, sent, stored };
 };
 
-await test("set, remove and modify whose answer was lost fail, sent once, and the store holds the write", async () => {
+test("set, remove and modify whose answer was lost fail, sent once, and the store holds the write", async () => {
   const set = await afterLostAnswer(stateSet.id, (kv) => kv.set("text", "new"));
   assert.deepEqual(
     [set.method, set.sent, set.stored("text")],
@@ -397,7 +393,7 @@ await test("set, remove and modify whose answer was lost fail, sent once, and th
   );
 });
 
-await test("clear and clearPrefix whose delete answer was lost fail, and that key is gone", async () => {
+test("clear and clearPrefix whose delete answer was lost fail, and that key is gone", async () => {
   const prefix = await afterLostAnswer(stateTake.id, (kv) =>
     kv.clearPrefix("p/")
   );
@@ -429,7 +425,7 @@ class Square extends Persistable.Class<{ payload: { readonly n: number } }>()(
   }
 ) {}
 
-await test("PersistedCache through Persistence.layerKvs keeps a value for the next process", async () => {
+test("PersistedCache through Persistence.layerKvs keeps a value for the next process", async () => {
   const shared = memoryState();
   let lookups = 0;
   const squareOf = Effect.scoped(

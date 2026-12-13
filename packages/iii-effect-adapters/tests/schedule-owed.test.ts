@@ -2,10 +2,10 @@
 // every point up to parking on the gate, including between recording itself and arming its
 // cleanup.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Exit, Fiber, Option, Semaphore } from "effect";
 import type { Scheduler } from "effect";
+import { test } from "vitest";
 
 import { makeOwed } from "../src/schedule-owed.ts";
 
@@ -80,7 +80,7 @@ const interruptedAfter = (steps: number) => {
   return left;
 };
 
-await test("a waiter interrupted at any point leaves no waiter behind, and the next missed fire runs", () => {
+test("a waiter interrupted at any point leaves no waiter behind, and the next missed fire runs", () => {
   let steps = 0;
   // Every point up to the waiter parking on the gate, and once parked.
   while (interruptedAfter(steps) > 0) {
@@ -89,7 +89,7 @@ await test("a waiter interrupted at any point leaves no waiter behind, and the n
   assert.ok(steps > 3, `only ${steps} points were tried`);
 });
 
-await test("claims made while a waiter waits move it to the latest fire, which runs once", async () => {
+test("claims made while a waiter waits move it to the latest fire, which runs once", async () => {
   const running = Semaphore.makeUnsafe(1);
   const owed = Effect.runSync(makeOwed(running));
   const ran: string[] = [];

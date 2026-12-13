@@ -1,6 +1,7 @@
 /* oxlint-disable no-non-null-assertion -- the fixture always has a retained day. */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { calendarDays } from "../ui/src/pool/summary-model.ts";
 import {
@@ -11,7 +12,7 @@ import {
   zonedMidnight,
 } from "../ui/src/pool/summary-range.ts";
 
-void test("a range is whole local days ending today, across a DST change", () => {
+test("a range is whole local days ending today, across a DST change", () => {
   const timeZone = "America/New_York";
   const now = Date.parse("2026-11-03T10:00:00Z");
   const range = summaryRange({ kind: "days", days: 7 }, now, timeZone);
@@ -23,7 +24,7 @@ void test("a range is whole local days ending today, across a DST change", () =>
   );
 });
 
-void test("a since-start range begins at the first retained day, capped at 400 days", () => {
+test("a since-start range begins at the first retained day, capped at 400 days", () => {
   const now = Date.parse("2026-11-14T03:00:00Z");
   assert.equal(sinceOption(null, now), null);
   assert.equal(sinceOption(undefined, now), null);
@@ -38,7 +39,7 @@ void test("a since-start range begins at the first retained day, capped at 400 d
   assert.equal(old.bounds.days, 400);
 });
 
-void test("the member route never receives a since-start range", () => {
+test("the member route never receives a since-start range", () => {
   const now = Date.parse("2026-11-14T03:00:00Z");
   const since = sinceOption("2026-05-03T09:15:00.000Z", now)!;
   const week = summaryRange({ kind: "days", days: 7 }, now);
@@ -55,7 +56,7 @@ void test("the member route never receives a since-start range", () => {
   });
 });
 
-void test("the calendar follows local days across DST and the 400-day bound", () => {
+test("the calendar follows local days across DST and the 400-day bound", () => {
   const dst = summaryRange(
     { kind: "days", days: 7 },
     Date.parse("2026-11-03T10:00:00Z"),

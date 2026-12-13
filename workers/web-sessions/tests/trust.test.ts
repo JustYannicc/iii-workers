@@ -2,10 +2,10 @@
 // session to a host it was not signed in on, read a hidden input, get a page back from a JSON
 // call, or write without the person's approved preview.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Option } from "effect";
 import { call } from "iii-effect";
+import { afterAll, test } from "vitest";
 
 import {
   download,
@@ -30,7 +30,7 @@ import {
 const part = (v: object) =>
   Buffer.from(JSON.stringify(v)).toString("base64url");
 
-await test("only credentials are blanked: page cursors, ids and ordinary text stay", () => {
+test("only credentials are blanked: page cursors, ids and ordinary text stay", () => {
   const jwt = [
     part({ alg: "none" }),
     part({ sub: "ada" }),
@@ -99,7 +99,7 @@ const signInWith = (
     Effect.map((r) => (r._tag === "Success" ? r.success.state : r.failure._tag))
   );
 
-await test("a login reference never names a session or the worker's environment", async () => {
+test("a login reference never names a session or the worker's environment", async () => {
   const h = harness({ vault });
   const result = await h.run(
     Effect.gen(function* flow() {
@@ -134,7 +134,7 @@ await test("a login reference never names a session or the worker's environment"
   );
 });
 
-await test("a login signs in the account that used it first, until that account is forgotten", async () => {
+test("a login signs in the account that used it first, until that account is forgotten", async () => {
   const h = harness({ vault });
   const login = {
     password: "secret://SHOP_PW",
@@ -160,7 +160,7 @@ await test("a login signs in the account that used it first, until that account 
   });
 });
 
-await test("a site record rewritten behind register's back sends the session nowhere new", async () => {
+test("a site record rewritten behind register's back sends the session nowhere new", async () => {
   const h = harness({ vault });
   const login = {
     password: "secret://SHOP_PW",
@@ -232,7 +232,7 @@ await test("a site record rewritten behind register's back sends the session now
   });
 });
 
-await test("a read never returns a hidden or password input, whatever attribute it asks for", async () => {
+test("a read never returns a hidden or password input, whatever attribute it asks for", async () => {
   const h = harness({ vault });
   const login = {
     password: "secret://SHOP_PW",
@@ -270,7 +270,7 @@ await test("a read never returns a hidden or password input, whatever attribute 
   });
 });
 
-await test("a JSON call that gets a page is refused and returns none of it; a guard line is read past", async () => {
+test("a JSON call that gets a page is refused and returns none of it; a guard line is read past", async () => {
   const h = harness({ vault });
   const login = {
     password: "secret://SHOP_PW",
@@ -297,7 +297,7 @@ await test("a JSON call that gets a page is refused and returns none of it; a gu
   assert.deepEqual(result.success.guarded, { ok: true });
 });
 
-await test("a write stops at its preview, then goes on only while the page shows what was approved", async () => {
+test("a write stops at its preview, then goes on only while the page shows what was approved", async () => {
   const h = harness({ vault });
   const login = {
     password: "secret://SHOP_PW",
@@ -392,7 +392,7 @@ await test("a write stops at its preview, then goes on only while the page shows
 const facts = (steps: (typeof run.input.Type)["steps"]) =>
   run.guarding?.facts({ intent: "read", site: "stand-in", steps });
 
-await test("a run's effect is read from its steps, never from the caller's word", () => {
+test("a run's effect is read from its steps, never from the caller's word", () => {
   assert.deepEqual(facts([{ do: "go", path: "/cart" }]), { effect: "read" });
   assert.deepEqual(
     facts([
@@ -407,7 +407,7 @@ await test("a run's effect is read from its steps, never from the caller's word"
   );
 });
 
-await test("a read run that would act, or a write with no preview before it acts, is refused untouched", async () => {
+test("a read run that would act, or a write with no preview before it acts, is refused untouched", async () => {
   const h = harness({ vault });
   const login = {
     password: "secret://SHOP_PW",
@@ -457,7 +457,7 @@ await test("a read run that would act, or a write with no preview before it acts
   });
 });
 
-await test("what the site hands out comes back withheld: a session token, a CSRF meta, a page's script, a magic link", async () => {
+test("what the site hands out comes back withheld: a session token, a CSRF meta, a page's script, a magic link", async () => {
   const h = harness({ vault });
   const login = {
     password: "secret://SHOP_PW",
@@ -507,7 +507,7 @@ await test("what the site hands out comes back withheld: a session token, a CSRF
   });
 });
 
-await test("a vault password is typed only into the site's own password field", async () => {
+test("a vault password is typed only into the site's own password field", async () => {
   const h = harness({ vault });
   const described = describeStandIn(site.origin);
   const result = await h.run(
@@ -533,7 +533,7 @@ await test("a vault password is typed only into the site's own password field", 
   );
 });
 
-await test("a read never carries a page's scripts, whatever container it reads, nor does what expect found", async () => {
+test("a read never carries a page's scripts, whatever container it reads, nor does what expect found", async () => {
   const h = harness({ vault });
   const login = {
     password: "secret://SHOP_PW",
@@ -585,7 +585,7 @@ await test("a read never carries a page's scripts, whatever container it reads, 
   assert.equal(result.success.found._tag, "NotAsAgreed");
 });
 
-await test("download hands over files only: a JSON answer or a page is refused", async () => {
+test("download hands over files only: a JSON answer or a page is refused", async () => {
   const h = harness({ vault });
   const login = {
     password: "secret://SHOP_PW",
@@ -620,7 +620,7 @@ await test("download hands over files only: a JSON answer or a page is refused",
   });
 });
 
-await test("a GET stays a read: no body, no method override", async () => {
+test("a GET stays a read: no body, no method override", async () => {
   const h = harness({ vault });
   const login = {
     password: "secret://SHOP_PW",
@@ -662,7 +662,7 @@ await test("a GET stays a read: no body, no method override", async () => {
   });
 });
 
-await test("a vault login is never typed into a host the site did not name when Connect gave it", async () => {
+test("a vault login is never typed into a host the site did not name when Connect gave it", async () => {
   const h = harness({ vault });
   const login = {
     password: "secret://SHOP_PW",
@@ -700,7 +700,7 @@ await test("a vault login is never typed into a host the site did not name when 
   assert.deepEqual(result.success, { again: "NotAllowed", typed: 0 });
 });
 
-await test("a caller sets only the headers the description lets it set; a description names no reserved one", async () => {
+test("a caller sets only the headers the description lets it set; a description names no reserved one", async () => {
   const h = harness({ vault });
   const login = {
     password: "secret://SHOP_PW",
@@ -756,7 +756,7 @@ await test("a caller sets only the headers the description lets it set; a descri
   });
 });
 
-await test("JSON served as octet-stream is not a file", async () => {
+test("JSON served as octet-stream is not a file", async () => {
   const h = harness({ vault });
   const login = {
     password: "secret://SHOP_PW",
@@ -776,7 +776,7 @@ await test("JSON served as octet-stream is not a file", async () => {
   assert.ok(!JSON.stringify(result.success).includes("Ada"));
 });
 
-await test("with no session stored yet, a vault login still goes only to the hosts it was given for", async () => {
+test("with no session stored yet, a vault login still goes only to the hosts it was given for", async () => {
   const h = harness({ vault });
   const login = {
     password: "secret://SHOP_PW",
@@ -857,7 +857,7 @@ const askingForHome = async (
   };
 };
 
-await test("a call that requires an egress route is refused unless the account is set to exactly it", async () => {
+test("a call that requires an egress route is refused unless the account is set to exactly it", async () => {
   // Not set to the route, or set to another: refused for that, with nothing sent.
   assert.deepEqual(await askingForHome(undefined), {
     reason: true,
@@ -876,7 +876,7 @@ await test("a call that requires an egress route is refused unless the account i
   });
 });
 
-await test("the hourly check never opens an account whose route is not available", async () => {
+test("the hourly check never opens an account whose route is not available", async () => {
   const h = harness({
     settings: {
       routes: { "stand-in/personal": { egress: "home", runs_on: "engine" } },
@@ -901,4 +901,7 @@ await test("the hourly check never opens an account whose route is not available
   assert.equal(site.requests.length - sent, 0, "nothing reached the site");
 });
 
-await site.close();
+// After every test: Vitest runs top-level code while it collects the tests, before any runs.
+afterAll(async () => {
+  await site.close();
+});

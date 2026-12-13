@@ -1,9 +1,9 @@
 // A person's pace: a floor no setting lowers, and turns that outlive a restart of the worker.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
 import { memoryState, testLayer } from "iii-effect";
+import { test } from "vitest";
 
 import { FLOOR_MS, Pace, pace } from "../src/pace.ts";
 
@@ -21,7 +21,7 @@ const onEngine = async <A, E>(
     )
   );
 
-await test("faster than a person: a turn that would wait too long fails with TooFast", async () => {
+test("faster than a person: a turn that would wait too long fails with TooFast", async () => {
   const result = await onEngine(
     Effect.gen(function* turns() {
       const p = yield* Pace;
@@ -36,7 +36,7 @@ await test("faster than a person: a turn that would wait too long fails with Too
   assert.ok(result.success.retry_after_ms > 4000);
 });
 
-await test("no setting goes below the floor: a gap of nothing still waits a second", async () => {
+test("no setting goes below the floor: a gap of nothing still waits a second", async () => {
   const result = await onEngine(
     Effect.gen(function* turns() {
       const p = yield* Pace;
@@ -49,7 +49,7 @@ await test("no setting goes below the floor: a gap of nothing still waits a seco
   assert.ok(result.success.retry_after_ms > FLOOR_MS / 2);
 });
 
-await test("the next turn outlives a restart: a new worker waits for it", async () => {
+test("the next turn outlives a restart: a new worker waits for it", async () => {
   const state = memoryState();
   await onEngine(
     Effect.gen(function* first() {

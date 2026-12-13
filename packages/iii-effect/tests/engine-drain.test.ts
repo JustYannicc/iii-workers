@@ -1,11 +1,11 @@
 // The engine drain under a served function: a send that fails or never settles stays out of the
 // invocation, whose answer comes back as it would without it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { setImmediate as tick } from "node:timers/promises";
 
 import { Duration, Effect, Layer, Schema, Stream } from "effect";
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
+import { test } from "vitest";
 
 import { engineDrain } from "../src/event-record.ts";
 import { defineFunction, implement, serve } from "../src/index.ts";
@@ -61,7 +61,7 @@ const callWith = async (send: CallVoid) => {
   );
 };
 
-await test("a send that rejects leaves the invocation's answer as it was, and says so on stderr", async () => {
+test("a send that rejects leaves the invocation's answer as it was, and says so on stderr", async () => {
   const reported: unknown[][] = [];
   const original = console.error;
   // oxlint-disable-next-line landmines/no-test-doubles -- observes what the drain prints to stderr, which is the behaviour under test; nothing the drain depends on is replaced
@@ -82,7 +82,7 @@ await test("a send that rejects leaves the invocation's answer as it was, and sa
   assert.equal(reported[0]?.[0], "[iii-effect] engine::log::info failed:");
 });
 
-await test("a send that never settles does not hold the answer back", async () => {
+test("a send that never settles does not hold the answer back", async () => {
   let tried = 0;
   const answer = await callWith(async () => {
     tried += 1;

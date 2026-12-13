@@ -1,7 +1,6 @@
 // Whether the engine took a worker's functions: a refusal is one failed event, and a function
 // held under the name III_WORKER_NAME gives this process is its own, not a refusal.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   ConfigProvider,
@@ -13,6 +12,7 @@ import {
 } from "effect";
 import type { WideEvent } from "evlog";
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
+import { test } from "vitest";
 
 import { defineFunction, implement, serve } from "../src/index.ts";
 import { fromClient } from "../src/sdk-client.ts";
@@ -96,12 +96,12 @@ const refusals = async (owner: string, env: Record<string, string> = {}) => {
 // III_WORKER_NAME, else by the name the worker gives itself. A function held under that name is
 // the worker's own; held under any other, it was refused.
 
-await test("plain name: a function held under the worker's own name is its own", async () => {
+test("plain name: a function held under the worker's own name is its own", async () => {
   const own = await refusals("test-worker");
   assert.equal(own.length, 0);
 });
 
-await test("plain name: a function another worker holds is a refusal", async () => {
+test("plain name: a function another worker holds is a refusal", async () => {
   const other = await refusals("someone-else");
   assert.equal(other.length, 1);
   assert.deepEqual(other[0]?.iii, {
@@ -110,7 +110,7 @@ await test("plain name: a function another worker holds is a refusal", async () 
   });
 });
 
-await test("III_WORKER_NAME: a function held under the name it gives this process is its own", async () => {
+test("III_WORKER_NAME: a function held under the name it gives this process is its own", async () => {
   // A second copy run beside the first, named by hand.
   const own = await refusals("test-worker-b", {
     III_WORKER_NAME: "test-worker-b",
@@ -118,7 +118,7 @@ await test("III_WORKER_NAME: a function held under the name it gives this proces
   assert.equal(own.length, 0);
 });
 
-await test("III_WORKER_NAME: an empty one names nothing, the worker's own name stands", async () => {
+test("III_WORKER_NAME: an empty one names nothing, the worker's own name stands", async () => {
   const own = await refusals("test-worker", { III_WORKER_NAME: "" });
   assert.equal(own.length, 0);
   const other = await refusals("someone-else", { III_WORKER_NAME: "  " });
@@ -133,18 +133,18 @@ const COMPOSE = {
   III_WORKER_NAME: "ping",
 };
 
-await test("under Compose: functions held under the container's name are the worker's own", async () => {
+test("under Compose: functions held under the container's name are the worker's own", async () => {
   const own = await refusals("ping", COMPOSE);
   assert.equal(own.length, 0);
 });
 
-await test("under Compose: the package name is then another process, and a refusal", async () => {
+test("under Compose: the package name is then another process, and a refusal", async () => {
   // A copy started by hand under the package name holds the function: this one was refused.
   const other = await refusals("test-worker", COMPOSE);
   assert.equal(other.length, 1);
 });
 
-await test("under Compose: events name the worker as the engine does, the container", async () => {
+test("under Compose: events name the worker as the engine does, the container", async () => {
   // A search by the name the engine shows (and callers' iii.caller.worker carry) finds them;
   // `service` keeps the package name.
   const events = await served("someone-else", COMPOSE);
@@ -154,7 +154,7 @@ await test("under Compose: events name the worker as the engine does, the contai
   assert.equal(at(refusal, "iii.worker"), "ping");
 });
 
-await test("without III_WORKER_NAME: events name the worker by its own name", async () => {
+test("without III_WORKER_NAME: events name the worker by its own name", async () => {
   const events = await served("test-worker");
   const call = events.find((event) => event.action === ping.id);
   assert.equal(at(call, "iii.worker"), "test-worker");

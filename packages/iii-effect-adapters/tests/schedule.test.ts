@@ -1,7 +1,6 @@
 // Cron jobs without an engine: the conversion to iii's expression, and the guards a tick passes
 // through, fired by calling the job's function with a tick as the cron worker would.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { Duration } from "effect";
 import {
@@ -23,6 +22,7 @@ import type {
   TestLayerOptions,
 } from "iii-effect";
 import { stateGet, stateSet, stateSwap } from "iii-effect/state";
+import { test } from "vitest";
 
 import {
   cronForInterval,
@@ -163,7 +163,7 @@ const withMissedJob = async <A, E>(
   intercept?: Intercept
 ) => await runJob(job, effect, true, state, intercept);
 
-await test("a Cron converts to iii's expression, exactly when it can", () => {
+test("a Cron converts to iii's expression, exactly when it can", () => {
   const cases: [string, string | undefined, string, boolean][] = [
     [
       "*/5 * * * * *",
@@ -187,7 +187,7 @@ await test("a Cron converts to iii's expression, exactly when it can", () => {
   }
 });
 
-await test("over a year the guarded UTC superset fires exactly when Effect does, across DST", () => {
+test("over a year the guarded UTC superset fires exactly when Effect does, across DST", () => {
   const cases: [string, string][] = [
     ["0 9 * * *", "America/Chicago"],
     ["0 9 * * *", "Asia/Kolkata"],
@@ -215,7 +215,7 @@ await test("over a year the guarded UTC superset fires exactly when Effect does,
   }
 });
 
-await test("the job observes cron::on-tick with the converted expression", async () => {
+test("the job observes cron::on-tick with the converted expression", async () => {
   const job = schedule(
     { cron: "0 9 * * MON-FRI", description: "Test job.", id: "test::job" },
     () => Effect.void
@@ -233,7 +233,7 @@ await test("the job observes cron::on-tick with the converted expression", async
   ]);
 });
 
-await test("a call with {} runs the job now and says so on the wide event", async () => {
+test("a call with {} runs the job now and says so on the wide event", async () => {
   const runs: Run[] = [];
   const job = schedule(
     { cron: "*/2 * * * * *", description: "Test job.", id: "test::job" },
@@ -255,7 +255,7 @@ await test("a call with {} runs the job now and says so on the wide event", asyn
   });
 });
 
-await test("a tick runs the job with its times on the wide event", async () => {
+test("a tick runs the job with its times on the wide event", async () => {
   const job = schedule(
     { cron: "*/2 * * * * *", description: "Test job.", id: "test::job" },
     () => Effect.void
@@ -277,7 +277,7 @@ await test("a tick runs the job with its times on the wide event", async () => {
   });
 });
 
-await test("a tick while the last run still runs is skipped", async () => {
+test("a tick while the last run still runs is skipped", async () => {
   const started = Deferred.makeUnsafe<boolean>();
   const release = Deferred.makeUnsafe<boolean>();
   let runs = 0;
@@ -314,7 +314,7 @@ await test("a tick while the last run still runs is skipped", async () => {
   );
 });
 
-await test("a second tick for the same scheduled time is ignored", async () => {
+test("a second tick for the same scheduled time is ignored", async () => {
   let runs = 0;
   const job = schedule(
     { cron: "*/2 * * * * *", description: "Test job.", id: "test::job" },
@@ -334,7 +334,7 @@ await test("a second tick for the same scheduled time is ignored", async () => {
   assert.equal(skippedOf(events[1]), "duplicate tick");
 });
 
-await test("a zoned job skips the superset's ticks that are not its own", async () => {
+test("a zoned job skips the superset's ticks that are not its own", async () => {
   let runs = 0;
   const job = schedule(
     {
@@ -360,7 +360,7 @@ await test("a zoned job skips the superset's ticks that are not its own", async 
   assert.equal(runs, 1);
 });
 
-await test("with a claim, one of two copies runs each tick", async () => {
+test("with a claim, one of two copies runs each tick", async () => {
   let runs = 0;
   const copy = (id: string) =>
     schedule(
@@ -388,7 +388,7 @@ await test("with a claim, one of two copies runs each tick", async () => {
   );
 });
 
-await test("with a claim, a fire whose claim answer was lost runs once", async () => {
+test("with a claim, a fire whose claim answer was lost runs once", async () => {
   let runs = 0;
   const copy = (id: string) =>
     schedule(
@@ -425,7 +425,7 @@ await test("with a claim, a fire whose claim answer was lost runs once", async (
   );
 });
 
-await test("with a claim, a fire whose claim lands only after it was read back runs once", async () => {
+test("with a claim, a fire whose claim lands only after it was read back runs once", async () => {
   let runs = 0;
   const job = schedule(
     {
@@ -470,7 +470,7 @@ const neverLands = () => {
   return intercept;
 };
 
-await test("with a claim, a claim that timed out without landing is tried again, and one copy runs", async () => {
+test("with a claim, a claim that timed out without landing is tried again, and one copy runs", async () => {
   let runs = 0;
   const copy = (id: string) =>
     schedule(
@@ -500,7 +500,7 @@ await test("with a claim, a claim that timed out without landing is tried again,
   );
 });
 
-await test("with a claim, a fire an earlier version claimed as a bare time is not run again", async () => {
+test("with a claim, a fire an earlier version claimed as a bare time is not run again", async () => {
   let runs = 0;
   const job = schedule(
     {
@@ -522,7 +522,7 @@ await test("with a claim, a fire an earlier version claimed as a bare time is no
   assert.equal(runs, 0);
 });
 
-await test("overlap queue leaves holding to the engine: max_in_flight 1, no local skip", async () => {
+test("overlap queue leaves holding to the engine: max_in_flight 1, no local skip", async () => {
   let runs = 0;
   const job = schedule(
     {
@@ -571,7 +571,7 @@ const missedJob = (runs: Run[], cron: Cron.Cron | string = "*/2 * * * * *") =>
 const missedOf = (event: WideEvent | undefined) =>
   Predicate.hasProperty(event?.cron, "missed") ? event.cron.missed : undefined;
 
-await test("after a restart the first fire runs once for the fires it missed", async () => {
+test("after a restart the first fire runs once for the fires it missed", async () => {
   const state = memoryState();
   const runs: Run[] = [];
   const job = missedJob(runs);
@@ -607,7 +607,7 @@ await test("after a restart the first fire runs once for the fires it missed", a
   assert.equal(missedOf(after.events[1]), undefined);
 });
 
-await test("after a gap of more fires than are counted, the catch-up is for the latest", async () => {
+test("after a gap of more fires than are counted, the catch-up is for the latest", async () => {
   const state = memoryState();
   const runs: Run[] = [];
   const job = missedJob(runs, "* * * * * *");
@@ -636,7 +636,7 @@ await test("after a gap of more fires than are counted, the catch-up is for the 
   });
 });
 
-await test("a tick whose record answer was lost still catches up the fires before it, once", async () => {
+test("a tick whose record answer was lost still catches up the fires before it, once", async () => {
   const state = memoryState();
   const runs: Run[] = [];
   const job = missedJob(runs);
@@ -668,7 +668,7 @@ await test("a tick whose record answer was lost still catches up the fires befor
   );
 });
 
-await test("a tick whose record write timed out without landing writes it again and catches up once", async () => {
+test("a tick whose record write timed out without landing writes it again and catches up once", async () => {
   const state = memoryState();
   const runs: Run[] = [];
   const job = missedJob(runs);
@@ -708,14 +708,14 @@ const withMissed = (every: Duration.Input, grace: Duration.Input) => () =>
     () => Effect.void
   );
 
-await test("a missed check interval that is not positive, or a negative grace, is refused", () => {
+test("a missed check interval that is not positive, or a negative grace, is refused", () => {
   assert.throws(withMissed("0 millis", "5 seconds"), /every/u);
   assert.throws(withMissed("-1 minute", "5 seconds"), /every/u);
   assert.throws(withMissed("1 minute", "-5 seconds"), /grace/u);
   assert.doesNotThrow(withMissed("1 minute", "0 millis"));
 });
 
-await test("claim and missed in one state slot are refused", () => {
+test("claim and missed in one state slot are refused", () => {
   assert.throws(
     () =>
       schedule(
@@ -732,7 +732,7 @@ await test("claim and missed in one state slot are refused", () => {
   );
 });
 
-await test("missed fires of a zoned Cron are Effect's own fires", async () => {
+test("missed fires of a zoned Cron are Effect's own fires", async () => {
   const runs: Run[] = [];
   const job = missedJob(runs, Cron.parseUnsafe("0 9 * * *", "America/Chicago"));
   const { events } = await withMissedJob(
@@ -748,7 +748,7 @@ await test("missed fires of a zoned Cron are Effect's own fires", async () => {
   });
 });
 
-await test("without the state worker a fire runs and catches nothing up", async () => {
+test("without the state worker a fire runs and catches nothing up", async () => {
   const real = memoryState();
   const runs: Run[] = [];
   const job = missedJob(runs);
@@ -767,7 +767,7 @@ await test("without the state worker a fire runs and catches nothing up", async 
   assert.ok(Predicate.hasProperty(events[0]?.cron, "missed_error"));
 });
 
-await test("a failing catch-up still lets the fire run, then fails the invocation", async () => {
+test("a failing catch-up still lets the fire run, then fails the invocation", async () => {
   const state = memoryState();
   const runs: Run[] = [];
   const job = schedule(
@@ -877,7 +877,7 @@ const process = <A, E>(
 const onTestClock = async <A, E>(effect: Effect.Effect<A, E>) =>
   await Effect.runPromise(effect.pipe(Effect.provide(TestClock.layer())));
 
-await test("a worker back after a missed daily fire catches it up when it starts, once", async () => {
+test("a worker back after a missed daily fire catches it up when it starts, once", async () => {
   const state = memoryState();
   const runs: string[] = [];
   const events: WideEvent[] = [];
@@ -916,7 +916,7 @@ await test("a worker back after a missed daily fire catches it up when it starts
   });
 });
 
-await test("a check whose answer was lost still runs the missed fire, once", async () => {
+test("a check whose answer was lost still runs the missed fire, once", async () => {
   const state = memoryState();
   const runs: string[] = [];
   const job = dailyJob(runs);
@@ -946,7 +946,7 @@ await test("a check whose answer was lost still runs the missed fire, once", asy
   ]);
 });
 
-await test("a worker that stayed up catches a missed fire up at its next check", async () => {
+test("a worker that stayed up catches a missed fire up at its next check", async () => {
   const state = memoryState();
   const runs: string[] = [];
   const job = dailyJob(runs);
@@ -979,7 +979,7 @@ await test("a worker that stayed up catches a missed fire up at its next check",
   assert.ok(checks.filter(isCheck).length >= 3);
 });
 
-await test("a check that finds nothing missed runs nothing and writes nothing", async () => {
+test("a check that finds nothing missed runs nothing and writes nothing", async () => {
   const state = memoryState();
   const runs: string[] = [];
   const job = dailyJob(runs);
@@ -1012,7 +1012,7 @@ await test("a check that finds nothing missed runs nothing and writes nothing", 
   assert.deepEqual(runs, ["2026-12-03T04:00:00.000Z"]);
 });
 
-await test("a fire younger than the grace is left to its tick; one before the observer is not", async () => {
+test("a fire younger than the grace is left to its tick; one before the observer is not", async () => {
   const state = memoryState();
   const runs: string[] = [];
   const job = dailyJob(runs);
@@ -1100,11 +1100,11 @@ const whileCatchingUp = async (overlap: "allow" | "skip") => {
   );
 };
 
-await test("ticks and checks that arrive while a catch-up runs do not run it again", async () => {
+test("ticks and checks that arrive while a catch-up runs do not run it again", async () => {
   await whileCatchingUp("allow");
 });
 
-await test("in skip mode the next fire meets a running catch-up as any overlap", async () => {
+test("in skip mode the next fire meets a running catch-up as any overlap", async () => {
   await whileCatchingUp("skip");
 });
 
@@ -1122,7 +1122,7 @@ const recordReaches = (at: string) =>
     );
   });
 
-await test("checks made while a catch-up runs leave one catch-up, for the latest fire missed", async () => {
+test("checks made while a catch-up runs leave one catch-up, for the latest fire missed", async () => {
   const state = memoryState();
   const runs: string[] = [];
   const hold = Deferred.makeUnsafe<boolean>();
@@ -1184,7 +1184,7 @@ await test("checks made while a catch-up runs leave one catch-up, for the latest
   ]);
 });
 
-await test("a tick that meets a running run still has the fire it found missed run, once", async () => {
+test("a tick that meets a running run still has the fire it found missed run, once", async () => {
   const state = memoryState();
   const runs: string[] = [];
   const hold = Deferred.makeUnsafe<boolean>();
@@ -1236,7 +1236,7 @@ await test("a tick that meets a running run still has the fire it found missed r
 
 // A tick records its fire as handled before it takes the run gate, so a check that held the gate
 // while it only read the record would make the fire skip and never run.
-await test("a tick that meets a check which finds nothing missed still runs its fire", async () => {
+test("a tick that meets a check which finds nothing missed still runs its fire", async () => {
   const state = memoryState();
   const runs: string[] = [];
   const job = dailyJob(runs);
@@ -1290,7 +1290,7 @@ await test("a tick that meets a check which finds nothing missed still runs its 
   ]);
 });
 
-await test("a tick that arrives while a check claims a missed fire runs, and the missed fire runs once", async () => {
+test("a tick that arrives while a check claims a missed fire runs, and the missed fire runs once", async () => {
   const state = memoryState();
   const runs: string[] = [];
   const job = dailyJob(runs);
@@ -1337,7 +1337,7 @@ await test("a tick that arrives while a check claims a missed fire runs, and the
   ]);
 });
 
-await test("an unreadable record counts as none, with one warning, and the fire runs", async () => {
+test("an unreadable record counts as none, with one warning, and the fire runs", async () => {
   const state = memoryState();
   const runs: string[] = [];
   const job = dailyJob(runs);
@@ -1366,7 +1366,7 @@ await test("an unreadable record counts as none, with one warning, and the fire 
   assert.equal(events.filter((event) => event.level === "warn").length, 1);
 });
 
-await test("cronForInterval repeats intervals that divide a minute, an hour or a day", () => {
+test("cronForInterval repeats intervals that divide a minute, an hour or a day", () => {
   assert.equal(expressed("5 seconds"), "*/5 * * * * *");
   assert.equal(expressed("5 minutes"), "0 */5 * * * *");
   assert.equal(expressed("6 hours"), "0 0 */6 * * *");

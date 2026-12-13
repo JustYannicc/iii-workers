@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test } from "node:test";
 
 import { Effect, Logger, Schema } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { HistoryFile, HistoryPricesUrl } from "../src/environment.ts";
 import {
@@ -27,7 +27,7 @@ import {
   pricesUrl,
 } from "./history-fixtures.ts";
 
-void test("the time zone must be an Intl-supported IANA name and defaults to the host", () => {
+test("the time zone must be an Intl-supported IANA name and defaults to the host", () => {
   const valid = Schema.is(TimeZone);
   assert.ok(valid(hostTimeZone));
   assert.equal(
@@ -41,10 +41,10 @@ void test("the time zone must be an Intl-supported IANA name and defaults to the
   assert.ok(!valid(""));
 });
 
-void test("the worker's environment chooses its history directory", (context) => {
+test("the worker's environment chooses its history directory", (context) => {
   const directory = path.resolve("fixture-data");
   const previous = process.env.GATEWAY_DATA_DIR;
-  context.after(() => {
+  context.onTestFinished(() => {
     if (previous === undefined) {
       delete process.env.GATEWAY_DATA_DIR;
     } else {
@@ -63,9 +63,9 @@ void test("the worker's environment chooses its history directory", (context) =>
   );
 });
 
-await test("a stored prices URL is ignored and only the environment chooses the catalogue", async (context) => {
+test("a stored prices URL is ignored and only the environment chooses the catalogue", async (context) => {
   const previous = process.env.GATEWAY_PRICES_URL;
-  context.after(() => {
+  context.onTestFinished(() => {
     if (previous === undefined) {
       delete process.env.GATEWAY_PRICES_URL;
     } else {
@@ -98,7 +98,7 @@ await test("a stored prices URL is ignored and only the environment chooses the 
   assert.doesNotMatch(messages[0] ?? "", /obsolete address/u);
 });
 
-await test("an existing history file re-buckets retained rows when the configured time zone changes", async (context) => {
+test("an existing history file re-buckets retained rows when the configured time zone changes", async (context) => {
   const range = { from: "2026-02-27T05:00:00Z", to: "2026-03-02T05:00:00Z" };
   const rows = [event(1, Date.parse("2026-03-01T02:30:00Z"))];
   const before = historyHarness(context, { rows });
@@ -156,7 +156,7 @@ await test("an existing history file re-buckets retained rows when the configure
   assert.equal(after.requests.length, requests);
 });
 
-await test("the heatmap assigns requests on either side of a fractional-offset hour", async (context) => {
+test("the heatmap assigns requests on either side of a fractional-offset hour", async (context) => {
   const rows = [
     event(1, Date.parse("2026-03-01T01:00:00Z")),
     event(2, Date.parse("2026-03-01T01:15:00Z")),
@@ -184,7 +184,7 @@ await test("the heatmap assigns requests on either side of a fractional-offset h
   );
 });
 
-await test("a calendar rebuild commits in batches, hides mixed buckets, and resumes in the next sync", async (context) => {
+test("a calendar rebuild commits in batches, hides mixed buckets, and resumes in the next sync", async (context) => {
   const at = Date.parse("2026-03-01T02:30:00Z");
   const rows = Array.from({ length: 2001 }, (_, index) => event(index + 1, at));
   const before = historyHarness(context, { rows });

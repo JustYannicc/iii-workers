@@ -1,14 +1,15 @@
 // `layer()` in a worker whose environment turns the SDK's OpenTelemetry off: there is no
 // OpenTelemetry logger, and the wide event still reaches the engine through its log functions.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { isRecord } from "../src/is-record.ts";
 import { greetThroughLayer } from "./engine-stand-in.ts";
 
 process.env.OTEL_ENABLED = "false";
 
-await test("with the SDK's OpenTelemetry off, the wide event still reaches the engine", async () => {
+test("with the SDK's OpenTelemetry off, the wide event still reaches the engine", async () => {
   const { answer, log } = await greetThroughLayer();
   assert.deepEqual(answer, { greeting: "Hi Ada" });
   assert.equal(log?.functionId, "engine::log::info");

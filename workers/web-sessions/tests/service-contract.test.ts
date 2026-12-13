@@ -2,13 +2,13 @@
 // approved, a failure after the committing step says the write may have happened, a site can
 // require an egress route for every account, and a refusal a service must surface has a code.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Logger, Option } from "effect";
 import type { Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call, testLayer } from "iii-effect";
 import type { OnBehalf } from "iii-effect/contract";
+import { afterAll, test } from "vitest";
 
 import { approvedIntent } from "../src/approval.ts";
 import {
@@ -149,7 +149,7 @@ const cart: Order = {
   total: "4.80",
 };
 
-await test("a write commits only when the page shows exactly the facts the person approved, passed as arguments", async () => {
+test("a write commits only when the page shows exactly the facts the person approved, passed as arguments", async () => {
   const h = harness({ vault });
   const result = await h.run(
     Effect.gen(function* flow() {
@@ -197,7 +197,7 @@ await test("a write commits only when the page shows exactly the facts the perso
   });
 });
 
-await test("the approved prices with a charge added beside them are refused: the total the person pays differs", async () => {
+test("the approved prices with a charge added beside them are refused: the total the person pays differs", async () => {
   const h = harness({ vault });
   const result = await h.run(
     Effect.gen(function* flow() {
@@ -215,7 +215,7 @@ await test("the approved prices with a charge added beside them are refused: the
   assert.deepEqual(result.success, { charged: "NotAsAgreed", clicks: 0 });
 });
 
-await test("every place the page has the total says the same, shown or hidden, or the run stops before the click", async () => {
+test("every place the page has the total says the same, shown or hidden, or the run stops before the click", async () => {
   const h = harness({ vault });
   /** One case: the decoy, what the spend answers, and how often the checkout was asked for. */
   const tryDecoy = (decoy: "shown" | "hidden" | "copy") =>
@@ -246,7 +246,7 @@ await test("every place the page has the total says the same, shown or hidden, o
   });
 });
 
-await test("a spend is refused before anything is sent when no preview names its total, or the approval does not carry it", async () => {
+test("a spend is refused before anything is sent when no preview names its total, or the approval does not carry it", async () => {
   const h = harness({ vault });
   const result = await h.run(
     Effect.gen(function* flow() {
@@ -331,7 +331,7 @@ const approvedRun = (steps: readonly Step[]) =>
     })
   );
 
-await test("a failure after the committing step is MaybeDone; one before it, or at its missing target, did nothing", async () => {
+test("a failure after the committing step is MaybeDone; one before it, or at its missing target, did nothing", async () => {
   const h = harness({ vault });
   const commit: Step = {
     commits: true,
@@ -375,7 +375,7 @@ await test("a failure after the committing step is MaybeDone; one before it, or 
   });
 });
 
-await test("a sign-out right after the commit is MaybeDone that needs the person: the account is marked, its session kept", async () => {
+test("a sign-out right after the commit is MaybeDone that needs the person: the account is marked, its session kept", async () => {
   const h = harness({ vault });
   const result = await h.run(
     Effect.gen(function* flow() {
@@ -415,7 +415,7 @@ await test("a sign-out right after the commit is MaybeDone that needs the person
   });
 });
 
-await test("a write whose every step ran but whose session could not be saved after is MaybeDone, never nothing done", async () => {
+test("a write whose every step ran but whose session could not be saved after is MaybeDone, never nothing done", async () => {
   const writes = { failing: false };
   const h = harness({ vault, writes });
   const result = await h.run(
@@ -447,7 +447,7 @@ await test("a write whose every step ran but whose session could not be saved af
   });
 });
 
-await test("a sign-out after a step that acted before the commit names it, and the run is not renewed and repeated", async () => {
+test("a sign-out after a step that acted before the commit names it, and the run is not renewed and repeated", async () => {
   const h = harness({ vault });
   const result = await h.run(
     Effect.gen(function* flow() {
@@ -494,7 +494,7 @@ await test("a sign-out after a step that acted before the commit names it, and t
   });
 });
 
-await test("what the person pays is read last: nothing acts or loads a page between that preview and the commit", () => {
+test("what the person pays is read last: nothing acts or loads a page between that preview and the commit", () => {
   const pays: Step = {
     as: "pays",
     do: "preview",
@@ -554,7 +554,7 @@ await test("what the person pays is read last: nothing acts or loads a page betw
   );
 });
 
-await test("an unapproved run does its preparing steps, reads the preview right before the commit, and commits nothing", async () => {
+test("an unapproved run does its preparing steps, reads the preview right before the commit, and commits nothing", async () => {
   const h = harness({ vault });
   const result = await h.run(
     Effect.gen(function* flow() {
@@ -603,7 +603,7 @@ await test("an unapproved run does its preparing steps, reads the preview right 
   });
 });
 
-await test("a page that differs from the approval after a preparing step acted says which steps acted", async () => {
+test("a page that differs from the approval after a preparing step acted says which steps acted", async () => {
   const h = harness({ vault });
   const steps: Step[] = [
     { do: "go", path: "/account" },
@@ -643,7 +643,7 @@ await test("a page that differs from the approval after a preparing step acted s
   assert.deepEqual(result.success, { acted: [2], tag: "NotAsAgreed" });
 });
 
-await test("an approval made by hand, or a run's own answer passed back, is not a write the kit takes", async () => {
+test("an approval made by hand, or a run's own answer passed back, is not a write the kit takes", async () => {
   const h = harness({ vault });
   const result = await h.run(
     Effect.gen(function* flow() {
@@ -670,7 +670,7 @@ await test("an approval made by hand, or a run's own answer passed back, is not 
   assert.deepEqual(result.success, { clicks: 0, refused: "NotAllowed" });
 });
 
-await test("an approved write runs with the steps and the account it was built for, and no others", async () => {
+test("an approved write runs with the steps and the account it was built for, and no others", async () => {
   const h = harness({ vault });
   const result = await h.run(
     Effect.gen(function* flow() {
@@ -709,7 +709,7 @@ await test("an approved write runs with the steps and the account it was built f
   });
 });
 
-await test("an approval for another worker's function never drives this site: refused before anything is sent", async () => {
+test("an approval for another worker's function never drives this site: refused before anything is sent", async () => {
   const h = harness({ vault });
   const result = await h.run(
     Effect.gen(function* flow() {
@@ -750,7 +750,7 @@ await test("an approval for another worker's function never drives this site: re
   });
 });
 
-await test("a preview reads a switch as it is now, not as the page was sent, right before the commit", async () => {
+test("a preview reads a switch as it is now, not as the page was sent, right before the commit", async () => {
   const h = harness({ vault });
   const share: Step = {
     as: "who",
@@ -801,7 +801,7 @@ await test("a preview reads a switch as it is now, not as the page was sent, rig
   );
 });
 
-await test("a json call that is not a GET, answered as signed out, is never renewed and sent again", async () => {
+test("a json call that is not a GET, answered as signed out, is never renewed and sent again", async () => {
   const h = harness({ vault });
   const result = await h.run(
     Effect.gen(function* flow() {
@@ -833,7 +833,7 @@ await test("a json call that is not a GET, answered as signed out, is never rene
   });
 });
 
-await test("a committing json step refused before it sends anything did nothing, and is not MaybeDone", async () => {
+test("a committing json step refused before it sends anything did nothing, and is not MaybeDone", async () => {
   const h = harness({ vault });
   const result = await h.run(
     Effect.gen(function* flow() {
@@ -853,7 +853,7 @@ await test("a committing json step refused before it sends anything did nothing,
   assert.equal(result.success, "NotAllowed");
 });
 
-await test("an approval's digest is the same whether an unset key is left out or set to undefined", () => {
+test("an approval's digest is the same whether an unset key is left out or set to undefined", () => {
   // As the steps reach web-sessions once they have been through JSON.
   assert.equal(
     canonical({ do: "click", target: { text: "Buy" } }),
@@ -861,7 +861,7 @@ await test("an approval's digest is the same whether an unset key is left out or
   );
 });
 
-await test("a run marks at most one committing step, and only one that acts", async () => {
+test("a run marks at most one committing step, and only one that acts", async () => {
   const h = harness({ vault });
   const result = await h.run(
     Effect.gen(function* flow() {
@@ -911,7 +911,7 @@ await test("a run marks at most one committing step, and only one that acts", as
 
 // ---- A site that requires an egress route ----------------------------------------------------
 
-await test("a site's require_egress holds for every way to it: no account leaves by the engine's own network", async () => {
+test("a site's require_egress holds for every way to it: no account leaves by the engine's own network", async () => {
   const h = harness({ vault });
   const sent = site.requests.length;
   const result = await h.run(
@@ -984,7 +984,7 @@ await test("a site's require_egress holds for every way to it: no account leaves
 
 // ---- Registering ---------------------------------------------------------------------------------
 
-await test("registered says once why web-sessions is not answering, not every five seconds", async () => {
+test("registered says once why web-sessions is not answering, not every five seconds", async () => {
   const warnings: string[] = [];
   const counted = Logger.make(({ logLevel, message }) => {
     if (logLevel === "Warn") {
@@ -1067,7 +1067,7 @@ const nickWrite = (
     { account, audience, shows, steps, write: "Set the nickname to bob" }
   );
 
-await test("a send with no one recipient names what it publishes and who can see it, and commits only when the page reads what was approved", async () => {
+test("a send with no one recipient names what it publishes and who can see it, and commits only when the page reads what was approved", async () => {
   const h = harness({ vault });
   const everyone = "everyone who sees the profile";
   const result = await h.run(
@@ -1109,7 +1109,7 @@ await test("a send with no one recipient names what it publishes and who can see
   });
 });
 
-await test("a page that shows who can see it is read for that, and a stated audience beside it is refused", async () => {
+test("a page that shows who can see it is read for that, and a stated audience beside it is refused", async () => {
   const steps = nickSteps("bob", { audience: "seen" });
   const shows = { post: { seen: "Ada", text: "bob" } };
   const args = { audience: "everyone", nick: "bob", seen: "Ada" };
@@ -1126,7 +1126,7 @@ await test("a page that shows who can see it is read for that, and a stated audi
   );
 });
 
-await test("what a send publishes names the preview's own fields, read right before the commit", async () => {
+test("what a send publishes names the preview's own fields, read right before the commit", async () => {
   const h = harness({ vault });
   const elsewhere = nickSteps("bob", { content: ["headline"] });
   const early = nickSteps("bob");
@@ -1156,4 +1156,7 @@ await test("what a send publishes names the preview's own fields, read right bef
   });
 });
 
-await site.close();
+// After every test: Vitest runs top-level code while it collects the tests, before any runs.
+afterAll(async () => {
+  await site.close();
+});

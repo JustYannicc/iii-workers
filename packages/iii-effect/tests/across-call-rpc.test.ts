@@ -3,7 +3,6 @@
 // engine; `RequestResolver` batching over `call` sends one call per batch only to a function
 // that takes many at once.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   Context,
@@ -15,6 +14,7 @@ import {
   Schema,
 } from "effect";
 import { Rpc, RpcGroup, RpcMiddleware, RpcTest } from "effect/rpc";
+import { test } from "vitest";
 
 import {
   call,
@@ -39,7 +39,7 @@ const Greet = Rpc.make("Greet", {
 });
 const Greetings = RpcGroup.make(Greet).middleware(Identify);
 
-await test("RpcTest.makeClient runs a group and its middleware in one process, headers included", async () => {
+test("RpcTest.makeClient runs a group and its middleware in one process, headers included", async () => {
   const handlers = Greetings.toLayer({
     Greet: ({ greeting }) =>
       Effect.map(Effect.service(Caller), ({ name }) => `${greeting}, ${name}`),
@@ -76,7 +76,7 @@ interface PriceRequest extends Request.Request<number> {
 }
 const price = Request.tagged<PriceRequest>("Price");
 
-await test("RequestResolver.make over a call: ten requests made together are one call of a many-form function", async () => {
+test("RequestResolver.make over a call: ten requests made together are one call of a many-form function", async () => {
   const received: (readonly string[])[] = [];
   const pricesLive = implement(prices, ({ skus }) =>
     Effect.sync(() => {

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { errorText } from "../ui/src/error-text.ts";
 
-await test("a failed read shows the SDK envelope's message, short, never the raw JSON", () => {
+test("a failed read shows the SDK envelope's message, short, never the raw JSON", () => {
   assert.equal(errorText(null), null);
   assert.equal(
     errorText(

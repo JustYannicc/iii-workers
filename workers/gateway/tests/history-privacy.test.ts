@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { historySync, usageOverview, usageSeries } from "../src/contracts.ts";
 import {
@@ -38,7 +38,7 @@ const assertAbsentFromHistory = (
   }
 };
 
-await test("the first import hashes private event and account identifiers before writing SQLite", async (context) => {
+test("the first import hashes private event and account identifiers before writing SQLite", async (context) => {
   const incoming = {
     ...event(1, FIXTURE_NOW - 60_000),
     auth_index: "imported-account@example.com",
@@ -73,7 +73,7 @@ await test("the first import hashes private event and account identifiers before
   }
 });
 
-await test("opening old history rekeys a snapshot and its event without reimporting either", async (context) => {
+test("opening old history rekeys a snapshot and its event without reimporting either", async (context) => {
   const incoming = {
     ...event(1, FIXTURE_NOW - 60_000),
     auth_index: "",
@@ -129,7 +129,7 @@ await test("opening old history rekeys a snapshot and its event without reimport
   );
 });
 
-await test("invalid imported names are hashed in SQLite and their usage appears under unknown names", async (context) => {
+test("invalid imported names are hashed in SQLite and their usage appears under unknown names", async (context) => {
   const from = FIXTURE_NOW - hour;
   const privateNames = [
     "model-owner@example.com",
@@ -199,7 +199,7 @@ await test("invalid imported names are hashed in SQLite and their usage appears 
   assert.deepEqual(new Set(shownModels), new Set(safeModels));
 });
 
-await test("a count failure releases the claim and keeps the oldest day after midnight", async (context) => {
+test("a count failure releases the claim and keeps the oldest day after midnight", async (context) => {
   const today = usageDay(FIXTURE_NOW, "UTC");
   const now = usageDayStart(today, "UTC") + hour;
   const oldest = usageDayStart(addUsageDays(today, -4), "UTC");
@@ -227,7 +227,7 @@ await test("a count failure releases the claim and keeps the oldest day after mi
   assert.equal(stub.totals[1]?.from_ms, repairDay);
 });
 
-await test("a reconciliation resumes the saved cursor after its per-run request budget", async (context) => {
+test("a reconciliation resumes the saved cursor after its per-run request budget", async (context) => {
   const today = usageDay(FIXTURE_NOW, "UTC");
   const oldDay = usageDayStart(addUsageDays(today, -3), "UTC");
   const rows = [event(1, oldDay + hour)];
@@ -258,7 +258,7 @@ await test("a reconciliation resumes the saved cursor after its per-run request 
   );
 });
 
-const testClockChange = async ({
+const testClockChange = ({
   season,
   from,
   end,
@@ -269,7 +269,7 @@ const testClockChange = async ({
   end: string;
   hours: number;
 }) => {
-  await test(`steady hourly usage has zero delta across ${season} DST with an import watermark`, async (context) => {
+  test(`steady hourly usage has zero delta across ${season} DST with an import watermark`, async (context) => {
     const current = Date.parse(from);
     const watermark = Date.parse(end);
     const prior = shiftUsageDays(current, -7, "America/New_York");
@@ -298,20 +298,20 @@ const testClockChange = async ({
   });
 };
 
-await testClockChange({
+testClockChange({
   season: "spring",
   from: "2025-03-04T05:00:00Z",
   end: "2025-03-10T16:00:00Z",
   hours: 155,
 });
-await testClockChange({
+testClockChange({
   season: "autumn",
   from: "2025-10-28T04:00:00Z",
   end: "2025-11-03T17:00:00Z",
   hours: 157,
 });
 
-await test("the repeated New York 01:30 compares against one elapsed hour on the previous day", async (context) => {
+test("the repeated New York 01:30 compares against one elapsed hour on the previous day", async (context) => {
   const from = "2025-11-02T01:30:00-04:00";
   const to = "2025-11-02T01:30:00-05:00";
   const prior = "2025-11-01T05:30:00.000Z";

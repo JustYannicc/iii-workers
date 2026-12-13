@@ -3,7 +3,6 @@
 // the input, a webhook HMAC over the raw request bytes, a JWT signed with a key named by a setting,
 // Base64 and Hex, and a protobuf message crossing a call as base64.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { NodeCrypto } from "@effect/platform-node";
 import { Effect, Layer, Redacted, Result, Schema } from "effect";
@@ -22,6 +21,7 @@ import {
   serve,
 } from "iii-effect";
 import { InputStream } from "iii-sdk";
+import { test } from "vitest";
 
 import { HttpRequest } from "../src/http-api.ts";
 import { resolveSecret, SecretUnavailable } from "../src/secrets.ts";
@@ -72,7 +72,7 @@ const runCli = async (argv: readonly string[]) =>
     )
   );
 
-await test("effect/cli: a command parses an argv from the input and runs in the handler", async () => {
+test("effect/cli: a command parses an argv from the input and runs in the handler", async () => {
   assert.deepEqual(await runCli(["--name", "Ada", "--count", "2"]), {
     lines: ["hello Ada", "hello Ada"],
   });
@@ -124,9 +124,9 @@ const macLayers = {
   "NodeCrypto.layerMac": NodeCrypto.layerMac,
 } as const;
 
-const macTest = async (label: keyof typeof macLayers) => {
+const macTest = (label: keyof typeof macLayers) => {
   const macLayer = macLayers[label];
-  await test(`effect/crypto: a webhook HMAC verifies over request_body's raw bytes, with ${label}`, async () => {
+  test(`effect/crypto: a webhook HMAC verifies over request_body's raw bytes, with ${label}`, async () => {
     // Whitespace the JSON parse drops, so the parsed body no longer matches what was signed.
     const raw = '{ "event": "paid",  "amount": 12 }';
     const signed = await Effect.runPromise(
@@ -158,8 +158,8 @@ const macTest = async (label: keyof typeof macLayers) => {
   });
 };
 
-await macTest("Mac.layerWebCrypto (effect alone)");
-await macTest("NodeCrypto.layerMac");
+macTest("Mac.layerWebCrypto (effect alone)");
+macTest("NodeCrypto.layerMac");
 
 // --- effect/jose: a JWT signed with a key a setting names, verified by another function.
 
@@ -246,7 +246,7 @@ const checkLive = implement(check, ({ token }) =>
   })
 );
 
-await test("effect/jose: a JWT signed with a key named by a setting verifies in another function", async () => {
+test("effect/jose: a JWT signed with a key named by a setting verifies in another function", async () => {
   const events: WideEvent[] = [];
   const worker = serve(issueLive, checkLive, secretsStandIn).pipe(
     Layer.provide(NodeCrypto.layerMac),
@@ -308,7 +308,7 @@ const encodingsLive = implement(encodings, ({ text }) =>
   })
 );
 
-await test("effect/encoding: Base64 and Hex round trip in a handler", async () => {
+test("effect/encoding: Base64 and Hex round trip in a handler", async () => {
   const text = "grüße ✓";
   const answer = await Effect.runPromise(
     call(encodings, { text }).pipe(
@@ -364,7 +364,7 @@ const sendLive = implement(send, (point) =>
   })
 );
 
-await test("effect/protobuf: a message crosses a call as a base64 string and decodes in the callee", async () => {
+test("effect/protobuf: a message crosses a call as a base64 string and decodes in the callee", async () => {
   const point = { label: "here", x: 3, y: -1 };
   const answer = await Effect.runPromise(
     call(send, point).pipe(

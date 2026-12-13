@@ -2,14 +2,14 @@
 // `annotateLogs` on the invocation's wide event, `withLogSpan` nowhere, a replaced logger taking
 // the lines off the event, and `Redacted` as it arrives on the event.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Logger, Redacted } from "effect";
 import { EvlogLogger } from "iii-effect";
+import { test } from "vitest";
 
 import { invoke, linesOf } from "./support/map-obs-invoke.ts";
 
-await test("Effect.log* and annotateLogs land on the invocation's one wide event", async () => {
+test("Effect.log* and annotateLogs land on the invocation's one wide event", async () => {
   const { events } = await invoke(
     Effect.gen(function* logEverything() {
       yield* Effect.logInfo("loaded", 3, { items: ["a"] });
@@ -35,7 +35,7 @@ await test("Effect.log* and annotateLogs land on the invocation's one wide event
   assert.equal(event.outcome, "success");
 });
 
-await test("Effect.withLogSpan lands nowhere: neither the label nor its duration is on the event", async () => {
+test("Effect.withLogSpan lands nowhere: neither the label nor its duration is on the event", async () => {
   const { events } = await invoke(
     Effect.logInfo("inside").pipe(Effect.withLogSpan("phase-label"))
   );
@@ -56,7 +56,7 @@ const captured = () => {
   return { logger, seen };
 };
 
-await test("Logger.layer replacing the loggers takes Effect.log* off the wide event; mergeWithExisting keeps both", async () => {
+test("Logger.layer replacing the loggers takes Effect.log* off the wide event; mergeWithExisting keeps both", async () => {
   const replaced = captured();
   const alone = await invoke(Effect.logInfo("to the other logger"), {
     around: Logger.layer([replaced.logger]),
@@ -79,7 +79,7 @@ await test("Logger.layer replacing the loggers takes Effect.log* off the wide ev
   assert.deepEqual(merged.seen, ["to both"]);
 });
 
-await test("Redacted on the wide event: {} through set, { label } when it has one, <redacted> in a log line", async () => {
+test("Redacted on the wide event: {} through set, { label } when it has one, <redacted> in a log line", async () => {
   const value = "PLAINTEXT-redacted-0123";
   const { events } = await invoke(
     Effect.gen(function* showRedacted() {

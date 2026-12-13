@@ -3,7 +3,6 @@
 // as JSON: what crosses, what comes back (an instance of the same class, or plain data), and
 // the JSON Schema the engine stores for each.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   Cause,
@@ -20,6 +19,7 @@ import {
   Schema,
   Effect,
 } from "effect";
+import { test } from "vitest";
 
 import { jsonFormat } from "../src/contract.ts";
 import { call, defineFunction, implement, serve } from "../src/index.ts";
@@ -216,8 +216,7 @@ const Echo = (schema: Schema.Codec<unknown, unknown>) =>
   });
 
 for (const [name, item] of Object.entries(cases)) {
-  // oxlint-disable-next-line no-await-in-loop -- node:test runs top-level tests one after another
-  await test(`${name}: crosses as ${JSON.stringify(item.wire)} and comes back as sent`, async () => {
+  test(`${name}: crosses as ${JSON.stringify(item.wire)} and comes back as sent`, async () => {
     const echo = Echo(item.schema);
     assert.deepEqual(jsonFormat(item.schema), item.format);
     const worker = wireWorker();
@@ -238,7 +237,7 @@ for (const [name, item] of Object.entries(cases)) {
   });
 }
 
-await test("Exit and Cause schemas cross as tagged JSON; every reason of a Cause is kept, and a defect comes back an Error", async () => {
+test("Exit and Cause schemas cross as tagged JSON; every reason of a Cause is kept, and a defect comes back an Error", async () => {
   const exitSchema = Schema.Exit(Schema.String, Boom, Schema.Defect());
   const causeSchema = Schema.Cause(Boom, Schema.Defect());
   const echo = defineFunction({
@@ -282,7 +281,7 @@ await test("Exit and Cause schemas cross as tagged JSON; every reason of a Cause
   assert.ok(Exit.isFailure(back.exit));
 });
 
-await test("request_format drops a description annotated on a Date, DateTime, BigInt or Redacted; annotateKey keeps it; a Schema.Defect field is untyped", () => {
+test("request_format drops a description annotated on a Date, DateTime, BigInt or Redacted; annotateKey keeps it; a Schema.Defect field is untyped", () => {
   const format = jsonFormat(
     Schema.Struct({
       defect: Schema.Defect(),
@@ -304,7 +303,7 @@ await test("request_format drops a description annotated on a Date, DateTime, Bi
   });
 });
 
-await test("defineFunction refuses Schema.Number, and accepts Schema.Finite", () => {
+test("defineFunction refuses Schema.Number, and accepts Schema.Finite", () => {
   assert.throws(
     // @effect-diagnostics-next-line schemaNumber:off -- Schema.Number is what defineFunction must refuse
     () => Echo(Schema.Number),
@@ -313,7 +312,7 @@ await test("defineFunction refuses Schema.Number, and accepts Schema.Finite", ()
   assert.doesNotThrow(() => Echo(Schema.Finite));
 });
 
-await test("defineFunction accepts Schema.Duration, which crosses as tagged JSON", async () => {
+test("defineFunction accepts Schema.Duration, which crosses as tagged JSON", async () => {
   const echo = Echo(Schema.Duration);
   const worker = wireWorker();
   const back = await Effect.runPromise(

@@ -3,7 +3,6 @@
 // a service the caller provides; the callee runs in its worker's own context. What a callee must
 // know travels in the payload, or beside it as the call's metadata.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   Context,
@@ -15,6 +14,7 @@ import {
   Tracer,
 } from "effect";
 import type { WideEvent } from "evlog";
+import { test } from "vitest";
 
 import {
   call,
@@ -70,7 +70,7 @@ const seenLive = implement(seen, () =>
   })
 );
 
-await test("the callee's span is a child of the caller's call span; the caller's annotations, References and services stay with the caller", async () => {
+test("the callee's span is a child of the caller's call span; the caller's annotations, References and services stay with the caller", async () => {
   const spans: Tracer.Span[] = [];
   const tracer = Tracer.make({
     span: (options) => {

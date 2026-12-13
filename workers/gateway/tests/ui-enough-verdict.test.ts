@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { SAMPLE_NOW } from "../ui/fixtures/sample.ts";
 import {
@@ -13,7 +14,7 @@ import { account, row, rows, when } from "./ui-enough-fixtures.ts";
 
 const LEARNING = "2 weeks of readings needed";
 
-await test("without a forecast nothing is Covered: read figures say Learning, with no title", () => {
+test("without a forecast nothing is Covered: read figures say Learning, with no title", () => {
   assert.deepEqual(row("claude").verdict, {
     chip: "Learning",
     text: LEARNING,
@@ -31,7 +32,7 @@ await test("without a forecast nothing is Covered: read figures say Learning, wi
   }
 });
 
-await test("a lab turned off on purpose is neutral, not a Tight warning", () => {
+test("a lab turned off on purpose is neutral, not a Tight warning", () => {
   assert.deepEqual(row("xai").verdict, {
     chip: "Turned off",
     text: "Its account is turned off.",
@@ -40,7 +41,7 @@ await test("a lab turned off on purpose is neutral, not a Tight warning", () => 
   });
 });
 
-await test("a lab whose every read window is used up is tight until the first reset", () => {
+test("a lab whose every read window is used up is tight until the first reset", () => {
   const { nextRetryAt: _gone, ...spent } = {
     ...account("claude-spare"),
     available: true,
@@ -53,7 +54,7 @@ await test("a lab whose every read window is used up is tight until the first re
   assert.equal(only.verdict.text, "Back Sun 09:00.");
 });
 
-await test("unread accounts beside used-up ones leave the answer unavailable", () => {
+test("unread accounts beside used-up ones leave the answer unavailable", () => {
   const { nextRetryAt: _gone, ...spent } = {
     ...account("claude-spare"),
     available: true,
@@ -72,7 +73,7 @@ await test("unread accounts beside used-up ones leave the answer unavailable", (
   );
 });
 
-await test("a lab whose limits the gateway never reads says so, not that a reading is coming", () => {
+test("a lab whose limits the gateway never reads says so, not that a reading is coming", () => {
   const on = {
     ...account("xai-key"),
     available: true,
@@ -91,7 +92,7 @@ await test("a lab whose limits the gateway never reads says so, not that a readi
   assert.equal(missingFiveHourText(xai), "—");
 });
 
-await test("the 5-hour cell says how many accounts it covers, and tells no reading from no window", () => {
+test("the 5-hour cell says how many accounts it covers, and tells no reading from no window", () => {
   const claude = row("claude");
   assert.ok(claude.fiveHour);
   assert.equal(fiveHourCoverage(claude, claude.fiveHour), " · 1 of 2 accounts");
@@ -103,13 +104,13 @@ await test("the 5-hour cell says how many accounts it covers, and tells no readi
   assert.equal(missingFiveHourText(stale), "No 5-hour reading");
 });
 
-await test("pooled figures carry their oldest reading's time", () => {
+test("pooled figures carry their oldest reading's time", () => {
   const claude = row("claude");
   assert.equal(claude.weekly?.readAt, Date.parse("2026-03-14T10:00:00Z"));
   assert.equal(row("codex").weekly?.readAt, Date.parse("2026-03-14T11:50:00Z"));
 });
 
-await test("a lab none of whose accounts can serve is waiting, not tight", () => {
+test("a lab none of whose accounts can serve is waiting, not tight", () => {
   const signedOut = account("claude-old");
   const [only] = enoughRows([signedOut], SAMPLE_NOW, when);
   assert.deepEqual(only?.verdict, {
@@ -148,7 +149,7 @@ const weeklyAt = (
   };
 };
 
-await test("a lab under a tenth of its weekly limit is running low, short of a forecast", () => {
+test("a lab under a tenth of its weekly limit is running low, short of a forecast", () => {
   const [low] = enoughRows(
     [weeklyAt("claude-work", "a", 4), weeklyAt("claude-work", "b", 2)],
     SAMPLE_NOW,
@@ -183,7 +184,7 @@ const cooling = (index: string, retryAt: string): Account => ({
   ],
 });
 
-await test("a lab with more than half its accounts unable to serve is running low, and says when the first is back", () => {
+test("a lab with more than half its accounts unable to serve is running low, and says when the first is back", () => {
   const [low] = enoughRows(
     [
       weeklyAt("claude-work", "a", 60),

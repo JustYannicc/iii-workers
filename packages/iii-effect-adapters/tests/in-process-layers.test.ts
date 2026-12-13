@@ -1,12 +1,12 @@
 // Layers and runtimes inside a served worker: what is built once for the worker, what is built per
 // invocation, and how a `ManagedRuntime` relates to the worker's own layer.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Context, Effect, Layer, ManagedRuntime, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import { at, eventOf } from "./support/in-process-served.ts";
 
@@ -68,7 +68,7 @@ const fifty = <A, E>(once: Effect.Effect<A, E, IIIWorker>) =>
     }
   );
 
-await test("a layer provided to serve is built once for 50 concurrent invocations, released when the worker closes", async () => {
+test("a layer provided to serve is built once for 50 concurrent invocations, released when the worker closes", async () => {
   const { live, stats } = counted();
   const worker = serve(implement(which, () => seen)).pipe(
     Layer.provide(live),
@@ -87,7 +87,7 @@ await test("a layer provided to serve is built once for 50 concurrent invocation
   assert.equal(stats.releases, 1);
 });
 
-await test("two serve layers given the same layer share one build; Layer.fresh builds its own", async () => {
+test("two serve layers given the same layer share one build; Layer.fresh builds its own", async () => {
   const shared = counted();
   const both = Layer.mergeAll(
     serve(implement(which, () => seen)).pipe(Layer.provide(shared.live)),
@@ -116,7 +116,7 @@ await test("two serve layers given the same layer share one build; Layer.fresh b
   assert.equal(fresh.stats.releases, 2);
 });
 
-await test("a layer provided inside the handler is built per invocation and released before it answers", async () => {
+test("a layer provided inside the handler is built per invocation and released before it answers", async () => {
   const { live, stats } = counted();
   const releasedBeforeAnswer: boolean[] = [];
   const worker = serve(
@@ -139,7 +139,7 @@ await test("a layer provided inside the handler is built per invocation and rele
   assert.equal(releasedBeforeAnswer.length, 50);
 });
 
-await test("a layer the worker already built, provided again inside a handler, is the worker's instance unless provided { local: true }", async () => {
+test("a layer the worker already built, provided again inside a handler, is the worker's instance unless provided { local: true }", async () => {
   const { live, stats } = counted();
   const worker = Layer.mergeAll(
     serve(implement(which, () => seen)).pipe(Layer.provide(live)),
@@ -171,7 +171,7 @@ await test("a layer the worker already built, provided again inside a handler, i
   assert.equal(localStats.stats.builds, 2);
 });
 
-await test("ManagedRuntime.make builds its layer apart from the worker's; given the worker's MemoMap it shares", async () => {
+test("ManagedRuntime.make builds its layer apart from the worker's; given the worker's MemoMap it shares", async () => {
   const { live, stats } = counted();
   const worker = Layer.mergeAll(
     serve(implement(which, () => seen)).pipe(Layer.provide(live)),
@@ -211,7 +211,7 @@ await test("ManagedRuntime.make builds its layer apart from the worker's; given 
   assert.equal(stats.releases, 2);
 });
 
-await test("a ManagedRuntime over the worker's context calls through the worker's connection, as the invocation", async () => {
+test("a ManagedRuntime over the worker's context calls through the worker's connection, as the invocation", async () => {
   const events: WideEvent[] = [];
   const worker = Layer.mergeAll(
     serve(implement(which, () => Effect.succeed({ id: 7 }))),

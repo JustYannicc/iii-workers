@@ -105,132 +105,145 @@ const drain = (door: Door, graceMs: number) =>
     });
   });
 
-export const frontDoorLayer = Layer.effectDiscard(
-  Effect.gen(function* frontDoor() {
-    const context = yield* Effect.context<IIIWorker | CurrentSettings>();
-    const runFork = Effect.runForkWith(context);
-    const balancer = Option.getOrUndefined(
-      yield* Effect.serviceOption(BalanceTriggers)
-    );
-    const allowed = yield* AllowedDestinations;
-    let target = targetOf(yield* settings.get, allowed);
-    let door: Door | undefined;
-
-    // A turn's record must never hold up or break the relay: it is sent after the answer, and a
-    // failure to record is logged, not passed on. A model turn brings the account's new limit
-    // figures, so the balancer works the shares out again (turns that come together, once).
-    const record = (facts: TurnFacts) => {
-      runFork(
-        call(turn, facts).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("a turn was not recorded", cause)
-          )
-        )
+/** The front door; `shutdownGraceMs` is how long open connections get when it stops. */
+export const frontDoorWith = (shutdownGraceMs: number) =>
+  Layer.effectDiscard(
+    Effect.gen(function* frontDoor() {
+      const context = yield* Effect.context<IIIWorker | CurrentSettings>();
+      const runFork = Effect.runForkWith(context);
+      const balancer = Option.getOrUndefined(
+        yield* Effect.serviceOption(BalanceTriggers)
       );
-      if (
-        balancer !== undefined &&
-        (facts.model !== undefined ||
-          facts.status === 429 ||
-          (facts.websocket &&
-            facts.status === 101 &&
-            facts.outcome === "completed"))
-      ) {
-        runFork(balancer.nudge(facts.instance, "turn"));
-      }
-    };
-    // A request after a quiet spell: stale shares are worked out again, without holding it up.
-    const arrived = (instance: string) => {
-      if (balancer !== undefined) {
-        runFork(balancer.request(instance));
-      }
-    };
+      const allowed = yield* AllowedDestinations;
+      let target = targetOf(yield* settings.get, allowed);
+      let door: Door | undefined;
 
-    /** A front door on `listen`, or undefined when it cannot listen there (logged). */
-    const open = (listen: string) =>
-      Effect.callback<Door | undefined>((resume) => {
-        const { host, port } = splitListen(listen);
-        const failed = (error: unknown) => {
-          runFork(
-            Effect.logError(
-              `the front door could not listen on ${listen}`,
-              error
+      // A turn's record must never hold up or break the relay: it is sent after the answer, and a
+      // failure to record is logged, not passed on. A model turn brings the account's new limit
+      // figures, so the balancer works the shares out again (turns that come together, once).
+      const record = (facts: TurnFacts) => {
+        runFork(
+          call(turn, facts).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("a turn was not recorded", cause)
             )
-          );
-          resume(Effect.succeed(undefined));
-        };
-        if (!Number.isInteger(port) || port < 0 || port > 65_535) {
-          failed(new RangeError(`${port} is not a port`));
-          return;
+          )
+        );
+        if (
+          balancer !== undefined &&
+          (facts.model !== undefined ||
+            facts.status === 429 ||
+            (facts.websocket &&
+              facts.status === 101 &&
+              facts.outcome === "completed"))
+        ) {
+          runFork(balancer.nudge(facts.instance, "turn"));
         }
-        const sockets = new Set<Duplex>();
-        const next = createServer((req, res) => {
-          if (target === undefined || target instanceof DestinationNotAllowed) {
-            refuse(res, target);
-            return;
-          }
-          arrived(target.instance);
-          relayHttp(req, res, target, record);
-        });
-        next.on("connection", (socket: Duplex) => {
-          sockets.add(socket);
-          socket.once("close", () => {
-            sockets.delete(socket);
-          });
-        });
-        next.on("upgrade", (req, socket, head) => {
-          if (target === undefined || target instanceof DestinationNotAllowed) {
-            const body = refusalBody(target);
-            socket.end(
-              `HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`
+      };
+      // A request after a quiet spell: stale shares are worked out again, without holding it up.
+      const arrived = (instance: string) => {
+        if (balancer !== undefined) {
+          runFork(balancer.request(instance));
+        }
+      };
+
+      /** A front door on `listen`, or undefined when it cannot listen there (logged). */
+      const open = (listen: string) =>
+        Effect.callback<Door | undefined>((resume) => {
+          const { host, port } = splitListen(listen);
+          const failed = (error: unknown) => {
+            runFork(
+              Effect.logError(
+                `the front door could not listen on ${listen}`,
+                error
+              )
             );
+            resume(Effect.succeed(undefined));
+          };
+          if (!Number.isInteger(port) || port < 0 || port > 65_535) {
+            failed(new RangeError(`${port} is not a port`));
             return;
           }
-          arrived(target.instance);
-          relayUpgrade(req, socket, head, target, record);
-        });
-        // No request or header timeout of Node's own: the relay's limits decide.
-        next.requestTimeout = 0;
-        next.headersTimeout = 0;
-        next.once("error", failed);
-        try {
-          next.listen(port, host, () => {
-            next.off("error", failed);
-            next.on("error", (error) => {
-              runFork(
-                Effect.logError("the front door's listener failed", error)
-              );
-            });
-            runFork(Effect.logInfo(`the front door listens on ${listen}`));
-            resume(Effect.succeed({ listen, server: next, sockets }));
+          const sockets = new Set<Duplex>();
+          const next = createServer((req, res) => {
+            if (
+              target === undefined ||
+              target instanceof DestinationNotAllowed
+            ) {
+              refuse(res, target);
+              return;
+            }
+            arrived(target.instance);
+            relayHttp(req, res, target, record);
           });
-        } catch (error) {
-          next.off("error", failed);
-          failed(error);
-        }
-      });
+          next.on("connection", (socket: Duplex) => {
+            sockets.add(socket);
+            socket.once("close", () => {
+              sockets.delete(socket);
+            });
+          });
+          next.on("upgrade", (req, socket, head) => {
+            if (
+              target === undefined ||
+              target instanceof DestinationNotAllowed
+            ) {
+              const body = refusalBody(target);
+              socket.end(
+                `HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`
+              );
+              return;
+            }
+            arrived(target.instance);
+            relayUpgrade(req, socket, head, target, record);
+          });
+          // No request or header timeout of Node's own: the relay's limits decide.
+          next.requestTimeout = 0;
+          next.headersTimeout = 0;
+          next.once("error", failed);
+          try {
+            next.listen(port, host, () => {
+              next.off("error", failed);
+              next.on("error", (error) => {
+                runFork(
+                  Effect.logError("the front door's listener failed", error)
+                );
+              });
+              runFork(Effect.logInfo(`the front door listens on ${listen}`));
+              resume(Effect.succeed({ listen, server: next, sockets }));
+            });
+          } catch (error) {
+            next.off("error", failed);
+            failed(error);
+          }
+        });
 
-    // The first value is the current one, then every accepted change.
-    const follow = (next: Current) =>
-      Effect.gen(function* moveIfNeeded() {
-        target = targetOf(next, allowed);
-        if (next.listen === (door?.listen ?? "")) {
-          return;
-        }
-        const old = door;
-        door = undefined;
-        // The old one stops taking connections first, so the new one may take its port; what
-        // is running on it finishes within its own limit, then is cut.
-        if (old !== undefined) {
-          runFork(drain(old, next.streamTotalMinutes * 60_000));
-        }
-        if (next.listen !== "") {
-          door = yield* open(next.listen);
-        }
-      });
+      // The first value is the current one, then every accepted change.
+      const follow = (next: Current) =>
+        Effect.gen(function* moveIfNeeded() {
+          target = targetOf(next, allowed);
+          if (next.listen === (door?.listen ?? "")) {
+            return;
+          }
+          const old = door;
+          door = undefined;
+          // The old one stops taking connections first, so the new one may take its port; what
+          // is running on it finishes within its own limit, then is cut.
+          if (old !== undefined) {
+            runFork(drain(old, next.streamTotalMinutes * 60_000));
+          }
+          if (next.listen !== "") {
+            door = yield* open(next.listen);
+          }
+        });
 
-    yield* Effect.addFinalizer(() =>
-      door === undefined ? Effect.void : drain(door, SHUTDOWN_GRACE_MS)
-    );
-    yield* settings.changes.pipe(Stream.runForEach(follow), Effect.forkScoped);
-  })
-);
+      yield* Effect.addFinalizer(() =>
+        door === undefined ? Effect.void : drain(door, shutdownGraceMs)
+      );
+      yield* settings.changes.pipe(
+        Stream.runForEach(follow),
+        Effect.forkScoped
+      );
+    })
+  );
+
+export const frontDoorLayer = frontDoorWith(SHUTDOWN_GRACE_MS);

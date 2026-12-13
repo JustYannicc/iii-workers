@@ -1,7 +1,6 @@
 // Shutting down while calls run: the grace lets them finish, then they are interrupted cleanly,
 // a result that arrives is a result, and the wait has a deadline.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   Duration,
@@ -15,6 +14,7 @@ import {
 } from "effect";
 import type { WideEvent } from "evlog";
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
+import { test } from "vitest";
 
 import {
   CallFailed,
@@ -94,13 +94,13 @@ const closeDuringCall = async (
   return { closedAfter, events, result };
 };
 
-await test("shutdown lets a running call finish within the grace", async () => {
+test("shutdown lets a running call finish within the grace", async () => {
   const { events, result } = await closeDuringCall(60, 10_000);
   assert.ok(result._tag === "Success");
   assert.equal(events[0]?.outcome, "success");
 });
 
-await test("shutdown interrupts a call that outlives the grace: clean failure, one warning event", async () => {
+test("shutdown interrupts a call that outlives the grace: clean failure, one warning event", async () => {
   const { events, result } = await closeDuringCall(60_000, 10);
   assert.ok(result._tag === "Failure" && result.failure instanceof CallFailed);
   assert.equal(result.failure.code, "interrupted");
@@ -110,14 +110,14 @@ await test("shutdown interrupts a call that outlives the grace: clean failure, o
   assert.equal(events[0]?.level, "warn");
 });
 
-await test("an uninterruptible call that finishes after the grace returns its result", async () => {
+test("an uninterruptible call that finishes after the grace returns its result", async () => {
   const { events, result } = await closeDuringCall(100, 10, true);
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { done: true });
   assert.equal(events[0]?.outcome, "success");
 });
 
-await test("an uninterruptible call that never ends does not hold shutdown past the deadline, and has its event", async () => {
+test("an uninterruptible call that never ends does not hold shutdown past the deadline, and has its event", async () => {
   const grace = 50;
   const { closedAfter, events, result } = await closeDuringCall(
     -1,
@@ -140,7 +140,7 @@ await test("an uninterruptible call that never ends does not hold shutdown past 
   assert.equal(at(events[0], "iii.function"), "test::slow");
 });
 
-await test("a call that arrives while the worker shuts down is answered as interrupted, with its event", async () => {
+test("a call that arrives while the worker shuts down is answered as interrupted, with its event", async () => {
   const sdk = fakeSdk();
   const events: WideEvent[] = [];
   const worker = fromClient(sdk.client, {

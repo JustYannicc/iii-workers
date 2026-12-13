@@ -1,9 +1,9 @@
 // Contracts and settings refuse schemas whose JSON form admits NaN and ±Infinity, and a contract
 // refuses a `refuses` that is not on a write marked onBehalf.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Schema } from "effect";
+import { test } from "vitest";
 
 import { defineFunction, defineSettings } from "../src/index.ts";
 import type { OnBehalf } from "../src/index.ts";
@@ -15,7 +15,7 @@ const Bad = Schema.Struct({ amount: Schema.Number });
 const advice =
   /admits NaN and ±Infinity at .*amount.*use Schema\.Finite, or Schema\.Int/u;
 
-await test("a contract with Schema.Number anywhere is refused, with what to use instead", () => {
+test("a contract with Schema.Number anywhere is refused, with what to use instead", () => {
   for (const place of ["input", "output", "error"] as const) {
     assert.throws(
       () =>
@@ -33,21 +33,21 @@ await test("a contract with Schema.Number anywhere is refused, with what to use 
                 })
               : Bad,
         }),
-      (error: unknown) =>
-        error instanceof Error &&
-        error.message.startsWith(`test::${place} ${place}:`) &&
-        advice.test(error.message)
+      (thrown: unknown) =>
+        thrown instanceof Error &&
+        thrown.message.startsWith(`test::${place} ${place}:`) &&
+        advice.test(thrown.message)
     );
   }
 });
 
-await test("a contract with Schema.Finite and Schema.Int is accepted", () => {
+test("a contract with Schema.Finite and Schema.Int is accepted", () => {
   assert.doesNotThrow(() =>
     defineFunction({ description: "x", id: "test::ok", input: Ok, output: Ok })
   );
 });
 
-await test("settings with Schema.Number are refused the same way", () => {
+test("settings with Schema.Number are refused the same way", () => {
   assert.throws(
     () =>
       defineSettings({
@@ -59,7 +59,7 @@ await test("settings with Schema.Number are refused the same way", () => {
           ),
         }),
       }),
-    (error: unknown) => error instanceof Error && advice.test(error.message)
+    (thrown: unknown) => thrown instanceof Error && advice.test(thrown.message)
   );
   assert.doesNotThrow(() =>
     defineSettings({
@@ -86,7 +86,7 @@ const marked = (fields: {
     ...fields,
   });
 
-await test("refuses is kept beside every onBehalf mark, and stays off the registration", () => {
+test("refuses is kept beside every onBehalf mark, and stays off the registration", () => {
   for (const onBehalf of [
     "spends",
     "sends",
@@ -102,7 +102,7 @@ await test("refuses is kept beside every onBehalf mark, and stays off the regist
   assert.equal(marked({ onBehalf: "nobody_else" }).onBehalf, "nobody_else");
 });
 
-await test("approvedBy names the hub of a send, spend or physical act, and is kept", () => {
+test("approvedBy names the hub of a send, spend or physical act, and is kept", () => {
   for (const onBehalf of ["spends", "sends", "acts_physically"] as const) {
     assert.equal(
       marked({ approvedBy: "hub::send", onBehalf }).approvedBy,
@@ -112,7 +112,7 @@ await test("approvedBy names the hub of a send, spend or physical act, and is ke
   assert.equal(marked({ onBehalf: "sends" }).approvedBy, undefined);
 });
 
-await test("approvedBy on any other mark, without a mark, or blank, is refused", () => {
+test("approvedBy on any other mark, without a mark, or blank, is refused", () => {
   const other =
     /test::order: approvedBy is only for a write marked onBehalf "spends", "sends" or "acts_physically"/u;
   for (const onBehalf of ["sends_to_person", "nobody_else"] as const) {
@@ -129,7 +129,7 @@ await test("approvedBy on any other mark, without a mark, or blank, is refused",
   );
 });
 
-await test("refuses on a readOnly function, without a mark, or without a reason, is refused", () => {
+test("refuses on a readOnly function, without a mark, or without a reason, is refused", () => {
   const refused =
     /test::order: refuses is only for a write, marked onBehalf as what it would be; never for one that is readOnly or unmarked/u;
   assert.throws(() => marked({ refuses: "Not built" }), refused);

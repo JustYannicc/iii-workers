@@ -6,12 +6,12 @@ import { once } from "node:events";
 import { readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
-import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { Effect, Layer, Option, Schema } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { afterAll, test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { KEEP_ALIVE } from "../src/account-functions.ts";
@@ -300,7 +300,7 @@ const reachable = (
   return seen;
 };
 
-await test("only the gate opens a tab or sends a request to a site", () => {
+test("only the gate opens a tab or sends a request to a site", () => {
   const files = sources();
   assert.ok(
     files.some((f) => f.file === "gate.ts"),
@@ -313,7 +313,7 @@ await test("only the gate opens a tab or sends a request to a site", () => {
   assert.deepEqual(strays(files.filter((f) => !isTesting(f.file))), []);
 });
 
-await test("the worker and the entries other workers import never load the testing modules", () => {
+test("the worker and the entries other workers import never load the testing modules", () => {
   const files = sources();
   assert.deepEqual(intoTesting(files), []);
   // What the bundle runs and what the package hands out, `./testing` aside.
@@ -344,7 +344,7 @@ await test("the worker and the entries other workers import never load the testi
 
 const caught = (file: string, text: string) => strays([{ file, text }]);
 
-await test("the scan catches the ways round it", () => {
+test("the scan catches the ways round it", () => {
   const refused = [
     ["calls.ts", 'import { type Tab, Browser as B } from "./browser.ts";'],
     ["calls.ts", 'import * as tabs from "./browser.ts";'],
@@ -383,7 +383,7 @@ const away: Settings["routes"] = {
   "stand-in/personal": { egress: "home", runs_on: "engine" },
 };
 
-await test("the gate itself: no tab, no call, no file for an account whose route is not available", async () => {
+test("the gate itself: no tab, no call, no file for an account whose route is not available", async () => {
   const browser = fakeBrowser();
   const env = Layer.mergeAll(
     browser.layer,
@@ -486,7 +486,7 @@ const sendsNothing = new Set([
   signOut.id,
 ]);
 
-await test("every function the worker registers is either one that reaches a site or one that sends nothing", () => {
+test("every function the worker registers is either one that reaches a site or one that sends nothing", () => {
   const registered = [
     ...contractsIn(contracts, "web-sessions::").map((c) => c.id),
     // The hourly job: a schedule, not a contract.
@@ -544,8 +544,7 @@ const unroutable = [
 ];
 
 for (const { described, routes, why } of unroutable) {
-  // oxlint-disable-next-line no-await-in-loop -- node:test runs top-level tests one after another
-  await test(`every function that reaches a site refuses when ${why}, with no tab and no request`, async () => {
+  test(`every function that reaches a site refuses when ${why}, with no tab and no request`, async () => {
     const h = harness({ settings: { routes }, vault });
     const sent = site.requests.length;
     const result = await h.run(
@@ -742,8 +741,7 @@ const changedDuring = async (c: ChangedDuring, change: boolean) => {
 };
 
 for (const c of changes) {
-  // oxlint-disable-next-line no-await-in-loop -- node:test runs top-level tests one after another
-  await test(`a route changed during the call stops it at the gate: ${c.path}`, async () => {
+  test(`a route changed during the call stops it at the gate: ${c.path}`, async () => {
     const seen = await changedDuring(c, true);
     assert.ok(
       seen.fired,
@@ -760,7 +758,7 @@ for (const c of changes) {
   });
 }
 
-await test("without the change, each of those calls reaches the site: the cases above stop at the gate, not before it", async () => {
+test("without the change, each of those calls reaches the site: the cases above stop at the gate, not before it", async () => {
   for (const c of changes) {
     // oxlint-disable-next-line no-await-in-loop -- the cases share the stand-in, one at a time
     const seen = await changedDuring(c, false);
@@ -780,5 +778,8 @@ await test("without the change, each of those calls reaches the site: the cases 
   }
 });
 
-fileHost.close();
-await site.close();
+// After every test: Vitest runs top-level code while it collects the tests, before any runs.
+afterAll(async () => {
+  fileHost.close();
+  await site.close();
+});

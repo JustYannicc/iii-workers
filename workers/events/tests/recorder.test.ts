@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test, vi } from "vitest";
 
 import { makeIntake } from "../src/intake.ts";
 import type { RecorderSettings } from "../src/intake.ts";
@@ -40,7 +41,7 @@ const intakeOn = (
   return { clock, current, flushAll, intake };
 };
 
-await test("only a record marked as a wide event with a JSON object for a body is one", () => {
+test("only a record marked as a wide event with a JSON object for a body is one", () => {
   const event = { action: "shop::buy", order: { id: 7 } };
   const record = logRecord(event, NOON - 5000);
   assert.deepEqual(wideEventOf(record, RULES), {
@@ -71,7 +72,7 @@ await test("only a record marked as a wide event with a JSON object for a body i
   }
 });
 
-await test("an event's time is the record's, else the event's own, else now; never far ahead", () => {
+test("an event's time is the record's, else the event's own, else now; never far ahead", () => {
   const marked = { attributes: { "evlog.wide_event": true } };
   assert.equal(
     timeOf({ ...marked, body: '{"timestamp":"2026-12-04T11:00:00.000Z"}' }),
@@ -82,13 +83,13 @@ await test("an event's time is the record's, else the event's own, else now; nev
   assert.equal(timeOf(logRecord({}, NOON + DAY)), NOON);
 });
 
-await test("records are stored without their never-stored fields; the rest is counted and left", (t) => {
+test("records are stored without their never-stored fields; the rest is counted and left", (t) => {
   const store = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
-  t.after(store.close);
+  t.onTestFinished(store.close);
   const { flushAll, intake } = intakeOn(store);
   intake.accept(
     logRecord(
@@ -130,13 +131,13 @@ await test("records are stored without their never-stored fields; the rest is co
   assert.equal(intake.counts().state, "recording");
 });
 
-await test("with recording switched off nothing is stored, and the recorder says paused", (t) => {
+test("with recording switched off nothing is stored, and the recorder says paused", (t) => {
   const store = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
-  t.after(store.close);
+  t.onTestFinished(store.close);
   const { flushAll, intake } = intakeOn(store, { record: false });
   intake.accept(logRecord({ a: 1 }, NOON));
   flushAll();
@@ -145,13 +146,13 @@ await test("with recording switched off nothing is stored, and the recorder says
   assert.equal(intake.counts().received, 1);
 });
 
-await test("catching up stores what did not arrive live and nothing twice", (t) => {
+test("catching up stores what did not arrive live and nothing twice", (t) => {
   const store = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
-  t.after(store.close);
+  t.onTestFinished(store.close);
   const { flushAll, intake } = intakeOn(store);
   const records = Array.from({ length: 6 }, (_, index) =>
     logRecord({ n: index, spanId: `s${index}` }, NOON - index * 1000)
@@ -172,13 +173,13 @@ await test("catching up stores what did not arrive live and nothing twice", (t) 
   assert.equal(store.writer.span().events, 6);
 });
 
-await test("events older than the retention are removed, the rest kept", (t) => {
+test("events older than the retention are removed, the rest kept", (t) => {
   const store = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
-  t.after(store.close);
+  t.onTestFinished(store.close);
   const { clock, flushAll, intake } = intakeOn(store, { retentionDays: 2 });
   for (let hours = 0; hours < 72; hours += 1) {
     intake.accept(logRecord({ hours }, NOON - hours * 3_600_000));
@@ -199,13 +200,13 @@ await test("events older than the retention are removed, the rest kept", (t) => 
   assert.equal(store.writer.span().events, 25);
 });
 
-await test("at the size limit the oldest events make room; the newest are all there", (t) => {
+test("at the size limit the oldest events make room; the newest are all there", (t) => {
   const store = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
-  t.after(store.close);
+  t.onTestFinished(store.close);
   const { flushAll, intake } = intakeOn(store, { maxMegabytes: 16 });
   const filler = "x".repeat(4000);
   // About 30 MB of events into a 16 MB store.
@@ -231,13 +232,13 @@ await test("at the size limit the oldest events make room; the newest are all th
   );
 });
 
-await test("more waiting than the recorder holds is dropped and counted, never thrown", (t) => {
+test("more waiting than the recorder holds is dropped and counted, never thrown", (t) => {
   const store = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
-  t.after(store.close);
+  t.onTestFinished(store.close);
   const { flushAll, intake } = intakeOn(store);
   for (let index = 0; index < 20_010; index += 1) {
     intake.accept(logRecord({ n: index }, NOON - index));
@@ -248,23 +249,22 @@ await test("more waiting than the recorder holds is dropped and counted, never t
   assert.equal(store.writer.span().events, 20_000);
 });
 
-await test("a store that refuses a write loses that batch, says so, and takes the next", (t) => {
+test("a store that refuses a write loses that batch, says so, and takes the next", (t) => {
   const store = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
   const { flushAll, intake } = intakeOn(store);
-  const said = t.mock.method(console, "error", () => {
-    // Quiet.
+  // Watched, not replaced: what the store says still reaches stderr.
+  const said = vi.spyOn(console, "error");
+  t.onTestFinished(() => {
+    said.mockRestore();
   });
   store.close();
   intake.accept(logRecord({ a: 1 }, NOON));
   assert.doesNotThrow(flushAll);
   assert.equal(intake.counts().dropped, 1);
   assert.equal(intake.prune(), false);
-  assert.match(
-    String(said.mock.calls[0]?.arguments[0]),
-    /1 events not stored/u
-  );
+  assert.match(String(said.mock.calls[0]?.[0]), /1 events not stored/u);
 });

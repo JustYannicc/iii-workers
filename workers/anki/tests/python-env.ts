@@ -4,7 +4,8 @@
 // environment fails the run instead of skipping.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { machine, pythonCommand } from "../src/machine.ts";
 
@@ -56,14 +57,16 @@ export const uvMissing = (): string | undefined =>
 export const needs = async (
   name: string,
   missing: string | undefined,
-  suite: () => Promise<void>
+  suite: () => void | Promise<void>
 ) => {
   if (missing === undefined) {
     await suite();
   } else if (process.env.CI === undefined) {
-    await test(name, { skip: missing });
+    test(name, (context) => {
+      context.skip(missing);
+    });
   } else {
-    await test(name, () => {
+    test(name, () => {
       throw new Error(
         `${missing} (CI builds it before the tests; it must be there)`
       );

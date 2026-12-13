@@ -1,12 +1,12 @@
 // toIIIStream and fromIIIStream without an engine: an InputStream reads its source in memory, so
 // values round-trip, cross serve and call on the stand-in worker, and the line framing is tested.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Cause, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
 import type { WideEvent } from "evlog";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import { InputStream } from "iii-sdk";
+import { test } from "vitest";
 
 import { fromIIIStream, IIIStream, toIIIStream } from "../src/stream.ts";
 import { testWorker } from "./support/test-worker.ts";
@@ -37,7 +37,7 @@ const encoder = new TextEncoder();
 const numbers = (chunks: readonly (string | Uint8Array)[]) =>
   fromIIIStream(InputStream.from(chunks), { schema: Schema.Finite });
 
-await test("typed values round-trip, dates and newlines in strings included", async () => {
+test("typed values round-trip, dates and newlines in strings included", async () => {
   const back = await Effect.runPromise(
     Effect.gen(function* roundTrip() {
       const input = yield* toIIIStream(Stream.fromIterable(readings), options);
@@ -92,7 +92,7 @@ const functions = serve(
   )
 );
 
-await test("a stream crosses serve and call as a result and as a payload", async () => {
+test("a stream crosses serve and call as a result and as a payload", async () => {
   const outcome = await Effect.runPromise(
     Effect.gen(function* acrossCalls() {
       const { readings: stream } = yield* call(produce, { count: 100 });
@@ -114,7 +114,7 @@ await test("a stream crosses serve and call as a result and as a payload", async
   assert.ok(!shown.includes("readings"), shown);
 });
 
-await test("a reader that stops early interrupts the writer", async () => {
+test("a reader that stops early interrupts the writer", async () => {
   const seen = { finalized: false, pulled: 0 };
   const taken = await Effect.runPromise(
     Effect.gen(function* takeTen() {
@@ -147,7 +147,7 @@ await test("a reader that stops early interrupts the writer", async () => {
   assert.ok(seen.pulled < 100, `pulled ${seen.pulled}`);
 });
 
-await test("a failing writer fails the reader with StreamFailed", async () => {
+test("a failing writer fails the reader with StreamFailed", async () => {
   const exit = await Effect.runPromiseExit(
     Effect.gen(function* failing() {
       const source = Stream.concat(
@@ -163,7 +163,7 @@ await test("a failing writer fails the reader with StreamFailed", async () => {
   assert.equal(failureOf(exit)._tag, "StreamFailed");
 });
 
-await test("lines split across chunks, inside a character, decode whole", async () => {
+test("lines split across chunks, inside a character, decode whole", async () => {
   const text = `${JSON.stringify("grüße ✓")}\n${JSON.stringify("🙂")}\n42\n`;
   const bytes = encoder.encode(text);
   // One byte per chunk splits every line and every multi-byte character.
@@ -178,7 +178,7 @@ await test("lines split across chunks, inside a character, decode whole", async 
   assert.deepEqual(back, ["grüße ✓", "🙂", 42]);
 });
 
-await test("an empty stream is no values; a last line needs no newline", async () => {
+test("an empty stream is no values; a last line needs no newline", async () => {
   assert.deepEqual(await Effect.runPromise(Stream.runCollect(numbers([]))), []);
   assert.deepEqual(
     await Effect.runPromise(Stream.runCollect(numbers(["1\n2\r\n", "\n3"]))),
@@ -186,7 +186,7 @@ await test("an empty stream is no values; a last line needs no newline", async (
   );
 });
 
-await test("an iii stream read a second time fails instead of ending empty", async () => {
+test("an iii stream read a second time fails instead of ending empty", async () => {
   const input = InputStream.from(["1\n2\n"]);
   const values = fromIIIStream(input, { schema: Schema.Finite });
   assert.deepEqual(await Effect.runPromise(Stream.runCollect(values)), [1, 2]);
@@ -202,7 +202,7 @@ await test("an iii stream read a second time fails instead of ending empty", asy
   assert.equal(other.code, "STREAM_IN_USE");
 });
 
-await test("a line that does not decode fails with invalid_value after the ones before", async () => {
+test("a line that does not decode fails with invalid_value after the ones before", async () => {
   const seen: number[] = [];
   const exit = await Effect.runPromiseExit(
     numbers(["1\n2\n", "{oops\n4\n"]).pipe(

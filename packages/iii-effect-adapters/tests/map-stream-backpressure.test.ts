@@ -3,11 +3,11 @@
 // ends when the reader stops, is interrupted, or the writer fails. On an engine the buffers in
 // between add tens of MiB of lead; live/map-stream-backpressure.ts measures that.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Exit, Fiber, Layer, Schema, Stream } from "effect";
 import type { WideEvent } from "evlog";
 import { call, defineFunction, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import { fromIIIStream, IIIStream, toIIIStream } from "../src/stream.ts";
 import { testWorker } from "./support/test-worker.ts";
@@ -48,7 +48,7 @@ const counted = (count: number, { oneByOne = true, failAt = 0 } = {}) => {
   return { seen, stream };
 };
 
-await test("a slow reader holds the writer one item ahead: nothing is pulled before it is asked for", async () => {
+test("a slow reader holds the writer one item ahead: nothing is pulled before it is asked for", async () => {
   const { seen, stream } = counted(10_000);
   const leads = await Effect.runPromise(
     Effect.gen(function* slowReader() {
@@ -74,7 +74,7 @@ await test("a slow reader holds the writer one item ahead: nothing is pulled bef
   assert.ok(Math.max(...leads) <= 1, `lead ${Math.max(...leads)}`);
 });
 
-await test("the source is pulled a chunk at a time: a generator under Stream.fromIterable runs 4,096 items ahead", async () => {
+test("the source is pulled a chunk at a time: a generator under Stream.fromIterable runs 4,096 items ahead", async () => {
   let pulled = 0;
   const source = function* source() {
     for (let i = 1; i <= 10_000; i += 1) {
@@ -100,7 +100,7 @@ await test("the source is pulled a chunk at a time: a generator under Stream.fro
   assert.deepEqual(pulledAtRead, [4096, 4096, 4096]);
 });
 
-await test("a reader that stops early ends the writer's stream as a success, not an interruption", async () => {
+test("a reader that stops early ends the writer's stream as a success, not an interruption", async () => {
   const { seen, stream } = counted(100_000);
   await Effect.runPromise(
     Effect.gen(function* stopEarly() {
@@ -119,7 +119,7 @@ await test("a reader that stops early ends the writer's stream as a success, not
   assert.ok(seen.written <= 11, `wrote ${seen.written}`);
 });
 
-await test("an interrupted reader ends the writer's stream, again as a success", async () => {
+test("an interrupted reader ends the writer's stream, again as a success", async () => {
   const { seen, stream } = counted(100_000);
   await Effect.runPromise(
     Effect.gen(function* interruptReader() {
@@ -150,7 +150,7 @@ await test("an interrupted reader ends the writer's stream, again as a success",
   assert.ok(seen.written < 100, `wrote ${seen.written}`);
 });
 
-await test("a failing writer ends its own stream as a failure; the reader gets StreamFailed after what came before", async () => {
+test("a failing writer ends its own stream as a failure; the reader gets StreamFailed after what came before", async () => {
   const { seen, stream } = counted(1000, { failAt: 501 });
   const outcome = await Effect.runPromise(
     Effect.gen(function* failing() {
@@ -179,7 +179,7 @@ const numbers = defineFunction({
   output: Schema.Struct({ items: IIIStream }),
 });
 
-await test("the writer's wide event is written before the reader reads anything, and says success whatever the stream does", async () => {
+test("the writer's wide event is written before the reader reads anything, and says success whatever the stream does", async () => {
   const events: WideEvent[] = [];
   const { seen, stream } = counted(1000, { failAt: 501 });
   const worker = serve(

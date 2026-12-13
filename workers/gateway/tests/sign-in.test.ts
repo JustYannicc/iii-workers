@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { call, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import {
   SignInRefused,
@@ -16,7 +16,7 @@ import { REDIRECT, noFileNameOrCode } from "./account-action-fixtures.ts";
 import { FIXTURE_NOW } from "./fixtures.ts";
 import { harness } from "./harness.ts";
 
-await test("a sign-in starts at the vendor's address with is_webui, and finishes with the browser's address", async () => {
+test("a sign-in starts at the vendor's address with is_webui, and finishes with the browser's address", async () => {
   const { eventsOf, run, seen } = harness({
     "anthropic-auth-url": {
       body: {
@@ -58,7 +58,7 @@ await test("a sign-in starts at the vendor's address with is_webui, and finishes
   }
 });
 
-await test("a device-flow sign-in returns its code and says it is a device flow", async () => {
+test("a device-flow sign-in returns its code and says it is a device flow", async () => {
   const { run } = harness({
     "xai-auth-url": {
       body: {
@@ -82,7 +82,7 @@ await test("a device-flow sign-in returns its code and says it is a device flow"
   });
 });
 
-await test("a callback the proxy refuses is SignInRefused with its reason, and its event keeps no code", async () => {
+test("a callback the proxy refuses is SignInRefused with its reason, and its event keeps no code", async () => {
   const { eventsOf, run } = harness({
     "oauth-callback": {
       body: { error: `invalid redirect_url ${REDIRECT}`, status: "error" },
@@ -107,7 +107,7 @@ await test("a callback the proxy refuses is SignInRefused with its reason, and i
   noFileNameOrCode(JSON.stringify(event));
 });
 
-await test("a status check reads get-auth-status with the state, and cancel deletes the session", async () => {
+test("a status check reads get-auth-status with the state, and cancel deletes the session", async () => {
   const { run, seen } = harness({
     "get-auth-status": { body: { status: "wait" } },
     "oauth-session": { body: { cancelled: true, status: "ok" } },
@@ -126,7 +126,7 @@ await test("a status check reads get-auth-status with the state, and cancel dele
   assert.equal(remove?.url.searchParams.get("state"), "st-3");
 });
 
-await test("an empty or blank state is refused before the proxy is asked", async () => {
+test("an empty or blank state is refused before the proxy is asked", async () => {
   const { run, seen } = harness({
     "get-auth-status": { body: { status: "ok" } },
   });
@@ -145,7 +145,7 @@ await test("an empty or blank state is refused before the proxy is asked", async
   assert.deepEqual(seen, []);
 });
 
-await test("a completed sign-in the proxy could not verify or adopt is an error with the reason", async () => {
+test("a completed sign-in the proxy could not verify or adopt is an error with the reason", async () => {
   const cases = [
     [
       {
@@ -187,7 +187,7 @@ await test("a completed sign-in the proxy could not verify or adopt is an error 
   }
 });
 
-await test("a finish the proxy calls already completed reads the status, and ok is ok", async () => {
+test("a finish the proxy calls already completed reads the status, and ok is ok", async () => {
   const conflict = {
     body: { error: "oauth flow is already completed", status: "error" },
     status: 409,
@@ -228,7 +228,7 @@ await test("a finish the proxy calls already completed reads the status, and ok 
   assert.equal(refused.failure.reason, "unknown or expired state");
 });
 
-await test("a sign-in the proxy did not save is an error, not ok", async () => {
+test("a sign-in the proxy did not save is an error, not ok", async () => {
   const { run } = harness({
     "get-auth-status": { body: { auth_id: "a-1", saved: false, status: "ok" } },
   });
@@ -240,7 +240,7 @@ await test("a sign-in the proxy did not save is an error, not ok", async () => {
   });
 });
 
-await test("status never nudges balance and a completed device sign-in started by the write does", async () => {
+test("status never nudges balance and a completed device sign-in started by the write does", async () => {
   const nudges: string[] = [];
   const stub = harness(
     {

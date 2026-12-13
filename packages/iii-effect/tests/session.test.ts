@@ -1,11 +1,11 @@
 // A session: one wide event for a unit that spans several invocations, kept in iii's state
 // worker (here its in-memory twin) so a restart continues it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Cause, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
+import { test } from "vitest";
 
 import {
   CallFailed,
@@ -71,7 +71,7 @@ const repliesIn = (events: readonly WideEvent[], key: string) =>
       event.action === "test::reply" && at(event, "session.thread.key") === key
   );
 
-await test("invocations under one key build one session event, linked both ways by trace id", async () => {
+test("invocations under one key build one session event, linked both ways by trace id", async () => {
   const events: WideEvent[] = [];
   await Effect.runPromise(
     Effect.gen(function* conversation() {
@@ -106,7 +106,7 @@ await test("invocations under one key build one session event, linked both ways 
   }
 });
 
-await test("a restart continues the session under the same id", async () => {
+test("a restart continues the session under the same id", async () => {
   const state = memoryState();
   const before: WideEvent[] = [];
   await Effect.runPromise(
@@ -131,7 +131,7 @@ await test("a restart continues the session under the same id", async () => {
   assert.equal(traces.length, 3);
 });
 
-await test("a session nobody touches for the idle time is emitted, also by a later process", async () => {
+test("a session nobody touches for the idle time is emitted, also by a later process", async () => {
   const state = memoryState();
   const events: WideEvent[] = [];
   await Effect.runPromise(
@@ -175,7 +175,7 @@ await test("a session nobody touches for the idle time is emitted, also by a lat
   assert.deepEqual(at(resumed[0], "thread"), { lastText: "back again" });
 });
 
-await test("fields that would pass the size cap are not stored, and the invocation is told", async () => {
+test("fields that would pass the size cap are not stored, and the invocation is told", async () => {
   const events: WideEvent[] = [];
   const big = "x".repeat(MAX_SESSION_BYTES);
   await Effect.runPromise(
@@ -201,7 +201,7 @@ const broken: MemoryState = (functionId, payload) => {
   return memoryState()(functionId, payload);
 };
 
-await test("a state worker that throws answers the call with CallFailed, not a defect", async () => {
+test("a state worker that throws answers the call with CallFailed, not a defect", async () => {
   const exit = await Effect.runPromise(
     Effect.exit(
       call(stateGet, { key: "k", scope: "s" }).pipe(

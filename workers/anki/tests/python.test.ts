@@ -13,7 +13,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { ANKI_VERSION, machine } from "../src/machine.ts";
 import { needs, pythonMissing, uvMissing } from "./python-env.ts";
@@ -26,13 +27,13 @@ const packages = lock
   .split(/\n(?=[a-z])/u)
   .filter((entry) => /^[a-z]/u.test(entry));
 
-await test("the lock pins Anki at the version the worker is built for", () => {
+test("the lock pins Anki at the version the worker is built for", () => {
   assert.ok(
     packages.some((entry) => entry.startsWith(`anki==${ANKI_VERSION} `))
   );
 });
 
-await test("every package in the lock has an exact version and a hash", () => {
+test("every package in the lock has an exact version and a hash", () => {
   assert.ok(packages.length > 1);
   for (const entry of packages) {
     assert.match(entry, /^[a-z0-9._-]+==[^\s;]+/u, entry.split("\n")[0]);
@@ -122,9 +123,9 @@ const tryInstalls = (): Installs => {
 await needs(
   "the installer refuses a wrong or missing hash, offline",
   pythonMissing() ?? uvMissing(),
-  async () => {
+  () => {
     const installs = tryInstalls();
-    await test("the installer refuses a wrong or missing hash, offline", () => {
+    test("the installer refuses a wrong or missing hash, offline", () => {
       assert.equal(installs.made.status, 0, installs.made.stderr);
       assert.equal(installs.venv.status, 0, installs.venv.stderr);
       assert.notEqual(installs.wrong.status, 0, "a wrong hash was installed");

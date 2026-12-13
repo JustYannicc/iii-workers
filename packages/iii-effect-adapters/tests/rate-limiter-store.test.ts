@@ -1,8 +1,7 @@
-/* oxlint-disable no-await-in-loop -- node:test runs these cases one after another on purpose. */
+/* oxlint-disable no-await-in-loop -- these cases run one after another on purpose. */
 // RateLimiterStore on an in-memory state worker: Effect's own RateLimiter suite on TestClock, a
 // limit shared exactly by two workers, the bound on lost races, and error mapping.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Cause, Duration, Effect, Exit, Layer, Option, Schema } from "effect";
 import { RateLimiter } from "effect/persistence";
@@ -10,6 +9,7 @@ import { TestClock } from "effect/testing";
 import { CallFailed, memoryState } from "iii-effect";
 import type { IIIWorker, MemoryState } from "iii-effect";
 import { stateGet, stateSwap } from "iii-effect/state";
+import { test } from "vitest";
 
 import { layer } from "../src/rate-limiter-store.ts";
 import type { Options } from "../src/rate-limiter-store.ts";
@@ -33,11 +33,8 @@ const inMemory = (state: MemoryState = memoryState()) => testWorker({ state });
 type Limited = RateLimiter.RateLimiter | RateLimiter.RateLimiterStore;
 
 // Each case gets a fresh state worker and a TestClock at 0.
-const timed = async (
-  name: string,
-  body: Effect.Effect<void, unknown, Limited>
-) => {
-  await test(name, async () => {
+const timed = (name: string, body: Effect.Effect<void, unknown, Limited>) => {
+  test(name, async () => {
     await Effect.runPromise(
       body.pipe(Effect.provide(limiterOnTestClock(inMemory())))
     );
@@ -88,7 +85,7 @@ for (const [tokens, expected] of [
   [1, [0, "RateLimitExceeded", "RateLimitExceeded"]],
   [0.75, [0.25, "RateLimitExceeded", "RateLimitExceeded"]],
 ] as const) {
-  await timed(
+  timed(
     `fixed window keeps remaining capacity and rejects excess at cost ${tokens}`,
     Effect.gen(function* fixedCost() {
       const limiter = yield* RateLimiter.make;
@@ -111,7 +108,7 @@ for (const [tokens, expected] of [
   );
 }
 
-await timed(
+timed(
   "fixed window keeps fractional delay reservations",
   Effect.gen(function* fixedDelay() {
     const limiter = yield* RateLimiter.make;
@@ -136,7 +133,7 @@ await timed(
   })
 );
 
-await timed(
+timed(
   "fixed window caps a zero limit and leaves an undefined limit uncapped",
   Effect.gen(function* fixedZero() {
     const store = yield* RateLimiter.RateLimiterStore;
@@ -159,7 +156,7 @@ await timed(
   })
 );
 
-await timed(
+timed(
   "fixed window fail mode keeps one full-window lifetime",
   Effect.gen(function* fixedLifetime() {
     const limiter = yield* RateLimiter.make;
@@ -193,7 +190,7 @@ for (const onExceeded of ["fail", "delay"] as const) {
     [59_000, 2, 61_000, 361_000],
     [119_000, 2, 1000, 301_000],
   ] as const) {
-    await timed(
+    timed(
       `token bucket ${onExceeded}: ${tokens} tokens after ${elapsed}ms waits ${wait}ms`,
       Effect.gen(function* bucketTiming() {
         const limiter = yield* RateLimiter.make;
@@ -225,7 +222,7 @@ for (const onExceeded of ["fail", "delay"] as const) {
     );
   }
 
-  await timed(
+  timed(
     `token bucket ${onExceeded}: resetAfter counts elapsed time`,
     Effect.gen(function* bucketReset() {
       const limiter = yield* RateLimiter.make;
@@ -252,7 +249,7 @@ for (const onExceeded of ["fail", "delay"] as const) {
     [1, "61 seconds"],
     [5, "359 seconds"],
   ] as const) {
-    await timed(
+    timed(
       `token bucket ${onExceeded}: restarts the refill interval after ${idle} idle`,
       Effect.gen(function* bucketIdle() {
         const limiter = yield* RateLimiter.make;
@@ -278,7 +275,7 @@ for (const onExceeded of ["fail", "delay"] as const) {
     );
   }
 
-  await timed(
+  timed(
     `token bucket ${onExceeded}: fractional costs reset at the next whole-token refill`,
     Effect.gen(function* bucketFractionReset() {
       const limiter = yield* RateLimiter.make;
@@ -297,7 +294,7 @@ for (const onExceeded of ["fail", "delay"] as const) {
   );
 }
 
-await timed(
+timed(
   "token bucket restarts the interval after a zero-token call",
   Effect.gen(function* bucketZero() {
     const limiter = yield* RateLimiter.make;
@@ -313,7 +310,7 @@ await timed(
 );
 
 for (const allowOverflow of [false, true]) {
-  await timed(
+  timed(
     `token bucket keeps signed fractional counts with allowOverflow=${allowOverflow}`,
     Effect.gen(function* bucketSigned() {
       const store = yield* RateLimiter.RateLimiterStore;
@@ -337,7 +334,7 @@ for (const allowOverflow of [false, true]) {
   );
 }
 
-await timed(
+timed(
   "token bucket keeps accumulated fractional balances",
   Effect.gen(function* bucketAccumulate() {
     const limiter = yield* RateLimiter.make;
@@ -356,7 +353,7 @@ await timed(
   })
 );
 
-await timed(
+timed(
   "token bucket rejects a fractional deficit until the whole-token refill",
   Effect.gen(function* bucketDeficit() {
     const limiter = yield* RateLimiter.make;
@@ -381,7 +378,7 @@ await timed(
   })
 );
 
-await timed(
+timed(
   "token bucket delay reservations wait for enough whole-token refills",
   Effect.gen(function* bucketReservations() {
     const limiter = yield* RateLimiter.make;
@@ -403,7 +400,7 @@ await timed(
   })
 );
 
-await timed(
+timed(
   "token bucket keeps fractional elapsed milliseconds",
   Effect.gen(function* bucketElapsed() {
     const store = yield* RateLimiter.RateLimiterStore;
@@ -424,7 +421,7 @@ await timed(
   })
 );
 
-await timed(
+timed(
   "token bucket failed retries reserve nothing",
   Effect.gen(function* bucketFailedRetries() {
     const limiter = yield* RateLimiter.make;
@@ -441,7 +438,7 @@ await timed(
   })
 );
 
-await timed(
+timed(
   "token bucket delay reservations keep the partial refill interval",
   Effect.gen(function* bucketPartial() {
     const limiter = yield* RateLimiter.make;
@@ -455,7 +452,7 @@ await timed(
   })
 );
 
-await timed(
+timed(
   "a key ending in :refill does not refill another key",
   Effect.gen(function* isolation() {
     const limiter = yield* RateLimiter.make;
@@ -485,7 +482,7 @@ await timed(
   })
 );
 
-await timed(
+timed(
   "adaptive limiting fails with a store error",
   Effect.gen(function* adaptive() {
     const limiter = yield* RateLimiter.make;
@@ -521,7 +518,7 @@ const burst = (algorithm: "fixed-window" | "token-bucket", n: number) =>
     return results.filter((r) => typeof r === "number").length;
   });
 
-await test("two workers over one state worker share a limit of 30 exactly", async () => {
+test("two workers over one state worker share a limit of 30 exactly", async () => {
   const shared = memoryState();
   // Each on a clock that stands still: a token bucket refills one token every 2 s, which a slow
   // burst would reach in real time.
@@ -569,7 +566,7 @@ const countingState = (
   return { seen, state: testWorker({ state }) };
 };
 
-await test("a consume that keeps losing gives up after maxAttempts with a store error", async () => {
+test("a consume that keeps losing gives up after maxAttempts with a store error", async () => {
   const { seen, state } = countingState({ lose: true });
   const exit = await Effect.runPromiseExit(
     Effect.service(RateLimiter.RateLimiterStore).pipe(
@@ -591,7 +588,7 @@ await test("a consume that keeps losing gives up after maxAttempts with a store 
   assert.equal(seen.compareAndSets, 3);
 });
 
-await test("a maxAttempts that is not a positive whole number is refused when the layer is built", async () => {
+test("a maxAttempts that is not a positive whole number is refused when the layer is built", async () => {
   for (const maxAttempts of [0, -1, 2.5, Number.POSITIVE_INFINITY]) {
     const exit = await Effect.runPromiseExit(
       Effect.service(RateLimiter.RateLimiterStore).pipe(
@@ -607,7 +604,7 @@ await test("a maxAttempts that is not a positive whole number is refused when th
 
 // The in-memory state worker answers at once, so concurrent fibers never land between a read and
 // its compare-and-set; this writes in between on purpose. The live script races two processes.
-await test("a consume that loses a race starts again from the winner's record", async () => {
+test("a consume that loses a race starts again from the winner's record", async () => {
   const { seen, state } = countingState({
     interlope: JSON.stringify({ count: 29, expiresAt: 60_000 }),
   });
@@ -649,7 +646,7 @@ const fixedWindowOf = (state: MemoryState, key: string) => {
   )(found?.value);
 };
 
-await test("a consume whose compare-and-set landed but timed out counts once and succeeds", async () => {
+test("a consume whose compare-and-set landed but timed out counts once and succeeds", async () => {
   const state = memoryState();
   const { seen, state: worker } = lostAnswers(state, [1, 2]);
   const results = await Effect.runPromise(
@@ -683,7 +680,7 @@ const consumeOne = (limiter: RateLimiter.RateLimiter) =>
   });
 
 // Another worker's consume lands on top of ours before our read: ours is still found by its id.
-await test("a consume whose answer was lost counts once though another consume wrote on top of it", async () => {
+test("a consume whose answer was lost counts once though another consume wrote on top of it", async () => {
   const state = memoryState();
   const other = RateLimiter.make.pipe(
     Effect.flatMap(consumeOne),
@@ -705,7 +702,7 @@ await test("a consume whose answer was lost counts once though another consume w
 });
 
 // The compare-and-set lands only after the read-back found nothing: the retry meets our own record.
-await test("a consume whose compare-and-set lands after it was read back counts once", async () => {
+test("a consume whose compare-and-set lands after it was read back counts once", async () => {
   const state = memoryState();
   const late = landLate(stateSwap.id, stateGet.id);
   const ours = await Effect.runPromise(
@@ -753,12 +750,12 @@ const countAfterLostUnder = async (others: number) => {
   return fixedWindowOf(state, "k").count - others;
 };
 
-await test("a lost consume is found under 32 later writes and counted twice under 33", async () => {
+test("a lost consume is found under 32 later writes and counted twice under 33", async () => {
   assert.equal(await countAfterLostUnder(32), 1);
   assert.equal(await countAfterLostUnder(33), 2);
 });
 
-await test("a consume that changes nothing but who wrote last sends no compare-and-set", async () => {
+test("a consume that changes nothing but who wrote last sends no compare-and-set", async () => {
   const { seen, state } = countingState();
   await Effect.runPromise(
     Effect.service(RateLimiter.RateLimiterStore).pipe(
@@ -778,7 +775,7 @@ await test("a consume that changes nothing but who wrote last sends no compare-a
   assert.equal(seen.compareAndSets, 1);
 });
 
-await test("a record an earlier version wrote, without ids, still counts on", async () => {
+test("a record an earlier version wrote, without ids, still counts on", async () => {
   const state = memoryState();
   state(stateSwap.id, {
     key: "fixed/k",
@@ -795,7 +792,7 @@ await test("a record an earlier version wrote, without ids, still counts on", as
   assert.equal(fixedWindowOf(state, "k").count, 3);
 });
 
-await test("an engine failure is a RateLimitStoreError with the CallFailed as cause", async () => {
+test("an engine failure is a RateLimitStoreError with the CallFailed as cause", async () => {
   const exit = await Effect.runPromiseExit(
     RateLimiter.make.pipe(
       Effect.flatMap((limiter) =>

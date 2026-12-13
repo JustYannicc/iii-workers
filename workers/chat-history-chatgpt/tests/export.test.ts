@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readFileSync, truncateSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { isPart, readExport, UnreadableError } from "../src/exports.ts";
 import type { Parsed } from "../src/parse.ts";
@@ -37,7 +38,7 @@ const byId = (id: string) => {
   return found;
 };
 
-await test("keeps the branch the person last saw, not the regenerated one", () => {
+test("keeps the branch the person last saw, not the regenerated one", () => {
   const sourdough = byId("conv-sourdough");
   assert.deepEqual(
     sourdough.messages.map((m) => m.id),
@@ -51,7 +52,7 @@ await test("keeps the branch the person last saw, not the regenerated one", () =
   assert.equal(sourdough.url, "https://chatgpt.com/c/conv-sourdough");
 });
 
-await test("leaves out hidden context, reasoning, tool calls and their results", () => {
+test("leaves out hidden context, reasoning, tool calls and their results", () => {
   const all = JSON.stringify(parsed());
   for (const word of HIDDEN) {
     assert.equal(all.includes(word), false, word);
@@ -63,7 +64,7 @@ await test("leaves out hidden context, reasoning, tool calls and their results",
   assert.equal(byId("conv-taxes").archived, true);
 });
 
-await test("reads the newer shape: no children, images and voice as text, a blank title", () => {
+test("reads the newer shape: no children, images and voice as text, a blank title", () => {
   const puppy = byId("conv-puppy");
   assert.equal(puppy.title, "Untitled");
   assert.equal(
@@ -73,13 +74,13 @@ await test("reads the newer shape: no children, images and voice as text, a blan
   assert.equal(puppy.messages.length, 2);
 });
 
-await test("counts entries that are not conversations, refuses what is not a list", () => {
+test("counts entries that are not conversations, refuses what is not a list", () => {
   const result = parseConversations([...conversations(), { nope: true }, 7]);
   assert.equal(result?.skipped, 2);
   assert.equal(parseConversations({ conversations: [] }), null);
 });
 
-await test("reads a zip, deflated or stored, and split files in order", async () => {
+test("reads a zip, deflated or stored, and split files in order", async () => {
   const folder = dataDir();
   const [one, two, three] = conversations();
   zip(path.join(folder, "deflated.zip"), {
@@ -112,7 +113,7 @@ await test("reads a zip, deflated or stored, and split files in order", async ()
   }
 });
 
-await test("reads a bare conversations file, and tells a part of a split export from a whole one", async () => {
+test("reads a bare conversations file, and tells a part of a split export from a whole one", async () => {
   const folder = dataDir();
   writeFileSync(
     path.join(folder, "conversations.json"),
@@ -128,7 +129,7 @@ await test("reads a bare conversations file, and tells a part of a split export 
   assert.equal(isPart("chatgpt/export.zip"), false);
 });
 
-await test("says why an export cannot be read, without quoting it", async () => {
+test("says why an export cannot be read, without quoting it", async () => {
   const folder = dataDir();
   writeFileSync(path.join(folder, "broken.zip"), "not a zip at all");
   zip(path.join(folder, "empty.zip"), { "chat.html": "x" });
@@ -175,7 +176,7 @@ const reasonOf = async (file: string) => {
   return error.message;
 };
 
-await test("refuses a zip bomb: an entry that inflates past the size it states", async () => {
+test("refuses a zip bomb: an entry that inflates past the size it states", async () => {
   const file = lying(dataDir(), (bytes, { central }) => {
     // Both headers state 100 bytes; the deflated data holds 800 KB.
     bytes.writeUInt32LE(100, 22);
@@ -184,14 +185,14 @@ await test("refuses a zip bomb: an entry that inflates past the size it states",
   assert.match(await reasonOf(file), /inflates past the size it states/u);
 });
 
-await test("refuses an entry stated larger than the archive, before reading it", async () => {
+test("refuses an entry stated larger than the archive, before reading it", async () => {
   const file = lying(dataDir(), (bytes, { central }) => {
     bytes.writeUInt32LE(0x7f_ff_ff_ff, central + 20);
   });
   assert.match(await reasonOf(file), /stated larger than the archive/u);
 });
 
-await test("refuses a deflated entry stated larger compressed than its size allows, before reading it", async () => {
+test("refuses a deflated entry stated larger compressed than its size allows, before reading it", async () => {
   const folder = dataDir();
   const file = path.join(folder, "lying.zip");
   // Random text barely compresses: its deflated bytes stay near 200 KB.
@@ -212,7 +213,7 @@ await test("refuses a deflated entry stated larger compressed than its size allo
   );
 });
 
-await test("refuses a bare conversations file too large to read, before loading it", async () => {
+test("refuses a bare conversations file too large to read, before loading it", async () => {
   const file = path.join(dataDir(), "conversations.json");
   // A sparse 3 GiB file: nothing is written to disk, and reading it whole would fail outright.
   writeFileSync(file, "");
@@ -224,7 +225,7 @@ await test("refuses a bare conversations file too large to read, before loading 
   assert.match(error.message, /too large to read in one piece/u);
 });
 
-await test("refuses an absurd entry count or a directory past the end, before allocating", async () => {
+test("refuses an absurd entry count or a directory past the end, before allocating", async () => {
   const many = lying(dataDir(), (bytes, { end }) => {
     bytes.writeUInt16LE(60_000, end + 8);
     bytes.writeUInt16LE(60_000, end + 10);
@@ -236,7 +237,7 @@ await test("refuses an absurd entry count or a directory past the end, before al
   assert.match(await reasonOf(far), /directory does not fit/u);
 });
 
-await test("refuses entries that share bytes: one deflated stream inflated over and over", async () => {
+test("refuses entries that share bytes: one deflated stream inflated over and over", async () => {
   const folder = dataDir();
   const file = path.join(folder, "overlap.zip");
   zip(file, {

@@ -1,6 +1,7 @@
 // How the page reads limit windows and words them.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { SAMPLE_NOW, sampleList } from "../ui/fixtures/sample.ts";
 import {
@@ -21,7 +22,7 @@ import {
   windowLabel,
 } from "../ui/src/limits.ts";
 
-await test("a window's kind comes from Claude's name or Codex's minutes", () => {
+test("a window's kind comes from Claude's name or Codex's minutes", () => {
   assert.equal(windowKind({ name: "7d" }), "weekly");
   assert.equal(windowKind({ name: "5h" }), "five-hour");
   assert.equal(
@@ -41,7 +42,7 @@ await test("a window's kind comes from Claude's name or Codex's minutes", () => 
   );
 });
 
-await test("window labels say the length, and which model a scoped one is for", () => {
+test("window labels say the length, and which model a scoped one is for", () => {
   assert.equal(windowLabel({ name: "7d" }), "Weekly");
   assert.equal(windowLabel({ name: "primary", windowMinutes: 300 }), "5-hour");
   assert.equal(windowLabel({ name: "7d_oi" }), "Weekly (oi)");
@@ -52,7 +53,7 @@ await test("window labels say the length, and which model a scoped one is for", 
   assert.equal(windowLabel({ name: "codex_spark" }), "codex_spark");
 });
 
-await test("what is left comes from left, else used, else the limit flag", () => {
+test("what is left comes from left, else used, else the limit flag", () => {
   assert.equal(leftShare({ leftPercent: 40, name: "7d" }), 0.4);
   assert.equal(leftShare({ name: "7d", usedPercent: 85 }), 0.15);
   assert.equal(leftShare({ limitReached: true, name: "7d" }), 0);
@@ -67,14 +68,14 @@ await test("what is left comes from left, else used, else the limit flag", () =>
   assert.equal(isUsedUp({ leftPercent: 3, name: "7d" }), false);
 });
 
-await test("the meter is green from 70%, amber from 30%, red below", () => {
+test("the meter is green from 70%, amber from 30%, red below", () => {
   assert.equal(meterLevel(0.7), "ok");
   assert.equal(meterLevel(0.69), "warn");
   assert.equal(meterLevel(0.3), "warn");
   assert.equal(meterLevel(0.29), "alert");
 });
 
-await test("times, ages, shares, plans and names read the way the page writes them", () => {
+test("times, ages, shares, plans and names read the way the page writes them", () => {
   assert.equal(
     whenText("2026-03-16T08:00:00Z", { locale: "en-GB", timeZone: "UTC" }),
     "Mon 08:00"
@@ -99,7 +100,7 @@ await test("times, ages, shares, plans and names read the way the page writes th
   assert.equal(providerName("xai"), "xAI");
 });
 
-await test("a refused window without figures counts as nothing left, not as unread", () => {
+test("a refused window without figures counts as nothing left, not as unread", () => {
   assert.equal(leftShare({ name: "7d", status: "rejected" }), 0);
   const [first] = sampleList.accounts;
   assert.ok(first);
@@ -113,7 +114,7 @@ await test("a refused window without figures counts as nothing left, not as unre
   assert.equal(pooled?.left, 0);
 });
 
-await test("a reading says its age once it is an hour old", () => {
+test("a reading says its age once it is an hour old", () => {
   const now = SAMPLE_NOW;
   assert.equal(readAgeText(null, now), null);
   assert.equal(readAgeText(now - 59 * 60_000, now), null);

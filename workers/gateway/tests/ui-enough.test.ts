@@ -1,6 +1,7 @@
 // The page's "Do we have enough accounts?" rows, from a made-up account list.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { SAMPLE_NOW } from "../ui/fixtures/sample.ts";
 import {
@@ -16,7 +17,7 @@ import {
 } from "../ui/src/enough.ts";
 import { account, row, rows, when } from "./ui-enough-fixtures.ts";
 
-await test("labs come in order, Claude and Codex first, named as labs", () => {
+test("labs come in order, Claude and Codex first, named as labs", () => {
   assert.deepEqual(
     rows.map((each) => [each.lab, each.name]),
     [
@@ -27,7 +28,7 @@ await test("labs come in order, Claude and Codex first, named as labs", () => {
   );
 });
 
-await test("weekly left pools the serving accounts' windows, one account's worth each", () => {
+test("weekly left pools the serving accounts' windows, one account's worth each", () => {
   const claude = row("claude");
   assert.equal(claude.accounts, 3);
   assert.equal(claude.notServing, 1);
@@ -44,7 +45,7 @@ await test("weekly left pools the serving accounts' windows, one account's worth
   assert.equal(uncountedText(claude), "1 of 3 isn't serving");
 });
 
-await test("Codex's week is the window of 10080 minutes, whatever its name", () => {
+test("Codex's week is the window of 10080 minutes, whatever its name", () => {
   const codex = row("codex");
   assert.ok(codex.weekly);
   assert.deepEqual(weeklyText(codex, codex.weekly), {
@@ -55,7 +56,7 @@ await test("Codex's week is the window of 10080 minutes, whatever its name", () 
   assert.equal(codex.fiveHour, null);
 });
 
-await test("the 5-hour column pools 5h windows, and is empty where no account reports one", () => {
+test("the 5-hour column pools 5h windows, and is empty where no account reports one", () => {
   const claude = row("claude");
   assert.ok(claude.fiveHour);
   assert.equal(claude.fiveHour.of, 1);
@@ -63,7 +64,7 @@ await test("the 5-hour column pools 5h windows, and is empty where no account re
   assert.equal(row("xai").fiveHour, null);
 });
 
-await test("the health chips count what is wrong, one chip each, or say all is well", () => {
+test("the health chips count what is wrong, one chip each, or say all is well", () => {
   assert.deepEqual(row("claude").health, {
     parts: [
       { text: "1 needs sign-in", tone: "warn" },
@@ -87,7 +88,7 @@ await test("the health chips count what is wrong, one chip each, or say all is w
   assert.equal(labHealth(two, SAMPLE_NOW).text, "All healthy");
 });
 
-await test("a lab none of whose accounts serve says so in plain words", () => {
+test("a lab none of whose accounts serve says so in plain words", () => {
   assert.equal(
     uncountedText({ accounts: 1, notServing: 1, unread: 0 }),
     "It isn't serving"
@@ -98,7 +99,7 @@ await test("a lab none of whose accounts serve says so in plain words", () => {
   );
 });
 
-await test("a lab with no readings yet is unavailable, and a forecast can speak for it instead", () => {
+test("a lab with no readings yet is unavailable, and a forecast can speak for it instead", () => {
   const fresh = {
     ...account("claude-work"),
     limits: { signals: {}, windows: [] },
@@ -118,7 +119,7 @@ await test("a lab with no readings yet is unavailable, and a forecast can speak 
   assert.equal(forecast?.verdict, learning);
 });
 
-await test("a reading whose window has reset since no longer counts", () => {
+test("a reading whose window has reset since no longer counts", () => {
   const later = Date.parse("2026-03-16T09:00:00Z");
   const [claude] = enoughRows([account("claude-work")], later, when);
   assert.equal(claude?.weekly, null);
@@ -129,7 +130,7 @@ await test("a reading whose window has reset since no longer counts", () => {
   );
 });
 
-await test("each account's state: available, cooling down until, needs sign-in, turned off", () => {
+test("each account's state: available, cooling down until, needs sign-in, turned off", () => {
   assert.deepEqual(accountState(account("claude-work"), SAMPLE_NOW), {
     kind: "available",
   });

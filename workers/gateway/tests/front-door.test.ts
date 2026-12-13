@@ -3,11 +3,11 @@ import { once } from "node:events";
 import { createServer, request } from "node:http";
 import type { Server } from "node:http";
 import { connect } from "node:net";
-import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { serve, testLayer, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import type { TriggerKind } from "../src/balance-contract.ts";
 import { balanceDefaults } from "../src/balance-settings.ts";
@@ -16,7 +16,7 @@ import {
   AllowedDestinations,
   decodeDestinations,
 } from "../src/destinations.ts";
-import { frontDoorLayer } from "../src/front-door.ts";
+import { frontDoorLayer, frontDoorWith } from "../src/front-door.ts";
 import { settings } from "../src/settings.ts";
 import { conversation, turnLive } from "../src/turns.ts";
 import { historyDefaults } from "../src/usage/history-settings.ts";
@@ -68,7 +68,7 @@ const doorSettings = (port: number, proxyPort: number) =>
     streamTotalMinutes: 25,
   });
 
-await test("HTTP and WebSocket client keys stay at the front door when the traffic origin is denied", async () => {
+test("HTTP and WebSocket client keys stay at the front door when the traffic origin is denied", async () => {
   let forwarded = 0;
   const proxy = createServer((_req, res) => {
     forwarded += 1;
@@ -137,7 +137,7 @@ await test("HTTP and WebSocket client keys stay at the front door when the traff
   }
 });
 
-await test("the front door relays on its listen address, and shutting down does not wait on an open WebSocket", async () => {
+test("the front door relays on its listen address, and shutting down does not wait on an open WebSocket", async () => {
   const switchStart = "HTTP/1.1 1";
   const switchEnd =
     "01 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n";
@@ -168,7 +168,8 @@ await test("the front door relays on its listen address, and shutting down does 
       }),
     request: () => Effect.void,
   });
-  const worker = Layer.mergeAll(serve(turnLive), frontDoorLayer).pipe(
+  // A short grace: the test waits for the open WebSocket to be cut when the door stops.
+  const worker = Layer.mergeAll(serve(turnLive), frontDoorWith(200)).pipe(
     Layer.provide(conversation.layer),
     Layer.provide(triggers),
     Layer.provide(

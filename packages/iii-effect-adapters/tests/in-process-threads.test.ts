@@ -1,7 +1,6 @@
 // `effect/workers` on Node worker threads (`NodeWorker`, `NodeWorkerRunner`) from handlers served on
 // `testLayer`: a thread started for one invocation, and one the worker keeps; when each one ends.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { Worker as Thread } from "node:worker_threads";
 
 import { NodeWorker } from "@effect/platform-node";
@@ -14,6 +13,7 @@ import {
   implement,
   serve,
 } from "iii-effect";
+import { test } from "vitest";
 
 import { eventOf, runServed } from "./support/in-process-served.ts";
 import type { Squared } from "./support/in-process-thread.ts";
@@ -63,7 +63,7 @@ const squareOnNewThread = implement(square, ({ value }) =>
   }).pipe(Effect.orDie)
 );
 
-await test("a handler runs work on a worker thread, which exits when its run ends", async () => {
+test("a handler runs work on a worker thread, which exits when its run ends", async () => {
   const { exits, layer } = threads();
   const { events, exit } = await runServed(
     serve(squareOnNewThread).pipe(Layer.provide(layer)),
@@ -127,7 +127,7 @@ const squareOnKeptThread = implement(square, ({ value }) =>
   })
 );
 
-await test("a thread the worker keeps serves every invocation and exits when the worker stops", async () => {
+test("a thread the worker keeps serves every invocation and exits when the worker stops", async () => {
   const { exits, layer } = threads();
   let whileRunning: number[] = [];
   const { exit } = await runServed(

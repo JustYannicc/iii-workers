@@ -1,7 +1,6 @@
 // The end of a session under pressure: touches that arrive while the lane ends it, a store that
 // refuses the delete after the emit, a full global cap, and a compare-and-set that keeps missing.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   Duration,
@@ -16,6 +15,7 @@ import {
 import type { Context } from "effect";
 import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
+import { test } from "vitest";
 
 import {
   CallFailed,
@@ -103,16 +103,16 @@ const touchDuringIdleEnd = (held: (made: StoreCall) => boolean) => async () => {
   assert.deepEqual(storedKeys(state), []);
 };
 
-await test(
+test(
   "a touch during an idle end (its swap to closing) opens a new session that continues it",
   touchDuringIdleEnd((made) => isSwap(made, "closing"))
 );
-await test(
+test(
   "a touch during an idle end (the delete after its emit) opens a new session that continues it",
   touchDuringIdleEnd(isDelete)
 );
 
-await test("a close during an idle end is emitted with its fields and amounts", async () => {
+test("a close during an idle end is emitted with its fields and amounts", async () => {
   const { events, state } = await raceIdleEnd(
     (made) => isSwap(made, "closing"),
     (worker) => say(worker, "c1", "bye", { end: true, tokens: 7 })
@@ -175,16 +175,16 @@ const refusedDelete = (code: string) => async () => {
   assert.deepEqual(storedKeys(state), []);
 };
 
-await test(
+test(
   "a delete refused (invocation_failed) after an emit is reported, and the key goes on",
   refusedDelete("invocation_failed")
 );
-await test(
+test(
   "a delete refused (FORBIDDEN) after an emit is reported, and the key goes on",
   refusedDelete("FORBIDDEN")
 );
 
-await test("a closing record whose delete was refused is removed by the next sweep, not emitted again", async () => {
+test("a closing record whose delete was refused is removed by the next sweep, not emitted again", async () => {
   const state = memoryState();
   const events: WideEvent[] = [];
   const board = switchboard();
@@ -214,7 +214,7 @@ await test("a closing record whose delete was refused is removed by the next swe
   assert.deepEqual(storedKeys(state), []);
 });
 
-await test("a touch refused by the global cap leaves nothing behind for its key", async () => {
+test("a touch refused by the global cap leaves nothing behind for its key", async () => {
   const keys = MAX_PENDING / MAX_QUEUED;
   const away = new CallFailed({
     code: "TIMEOUT",
@@ -256,7 +256,7 @@ await test("a touch refused by the global cap leaves nothing behind for its key"
 });
 
 // Without the backoff the lane spins and this test times out.
-await test(
+test(
   "a compare-and-set that keeps missing is retried with a backoff",
   { timeout: 30_000 },
   async () => {

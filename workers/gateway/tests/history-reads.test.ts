@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   historyStatus,
@@ -34,7 +34,7 @@ const iso = (at: number) => new Date(at).toISOString();
 const hour = 3_600_000;
 const day = 24 * hour;
 
-await test("serves exact bounds, comparable daily groups, models, incidents, costs and account emails", async (context) => {
+test("serves exact bounds, comparable daily groups, models, incidents, costs and account emails", async (context) => {
   const midday = usageDayStart(usageDay(now, "UTC"), "UTC") + 12 * hour;
   const from = midday - 3 * day;
   const to = midday - 2 * day;
@@ -123,7 +123,7 @@ await test("serves exact bounds, comparable daily groups, models, incidents, cos
   }
 });
 
-await test("returns an empty history without a source and runs the shared forecast with enough recorded days", async (context) => {
+test("returns an empty history without a source and runs the shared forecast with enough recorded days", async (context) => {
   const from = usageDayStart(addUsageDays(usageDay(now, "UTC"), -92), "UTC");
   const range = { from: iso(from), to: iso(now) };
   const empty = await harness({}).run(
@@ -156,7 +156,7 @@ await test("returns an empty history without a source and runs the shared foreca
   assert.equal(total.apiEstimate.status, "available");
 });
 
-await test("pages account groups without skipping unattributed rows or exposing an imported email in the cursor", async (context) => {
+test("pages account groups without skipping unattributed rows or exposing an imported email in the cursor", async (context) => {
   const rows = [
     {
       ...event(1, now - 1),
@@ -207,7 +207,7 @@ await test("pages account groups without skipping unattributed rows or exposing 
   assert.match(JSON.stringify(invalid.failure), /does not match this range/u);
 });
 
-await test("heatmap averages only full hours within the selected range", async (context) => {
+test("heatmap averages only full hours within the selected range", async (context) => {
   const at = Math.floor(now / hour) * hour - 4 * hour;
   const rows = [
     event(1, at + 30_000),

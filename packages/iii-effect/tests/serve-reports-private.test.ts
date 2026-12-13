@@ -2,9 +2,9 @@
 // of the person's input or output: a schema issue, which quotes the value, is withheld.
 import "../src/private.ts";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Cause, Effect, Schema } from "effect";
+import { test } from "vitest";
 
 import { CallFailed } from "../src/index.ts";
 import { payloadsOffTraces } from "../src/payloads-off.ts";
@@ -16,11 +16,11 @@ import {
   reportsOf,
 } from "./reporting.ts";
 
-await test("this file runs with payloads off", () => {
+test("this file runs with payloads off", () => {
   assert.equal(payloadsOffTraces(), true);
 });
 
-await test("an output that breaks its schema is reported without the value", async () => {
+test("an output that breaks its schema is reported without the value", async () => {
   const reports = await reportsOf(probing("bad-output"));
   assert.deepEqual(
     reports.map(({ name, message }) => [name, message]),
@@ -33,7 +33,7 @@ await test("an output that breaks its schema is reported without the value", asy
   );
 });
 
-await test("no report holds the value", async () => {
+test("no report holds the value", async () => {
   const reports = await reportsOf(probing("bad-output"));
   assert.deepEqual(
     reports.map(({ holdsSecret }) => holdsSecret),
@@ -41,16 +41,16 @@ await test("no report holds the value", async () => {
   );
 });
 
-await test("input that does not decode is not reported", async () => {
+test("input that does not decode is not reported", async () => {
   assert.deepEqual(await reportsOf(outdatedCall), []);
 });
 
-await test("a defect and a typed failure are still reported", async () => {
+test("a defect and a typed failure are still reported", async () => {
   assert.deepEqual(await reportedNames(probing("die")), ["Error"]);
   assert.deepEqual(await reportedNames(probing("fail")), ["Refused"]);
 });
 
-await test("a nested call's failure is reported with its code, not its message", async () => {
+test("a nested call's failure is reported with its code, not its message", async () => {
   const reports = await reportsOf(probing("nested"));
   assert.deepEqual(
     reports.map(({ holdsSecret, message, name }) => [
@@ -68,7 +68,7 @@ await test("a nested call's failure is reported with its code, not its message",
   );
 });
 
-await test("a nested call's failure is withheld as a typed failure too", () => {
+test("a nested call's failure is withheld as a typed failure too", () => {
   const failed = new CallFailed({
     code: "undecodable_failure",
     functionId: "test::callee",
@@ -80,7 +80,7 @@ await test("a nested call's failure is withheld as a typed failure too", () => {
   assert.equal(reason.error.message.includes("s3cret"), false);
 });
 
-await test("a defect made from a schema error is withheld", () => {
+test("a defect made from a schema error is withheld", () => {
   const schemaError = Effect.runSync(
     Effect.flip(Schema.decodeUnknownEffect(Schema.Finite)("s3cret"))
   );

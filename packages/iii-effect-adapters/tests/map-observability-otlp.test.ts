@@ -1,11 +1,11 @@
 // `Otlp.layerJson` around a served function, against an HTTP stand-in for a collector: what goes
 // to the collector and what stays on the invocation's wide event, with no engine.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Exit, Layer, Metric } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { Otlp } from "effect/observability";
+import { test } from "vitest";
 
 import { invoke, linesOf } from "./support/map-obs-invoke.ts";
 
@@ -44,7 +44,7 @@ const latency = Metric.histogram("map_otlp_latency_ms", {
   boundaries: Metric.boundariesFromIterable([10, 20]),
 });
 
-await test("Otlp.layerJson beside the worker: logs go to the collector and stay on the wide event; spans, events, links and histograms reach the collector", async () => {
+test("Otlp.layerJson beside the worker: logs go to the collector and stay on the wide event; spans, events, links and histograms reach the collector", async () => {
   const otlp = collector();
   const { events } = await invoke(
     Effect.gen(function* traced() {

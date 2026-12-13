@@ -1,6 +1,7 @@
 /* oxlint-disable consistent-function-scoping, no-non-null-assertion -- known test records and groups are indexed by the cases that build them. */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import type {
   UsageSummaryBucket,
@@ -70,7 +71,7 @@ const group = (
   countsOnly = false
 ) => ({ provider, countsOnly, buckets }) satisfies UsageSummaryGroup;
 
-void test("counts-only usage adds requests but never a token or money value", () => {
+test("counts-only usage adds requests but never a token or money value", () => {
   const countsOnly = group(
     "kimi",
     [{ ...bucket(7, null), details: null }],
@@ -83,20 +84,20 @@ void test("counts-only usage adds requests but never a token or money value", ()
   assert.deepEqual(total([countsOnly], "cost"), { value: null, missing: 7 });
 });
 
-void test("a partly priced bucket keeps its unpriced requests visible", () => {
+test("a partly priced bucket keeps its unpriced requests visible", () => {
   assert.deepEqual(total([group("claude", [bucket(10, "2", 8)])], "cost"), {
     value: 2,
     missing: 2,
   });
 });
 
-void test("a change needs both sides and a non-zero base", () => {
+test("a change needs both sides and a non-zero base", () => {
   assert.equal(delta(12, 10), 0.2);
   assert.equal(delta(5, 0), null);
   assert.equal(delta(null, 10), null);
 });
 
-void test("a client hang-up is never counted as a pool failure", () => {
+test("a client hang-up is never counted as a pool failure", () => {
   const now = incident({
     from: "",
     to: "",
@@ -135,7 +136,7 @@ void test("a client hang-up is never counted as a pool failure", () => {
   );
 });
 
-void test("a lab's cost comes from the official usage slices of that lab", () => {
+test("a lab's cost comes from the official usage slices of that lab", () => {
   const rows = breakdown(
     [group("codex", [bucket(10, "1")]), group("claude", [bucket(30, "3")])],
     [
@@ -165,7 +166,7 @@ void test("a lab's cost comes from the official usage slices of that lab", () =>
   );
 });
 
-void test("partly counted tokens keep their sum and say how many requests lack counts", () => {
+test("partly counted tokens keep their sum and say how many requests lack counts", () => {
   const partly = bucket(10, "1");
   const counted = partly.details!;
   const missing = {
@@ -187,7 +188,7 @@ void test("partly counted tokens keep their sum and say how many requests lack c
   });
 });
 
-void test("cache share leaves out partly counted days and says so", () => {
+test("cache share leaves out partly counted days and says so", () => {
   const whole = bucket(10, "1");
   const partly = {
     ...whole,
@@ -211,14 +212,14 @@ void test("cache share leaves out partly counted days and says so", () => {
   });
 });
 
-void test("an unknown day splits a sparkline instead of reading as zero", () => {
+test("an unknown day splits a sparkline instead of reading as zero", () => {
   assert.deepEqual(
     knownRuns([3, null, 0, 2]).map((run) => run.map((point) => point.value)),
     [[3], [0, 2]]
   );
 });
 
-void test("a sparse week has seven calendar days; absent days stay unknown unless proven", () => {
+test("a sparse week has seven calendar days; absent days stay unknown unless proven", () => {
   const now = Date.parse("2026-11-14T10:00:00Z");
   const week = summaryRange({ kind: "days", days: 7 }, now);
   const days = calendarDays(week.from, week.to);
@@ -243,7 +244,7 @@ void test("a sparse week has seven calendar days; absent days stay unknown unles
   );
 });
 
-void test("hourly values name unrecorded tokens instead of a zero", () => {
+test("hourly values name unrecorded tokens instead of a zero", () => {
   const cell = (weekday: number, hour: number, sum: string | null) => ({
     provider: "codex",
     weekday,
@@ -271,7 +272,7 @@ void test("hourly values name unrecorded tokens instead of a zero", () => {
   );
 });
 
-void test("a failing hour stops reading as now once its read is a few minutes old", () => {
+test("a failing hour stops reading as now once its read is a few minutes old", () => {
   const read = {
     from: "2026-11-26T09:00:00.000Z",
     to: "2026-11-26T10:00:00.000Z",

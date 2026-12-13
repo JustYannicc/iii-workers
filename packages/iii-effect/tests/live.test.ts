@@ -1,7 +1,6 @@
 // The live transport (fromClient) against a stand-in SDK that keeps AsyncLocalStorage and
 // OpenTelemetry context the way the real one does: who the SDK names as the caller of a call.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { context } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
@@ -17,6 +16,7 @@ import {
 } from "effect";
 import type { WideEvent } from "evlog";
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
+import { test } from "vitest";
 
 import { call, defineFunction, implement, serve } from "../src/index.ts";
 import { fromClient } from "../src/sdk-client.ts";
@@ -200,7 +200,7 @@ const callers = (seen: readonly SeenCall[], maker: (tag: string) => string) =>
 
 const tags = Array.from({ length: 16 }, (_, index) => `t${index}`);
 
-await test("concurrent invocations each stay the caller of the calls they make", async () => {
+test("concurrent invocations each stay the caller of the calls they make", async () => {
   const waits = [3, 3, 3, 3, 1, 1, 5, 5];
   const { seen } = await fromEngine(
     waits.map((wait, index) => ({
@@ -216,7 +216,7 @@ await test("concurrent invocations each stay the caller of the calls they make",
   }
 });
 
-await test("an invocation woken by another invocation's Deferred is still the caller", async () => {
+test("an invocation woken by another invocation's Deferred is still the caller", async () => {
   const { seen } = await fromEngine([
     ...tags.map((tag) => ({ id: waiter.id, payload: { tag } })),
     ...tags.toReversed().map((tag) => ({ id: waker.id, payload: { tag } })),
@@ -229,7 +229,7 @@ await test("an invocation woken by another invocation's Deferred is still the ca
   }
 });
 
-await test("a callback another invocation runs calls as the invocation that left it", async () => {
+test("a callback another invocation runs calls as the invocation that left it", async () => {
   const { seen } = await fromEngine([
     ...tags.map((tag) => ({ id: register.id, payload: { tag } })),
     ...tags.toReversed().map((tag) => ({ id: fire.id, payload: { tag } })),
@@ -243,7 +243,7 @@ await test("a callback another invocation runs calls as the invocation that left
   }
 });
 
-await test("an Effect run afresh inside a handler falls back to the ambient caller", async () => {
+test("an Effect run afresh inside a handler falls back to the ambient caller", async () => {
   const { seen } = await fromEngine(
     tags.map((tag) => ({ id: plain.id, payload: { tag } }))
   );
@@ -254,7 +254,7 @@ await test("an Effect run afresh inside a handler falls back to the ambient call
   }
 });
 
-await test("the wide event's trace id is the trace id of the invocation", async () => {
+test("the wide event's trace id is the trace id of the invocation", async () => {
   const { events, seen } = await fromEngine([
     { id: relay.id, payload: { tag: "one", wait: 1 } },
   ]);
@@ -268,7 +268,7 @@ await test("the wide event's trace id is the trace id of the invocation", async 
   }
 });
 
-await test("observe passes the source and the observer options on to the SDK", async () => {
+test("observe passes the source and the observer options on to the SDK", async () => {
   const sdk = fakeSdk();
   const worker = fromClient(sdk.client, {
     name: "test-worker",

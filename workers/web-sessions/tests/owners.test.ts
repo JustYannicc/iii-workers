@@ -2,11 +2,11 @@
 // connect for the account functions, nobody else. Run against the checks themselves, since the
 // test layer names every caller by its own name.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import { authorise, Operator, parseOwners, registerAs } from "../src/owners.ts";
 import { fakeSecrets } from "../src/testing/secrets.ts";
@@ -48,7 +48,7 @@ const onEngine = async <A>(
     )
   );
 
-await test("a site id is its worker's own name; nobody else registers or acts on it", async () => {
+test("a site id is its worker's own name; nobody else registers or acts on it", async () => {
   const results = await onEngine(
     Effect.all({
       // In order: the registrations above decide the answers below.
@@ -80,7 +80,7 @@ await test("a site id is its worker's own name; nobody else registers or acts on
   });
 });
 
-await test("whoever runs the engine gives a site id to a worker of another name, or moves it", async () => {
+test("whoever runs the engine gives a site id to a worker of another name, or moves it", async () => {
   const pinned = { ...operator, owners: { "shop-de": "shop", shop: "shop-2" } };
   const results = await onEngine(
     Effect.all({
@@ -100,7 +100,7 @@ await test("whoever runs the engine gives a site id to a worker of another name,
   });
 });
 
-await test("the description and its owner are kept in secrets, not in state", async () => {
+test("the description and its owner are kept in secrets, not in state", async () => {
   const vault = new Map<string, string>();
   await onEngine(as("shop", register("shop")), vault);
   const kept = vault.get("web-sessions-sites.shop");
@@ -108,7 +108,7 @@ await test("the description and its owner are kept in secrets, not in state", as
   assert.match(kept, /"owner":"shop"/u);
 });
 
-await test("the operator's owners are JSON by site id; anything else pins nobody", () => {
+test("the operator's owners are JSON by site id; anything else pins nobody", () => {
   assert.deepEqual(parseOwners('{"shop":"shop-2","x":3,"y":""}'), {
     shop: "shop-2",
   });
