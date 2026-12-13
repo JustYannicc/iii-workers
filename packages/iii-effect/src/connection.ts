@@ -24,6 +24,7 @@ import {
 import { engineDrain } from "./event-record.ts";
 import type { EngineLogs } from "./event-record.ts";
 import { payloadsOffTraces } from "./payloads-off.ts";
+import { queryRedaction } from "./query-redaction.ts";
 import { callVoid, fromClient, stoppedOf } from "./sdk-client.ts";
 import type { SdkClient } from "./sdk-client.ts";
 import { IIIWorker, OnWorkerStopped } from "./service.ts";
@@ -114,8 +115,8 @@ const connection = (options: WorkerOptions) =>
                 : {
                     // The helpers' fetch patch records each request's url.full and url.query,
                     // unredacted: a worker that keeps payloads out keeps those out too. Effect's
-                    // own client span still records the request, a Redacted URL parameter (how
-                    // connect sends a key) redacted.
+                    // own client span still records the request, every query value redacted
+                    // (query-redaction.ts).
                     fetchInstrumentationEnabled: !payloadsOffTraces(),
                     serviceName: Option.getOrElse(
                       env.serviceName,
@@ -231,6 +232,9 @@ const traced = (options: WorkerOptions) =>
  * Closing the layer flushes the events and leaves the engine.
  */
 export const layer = (options: WorkerOptions): Layer.Layer<IIIWorker> =>
-  options.telemetry === false
-    ? untraced(options)
-    : nameGateEvents(options.name).pipe(Layer.provideMerge(traced(options)));
+  Layer.merge(
+    options.telemetry === false
+      ? untraced(options)
+      : nameGateEvents(options.name).pipe(Layer.provideMerge(traced(options))),
+    queryRedaction
+  );
