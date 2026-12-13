@@ -13,15 +13,32 @@ import {
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import { Option } from "effect";
 import { parse as parseJsonc } from "jsonc-parser";
 import type { ParseError } from "jsonc-parser";
 
 import { pollId } from "../packages/iii-effect-adapters/src/changes.ts";
-import { registration } from "../packages/iii-effect/src/contract.ts";
+import {
+  jsonFormat,
+  registration,
+} from "../packages/iii-effect/src/contract.ts";
 import { configChangeId, uiContentId } from "../packages/iii-effect/src/ids.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
+import { DEFAULT_DENY } from "../workers/agent-guard/src/settings.ts";
 import { offeredToAgents } from "./approved-by.ts";
 import { tsFiles } from "./contract-imports.ts";
+import {
+  ALLOW_FILE,
+  allowedAt,
+  answerSchema,
+  credentialFields,
+  credentialProblems,
+  grownAllowed,
+  ownContracts,
+  readAllowed,
+  staleAllowed,
+} from "./credentials.ts";
+import type { Allowed } from "./credentials.ts";
 import {
   backendContractsOf,
   backendExport,
@@ -35,6 +52,7 @@ import {
   servesLayer,
 } from "./layers.ts";
 import { lintDirectiveProblems } from "./lint-directives.ts";
+import { mergeBase } from "./lint-since.ts";
 import { readBaseline } from "./on-behalf-baseline.ts";
 import {
   ON_BEHALF_DIR,
@@ -218,6 +236,13 @@ const REQUIRED = [
 const baseline = readBaseline();
 // The private workers whose request paths still hold values, until they move to params.
 const pending = readPending(root);
+// Answer fields named like a credential that are none, each with why; and every such field found,
+// by function id, to tell which entries are stale.
+const allowedRead = existsSync(path.join(root, ALLOW_FILE))
+  ? readAllowed(readFileSync(path.join(root, ALLOW_FILE), "utf-8"))
+  : Option.some({});
+const allowed: Allowed = Option.getOrElse(allowedRead, () => ({}));
+const credentialLike = new Map<string, string[]>();
 
 /** A function iii-effect registers for the worker rather than its contracts. */
 const hook = (id: string): Registered => ({
@@ -463,6 +488,18 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   const reloadHook = existsSync(path.join(dir, "src/settings.ts"))
     ? configChangeId(name)
     : undefined;
+  // What a function answers, as the credential rule reads it.
+  const answers = ownContracts(name, specs).map((spec) => ({
+    id: spec.id,
+    output: answerSchema(jsonFormat(spec.output)),
+    returnsCredential: spec.returnsCredential,
+  }));
+  for (const answer of answers) {
+    credentialLike.set(
+      answer.id,
+      credentialFields(answer.output).map(({ path: field }) => field)
+    );
+  }
   // A worker offering events with changes() serves `<event>::poll` and `<event>::poll::reset`
   // behind each of them.
   const usesChanges = sources.some((file) =>
@@ -574,6 +611,14 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...kitProblems(name, sources),
     ...standInImports(dir),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),
+    ...credentialProblems({
+      allowed,
+      contracts: answers,
+      deny: DEFAULT_DENY,
+      entry: read("src/index.ts"),
+      name,
+      permissions: read("iii-permissions.yaml"),
+    }),
     ...skillProblems(skill, name, registered),
     ...readmeProblems(readme, name),
     ...eventProblems(readme, name, registered, usesChanges),
@@ -618,6 +663,17 @@ const layers = added.filter((folder) => {
   const manifest = path.join(root, "workers", folder, "iii.worker.yaml");
   return existsSync(manifest) && isLayer(readFileSync(manifest, "utf-8"));
 });
+/** The allow list where this branch left main; all of it counts as before where git cannot tell. */
+const allowedBefore = (): Allowed => {
+  try {
+    return Option.getOrElse(
+      allowedAt(root, mergeBase(root, "origin/main")),
+      () => allowed
+    );
+  } catch {
+    return allowed;
+  }
+};
 // Across the repository, not one worker: lint directives a formatter may have pushed down, and
 // baseline entries for workers that are gone, and names on the list of layers without a backend
 // that are no layer.
@@ -636,6 +692,13 @@ const problems = [
               ]
         ),
         ...listProblems(LISTED, layers),
+        ...(Option.isSome(allowedRead)
+          ? []
+          : [
+              `${ALLOW_FILE} is not { "<function id>": { "<field>": "<why it is no credential>" } }. Fix: write it in that shape`,
+            ]),
+        ...staleAllowed(allowed, credentialLike),
+        ...grownAllowed(allowed, allowedBefore()),
       ]),
 ];
 // On every run: the writes on main that reach another person or spend money and still say nothing

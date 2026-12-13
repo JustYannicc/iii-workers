@@ -108,6 +108,8 @@ export const listVerificationCodes = defineFunction({
   error: Failure,
   id: "google-admin::verification-codes::list",
   input: Schema.Struct({ account, user: Key }),
+  returnsCredential:
+    "An administrator handing backup codes to a user who is locked out: each code signs the user in.",
   output: Schema.Struct({ codes: Schema.Array(Schema.String) }),
 });
 
