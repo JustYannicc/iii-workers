@@ -50,6 +50,14 @@ const passed = (answer: Answer) => {
   assert.deepEqual(answer.success, { pass: true });
 };
 
+/** The door's answer for a first window it could not read: why, for web to set beside its fetch. */
+const failedWith = (answer: Answer, error: string) => {
+  assert.ok(answer._tag === "Success", JSON.stringify(answer));
+  const said = answer.success;
+  assert.ok("ok" in said && !said.ok, JSON.stringify(said));
+  assert.equal("error" in said ? said.error : null, error);
+};
+
 const VIDEO = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
 const article = () => Effect.succeed(page(html(prose(300))));
 
@@ -232,11 +240,14 @@ test("a video the media worker cannot read here says so, and what reads it, rath
   });
   const led = envelope(await short.askWeb({ url: "https://t.co/abc" }));
   assert.match(led.body, /media::transcript/u);
-  // A page link that fails is still left to web.
+  // A page link that fails is said, and left to web's plain fetch.
   const gone = await makeDoorWorld(t, {
     fetch: () => Effect.succeed({ status: 404 }),
   });
-  passed(await gone.askWeb({ url: "https://example.org/gone" }));
+  failedWith(
+    await gone.askWeb({ url: "https://example.org/gone" }),
+    "not_found"
+  );
 });
 
 test("past the first window, a link read before and unreadable now is an error; one never read is passed", async (t) => {
@@ -468,13 +479,56 @@ test("what web serves itself is passed back without fetching anything", async (t
   assert.deepEqual(world.calls.fetched, []);
 });
 
-test("a link the reader cannot read is passed back to web's plain fetch", async (t) => {
+test("a link the reader cannot read is answered with why, for web to set beside its plain fetch", async (t) => {
   const world = await makeDoorWorld(t, {
     fetch: () => Effect.succeed(page(html(prose(300)), { status: 404 })),
     render: (url) =>
       Effect.succeed({ html: html(prose(300)), status: 404, url }),
   });
-  passed(await world.askWeb({ url: "https://example.org/gone" }));
+  failedWith(
+    await world.askWeb({ url: "https://example.org/gone" }),
+    "not_found"
+  );
+  // A read that ran out of time is not web's "still reading".
+  const slow = await makeDoorWorld(t, {
+    fetch: () =>
+      Effect.fail(
+        new Trouble({ message: "the site took too long", reason: "timeout" })
+      ),
+  });
+  failedWith(
+    await slow.askWeb({ url: "https://example.org/slow" }),
+    "timed_out"
+  );
+});
+
+test("an answer says what the read was under reader", async (t) => {
+  const world = await makeDoorWorld(t, { fetch: article });
+  const read = envelope(await world.askWeb({ url: "https://example.org/a" }));
+  assert.equal(read.reader?.kind, "page");
+  assert.equal(read.reader?.complete, true);
+  assert.equal(read.reader?.paywalled, false);
+  assert.deepEqual(read.reader?.warnings, []);
+  assert.equal(read.reader?.site, "example.org");
+  // Not known: left out of the JSON web gets.
+  assert.equal(read.reader?.author, undefined);
+  assert.ok(!JSON.stringify(read.reader).includes('"author"'));
+});
+
+test("fresh tries a remembered failure again, on the first window only", async (t) => {
+  const world = await makeDoorWorld(t, {
+    fetch: () => Effect.succeed({ status: 404 }),
+  });
+  const url = "https://example.org/gone";
+  failedWith(await world.askWeb({ url }), "not_found");
+  // Remembered: asked again, it is answered without a new attempt.
+  failedWith(await world.askWeb({ url }), "not_found");
+  assert.equal(world.calls.fetched.length, 1);
+  failedWith(await world.askWeb({ fresh: true, url }), "not_found");
+  assert.equal(world.calls.fetched.length, 2);
+  // A later window never reads again: it keeps to the text the first came from.
+  await world.askWeb({ fresh: true, max_bytes: 100, offset: 100, url });
+  assert.equal(world.calls.fetched.length, 2);
 });
 
 test("a read longer than the caller's time is a timeout that says to call again, and the next call gets the text", async (t) => {
@@ -565,6 +619,6 @@ test("a link that redirects to this host is not read through the door", async (t
   const world = await makeDoorWorld(t, {
     fetch: () => Effect.succeed(redirect(LOOPBACK)),
   });
-  passed(await world.askWeb({ url: `${SOMEWHERE}/go` }));
+  failedWith(await world.askWeb({ url: `${SOMEWHERE}/go` }), "blocked_address");
   assert.deepEqual(world.calls.fetched, [`${SOMEWHERE}/go`]);
 });

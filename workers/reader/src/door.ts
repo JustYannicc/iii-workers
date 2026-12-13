@@ -7,10 +7,12 @@ import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 import { fetch } from "./contracts.ts";
 import type {
   Done,
+  Failed,
   FetchRequest,
   Kind,
   Pass,
   Read,
+  ReadDetails,
   ReadFailed,
   StillReading,
   Unread,
@@ -145,12 +147,29 @@ export const fitBytes = (text: string, room: number): string => {
 const bare = (address: string) =>
   URL.canParse(address) ? new URL(address).href.split("#")[0] : address;
 
+/** A field the read does not know, left out of what web passes on. */
+const known = (text: string | null) =>
+  text === null || text === "" ? undefined : text;
+
+/** What the read was, as web passes it on under `reader`: the fields reader::read gives. */
+const detailsOf = (done: Done): ReadDetails => ({
+  author: known(done.author),
+  complete: done.complete,
+  duration_seconds: done.duration_seconds ?? undefined,
+  kind: done.kind,
+  paywalled: done.paywalled,
+  published: known(done.published),
+  site: known(done.site),
+  warnings: done.warnings,
+});
+
 /** The success envelope's fields that do not depend on the window. */
 const envelopeFields = (done: Done) => {
   const fields: Omit<Read, "body" | "bytes_truncated"> = {
     content_type: "text/markdown",
     headers: {},
     ok: true,
+    reader: detailsOf(done),
     status: 200,
     status_text: "OK",
     transformed: "markdown",
@@ -319,6 +338,8 @@ export const fetchLive = implement(fetch, (input) =>
       );
     }
     const asked: typeof read.input.Type = {
+      // Read again only for a first window: a later one keeps to the text the first came from.
+      fresh: input.fresh === true && !later,
       link: input.url,
       // Characters never take fewer bytes, so this is enough text; the envelope holds the bytes.
       max_chars: offset === null ? Math.max(500, input.max_bytes) : MOST_CHARS,
@@ -333,7 +354,11 @@ export const fetchLive = implement(fetch, (input) =>
         let text = `${heading(first)}${first.text}`;
         let next = first.next_offset;
         while (next !== null && Buffer.byteLength(text) < end + 4) {
-          const part = yield* readLive.handler({ ...asked, offset: next });
+          const part = yield* readLive.handler({
+            ...asked,
+            fresh: false,
+            offset: next,
+          });
           if (part.status === "working") {
             return Option.none<{ text: string; more: boolean }>();
           }
@@ -415,7 +440,7 @@ export const fetchLive = implement(fetch, (input) =>
         return envelope;
       }),
       Effect.catchTag("ReadFailed", (failed: ReadFailed) =>
-        Effect.sync((): Read | Unread | Pass => {
+        Effect.sync((): Read | Unread | Failed => {
           // A later window of a read web was given: the failure is said, not passed, since web's
           // plain fetch would answer with a window of another text.
           if (later) {
@@ -440,11 +465,15 @@ export const fetchLive = implement(fetch, (input) =>
               byteWindow(note, 0, input.max_bytes, false)
             );
           }
-          // What the reader cannot read is left to web: a plain fetch gives the caller what the
-          // site sent, as it would without a reader. Its later windows are web's too.
+          // What the reader cannot read is said, and web answers with its plain fetch and this
+          // beside it, as it would without a reader. Its later windows are web's too.
           served.delete(input.url);
-          log.set({ door: { outcome: "pass", reason: failed.reason } });
-          return PASS;
+          log.set({ door: { outcome: "failed", reason: failed.reason } });
+          return {
+            error: failed.reason === "timeout" ? "timed_out" : failed.reason,
+            message: failed.message,
+            ok: false,
+          };
         })
       )
     );

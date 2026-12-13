@@ -188,7 +188,7 @@ export type Working = typeof Working.Type;
 
 export const read = defineFunction({
   description:
-    "Read a link with web::fetch (format markdown, offset 0) first, and call this when an answer with text is not marked page_reader: true and is not a whole plain article: a video or audio page, a PDF or office file, a post on X, a thin or cut text, or a refusal (a sign-in, bot check or consent page, an HTTP 401, 403 or 429). Reads one http(s) link and returns what it says as Markdown: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X. It answers status done with the text, its title, url and kind, or status working when the read takes longer than wait_seconds (a long video takes minutes): call again at once with the same link, as often as needed; each call waits up to wait_seconds and joins the same read, nothing is started twice. A long text comes in parts: while next_offset is not null, call again with offset set to it. Check complete, paywalled and warnings before relying on the text. It fails with ReadFailed and a reason: not_a_link (it does not search), blocked_address, not_found, refused (a short page it recognises as a sign-in page, a bot check or a consent wall, or an HTTP 4xx refusal; a short page it cannot place is read, and under minWords words carries a warning that it may need a sign-in or is likely not whole), no_text (a scan, a live stream), too_large, timeout, unavailable (a worker or tool is missing: call reader::status) or failed. A failure is remembered for a short while; pass fresh: true to try again.",
+    "Read a link with web::fetch (format markdown, offset 0) first, and call this when an answer with text is not marked page_reader: true, carries no reader_error (which says why the reader could not read it), and is not a whole plain article: a video or audio page, a PDF or office file, a post on X, a thin or cut text, or a refusal (a sign-in, bot check or consent page, an HTTP 401, 403 or 429). Reads one http(s) link and returns what it says as Markdown: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X. It answers status done with the text, its title, url and kind, or status working when the read takes longer than wait_seconds (a long video takes minutes): call again at once with the same link, as often as needed; each call waits up to wait_seconds and joins the same read, nothing is started twice. A long text comes in parts: while next_offset is not null, call again with offset set to it. Check complete, paywalled and warnings before relying on the text. It fails with ReadFailed and a reason: not_a_link (it does not search), blocked_address, not_found, refused (a short page it recognises as a sign-in page, a bot check or a consent wall, or an HTTP 4xx refusal; a short page it cannot place is read, and under minWords words carries a warning that it may need a sign-in or is likely not whole), no_text (a scan, a live stream), too_large, timeout, unavailable (a worker or tool is missing: call reader::status) or failed. A failure is remembered for a short while; pass fresh: true to try again.",
   error: ReadFailed,
   id: "reader::read",
   // It keeps what it read as a cache on the worker's own disk, and reaches nobody else.
@@ -236,8 +236,28 @@ export const FetchRequest = Schema.Struct({
   excluded_tags: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
   include_links: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
   include_media: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  fresh: Schema.optionalKey(
+    Schema.NullOr(Schema.Boolean).annotate({
+      description:
+        "Read the link again rather than answer from a kept copy or a remembered failure (web::fetch's fresh, on the first window).",
+    })
+  ),
 });
 export type FetchRequest = typeof FetchRequest.Type;
+
+/** What the read was, which web passes on under `reader`: what reader::read gives as fields. */
+export const ReadDetails = Schema.Struct({
+  kind: Kind,
+  // Left out where the read does not know them.
+  site: Schema.optional(Schema.String),
+  author: Schema.optional(Schema.String),
+  published: Schema.optional(Schema.String),
+  duration_seconds: Schema.optional(Schema.Finite),
+  complete: Schema.Boolean,
+  paywalled: Schema.Boolean,
+  warnings: Schema.Array(Schema.String),
+});
+export type ReadDetails = typeof ReadDetails.Type;
 
 /** The link read: a web::fetch success envelope whose body is the text. */
 export const Read = Schema.Struct({
@@ -266,6 +286,12 @@ export const Read = Schema.Struct({
       description: "Where the text came from, when that is not the link asked.",
     })
   ),
+  reader: Schema.optionalKey(
+    ReadDetails.annotate({
+      description:
+        "What the read was: its kind, site, author, date and length, whether it is complete or paywalled, and its warnings.",
+    })
+  ),
 });
 export type Read = typeof Read.Type;
 
@@ -288,19 +314,41 @@ export const Unread = Schema.Struct({
 });
 export type Unread = typeof Unread.Type;
 
-/** Left to web: a link the reader does not read better than a plain fetch, or could not read. */
+/**
+ * The first window of a link the reader could not read: why, as its reason (`timed_out` for a read
+ * that ran out of time, since web takes `timeout` for still reading). web answers with its plain
+ * fetch and this beside it, as `reader_error`.
+ */
+export const Failed = Schema.Struct({
+  ok: Schema.Literal(false),
+  error: Schema.Literals([
+    "not_a_link",
+    "blocked_address",
+    "not_found",
+    "refused",
+    "no_text",
+    "too_large",
+    "timed_out",
+    "unavailable",
+    "failed",
+  ]),
+  message: Schema.String,
+});
+export type Failed = typeof Failed.Type;
+
+/** Left to web: a link that is not the reader's to read (another caller, web's own options). */
 export const Pass = Schema.Struct({ pass: Schema.Literal(true) });
 export type Pass = typeof Pass.Type;
 
 export const fetch = defineFunction({
   description:
-    "The web worker's page reader. web::fetch asks it in page-reading mode when web's page_reader setting names this worker; it answers with web::fetch's envelope, or passes. Call web::fetch, not this.",
+    "The web worker's page reader. web::fetch asks it in page-reading mode when web's page_reader setting names this worker; it answers with web::fetch's envelope (what the read was under reader), says why it could not read the link, or passes. Call web::fetch, not this.",
   id: "reader::web::fetch",
   // It keeps what it read as a cache on the worker's own disk, and reaches nobody else.
   onBehalf: "nobody_else",
   input: FetchRequest,
   internal: true,
-  output: Schema.Union([Read, StillReading, Unread, Pass]),
+  output: Schema.Union([Read, StillReading, Unread, Failed, Pass]),
 });
 
 const Ability = Schema.Struct({
