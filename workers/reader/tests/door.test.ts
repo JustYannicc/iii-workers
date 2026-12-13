@@ -190,9 +190,19 @@ test("a link that redirects twice lists every address on the way, as web does", 
   assert.equal(read.final_url, "https://example.org/new");
 });
 
-test("plain text is web's to serve: a request for it is passed back", async (t) => {
+test("a request for text is read too, and its answer says it is Markdown", async (t) => {
   const world = await makeDoorWorld(t, { fetch: article });
-  passed(await world.askWeb({ format: "text", url: "https://example.org/a" }));
+  const read = envelope(
+    await world.askWeb({ format: "text", url: "https://example.org/a" })
+  );
+  assert.equal(read.content_type, "text/markdown");
+  assert.equal(read.transformed, "markdown");
+  assert.notDeepEqual(world.calls.fetched, []);
+});
+
+test("raw HTML is web's to serve: a request for it is passed back", async (t) => {
+  const world = await makeDoorWorld(t, { fetch: article });
+  passed(await world.askWeb({ format: "html", url: "https://example.org/a" }));
   assert.deepEqual(world.calls.fetched, []);
 });
 
