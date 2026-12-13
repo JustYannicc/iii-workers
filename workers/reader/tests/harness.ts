@@ -1,3 +1,6 @@
+// reader::read with stand-ins for everything outside it: the workers it calls, the media worker
+// and the disk. No engine, no network, no container.
+
 import { Effect, Exit, Layer, Schema, Scope } from "effect";
 import { createLogger } from "evlog";
 import type { WideEvent } from "evlog";
@@ -12,8 +15,6 @@ import {
 import type { CallFailed } from "iii-effect";
 import { MediaFailed, transcript } from "media/contracts";
 import type { TranscriptDone, Working } from "media/contracts";
-// reader::read with stand-ins for everything outside it: the workers it calls, the media worker
-// and the disk. No engine, no network, no container.
 import type { TestContext } from "vitest";
 
 import { fetch } from "../src/contracts.ts";
