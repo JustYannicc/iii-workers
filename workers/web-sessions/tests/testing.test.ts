@@ -3,12 +3,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
+import { call, CurrentInvocation, implement, serve } from "iii-effect";
+import { defineFunction } from "iii-effect/contract";
 import { defineSite } from "web-sessions/site";
 import { withWebSessions } from "web-sessions/testing";
 import type { Pages } from "web-sessions/testing";
 
 import { approvedIntent } from "../src/approval.ts";
+import { Failure } from "../src/contracts.ts";
 
 const shop = defineSite({
   endpoints: [],
@@ -246,4 +249,41 @@ await test("a preview reads the option a choose step picked", async () => {
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.equal(result.success.stopped, "preview");
   assert.deepEqual(result.success.results.pick, { speed: "fast" });
+});
+
+/** A function of the shop's own worker that reads the cart through web-sessions. */
+const readCart = defineFunction({
+  description: "Reads the cart, and says who called it.",
+  error: Failure,
+  id: "shop::cart::read",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ caller: Schema.NullOr(Schema.String) }),
+  readOnly: true,
+});
+
+await test("a call that comes from the harness reaches the service's function as the harness, and web-sessions as the service", async () => {
+  const { pages } = shopPages();
+  const h = await withWebSessions(shop, pages, {
+    functions: serve(
+      implement(readCart, () =>
+        Effect.gen(function* reading() {
+          const caller = (yield* CurrentInvocation)?.caller?.worker ?? null;
+          yield* shop.run({
+            intent: "read",
+            steps: [{ do: "go", path: "/cart" }],
+          });
+          return { caller };
+        })
+      )
+    ),
+  });
+  const result = await h.run(call(readCart, {}), { caller: "harness" });
+  await h.close();
+  assert.ok(result._tag === "Success");
+  // The function saw the harness; web-sessions saw the shop, which owns the site, and read it.
+  assert.deepEqual(result.success, { caller: "harness" });
+  assert.deepEqual(
+    h.seen.map((r) => r.path),
+    ["/cart"]
+  );
 });

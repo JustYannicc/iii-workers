@@ -261,7 +261,6 @@ const place = implement(placeContract, (order) =>
 Before writes took person-approval's proof, a write marked no commit: it ran up to its first acting step, and its second run passed the preview's digests back as `intent: { approved, write }`. That path stays, as `intent: { legacy: true, write }` and `{ approved, legacy: true, proof, write }`, only for the services that used it, until each moves to `approvedWrite`:
 
 - linkedin
-- luma
 
 `pnpm check:worker` holds the list (`LEGACY` in `scripts/web-sessions-legacy.ts`): any other worker that writes `legacy` fails, a listed worker that no longer does must come off it, and the list never takes a worker that was not on it. No new worker starts on the old path. A service reaches `web-sessions::run` only through its kit's `run`, never `call(run, …)` itself, so the kit sees every intent.
 
@@ -300,7 +299,7 @@ const bought = await h.run(buy({ total: "4.80" }));
 await h.close();
 ```
 
-`run` calls as the service worker (`{ worker: "other" }` as another one), and its own functions can be served beside web-sessions with `functions`. `seen` lists every request the site received (method, path, form fields, JSON body, the account its session carries), `typed` what was typed, `tabs` how many were opened and are open, `signOut(account)` ends a session on the site's side and `connect(account)` signs it in again.
+`run` calls as the service worker (`{ worker: "other" }` as another one; `{ caller: "harness" }` makes the test's own calls come as an agent's through the harness, which person-approval requires, while what the called function calls in turn still comes from the worker), and its own functions can be served beside web-sessions with `functions`. `seen` lists every request the site received (method, path, form fields, JSON body, the account its session carries), `typed` what was typed, `tabs` how many were opened and are open, `signOut(account)` ends a session on the site's side and `connect(account)` signs it in again.
 
 ## Signing in
 

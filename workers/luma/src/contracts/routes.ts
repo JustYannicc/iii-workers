@@ -5,11 +5,12 @@
 // through the web-sessions worker: this worker describes the site and the steps, web-sessions
 // drives the pages and never hands over the session.
 //
-// Every action that changes something is two calls. luma::prepare runs its steps up to what the
-// person is to approve (the event, the ticket, the price, as the page shows them) and returns a
-// quote. The action takes that quote and those words as its whole input, so approval-gate shows
-// the person exactly them, and acts only on that person's recorded allow of that very call, once
-// (person-approval); then the page must still show the same words, or nothing is done.
+// Every action that changes something is two calls. luma::prepare runs its steps up to the one that
+// acts and returns a quote with what the page showed (the event, the ticket, its price, the host
+// or calendar, checkout's total). The action takes that quote and those words as its whole input,
+// so approval-gate shows the person exactly them, and acts only on that person's recorded allow of
+// that very call, once (person-approval); then the page must show exactly the same words again
+// right before the step that acts, or nothing is done (web-sessions).
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import {
@@ -137,18 +138,29 @@ const PrepareInput = Schema.Struct({
   })
 );
 
-/** What the person approves: the words the page shows, and what it costs (0 unless buying). */
+/** What the page showed, by preview, field by field: null where it showed nothing there. */
+export const Shown = Schema.Record(
+  Schema.String,
+  Schema.Record(Schema.String, Schema.NullOr(Schema.String))
+);
+export type Shown = typeof Shown.Type;
+
+/** What the person approves: what the page showed, what the call asked, and what it costs. */
 const Approved = {
+  asked: Schema.Record(Schema.String, Schema.String).annotate({
+    description:
+      "What the call asked for that the page does not show (which event or calendar, how many, the answers, the guest), as luma::prepare gave it. Held by the quote; not read on the page.",
+  }),
   quote: Schema.String.annotate({
     description: "From luma::prepare; good for one call.",
   }),
-  shows: Schema.Record(Schema.String, Schema.String).annotate({
+  shows: Shown.annotate({
     description:
-      "What the page showed when the quote was made, as luma::prepare gave it.",
+      "What luma.com showed at prepare, by part of the page and field by field, as luma::prepare gave it: the event, the ticket and its price, the host or the calendar, and for buy checkout's total. The action goes ahead only if the page shows exactly these again right before it acts.",
   }),
   total: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
     description:
-      "What will be charged, in the currency's smallest unit; 0 unless buying.",
+      "What checkout charges, in the currency's smallest unit; 0 unless buying.",
   }),
 };
 
@@ -181,7 +193,7 @@ const acting = (
   onBehalf: "spends" | "sends"
 ) => ({
   approvalDescribe: describeId({ id }),
-  description: `${description} Takes the quote luma::prepare gave for it, so the person approves exactly what the page showed; acts only on the person's recorded allow of this very call (NeedsPersonApproval otherwise), and refuses with NotAsAgreed when the page no longer shows the same.`,
+  description: `${description} Takes the quote luma::prepare gave for it, so the person approves exactly what the page showed; acts only on the person's recorded allow of this very call (NeedsPersonApproval otherwise), and refuses with NotAsAgreed, before acting, when the page no longer shows the same. OutcomeUnknown when it acted and what happened could not be read back: look before preparing it again.`,
   error: Schema.Union([
     PageFailure,
     NeedsPersonApproval,
