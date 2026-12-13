@@ -612,7 +612,8 @@ test("a call to a function nobody serves yet does not use up the stage's tries",
   const state = memoryState();
   const ledger = newLedger();
   const absent = { left: 5 };
-  const flow = mailFlow();
+  // Each try that reaches nobody waits the stage's backoff, not its default second.
+  const flow = mailFlow({ sendBackoff: "10 millis" });
   const app = await boot(flow.layer, {
     // The send's callee is not registered for its first five calls, as while its worker restarts.
     intercept: (made, proceed) => {

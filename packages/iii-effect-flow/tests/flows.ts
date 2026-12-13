@@ -25,6 +25,8 @@ export interface MailKnobs {
   readonly keepEnded?: Duration.Input;
   readonly attempts?: number;
   readonly backoff?: Duration.Input;
+  /** The send stage's pause before a try again; a stage's default, 1 second, when absent. */
+  readonly sendBackoff?: Duration.Input;
   /** Run before the draft stage's work: fail it, or make it slow. */
   readonly draft?: (mail: MailData) => Effect.Effect<void, string>;
   readonly poll?: (
@@ -90,6 +92,8 @@ export const mailFlow = (knobs: MailKnobs = {}) =>
       },
       ignored: "end",
       send: {
+        // A stage's own default, written out.
+        backoff: knobs.sendBackoff ?? "1 second",
         calls: [send],
         label: "Send the reply",
         next: ["sent", "ask"],
