@@ -17,6 +17,7 @@ import { call, layer } from "iii-effect";
 import type { FunctionSpec } from "iii-effect";
 import { stateKeys, stateTake } from "iii-effect/state";
 
+import { endsWithThisProcess } from "./children.ts";
 import { flowId, liveFunctions } from "./contracts.ts";
 
 const url = process.env.III_URL;
@@ -101,13 +102,12 @@ const notYet = async (): Promise<undefined> => {
   await sleep(250, undefined);
 };
 
-const child: ChildProcess = spawn(
-  process.execPath,
-  [path.join(import.meta.dirname, "worker.ts")],
-  {
+// Stopped with this script, on Ctrl-C or SIGTERM too: a signal skips the `finally` below.
+const child: ChildProcess = endsWithThisProcess(
+  spawn(process.execPath, [path.join(import.meta.dirname, "worker.ts")], {
     env: { ...process.env, FLOW_LIVE_COUNTS: counts, FLOW_LIVE_WORKER: worker },
     stdio: ["ignore", openSync(logFile, "a"), openSync(logFile, "a")],
-  }
+  })
 );
 try {
   const deadline = Date.now() + 30_000;

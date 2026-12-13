@@ -1,5 +1,5 @@
 // What the live proofs share: a connection of their own to call functions with, polling, the
-// order worker as a child process, and removing the journal a proof wrote.
+// order worker as a child process that ends with the proof, and removing the journal a proof wrote.
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -14,6 +14,7 @@ import type { FunctionSpec } from "iii-effect";
 import { stateKeys, stateTake } from "iii-effect/state";
 
 import { scopes } from "../src/index.ts";
+import { endsWithThisProcess } from "./children.ts";
 
 const listScopes = defineFunction({
   description: "Every state scope that holds a key.",
@@ -71,12 +72,21 @@ export const poll = async <A>(
   return undefined;
 };
 
-/** Start live/order-worker.ts with `env`, its output appended to `logFile`. */
+/**
+ * Start live/order-worker.ts with `env`, its output appended to `logFile`. It is stopped with
+ * this process, on Ctrl-C or SIGTERM too.
+ */
 export const spawnWorker = (logFile: string, env: Record<string, string>) =>
-  spawn(process.execPath, [path.join(import.meta.dirname, "order-worker.ts")], {
-    env: { ...process.env, ...env },
-    stdio: ["ignore", openSync(logFile, "a"), openSync(logFile, "a")],
-  });
+  endsWithThisProcess(
+    spawn(
+      process.execPath,
+      [path.join(import.meta.dirname, "order-worker.ts")],
+      {
+        env: { ...process.env, ...env },
+        stdio: ["ignore", openSync(logFile, "a"), openSync(logFile, "a")],
+      }
+    )
+  );
 
 /** Send `signal` and wait until the process is gone. */
 export const stopWorker = async (
