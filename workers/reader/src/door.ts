@@ -78,13 +78,14 @@ const KIND_NAMES: Record<Kind, string> = {
 };
 
 /**
- * Whether the reader takes a request. It answers in Markdown, so plain text is web's to serve, as
- * are raw HTML and web's selection and filtering options, which are about the page as the site
- * sends it. web forwards none but plain text; the reader checks again for a caller that is not web.
+ * Whether the reader takes a request. It answers `markdown` and `text` alike, in Markdown, which is
+ * text, and says so in `content_type`: a PDF or a video asked for as text would otherwise come back
+ * as bytes or a player page. Raw HTML and web's selection and filtering options are web's to serve,
+ * since they are about the page as the site sends it. web forwards none of those; the reader checks
+ * again for a caller that is not web.
  */
 export const takes = (input: FetchRequest): boolean =>
   input.format !== "html" &&
-  input.format !== "text" &&
   (input.content_filter === undefined || input.content_filter === null) &&
   (input.target_elements ?? []).length === 0 &&
   (input.excluded_tags ?? []).length === 0 &&
