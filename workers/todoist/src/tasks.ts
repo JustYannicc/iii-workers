@@ -111,19 +111,25 @@ export const updateTaskLive = implement(
       .pipe(todoist.as(Task))
 );
 
-// Finishing, reopening and deleting a task answer with nothing; the task's id is handed back.
+// Finishing, reopening and deleting a task answer with nothing; the task's id is handed back. The
+// action's own segment is part of the template, never a param: a param is one encoded segment, so
+// "/close" would go out as %2Fclose, and an empty one is refused.
 const act =
-  (method: "POST" | "DELETE", suffix = "") =>
+  (method: "POST" | "DELETE", path: string) =>
   ({ account, id }: { readonly account?: string; readonly id: string }) =>
     todoist
-      .send({
-        account,
-        method,
-        params: { ...task(id).params, suffix },
-        path: `${task(id).path}{suffix}`,
-      })
+      .send({ account, method, params: { task: id }, path })
       .pipe(Effect.as({ id }));
 
-export const closeTaskLive = implement(closeTask, act("POST", "/close"));
-export const reopenTaskLive = implement(reopenTask, act("POST", "/reopen"));
-export const deleteTaskLive = implement(deleteTask, act("DELETE"));
+export const closeTaskLive = implement(
+  closeTask,
+  act("POST", "/api/v1/tasks/{task}/close")
+);
+export const reopenTaskLive = implement(
+  reopenTask,
+  act("POST", "/api/v1/tasks/{task}/reopen")
+);
+export const deleteTaskLive = implement(
+  deleteTask,
+  act("DELETE", "/api/v1/tasks/{task}")
+);

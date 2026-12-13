@@ -8,12 +8,22 @@ import { call, serve } from "iii-effect";
 import { test } from "vitest";
 
 import {
+  closeTask,
   createTask,
+  deleteTask,
   getTask,
   listTasks,
+  reopenTask,
   ServiceRefused,
 } from "../src/contracts.ts";
-import { createTaskLive, getTaskLive, listTasksLive } from "../src/tasks.ts";
+import {
+  closeTaskLive,
+  createTaskLive,
+  deleteTaskLive,
+  getTaskLive,
+  listTasksLive,
+  reopenTaskLive,
+} from "../src/tasks.ts";
 
 const TASK = {
   added_at: "2026-12-04T10:00:00Z",
@@ -33,7 +43,17 @@ const TASK = {
 };
 
 const withConnect = (answer: Answer) =>
-  connectStandIn(serve(listTasksLive, createTaskLive, getTaskLive), answer);
+  connectStandIn(
+    serve(
+      listTasksLive,
+      createTaskLive,
+      getTaskLive,
+      closeTaskLive,
+      reopenTaskLive,
+      deleteTaskLive
+    ),
+    answer
+  );
 
 test("listing tasks asks connect for the account's tasks and keeps the contract's fields", async () => {
   const { run, sent } = withConnect({
@@ -109,3 +129,20 @@ test("an id that is not an id never becomes part of the address", async () => {
   assert.ok(result._tag === "Failure");
   assert.deepEqual(sent, []);
 });
+
+for (const [name, contract, method, path] of [
+  ["closing", closeTask, "POST", "/api/v1/tasks/t1/close"],
+  ["reopening", reopenTask, "POST", "/api/v1/tasks/t1/reopen"],
+  ["deleting", deleteTask, "DELETE", "/api/v1/tasks/t1"],
+] as const) {
+  test(`${name} a task sends ${method} ${path} and hands its id back`, async () => {
+    const { run, sent } = withConnect({ body: null, status: 204 });
+    const result = await run(call(contract, { id: "t1" }));
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.deepEqual(result.success, { id: "t1" });
+    assert.deepEqual(
+      sent.map((one) => [one.method, one.path]),
+      [[method, path]]
+    );
+  });
+}
