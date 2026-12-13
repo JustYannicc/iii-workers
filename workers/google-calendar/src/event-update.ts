@@ -9,7 +9,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { updateEvent } from "./event-contracts.ts";
 import { extrasBody, extrasQuery } from "./event-extras.ts";
 import { PRIMARY, read, remindersOf } from "./events.ts";
-import { eventsPath, GoogleEvent, shaped } from "./google.ts";
+import { eventsAt, GoogleEvent, shaped } from "./google.ts";
 import type { GoogleEvent as Current } from "./google.ts";
 import { service } from "./service.ts";
 import { calendarZone, kindOf, meetRequest, timesOf } from "./times.ts";
@@ -138,7 +138,7 @@ export const updateEventLive = implement(updateEvent, (input) =>
             input.busy === undefined ? undefined : transparencyOf(input.busy),
         }),
         method: "PATCH",
-        path: eventsPath(calendarId, input.id),
+        ...eventsAt(calendarId, input.id),
         query: {
           ...extrasQuery(input),
           conferenceDataVersion: meet ? 1 : undefined,

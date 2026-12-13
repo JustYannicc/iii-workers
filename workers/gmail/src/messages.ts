@@ -54,7 +54,7 @@ export const readOf = (message: GmailMessage, most: number): ReadMessage => {
   };
 };
 
-const messagePath = (id: string) => `${ME}/messages/${encodeURIComponent(id)}`;
+const MESSAGE = `${ME}/messages/{id}`;
 
 const fetchMessage = (
   account: string | undefined,
@@ -62,7 +62,13 @@ const fetchMessage = (
   format: "full" | "metadata"
 ) =>
   service
-    .send({ account, method: "GET", path: messagePath(id), query: { format } })
+    .send({
+      account,
+      method: "GET",
+      params: { id },
+      path: MESSAGE,
+      query: { format },
+    })
     .pipe(service.as(GmailMessage));
 
 const list = (
@@ -153,7 +159,8 @@ export const readThreadLive = implement(readThread, ({ account, id }) =>
       .send({
         account,
         method: "GET",
-        path: `${ME}/threads/${encodeURIComponent(id)}`,
+        params: { id },
+        path: `${ME}/threads/{id}`,
         query: { format: "full" },
       })
       .pipe(service.as(Thread));
@@ -189,7 +196,8 @@ export const attachmentBytes = (
     .send({
       account,
       method: "GET",
-      path: `${messagePath(messageId)}/attachments/${encodeURIComponent(attachmentId)}`,
+      params: { attachmentId, id: messageId },
+      path: `${MESSAGE}/attachments/{attachmentId}`,
     })
     .pipe(
       service.as(PartBody),
@@ -230,7 +238,8 @@ export const getOriginalLive = implement(getOriginal, ({ account, id }) =>
       .send({
         account,
         method: "GET",
-        path: messagePath(id),
+        params: { id },
+        path: MESSAGE,
         query: { format: "raw" },
       })
       .pipe(service.as(Schema.Struct({ raw: Schema.String })));

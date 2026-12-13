@@ -1,6 +1,7 @@
 // Changing messages and conversations. Every change is a label change in Gmail (INBOX, UNREAD,
 // STARRED and the person's own), except the trash, which has calls of its own.
 // https://developers.google.com/workspace/gmail/api/guides/labels
+import type { ServiceCall } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -107,11 +108,15 @@ export const labelChanges = (changes: Changes) =>
     return { add, remove };
   });
 
-const post = (account: string | undefined, path: string, body?: unknown) =>
+const post = (
+  account: string | undefined,
+  at: Pick<ServiceCall, "params" | "path">,
+  body?: unknown
+) =>
   service.send({
     account,
     method: "POST",
-    path,
+    ...at,
     ...(body === undefined ? {} : { body }),
   });
 
@@ -130,10 +135,14 @@ const modify =
       const body = { addLabelIds: add, removeLabelIds: remove };
       if (changesLabels && kind === "messages") {
         // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/batchModify
-        yield* post(input.account, `${ME}/messages/batchModify`, {
-          ids: input.ids,
-          ...body,
-        });
+        yield* post(
+          input.account,
+          { path: `${ME}/messages/batchModify` },
+          {
+            ids: input.ids,
+            ...body,
+          }
+        );
       } else if (changesLabels) {
         // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.threads/modify
         yield* Effect.forEach(
@@ -141,7 +150,7 @@ const modify =
           (id) =>
             post(
               input.account,
-              `${ME}/threads/${encodeURIComponent(id)}/modify`,
+              { params: { id }, path: `${ME}/threads/{id}/modify` },
               body
             ),
           { concurrency: AT_ONCE, discard: true }
@@ -152,10 +161,10 @@ const modify =
         yield* Effect.forEach(
           input.ids,
           (id) =>
-            post(
-              input.account,
-              `${ME}/${kind}/${encodeURIComponent(id)}/${verb}`
-            ),
+            post(input.account, {
+              params: { id, kind, verb },
+              path: `${ME}/{kind}/{id}/{verb}`,
+            }),
           { concurrency: AT_ONCE, discard: true }
         );
       }

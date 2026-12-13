@@ -14,7 +14,7 @@ import {
   listInstances,
 } from "./event-contracts.ts";
 import { extrasBody, extrasQuery, guestsOf } from "./event-extras.ts";
-import { EventList, eventsPath, GoogleEvent, shaped } from "./google.ts";
+import { EventList, eventsAt, GoogleEvent, shaped, under } from "./google.ts";
 import { service } from "./service.ts";
 import { withSeconds } from "./time-math.ts";
 import { kindOf, meetRequest, timesOf } from "./times.ts";
@@ -27,7 +27,7 @@ export const read = (
   id: string
 ) =>
   service
-    .send({ account, method: "GET", path: eventsPath(calendarId, id) })
+    .send({ account, method: "GET", ...eventsAt(calendarId, id) })
     .pipe(service.as(GoogleEvent));
 
 export const getEventLive = implement(getEvent, (input) =>
@@ -64,7 +64,7 @@ export const createEventLive = implement(createEvent, (input) =>
         account: input.account,
         body,
         method: "POST",
-        path: eventsPath(calendarId),
+        ...eventsAt(calendarId),
         query: {
           ...extrasQuery(input),
           conferenceDataVersion: meet ? 1 : undefined,
@@ -109,7 +109,7 @@ export const listEventsLive = implement(listEvents, (input) =>
       .send({
         account: input.account,
         method: "GET",
-        path: eventsPath(calendarId),
+        ...eventsAt(calendarId),
         query: {
           // One kind; Google takes several as a repeated key, which connect cannot send yet.
           eventTypes: input.event_type,
@@ -145,7 +145,7 @@ export const listInstancesLive = implement(listInstances, (input) =>
       .send({
         account: input.account,
         method: "GET",
-        path: `${eventsPath(calendarId, input.id)}/instances`,
+        ...under(eventsAt(calendarId, input.id), "instances"),
         query: {
           maxResults: input.limit ?? 250,
           pageToken: input.page_token,
@@ -181,7 +181,7 @@ export const importEventLive = implement(importEvent, (input) =>
           summary: input.summary,
         }),
         method: "POST",
-        path: `${eventsPath(calendarId)}/import`,
+        ...under(eventsAt(calendarId), "import"),
       })
       .pipe(service.as(GoogleEvent));
     log.set({ imported: { event_id: event.id } });

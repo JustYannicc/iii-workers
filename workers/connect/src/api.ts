@@ -1,7 +1,12 @@
 // Requests to a service's API as one of its accounts. The token or key goes only to the
 // service's own origin, and a refused token is renewed once before the answer is given up on.
 import { Effect, Option, Predicate, Redacted, Stream } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientRequest,
+  UrlParams,
+} from "effect/http";
 
 import type { AccountRecord } from "./accounts.ts";
 import { isLoopbackHttp, safeAddress } from "./addresses.ts";
@@ -13,11 +18,15 @@ import {
 } from "./contracts.ts";
 import type { Service, Withheld } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { fillPath, withTemplate } from "./path-template.ts";
 import { settings } from "./settings.ts";
 
 export interface ApiRequest {
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  /** A path under the base, or, with `params`, a template of one: `/users/{id}`. */
   readonly path: string;
+  /** The values of the template's placeholders; without them, `path` is sent as it is. */
+  readonly params?: Readonly<Record<string, string>> | undefined;
   /** The service's own identity address, in place of a path. Only connect sets it. */
   readonly url?: string;
   readonly query?: Readonly<Record<string, string>> | undefined;
@@ -89,10 +98,19 @@ export const urlOf = (
             reason: `${request.url} is not ${service.name}'s`,
           });
     }
-    const { path } = request;
+    // A templated path is checked filled in, and named by its template.
+    const shown = request.path;
+    const filled =
+      request.params === undefined
+        ? { ok: true as const, path: shown }
+        : fillPath(shown, request.params);
+    if (!filled.ok) {
+      return yield* new RequestRefused({ reason: filled.reason });
+    }
+    const { path } = filled;
     if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
       return yield* new RequestRefused({
-        reason: `path must be a path under ${service.api.base_url}, such as /api/v1/tasks; got ${path}`,
+        reason: `path must be a path under ${service.api.base_url}, such as /api/v1/tasks; got ${shown}`,
       });
     }
     if (!safeAddress(service.api.base_url)) {
@@ -104,7 +122,7 @@ export const urlOf = (
     const url = new URL(path, base);
     if (url.origin !== base.origin) {
       return yield* new RequestRefused({
-        reason: `${path} leaves ${base.origin}, the only place ${service.name}'s token is sent`,
+        reason: `${shown} leaves ${base.origin}, the only place ${service.name}'s token is sent`,
       });
     }
     for (const [name, value] of Object.entries(request.query ?? {})) {
@@ -526,6 +544,67 @@ const withBody = (
   );
 };
 
+/** The path a request goes to: filled in from its template, or as it was given. */
+const pathSent = (request: ApiRequest): string => {
+  if (request.params === undefined) {
+    return request.path;
+  }
+  const filled = fillPath(request.path, request.params);
+  return filled.ok ? filled.path : request.path;
+};
+
+const EVERY_NAME = [/^/u];
+const HTTP_PORT = 80;
+const HTTPS_PORT = 443;
+// Connect sends only to HTTPS, or to plain HTTP on this machine.
+const defaultPort = (url: URL) =>
+  url.protocol === "http:" ? HTTP_PORT : HTTPS_PORT;
+const CLIENT_ERROR = 400;
+const PAST_SERVER_ERROR = 600;
+
+/**
+ * A templated request's exchange, traced as Effect's HTTP client traces one but naming the
+ * template: Effect's own client span, which would record the filled-in path, is off for it, and
+ * this span records `url.template`, and `url.path` and `url.full` with the template in place of
+ * the path and every query value redacted. Effect does the same for an `HttpApiClient` endpoint,
+ * through a path redaction it keeps internal.
+ */
+const traceTemplated = <A extends ApiResponse, E, R>(
+  request: ApiRequest,
+  url: URL,
+  exchange: Effect.Effect<A, E, R>
+): Effect.Effect<A, E, R> => {
+  const template = request.path;
+  const query = UrlParams.redactUrl(url.search, EVERY_NAME).slice(1);
+  const always = {
+    "http.request.method": request.method,
+    "server.address": url.hostname,
+    "server.port": url.port === "" ? defaultPort(url) : Number(url.port),
+    "url.full": `${url.origin}${template}${query === "" ? "" : `?${query}`}`,
+    "url.path": template,
+    "url.scheme": url.protocol.slice(0, -1),
+    "url.template": template,
+  };
+  const attributes = query === "" ? always : { ...always, "url.query": query };
+  return exchange.pipe(
+    Effect.tap((response) =>
+      Effect.annotateCurrentSpan(
+        response.status >= CLIENT_ERROR && response.status < PAST_SERVER_ERROR
+          ? {
+              "error.type": String(response.status),
+              "http.response.status_code": response.status,
+            }
+          : { "http.response.status_code": response.status }
+      )
+    ),
+    Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+    Effect.withSpan(`${request.method} ${template}`, {
+      attributes,
+      kind: "client",
+    })
+  );
+};
+
 /** Send one request with the given token. Any HTTP status is an answer; only transport fails. */
 export const send = Effect.fn("connect.send")(function* send(
   service: Service,
@@ -544,7 +623,13 @@ export const send = Effect.fn("connect.send")(function* send(
   const most = Math.floor(megabytes * 1024 * 1024);
   const tooLarge = (bytes: number) =>
     new AnswerTooLarge({ bytes, most, service: service.id });
-  return yield* Effect.gen(function* exchange() {
+  const sentPath = pathSent(request);
+  // A failure names the URL it was sent to: a templated request's names its template instead.
+  const shown = (message: string) =>
+    request.params === undefined
+      ? message
+      : withTemplate(message, url.pathname, request.path, request.params);
+  const exchanged = Effect.gen(function* exchange() {
     const { at, carried, response } = yield* follow(
       client,
       service,
@@ -580,7 +665,7 @@ export const send = Effect.fn("connect.send")(function* send(
     const bytes = scrubBytes(Buffer.concat(chunks), token);
     const read = answerOf(
       service,
-      [request.path, `${at.pathname}${at.search}`],
+      [sentPath, `${at.pathname}${at.search}`],
       bytes,
       type
     );
@@ -602,12 +687,15 @@ export const send = Effect.fn("connect.send")(function* send(
       (failure) =>
         Effect.fail(
           new ServiceUnavailable({
-            reason: failure.message,
+            reason: shown(failure.message),
             service: service.id,
           })
         )
     )
   );
+  return yield* request.params === undefined
+    ? exchanged
+    : traceTemplated(request, url, exchanged);
 });
 
 /**

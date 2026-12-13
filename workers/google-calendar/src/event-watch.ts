@@ -10,7 +10,7 @@ import { EvlogLogger } from "iii-effect";
 import { changes, PollFailed } from "iii-effect-adapters/changes";
 import type { RestartReason } from "iii-effect-adapters/changes";
 
-import { eventsPath } from "./google.ts";
+import { eventsAt } from "./google.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { eventChanged } from "./watch-contracts.ts";
@@ -195,7 +195,7 @@ export const pollEvents = (stored: string | undefined, label: string) =>
       .send({
         account,
         method: "GET",
-        path: eventsPath(watchCalendar),
+        ...eventsAt(watchCalendar),
         query:
           at.phase === "sync"
             ? { pageToken: at.page, syncToken: at.token }

@@ -17,12 +17,11 @@ import {
   updateSendAs,
 } from "./send-as-contracts.ts";
 import { service } from "./service.ts";
-import { asIs, pathOf, thin } from "./thin.ts";
+import { asIs, thin } from "./thin.ts";
 
-const aliasPath = (address: string) =>
-  `${ME}/settings/sendAs/${pathOf(address)}`;
-const smimePath = (address: string, id?: string) =>
-  `${aliasPath(address)}/smimeInfo${id === undefined ? "" : `/${pathOf(id)}`}`;
+const ALIAS = `${ME}/settings/sendAs/{sendAsEmail}`;
+const SMIME = `${ALIAS}/smimeInfo`;
+const ONE_SMIME = `${SMIME}/{id}`;
 
 export const sendAsFunctions = [
   thin(
@@ -33,13 +32,21 @@ export const sendAsFunctions = [
   ),
   thin(
     getSendAs,
-    ({ sendAsEmail }) => ({ method: "GET", path: aliasPath(sendAsEmail) }),
+    ({ sendAsEmail }) => ({
+      method: "GET",
+      params: { sendAsEmail },
+      path: ALIAS,
+    }),
     SendAs,
     asIs
   ),
   thin(
     listSmime,
-    ({ sendAsEmail }) => ({ method: "GET", path: smimePath(sendAsEmail) }),
+    ({ sendAsEmail }) => ({
+      method: "GET",
+      params: { sendAsEmail },
+      path: SMIME,
+    }),
     Schema.Struct({ smimeInfo: Schema.optionalKey(Schema.Array(SmimeInfo)) }),
     (list) => ({ smimeInfo: list.smimeInfo ?? [] })
   ),
@@ -47,7 +54,8 @@ export const sendAsFunctions = [
     getSmime,
     ({ id, sendAsEmail }) => ({
       method: "GET",
-      path: smimePath(sendAsEmail, id),
+      params: { id, sendAsEmail },
+      path: ONE_SMIME,
     }),
     SmimeInfo,
     asIs
@@ -57,7 +65,8 @@ export const sendAsFunctions = [
     ({ account: _, sendAsEmail, ...body }) => ({
       body,
       method: "POST",
-      path: smimePath(sendAsEmail),
+      params: { sendAsEmail },
+      path: SMIME,
     }),
     SmimeInfo,
     asIs
@@ -66,7 +75,8 @@ export const sendAsFunctions = [
     deleteSmime,
     ({ id, sendAsEmail }) => ({
       method: "DELETE",
-      path: smimePath(sendAsEmail, id),
+      params: { id, sendAsEmail },
+      path: ONE_SMIME,
     }),
     Schema.Unknown,
     (_, { id }) => ({ id })
@@ -75,7 +85,8 @@ export const sendAsFunctions = [
     setDefaultSmime,
     ({ id, sendAsEmail }) => ({
       method: "POST",
-      path: `${smimePath(sendAsEmail, id)}/setDefault`,
+      params: { id, sendAsEmail },
+      path: `${ONE_SMIME}/setDefault`,
     }),
     Schema.Unknown,
     (_, { id }) => ({ id })
@@ -90,7 +101,12 @@ export const updateSendAsLive = implement(
   ({ account, sendAsEmail, ...change }) =>
     Effect.gen(function* update() {
       const alias = yield* service
-        .send({ account, method: "GET", path: aliasPath(sendAsEmail) })
+        .send({
+          account,
+          method: "GET",
+          params: { sendAsEmail },
+          path: ALIAS,
+        })
         .pipe(service.as(SendAs));
       if (alias.isPrimary !== true) {
         return yield* new NotOffered({
@@ -105,7 +121,8 @@ export const updateSendAsLive = implement(
           account,
           body: change,
           method: "PATCH",
-          path: aliasPath(sendAsEmail),
+          params: { sendAsEmail },
+          path: ALIAS,
         })
         .pipe(service.as(SendAs));
     })

@@ -1,5 +1,6 @@
 import { listAccounts, request } from "connect/contracts";
 import type { Account } from "connect/contracts";
+import { asSent } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 // The worker's functions on a test worker, with stand-ins for connect::request (answering as
 // Gmail would) and connect::accounts::list, and the wide events kept. No engine, no connect, no
@@ -39,8 +40,9 @@ export const gmail = (
   const sent: Sent[] = [];
   const events: WideEvent[] = [];
   const connect = serve(
-    implement(request, (input) =>
+    implement(request, (given) =>
       Effect.sync(() => {
+        const input = asSent(given);
         sent.push(input);
         const named = input.account ?? "personal";
         return { account: named, ...answer({ ...input, account: named }) };

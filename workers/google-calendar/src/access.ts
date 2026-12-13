@@ -22,15 +22,16 @@ import {
   SettingList,
 } from "./google-resources.ts";
 import { V3 } from "./google.ts";
+import type { At } from "./google.ts";
 import { service } from "./service.ts";
 
 // Settings come 250 to a page; there are a few dozen.
 const MOST_SETTING_PAGES = 5;
 
-const aclPath = (calendarId: string | undefined, ruleId?: string) =>
-  `${V3}/calendars/${encodeURIComponent(calendarId ?? PRIMARY)}/acl${
-    ruleId === undefined ? "" : `/${encodeURIComponent(ruleId)}`
-  }`;
+const aclAt = (calendarId: string | undefined, ruleId?: string): At => ({
+  params: { calendarId: calendarId ?? PRIMARY, ruleId },
+  path: `${V3}/calendars/{calendarId}/acl${ruleId === undefined ? "" : "/{ruleId}"}`,
+});
 
 const ruleOf = (rule: typeof GoogleRule.Type) => ({
   id: rule.id,
@@ -52,7 +53,7 @@ export const listRulesLive = implement(listRules, (input) =>
       .send({
         account: input.account,
         method: "GET",
-        path: aclPath(input.calendar_id),
+        ...aclAt(input.calendar_id),
         query: { maxResults: input.limit, pageToken: input.page_token },
       })
       .pipe(service.as(RuleList));
@@ -67,7 +68,7 @@ export const getRuleLive = implement(getRule, (input) =>
     .send({
       account: input.account,
       method: "GET",
-      path: aclPath(input.calendar_id, input.rule_id),
+      ...aclAt(input.calendar_id, input.rule_id),
     })
     .pipe(service.as(GoogleRule), Effect.map(ruleOf))
 );
@@ -82,7 +83,7 @@ export const shareCalendarLive = implement(shareCalendar, (input) =>
           scope: given({ type: input.scope_type, value: input.scope_value }),
         },
         method: "POST",
-        path: aclPath(input.calendar_id),
+        ...aclAt(input.calendar_id),
         query: { sendNotifications: input.notify },
       })
     ),
@@ -98,7 +99,7 @@ export const updateRuleLive = implement(updateRule, (input) =>
         account: input.account,
         body: { role: input.role },
         method: "PATCH",
-        path: aclPath(input.calendar_id, input.rule_id),
+        ...aclAt(input.calendar_id, input.rule_id),
         query: { sendNotifications: input.notify },
       })
     ),
@@ -112,7 +113,7 @@ export const deleteRuleLive = implement(deleteRule, (input) =>
     .send({
       account: input.account,
       method: "DELETE",
-      path: aclPath(input.calendar_id, input.rule_id),
+      ...aclAt(input.calendar_id, input.rule_id),
     })
     .pipe(Effect.as({ rule_id: input.rule_id }))
 );
@@ -162,7 +163,8 @@ export const getSettingLive = implement(getSetting, (input) =>
     .send({
       account: input.account,
       method: "GET",
-      path: `${V3}/users/me/settings/${encodeURIComponent(input.id)}`,
+      params: { id: input.id },
+      path: `${V3}/users/me/settings/{id}`,
     })
     .pipe(
       service.as(GoogleSetting),

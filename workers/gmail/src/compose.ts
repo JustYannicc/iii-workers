@@ -77,7 +77,8 @@ const replyTo = (
       .send({
         account,
         method: "GET",
-        path: `${ME}/messages/${encodeURIComponent(id)}`,
+        params: { id },
+        path: `${ME}/messages/{id}`,
         query: { format: "metadata" },
       })
       .pipe(service.as(Message));

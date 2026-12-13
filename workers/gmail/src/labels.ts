@@ -25,7 +25,8 @@ const counted = (account: string | undefined, id: string) =>
     .send({
       account,
       method: "GET",
-      path: `${ME}/labels/${encodeURIComponent(id)}`,
+      params: { id },
+      path: `${ME}/labels/{id}`,
     })
     .pipe(service.as(Label));
 
@@ -114,7 +115,8 @@ export const labelFunctions = [
     (input) => ({
       body: labelBody(input),
       method: "PATCH",
-      path: `${ME}/labels/${encodeURIComponent(input.id)}`,
+      params: { id: input.id },
+      path: `${ME}/labels/{id}`,
     }),
     Label,
     made
@@ -123,7 +125,8 @@ export const labelFunctions = [
     deleteLabel,
     ({ id }) => ({
       method: "DELETE",
-      path: `${ME}/labels/${encodeURIComponent(id)}`,
+      params: { id },
+      path: `${ME}/labels/{id}`,
     }),
     Schema.Unknown,
     (_, { id }) => ({ id })

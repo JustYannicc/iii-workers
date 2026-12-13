@@ -1,0 +1,212 @@
+// A request path given as a template and params: connect sends the filled-in path, and what it
+// records of the request (every span the tracer is given, and a failure's reason) names the
+// template, never a value. A plain path, without params, is sent and traced as it always was.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Effect, Exit, Layer, Redacted, Tracer } from "effect";
+import { FetchHttpClient } from "effect/http";
+
+import { send } from "../src/api.ts";
+import type { ApiRequest } from "../src/api.ts";
+import { suites } from "../src/kit.ts";
+import { fillPath, withTemplate } from "../src/path-template.ts";
+import { defaults, settings } from "../src/settings.ts";
+
+const ADDRESS = "someone@example.com";
+const ENCODED = encodeURIComponent(ADDRESS);
+const TEMPLATE = "/gmail/v1/users/me/settings/sendAs/{email}";
+const FILLED = `/gmail/v1/users/me/settings/sendAs/${ENCODED}`;
+
+const service = suites.google({
+  base_url: "https://example.com",
+  id: "gmail",
+  name: "Gmail",
+  scopes: [],
+});
+
+interface Sent {
+  /** Every span name and attribute the tracer was given, and how each span ended. */
+  readonly traced: string[];
+  /** The URLs fetch was asked for. */
+  readonly urls: string[];
+  readonly exit: Exit.Exit<unknown, unknown>;
+}
+
+/** Send one request through connect's `send`, with a tracer that records everything it is given. */
+const sendOne = async (
+  request: ApiRequest,
+  answer: () => Promise<Response>
+): Promise<Sent> => {
+  const traced: string[] = [];
+  const urls: string[] = [];
+  const tracer = Tracer.make({
+    span: (options) => {
+      traced.push(`span ${options.name} (${options.kind})`);
+      const span = new Tracer.NativeSpan(options);
+      const set = span.attribute.bind(span);
+      span.attribute = (key, value) => {
+        traced.push(`${key}=${String(value)}`);
+        set(key, value);
+      };
+      const end = span.end.bind(span);
+      span.end = (time, exit) => {
+        traced.push(`end ${String(exit)}`);
+        end(time, exit);
+      };
+      return span;
+    },
+  });
+  const fetch = async (url: string | URL | Request) => {
+    urls.push(String(url instanceof Request ? url.url : url));
+    return await answer();
+  };
+  const client = FetchHttpClient.layer.pipe(
+    Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))
+  );
+  const exit = await Effect.runPromiseExit(
+    send(service, Redacted.make("a-token-long-enough"), request).pipe(
+      Effect.withTracer(tracer),
+      Effect.provide(Layer.merge(client, settings.of(defaults)))
+    )
+  );
+  return { exit, traced, urls };
+};
+
+const answered = async (): Promise<Response> => {
+  await Promise.resolve();
+  return Response.json({ sendAsEmail: "the answer" });
+};
+const unreachable = async (): Promise<Response> => {
+  await Promise.resolve();
+  throw new TypeError("fetch failed");
+};
+
+const templated: ApiRequest = {
+  method: "GET",
+  params: { email: ADDRESS },
+  path: TEMPLATE,
+  query: { fields: "sendAsEmail" },
+};
+const plain: ApiRequest = {
+  method: "GET",
+  path: FILLED,
+  query: { fields: "sendAsEmail" },
+};
+
+const holds = (texts: readonly string[], value: string) =>
+  texts.some((each) => each.includes(value));
+
+await test("a templated request sends the filled-in path and records only the template", async () => {
+  const sent = await sendOne(templated, answered);
+  assert.ok(Exit.isSuccess(sent.exit), String(sent.exit));
+  assert.deepEqual(sent.urls, [
+    `https://example.com${FILLED}?fields=sendAsEmail`,
+  ]);
+  const text = sent.traced.join("\n");
+  assert.equal(holds(sent.traced, "someone"), false, text);
+  assert.equal(holds(sent.traced, ENCODED), false, text);
+  assert.ok(text.includes(`span GET ${TEMPLATE} (client)`), text);
+  assert.ok(text.includes(`url.template=${TEMPLATE}`), text);
+  assert.ok(text.includes(`url.path=${TEMPLATE}`), text);
+  assert.ok(
+    text.includes(`url.full=https://example.com${TEMPLATE}?fields=REDACTED`),
+    text
+  );
+  assert.ok(text.includes("http.response.status_code=200"), text);
+  assert.ok(text.includes("server.address=example.com"), text);
+});
+
+await test("a plain path, without params, is sent and traced as before: Effect's own span records it", async () => {
+  const sent = await sendOne(plain, answered);
+  const before = await sendOne(templated, answered);
+  assert.ok(Exit.isSuccess(sent.exit) && Exit.isSuccess(before.exit));
+  // The same URL goes out and the same answer comes back either way.
+  assert.deepEqual(sent.urls, before.urls);
+  assert.deepEqual(sent.exit.value, before.exit.value);
+  const text = sent.traced.join("\n");
+  assert.ok(text.includes("span GET (client)"), text);
+  assert.ok(text.includes(`url.path=${FILLED}`), text);
+  assert.equal(text.includes("url.template="), false, text);
+});
+
+await test("a templated request that fails keeps the value out of its failure and its spans", async () => {
+  const sent = await sendOne(templated, unreachable);
+  assert.ok(Exit.isFailure(sent.exit));
+  const failure = String(sent.exit.cause);
+  assert.ok(failure.includes("ServiceUnavailable"), failure);
+  assert.equal(failure.includes("someone"), false, failure);
+  assert.equal(failure.includes(ENCODED), false, failure);
+  assert.equal(holds(sent.traced, "someone"), false, sent.traced.join("\n"));
+  // The plain request's failure names its path, as it always has.
+  const control = await sendOne(plain, unreachable);
+  assert.ok(Exit.isFailure(control.exit));
+  assert.ok(String(control.exit.cause).includes(ENCODED));
+});
+
+await test("a placeholder without a param, a param without a placeholder and a stray brace are refused", async () => {
+  const requests = [
+    { ...templated, params: {} },
+    { ...templated, params: { email: ADDRESS, other: "x" } },
+    { ...templated, params: { email: ADDRESS }, path: `${TEMPLATE}/{` },
+    { ...templated, params: { email: ".." } },
+  ];
+  const all = await Promise.all(
+    requests.map(async (request) => await sendOne(request, answered))
+  );
+  for (const [at, sent] of all.entries()) {
+    assert.ok(Exit.isFailure(sent.exit), JSON.stringify(requests[at]));
+    const failure = String(sent.exit.cause);
+    assert.ok(failure.includes("RequestRefused"), failure);
+    assert.equal(failure.includes("someone"), false, failure);
+    assert.deepEqual(sent.urls, [], "nothing was sent");
+  }
+});
+
+await test("a filled-in path keeps every check a plain path has", async () => {
+  const all = await Promise.all(
+    ["{+raw}", "/{+raw}"].map(
+      async (path) =>
+        await sendOne(
+          { method: "GET", params: { raw: "//elsewhere.example.com/x" }, path },
+          answered
+        )
+    )
+  );
+  for (const sent of all) {
+    assert.ok(Exit.isFailure(sent.exit));
+    assert.ok(String(sent.exit.cause).includes("RequestRefused"));
+    assert.deepEqual(sent.urls, []);
+  }
+});
+
+await test("fillPath encodes {name}, inserts {+name} as it is, and refuses what names no segment", () => {
+  assert.deepEqual(fillPath("/files/{path}/raw", { path: "dir/a b.txt" }), {
+    ok: true,
+    path: "/files/dir%2Fa%20b.txt/raw",
+  });
+  assert.deepEqual(fillPath("{+raw}", { raw: "/projects/1/issues" }), {
+    ok: true,
+    path: "/projects/1/issues",
+  });
+  assert.deepEqual(fillPath("/a/{x}/{x}", { x: "1" }), {
+    ok: true,
+    path: "/a/1/1",
+  });
+  for (const value of ["", ".", ".."]) {
+    assert.equal(fillPath("/a/{x}", { x: value }).ok, false, value);
+  }
+  assert.equal(fillPath("/a/{1x}", { "1x": "y" }).ok, false);
+});
+
+await test("withTemplate puts the template where the filled-in path was and blanks any value left", () => {
+  assert.equal(
+    withTemplate(
+      `TransportError: fetch failed (GET https://example.com${FILLED}) after ${ADDRESS}`,
+      FILLED,
+      TEMPLATE,
+      { email: ADDRESS }
+    ),
+    `TransportError: fetch failed (GET https://example.com${TEMPLATE}) after REDACTED`
+  );
+});

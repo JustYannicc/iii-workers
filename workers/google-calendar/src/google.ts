@@ -1,6 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What Google Calendar answers, the parts this worker reads, and how they become the functions'
 // shapes. Everything else in an answer is dropped.
+import type { ServiceCall } from "connect/service";
 import { Schema } from "effect";
 
 import { Response } from "./shapes.ts";
@@ -9,11 +10,29 @@ import type { Event, When } from "./shapes.ts";
 /** Under the service's base_url. */
 export const V3 = "/calendar/v3";
 
-/** The path of a calendar's events, or of one of them, every id encoded. */
-export const eventsPath = (calendarId: string, eventId?: string) =>
-  `${V3}/calendars/${encodeURIComponent(calendarId)}/events${
-    eventId === undefined ? "" : `/${encodeURIComponent(eventId)}`
-  }`;
+/** Where a request goes: a path template, and the values connect fills it in with. */
+export type At = Pick<ServiceCall, "params" | "path">;
+
+/** A calendar's events, or one of them. */
+export const eventsAt = (calendarId: string, eventId?: string): At => ({
+  params: { calendarId, eventId },
+  path: `${V3}/calendars/{calendarId}/events${eventId === undefined ? "" : "/{eventId}"}`,
+});
+
+/** What a request below `at` names: one of Calendar's methods on it. */
+type Method =
+  | "clear"
+  | "import"
+  | "instances"
+  | "move"
+  | "quickAdd"
+  | "transferOwnership";
+
+/** A method of what `at` names, such as an event's move. */
+export const under = (at: At, method: Method): At => ({
+  params: at.params,
+  path: `${at.path}/${method}`,
+});
 
 // https://developers.google.com/workspace/calendar/api/v3/reference/events#resource
 const GoogleTime = Schema.Struct({

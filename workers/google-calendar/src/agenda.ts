@@ -8,7 +8,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { agenda, BadTimes, freeBusy, listCalendars } from "./contracts.ts";
 import { CalendarList, entryOf } from "./google-resources.ts";
 import type { CalendarEntry } from "./google-resources.ts";
-import { EventList, eventsPath, FreeBusyAnswer, shaped, V3 } from "./google.ts";
+import { EventList, eventsAt, FreeBusyAnswer, shaped, V3 } from "./google.ts";
 import type { GoogleEvent } from "./google.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -67,7 +67,7 @@ const eventsOf = (
         .send({
           account,
           method: "GET",
-          path: eventsPath(calendarId),
+          ...eventsAt(calendarId),
           query: {
             maxResults: Math.min(PAGE, window.most - found.length),
             orderBy: "startTime",

@@ -74,7 +74,8 @@ export const calendarZone = (account: string | undefined, calendarId: string) =>
       .send({
         account,
         method: "GET",
-        path: `${V3}/users/me/calendarList/${encodeURIComponent(calendarId)}`,
+        params: { calendarId },
+        path: `${V3}/users/me/calendarList/{calendarId}`,
         query: { fields: "timeZone" },
       })
       .pipe(service.as(ZoneAnswer));

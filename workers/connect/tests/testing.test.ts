@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Schema } from "effect";
-import { call, defineFunction, implement, serve } from "iii-effect";
+import { Effect, Layer, Schema } from "effect";
+import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 
-import { SignInRequired } from "../src/contracts.ts";
+import { request, SignInRequired } from "../src/contracts.ts";
 import { defineService, ServiceRefused } from "../src/kit.ts";
 import { withConnect } from "../src/testing.ts";
 
@@ -119,4 +119,74 @@ await test("a download the service refuses says why in words, though the answer 
     result._tag === "Success" && result.success instanceof ServiceRefused
   );
   assert.equal(result.success.reason, "quota exceeded");
+});
+
+const byTitle = defineFunction({
+  description: "Reads one note by its title.",
+  error: notes.Failure,
+  id: "notes::notes::by-title",
+  input: Schema.Struct({ params: Schema.Record(Schema.String, Schema.String) }),
+  output: Schema.Unknown,
+});
+const titled = serve(
+  implement(byTitle, ({ params }) =>
+    notes.send({ method: "GET", params, path: "/v1/notes/{title}" })
+  )
+);
+
+await test("a templated path is filled in as connect fills it, and recorded and answered filled in", async () => {
+  const { run, sent } = withConnect(
+    titled,
+    (asked) => ({ body: { path: asked.path }, status: 200 }),
+    { service: notes.service }
+  );
+  const result = await run(
+    call(byTitle, { params: { title: "a note/with words" } })
+  );
+  assert.ok(result._tag === "Success", String(result));
+  assert.deepEqual(result.success, {
+    path: "/v1/notes/a%20note%2Fwith%20words",
+  });
+  assert.deepEqual(
+    sent.map((each) => [each.path, "params" in each]),
+    [["/v1/notes/a%20note%2Fwith%20words", false]]
+  );
+});
+
+await test("a template connect would refuse fails as it would on the engine", async () => {
+  const { run, sent } = withConnect(titled, { body: {}, status: 200 });
+  const result = await run(
+    call(byTitle, { params: { other: "x" } }).pipe(Effect.exit)
+  );
+  assert.ok(result._tag === "Success" && result.success._tag === "Failure");
+  assert.deepEqual(sent, []);
+});
+
+await test("a request without params reaches connect exactly as before: no params key, the path as given", async () => {
+  const seen: (typeof request.input.Type)[] = [];
+  const connect = serve(
+    implement(request, (input) =>
+      Effect.sync(() => {
+        seen.push(input);
+        return { account: "work", body: {}, status: 200 };
+      })
+    ),
+    implement(read, ({ path }) =>
+      notes.send({ method: "GET", path, query: { limit: 5 } })
+    )
+  );
+  const result = await Effect.runPromise(
+    Effect.result(call(read, { path: "/v1/notes/a%20b" })).pipe(
+      Effect.provide(connect.pipe(Layer.provideMerge(testLayer())))
+    )
+  );
+  assert.ok(result._tag === "Success", String(result));
+  assert.deepEqual(seen, [
+    {
+      method: "GET",
+      path: "/v1/notes/a%20b",
+      query: { limit: "5" },
+      service: "notes",
+    },
+  ]);
 });

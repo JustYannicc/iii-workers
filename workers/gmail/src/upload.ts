@@ -17,6 +17,8 @@ export const messageRequest = (input: {
   readonly method: "POST" | "PUT";
   /** Under the API's base, such as /gmail/v1/users/me/drafts. */
   readonly path: string;
+  /** The values of the path's placeholders. */
+  readonly params?: ServiceCall["params"];
   /** The JSON body without the message, such as { message: { threadId } }. */
   readonly metadata: Readonly<Record<string, unknown>>;
   /** Where `raw` goes inside the JSON body when the message is small. */
@@ -29,6 +31,7 @@ export const messageRequest = (input: {
       account: input.account,
       body: input.json(input.raw),
       method: input.method,
+      params: input.params,
       path: input.path,
       ...(input.query === undefined ? {} : { query: input.query }),
     };
@@ -49,6 +52,7 @@ export const messageRequest = (input: {
       content_type: `multipart/related; boundary="${boundary}"`,
     },
     method: input.method,
+    params: input.params,
     path: `/upload${input.path}`,
     query: { ...input.query, uploadType: "multipart" },
   };
