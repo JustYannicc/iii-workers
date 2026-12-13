@@ -93,3 +93,11 @@ export const STOCK_NAMESPACES: ReadonlySet<string> = new Set([
   "workflow",
   "worktree",
 ]);
+
+/**
+ * A stock layer's own function that one worker of this repository serves as that layer's backend,
+ * by id: the one worker that may register it. Stock workers ask for it by this id and nothing
+ * serves it otherwise (`auth::get_token`, which email, tailscale and the model providers ask for
+ * a sign-in). Each id is a door to a credential: the worker that serves it decides who gets one.
+ */
+export const SLOTS = new Map<string, string>([["auth::get_token", "connect"]]);

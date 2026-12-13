@@ -22,6 +22,7 @@ import type { IIIWorker } from "iii-effect";
 import { stateGet, stateList, stateSet } from "iii-effect/state";
 
 import { PublicUrl, services } from "../src/accounts.ts";
+import { authGetTokenLive } from "../src/auth-token.ts";
 import {
   configurationGet,
   configurationList,
@@ -955,6 +956,76 @@ const asCaller =
       invocationId: "test",
       within: undefined,
     });
+
+/** auth::get_token as a worker asks it, or as a caller the engine names no worker for. */
+const tokenFor = (worker: string | undefined, asked = "chat") => {
+  const asking = authGetTokenLive.handler({ provider: asked });
+  return worker === undefined ? asking : asking.pipe(asCaller(worker));
+};
+
+await test("auth::get_token hands an account's token only to the worker a person allowed it to, while allowed", async () => {
+  const world = makeWorld(ALLOWED);
+  const { close, run } = open(world);
+  provider.lifetime = 3600;
+  const exit = await run(
+    Effect.gen(function* tokenSlot() {
+      yield* connect(provider, "main", chat);
+      const before = yield* tokenFor("slack");
+      yield* allow();
+      const slack = yield* tokenFor("slack");
+      const byAccount = yield* tokenFor("slack", "email::main");
+      const elsewhere = yield* tokenFor("slack", "chat::other");
+      // The description now proposes another secret: what was allowed no longer matches, before
+      // the scheduled check takes the delivery back.
+      yield* services.set(
+        chat.id,
+        proposing({ secret: "CHAT_TOKEN_2", worker: "slack" })
+      );
+      const changed = yield* tokenFor("slack");
+      yield* services.set(chat.id, chat);
+      // github may be offered chat's sign-in, but nobody allowed it; an agent's calls come from
+      // the harness; a caller the engine names no worker for is nobody.
+      const github = yield* tokenFor("github");
+      const agent = yield* tokenFor("harness");
+      const unnamed = yield* tokenFor(undefined);
+      const token = provider.accessToken;
+      yield* removeAccountLive
+        .handler({ account: "main", service: "chat" })
+        .pipe(asCaller("slack"));
+      const removed = yield* tokenFor("slack");
+      return {
+        agent,
+        before,
+        byAccount,
+        changed,
+        elsewhere,
+        github,
+        removed,
+        slack,
+        token,
+        unnamed,
+      };
+    }).pipe(Effect.provide(settingsEntries({})))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const { slack, token } = exit.value;
+  assert.equal(exit.value.before, null);
+  assert.equal(slack?.type, "oauth");
+  assert.equal(slack?.access_token, token);
+  assert.ok(Number.isInteger(slack?.expires_at));
+  assert.deepEqual(exit.value.byAccount, slack);
+  for (const nothing of [
+    "changed",
+    "elsewhere",
+    "github",
+    "agent",
+    "unnamed",
+    "removed",
+  ] as const) {
+    assert.equal(exit.value[nothing], null, nothing);
+  }
+});
 
 await test("the pages answer only through the http worker: an agent's call with forged headers allows nothing", async () => {
   const world = makeWorld(ALLOWED);

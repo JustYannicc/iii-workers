@@ -16,6 +16,9 @@ rules:
   - "!connect::on-config-change"
   # The account event; only connect calls it, others observe it.
   - "!connect::accounts::on-changed"
+  # iii's credential slot: an account's token, only to a worker a person allowed it to. Never an
+  # agent's, whatever the worker asking for it.
+  - "!auth::get_token"
   # For whoever runs the engine, never an agent: bringing in a sign-in exported from another
   # product (and its dry run, which reads what an export holds), and setting an OAuth app's
   # client secret.

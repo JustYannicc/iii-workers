@@ -244,7 +244,7 @@ export const confirmDelivery = Effect.fn("connect.confirmDelivery")(
 );
 
 /** The token to hand over now: renewed when it runs out within the margin. */
-const freshToken = Effect.fn("connect.freshToken")(function* freshToken(
+export const freshToken = Effect.fn("connect.freshToken")(function* freshToken(
   given: Service,
   record: AccountRecord
 ) {

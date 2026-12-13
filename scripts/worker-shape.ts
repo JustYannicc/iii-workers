@@ -3,7 +3,7 @@
 // each, so the rules can be tested without a worker on disk. check-worker.ts reads the workers.
 import { parse } from "yaml";
 
-import { STOCK_NAMESPACES } from "./stock-workers.ts";
+import { SLOTS, STOCK_NAMESPACES } from "./stock-workers.ts";
 
 /** A function a worker registers, as the engine sees it. */
 export interface Registered {
@@ -207,21 +207,24 @@ export const functionProblems = (
       );
     }
     seen.add(fn.id);
-    if (!ID.test(fn.id)) {
+    // A stock layer's function this worker serves as the layer's backend keeps the layer's id.
+    const slot = SLOTS.get(fn.id) === prefixes[0];
+    if (!slot && !ID.test(fn.id)) {
       problems.push(
         `${fn.id} is not lowercase kebab-case segments joined by ::. Fix: such as ${prefixes[0]}::items::list`
       );
     }
     const namespace = fn.id.split("::")[0] ?? "";
     if (
-      STOCK_NAMESPACES.has(namespace) ||
-      /^(?:provider|judge)-/u.test(namespace)
+      !slot &&
+      (STOCK_NAMESPACES.has(namespace) ||
+        /^(?:provider|judge)-/u.test(namespace))
     ) {
       problems.push(
         `${fn.id} is in ${namespace}::, which a stock iii worker owns. Fix: call that worker, or plug into it as docs/iii-way.md's layer map says; never stand in for it`
       );
     }
-    if (!prefixes.some((prefix) => fn.id.startsWith(`${prefix}::`))) {
+    if (!slot && !prefixes.some((prefix) => fn.id.startsWith(`${prefix}::`))) {
       problems.push(
         `${fn.id} does not start with ${prefixes.join(":: or ")}::. Fix: rename it under the worker's own prefix`
       );
