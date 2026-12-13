@@ -146,6 +146,12 @@ export const json = defineFunction({
           "Set by the kit from approvedJson, never by hand: the digest of exactly this request, for a write the person approved. A request that differs is refused before anything is sent",
       })
     ),
+    nonce: Schema.optionalKey(
+      Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/u)).annotate({
+        description:
+          "Set by the kit from approvedJson with approved, never by hand: the write is sent once. web-sessions spends it as it sends, and a call with one already spent is refused with nothing sent",
+      })
+    ),
     site: SiteId,
   }),
   output: Schema.Struct({

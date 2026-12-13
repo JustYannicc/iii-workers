@@ -173,8 +173,17 @@ export type Send = (url: URL, init: RequestInit) => Promise<Response>;
  * `send` is what every request goes through; the runtime's own fetch by default, a narrower one
  * where a test must reach nothing but its stand-in.
  */
+/** A page changing itself while it is open, as its own script would: text set on every match. */
+export interface LivePage {
+  readonly set: (css: string, text: string) => void;
+}
+
 export const fakeBrowser = (
-  through: { readonly send?: Send } = {}
+  through: {
+    readonly send?: Send;
+    /** Called after each read, with how many reads the tab has made: what the page does on its own. */
+    readonly onRead?: ((reads: number, page: LivePage) => void) | undefined;
+  } = {}
 ): FakeBrowser => {
   const send: Send =
     through.send ?? (async (url, init) => await fetch(url, init));
@@ -191,6 +200,7 @@ export const fakeBrowser = (
     const storage = new Map<string, Record<string, string>>();
     let url = "about:blank";
     let doc: Doc | undefined;
+    let reads = 0;
     const handles: El[] = [];
     let focused: El | undefined;
 
@@ -520,9 +530,20 @@ export const fakeBrowser = (
           if (doc === undefined) {
             return null;
           }
-          return each === undefined
-            ? pick(fields, single)(doc)
-            : [...doc.querySelectorAll(each)].map(pick(fields, single));
+          const value =
+            each === undefined
+              ? pick(fields, single)(doc)
+              : [...doc.querySelectorAll(each)].map(pick(fields, single));
+          reads += 1;
+          const page = doc;
+          through.onRead?.(reads, {
+            set: (css, text) => {
+              for (const el of page.querySelectorAll(css)) {
+                el.textContent = text;
+              }
+            },
+          });
+          return value;
         }),
       setCookies: (cookies) =>
         run("set cookies", () => {

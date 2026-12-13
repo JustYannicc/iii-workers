@@ -42,6 +42,7 @@ import {
 import { boundTo } from "./saved.ts";
 import { inspect, needsPerson } from "./session.ts";
 import { settings } from "./settings.ts";
+import { spend } from "./spent.ts";
 import { Sessions } from "./store.ts";
 import type { Saved, StoreFailed } from "./store.ts";
 import { forgetTokens, tokenHeaders } from "./tokens.ts";
@@ -59,7 +60,54 @@ interface Request {
   readonly headers?: Readonly<Record<string, string>>;
   readonly require_egress?: string;
   readonly approved?: string;
+  readonly nonce?: string;
 }
+
+/** A write the person approved goes only as the request its approval was built for. */
+const asApproved = (site: string, input: Request) => {
+  if (input.approved === undefined) {
+    return Effect.void;
+  }
+  const sent = requestDigestOf({
+    account: input.account ?? "",
+    body: input.body,
+    method: input.method,
+    nonce: input.nonce,
+    origin: input.origin,
+    path: input.path,
+    query: input.query,
+    site,
+  });
+  return input.method === "GET" ||
+    input.nonce === undefined ||
+    input.account === undefined ||
+    input.guest === true ||
+    sent !== input.approved
+    ? Effect.fail(
+        new NotAllowed({
+          reason:
+            "this is not the request its approval was built for (approvedJson): a write the person approved goes as exactly that request, for that account",
+          site,
+        })
+      )
+    : Effect.void;
+};
+
+/** Spends an approved write's nonce: NotAllowed when it was sent once already. */
+const sentOnce = (site: string, account: string, input: Request) =>
+  Effect.gen(function* once() {
+    if (input.approved === undefined || input.nonce === undefined) {
+      return;
+    }
+    const fresh = yield* yield* spend(site, account, input.nonce);
+    if (!fresh) {
+      yield* new NotAllowed({
+        reason:
+          "this approved write was already sent once; nothing was sent again. Ask the person again for another",
+        site,
+      });
+    }
+  });
 
 const callSite = (input: Request, kind: Kind) =>
   Effect.gen(function* handle() {
@@ -91,30 +139,7 @@ const callSite = (input: Request, kind: Kind) =>
         site: site.id,
       });
     }
-    // A write the person approved goes only as the request its approval was built for.
-    if (input.approved !== undefined) {
-      const sent = requestDigestOf({
-        account: input.account ?? "",
-        body: input.body,
-        method: input.method,
-        origin: input.origin,
-        path: input.path,
-        query: input.query,
-        site: site.id,
-      });
-      if (
-        input.method === "GET" ||
-        input.account === undefined ||
-        input.guest === true ||
-        sent !== input.approved
-      ) {
-        return yield* new NotAllowed({
-          reason:
-            "this is not the request its approval was built for (approvedJson): a write the person approved goes as exactly that request, for that account",
-          site: site.id,
-        });
-      }
-    }
+    yield* asApproved(site.id, input);
     const rec = yield* callerOf(site, input.account, input.guest);
     const guest = rec.account === GUEST;
     log.set({
@@ -340,6 +365,8 @@ const callSite = (input: Request, kind: Kind) =>
         )
       );
 
+    // An approved write is sent once: its nonce is spent now, after every check above.
+    yield* sentOnce(site.id, rec.account, input);
     const answer = yield* withRenewal(
       site,
       rec,

@@ -6,6 +6,7 @@ import { Effect } from "effect";
 import { call } from "iii-effect";
 
 import { isPublic } from "../src/addresses.ts";
+import { freshNonce } from "../src/approval.ts";
 import { jwtExpiry, sapisidhash } from "../src/auth.ts";
 import {
   check,
@@ -76,6 +77,7 @@ const approvedRun = (input: typeof run.input.Type) =>
       intent: {
         ...intent,
         approved: approvalFrom(input.site, shown, input.steps, intent.write),
+        nonce: freshNonce(),
       },
     });
   });

@@ -88,7 +88,16 @@ const Commits = {
 };
 
 export const Step = Schema.Union([
-  Schema.Struct({ do: Schema.Literal("go"), path: Path }),
+  Schema.Struct({
+    commits: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "Opening this page is what makes the write happen (a confirmation link the site sends): it counts as acting, as the commit, and never runs in a run without an approval. A go is never a preparing step",
+      })
+    ),
+    do: Schema.Literal("go"),
+    path: Path,
+  }),
   Schema.Struct({ ...Commits, do: Schema.Literal("click"), target: Target }),
   Schema.Struct({
     ...Commits,
@@ -218,15 +227,18 @@ export const commitsAt = (steps: readonly Step[]): number[] =>
 
 /**
  * Whether a step acts on the site rather than looking at it: a click, a key press, typing,
- * picking an option, or a call that is not a GET. A run's effect is read from its steps, never
- * from what the caller says it is.
+ * picking an option, a call that is not a GET, or a page opened as the commit. A run's effect is
+ * read from its steps, never from what the caller says it is. Opening a page, a GET call and a
+ * download otherwise count as looking: a site that changes something on a GET is written to with
+ * that go marked commits.
  */
 export const acts = (step: Step): boolean =>
   step.do === "click" ||
   step.do === "press" ||
   step.do === "fill" ||
   step.do === "choose" ||
-  (step.do === "json" && step.method !== "GET");
+  (step.do === "json" && step.method !== "GET") ||
+  (step.do === "go" && step.commits === true);
 
 /** A preview's digest, as a run returned it. */
 const Digest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u));
@@ -239,6 +251,12 @@ export const Intent = Schema.Union([
       Schema.Record(Schema.String, Digest).annotate({
         description:
           "The digest of what each preview must show, by its `as`, made with the kit's approvedWrite (digestOf) from the facts the person approved, the same steps and the same words. The run goes on past the preview only if the page shows exactly that. It proves only what the page shows, not that a person approved it: the calling service worker passes it only after a person's recorded allow for exactly those facts, used once",
+      })
+    ),
+    nonce: Schema.optionalKey(
+      Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/u)).annotate({
+        description:
+          "Set by the kit's approvedWrite, never by hand: an approved write runs once. web-sessions spends it right before the commit acts, and a run with one already spent is refused with nothing done",
       })
     ),
     legacy: Schema.optionalKey(

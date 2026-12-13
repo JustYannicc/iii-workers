@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { Effect, Option } from "effect";
 import { call } from "iii-effect";
 
+import { freshNonce } from "../src/approval.ts";
 import {
   download,
   json,
@@ -329,7 +330,11 @@ await test("a write stops at its preview, then goes on only while the page shows
       site.mode.pricier = true;
       const changed = yield* Effect.flip(
         call(run, {
-          intent: { approved, write: "Order milk and bread" },
+          intent: {
+            approved,
+            nonce: freshNonce(),
+            write: "Order milk and bread",
+          },
           site: "stand-in",
           steps,
         })
@@ -339,7 +344,11 @@ await test("a write stops at its preview, then goes on only while the page shows
       site.mode.pricier = false;
       const goneOn = yield* Effect.flip(
         call(run, {
-          intent: { approved, write: "Order milk and bread" },
+          intent: {
+            approved,
+            nonce: freshNonce(),
+            write: "Order milk and bread",
+          },
           site: "stand-in",
           steps,
         })
@@ -444,7 +453,11 @@ await test("an approved preview does not carry over to other steps after it, or 
       // The same preview, approved for these steps and words, offered with others.
       const otherSteps = yield* Effect.flip(
         call(run, {
-          intent: { approved, write: "Order milk and bread" },
+          intent: {
+            approved,
+            nonce: freshNonce(),
+            write: "Order milk and bread",
+          },
           site: "stand-in",
           steps: [
             ...steps.slice(0, 2),
@@ -454,7 +467,7 @@ await test("an approved preview does not carry over to other steps after it, or 
       );
       const otherWords = yield* Effect.flip(
         call(run, {
-          intent: { approved, write: "Order everything" },
+          intent: { approved, nonce: freshNonce(), write: "Order everything" },
           site: "stand-in",
           steps,
         })
