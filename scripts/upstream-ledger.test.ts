@@ -6,10 +6,9 @@ import { entries, problems, tables } from "./upstream-ledger.ts";
 // Samples that check:public would refuse are assembled at run time, as in check-public.test.ts.
 const j = (...parts: string[]) => parts.join("");
 
-const doc = (body: string) =>
-  `# Upstream\n\n<!-- pnpm upstream: from here -->\n<!-- pnpm upstream: to here -->\n\n${body}`;
+const doc = (body: string) => `# Upstream\n\n${body}`;
 
-await test("every heading after the tables is an entry with its status", () => {
+await test("every heading is an entry with its status", () => {
   const list = entries(
     doc(
       "## To iii\n\n### A delay on delivery\n\nStatus: **issue** to iii-hq/workers (`queue`).\n\nText.\n\n### No status\n\nText.\n"

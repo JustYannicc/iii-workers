@@ -76,7 +76,7 @@ jobs:
         env:
           BASE: ${{ github.base_ref }}
         run: pnpm layers:listed --since "origin/$BASE"
-      # Every entry in docs/upstream.md has one status, and its tables are current.
+      # Every entry in docs/upstream.md has one status, and says nothing private.
       - run: pnpm upstream --check
       # Every module of every Effect package is on the map in scripts/effect-map/.
       - run: pnpm check:effect

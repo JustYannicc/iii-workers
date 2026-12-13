@@ -10,47 +10,7 @@ What we would change in other people's software so that ours works, and what we 
 
 An entry marked _security_ describes a way to read or change what one should not. It never goes into a public pull request or issue with a recipe: iii has no security policy and private reporting is off on both repositories, so those wait for a private channel (the only address iii publishes is its team address) or go out as a neutral change that does not describe the weakness.
 
-Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b5ade`, evlog `11890d1` (and `v3` `09e9bcd`) and Effect-TS/effect `e9c5f23` (effect 4.2.1; Effect 4 moved there from the archived effect-smol), and against each repository's open and closed issues and pull requests. Versions in an entry are the versions at those heads unless it says otherwise. Run `pnpm upstream` after changing a status line; CI runs `pnpm upstream --check`.
-
-<!-- pnpm upstream: from here -->
-
-| Status                    | Entries |
-| ------------------------- | ------: |
-| Filed                     |      24 |
-| To file as a pull request |     101 |
-| To file as an issue       |      21 |
-| Ours, not upstream        |      21 |
-| Withdrawn                 |      14 |
-| **All**                   | **181** |
-
-| Filing | Entry | State |
-| --- | --- | --- |
-| [evloghq/evlog#1298](https://github.com/evloghq/evlog/pull/1298) | [Name a failure without a message in the pretty output](#name-a-failure-without-a-message-in-the-pretty-output) | merged as `e309a3c`, released in evlog 2 |
-| [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734) | [Let a handler choose its error code](#let-a-handler-choose-its-error-code) | open |
-| [iii-hq/iii#2744](https://github.com/iii-hq/iii/pull/2744) | [Keep a function's payloads out of traces](#keep-a-functions-payloads-out-of-traces) | open |
-| [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697) | [Find a log record by what it holds](#find-a-log-record-by-what-it-holds) | open |
-| [iii-hq/iii#2736](https://github.com/iii-hq/iii/pull/2736) | [Filter `engine::logs::list` by attribute and service name](#filter-enginelogslist-by-attribute-and-service-name) | open |
-| [iii-hq/iii#2737](https://github.com/iii-hq/iii/pull/2737) | [Allow `null` in the `observability::on-log` schema](#allow-null-in-the-observabilityon-log-schema) | open |
-| [iii-hq/workers#2117](https://github.com/iii-hq/workers/pull/2117) | [`secrets`: check an unchecked vault's key against a stored value](#secrets-check-an-unchecked-vaults-key-against-a-stored-value) | open |
-| [iii-hq/workers#2180](https://github.com/iii-hq/workers/pull/2180) | [`secrets`: a store behind the vault](#secrets-a-store-behind-the-vault) | open |
-| [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116) | [`approval-gate`: ask a policy function, and keep a floor no mode lifts](#approval-gate-ask-a-policy-function-and-keep-a-floor-no-mode-lifts) | open |
-| [iii-hq/workers#2176](https://github.com/iii-hq/workers/pull/2176) | [`tailscale`: administer the tailnet through the admin API](#tailscale-administer-the-tailnet-through-the-admin-api) | open |
-| [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110) | [`github`: take the token by reference](#github-take-the-token-by-reference) | merged as `865b5aa` |
-| [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111) | [`slack`: a person, several workspaces, tokens by reference](#slack-a-person-several-workspaces-tokens-by-reference) | open |
-| [iii-hq/workers#2112](https://github.com/iii-hq/workers/pull/2112) | [`email`: log in with OAuth](#email-log-in-with-oauth) | open |
-| [iii-hq/workers#2114](https://github.com/iii-hq/workers/pull/2114) | [`storage`: a bucket another worker serves](#storage-a-bucket-another-worker-serves) | open |
-| [iii-hq/workers#2108](https://github.com/iii-hq/workers/pull/2108) | [`mcp-client`: keep MCP Apps views and typed results](#mcp-client-keep-mcp-apps-views-and-typed-results) | merged |
-| [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2113) | [`mcp-client`: sign in without pasting the callback](#mcp-client-sign-in-without-pasting-the-callback) | open |
-| [iii-hq/workers#2109](https://github.com/iii-hq/workers/pull/2109) | [`provider-anthropic`: list only Anthropic's models from a multi-vendor gateway](#provider-anthropic-list-only-anthropics-models-from-a-multi-vendor-gateway) | merged |
-| [iii-hq/workers#2120](https://github.com/iii-hq/workers/pull/2120) | [`provider-anthropic`: honour `response_format` with structured outputs](#provider-anthropic-honour-responseformat-with-structured-outputs) | open |
-| [iii-hq/workers#2179](https://github.com/iii-hq/workers/pull/2179) | [`browser`: a proxy per private tab](#browser-a-proxy-per-private-tab) | open |
-| [iii-hq/workers#2178](https://github.com/iii-hq/workers/pull/2178) | [`validate_worker`: warn on skill docs and READMEs that depart from the guidelines](#validateworker-warn-on-skill-docs-and-readmes-that-depart-from-the-guidelines) | open |
-| [iii-hq/workers#2177](https://github.com/iii-hq/workers/pull/2177) | [`sandbox-libkrun`: accept `repo` in a local worker's manifest](#sandbox-libkrun-accept-repo-in-a-local-workers-manifest) | open |
-| [Effect-TS/tsgo#1195](https://github.com/Effect-TS/tsgo/pull/1195) | [`processEnv`: a write is not a read](#processenv-a-write-is-not-a-read) | merged as `99d3616` |
-| [Effect-TS/tsgo#1197](https://github.com/Effect-TS/tsgo/pull/1197) | [Say which tsrs build `effect-tsgo tsrs` runs](#say-which-tsrs-build-effect-tsgo-tsrs-runs) | open |
-| [haydenbleasel/ultracite#903](https://github.com/haydenbleasel/ultracite/pull/903) | [Ultracite: Effect's diagnostics without patching Oxlint](#ultracite-effects-diagnostics-without-patching-oxlint) | merged as `b1683c3` |
-
-<!-- pnpm upstream: to here -->
+Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b5ade`, evlog `11890d1` (and `v3` `09e9bcd`) and Effect-TS/effect `e9c5f23` (effect 4.2.1; Effect 4 moved there from the archived effect-smol), and against each repository's open and closed issues and pull requests. Versions in an entry are the versions at those heads unless it says otherwise. `pnpm upstream` prints how many entries have each status and every filing with its state; CI runs `pnpm upstream --check`, which validates each entry's status line.
 
 ## To evlog
 
