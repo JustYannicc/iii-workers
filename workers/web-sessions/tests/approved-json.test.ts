@@ -249,6 +249,125 @@ test("an approved json write is sent once: the same intent again is refused, and
 });
 
 // After every test: Vitest runs top-level code while it collects the tests, before any runs.
+// ---- What the path and the query hold ---------------------------------------------------------
+
+/** A place others compete for, taken through an endpoint whose lesson is in its path. */
+const Lesson = Schema.Struct({ lesson_id: Schema.Int });
+const lesson = { lesson_id: 800_001 };
+
+const enrol = defineFunction({
+  approvalDescribe: "stand-in-shop::lessons::enrol::describe",
+  description: "Takes a place in a lesson.",
+  error: NeedsPersonApproval,
+  id: "stand-in-shop::lessons::enrol",
+  input: Lesson,
+  onBehalf: "sends",
+  output: Ended,
+});
+
+/** The enrolment as asvz sends it: the lesson in the path, an empty body. */
+const enrolment = (
+  l: typeof Lesson.Type,
+  given = String(l.lesson_id)
+): ApprovedJson => ({
+  account,
+  binds: { "{lesson}": given },
+  body: {},
+  method: "DELETE",
+  params: { lesson: given },
+  path: "/api/lessons/{lesson}/enrollment",
+  terms: { recipient: "{lesson}" },
+});
+
+const lessonsSent = (id: string) =>
+  site.requests.filter((r) => r === `DELETE /api/lessons/${id}/enrollment`)
+    .length;
+
+/** Enrols with the person's allow, the request built by `build`; how it ended. */
+const enrolledAs = async (build: (l: typeof Lesson.Type) => ApprovedJson) => {
+  const gate = new GateStandIn();
+  gate.allow(enrol, lesson, "s_1");
+  const live = implement(enrol, (l) =>
+    Effect.gen(function* send() {
+      const proof = yield* requirePersonApproval(enrol);
+      return yield* ended(
+        shop
+          .approvedJson(proof, build(l))
+          .pipe(Effect.flatMap((intent) => shop.json(intent)))
+      );
+    })
+  );
+  const h = harness({
+    caller: "harness",
+    functions: serve(live, gate.consume, engineInfo(true)),
+    vault,
+  });
+  return await Effect.runPromise(
+    Effect.gen(function* flow() {
+      yield* asWorker(
+        Effect.gen(function* setUp() {
+          yield* call(register, shop.site);
+          yield* call(signIn, { account, login, site: shop.site.id });
+        })
+      );
+      const answer = yield* call(enrol, lesson, session);
+      return answer.ended;
+    }).pipe(Effect.provide(h.worker))
+  );
+};
+
+test("a path placeholder binds an approved number in its decimal form, and the filled path is what is sent", async () => {
+  const before = lessonsSent("800001");
+  assert.equal(await enrolledAs((l) => enrolment(l)), "ok");
+  assert.equal(lessonsSent("800001") - before, 1);
+});
+
+test("a path value the person did not approve, or a placeholder with no value, is refused before anything is sent", async () => {
+  const results = {
+    // 0800001 is not the decimal form of the approved 800001.
+    padded: await enrolledAs((l) => enrolment(l, "0800001")),
+    // The path asks for {lesson}, and nothing fills it.
+    unfilled: await enrolledAs((l) => ({ ...enrolment(l), params: {} })),
+    // The bind names the approved lesson, while the path is filled with another.
+    otherInPath: await enrolledAs((l) => ({
+      ...enrolment(l),
+      params: { lesson: "800002" },
+    })),
+    // A param that fills no placeholder.
+    stray: await enrolledAs((l) => ({
+      ...enrolment(l),
+      params: { lesson: String(l.lesson_id), seat: "4" },
+    })),
+  };
+  assert.deepEqual(results, {
+    otherInPath: "NotAllowed",
+    padded: "NotAllowed",
+    stray: "NotAllowed",
+    unfilled: "NotAllowed",
+  });
+  assert.equal(lessonsSent("0800001"), 0);
+});
+
+test("a query value binds too", async () => {
+  const before = site.requests.length;
+  assert.equal(
+    await enrolledAs((l) => ({
+      account,
+      binds: { "?lesson": String(l.lesson_id) },
+      body: {},
+      method: "DELETE",
+      path: "/api/lessons/enrollment",
+      query: { lesson: String(l.lesson_id) },
+      terms: { recipient: "?lesson" },
+    })),
+    "ok"
+  );
+  assert.ok(
+    site.requests.slice(before).includes("DELETE /api/lessons/enrollment"),
+    JSON.stringify(site.requests.slice(before))
+  );
+});
+
 afterAll(async () => {
   await site.close();
 });

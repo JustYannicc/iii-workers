@@ -227,7 +227,8 @@ const buy = implement(buyContract, (o) =>
 
 A write through one of the site's own endpoints has no page to read, so what is compared is what is sent. The spend or send function asks the person first, then builds the request with `kit.approvedJson(proof, { account, method, path, query?, body?, origin?, binds, terms, audience? })` and sends what it hands back with `kit.json(intent)`:
 
-- `binds` holds, by JSON pointer into the body (`/total/amount`, `/items/0/id`), the facts the person approved, rebuilt from the function's own arguments. Each must be one of those arguments, and the body must hold exactly it there, or the write is refused.
+- `binds` holds the facts the person approved, rebuilt from the function's own arguments, by where the request holds them: a JSON pointer into the body (`/total/amount`, `/items/0/id`), a path placeholder (`{lesson}`) or a query value (`?date`). Each must be one of those arguments (a number counts in its decimal form, so bind `String(id)`), and the request must hold exactly it there, or the write is refused.
+- `path` may hold `{name}` placeholders, filled from `params` (`{ lesson: "800001" }`), each as one percent-encoded path segment; every placeholder needs a value and every value fills one. What is sent, and what the approval covers, is the filled path. An endpoint whose body is empty (`{}`) binds its path or query instead.
 - `terms` names which bound places are the write's terms, as a preview names its fields: `total: { amount, currency }` for a spend, `recipient`, or `published: { content, audience? }` for a send, with `audience` stated when nothing bound says who can see it.
 - web-sessions sends only the request the approval was built for: the method, path, query, body and host, for that account. A call carrying an approval that is not this request's digest is refused before anything is sent, and the kit refuses an approval set by hand.
 
