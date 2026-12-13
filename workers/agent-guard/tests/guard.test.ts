@@ -208,6 +208,12 @@ await test("the default list covers every known way around step A", () => {
     "google-calendar::on-event-changed::poll",
     "todoist::on-task-changed::poll::reset",
     "luma::on-change",
+    "messages-beeper::send",
+    "messages-beeper::chats::update",
+    "messages-beeper::chats::mark-read",
+    "messages-beeper::attachments::get",
+    "messages-beeper::events::look",
+    "messages::backends::deliver",
   ]) {
     assert.ok(firstMatch(DEFAULT_DENY, id, "default") !== undefined, id);
   }
@@ -219,6 +225,9 @@ await test("the default list covers every known way around step A", () => {
     "audiobook-feed::books::list",
     "home::actions::call",
     "home::states::list",
+    "messages::send",
+    "messages::chats::list",
+    "messages-beeper::reminders::set",
   ]) {
     assert.equal(firstMatch(DEFAULT_DENY, id, "default"), undefined, id);
   }

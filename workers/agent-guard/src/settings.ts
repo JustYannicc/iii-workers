@@ -87,6 +87,29 @@ export const DEFAULT_DENY: readonly string[] = [
   // web's page reader: only web, after its own address guard, hands it links; the door passes any
   // other caller back unread, and this keeps agents off it. Agents read links through web::fetch.
   "reader::web::fetch",
+  // A messages backend's functions: every rule a write passes (what it shows, the person's allow,
+  // the pace) is the messages hub's, so an agent goes through messages::* and never a backend.
+  // A backend's own functions of another kind (Beeper's reminders) stay open to approval.
+  "messages-*::accounts::list",
+  "messages-*::attachments::*",
+  "messages-*::calls::*",
+  "messages-*::chats::*",
+  "messages-*::delete",
+  "messages-*::edit",
+  "messages-*::events::*",
+  "messages-*::get",
+  "messages-*::list",
+  "messages-*::people::*",
+  "messages-*::pin",
+  "messages-*::polls::*",
+  "messages-*::profile::*",
+  "messages-*::react",
+  "messages-*::search",
+  "messages-*::send",
+  "messages-*::stories::*",
+  "messages-*::typing",
+  // How a backend hands the hub what its network sent: only backends call it.
+  "messages::backends::deliver",
   // A feed token opens a person's books: it is minted for that person, shown to them once.
   "audiobook-feed::feeds::mint",
   "audiobook-feed::feeds::revoke",

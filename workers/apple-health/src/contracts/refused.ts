@@ -2,7 +2,7 @@
 // them whole, each with a function anyway, so an agent that reaches for one learns where to go
 // instead rather than finding nothing. Each always fails with NotOffered, naming the route.
 import { Schema } from "effect";
-import { NotOffered } from "health/backend";
+import { NotOffered } from "health/contracts";
 import { defineFunction } from "iii-effect/contract";
 import type { WireSchema } from "iii-effect/contract";
 
