@@ -15,7 +15,6 @@ import {
   describeLocation,
   describeMarkRead,
   describeMembers,
-  describeNotesSend,
   describePin,
   describePoll,
   describeProfile,
@@ -40,7 +39,6 @@ import type {
   forward,
   locationsShare,
   markRead,
-  notesSend,
   peopleBlock,
   pin,
   pollsCreate,
@@ -271,12 +269,6 @@ export const describeForwardLive = implementDescription(
     `Forward message ${input.message} of chat ${input.from_chat} to ${chatOf(input)}`
 );
 
-export const describeNotesSendLive = implementDescription(
-  describeNotesSend,
-  (input: In<typeof notesSend>) =>
-    `Tell the person ${quoted(input.text)} in their own chat, the first one named in MESSAGES_OWN_CHATS that holds nobody but them`
-);
-
 export const descriptions = [
   describeSendLive,
   describeEditLive,
@@ -299,5 +291,4 @@ export const descriptions = [
   describeAdminsLive,
   describeReportLive,
   describeForwardLive,
-  describeNotesSendLive,
 ] as const;

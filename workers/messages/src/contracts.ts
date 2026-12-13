@@ -195,7 +195,7 @@ const OwnChat = Schema.Struct({
 export const chatsOwn = defineFunction({
   ...read,
   description:
-    "The chats named as the person's own (MESSAGES_OWN_CHATS in the hub's environment, set by whoever runs the engine), and whether each holds nobody else now. A write to one still needs the person's approval, like any other.",
+    "The chats named as the person's own (MESSAGES_OWN_CHATS in the hub's environment, set by whoever runs the engine), and whether each holds nobody else now. messages::send to one still needs the person's approval, like any other write; messages::notes::send needs none.",
   error: Failure,
   id: "messages::chats::own",
   input: Schema.Struct({}),
@@ -215,19 +215,20 @@ export const chatsOwnCandidates = defineFunction({
   }),
 });
 
-// It reaches nobody but the person, yet asks them first: the check takes a recipient to the person
-// only from `thePerson`, and the own chat comes from `theOwnChat`. It becomes "sends_to_person",
-// with no approval, when the check accepts `theOwnChat` as that source.
+// It reaches nobody but the person: the chat comes from `theOwnChat` at the send, never from the
+// call, so it needs no approval.
 export const notesSend = defineFunction({
-  ...sends("messages::notes::send"),
+  ...write,
   description:
-    "Tells the person something: sends a plain text to their own chat, the first chat named in MESSAGES_OWN_CHATS that holds nobody but the account when it is sent. It takes no chat and no recipient and reaches nobody else, but today it asks the person first, like every send, so no worker or schedule sends through it unattended; it keeps the pace of other sends. To write to anyone else, messages::send.",
-  error: Schema.Union([Failure, NoOwnChat, NeedsPersonApproval]),
+    "Tells the person something: sends a plain text to their own chat, the first chat named in MESSAGES_OWN_CHATS that holds nobody but the account when it is sent. It takes no chat and no recipient and reaches nobody else, so it needs no approval and a worker or a schedule may call it unattended; it keeps the pace of other sends. To write to anyone else, messages::send.",
+  error: Schema.Union([Failure, NoOwnChat]),
+  id: "messages::notes::send",
   input: Schema.Struct({
     text: Schema.String.check(Schema.isNonEmpty()).annotate({
       description: "What to tell the person, as plain text.",
     }),
   }),
+  onBehalf: "sends_to_person",
   output: op.SendOutput,
 });
 
@@ -593,4 +594,3 @@ export const describeLocation = describeContract(locationsShare);
 export const describeAdmins = describeContract(chatsAdmins);
 export const describeReport = describeContract(report);
 export const describeForward = describeContract(forward);
-export const describeNotesSend = describeContract(notesSend);

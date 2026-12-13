@@ -1634,9 +1634,6 @@ importers:
       messages:
         specifier: workspace:*
         version: link:../messages
-      person-approval:
-        specifier: workspace:*
-        version: link:../../packages/person-approval
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -1734,13 +1731,13 @@ importers:
       messages:
         specifier: workspace:*
         version: link:../messages
-      person-approval:
-        specifier: workspace:*
-        version: link:../../packages/person-approval
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
         version: 24.19.4
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
       typescript:
         specifier: 7.0.2
         version: 7.0.2

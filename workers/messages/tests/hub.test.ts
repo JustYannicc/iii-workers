@@ -185,12 +185,6 @@ const done = () => ({ done: true as const });
  */
 const grown = new Set<string>();
 
-/**
- * Chats whose backend refuses the hub's send as a real backend does today: it asks the person's
- * approval first, and the hub's call carries none.
- */
-const refusing = new Set<string>();
-
 const backend = (name: string, failing = false) => {
   const b = backendContracts(name);
   // A failing backend answers nothing: each of its functions dies, as an engine reports a crash.
@@ -261,14 +255,6 @@ const backend = (name: string, failing = false) => {
     ),
     implement(b.send, (input: { chat: string; text?: string }) => {
       asked.push({ id: b.send.id, input });
-      if (refusing.has(input.chat)) {
-        return Effect.fail(
-          new NeedsPersonApproval({
-            message: "the hub's call is not the person's approval",
-            reason: "not_through_harness",
-          })
-        );
-      }
       return failing
         ? Effect.die("down")
         : Effect.succeed({ chat: input.chat, message: "pending-1" });
@@ -1074,46 +1060,34 @@ await test("a group's new name reaches the backend's update alone, never its arr
   );
 });
 
-await test("an approved write whose backend asks the person's approval itself fails with it, as every backend's write does today", async () => {
-  gate.clear();
-  gate.allow(send, toAda, "s_1");
-  refusing.add("room");
-  try {
-    const { result } = await run(call(send, toAda, fromSession), asHarness);
-    assert.equal(reasonOf(result), "not_through_harness");
-    assert.equal(reached("::send"), 1);
-  } finally {
-    refusing.delete("room");
-  }
-});
-
 /** Every send that went to a backend: which one, and what it was given. */
 const sends = () => asked.filter((each) => each.id.endsWith("::send"));
 
-/**
- * A messages::notes::send the person approved, through the harness from session s_1: today it
- * asks the person first, like every send.
- */
-const approvedNote = (input: { readonly text: string }) => {
-  gate.allow(notesSend, input, "s_1");
-  return call(notesSend, input, fromSession);
-};
+/** A messages::notes::send as another worker makes it, unattended: `notify`, no session, no allow. */
+const fromNotify = { caller: "notify" } as const;
+const tellThePerson = (input: { readonly text: string }) =>
+  call(notesSend, input);
 
-await test("messages::notes::send asks the person first: a call from another worker is refused, and nothing is sent", async () => {
+await test("messages::notes::send from another worker tells the person without asking: the gate is never asked", async () => {
   gate.clear();
   const { result } = await run(
-    call(notesSend, { text: "the parcel came" }, fromSession),
-    { caller: "notify" }
+    tellThePerson({ text: "the parcel came" }),
+    fromNotify
   );
-  assert.equal(reasonOf(result), "not_through_harness");
-  assert.deepEqual(asked, []);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.chat, "alpha:self");
+  assert.deepEqual(gate.asked, []);
+  assert.deepEqual(
+    sends().map((each) => each.id),
+    ["messages-alpha::send"]
+  );
 });
 
-await test("messages::notes::send tells the person in their own chat on their approval, and keeps the words off the wide events", async () => {
+await test("messages::notes::send tells the person in their own chat, and keeps the words off the wide events", async () => {
   gate.clear();
   const { events, result } = await run(
-    approvedNote({ text: "the parcel came" }),
-    asHarness
+    tellThePerson({ text: "the parcel came" }),
+    fromNotify
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(result.success, {
@@ -1131,8 +1105,8 @@ await test("messages::notes::send tells the person in their own chat on their ap
 
 await test("messages::notes::send refuses when no chat is named as the person's own, and nothing is sent", async () => {
   gate.clear();
-  const { result } = await run(approvedNote({ text: "x" }), {
-    ...asHarness,
+  const { result } = await run(tellThePerson({ text: "x" }), {
+    ...fromNotify,
     ownChats: [],
   });
   assert.ok(result._tag === "Failure" && result.failure instanceof NoOwnChat);
@@ -1142,7 +1116,7 @@ await test("messages::notes::send refuses when no chat is named as the person's 
 
 await test("messages::notes::send refuses when the own chat gained a member after the caller looked, and nothing is sent", async () => {
   gate.clear();
-  const only = { ...asHarness, ownChats: ["alpha:self"] };
+  const only = { ...fromNotify, ownChats: ["alpha:self"] };
   const { result: looked } = await run(call(chatsOwn, {}), only);
   assert.ok(looked._tag === "Success");
   assert.deepEqual(
@@ -1151,7 +1125,7 @@ await test("messages::notes::send refuses when the own chat gained a member afte
   );
   grown.add("self");
   try {
-    const { result } = await run(approvedNote({ text: "x" }), only);
+    const { result } = await run(tellThePerson({ text: "x" }), only);
     assert.ok(result._tag === "Failure" && result.failure instanceof NoOwnChat);
     assert.deepEqual(sends(), []);
   } finally {
@@ -1161,8 +1135,8 @@ await test("messages::notes::send refuses when the own chat gained a member afte
 
 await test("messages::notes::send skips a named chat that is not the person's alone, and one it cannot read, for the next that is", async () => {
   gate.clear();
-  const { result } = await run(approvedNote({ text: "x" }), {
-    ...asHarness,
+  const { result } = await run(tellThePerson({ text: "x" }), {
+    ...fromNotify,
     ownChats: ["alpha:self-grown", "alpha:self-gone", "beta:!self:beeper.com"],
   });
   assert.ok(result._tag === "Success", JSON.stringify(result));
@@ -1175,8 +1149,8 @@ await test("messages::notes::send skips a named chat that is not the person's al
 
 await test("messages::notes::send fails as BadId on a named id that names no backend: a mistake in the hub's environment, not a chat to pass over", async () => {
   gate.clear();
-  const { result } = await run(approvedNote({ text: "x" }), {
-    ...asHarness,
+  const { result } = await run(tellThePerson({ text: "x" }), {
+    ...fromNotify,
     ownChats: ["no-backend-here", "alpha:self"],
   });
   assert.ok(result._tag === "Failure" && result.failure instanceof BadId);
@@ -1193,7 +1167,7 @@ await test("messages::notes::send takes no chat from its call: one given is not 
   );
   gate.clear();
   const steered = { chat: "alpha:room", text: "x" };
-  const { result } = await run(approvedNote(steered), asHarness);
+  const { result } = await run(tellThePerson(steered), fromNotify);
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.equal(result.success.chat, "alpha:self");
   assert.deepEqual(sends(), [
@@ -1439,10 +1413,10 @@ const markedSends = Object.values(contracts).flatMap((each) =>
     : []
 );
 
-await test("the approval table covers every write marked as sending in the person's name; messages::notes::send has its own tests", () => {
-  assert.equal(markedSends.length, 22);
+await test("the approval table covers every write marked as sending in the person's name", () => {
+  assert.equal(markedSends.length, 21);
   assert.deepEqual(
-    [...new Set(sending.map((each) => each.id)), notesSend.id].toSorted(),
+    [...new Set(sending.map((each) => each.id))].toSorted(),
     markedSends.toSorted()
   );
 });

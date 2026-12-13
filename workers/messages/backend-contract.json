@@ -7,7 +7,7 @@
     "An answer means the engine took messages::on-message. A failure with landed \"no\" never reached anyone: hand it over again at the next look without counting the attempt. Any other failure may have landed: count it, and after a number of attempts the backend's README names, give the event up and report it as gave_up. Keep what was handed over, and each event's attempts, in iii's state, so a restart neither loses nor repeats it; events are delivered at least once, never exactly once.",
     "Other people's messages are private: a backend keeps message text and names out of its logs and traces.",
     "A backend answers only the messages hub: it refuses a call whose calling worker, as the engine names it, is not the hub, since every rule a write passes is the hub's.",
-    "A write others see (every function that is not read_only, but chats::arrange and chats::mark-unread) is a send in the person's name: before anything else it spends the person's approval of exactly that call through approval::receipt::consume, as person-approval's requirePersonApproval does, and answers NeedsPersonApproval when there is none; its <id>::describe answers approval-gate one line naming what it does and the account, chat and message the call names. Only the agent harness's own calls carry a person's approval, and the hub is not the harness, so today every such write refuses every call."
+    "A write others see (every function that is not read_only, but chats::arrange and chats::mark-unread) is a send in the person's name, approved at its hub function, the same operation under messages::: the hub asks the person for exactly that call and spends the approval before it calls the backend, so the backend asks nobody again; approved_by names that hub function, and is null on every other function. The hub's messages::notes::send calls the backend's send too, without an approval, to the person's own chat, which the hub checks holds nobody but the account at that send. What keeps it safe is that nobody but the hub reaches it: it refuses every other caller before anything else, as above, and is not offered to agents."
   ],
   "deliver": {
     "description": "A backend hands the hub one new, edited or deleted message, with its own ids; the hub raises messages::on-message for it through the engine and answers once the engine took it. The backend is the calling worker, as the engine names it (messages-<backend>). Only backends call it.",
@@ -167,9 +167,6 @@
       },
       {
         "$ref": "#/$defs/RefusedEncoded"
-      },
-      {
-        "$ref": "#/$defs/NeedsPersonApprovalEncoded"
       }
     ],
     "$defs": {
@@ -262,46 +259,12 @@
           "reason"
         ],
         "additionalProperties": true
-      },
-      "NeedsPersonApprovalEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "NeedsPersonApproval"
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string",
-            "enum": [
-              "not_through_harness",
-              "caller_unnamed",
-              "arguments_unreadable",
-              "not_shown_in_full",
-              "no_gate",
-              "gate_without_receipts",
-              "gate_unavailable",
-              "not_allowed",
-              "allow_used",
-              "arguments_changed"
-            ]
-          }
-        },
-        "required": [
-          "_tag",
-          "message",
-          "reason"
-        ],
-        "additionalProperties": true
       }
     }
   },
   "functions": [
     {
+      "approved_by": null,
       "description": "The accounts {backend} reaches.",
       "id": "messages-{backend}::accounts::list",
       "metadata": {
@@ -397,6 +360,7 @@
       }
     },
     {
+      "approved_by": null,
       "description": "An attachment's bytes through {backend}.",
       "id": "messages-{backend}::attachments::get",
       "metadata": {
@@ -453,6 +417,7 @@
       }
     },
     {
+      "approved_by": "messages::calls::start",
       "description": "Starts a call through {backend}.",
       "id": "messages-{backend}::calls::start",
       "metadata": {
@@ -492,51 +457,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::calls::start in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::calls::start::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "chat": {
-                "type": "string",
-                "description": "The chat, as chats::list gave it."
-              },
-              "video": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "chat"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": "messages::chats::admins",
       "description": "Makes members of a group admins, or not, through {backend}.",
       "id": "messages-{backend}::chats::admins",
       "metadata": {
@@ -617,92 +538,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::chats::admins in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::chats::admins::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "add": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "description": "Their id, from people::search or a message's sender."
-                    },
-                    "name": {
-                      "type": "string",
-                      "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "name"
-                  ],
-                  "additionalProperties": true
-                },
-                "description": "Members to make admins."
-              },
-              "chat": {
-                "type": "string",
-                "description": "The chat, as chats::list gave it."
-              },
-              "remove": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "description": "Their id, from people::search or a message's sender."
-                    },
-                    "name": {
-                      "type": "string",
-                      "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "name"
-                  ],
-                  "additionalProperties": true
-                },
-                "description": "Admins to make plain members again."
-              }
-            },
-            "required": [
-              "chat"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": null,
       "description": "Archives, mutes, pins a chat or marks it low priority through {backend}: only the owner sees it.",
       "id": "messages-{backend}::chats::arrange",
       "metadata": {
@@ -751,6 +587,7 @@
       }
     },
     {
+      "approved_by": "messages::chats::create",
       "description": "Creates a group through {backend}.",
       "id": "messages-{backend}::chats::create",
       "metadata": {
@@ -817,80 +654,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::chats::create in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::chats::create::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "account": {
-                "type": "string",
-                "description": "The account, as accounts::list gave it."
-              },
-              "people": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "description": "Their id, from people::search or a message's sender."
-                    },
-                    "name": {
-                      "type": "string",
-                      "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "name"
-                  ],
-                  "additionalProperties": true
-                },
-                "description": "Who is in the group besides the account's owner."
-              },
-              "text": {
-                "type": "string",
-                "description": "A first message to send."
-              },
-              "title": {
-                "type": "string",
-                "description": "The group's name."
-              }
-            },
-            "required": [
-              "account",
-              "people",
-              "title"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": null,
       "description": "One chat through {backend}.",
       "id": "messages-{backend}::chats::get",
       "metadata": {
@@ -1208,6 +972,7 @@
       }
     },
     {
+      "approved_by": "messages::chats::leave",
       "description": "Leaves a group through {backend}.",
       "id": "messages-{backend}::chats::leave",
       "metadata": {
@@ -1244,48 +1009,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::chats::leave in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::chats::leave::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "chat": {
-                "type": "string",
-                "description": "The chat, as chats::list gave it."
-              }
-            },
-            "required": [
-              "chat"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": null,
       "description": "Chats through {backend}.",
       "id": "messages-{backend}::chats::list",
       "metadata": {
@@ -1645,6 +1369,7 @@
       }
     },
     {
+      "approved_by": "messages::chats::mark-read",
       "description": "Marks a chat read through {backend}.",
       "id": "messages-{backend}::chats::mark-read",
       "metadata": {
@@ -1685,52 +1410,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::chats::mark-read in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::chats::mark-read::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "chat": {
-                "type": "string",
-                "description": "The chat, as chats::list gave it."
-              },
-              "message": {
-                "type": "string",
-                "description": "Read up to this message; the newest unless given."
-              }
-            },
-            "required": [
-              "chat"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": null,
       "description": "Marks a chat unread through {backend}.",
       "id": "messages-{backend}::chats::mark-unread",
       "metadata": {
@@ -1767,6 +1447,7 @@
       }
     },
     {
+      "approved_by": "messages::chats::members",
       "description": "Adds or removes people in a group through {backend}.",
       "id": "messages-{backend}::chats::members",
       "metadata": {
@@ -1845,90 +1526,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::chats::members in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::chats::members::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "add": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "description": "Their id, from people::search or a message's sender."
-                    },
-                    "name": {
-                      "type": "string",
-                      "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "name"
-                  ],
-                  "additionalProperties": true
-                }
-              },
-              "chat": {
-                "type": "string",
-                "description": "The chat, as chats::list gave it."
-              },
-              "remove": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "description": "Their id, from people::search or a message's sender."
-                    },
-                    "name": {
-                      "type": "string",
-                      "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "name"
-                  ],
-                  "additionalProperties": true
-                }
-              }
-            },
-            "required": [
-              "chat"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": "messages::chats::start",
       "description": "Starts a chat through {backend}.",
       "id": "messages-{backend}::chats::start",
       "metadata": {
@@ -2001,81 +1599,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::chats::start in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::chats::start::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "account": {
-                "type": "string",
-                "description": "The account, as accounts::list gave it."
-              },
-              "person": {
-                "type": "object",
-                "properties": {
-                  "email": {
-                    "type": "string"
-                  },
-                  "id": {
-                    "type": "string",
-                    "description": "Their id, from people::search or a message's sender."
-                  },
-                  "name": {
-                    "type": "string",
-                    "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
-                  },
-                  "phone": {
-                    "type": "string",
-                    "description": "A phone number with its country code."
-                  },
-                  "username": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "additionalProperties": true,
-                "description": "Who to talk to: their name, and one of id, phone, email or username."
-              },
-              "text": {
-                "type": "string",
-                "description": "A first message to send."
-              }
-            },
-            "required": [
-              "account",
-              "person"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": "messages::chats::update",
       "description": "Renames a group, sets its description or disappearing timer through {backend}.",
       "id": "messages-{backend}::chats::update",
       "metadata": {
@@ -2133,69 +1657,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::chats::update in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::chats::update::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "chat": {
-                "type": "string",
-                "description": "The chat, as chats::list gave it."
-              },
-              "description": {
-                "type": "string",
-                "description": "A group's description."
-              },
-              "disappearing_seconds": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 31536000
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "description": "Messages disappear this many seconds after they are sent; null turns it off."
-              },
-              "title": {
-                "type": "string",
-                "description": "A group's name."
-              }
-            },
-            "required": [
-              "chat"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": "messages::delete",
       "description": "Deletes a message through {backend}.",
       "id": "messages-{backend}::delete",
       "metadata": {
@@ -2241,57 +1703,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::delete in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::delete::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "chat": {
-                "type": "string",
-                "description": "The chat, as chats::list gave it."
-              },
-              "for_everyone": {
-                "type": "boolean",
-                "description": "true (the default) unsends it for everyone; false deletes only the owner's copy."
-              },
-              "message": {
-                "type": "string",
-                "description": "The message, as messages::list gave it, within the chat."
-              }
-            },
-            "required": [
-              "chat",
-              "message"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": "messages::edit",
       "description": "Edits a message through {backend}.",
       "id": "messages-{backend}::edit",
       "metadata": {
@@ -2338,58 +1750,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::edit in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::edit::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "chat": {
-                "type": "string",
-                "description": "The chat, as chats::list gave it."
-              },
-              "message": {
-                "type": "string",
-                "description": "The message, as messages::list gave it, within the chat."
-              },
-              "text": {
-                "type": "string",
-                "description": "The new text; messages with attachments cannot be edited."
-              }
-            },
-            "required": [
-              "chat",
-              "message",
-              "text"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": "messages::forward",
       "description": "Forwards a message to another chat through {backend}.",
       "id": "messages-{backend}::forward",
       "metadata": {
@@ -2436,58 +1797,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::forward in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::forward::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "chat": {
-                "type": "string",
-                "description": "The chat it goes to, as chats::list gave it."
-              },
-              "from_chat": {
-                "type": "string",
-                "description": "The chat the message is in, as chats::list gave it."
-              },
-              "message": {
-                "type": "string",
-                "description": "The message, within from_chat."
-              }
-            },
-            "required": [
-              "chat",
-              "from_chat",
-              "message"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": null,
       "description": "One message through {backend}.",
       "id": "messages-{backend}::get",
       "metadata": {
@@ -2707,6 +2017,7 @@
       }
     },
     {
+      "approved_by": null,
       "description": "A chat's messages through {backend}.",
       "id": "messages-{backend}::list",
       "metadata": {
@@ -2949,6 +2260,7 @@
       }
     },
     {
+      "approved_by": "messages::locations::share",
       "description": "Shares a location in a chat through {backend}.",
       "id": "messages-{backend}::locations::share",
       "metadata": {
@@ -3003,66 +2315,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::locations::share in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::locations::share::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "chat": {
-                "type": "string",
-                "description": "The chat, as chats::list gave it."
-              },
-              "latitude": {
-                "type": "number",
-                "minimum": -90,
-                "maximum": 90,
-                "description": "Degrees north, negative for south."
-              },
-              "longitude": {
-                "type": "number",
-                "minimum": -180,
-                "maximum": 180,
-                "description": "Degrees east, negative for west."
-              },
-              "name": {
-                "type": "string",
-                "description": "The place's name, shown with it."
-              }
-            },
-            "required": [
-              "chat",
-              "latitude",
-              "longitude"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": "messages::people::block",
       "description": "Blocks or unblocks someone through {backend}.",
       "id": "messages-{backend}::people::block",
       "metadata": {
@@ -3123,72 +2376,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::people::block in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::people::block::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "account": {
-                "type": "string",
-                "description": "The account, as accounts::list gave it."
-              },
-              "blocked": {
-                "type": "boolean",
-                "description": "true blocks them, false unblocks."
-              },
-              "person": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "description": "Their id, from people::search or a message's sender."
-                  },
-                  "name": {
-                    "type": "string",
-                    "description": "Who they are, in words, as people::search or the chat shows them. Checked before anything is done."
-                  }
-                },
-                "required": [
-                  "id",
-                  "name"
-                ],
-                "additionalProperties": true
-              }
-            },
-            "required": [
-              "account",
-              "blocked",
-              "person"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": null,
       "description": "People an account of {backend} can reach.",
       "id": "messages-{backend}::people::search",
       "metadata": {
@@ -3260,6 +2448,7 @@
       }
     },
     {
+      "approved_by": "messages::pin",
       "description": "Pins or unpins a message through {backend}.",
       "id": "messages-{backend}::pin",
       "metadata": {
@@ -3305,57 +2494,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::pin in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::pin::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "chat": {
-                "type": "string",
-                "description": "The chat, as chats::list gave it."
-              },
-              "message": {
-                "type": "string",
-                "description": "The message, as messages::list gave it, within the chat."
-              },
-              "pinned": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "chat",
-              "message",
-              "pinned"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": "messages::polls::create",
       "description": "Starts a poll through {backend}.",
       "id": "messages-{backend}::polls::create",
       "metadata": {
@@ -3404,60 +2543,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::polls::create in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::polls::create::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "chat": {
-                "type": "string",
-                "description": "The chat, as chats::list gave it."
-              },
-              "choices": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "The answers to pick from."
-              },
-              "question": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "chat",
-              "choices",
-              "question"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": "messages::profile::update",
       "description": "Changes the owner's profile through {backend}.",
       "id": "messages-{backend}::profile::update",
       "metadata": {
@@ -3519,73 +2605,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::profile::update in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::profile::update::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "about": {
-                "type": "string",
-                "description": "The line under the owner's name."
-              },
-              "account": {
-                "type": "string",
-                "description": "The account, as accounts::list gave it."
-              },
-              "name": {
-                "type": "string",
-                "description": "The owner's name on the network."
-              },
-              "photo": {
-                "type": "object",
-                "properties": {
-                  "base64": {
-                    "type": "string"
-                  },
-                  "mime_type": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "base64",
-                  "mime_type"
-                ],
-                "additionalProperties": true,
-                "description": "A new profile photo."
-              }
-            },
-            "required": [
-              "account"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": "messages::react",
       "description": "Reacts to a message through {backend}.",
       "id": "messages-{backend}::react",
       "metadata": {
@@ -3636,62 +2656,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::react in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::react::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "chat": {
-                "type": "string",
-                "description": "The chat, as chats::list gave it."
-              },
-              "message": {
-                "type": "string",
-                "description": "The message, as messages::list gave it, within the chat."
-              },
-              "reaction": {
-                "type": "string",
-                "description": "An emoji, or a key from the network's own reactions."
-              },
-              "remove": {
-                "type": "boolean",
-                "description": "true takes the owner's reaction away."
-              }
-            },
-            "required": [
-              "chat",
-              "message",
-              "reaction"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": "messages::report",
       "description": "Reports a message or a chat to its network through {backend}.",
       "id": "messages-{backend}::report",
       "metadata": {
@@ -3732,52 +2697,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::report in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::report::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "chat": {
-                "type": "string",
-                "description": "The chat, as chats::list gave it."
-              },
-              "message": {
-                "type": "string",
-                "description": "The message to report, within the chat; without it the chat itself, which in a direct chat is the other person."
-              }
-            },
-            "required": [
-              "chat"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": null,
       "description": "Searches messages through {backend}.",
       "id": "messages-{backend}::search",
       "metadata": {
@@ -4042,6 +2962,7 @@
       }
     },
     {
+      "approved_by": "messages::send",
       "description": "Sends a message through {backend}.",
       "id": "messages-{backend}::send",
       "metadata": {
@@ -4110,77 +3031,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::send in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::send::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "attachment": {
-                "type": "object",
-                "properties": {
-                  "base64": {
-                    "type": "string",
-                    "description": "The file's bytes, base64."
-                  },
-                  "file_name": {
-                    "type": "string"
-                  },
-                  "mime_type": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "base64",
-                  "file_name",
-                  "mime_type"
-                ],
-                "additionalProperties": true,
-                "description": "One file to send, with text as its caption."
-              },
-              "chat": {
-                "type": "string",
-                "description": "The chat, as chats::list gave it."
-              },
-              "reply_to": {
-                "type": "string",
-                "description": "The message this answers, within the chat."
-              },
-              "text": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "chat"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": "messages::stories::post",
       "description": "Posts a story or status through {backend}.",
       "id": "messages-{backend}::stories::post",
       "metadata": {
@@ -4242,73 +3093,7 @@
       }
     },
     {
-      "description": "Describes a call of messages-{backend}::stories::post in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::stories::post::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "account": {
-                "type": "string",
-                "description": "The account, as accounts::list gave it."
-              },
-              "attachment": {
-                "type": "object",
-                "properties": {
-                  "base64": {
-                    "type": "string",
-                    "description": "The file's bytes, base64."
-                  },
-                  "file_name": {
-                    "type": "string"
-                  },
-                  "mime_type": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "base64",
-                  "file_name",
-                  "mime_type"
-                ],
-                "additionalProperties": true
-              },
-              "text": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "account",
-              "attachment"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
+      "approved_by": "messages::typing",
       "description": "Shows or stops showing typing through {backend}.",
       "id": "messages-{backend}::typing",
       "metadata": {
@@ -4345,53 +3130,6 @@
         },
         "required": [
           "done"
-        ],
-        "additionalProperties": true
-      }
-    },
-    {
-      "description": "Describes a call of messages-{backend}::typing in one line, for the person approving it. Changes nothing.",
-      "id": "messages-{backend}::typing::describe",
-      "metadata": {
-        "internal": true
-      },
-      "read_only": true,
-      "request_format": {
-        "type": "object",
-        "properties": {
-          "arguments": {
-            "type": "object",
-            "properties": {
-              "chat": {
-                "type": "string",
-                "description": "The chat, as chats::list gave it."
-              },
-              "typing": {
-                "type": "boolean",
-                "description": "Whether the others see the owner typing."
-              }
-            },
-            "required": [
-              "chat",
-              "typing"
-            ],
-            "additionalProperties": true
-          }
-        },
-        "required": [
-          "arguments"
-        ],
-        "additionalProperties": true
-      },
-      "response_format": {
-        "type": "object",
-        "properties": {
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "summary"
         ],
         "additionalProperties": true
       }

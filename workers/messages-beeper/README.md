@@ -99,7 +99,7 @@ Every answer holds other people's messages: the worker keeps them out of traces 
 
 Every backend function refuses a call that does not come from the `messages` hub, by the engine's name for the calling worker, so no write gets past the hub's rules: its handler's first statement is `yield* fromHub("beeper")` (`messages/hub-only`), before anything reaches Beeper; agent-guard also denies agents those functions by default. When the hub runs under another name (Compose names workers after their containers), set `MESSAGES_HUB_WORKER` in this worker's environment. The reminders, Beeper's own, are called by the person directly.
 
-A write others see (all but `chats::arrange` and `chats::mark-unread`) is a send in the person's name: its handler asks `yield* requirePersonApproval(<contract>)` before `fromHub`, and approval-gate shows its `<id>::describe` line. Only the harness's own calls carry a person's approval and the hub is not the harness, so today every such write refuses every call, the hub's included (`NeedsPersonApproval`, `not_through_harness`), and nothing reaches Beeper; reads, arranging a chat and marking it unread work. The writes switch to `approvedBy: "<hub function>"`, refusing every caller but the hub, when the check accepts that field.
+A write others see (all but `chats::arrange` and `chats::mark-unread`) is a send in the person's name, approved at the hub: its contract carries `approvedBy`, the hub function that asks the person for exactly that call and spends the approval before it calls this worker (`messages::send` for `messages-beeper::send`). So the handler asks nobody again; it answers the hub alone, with `fromHub` first, and the person reads the hub's describe line, not one of this worker's.
 
 ## Permissions
 

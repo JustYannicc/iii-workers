@@ -4,9 +4,8 @@
 // needs no change. Operations a network cannot do still answer, with `NotSupported`.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-import { describeId, NeedsPersonApproval } from "person-approval/contract";
 
-import { describeContractsOf } from "./backend-describe.ts";
+import * as hub from "./contracts.ts";
 import { BackendFailure, Chat, Message } from "./model.ts";
 import * as op from "./operations.ts";
 
@@ -39,8 +38,12 @@ export {
 /** The worker that serves a backend. */
 export const backendWorker = (backend: string) => `messages-${backend}`;
 
-/** The functions a backend serves but the describe functions of its sends. */
-const servedContracts = (backend: string) => {
+/** The operation a function is, as hub and backend both name it: its id after the first `::`. */
+export const operationOf = (spec: { readonly id: string }) =>
+  spec.id.slice(spec.id.indexOf("::") + 2);
+
+/** Every function a backend serves, under `messages-<backend>::`, internal: only the hub calls them. */
+export const backendContracts = (backend: string) => {
   const prefix = backendWorker(backend);
   // Reads run without asking: only the hub calls them, and it has asked. Writes state that they
   // write, so with the guard on a direct call is decided by the rules like any other; the hub's
@@ -61,14 +64,14 @@ const servedContracts = (backend: string) => {
   // Writes only the owner sees (where a chat sits, an unread mark): they reach nobody else.
   const ownWrites = { ...writes, onBehalf: "nobody_else" as const };
   // A write others see acts only on the person's approval of exactly that call (person-approval),
-  // asked first in its handler. Only the hub calls a backend, and the hub is not the harness, so
-  // today every such call is refused (`not_through_harness`) until a mark names the hub as the
-  // one caller it answers.
-  const sends = (id: string) => ({
+  // asked and spent at its hub function, which carries the same mark and is named here: the
+  // backend cannot ask again, so it answers nobody but the hub (`fromHub`) and agents are not
+  // offered it. Its id is the hub's, under the backend's prefix. The hub's messages::notes::send
+  // calls `send` too, unapproved, to the person's own chat that `theOwnChat` checked at that send.
+  const sends = (approver: { readonly id: string }) => ({
     ...writes,
-    approvalDescribe: describeId({ id }),
-    error: Schema.Union([BackendFailure, NeedsPersonApproval]),
-    id,
+    approvedBy: approver.id,
+    id: `${prefix}::${operationOf(approver)}`,
     onBehalf: "sends" as const,
   });
   return {
@@ -101,13 +104,13 @@ const servedContracts = (backend: string) => {
       output: op.ChatsListOutput,
     }),
     delete: defineFunction({
-      ...sends(`${prefix}::delete`),
+      ...sends(hub.remove),
       description: `Deletes a message through ${backend}.`,
       input: op.DeleteInput,
       output: op.Done,
     }),
     edit: defineFunction({
-      ...sends(`${prefix}::edit`),
+      ...sends(hub.edit),
       description: `Edits a message through ${backend}.`,
       input: op.EditInput,
       output: op.Done,
@@ -127,7 +130,7 @@ const servedContracts = (backend: string) => {
       output: op.MessagesPage,
     }),
     markRead: defineFunction({
-      ...sends(`${prefix}::chats::mark-read`),
+      ...sends(hub.markRead),
       description: `Marks a chat read through ${backend}.`,
       input: op.MarkReadInput,
       output: op.Done,
@@ -147,7 +150,7 @@ const servedContracts = (backend: string) => {
       output: op.PeopleSearchOutput,
     }),
     react: defineFunction({
-      ...sends(`${prefix}::react`),
+      ...sends(hub.react),
       description: `Reacts to a message through ${backend}.`,
       input: op.ReactInput,
       output: op.Done,
@@ -160,13 +163,13 @@ const servedContracts = (backend: string) => {
       output: op.SearchPage,
     }),
     send: defineFunction({
-      ...sends(`${prefix}::send`),
+      ...sends(hub.send),
       description: `Sends a message through ${backend}.`,
       input: op.SendInput,
       output: op.SendOutput,
     }),
     start: defineFunction({
-      ...sends(`${prefix}::chats::start`),
+      ...sends(hub.chatsStart),
       description: `Starts a chat through ${backend}.`,
       input: op.ChatsStartInput,
       output: op.ChatsStartOutput,
@@ -179,91 +182,91 @@ const servedContracts = (backend: string) => {
       output: op.Done,
     }),
     update: defineFunction({
-      ...sends(`${prefix}::chats::update`),
+      ...sends(hub.chatsUpdate),
       description: `Renames a group, sets its description or disappearing timer through ${backend}.`,
       input: op.ChatsUpdateInput,
       output: op.Done,
     }),
     block: defineFunction({
-      ...sends(`${prefix}::people::block`),
+      ...sends(hub.peopleBlock),
       description: `Blocks or unblocks someone through ${backend}.`,
       input: op.BlockInput,
       output: op.Done,
     }),
     call: defineFunction({
-      ...sends(`${prefix}::calls::start`),
+      ...sends(hub.callsStart),
       description: `Starts a call through ${backend}.`,
       input: op.CallInput,
       output: op.Done,
     }),
     create: defineFunction({
-      ...sends(`${prefix}::chats::create`),
+      ...sends(hub.chatsCreate),
       description: `Creates a group through ${backend}.`,
       input: op.ChatsCreateInput,
       output: op.ChatsCreateOutput,
     }),
     leave: defineFunction({
-      ...sends(`${prefix}::chats::leave`),
+      ...sends(hub.chatsLeave),
       description: `Leaves a group through ${backend}.`,
       input: op.ChatInput,
       output: op.Done,
     }),
     members: defineFunction({
-      ...sends(`${prefix}::chats::members`),
+      ...sends(hub.chatsMembers),
       description: `Adds or removes people in a group through ${backend}.`,
       input: op.MembersInput,
       output: op.Done,
     }),
     pin: defineFunction({
-      ...sends(`${prefix}::pin`),
+      ...sends(hub.pin),
       description: `Pins or unpins a message through ${backend}.`,
       input: op.PinInput,
       output: op.Done,
     }),
     poll: defineFunction({
-      ...sends(`${prefix}::polls::create`),
+      ...sends(hub.pollsCreate),
       description: `Starts a poll through ${backend}.`,
       input: op.PollInput,
       output: op.Done,
     }),
     profile: defineFunction({
-      ...sends(`${prefix}::profile::update`),
+      ...sends(hub.profileUpdate),
       description: `Changes the owner's profile through ${backend}.`,
       input: op.ProfileInput,
       output: op.Done,
     }),
     story: defineFunction({
-      ...sends(`${prefix}::stories::post`),
+      ...sends(hub.storiesPost),
       description: `Posts a story or status through ${backend}.`,
       input: op.StoryInput,
       output: op.Done,
     }),
     typing: defineFunction({
-      ...sends(`${prefix}::typing`),
+      ...sends(hub.typing),
       description: `Shows or stops showing typing through ${backend}.`,
       input: op.TypingInput,
       output: op.Done,
     }),
     location: defineFunction({
-      ...sends(`${prefix}::locations::share`),
+      ...sends(hub.locationsShare),
       description: `Shares a location in a chat through ${backend}.`,
       input: op.LocationInput,
       output: op.Done,
     }),
     admins: defineFunction({
-      ...sends(`${prefix}::chats::admins`),
+      ...sends(hub.chatsAdmins),
       description: `Makes members of a group admins, or not, through ${backend}.`,
       input: op.AdminsInput,
       output: op.Done,
     }),
     report: defineFunction({
-      ...sends(`${prefix}::report`),
+      ...sends(hub.report),
       description: `Reports a message or a chat to its network through ${backend}.`,
       input: op.ReportInput,
       output: op.Done,
     }),
     forward: defineFunction({
-      ...sends(`${prefix}::forward`),
+      ...sends(hub.forward),
       description: `Forwards a message to another chat through ${backend}.`,
       input: op.ForwardInput,
       output: op.Done,
@@ -271,15 +274,6 @@ const servedContracts = (backend: string) => {
   };
 };
 
-/**
- * Every function a backend serves, under `messages-<backend>::`, internal: only the hub calls them.
- * Each write that sends names its describe function (`<id>::describe`), served by the backend too.
- */
-export const backendContracts = (backend: string) => {
-  const served = servedContracts(backend);
-  return { ...served, ...describeContractsOf(served) };
-};
 export type BackendContracts = ReturnType<typeof backendContracts>;
-export type ServedContracts = ReturnType<typeof servedContracts>;
 
 export { BackendEvent, deliver } from "./contracts.ts";

@@ -4,12 +4,7 @@
 // any caller changing. Callers import this file (`import { notify } from "notify/contracts"`).
 import { Schema } from "effect";
 import { CallFailed, defineFunction } from "iii-effect/contract";
-import { WriteFailure as MessagesFailure } from "messages/contracts";
-import {
-  describeContract,
-  describeId,
-  NeedsPersonApproval,
-} from "person-approval/contract";
+import { Failure as MessagesFailure } from "messages/contracts";
 
 /** No chat named as the person's own holds only the person when it is sent. */
 export class NowhereToTell extends Schema.TaggedError<NowhereToTell>()(
@@ -23,29 +18,25 @@ export class NowhereToTell extends Schema.TaggedError<NowhereToTell>()(
   }
 }
 
-/** Nowhere to tell the person, the person's approval missing, or what messages fails with. */
+/** Nowhere to tell the person, or what messages fails with. */
 export const Failure = Schema.Union([
   NowhereToTell,
-  NeedsPersonApproval,
   MessagesFailure,
   CallFailed,
 ]);
 
 const said = (description: string) => Schema.String.annotate({ description });
 
-const NOTIFY = "notify::send";
-
 /**
- * Tells the person something through messages::notes::send, their own chat. It is marked sends
- * and asks the person first, as messages::notes::send does, until the check takes that chat as the
- * person themselves (sends_to_person); so today no worker or schedule sends through it unattended.
+ * Tells the person something through messages::notes::send, their own chat. It reaches nobody but
+ * the person, so it needs no approval (sends_to_person): a worker or a schedule may call it
+ * unattended.
  */
 export const notify = defineFunction({
-  approvalDescribe: describeId({ id: NOTIFY }),
   description:
-    "Tells the person something, in their own chat (messages::notes::send): a title, a body, how urgent, a link that opens the thing, and actions to choose from. It asks the person first today, as messages::notes::send does.",
+    "Tells the person something, in their own chat (messages::notes::send): a title, a body, how urgent, a link that opens the thing, and actions to choose from. It reaches nobody else, so it needs no approval.",
   error: Failure,
-  id: NOTIFY,
+  id: "notify::send",
   input: Schema.Struct({
     actions: Schema.optionalKey(
       Schema.Array(
@@ -70,8 +61,5 @@ export const notify = defineFunction({
     chat: said("The chat it was delivered to."),
     message: said("Its id there."),
   }),
-  onBehalf: "sends",
+  onBehalf: "sends_to_person",
 });
-
-/** What the person approving a notification reads; approval-gate calls it. It changes nothing. */
-export const describeNotify = describeContract(notify);

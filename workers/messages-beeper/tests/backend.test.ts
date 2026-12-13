@@ -4,31 +4,22 @@ import { test } from "node:test";
 import { SignInRequired } from "connect/contracts";
 import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
-import { Effect, Layer } from "effect";
-import type { EvlogLogger } from "evlog/effect";
-import { withLogger } from "evlog/effect";
+import { Effect, Layer, Predicate } from "effect";
 import { call, CurrentInvocation, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import {
   BackendUnavailable,
   NotSupported,
+  operationOf,
   Refused,
   ROUTE_LEAD,
 } from "messages/backend";
-import { NeedsPersonApproval } from "person-approval/contract";
+import * as hub from "messages/contracts";
 
 import { attachmentId } from "../src/beeper.ts";
-import { createGroup, updateChat } from "../src/chats.ts";
 import * as c from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
-import {
-  deleteMessage,
-  editMessage,
-  reactToMessage,
-  sendMessage,
-} from "../src/history.ts";
-import { refused as refusedWork } from "../src/refusals.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 import { ROOM, route, SMS } from "./stand-in.ts";
@@ -88,12 +79,6 @@ const standIn = (answer: Reply = beeper) => {
     fromNowhere: connect.run,
     run: async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
       await connect.run(asHub(effect)),
-    /**
-     * A write's work below its two guards (the person's approval, then the hub), which refuse
-     * every call today: the function its handler runs after both, as one unit of work.
-     */
-    work: async <A, E>(effect: Effect.Effect<A, E, IIIWorker | EvlogLogger>) =>
-      await connect.run(effect.pipe(withLogger("work"))),
   };
 };
 
@@ -152,9 +137,9 @@ await test("lists a chat's messages newest first, an attachment named by its mes
 });
 
 await test("sends a file by uploading it first, and answers with the pending id", async () => {
-  const { sent, work } = standIn();
-  const result = await work(
-    sendMessage({
+  const { run, sent } = standIn();
+  const result = await run(
+    call(c.send, {
       attachment: {
         base64: "AQID",
         file_name: "a.png",
@@ -189,8 +174,8 @@ await test("sends a file by uploading it first, and answers with the pending id"
 
 await test("creates a group, renames and times out a chat, with the fields Beeper names", async () => {
   const created = standIn();
-  const group = await created.work(
-    createGroup({
+  const group = await created.run(
+    call(c.create, {
       account: "whatsapp",
       people: [
         { id: "ada", name: "Ada" },
@@ -207,8 +192,8 @@ await test("creates a group, renames and times out a chat, with the fields Beepe
     type: "group",
   });
   const updated = standIn();
-  await updated.work(
-    updateChat({ chat: ROOM, disappearing_seconds: 86_400, title: "Ada" })
+  await updated.run(
+    call(c.update, { chat: ROOM, disappearing_seconds: 86_400, title: "Ada" })
   );
   assert.deepEqual(updated.sent[0]?.body, {
     messageExpirySeconds: 86_400,
@@ -232,11 +217,11 @@ await test("arranging a chat PATCHes only where it sits for the owner", async ()
 
 await test("deletes for everyone unless told otherwise, and takes a reaction away by its key", async () => {
   const deleted = standIn();
-  await deleted.work(deleteMessage({ chat: ROOM, message: "m1" }));
+  await deleted.run(call(c.remove, { chat: ROOM, message: "m1" }));
   assert.deepEqual(deleted.sent.at(-1)?.query, { forEveryone: "true" });
   const unreacted = standIn();
-  await unreacted.work(
-    reactToMessage({ chat: ROOM, message: "m1", reaction: "👍", remove: true })
+  await unreacted.run(
+    call(c.react, { chat: ROOM, message: "m1", reaction: "👍", remove: true })
   );
   assert.equal(unreacted.sent.at(-1)?.method, "DELETE");
   assert.ok(
@@ -293,26 +278,27 @@ await test("an account that needs a person says where to go, as BackendUnavailab
 });
 
 /** What Beeper's API cannot do, for a chat's network: the route that does it, or why nothing can. */
+const ada = { id: "ada", name: "Ada" };
 const refusals = [
   {
     route: "another_route",
     what: "adding a member",
-    write: refusedWork.members(),
+    write: call(c.members, { add: [ada], chat: ROOM }),
   },
   {
     route: "another_route",
     what: "a call on WhatsApp",
-    write: refusedWork.call({ chat: ROOM }),
+    write: call(c.call, { chat: ROOM }),
   },
   {
     route: "another_route",
     what: "a call over SMS",
-    write: refusedWork.call({ chat: SMS }),
+    write: call(c.call, { chat: SMS }),
   },
   {
     route: "another_route",
     what: "a location on WhatsApp",
-    write: refusedWork.location({
+    write: call(c.location, {
       chat: ROOM,
       latitude: 47.3779,
       longitude: 8.5403,
@@ -321,32 +307,29 @@ const refusals = [
   {
     route: "another_route",
     what: "an admin on WhatsApp",
-    write: refusedWork.admins({
-      add: [{ id: "ada", name: "Ada" }],
-      chat: ROOM,
-    }),
+    write: call(c.admins, { add: [ada], chat: ROOM }),
   },
   {
     route: "not_possible",
     what: "an admin over SMS",
-    write: refusedWork.admins({ add: [{ id: "lin", name: "Lin" }], chat: SMS }),
+    write: call(c.admins, { add: [{ id: "lin", name: "Lin" }], chat: SMS }),
   },
   {
     route: "another_route",
     what: "a report",
-    write: refusedWork.report(),
+    write: call(c.report, { chat: ROOM }),
   },
   {
     route: "another_route",
     what: "a forward on WhatsApp",
-    write: refusedWork.forward({ chat: ROOM, from_chat: SMS, message: "m1" }),
+    write: call(c.forward, { chat: ROOM, from_chat: SMS, message: "m1" }),
   },
 ] as const;
 await Promise.all(
   refusals.map(async (each) => {
     await test(`${each.what} is refused, naming ${each.route === "another_route" ? "the route that does it" : "why nothing can"}`, async () => {
-      const { sent, work } = standIn();
-      const result = await work(each.write);
+      const { run, sent } = standIn();
+      const result = await run(each.write);
       assert.ok(
         result._tag === "Failure" && result.failure instanceof NotSupported,
         JSON.stringify(result)
@@ -381,9 +364,9 @@ await test("a reminder takes the chat id as messages gave it, and refuses anothe
 });
 
 await test("what a chat's network does not allow is refused before Beeper is asked to do it", async () => {
-  const { sent, work } = standIn();
-  const result = await work(
-    editMessage({ chat: SMS, message: "m1", text: "fixed" })
+  const { run, sent } = standIn();
+  const result = await run(
+    call(c.edit, { chat: SMS, message: "m1", text: "fixed" })
   );
   assert.ok(
     result._tag === "Failure" && result.failure instanceof NotSupported
@@ -395,20 +378,20 @@ await test("what a chat's network does not allow is refused before Beeper is ask
 });
 
 await test("what Beeper cannot do is refused for the chat's network: another route where the network allows it", async () => {
-  const onWhatsApp = await standIn().work(
-    refusedWork.pin({ chat: ROOM, message: "m1", pinned: true })
+  const onWhatsApp = await standIn().run(
+    call(c.pin, { chat: ROOM, message: "m1", pinned: true })
   );
   assert.ok(
     onWhatsApp._tag === "Failure" && onWhatsApp.failure instanceof NotSupported
   );
   assert.equal(onWhatsApp.failure.route, "another_route");
-  const onSms = await standIn().work(
-    refusedWork.pin({ chat: SMS, message: "m1", pinned: true })
+  const onSms = await standIn().run(
+    call(c.pin, { chat: SMS, message: "m1", pinned: true })
   );
   assert.ok(onSms._tag === "Failure" && onSms.failure instanceof NotSupported);
   assert.equal(onSms.failure.route, "not_possible");
-  const story = await standIn().work(
-    refusedWork.story({
+  const story = await standIn().run(
+    call(c.story, {
       account: "whatsapp",
       attachment: {
         base64: "AQID",
@@ -430,7 +413,6 @@ const hubCall = <I, O, E>(spec: FunctionSpec<I, O, E>, input: I): HubCall => ({
   call: call(spec, input),
   id: spec.id,
 });
-const ada = { id: "ada", name: "Ada" };
 const file = { base64: "AQID", file_name: "a.png", mime_type: "image/png" };
 /** The reads the hub calls: each answers only the hub. */
 const READS = [
@@ -446,58 +428,96 @@ const READS = [
   hubCall(c.attachment, { attachment: "a1" }),
 ];
 
-/** The writes others see: each asks the person's approval before anything else. */
-const SENDS = [
-  hubCall(c.start, { account: "whatsapp", person: ada }),
-  hubCall(c.create, { account: "whatsapp", people: [ada], title: "Dinner" }),
-  hubCall(c.update, { chat: ROOM, title: "Dinner" }),
-  hubCall(c.markRead, { chat: ROOM }),
-  hubCall(c.send, { chat: ROOM, text: "x" }),
-  hubCall(c.edit, { chat: ROOM, message: "m1", text: "x" }),
-  hubCall(c.remove, { chat: ROOM, message: "m1" }),
-  hubCall(c.react, { chat: ROOM, message: "m1", reaction: "👍" }),
-  hubCall(c.members, { add: [ada], chat: ROOM }),
-  hubCall(c.leave, { chat: ROOM }),
-  hubCall(c.block, { account: "whatsapp", blocked: true, person: ada }),
-  hubCall(c.typing, { chat: ROOM, typing: true }),
-  hubCall(c.pin, { chat: ROOM, message: "m1", pinned: true }),
-  hubCall(c.poll, { chat: ROOM, choices: ["a", "b"], question: "?" }),
-  hubCall(c.profile, { account: "whatsapp", name: "Me" }),
-  hubCall(c.call, { chat: ROOM }),
-  hubCall(c.story, { account: "whatsapp", attachment: file }),
-  hubCall(c.location, { chat: ROOM, latitude: 47.4, longitude: 8.5 }),
-  hubCall(c.admins, { add: [ada], chat: ROOM }),
-  hubCall(c.report, { chat: ROOM }),
-  hubCall(c.forward, { chat: SMS, from_chat: ROOM, message: "m1" }),
+/**
+ * A write others see, approved at the hub, and what it does when the hub calls it: `writes` asks
+ * Beeper to do it, `refuses` answers NotSupported for what Beeper's API cannot do.
+ */
+interface SendCall extends HubCall {
+  readonly answer: "writes" | "refuses";
+}
+const sendCall = <I, O, E>(
+  spec: FunctionSpec<I, O, E>,
+  input: I,
+  answer: SendCall["answer"]
+): SendCall => ({ ...hubCall(spec, input), answer });
+const SENDS: readonly SendCall[] = [
+  sendCall(c.start, { account: "whatsapp", person: ada }, "writes"),
+  sendCall(
+    c.create,
+    { account: "whatsapp", people: [ada], title: "Dinner" },
+    "writes"
+  ),
+  sendCall(c.update, { chat: ROOM, title: "Dinner" }, "writes"),
+  sendCall(c.markRead, { chat: ROOM }, "writes"),
+  sendCall(c.send, { chat: ROOM, text: "x" }, "writes"),
+  sendCall(c.edit, { chat: ROOM, message: "m1", text: "x" }, "writes"),
+  sendCall(c.remove, { chat: ROOM, message: "m1" }, "writes"),
+  sendCall(c.react, { chat: ROOM, message: "m1", reaction: "👍" }, "writes"),
+  sendCall(c.members, { add: [ada], chat: ROOM }, "refuses"),
+  sendCall(c.leave, { chat: ROOM }, "refuses"),
+  sendCall(
+    c.block,
+    { account: "whatsapp", blocked: true, person: ada },
+    "refuses"
+  ),
+  sendCall(c.typing, { chat: ROOM, typing: true }, "refuses"),
+  sendCall(c.pin, { chat: ROOM, message: "m1", pinned: true }, "refuses"),
+  sendCall(
+    c.poll,
+    { chat: ROOM, choices: ["a", "b"], question: "?" },
+    "refuses"
+  ),
+  sendCall(c.profile, { account: "whatsapp", name: "Me" }, "refuses"),
+  sendCall(c.call, { chat: ROOM }, "refuses"),
+  sendCall(c.story, { account: "whatsapp", attachment: file }, "refuses"),
+  sendCall(
+    c.location,
+    { chat: ROOM, latitude: 47.4, longitude: 8.5 },
+    "refuses"
+  ),
+  sendCall(c.admins, { add: [ada], chat: ROOM }, "refuses"),
+  sendCall(c.report, { chat: ROOM }, "refuses"),
+  sendCall(c.forward, { chat: SMS, from_chat: ROOM, message: "m1" }, "refuses"),
 ];
 
 /** Every contract served, as the registry reads it. */
 const specs = functions.map((each) => each.spec);
 
-await test("the tables hold every function the hub calls, and the sends are exactly the writes marked as sending", () => {
-  // Beside them: the person's reminders, the worker's own look, and the sends' describe lines.
+await test("the tables hold every function the hub calls, and the sends are exactly the writes marked as sending, each approved at its hub function", () => {
+  // Beside them: the person's reminders and the worker's own look.
   const own = new Set([c.remind.id, c.unremind.id, c.look.id]);
   assert.deepEqual(
     [...READS, ...SENDS].map((each) => each.id).toSorted(),
     specs
       .map((spec) => spec.id)
-      .filter((id) => !own.has(id) && !id.endsWith("::describe"))
+      .filter((id) => !own.has(id))
       .toSorted()
   );
+  const sending = specs.filter((spec) => spec.onBehalf === "sends");
   assert.deepEqual(
     SENDS.map((each) => each.id).toSorted(),
-    specs
-      .filter((spec) => spec.onBehalf === "sends")
-      .map((spec) => spec.id)
-      .toSorted()
+    sending.map((spec) => spec.id).toSorted()
   );
-  assert.deepEqual(
-    specs
-      .filter((spec) => spec.id.endsWith("::describe"))
-      .map((spec) => spec.id)
-      .toSorted(),
-    SENDS.map((each) => `${each.id}::describe`).toSorted()
+  // Each names the hub function of the same operation, which asks the person itself.
+  const hubs = new Map(
+    Object.values(hub).flatMap((each) =>
+      Predicate.hasProperty(each, "id") && Predicate.isString(each.id)
+        ? [[each.id, each] as const]
+        : []
+    )
   );
+  for (const spec of sending) {
+    const approver = hubs.get(spec.approvedBy ?? "");
+    assert.ok(approver !== undefined, spec.id);
+    assert.equal(operationOf(approver), operationOf(spec), spec.id);
+    assert.ok(
+      Predicate.hasProperty(approver, "onBehalf") &&
+        approver.onBehalf === "sends" &&
+        !Predicate.hasProperty(approver, "approvedBy"),
+      spec.id
+    );
+  }
+  assert.ok(!specs.some((spec) => spec.id.endsWith("::describe")));
 });
 
 await test("every read the hub calls answers only the hub: a call from anywhere else is refused, and nothing reaches Beeper", async () => {
@@ -519,7 +539,7 @@ await test("every read the hub calls answers only the hub: a call from anywhere 
   }
 });
 
-await test("every send asks the person's approval first, so today it refuses the hub and everyone else, and nothing reaches Beeper", async () => {
+await test("every send answers the hub, which asked the person, and reaches Beeper's stand-in; any other caller is refused, and nothing reaches Beeper", async () => {
   const outcomes = await Promise.all(
     SENDS.flatMap((each) =>
       (["hub", "nowhere"] as const).map(async (from) => {
@@ -528,42 +548,43 @@ await test("every send asks the person's approval first, so today it refuses the
           from === "hub"
             ? await world.run(each.call)
             : await world.fromNowhere(each.call);
-        return { from, id: each.id, result, sent: world.sent };
+        return {
+          answer: each.answer,
+          from,
+          id: each.id,
+          result,
+          sent: world.sent,
+        };
       })
     )
   );
-  for (const { from, id, result, sent } of outcomes) {
+  for (const { answer, from, id, result, sent } of outcomes) {
     const what = `${id} from ${from}`;
-    assert.ok(
-      result._tag === "Failure" &&
-        result.failure instanceof NeedsPersonApproval,
-      what
-    );
-    assert.equal(result.failure.reason, "not_through_harness", what);
-    assert.deepEqual(sent, [], what);
+    if (from === "nowhere") {
+      assert.ok(
+        result._tag === "Failure" && result.failure instanceof Refused,
+        what
+      );
+      assert.match(result.failure.reason, /only the messages hub/u, what);
+      assert.deepEqual(sent, [], what);
+    } else if (answer === "writes") {
+      assert.ok(
+        result._tag === "Success",
+        `${what}: ${JSON.stringify(result)}`
+      );
+      assert.ok(
+        sent.some((one) => one.method !== "GET"),
+        what
+      );
+    } else {
+      assert.ok(
+        result._tag === "Failure" && result.failure instanceof NotSupported,
+        `${what}: ${JSON.stringify(result)}`
+      );
+      assert.ok(
+        sent.every((one) => one.method === "GET"),
+        what
+      );
+    }
   }
-});
-
-await test("a send's describe line names what it does and the ids the call names", async () => {
-  const { run } = standIn();
-  const lines = await run(
-    Effect.all([
-      call(c.describeSend, { arguments: { chat: ROOM, text: "x" } }),
-      call(c.describeForward, {
-        arguments: { chat: SMS, from_chat: ROOM, message: "m1" },
-      }),
-      call(c.describeProfile, {
-        arguments: { account: "whatsapp", name: "Me" },
-      }),
-    ])
-  );
-  assert.ok(lines._tag === "Success", JSON.stringify(lines));
-  assert.deepEqual(
-    lines.success.map((each) => each.summary),
-    [
-      `Sends a message through beeper: chat ${ROOM}`,
-      `Forwards a message to another chat through beeper: chat ${SMS}, from chat ${ROOM}, message m1`,
-      "Changes the owner's profile through beeper: account whatsapp",
-    ]
-  );
 });

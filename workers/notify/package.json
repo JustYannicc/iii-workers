@@ -16,11 +16,11 @@
     "effect": "4.2.1",
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
-    "messages": "workspace:*",
-    "person-approval": "workspace:*"
+    "messages": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
+    "person-approval": "workspace:*",
     "typescript": "7.0.2"
   }
 }

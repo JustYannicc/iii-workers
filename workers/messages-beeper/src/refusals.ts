@@ -1,12 +1,12 @@
 // What a person can do in a network's own app that Beeper Desktop's API does not offer. Each
 // still answers, with NotSupported saying, for the chat's or account's network, which route does it
 // ("needs another route: …") or why nothing can ("not possible: …"), so an agent can tell the
-// person where to go. Each is a send: it asks the person's approval first, then answers only the
-// hub (`fromHub`), like every function it calls; `refused` is what each answers after both.
+// person where to go. Each is a send approved at the hub: it answers only the hub (`fromHub`), like
+// every function it calls; `refused` is what each answers after that.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
+import { operationOf } from "messages/backend";
 import { fromHub } from "messages/hub-only";
-import { requirePersonApproval } from "person-approval";
 
 import { BeeperAccount, BeeperChat } from "./beeper.ts";
 import { json, refuse } from "./client.ts";
@@ -62,10 +62,6 @@ const kindOf = (network: string): Network | undefined => {
 
 const NO_API =
   "the network's own app does it; Beeper Desktop's API has no way to";
-
-/** The operation a backend function is, as the hub names it: its id after `messages-beeper::`. */
-const operationOf = (spec: { readonly id: string }) =>
-  spec.id.slice(spec.id.indexOf("::") + 2);
 
 /** Refuses for the network: the route that does it where the network allows it, else not possible. */
 const refuseOn = (
@@ -128,8 +124,8 @@ const refusedAsAccount = (
     )
   );
 
-/** What each write Beeper cannot do answers; unguarded: only after `requirePersonApproval` and `fromHub`. */
-export const refused = {
+/** What each write Beeper cannot do answers; unguarded: only after `fromHub`. */
+const refused = {
   admins: (input: In<typeof admins>) =>
     refusedInChat(admins, input.chat, [
       "whatsapp",
@@ -205,91 +201,78 @@ export const refused = {
 
 export const membersLive = implement(members, () =>
   Effect.gen(function* changingMembers() {
-    yield* requirePersonApproval(members);
     yield* fromHub("beeper");
     return yield* refused.members();
   })
 );
 export const leaveLive = implement(leave, () =>
   Effect.gen(function* leaving() {
-    yield* requirePersonApproval(leave);
     yield* fromHub("beeper");
     return yield* refused.leave();
   })
 );
 export const blockLive = implement(block, () =>
   Effect.gen(function* blocking() {
-    yield* requirePersonApproval(block);
     yield* fromHub("beeper");
     return yield* refused.block();
   })
 );
 export const typingLive = implement(typing, () =>
   Effect.gen(function* showingTyping() {
-    yield* requirePersonApproval(typing);
     yield* fromHub("beeper");
     return yield* refused.typing();
   })
 );
 export const reportLive = implement(report, () =>
   Effect.gen(function* reporting() {
-    yield* requirePersonApproval(report);
     yield* fromHub("beeper");
     return yield* refused.report();
   })
 );
 export const pinLive = implement(pin, (input) =>
   Effect.gen(function* pinning() {
-    yield* requirePersonApproval(pin);
     yield* fromHub("beeper");
     return yield* refused.pin(input);
   })
 );
 export const pollLive = implement(poll, (input) =>
   Effect.gen(function* polling() {
-    yield* requirePersonApproval(poll);
     yield* fromHub("beeper");
     return yield* refused.poll(input);
   })
 );
 export const callLive = implement(call, (input) =>
   Effect.gen(function* calling() {
-    yield* requirePersonApproval(call);
     yield* fromHub("beeper");
     return yield* refused.call(input);
   })
 );
 export const locationLive = implement(location, (input) =>
   Effect.gen(function* sharingLocation() {
-    yield* requirePersonApproval(location);
     yield* fromHub("beeper");
     return yield* refused.location(input);
   })
 );
 export const adminsLive = implement(admins, (input) =>
   Effect.gen(function* changingAdmins() {
-    yield* requirePersonApproval(admins);
     yield* fromHub("beeper");
     return yield* refused.admins(input);
   })
 );
 export const forwardLive = implement(forward, (input) =>
   Effect.gen(function* forwarding() {
-    yield* requirePersonApproval(forward);
     yield* fromHub("beeper");
     return yield* refused.forward(input);
   })
 );
 export const profileLive = implement(profile, (input) =>
   Effect.gen(function* changingProfile() {
-    yield* requirePersonApproval(profile);
     yield* fromHub("beeper");
     return yield* refused.profile(input);
   })
 );
 export const storyLive = implement(story, (input) =>
   Effect.gen(function* postingStory() {
-    yield* requirePersonApproval(story);
     yield* fromHub("beeper");
     return yield* refused.story(input);
   })

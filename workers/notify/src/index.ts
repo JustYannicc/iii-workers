@@ -4,7 +4,7 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { describeNotifyLive, notifyLive } from "./send.ts";
+import { notifyLive } from "./send.ts";
 
 const worker = layer({
   description:
@@ -13,4 +13,4 @@ const worker = layer({
   version: manifest.version,
 });
 
-runMain(serve(notifyLive, describeNotifyLive).pipe(Layer.provide(worker)));
+runMain(serve(notifyLive).pipe(Layer.provide(worker)));
