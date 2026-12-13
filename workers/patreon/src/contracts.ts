@@ -99,7 +99,6 @@ export {
 export { NeedsPersonApproval } from "person-approval/contract";
 export {
   Changed,
-  checkMemberships,
   MembershipChange,
   MembershipEvent,
   onMembership,

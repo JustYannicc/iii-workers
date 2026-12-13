@@ -22,7 +22,7 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How many times the same patreon::on-membership event is raised in a way that may have landed, counted in its record across every copy of the worker and every restart (it timed out, was interrupted, or answered and could not be recorded) before it gives the event up: takes it off the due list for good and reports its id in given_up. A raise the engine refused (function_not_found, FORBIDDEN) is not counted: it stays due.",
+          "How many tries a patreon::on-membership event may have in ways that may have landed (it timed out, was interrupted, or its answer was lost), counted beside the look's cursor across every copy of the worker and every restart, before the look gives it up and says gave_up with its id. A raise the engine refused (function_not_found, FORBIDDEN) gives its try back: it stays due.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
     max_due: Schema.Int.check(
@@ -30,7 +30,7 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How many patreon::on-membership events may wait to be raised for one account. A look that would take more is held: it records nothing new, raises again what is due, and reports due_full until what is due is taken. Only events still raised wait: one given up has left the list. A look when nothing is due goes ahead. Each raised event is one call of patreon::on-membership, at most raises_per_look per look.",
+          "How many patreon::on-membership events may wait to be raised (tried, or refused by the engine, and neither raised nor given up). Once that many wait, the look takes no new change: the cursor stays where it is, and every look says due_full until the engine takes events again.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(1000))),
     raises_per_look: Schema.Int.check(
@@ -38,7 +38,7 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How many due patreon::on-membership events one look raises, oldest first; the rest stay due for the next look, and the look reports more_due. Each raise can take up to 30 seconds and takes one write of the record, so this bounds how long one look runs and how often it writes.",
+          "How many patreon::on-membership events one look raises, in the order they changed; the rest stay due, the look says more_due, and the next look comes a second later. Each raise is one write of the record of what is due, so this bounds how long one look runs and how often it writes.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(25))),
     poll_minutes: Schema.Int.check(
@@ -46,7 +46,7 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How often the memberships are looked at for patreon::on-membership, in minutes; 0 turns following off. Each look is one request to Patreon, two when the request with tiers is given up.",
+          "How often the memberships are looked at for patreon::on-membership while something observes it, in minutes; 0 turns following off and leaves what the last look saw as it was. Each look is one request to Patreon, two when the request with tiers is given up; a refused look waits longer each time, up to 30 minutes.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
     former_are_subscriptions: Schema.Boolean.annotate({

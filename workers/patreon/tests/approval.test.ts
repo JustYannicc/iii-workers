@@ -40,7 +40,7 @@ import {
   sendChat,
   sendMessage,
 } from "../src/contracts.ts";
-import { makeFollower } from "../src/follow.ts";
+import { membershipEvents } from "../src/follow.ts";
 import { functionsLive } from "../src/functions.ts";
 import { watchingLive } from "../src/watching.ts";
 import { description, identity, served } from "./fixtures.ts";
@@ -164,16 +164,14 @@ const OUTSIDE = new Map([
     "patreon::notification-settings::update",
     "changes only how the person hears from Patreon",
   ],
-  [
-    "patreon::memberships::check",
-    "reads Patreon and raises the worker's own event",
-  ],
 ]);
 
 await test("every write the worker registers is of the class, or named outside it with a reason", () => {
-  const registered = [...functionsLive, ...watchingLive, makeFollower()]
-    .map(({ spec }) => spec)
-    .filter(({ internal, readOnly }) => readOnly !== true && internal !== true);
+  const registered = [
+    ...[...functionsLive, ...watchingLive].map(({ spec }) => spec),
+    membershipEvents.spec,
+    membershipEvents.reset,
+  ].filter(({ internal, readOnly }) => readOnly !== true && internal !== true);
   const inClass = new Set(APPROVAL_WRITES.map(({ id }) => id));
   for (const { id } of registered) {
     assert.ok(
@@ -190,9 +188,11 @@ await test("every write the worker registers is of the class, or named outside i
 });
 
 await test("exactly the class spends or sends, each refusing with its describe function served", () => {
-  const all = [...functionsLive, ...watchingLive, makeFollower()].map(
-    ({ spec }) => spec
-  );
+  const all = [
+    ...[...functionsLive, ...watchingLive].map(({ spec }) => spec),
+    membershipEvents.spec,
+    membershipEvents.reset,
+  ];
   // The class is what asks the person: spends and sends. The watching layer's own writes
   // (patreon::watching::…) change only the person's own lists and state, as its contract says.
   const marked = all.filter(
@@ -207,7 +207,8 @@ await test("exactly the class spends or sends, each refusing with its describe f
       assert.equal(onBehalf, "nobody_else", id);
     }
   }
-  // The other marked writes reach nobody else: the look and the person's own settings.
+  // The other marked writes reach nobody else: the event's poll, its reset and the person's own
+  // settings.
   assert.deepEqual(
     all
       .flatMap(({ id, onBehalf }) =>
@@ -216,7 +217,11 @@ await test("exactly the class spends or sends, each refusing with its describe f
           : []
       )
       .toSorted(),
-    ["patreon::memberships::check", "patreon::notification-settings::update"]
+    [
+      "patreon::notification-settings::update",
+      "patreon::on-membership::poll",
+      "patreon::on-membership::poll::reset",
+    ]
   );
   for (const { approvalDescribe, id, refuses } of marked) {
     assert.ok(refuses !== undefined && refuses !== "", id);
