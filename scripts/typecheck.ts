@@ -14,7 +14,7 @@ import path from "node:path";
 import { text } from "node:stream/consumers";
 
 import { pnpmPackages } from "./affected.ts";
-import { EFFECT_TSGO, tsrsHere } from "./tsrs.ts";
+import { tsrsCommand, tsrsHere } from "./tsrs.ts";
 import {
   isRecord,
   projectsOf,
@@ -73,10 +73,10 @@ interface Checked {
 }
 
 const check = async (
-  args: readonly string[],
+  [command = process.execPath, ...args]: readonly string[],
   cwd: string
 ): Promise<Checked> => {
-  const child = spawn(process.execPath, args, {
+  const child = spawn(command, args, {
     cwd,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -221,15 +221,16 @@ const main = async () => {
     unreadable.push(broken);
   }
   const runTsrs = skip === undefined && broken === undefined;
+  const tsrsRun = runTsrs ? tsrsCommand() : [];
   const started = performance.now();
   const findings = await pooled(
     projects.map(({ dir, tsconfig }) => async () => {
       const cwd = path.join(root, dir);
       const args = ["--noEmit", "--pretty", "false", "-p", tsconfig];
       const [tsc, tsrs] = await Promise.all([
-        check([TSC, ...args], cwd),
+        check([process.execPath, TSC, ...args], cwd),
         runTsrs
-          ? check([EFFECT_TSGO, "tsrs", ...args], cwd)
+          ? check([...tsrsRun, ...args], cwd)
           : Promise.resolve(undefined),
       ]);
       return projectFindings(path.join(dir, tsconfig), tsc, tsrs);
@@ -242,15 +243,7 @@ const main = async () => {
           canaryProblem(
             path.join(dir, tsconfig),
             await check(
-              [
-                EFFECT_TSGO,
-                "tsrs",
-                "--noEmit",
-                "--pretty",
-                "false",
-                "-p",
-                tsconfig,
-              ],
+              [...tsrsRun, "--noEmit", "--pretty", "false", "-p", tsconfig],
               path.join(root, dir)
             )
           )
