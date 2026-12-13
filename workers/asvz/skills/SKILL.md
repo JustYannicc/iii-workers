@@ -14,13 +14,14 @@ ASVZ's terms restrict automated booking, and a member who enrols and doesn't com
 
 - Finding a class: `asvz::lessons::search` with `text`, or with ids from `asvz::filters::list`. Then `asvz::lessons::get` for the details, and `asvz::lessons::next` for the same class in coming weeks.
 - What the person is booked into: `asvz::enrolments::list`, or `asvz::enrolments::get` for one lesson.
-- Booking a lesson: `asvz::enrolments::create`. It makes one attempt, now. Before enrolment opens it fails with `NotOpenYet` and sends nothing; call again at `opens`.
+- Booking a lesson: `asvz::enrolments::create` with the lesson's `title`, `starts` and `place` as `asvz::lessons::get` gives them (place: its facilities' names, joined by ", "). The person approves exactly that call; then it makes one attempt, now. Before enrolment opens it fails with `NotOpenYet` and sends nothing; call again at `opens`. Withdrawing (`asvz::enrolments::delete`) takes the same facts and `cancel_until`, and the same approval.
 - Watching a lesson or a class: `asvz::follows::add`, then observe the events below.
 - A `SignInRequired` failure: the person signs in to ASVZ again through Connect. Never ask for their password.
 
 ## Boundaries
 
 - It never pays: paid courses and membership renewal refuse with `NotOffered`. It can't show the membership card at the door either (`NotPossible`).
+- `NeedsPersonApproval` means the person has not approved exactly this enrolment or withdrawal, or the approval is used: ask them in a way they can approve, never retry on your own. `LessonChanged` means the lesson moved since they approved it: read it again and ask again.
 - `EnrolmentRefused` means ASVZ said no, usually because the lesson is full. Don't call again in a loop: follow the lesson to be told when a place frees.
 - `EnrolmentUnknown` means the outcome can't be told: the answer was lost and the place isn't shown as held, or ASVZ took the attempt but then showed no enrolment. Check `asvz::enrolments::get` before anything else; the member may already hold the place.
 - `SessionRefused` means nothing signed in was sent: web-sessions turned the call away (ASVZ not registered with it, or the account not set to leave by the exit node). Its `reason` says which; don't retry in a loop. The timetable functions work without it.
@@ -35,8 +36,8 @@ ASVZ's terms restrict automated booking, and a member who enrols and doesn't com
 - `asvz::lessons::next` — the same class's coming lessons, week by week
 - `asvz::enrolments::list` — the member's enrolments, coming or past, with state and place number
 - `asvz::enrolments::get` — whether the member is enrolled in one lesson
-- `asvz::enrolments::create` — enrol in a lesson, one attempt; a write, so the approval policy decides whether a person confirms it
-- `asvz::enrolments::delete` — withdraw from a lesson before its `cancel_until`; a write, so the approval policy decides whether a person confirms it
+- `asvz::enrolments::create` — enrol in a lesson, one attempt, only on the person's approval of exactly that call
+- `asvz::enrolments::delete` — withdraw from a lesson before its `cancel_until`, only on the person's approval of exactly that call
 - `asvz::memberships::list` — the member's memberships and their validity
 - `asvz::registrations::list` — the member's course registrations
 - `asvz::registrations::waitlist` — the courses the member waits on, with places free now

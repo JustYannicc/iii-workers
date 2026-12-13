@@ -3,13 +3,14 @@
 // enrolling and withdrawing.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-import { describeId } from "person-approval/contract";
+import { describeId, NeedsPersonApproval } from "person-approval/contract";
 
 import {
   EnrolmentClosed,
   EnrolmentRefused,
   EnrolmentUnknown,
   LessonCancelled,
+  LessonChanged,
   NoSuchLesson,
   NotEnrollable,
   NotOpenYet,
@@ -18,6 +19,7 @@ import {
 } from "../failures.ts";
 import {
   account,
+  ApprovedLesson,
   LessonId,
   Membership,
   MyEnrolment,
@@ -57,9 +59,11 @@ export const getEnrolment = defineFunction({
 
 export const enrol = defineFunction({
   description:
-    "Enrols the member in a lesson: one attempt, made now, as the lesson page's button does, then the place read back. Before enrolment opens it fails with NotOpenYet, saying when it opens; already enrolled, it returns that enrolment. The worker never enrols by itself, and never tries again on its own.",
+    "Enrols the member in a lesson: one attempt, made now, as the lesson page's button does, then the place read back. It takes a place others compete for, so it runs only on the person's approval of exactly this call: pass the lesson's title, start and place as asvz::lessons::get gives them, which the person reads; if the lesson moved since, it fails with LessonChanged and sends nothing. Before enrolment opens it fails with NotOpenYet, saying when it opens; already enrolled, it returns that enrolment. The worker never enrols by itself, and never tries again on its own.",
   error: Schema.Union([
     SignedInFailure,
+    NeedsPersonApproval,
+    LessonChanged,
     NoSuchLesson,
     NotOpenYet,
     EnrolmentClosed,
@@ -71,7 +75,8 @@ export const enrol = defineFunction({
   ...writes,
   approvalDescribe: describeId({ id: "asvz::enrolments::create" }),
   id: "asvz::enrolments::create",
-  input: Schema.Struct({ account, lesson_id: LessonId }),
+  input: Schema.Struct({ account, lesson_id: LessonId, ...ApprovedLesson }),
+  onBehalf: "sends",
   output: Schema.Struct({
     already: Schema.Boolean.annotate({
       description: "The member was enrolled before this call.",
@@ -82,12 +87,27 @@ export const enrol = defineFunction({
 
 export const withdraw = defineFunction({
   description:
-    "Withdraws the member from a lesson they are enrolled in. ASVZ allows it until the lesson's cancel_until.",
-  error: Schema.Union([SignedInFailure, WithdrawalRefused]),
+    "Withdraws the member from a lesson they are enrolled in. It gives up a place others wait for and cannot be taken back, so it runs only on the person's approval of exactly this call: pass the lesson's title, start, place and cancel_until as asvz::lessons::get gives them, which the person reads; if the lesson moved since, it fails with LessonChanged and sends nothing. ASVZ allows it until the lesson's cancel_until.",
+  error: Schema.Union([
+    SignedInFailure,
+    NeedsPersonApproval,
+    LessonChanged,
+    NoSuchLesson,
+    WithdrawalRefused,
+  ]),
   ...writes,
   approvalDescribe: describeId({ id: "asvz::enrolments::delete" }),
   id: "asvz::enrolments::delete",
-  input: Schema.Struct({ account, lesson_id: LessonId }),
+  input: Schema.Struct({
+    account,
+    cancel_until: Schema.NullOr(Schema.String).annotate({
+      description:
+        "Until when ASVZ takes a withdrawal, as asvz::lessons::get gives it (cancel_until); null when it does not say.",
+    }),
+    lesson_id: LessonId,
+    ...ApprovedLesson,
+  }),
+  onBehalf: "sends",
   output: Schema.Struct({ withdrawn: Schema.Boolean }),
 });
 

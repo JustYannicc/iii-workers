@@ -7,6 +7,7 @@ import type { WideEvent } from "evlog";
 import { implement, memoryState, serve, testLayer } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { CallFailed } from "iii-effect/contract";
+import { engineInfo, GateStandIn } from "person-approval/testing";
 
 import { AsvzUnavailable, SignInRequired } from "../src/contracts.ts";
 import { egressStatus, egressVerify, proofsLayer } from "../src/egress.ts";
@@ -18,11 +19,33 @@ import { local } from "../src/raw.ts";
 import { egressRouteNamed } from "../src/route.ts";
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
+import { API_PATH } from "../src/site.ts";
 
 export interface Sent extends Request {
   readonly account?: string | undefined;
   readonly at: number;
+  /** Sent as a write the person approved, the request approvedJson built. */
+  readonly approved?: boolean;
 }
+
+/** What the person approves about the stand-in's lesson, as asvz::lessons::get shows it. */
+export const FACTS = {
+  account: "personal",
+  lesson_id: 800_001,
+  place: "Sport Centre East",
+  starts: "2026-12-15T08:00:00+01:00",
+  title: "Strength Basics",
+} as const;
+
+/** The same, for a withdrawal: ASVZ takes it until the lesson's cancel_until. */
+export const WITHDRAWAL = {
+  ...FACTS,
+  cancel_until: "2026-12-14T20:00:00+01:00",
+} as const;
+
+/** The agent's turn an approved call comes from, as the harness stamps it. */
+export const SESSION = "session-1";
+export const fromAgent = { metadata: { __harness_session: SESSION } };
 
 /**
  * ASVZ's answer to a request. `lost` stands for one that never arrived (exit node, timeout);
@@ -131,10 +154,17 @@ export const standIn = (asvz: Asvz, options: Options = {}) => {
     event: unknown;
     dispatch: "auto" | "remote" | undefined;
   }[] = [];
-  const answer = (request: Request, signedIn: boolean, account?: string) =>
+  const gate = new GateStandIn();
+  const answer = (
+    request: Request,
+    signedIn: boolean,
+    account?: string,
+    approved = false
+  ) =>
     Effect.suspend(
       (): Effect.Effect<Answer, AsvzUnavailable | SignInRequired> => {
-        sent.push({ ...request, account, at: Date.now() });
+        const one: Sent = { ...request, account, at: Date.now() };
+        sent.push(approved ? { ...one, approved } : one);
         const answered = asvz({ ...request, account, signedIn });
         if (answered === "lost") {
           return Effect.fail(
@@ -162,6 +192,20 @@ export const standIn = (asvz: Asvz, options: Options = {}) => {
     }),
     Layer.succeed(Session, {
       send: (account, request) => answer(request, true, account),
+      // What web-sessions would send: the request the approval was built for.
+      sendApproved: (intent) =>
+        answer(
+          {
+            body: intent.request.body ?? null,
+            // asvz approves only enrolling (POST) and withdrawing (DELETE).
+            method: intent.request.method === "DELETE" ? "DELETE" : "POST",
+            path: intent.request.path.slice(API_PATH.length),
+            site: "schalter",
+          },
+          true,
+          intent.request.account,
+          true
+        ),
     }),
     paceLayer(options.gapMs ?? 5),
     proofsLayer(options.proofTrustMs),
@@ -169,11 +213,15 @@ export const standIn = (asvz: Asvz, options: Options = {}) => {
   );
   const asked = { status: 0, verify: 0 };
   const route = routeStandIn(options.route, asked);
-  const worker = Layer.mergeAll(functions, route).pipe(
+  // approval-gate with receipts standing in, and the engine saying a gate runs.
+  const approvals = serve(gate.consume, engineInfo(true));
+  const worker = Layer.mergeAll(functions, route, approvals).pipe(
     Layer.provide(doors),
     Layer.provide(settings.of({ ...defaults, ...options.settings })),
     Layer.provideMerge(
       testLayer({
+        // The test's calls come as an agent's, through the harness, as person-approval requires.
+        caller: { worker: "harness" },
         intercept: (made, proceed) => {
           if (!made.functionId.startsWith("asvz::on-")) {
             return proceed;
@@ -207,7 +255,7 @@ export const standIn = (asvz: Asvz, options: Options = {}) => {
     await Effect.runPromise(
       Effect.result(effect).pipe(Effect.provide(worker), Effect.scoped)
     );
-  return { asked, events, raised, run, sent };
+  return { asked, events, gate, raised, run, sent };
 };
 
 // ── Answers, in the shapes ASVZ sends them (names and numbers made up) ────────────────────────

@@ -29,6 +29,27 @@ export const writes = {
   },
 };
 
+/**
+ * What the person approves about a lesson, as asvz::lessons::get shows it: the worker reads the
+ * lesson again after the approval and sends nothing if any of it moved.
+ */
+export const ApprovedLesson = {
+  place: Schema.String.annotate({
+    description:
+      'The lesson\'s facilities as asvz::lessons::get names them, joined by ", ".',
+  }),
+  starts: Schema.String.annotate({
+    description: "When the lesson starts, as asvz::lessons::get gives it.",
+  }),
+  title: Schema.String.annotate({
+    description: "The lesson's title, as asvz::lessons::get gives it.",
+  }),
+};
+
+/** A lesson's place, as the person approves it: its facilities' names, joined. */
+export const placeOf = (facilities: readonly { readonly name: string }[]) =>
+  facilities.map(({ name }) => name).join(", ");
+
 export const account = Schema.optionalKey(
   Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,62}$/u)).annotate(
     {
