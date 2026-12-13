@@ -58,7 +58,12 @@ export const service = defineService({
         label: "The password to give the user you create or change next",
         name: "user-password",
         once: true,
-        paths: ["/admin/directory/v1/users", "/admin/directory/v1/users/{key}"],
+        // Only the body's top-level password: a marker in a caller's customSchemas or any other
+        // field is refused unsent by connect.
+        fills: [
+          { path: "/admin/directory/v1/users", pointers: ["/password"] },
+          { path: "/admin/directory/v1/users/{key}", pointers: ["/password"] },
+        ],
       },
     ],
   },

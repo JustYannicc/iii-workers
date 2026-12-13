@@ -7,6 +7,7 @@ import type { SecretKeyFieldProps } from "@iii-dev/console-ui";
 import { useId, useState } from "react";
 import type { ComponentType, SubmitEvent } from "react";
 
+import { inputSecret } from "../../src/input-names.ts";
 import { secretName, tidyName } from "./suites.ts";
 import type { InputRow, Mutable, SuiteRow } from "./suites.ts";
 
@@ -335,7 +336,7 @@ export const InputForm = ({
           field={field}
           id={`${id}-secret`}
           label={input.label}
-          name={secretName(input.service, account, "input", input.name)}
+          name={inputSecret(input.service, account, input.name)}
           onChange={setSecret}
           value={secret}
         />

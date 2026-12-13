@@ -169,14 +169,22 @@ test("an S/MIME key goes in from what the person gave connect, and never comes b
   assert.deepEqual(sent[1]?.body, { pkcs12: { $input: "smime-pkcs12" } });
   // Both are declared for that path only, and each is used once.
   assert.deepEqual(
-    service.service.api.inputs?.map(({ name, once, paths }) => ({
+    service.service.api.inputs?.map(({ fills, name, once }) => ({
       name,
       once,
-      paths,
+      fills,
     })),
     [
-      { name: "smime-pkcs12", once: true, paths: [SMIME_PATH] },
-      { name: "smime-key-password", once: true, paths: [SMIME_PATH] },
+      {
+        fills: [{ path: SMIME_PATH, pointers: ["/pkcs12"] }],
+        name: "smime-pkcs12",
+        once: true,
+      },
+      {
+        fills: [{ path: SMIME_PATH, pointers: ["/encryptedKeyPassword"] }],
+        name: "smime-key-password",
+        once: true,
+      },
     ]
   );
 });

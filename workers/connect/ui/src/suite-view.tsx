@@ -1,7 +1,14 @@
 // One suite: its name and services, a card with each account, its state and what can be done
 // with it, and connecting the first account or another one. Every click hands an Action to the
 // page, which opens the sign-in in a tab of its own; nothing here calls the engine.
-import { Badge, Button, Card, Chip, Input } from "@iii-dev/console-ui";
+import {
+  Badge,
+  Button,
+  Card,
+  Chip,
+  Input,
+  useConfirm,
+} from "@iii-dev/console-ui";
 import { ExternalLink, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
@@ -43,49 +50,69 @@ const Inputs = ({
   row: AccountRow;
   suite: SuiteRow;
   give: Give;
-}) => (
-  <ul className="connect-ui-inputs">
-    {row.inputs.map((input) => (
-      <li className="connect-ui-input" key={`${input.service}:${input.name}`}>
-        <div className="connect-ui-account-head">
-          <span>
-            {input.label}
-            {suite.services.length > 1 ? ` · ${input.serviceName}` : ""}
-          </span>
-          <Badge variant={input.given ? "ok" : "warn"}>
-            {input.given ? "Given" : "Not given"}
-          </Badge>
-          {input.given && (
-            <Button
-              aria-label={`Forget ${input.label} for ${row.account}`}
-              onClick={() => {
-                give.forgetInput(suite, row.account, input);
+}) => {
+  const { confirm, dialog } = useConfirm();
+  const forget = async (input: InputRow) => {
+    const sure = await confirm({
+      confirmLabel: "Forget",
+      description: `Connect deletes what you gave for ${row.account}. Requests that need it are refused until you give it again.`,
+      title: `Forget ${input.label}?`,
+      tone: "danger",
+    });
+    if (sure) {
+      give.forgetInput(suite, row.account, input);
+    }
+  };
+  return (
+    <>
+      {dialog}
+      <ul className="connect-ui-inputs">
+        {row.inputs.map((input) => (
+          <li
+            className="connect-ui-input"
+            key={`${input.service}:${input.name}`}
+          >
+            <div className="connect-ui-account-head">
+              <span>
+                {input.label}
+                {suite.services.length > 1 ? ` · ${input.serviceName}` : ""}
+              </span>
+              <Badge variant={input.given ? "ok" : "warn"}>
+                {input.given ? "Given" : "Not given"}
+              </Badge>
+              {input.given && (
+                <Button
+                  aria-label={`Forget ${input.label} for ${row.account}`}
+                  onClick={() => {
+                    void forget(input);
+                  }}
+                  size="sm"
+                  variant="secondary"
+                >
+                  Forget
+                </Button>
+              )}
+            </div>
+            {input.once && (
+              <p className="connect-ui-quiet">
+                Used once: connect forgets it after the first request that
+                carries it goes through.
+              </p>
+            )}
+            <InputForm
+              account={row.account}
+              field={give.field}
+              input={input}
+              onGive={(value) => {
+                give.giveInput(suite, row.account, input, value);
               }}
-              size="sm"
-              variant="secondary"
-            >
-              Forget
-            </Button>
-          )}
-        </div>
-        {input.once && (
-          <p className="connect-ui-quiet">
-            Used once: connect forgets it after the first request that carries
-            it goes through.
-          </p>
-        )}
-        <InputForm
-          account={row.account}
-          field={give.field}
-          input={input}
-          onGive={(value) => {
-            give.giveInput(suite, row.account, input, value);
-          }}
-        />
-      </li>
-    ))}
-  </ul>
-);
+            />
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+};
 
 /** The first account of a suite: what to do next, in one sentence, and the way to do it. */
 const NoAccount = ({

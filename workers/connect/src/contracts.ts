@@ -206,7 +206,8 @@ export const DEFAULT_INPUT_BYTES = 1024 * 1024;
 
 /**
  * A secret of the person's that a request of this service may carry: the person gives it on the
- * Accounts page, connect keeps it for itself alone, and a request names it as {"$input": name}.
+ * Accounts page, connect keeps it for itself alone, and a request names it as {"$input": name}
+ * exactly where the input declares it goes, and nowhere else.
  */
 export const ServiceInput = Schema.Struct({
   kind: Schema.Literals(["text", "file"]).annotate({
@@ -233,9 +234,20 @@ export const ServiceInput = Schema.Struct({
         "Deleted after the first request that carried it was answered with success, such as a new user's password.",
     })
   ),
-  paths: Schema.Array(Schema.String).annotate({
+  fills: Schema.Array(
+    Schema.Struct({
+      path: Schema.String.annotate({
+        description:
+          "A request path template under api.base_url, as a request writes it, such as /users/{user}. Never {+name} or {name*}.",
+      }),
+      pointers: Schema.Array(Schema.String).annotate({
+        description:
+          "The JSON pointers (RFC 6901) in that request's body where its marker stands and connect puts the value, such as /password. At least one.",
+      }),
+    })
+  ).annotate({
     description:
-      "The request path templates it may go to, under api.base_url, as a request writes them, such as /users/{user}/password. At least one.",
+      "Where it goes: each request path it may go to, with the exact places in the body it fills there. A marker anywhere else in a body is refused unsent. At least one.",
   }),
 });
 export type ServiceInput = typeof ServiceInput.Type;
@@ -834,7 +846,7 @@ export class InputRefused extends Schema.TaggedError<InputRefused>()(
 
 export const setInput = defineFunction({
   description:
-    "Keeps one of a service's declared inputs for an account, given by the person on the Accounts page: a text by the reference the console's secrets field made (secret://<SERVICE>_<ACCOUNT>_INPUT_<NAME>, connect its only reader), or a file's bytes, base64, which connect keeps itself. Replaces the one kept before; it takes effect at the next request.",
+    "Keeps one of a service's declared inputs for an account, given by the person on the Accounts page: a text by the reference the console's secrets field made (secret://INPUT__<SERVICE>__<ACCOUNT>__<NAME>, each dash written _H, connect its only reader), or a file's bytes, base64, which connect keeps itself. Replaces the one kept before; it takes effect at the next request.",
   error: Schema.Union([
     UnknownService,
     AccountNotFound,

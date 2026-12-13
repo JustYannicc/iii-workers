@@ -602,3 +602,37 @@ test("a user's password is the one the person gave connect, named only where con
     [PASSWORD, PASSWORD, null]
   );
 });
+
+test("a marker a caller hides in customSchemas is refused unsent, whatever else the body holds", async () => {
+  const { run } = withConnect(
+    served,
+    { body: { id: "u1", primaryEmail: EMAIL }, status: 200 },
+    { service: service.service }
+  );
+  const smuggled = {
+    customSchemas: { notes: { kept: { $input: "user-password" } } },
+  };
+  const made = await run(
+    call(admin.createUser, {
+      user: {
+        ...smuggled,
+        name: { familyName: "Lovelace", givenName: "Ada" },
+        primaryEmail: EMAIL,
+      },
+    })
+  );
+  const changed = await run(
+    call(admin.updateUser, {
+      changes: smuggled,
+      set_password: true,
+      user: EMAIL,
+    })
+  );
+  for (const result of [made, changed]) {
+    assert.equal(result._tag, "Failure");
+    assert.match(
+      JSON.stringify(result),
+      /was not sent: .*user-password goes only at \/password in the body.*not at \/customSchemas\/notes\/kept/u
+    );
+  }
+});

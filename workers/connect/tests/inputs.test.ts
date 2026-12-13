@@ -10,10 +10,10 @@ import { test } from "vitest";
 
 import { services, storedAccount } from "../src/accounts.ts";
 import { request } from "../src/contracts.ts";
-import type { OAuthService } from "../src/contracts.ts";
+import type { OAuthService, ServiceInput } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { removeInputLive, setInputLive } from "../src/input-functions.ts";
-import { inputSecret, whyNotInputs } from "../src/inputs.ts";
+import { inputSecret, moveInputs, whyNotInputs } from "../src/inputs.ts";
 import { TokenStore } from "../src/token-store.ts";
 import { connect, makeWorld } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -21,31 +21,42 @@ import { startProvider } from "./provider.ts";
 const provider = await startProvider();
 const PASSWORD = "the-persons-password-0123456789";
 
-/** The stand-in service, with a text input for /api/body and /api/hop, and a capture at /api/mint. */
+/**
+ * The stand-in service: a text input filling /password at /api/body, /api/hop and /api/reflect,
+ * and captures at the three /api/mint paths.
+ */
 const tasks: OAuthService = {
   ...provider.service,
   api: {
     ...provider.service.api,
-    captures: [{ field: "token", input: "minted", path: "/api/mint" }],
+    captures: [
+      { field: "token", input: "minted", path: "/api/mint" },
+      { field: "token", input: "minted", path: "/api/mint-object" },
+      { field: "token", input: "minted", path: "/api/mint-text" },
+    ],
     inputs: [
       {
+        fills: [
+          { path: "/api/body", pointers: ["/password"] },
+          { path: "/api/hop", pointers: ["/password"] },
+          { path: "/api/reflect", pointers: ["/password"] },
+        ],
         kind: "text",
         label: "Your password",
         name: "password",
-        paths: ["/api/body", "/api/hop"],
       },
       {
+        fills: [{ path: "/api/body", pointers: ["/code"] }],
         kind: "text",
         label: "A one-time code",
         name: "code",
         once: true,
-        paths: ["/api/body"],
       },
       {
+        fills: [{ path: "/api/body", pointers: ["/minted"] }],
         kind: "text",
         label: "A minted token",
         name: "minted",
-        paths: ["/api/body"],
       },
     ],
   },
@@ -88,12 +99,12 @@ const world = () => {
 };
 
 /** Sign main in at the stand-in and give it the password, as the Accounts page does. */
-const ready = (made: ReturnType<typeof makeWorld>) =>
+const ready = (made: ReturnType<typeof makeWorld>, password = PASSWORD) =>
   Effect.gen(function* setUp() {
     yield* services.set(tasks.id, tasks);
     yield* connect(provider, "main", tasks);
     const name = inputSecret("tasks", "main", "password");
-    made.secrets.set(name, PASSWORD);
+    made.secrets.set(name, password);
     yield* setInputLive.handler({
       account: "main",
       input: "password",
@@ -294,17 +305,19 @@ test("an input is given only as the page keeps it, and removed with its secret",
   );
 });
 
+/** What connect says of a description whose one input fills as `fills` says. */
+const whyNotFills = (fills: ServiceInput["fills"]) =>
+  whyNotInputs({
+    ...tasks,
+    api: {
+      ...tasks.api,
+      captures: [],
+      inputs: [{ fills, kind: "text", label: "x", name: "x" }],
+    },
+  }) ?? "";
+
 test("a description's inputs need a path, and a capture a declared input", () => {
-  assert.match(
-    whyNotInputs({
-      ...tasks,
-      api: {
-        ...tasks.api,
-        inputs: [{ kind: "text", label: "x", name: "x", paths: [] }],
-      },
-    }) ?? "",
-    /names no path/u
-  );
+  assert.match(whyNotFills([]), /names no path/u);
   assert.match(
     whyNotInputs({
       ...tasks,
@@ -315,4 +328,161 @@ test("a description's inputs need a path, and a capture a declared input", () =>
     }) ?? "",
     /must be a declared input/u
   );
+});
+
+test("an input's path is exactly one the service declares, and its pointers point into the body", () => {
+  for (const path of ["/api/{+rest}", "/api/{rest*}", "api/body"]) {
+    assert.match(
+      whyNotFills([{ path, pointers: ["/password"] }]),
+      /without \{\+name\} or \{name\*\}/u,
+      path
+    );
+  }
+  assert.match(
+    whyNotFills([{ path: "/api/body", pointers: [] }]),
+    /names no place/u
+  );
+  for (const pointer of ["", "password", "/a~2b"]) {
+    assert.match(
+      whyNotFills([{ path: "/api/body", pointers: [pointer] }]),
+      /is not a JSON pointer/u,
+      pointer
+    );
+  }
+  assert.equal(
+    whyNotFills([{ path: "/api/body", pointers: ["/a~0b/c~1d/0"] }]),
+    ""
+  );
+});
+
+test("a marker anywhere but where its input fills is refused unsent, the declared one beside it included", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* misplaced() {
+      yield* ready(made);
+      const before = provider.apiCalls.length;
+      const bodies = [
+        // Free-form data a caller passed, beside the marker the worker put where it goes.
+        {
+          notes: { kept: { $input: "password" } },
+          password: { $input: "password" },
+        },
+        { list: [{ $input: "password" }] },
+        { $input: "password" },
+        { "pass/word": { $input: "password" } },
+      ];
+      const refused = [];
+      for (const body of bodies) {
+        refused.push(yield* send(body).pipe(Effect.exit));
+      }
+      return { before, refused };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  for (const refused of exit.value.refused) {
+    const error = failure(refused);
+    assert.equal(error._tag, "RequestRefused");
+    assert.match(error.message, /goes only at \/password/u);
+  }
+  assert.equal(provider.apiCalls.length, exit.value.before);
+});
+
+/** What came back from sending the password plainly and to the route that \u-escapes it. */
+const echoed = async (password: string) => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* blanked() {
+      yield* ready(made, password);
+      const plain = yield* send({ password: { $input: "password" } });
+      const escaped = yield* send(
+        { password: { $input: "password" } },
+        "/api/reflect"
+      );
+      return { escaped, plain };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  return exit.value;
+};
+
+test("a filled value is blanked in the answer whatever its length, and as JSON escapes it", async () => {
+  const passwords = ["pw", 'pa"s/s\\é😀'];
+  const answers = await Promise.all(passwords.map(echoed));
+  for (const [index, password] of passwords.entries()) {
+    const shown = JSON.stringify(answers[index]);
+    for (const form of [password, JSON.stringify(password).slice(1, -1)]) {
+      assert.ok(!shown.includes(form), `the answer holds ${form}`);
+    }
+    assert.deepEqual(answers[index]?.escaped.body, { password: "[withheld]" });
+  }
+});
+
+test("inputs are kept under names no two of them share", () => {
+  const names = [
+    inputSecret("google-admin", "main", "user-password"),
+    inputSecret("google", "admin-main", "user-password"),
+    inputSecret("google-admin-main", "user", "password"),
+    inputSecret("a--b", "c", "d"),
+    inputSecret("a", "b", "c-d"),
+    inputSecret("a-", "b", "c"),
+  ];
+  assert.equal(new Set(names).size, names.length);
+  assert.equal(
+    inputSecret("google-admin", "main", "user-password"),
+    "INPUT__GOOGLE_HADMIN__MAIN__USER_HPASSWORD"
+  );
+});
+
+test("a rename whose copy of an input fails keeps every input under the old name", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* rename() {
+      yield* ready(made);
+      made.secrets.set(inputSecret("tasks", "main", "code"), "code-0123456789");
+      yield* setInputLive.handler({
+        account: "main",
+        input: "code",
+        secret: `secret://${inputSecret("tasks", "main", "code")}`,
+        service: "tasks",
+      });
+      // The first copy lands; the second write fails.
+      made.afterWrite = () => {
+        made.failNextWrite = true;
+        made.afterWrite = undefined;
+      };
+      const record = yield* storedAccount({
+        account: "main",
+        service: "tasks",
+      });
+      assert.ok(Option.isSome(record));
+      return yield* moveInputs(record.value, "home").pipe(Effect.exit);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(Exit.isFailure(exit.value), "the move went through");
+  for (const name of ["password", "code"]) {
+    assert.ok(made.secrets.has(inputSecret("tasks", "main", name)), name);
+    assert.ok(!made.secrets.has(inputSecret("tasks", "home", name)), name);
+  }
+});
+
+/** A request to one of the stand-in's minting paths, as its exit. */
+const mint = (path: string) =>
+  call(request, { method: "POST", path, service: "tasks" }).pipe(Effect.exit);
+
+test("a capture that is not text, or an answer that is not JSON, is refused and never passed back", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* odd() {
+      yield* ready(made);
+      return [yield* mint("/api/mint-object"), yield* mint("/api/mint-text")];
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  for (const refused of exit.value) {
+    const error = failure(refused);
+    assert.equal(error._tag, "RequestRefused");
+    assert.ok(!JSON.stringify(error).includes("minted-secret"));
+  }
+  assert.ok(!made.secrets.has(inputSecret("tasks", "main", "minted")));
 });

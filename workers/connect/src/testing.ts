@@ -18,7 +18,7 @@ import {
 } from "./api.ts";
 import { getAccount, request, RequestRefused } from "./contracts.ts";
 import type { Account, RequestFailure, Service } from "./contracts.ts";
-import { namedInputs } from "./inputs.ts";
+import { namedInputs, whyNotPlaced } from "./inputs.ts";
 import { fillPath, hasSideBySide } from "./path-template.ts";
 import { whyNot } from "./services.ts";
 import { originFor } from "./signed.ts";
@@ -101,20 +101,17 @@ const sendsTo = Effect.fnUntraced(function* sendsTo(
   input: typeof request.input.Type
 ) {
   yield* protocolHeaders(service, input);
-  // An input a body names must be declared and go to one of its paths, as connect requires.
-  for (const name of namedInputs(Option.getOrUndefined(readJson(input.body)))) {
-    const declared = (service.api.inputs ?? []).find(
-      (each) => each.name === name
-    );
-    if (
-      declared === undefined ||
-      !declared.paths.includes(input.path) ||
-      input.sign !== undefined
-    ) {
-      return yield* new RequestRefused({
-        reason: `${service.name}: the input ${name} is not declared for ${input.path}`,
-      });
-    }
+  // A marker a body holds must name a declared input and stand exactly where that input fills
+  // at this path, and never in a signed request, as connect requires.
+  const body = Option.getOrUndefined(readJson(input.body));
+  const misplaced =
+    input.sign !== undefined && namedInputs(body).length > 0
+      ? "an input goes only in a request sent with the account's token"
+      : whyNotPlaced(service, input.path, body);
+  if (misplaced !== undefined) {
+    return yield* new RequestRefused({
+      reason: `${service.name}: ${misplaced}`,
+    });
   }
   if (input.sign === undefined) {
     return yield* urlOf(service, input);
