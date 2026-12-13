@@ -23,3 +23,4 @@ The `secrets` worker's backend for 1Password. When `secrets` is set to `backend:
 ## Functions
 
 - `onepassword::status` — whether the worker can keep secrets now: `token`, `vault`, `reachable`, and `reason` (`ok`, `token_missing`, `vault_not_set`, `auth_failed`, `vault_not_found`, `vault_ambiguous`, `permission_denied`, `rate_limited`, `unreachable`).
+- `onepassword::caller-check` — proves the secrets worker refuses a worker that is not one of its managers: `{refused, code}`, `refused: true` with `SECRET_FORBIDDEN`. It asks `secrets::access` to share a reserved name no secret has, so nothing is written whatever secrets answers. A deployment's verify calls it.
