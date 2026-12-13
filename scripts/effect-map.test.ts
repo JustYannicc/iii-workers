@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, test } from "node:test";
+
+import { afterAll, test } from "vitest";
 
 import { mapProblems } from "./effect-map/check.ts";
 import {
@@ -34,7 +35,7 @@ import type { Area, Row } from "./effect-map/types.ts";
 import { tarball } from "./tarball.ts";
 
 const scratch = mkdtempSync(path.join(tmpdir(), "effect-map-test-"));
-after(() => {
+afterAll(() => {
   rmSync(scratch, { force: true, recursive: true });
 });
 
@@ -143,14 +144,14 @@ const only = (problems: readonly string[], pattern: RegExp) => {
   assert.match(problems[0] ?? "", /Fix: /u);
 };
 
-await test("a module is a d.ts outside internal/, not an index, named as imported", () => {
+test("a module is a d.ts outside internal/, not an index, named as imported", () => {
   assert.deepEqual(modulesOf("effect", DIST), [
     "effect/Effect",
     "effect/http/HttpClient",
   ]);
 });
 
-await test("the lockfile's Effect packages and their versions", () => {
+test("the lockfile's Effect packages and their versions", () => {
   const locked = lockedVersions(
     "  '@effect/platform-node@4.2.1':\n  '@effect/tsgo@0.76.2':\n  '@effect/tsgo-win32-x64@0.76.2':\n  effect@4.2.1:\n  '@effect/opentelemetry@4.2.1(@opentelemetry/api@1.10.0)(effect@4.2.1)':\n  effect@4.2.1: {}\n  yaml@2.9.1:\n"
   );
@@ -163,11 +164,11 @@ await test("the lockfile's Effect packages and their versions", () => {
   );
 });
 
-await test("honest data and its document pass", () => {
+test("honest data and its document pass", () => {
   assert.deepEqual(problemsOf(honest()), []);
 });
 
-await test("refuses a module the installed package has and PACKAGES does not", () => {
+test("refuses a module the installed package has and PACKAGES does not", () => {
   const data = honest();
   only(
     problemsOf({
@@ -188,7 +189,7 @@ await test("refuses a module the installed package has and PACKAGES does not", (
   );
 });
 
-await test("refuses a module PACKAGES lists and the installed package lacks", () => {
+test("refuses a module PACKAGES lists and the installed package lacks", () => {
   const root = workspace("gone", ["dist/Effect.d.ts"]);
   only(
     problemsOf(honest(), root),
@@ -196,7 +197,7 @@ await test("refuses a module PACKAGES lists and the installed package lacks", ()
   );
 });
 
-await test("refuses an installed version PACKAGES does not say", () => {
+test("refuses an installed version PACKAGES does not say", () => {
   const data = honest();
   only(
     problemsOf({
@@ -210,7 +211,7 @@ await test("refuses an installed version PACKAGES does not say", () => {
   );
 });
 
-await test("refuses an installed package PACKAGES does not have", () => {
+test("refuses an installed package PACKAGES does not have", () => {
   const data = honest();
   const { effect: _, ...rest } = data.packages;
   const problems = problemsOf({ ...data, packages: rest });
@@ -220,7 +221,7 @@ await test("refuses an installed package PACKAGES does not have", () => {
   );
 });
 
-await test("the root entry is a module only where PACKAGES lists it", () => {
+test("the root entry is a module only where PACKAGES lists it", () => {
   const data = honest();
   const listed = ["effect", "effect/Effect", "effect/http/HttpClient"];
   const withRoot: MapData = {
@@ -237,7 +238,7 @@ await test("the root entry is a module only where PACKAGES lists it", () => {
   assert.deepEqual(problemsOf(withRoot), []);
 });
 
-await test("refuses a module in no placement, and one in two", () => {
+test("refuses a module in no placement, and one in two", () => {
   const data = honest();
   only(
     problemsOf({ ...data, placements: data.placements.slice(1) }),
@@ -255,7 +256,7 @@ await test("refuses a module in no placement, and one in two", () => {
   );
 });
 
-await test("refuses a placement naming a module PACKAGES lacks, or a row no area has", () => {
+test("refuses a placement naming a module PACKAGES lacks, or a row no area has", () => {
   const data = honest();
   only(
     problemsOf({
@@ -279,14 +280,14 @@ await test("refuses a placement naming a module PACKAGES lacks, or a row no area
   );
 });
 
-await test("refuses a duplicated row id", () => {
+test("refuses a duplicated row id", () => {
   const data = honest();
   const areas = [CORE, area("HTTP", [...HTTP.rows, row("effect-core")])];
   const problems = problemsOf({ ...data, areas });
   only(problems, /row effect-core \(HTTP\): the id is also used in Core/u);
 });
 
-await test("refuses a row with no evidence", () => {
+test("refuses a row with no evidence", () => {
   const data = honest();
   const withEvidence = (evidence: Row["evidence"]) =>
     problemsOf({
@@ -300,7 +301,7 @@ await test("refuses a row with no evidence", () => {
   assert.deepEqual(withEvidence({ unverified: "Not run." }), []);
 });
 
-await test("refuses evidence paths that do not exist, in the repository or in a package", () => {
+test("refuses evidence paths that do not exist, in the repository or in a package", () => {
   const data = honest();
   const citing = (source: readonly string[]) =>
     problemsOf({
@@ -328,7 +329,7 @@ await test("refuses evidence paths that do not exist, in the repository or in a 
   );
 });
 
-await test("refuses a document that differs from the data, or has lost a marker", () => {
+test("refuses a document that differs from the data, or has lost a marker", () => {
   const data = honest();
   const root = workspace("doc", DIST);
   const { installed } = installedPackages(root);
@@ -353,7 +354,7 @@ await test("refuses a document that differs from the data, or has lost a marker"
   );
 });
 
-await test("the document check ignores the formatter's column padding", () => {
+test("the document check ignores the formatter's column padding", () => {
   const data = honest();
   const root = workspace("padding", DIST);
   const padded = documentFor(data).replace(
@@ -370,7 +371,7 @@ await test("the document check ignores the formatter's column padding", () => {
   );
 });
 
-await test("evidence renders compactly with paths shortened", () => {
+test("evidence renders compactly with paths shortened", () => {
   assert.equal(
     renderEvidence({
       engine: [
@@ -386,7 +387,7 @@ await test("evidence renders compactly with paths shortened", () => {
   );
 });
 
-await test("a row renders with its status in bold and pipes escaped", () => {
+test("a row renders with its status in bold and pipes escaped", () => {
   const table = renderArea(
     area("Core", [row("x", { capability: "`a | b`", status: "does-not-fit" })])
   );
@@ -396,7 +397,7 @@ await test("a row renders with its status in bold and pipes escaped", () => {
   );
 });
 
-await test("counts modules by the status of their row, and unverified rows", () => {
+test("counts modules by the status of their row, and unverified rows", () => {
   const data = honest();
   const counts = renderCounts({
     ...data,
@@ -421,7 +422,7 @@ await test("counts modules by the status of their row, and unverified rows", () 
   assert.match(counts, /\| total \| 3 \| 3 \|/u);
 });
 
-await test("the splice writes between markers and leaves the rest alone", () => {
+test("the splice writes between markers and leaves the rest alone", () => {
   const before = `Intro\n\n${marker("A")}\nold table\n${END}\n\nNotes\n\n${marker("B")}\n${END}\nEnd`;
   const { problems, text } = splice(
     before,
@@ -460,7 +461,7 @@ await test("the splice writes between markers and leaves the rest alone", () => 
   assert.match(stray.problems[0] ?? "", /no area has that title/u);
 });
 
-await test("a tarball's modules come from its file names, under npm's package/ folder", () => {
+test("a tarball's modules come from its file names, under npm's package/ folder", () => {
   const folder = path.join(scratch, "tarball");
   for (const file of DIST) {
     put(path.join(folder, "package", file));
@@ -472,7 +473,7 @@ await test("a tarball's modules come from its file names, under npm's package/ f
   ]);
 });
 
-await test("the registry step picks the line's release and reports and writes differences", () => {
+test("the registry step picks the line's release and reports and writes differences", () => {
   assert.equal(
     versionOnLine(["4.1.0", "4.2.0", "4.2.3", "4.3.0-beta.1"], "4.3.0", "4.2"),
     "4.2.3"

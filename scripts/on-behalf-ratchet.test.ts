@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import {
   addedExits,
@@ -13,7 +14,7 @@ import {
 } from "./on-behalf-ratchet.ts";
 import type { Exit, Mark } from "./on-behalf-ratchet.ts";
 
-await test("the baseline admits the writes it lists, in either list, and only shrinks", () => {
+test("the baseline admits the writes it lists, in either list, and only shrinks", () => {
   const baseline = {
     backlog: { shop: ["shop::a"] },
     sendsOrSpends: { shop: { "shop::send": "sends an email" } },
@@ -41,7 +42,7 @@ await test("the baseline admits the writes it lists, in either list, and only sh
   );
 });
 
-await test("the baseline may shrink and a backlog entry may move to sendsOrSpends, nothing else", () => {
+test("the baseline may shrink and a backlog entry may move to sendsOrSpends, nothing else", () => {
   const base = {
     backlog: { shop: ["shop::a", "shop::b"] },
     sendsOrSpends: { shop: { "shop::send": "sends" } },
@@ -109,7 +110,7 @@ const marks = new Map<string, Mark>([
 const none = { base: [], head: [] };
 const added = (head: Exit[]) => ({ base: [], head });
 
-await test("a write leaves the baseline by saying it sends, spends or acts; every other exit fails, from either list", () => {
+test("a write leaves the baseline by saying it sends, spends or acts; every other exit fails, from either list", () => {
   const { left, problems } = exitsSince(base, empty, marks, none);
   assert.deepEqual(
     problems
@@ -139,7 +140,7 @@ await test("a write leaves the baseline by saying it sends, spends or acts; ever
   });
 });
 
-await test('a line this change adds lets a write leave when its "to" says what the code says', () => {
+test('a line this change adds lets a write leave when its "to" says what the code says', () => {
   const { left, problems } = exitsSince(
     base,
     empty,
@@ -165,7 +166,7 @@ await test('a line this change adds lets a write leave when its "to" says what t
   );
 });
 
-await test('a declared "to" that is not what the code says fails', () => {
+test('a declared "to" that is not what the code says fails', () => {
   for (const [id, to] of [
     ["shop::read", "nobody_else"],
     ["shop::tidy", "readOnly"],
@@ -190,7 +191,7 @@ await test('a declared "to" that is not what the code says fails', () => {
   }
 });
 
-await test("only a line this change adds counts: one declared earlier, or ahead of its exit, does not", () => {
+test("only a line this change adds counts: one declared earlier, or ahead of its exit, does not", () => {
   const line = {
     id: "shop::comment",
     to: "nobody_else",
@@ -219,7 +220,7 @@ await test("only a line this change adds counts: one declared earlier, or ahead 
   );
 });
 
-await test("the exits file only grows: a removed or changed line fails, an added one passes", () => {
+test("the exits file only grows: a removed or changed line fails, an added one passes", () => {
   const before: Exit[] = [
     { id: "shop::tidy", to: "nobody_else", why: "own list" },
   ];
@@ -247,7 +248,7 @@ await test("the exits file only grows: a removed or changed line fails, an added
   );
 });
 
-await test("an edited exits line is reported once, as changed, not also as a line gained", () => {
+test("an edited exits line is reported once, as changed, not also as a line gained", () => {
   const was: Exit = { id: "shop::tidy", to: "nobody_else", why: "own list" };
   const edited: Exit = { ...was, why: "reworded" };
   const since = exitsSince(base, base, marks, { base: [was], head: [edited] });

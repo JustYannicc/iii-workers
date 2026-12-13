@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import {
   directiveProblems,
@@ -76,7 +77,7 @@ scripts:
 iii_engine_version: ">=0.27.0 <0.28.0"
 `;
 
-await test("a dev script loads the scratch-engine check before the worker", () => {
+test("a dev script loads the scratch-engine check before the worker", () => {
   const dev = "node --env-file-if-exists=../../.env --watch src/index.ts";
   const engine = engineRange("0.27.1");
   assert.deepEqual(
@@ -104,15 +105,15 @@ await test("a dev script loads the scratch-engine check before the worker", () =
   assert.equal(guardedDev(guardedDev(dev)), guardedDev(dev));
 });
 
-await test("the engine range is the pinned SDK's minor", () => {
+test("the engine range is the pinned SDK's minor", () => {
   assert.equal(engineRange("0.27.1"), ">=0.27.0 <0.28.0");
 });
 
-await test("a manifest in iii's shape passes", () => {
+test("a manifest in iii's shape passes", () => {
   assert.deepEqual(manifestProblems(manifest, pkg, engineRange("0.27.1")), []);
 });
 
-await test("a manifest fails on what the registry refuses or iii does not know", () => {
+test("a manifest fails on what the registry refuses or iii does not know", () => {
   const broken = manifest
     .replace("  start: node dist/index.js", "  setup: make")
     .replace("tags:\n  - notes\n", "tags: []\nflavour: mint\n");
@@ -123,7 +124,7 @@ await test("a manifest fails on what the registry refuses or iii does not know",
   assert.ok(problems.some((line) => line.includes("key flavour")));
 });
 
-await test("the typecheck script is tsc on the worker's projects, as every branch has it", () => {
+test("the typecheck script is tsc on the worker's projects, as every branch has it", () => {
   const engine = engineRange("0.27.1");
   const withScript = (typecheck: string) =>
     manifestProblems(manifest, { ...pkg, scripts: { typecheck } }, engine);
@@ -144,7 +145,7 @@ await test("the typecheck script is tsc on the worker's projects, as every branc
   }
 });
 
-await test("every project of a worker takes Effect's plugins, through any chain of extends", () => {
+test("every project of a worker takes Effect's plugins, through any chain of extends", () => {
   const files = { base: "tsconfig.base.json", effect: "tsconfig.effect.json" };
   const configs = new Map<string, LoadedTsconfig>([
     [
@@ -267,7 +268,7 @@ await test("every project of a worker takes Effect's plugins, through any chain 
   ]);
 });
 
-await test("a page's project is named in the worker's typecheck", () => {
+test("a page's project is named in the worker's typecheck", () => {
   assert.deepEqual(
     unnamedProjects(
       ["ui/tsconfig.json"],
@@ -280,7 +281,7 @@ await test("a page's project is named in the worker's typecheck", () => {
   ]);
 });
 
-await test("a function needs the worker's prefix, a description and typed schemas", () => {
+test("a function needs the worker's prefix, a description and typed schemas", () => {
   const problems = functionProblems(
     [
       fn("other::read"),
@@ -296,7 +297,7 @@ await test("a function needs the worker's prefix, a description and typed schema
   ]);
 });
 
-await test("a function marked for views says who may call it", () => {
+test("a function marked for views says who may call it", () => {
   assert.deepEqual(
     functionProblems(
       [
@@ -314,7 +315,7 @@ await test("a function marked for views says who may call it", () => {
   );
 });
 
-await test("a stock layer's slot is served under the layer's own id, by the one worker it is for", () => {
+test("a stock layer's slot is served under the layer's own id, by the one worker it is for", () => {
   assert.deepEqual(functionProblems([fn("auth::get_token")], ["connect"]), []);
   assert.deepEqual(functionProblems([fn("auth::get_token")], ["notes"]), [
     "auth::get_token is not lowercase kebab-case segments joined by ::",
@@ -330,13 +331,13 @@ await test("a stock layer's slot is served under the layer's own id, by the one 
   );
 });
 
-await test("a function may not take a namespace a stock worker owns", () => {
+test("a function may not take a namespace a stock worker owns", () => {
   assert.deepEqual(functionProblems([fn("email::send")], ["email"]), [
     "email::send is in email::, which a stock iii worker owns",
   ]);
 });
 
-await test("permissions name only the worker's functions and deny its hook and events", () => {
+test("permissions name only the worker's functions and deny its hook and events", () => {
   const registered = [
     fn("notes::list"),
     fn("notes::on-written", { private: true }),
@@ -356,7 +357,7 @@ await test("permissions name only the worker's functions and deny its hook and e
   );
 });
 
-await test("permissions read globs anywhere, iii's object rules, and the first match", () => {
+test("permissions read globs anywhere, iii's object rules, and the first match", () => {
   const registered = [
     fn("notes::list"),
     fn("notes::on-written", { private: true }),
@@ -408,7 +409,7 @@ Keeps notes.
 ${functions}
 ${extra}`;
 
-await test("a skill in iii's layout that lists every function passes", () => {
+test("a skill in iii's layout that lists every function passes", () => {
   assert.deepEqual(
     skillProblems(skill("- `notes::list` — the notes."), "notes", [
       fn("notes::list"),
@@ -418,7 +419,7 @@ await test("a skill in iii's layout that lists every function passes", () => {
   );
 });
 
-await test("a skill fails on a missing function, a missing observing section and a schema", () => {
+test("a skill fails on a missing function, a missing observing section and a schema", () => {
   const problems = skillProblems(
     skill("- `notes::list` — the notes.", "```json\n{}\n```\n"),
     "notes",
@@ -431,7 +432,7 @@ await test("a skill fails on a missing function, a missing observing section and
   ]);
 });
 
-await test("docs may not name a function of the worker it does not register", () => {
+test("docs may not name a function of the worker it does not register", () => {
   assert.deepEqual(
     unknownIds(
       "README.md",
@@ -443,7 +444,7 @@ await test("docs may not name a function of the worker it does not register", ()
   );
 });
 
-await test("a README is a registry page: Install, Quickstart, Configuration first, absolute links", () => {
+test("a README is a registry page: Install, Quickstart, Configuration first, absolute links", () => {
   const page = `# notes
 
 Keeps notes.
@@ -480,7 +481,7 @@ See [the door](https://example.org/door).
   );
 });
 
-await test("a README may name its quickstart, link inside its folder and show code", () => {
+test("a README may name its quickstart, link inside its folder and show code", () => {
   const page = `# notes
 
 Keeps notes.
@@ -512,7 +513,7 @@ None.
   );
 });
 
-await test("a file-level oxlint-disable belongs on line 1", () => {
+test("a file-level oxlint-disable belongs on line 1", () => {
   const directive = "/* oxlint-disable max-classes-per-file -- two classes. */";
   assert.deepEqual(
     directiveProblems("a.ts", `${directive}\nimport { x } from "./x.ts";\n`),
@@ -540,7 +541,7 @@ const typed = {
 const events = (body: string) =>
   `# notes\n\nKeeps notes.\n\n## Events\n\n${body}\n\n## Files\n`;
 
-await test("an event a README lists is private and typed; unregistered ids are left to unknownIds, other functions are not judged", () => {
+test("an event a README lists is private and typed; unregistered ids are left to unknownIds, other functions are not judged", () => {
   const registered = [
     fn("notes::get"),
     fn("notes::on-written", {
@@ -574,7 +575,7 @@ await test("an event a README lists is private and typed; unregistered ids are l
   );
 });
 
-await test("a worker that offers events with changes() lists them under ## Events", () => {
+test("a worker that offers events with changes() lists them under ## Events", () => {
   const readme = "# notes\n\nKeeps notes.\n\n## Functions\n";
   assert.deepEqual(eventProblems(readme, "notes", [], false), []);
   assert.deepEqual(eventProblems(readme, "notes", [], true), [
@@ -582,7 +583,7 @@ await test("a worker that offers events with changes() lists them under ## Event
   ]);
 });
 
-await test("a worker raises its own events with raise(), never call()", () => {
+test("a worker raises its own events with raise(), never call()", () => {
   const own = [{ exported: "itemChanged", id: "shop::on-item-changed" }];
   assert.deepEqual(
     raiseProblems(own, [
@@ -613,7 +614,7 @@ await test("a worker raises its own events with raise(), never call()", () => {
   );
 });
 
-await test("@effect-diagnostics directives say why, and are counted exactly", () => {
+test("@effect-diagnostics directives say why, and are counted exactly", () => {
   // Split, so the type check does not read the fixture as a directive of this file.
   const directive = ["@effect", "diagnostics"].join("-");
   const off = `// ${directive}-next-line schemaNumber:off -- what the test refuses\nconst a = 1;\n`;

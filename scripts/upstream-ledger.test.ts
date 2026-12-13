@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { entries, problems, tables } from "./upstream-ledger.ts";
 
@@ -8,7 +9,7 @@ const j = (...parts: string[]) => parts.join("");
 
 const doc = (body: string) => `# Upstream\n\n${body}`;
 
-await test("every heading is an entry with its status", () => {
+test("every heading is an entry with its status", () => {
   const list = entries(
     doc(
       "## To iii\n\n### A delay on delivery\n\nStatus: **issue** to iii-hq/workers (`queue`).\n\nText.\n\n### No status\n\nText.\n"
@@ -24,7 +25,7 @@ await test("every heading is an entry with its status", () => {
   assert.match(problems(list)[0] ?? "", /No status.*Status: \*\*/u);
 });
 
-await test("a filed entry needs its link, and gives its state", () => {
+test("a filed entry needs its link, and gives its state", () => {
   const without = entries(
     doc("### Token by reference\n\nStatus: **filed** somewhere.\n")
   );
@@ -44,7 +45,7 @@ await test("a filed entry needs its link, and gives its state", () => {
   assert.doesNotMatch(block, /Looked after/u);
 });
 
-await test("a status line that says who looks after it, or when it goes out, is refused", () => {
+test("a status line that says who looks after it, or when it goes out, is refused", () => {
   for (const line of [
     j(
       "Status: **filed** [iii-hq/workers#2110](https://github.com/iii-hq/workers/pull/2110), open; thr",
@@ -64,7 +65,7 @@ await test("a status line that says who looks after it, or when it goes out, is 
   }
 });
 
-await test("an unknown status word is no status", () => {
+test("an unknown status word is no status", () => {
   const list = entries(doc("### Something\n\nStatus: **maybe** later.\n"));
   assert.equal(list[0]?.status, undefined);
 });

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+
+import { test } from "vitest";
 
 import { planFor, shardsOf, touchesEverything } from "./affected.ts";
 
-await test("a change inside workers/*/ or packages/*/ alone does not select everything", () => {
+test("a change inside workers/*/ or packages/*/ alone does not select everything", () => {
   assert.equal(
     touchesEverything([
       "workers/anki/src/index.ts",
@@ -13,7 +14,7 @@ await test("a change inside workers/*/ or packages/*/ alone does not select ever
   );
 });
 
-await test("a change anywhere else selects everything", () => {
+test("a change anywhere else selects everything", () => {
   for (const file of [
     "package.json",
     "pnpm-lock.yaml",
@@ -34,13 +35,13 @@ await test("a change anywhere else selects everything", () => {
   }
 });
 
-await test("no package selected is one shard that runs the scripts' tests only", () => {
+test("no package selected is one shard that runs the scripts' tests only", () => {
   assert.deepEqual(shardsOf([]), [
     { packages: "", python: false, scripts: true, shard: "1 of 1" },
   ]);
 });
 
-await test("packages are dealt into at most six shards by their seconds, Python only where anki is", () => {
+test("packages are dealt into at most six shards by their seconds, Python only where anki is", () => {
   const names = Array.from(
     { length: 75 },
     (_, index) => `p${String(index).padStart(2, "0")}`
@@ -66,7 +67,7 @@ await test("packages are dealt into at most six shards by their seconds, Python 
   assert.deepEqual(shardsOf(["b", "a", "c"]), shardsOf(["c", "a", "b"]));
 });
 
-await test("only workers are packed, by folder", () => {
+test("only workers are packed, by folder", () => {
   const plan = planFor(false, [
     { dir: "packages/iii-effect", name: "iii-effect" },
     { dir: "workers/greeter", name: "greeter" },

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import {
   UnparsedError,
@@ -20,7 +21,7 @@ const specifiers = (text: string) =>
     entry.dynamic ? "<dynamic>" : entry.specifier
   );
 
-await test("a regex holding a quote does not hide the code after it", () => {
+test("a regex holding a quote does not hide the code after it", () => {
   const text = 'const quote = /"/;\nrequirePersonApproval(placeOrder);\n';
   assert.deepEqual(callees(text), ["requirePersonApproval"]);
   const [call] = callsIn(text, "a.ts");
@@ -28,11 +29,11 @@ await test("a regex holding a quote does not hide the code after it", () => {
   assert.equal(nameOf(call?.args[0]), "placeOrder");
 });
 
-await test("a call written in a regex is not a call", () => {
+test("a call written in a regex is not a call", () => {
   assert.deepEqual(callees("const r = /requirePersonApproval(x)/u;"), []);
 });
 
-await test("a call in a string, a template's text, a comment or JSX text is not a call; one in a placeholder is", () => {
+test("a call in a string, a template's text, a comment or JSX text is not a call; one in a placeholder is", () => {
   assert.deepEqual(callees('const s = "requirePersonApproval(x)";'), []);
   assert.deepEqual(callees("const s = `requirePersonApproval(x)`;"), []);
   assert.deepEqual(callees("// requirePersonApproval(x)\n/* spend(x) */"), []);
@@ -45,13 +46,13 @@ await test("a call in a string, a template's text, a comment or JSX text is not 
   ]);
 });
 
-await test("an identifier written with unicode escapes is the name it spells", () => {
+test("an identifier written with unicode escapes is the name it spells", () => {
   assert.deepEqual(callees(String.raw`\u0072equirePersonApproval(x);`), [
     "requirePersonApproval",
   ]);
 });
 
-await test("a call's callee is its last name and its path the static member chain", () => {
+test("a call's callee is its last name and its path the static member chain", () => {
   const [plain, member, unnamed] = callsIn(
     "function* g() { foo(); (shop as Shop)!.approvedWrite(x); (yield* x).bar(); }",
     "a.ts"
@@ -64,7 +65,7 @@ await test("a call's callee is its last name and its path the static member chai
   assert.deepEqual([unnamed?.callee, unnamed?.path], ["bar", []]);
 });
 
-await test("require, import(), a side-effect import and export * are all imports", () => {
+test("require, import(), a side-effect import and export * are all imports", () => {
   assert.deepEqual(
     specifiers(
       [
@@ -84,7 +85,7 @@ await test("require, import(), a side-effect import and export * are all imports
   assert.equal(typed?.dynamic === false && typed.typeOnly, true);
 });
 
-await test("an import whose specifier is not a literal is marked dynamic", () => {
+test("an import whose specifier is not a literal is marked dynamic", () => {
   assert.deepEqual(
     specifiers(
       `await import(\`x/\${y}\`); require("x/" + y); require(name); await import(\`x/testing\`);`
@@ -93,7 +94,7 @@ await test("an import whose specifier is not a literal is marked dynamic", () =>
   );
 });
 
-await test("a file that does not parse is a failure, never an empty result", () => {
+test("a file that does not parse is a failure, never an empty result", () => {
   const result = parseFile("broken.ts", "export const = (;");
   assert.ok(result instanceof UnparsedError);
   assert.equal(result.path, "broken.ts");
@@ -101,7 +102,7 @@ await test("a file that does not parse is a failure, never an empty result", () 
   assert.throws(() => callsIn("export const = (;", "broken.ts"), UnparsedError);
 });
 
-await test("callsWithin reads a node's calls, each with its whole member chain and first argument's name", () => {
+test("callsWithin reads a node's calls, each with its whole member chain and first argument's name", () => {
   const file = treeOf(
     "function h(order) { iii.call(x); client.trigger(y); this.post(z); a.b.c.invoke(1); }\nlater(w);",
     "a.ts"
@@ -124,7 +125,7 @@ await test("callsWithin reads a node's calls, each with its whole member chain a
   );
 });
 
-await test("stringOf reads literals and nothing else", () => {
+test("stringOf reads literals and nothing else", () => {
   const [call] = callsIn(`f('a', \`b\`, \`c\${d}\`, e);`, "a.ts");
   assert.deepEqual(call?.args.map(stringOf), ["a", "b", undefined, undefined]);
 });

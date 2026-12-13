@@ -8,7 +8,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import {
   assemble,
@@ -25,7 +26,7 @@ const shop = {
   sendsOrSpends: { "shop::pay": "charges the person" },
 };
 
-await test("a worker's file holds its sendsOrSpends, backlog and exits", () => {
+test("a worker's file holds its sendsOrSpends, backlog and exits", () => {
   assert.deepEqual(parseWorkerFile("shop", JSON.stringify(shop)), shop);
   assert.deepEqual(parseWorkerFile("shop", "{}"), {
     backlog: [],
@@ -34,7 +35,7 @@ await test("a worker's file holds its sendsOrSpends, backlog and exits", () => {
   });
 });
 
-await test("a worker's file refuses another worker's id, one listed twice, and an exit going nowhere", () => {
+test("a worker's file refuses another worker's id, one listed twice, and an exit going nowhere", () => {
   assert.throws(
     () => parseWorkerFile("shop", JSON.stringify({ backlog: ["mail::send"] })),
     /scripts\/on-behalf\/shop\.json lists mail::send, which is not shop's/u
@@ -66,7 +67,7 @@ await test("a worker's file refuses another worker's id, one listed twice, and a
   );
 });
 
-await test("the files assemble into the one baseline and list of exits the ratchet judges", () => {
+test("the files assemble into the one baseline and list of exits the ratchet judges", () => {
   const mail = { backlog: ["mail::label"] };
   assert.deepEqual(
     assemble([
@@ -83,7 +84,7 @@ await test("the files assemble into the one baseline and list of exits the ratch
   );
 });
 
-await test("a file is written in one order, one entry per line, and reads back as it was", () => {
+test("a file is written in one order, one entry per line, and reads back as it was", () => {
   const text = serialize({
     backlog: ["shop::z", "shop::a"],
     exits: shop.exits,
@@ -117,7 +118,7 @@ await test("a file is written in one order, one entry per line, and reads back a
   );
 });
 
-await test("the folder is written per worker: a worker left with nothing loses its file, exits stay with their worker", () => {
+test("the folder is written per worker: a worker left with nothing loses its file, exits stay with their worker", () => {
   const root = mkdtempSync(path.join(tmpdir(), "on-behalf-files-"));
   try {
     writeOnBehalf(root, {
@@ -154,7 +155,7 @@ await test("the folder is written per worker: a worker left with nothing loses i
   }
 });
 
-await test("no folder is no baseline", () => {
+test("no folder is no baseline", () => {
   const root = mkdtempSync(path.join(tmpdir(), "on-behalf-files-"));
   try {
     assert.deepEqual(readOnBehalf(root), {

@@ -12,7 +12,8 @@ import { slowTests } from "./scripts/slow-tests.ts";
 
 export default defineConfig({
   test: {
-    include: ["tests/**/*.test.ts"],
+    // A package's tests; at the root, the tests of scripts/.
+    include: ["tests/**/*.test.ts", "scripts/*.test.ts"],
     isolate: true,
     pool: "forks",
     // Every run prints the tests over 5 s (scripts/slow-tests.ts), so the ones that sit near the

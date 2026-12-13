@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { tracePayloadProblems, withoutOptOut } from "./trace-payloads.ts";
 
@@ -12,7 +13,7 @@ const privateEntry = (rest: string) =>
 const OPT_OUT =
   "// Trace payloads stay on: a greeting and a name are all its functions take and return.";
 
-await test("a worker that imports the helper first passes", () => {
+test("a worker that imports the helper first passes", () => {
   assert.deepEqual(
     tracePayloadProblems([
       privateEntry("runMain(worker);"),
@@ -25,7 +26,7 @@ await test("a worker that imports the helper first passes", () => {
   );
 });
 
-await test("an entry whose first import is the helper's reader passes too", () => {
+test("an entry whose first import is the helper's reader passes too", () => {
   assert.deepEqual(
     tracePayloadProblems([
       entry(
@@ -36,7 +37,7 @@ await test("an entry whose first import is the helper's reader passes too", () =
   );
 });
 
-await test("a worker that leaves the helper out is named: payloads are off by default", () => {
+test("a worker that leaves the helper out is named: payloads are off by default", () => {
   const problems = tracePayloadProblems([
     entry('import { Layer } from "effect";\nrunMain(worker);'),
   ]);
@@ -45,7 +46,7 @@ await test("a worker that leaves the helper out is named: payloads are off by de
   assert.match(problems[0] ?? "", /Trace payloads stay on: <why>/u);
 });
 
-await test("the helper imported after another import, or only elsewhere, is named", () => {
+test("the helper imported after another import, or only elsewhere, is named", () => {
   for (const files of [
     [entry('import { Layer } from "effect";\nimport "iii-effect/private";')],
     [entry('import type { X } from "iii-effect/private";\nrunMain(worker);')],
@@ -63,7 +64,7 @@ await test("the helper imported after another import, or only elsewhere, is name
   }
 });
 
-await test("a worker that says why it leaves payloads on passes", () => {
+test("a worker that says why it leaves payloads on passes", () => {
   assert.deepEqual(
     tracePayloadProblems([
       entry(`${OPT_OUT}\nimport { Layer } from "effect";\nrunMain(worker);`),
@@ -72,7 +73,7 @@ await test("a worker that says why it leaves payloads on passes", () => {
   );
 });
 
-await test("leaving payloads on without a reason, or while importing the helper, is named", () => {
+test("leaving payloads on without a reason, or while importing the helper, is named", () => {
   const bare = tracePayloadProblems([
     entry('// Trace payloads stay on: none.\nimport { Layer } from "effect";'),
   ]);
@@ -85,7 +86,7 @@ await test("leaving payloads on without a reason, or while importing the helper,
   assert.match(both[0] ?? "", /keep one/u);
 });
 
-await test("every way of setting or reading the switch by hand is named, with its line", () => {
+test("every way of setting or reading the switch by hand is named, with its line", () => {
   const forms = [
     'process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";',
     'process.env.III_DISABLE_TRACE_PAYLOADS ||= "1";',
@@ -109,7 +110,7 @@ await test("every way of setting or reading the switch by hand is named, with it
   }
 });
 
-await test("a form a formatter wraps over lines is named at its first line", () => {
+test("a form a formatter wraps over lines is named at its first line", () => {
   const wrapped = [
     "const {\n  III_DISABLE_TRACE_PAYLOADS,\n  III_URL,\n} = process.env;",
     'const off = yield* Config.boolean(\n  "III_DISABLE_TRACE_PAYLOADS"\n);',
@@ -122,7 +123,7 @@ await test("a form a formatter wraps over lines is named at its first line", () 
   }
 });
 
-await test("prose that names the switch is left alone", () => {
+test("prose that names the switch is left alone", () => {
   assert.deepEqual(
     tracePayloadProblems([
       privateEntry(
@@ -142,7 +143,7 @@ await test("prose that names the switch is left alone", () => {
   );
 });
 
-await test("a template's opt-out becomes the helper's import in a copy", () => {
+test("a template's opt-out becomes the helper's import in a copy", () => {
   const copy = withoutOptOut(
     `${OPT_OUT}\n// pnpm new-worker turns this line into the import.\nimport { Layer } from "effect";\nrunMain(worker);`
   );

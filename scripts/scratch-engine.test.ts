@@ -5,8 +5,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, test } from "node:test";
 
+import { afterAll, test } from "vitest";
 import { parse } from "yaml";
 
 import { composeFile, nextEnv, settingsFile } from "./engine-files.ts";
@@ -26,7 +26,7 @@ import type { Marker, Probes } from "./scratch-engine.ts";
 import { isRecord } from "./worker-shape.ts";
 
 const roots: string[] = [];
-after(() => {
+afterAll(() => {
   for (const root of roots) {
     rmSync(root, { force: true, recursive: true });
   }
@@ -65,11 +65,11 @@ const probes = (overrides: Partial<Probes> = {}): Probes => ({
 
 const SCRATCH = "ws://127.0.0.1:50123";
 
-await test("this worktree's live scratch engine is accepted", () => {
+test("this worktree's live scratch engine is accepted", () => {
   assert.equal(refusal(SCRATCH, worktree({}), {}, probes()), undefined);
 });
 
-await test("localhost or [::1] on the right port: refused, since only 127.0.0.1 is the engine's", () => {
+test("localhost or [::1] on the right port: refused, since only 127.0.0.1 is the engine's", () => {
   for (const url of ["ws://localhost:50123", "ws://[::1]:50123"]) {
     assert.match(
       refusal(url, worktree({}), {}, probes()) ?? "",
@@ -78,14 +78,14 @@ await test("localhost or [::1] on the right port: refused, since only 127.0.0.1 
   }
 });
 
-await test("no marker: refused", () => {
+test("no marker: refused", () => {
   assert.match(
     refusal(SCRATCH, worktree(), {}, probes()) ?? "",
     /has no scratch engine/u
   );
 });
 
-await test("a marker that is not one pnpm engine wrote counts as none", () => {
+test("a marker that is not one pnpm engine wrote counts as none", () => {
   const root = worktree({});
   writeFileSync(
     markerPath(root),
@@ -97,21 +97,21 @@ await test("a marker that is not one pnpm engine wrote counts as none", () => {
   );
 });
 
-await test("a dead pid: refused", () => {
+test("a dead pid: refused", () => {
   assert.match(
     refusal(SCRATCH, worktree({}), {}, probes({ alive: () => false })) ?? "",
     /pid 4242\) is not running/u
   );
 });
 
-await test("a port that is not the marker's: refused", () => {
+test("a port that is not the marker's: refused", () => {
   assert.match(
     refusal("ws://127.0.0.1:50999", worktree({}), {}, probes()) ?? "",
     /port 50999, and this worktree's scratch engine is on port 50123/u
   );
 });
 
-await test("the reserved port: refused, even with a marker that names it", () => {
+test("the reserved port: refused, even with a marker that names it", () => {
   const root = worktree({ port: 49_134, url: "ws://127.0.0.1:49134" });
   const everything = probes({
     alive: () => true,
@@ -128,7 +128,7 @@ await test("the reserved port: refused, even with a marker that names it", () =>
   );
 });
 
-await test("a live pid that is not this worktree's iii engine: refused, though it listens", () => {
+test("a live pid that is not this worktree's iii engine: refused, though it listens", () => {
   // Such as a tunnel's process, named in a marker written by hand.
   assert.match(
     refusal(SCRATCH, worktree({}), {}, probes({ engineOf: () => false })) ?? "",
@@ -136,7 +136,7 @@ await test("a live pid that is not this worktree's iii engine: refused, though i
   );
 });
 
-await test("a live pid that is not listening on the port: refused", () => {
+test("a live pid that is not listening on the port: refused", () => {
   assert.match(
     refusal(SCRATCH, worktree({}), {}, probes({ listening: () => false })) ??
       "",
@@ -144,14 +144,14 @@ await test("a live pid that is not listening on the port: refused", () => {
   );
 });
 
-await test("an address off this machine: refused before the marker is read", () => {
+test("an address off this machine: refused before the marker is read", () => {
   assert.match(
     refusal("ws://example.org:50123", worktree({}), {}, probes()) ?? "",
     /host is not 127\.0\.0\.1/u
   );
 });
 
-await test("III_URL unset or not an address: refused", () => {
+test("III_URL unset or not an address: refused", () => {
   assert.match(
     refusal(undefined, worktree({}), {}, probes()) ?? "",
     /not set/u
@@ -163,7 +163,7 @@ await test("III_URL unset or not an address: refused", () => {
   );
 });
 
-await test("III_ALLOW_SHARED_ENGINE=1 lets every case through, and only 1 does", () => {
+test("III_ALLOW_SHARED_ENGINE=1 lets every case through, and only 1 does", () => {
   const allow = { III_ALLOW_SHARED_ENGINE: "1" };
   const dead = probes({
     alive: () => false,
@@ -188,12 +188,12 @@ await test("III_ALLOW_SHARED_ENGINE=1 lets every case through, and only 1 does",
   );
 });
 
-await test("the refusal never repeats a host name", () => {
+test("the refusal never repeats a host name", () => {
   const reason = refusal("ws://example.org:50123", worktree(), {}, probes());
   assert.doesNotMatch(reason ?? "", /example\.org/u);
 });
 
-await test(".env: III_URL replaced where it stood, other lines kept and named", () => {
+test(".env: III_URL replaced where it stood, other lines kept and named", () => {
   const { carried, dropped, text } = nextEnv(
     "# note\nIII_URL=ws://127.0.0.1:49999\nexport TOKEN=abc\nIII_URL=dup\nOTHER=1\nIII_ALLOW_SHARED_ENGINE=1",
     SCRATCH
@@ -203,7 +203,7 @@ await test(".env: III_URL replaced where it stood, other lines kept and named", 
   assert.deepEqual(dropped, ["III_ALLOW_SHARED_ENGINE"]);
 });
 
-await test(".env: written fresh, or III_URL added at the end", () => {
+test(".env: written fresh, or III_URL added at the end", () => {
   assert.deepEqual(nextEnv("", SCRATCH), {
     carried: [],
     dropped: [],
@@ -212,7 +212,7 @@ await test(".env: written fresh, or III_URL added at the end", () => {
   assert.equal(nextEnv("A=1\n", SCRATCH).text, `A=1\nIII_URL=${SCRATCH}\n`);
 });
 
-await test("the compose file owns an engine on loopback, and binds every listener there", () => {
+test("the compose file owns an engine on loopback, and binds every listener there", () => {
   const file: unknown = parse(composeFile(50_123, 50_124));
   assert.ok(
     isRecord(file) && isRecord(file.engine) && isRecord(file.containers)
@@ -243,36 +243,34 @@ const hasLsof = (() => {
   }
 })();
 
-await test(
-  "on this machine: lsof sees a listener on the marker's port, and not once it closes",
-  { skip: hasLsof ? false : "no lsof here" },
-  async () => {
-    const server = createServer();
-    server.listen(0, "127.0.0.1");
-    await once(server, "listening");
-    const address = server.address();
-    assert.ok(isRecord(address));
-    const port = Number(address.port);
-    const url = `ws://127.0.0.1:${port}`;
-    const root = worktree({ pid: process.pid, port, url });
-    // This test process is no iii engine; only the engine probe is stood in for.
-    const real = { ...systemProbes, engineOf: () => true };
-    try {
-      assert.equal(refusal(url, root, {}, real), undefined);
-      assert.match(
-        refusal(url, root, {}) ?? "",
-        /not the iii engine of this worktree/u
-      );
-    } finally {
-      server.close();
-      await once(server, "close");
-    }
-    assert.match(refusal(url, root, {}, real) ?? "", /is not listening/u);
-    assert.equal(systemProbes.alive(process.pid), true);
+test("on this machine: lsof sees a listener on the marker's port, and not once it closes", async (context) => {
+  // Reported as skipped, with why, where lsof is not installed.
+  context.skip(!hasLsof, "no lsof here");
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(isRecord(address));
+  const port = Number(address.port);
+  const url = `ws://127.0.0.1:${port}`;
+  const root = worktree({ pid: process.pid, port, url });
+  // This test process is no iii engine; only the engine probe is stood in for.
+  const real = { ...systemProbes, engineOf: () => true };
+  try {
+    assert.equal(refusal(url, root, {}, real), undefined);
+    assert.match(
+      refusal(url, root, {}) ?? "",
+      /not the iii engine of this worktree/u
+    );
+  } finally {
+    server.close();
+    await once(server, "close");
   }
-);
+  assert.match(refusal(url, root, {}, real) ?? "", /is not listening/u);
+  assert.equal(systemProbes.alive(process.pid), true);
+});
 
-await test("the override in .env is noticed, so it can be refused there", () => {
+test("the override in .env is noticed, so it can be refused there", () => {
   const root = worktree();
   writeFileSync(path.join(root, ".env"), `III_URL=${SCRATCH}\n`);
   assert.equal(envFileAllows(root), false);
@@ -283,7 +281,7 @@ await test("the override in .env is noticed, so it can be refused there", () => 
   assert.equal(envFileAllows(root), true);
 });
 
-await test("iii ps: only the processes of this compose file are this engine's", () => {
+test("iii ps: only the processes of this compose file are this engine's", () => {
   const ps = JSON.stringify([
     {
       compose_file: "/w/a/.iii/engine/worker-compose.yaml",
@@ -329,7 +327,7 @@ await test("iii ps: only the processes of this compose file are this engine's", 
 const status = (...states: string[]) =>
   JSON.stringify({ containers: states.map((state) => ({ state })) });
 
-await test("compose::status: ready when every container is, failed as soon as one is", () => {
+test("compose::status: ready when every container is, failed as soon as one is", () => {
   assert.equal(composeState(status("ready", "ready")), "ready");
   assert.equal(composeState(status("ready", "starting")), "waiting");
   assert.equal(composeState(status("starting", "failed")), "failed");
@@ -337,7 +335,7 @@ await test("compose::status: ready when every container is, failed as soon as on
   assert.equal(composeState("{}"), "waiting");
 });
 
-await test("a stored entry gets the loopback values and keeps the rest", () => {
+test("a stored entry gets the loopback values and keeps the rest", () => {
   const stored = [
     "id: default-storage",
     "name: Storage",
@@ -369,7 +367,7 @@ await test("a stored entry gets the loopback values and keeps the rest", () => {
 
 const LOOPBACK_LISTENER = new URL(SCRATCH).host;
 
-await test("listeners off loopback are named with their pid; loopback ones are not", () => {
+test("listeners off loopback are named with their pid; loopback ones are not", () => {
   assert.deepEqual(
     listenersOffLoopback(
       [
@@ -392,7 +390,7 @@ await test("listeners off loopback are named with their pid; loopback ones are n
 const COMPOSE = "/w/a/.iii/engine/.iii/compose";
 const CONFIG = ` --config ${COMPOSE}/default/engine-config.yaml`;
 
-await test("the engine is known by a binary called iii, on PATH or at an absolute path, given the config directly", () => {
+test("the engine is known by a binary called iii, on PATH or at an absolute path, given the config directly", () => {
   const cached = "/srv/u/.cache/iii-workers/iii/0.27.1/iii";
   // macOS: comm is the full path.
   assert.equal(isEngineCommand(cached, `${cached}${CONFIG}`, COMPOSE), true);
@@ -402,7 +400,7 @@ await test("the engine is known by a binary called iii, on PATH or at an absolut
   assert.equal(isEngineCommand("/a b/iii", `/a b/iii${CONFIG}`, COMPOSE), true);
 });
 
-await test("a process merely named iii, or one that only mentions the config, is not the engine", () => {
+test("a process merely named iii, or one that only mentions the config, is not the engine", () => {
   // Another worktree's engine.
   assert.equal(
     isEngineCommand(

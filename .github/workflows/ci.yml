@@ -131,9 +131,13 @@ jobs:
           # their failure too. One package at a time: each Vitest has the runner's cores to itself,
           # so a test's time is its own, not its neighbours'.
           pnpm -r --no-bail --workspace-concurrency=1 --if-present "${filters[@]}" test
+      - if: matrix.scripts
+        env:
+          SLOW_TESTS_FILE: ${{ runner.temp }}/slow-tests.txt
+        run: pnpm test:scripts
       # The tests over 5 s in this shard (vitest.config.ts's slowTestThreshold), passing or not:
       # the ones to make faster before they reach the 30 s ceiling.
-      - if: always() && matrix.packages != ''
+      - if: always()
         env:
           SLOW_TESTS_FILE: ${{ runner.temp }}/slow-tests.txt
         run: |
@@ -143,8 +147,6 @@ jobs:
           else
             echo "No test over 5 s."
           fi
-      - if: matrix.scripts
-        run: node --test "scripts/*.test.ts"
 
   # Every selected worker has to build into a bundle the registry accepts.
   pack:

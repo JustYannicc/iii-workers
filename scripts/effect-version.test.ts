@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+
+import { test } from "vitest";
 
 import { lockedVersions } from "./effect-map/installed.ts";
 import {
@@ -30,7 +31,7 @@ const workspace = (files: Record<string, unknown>) => {
   return at;
 };
 
-await test("finds every Effect pin that differs from packages/iii-effect's, and nothing else", (t) => {
+test("finds every Effect pin that differs from packages/iii-effect's, and nothing else", (t) => {
   const at = workspace({
     "package.json": { devDependencies: { typescript: "7.0.2" } },
     "packages/iii-effect/package.json": { dependencies: { effect: "4.2.1" } },
@@ -45,7 +46,7 @@ await test("finds every Effect pin that differs from packages/iii-effect's, and 
     },
     "workers/fresh/package.json": { dependencies: { effect: "4.2.1" } },
   });
-  t.after(() => {
+  t.onTestFinished(() => {
     rmSync(at, { force: true, recursive: true });
   });
   assert.equal(repositoryVersion(at), "4.2.1");
@@ -67,7 +68,7 @@ const lockAt = (version: string) =>
     "    resolution: {integrity: sha512-a}",
   ].join("\n");
 
-await test("an example, installed on its own, is held to the same line: its pins and its own lockfile", (t) => {
+test("an example, installed on its own, is held to the same line: its pins and its own lockfile", (t) => {
   const at = workspace({
     "examples/atoms/package.json": {
       dependencies: { "@effect/atom-react": "4.2.0", effect: "4.2.0" },
@@ -76,7 +77,7 @@ await test("an example, installed on its own, is held to the same line: its pins
     "package.json": {},
     "packages/iii-effect/package.json": { dependencies: { effect: "4.2.1" } },
   });
-  t.after(() => {
+  t.onTestFinished(() => {
     rmSync(at, { force: true, recursive: true });
   });
   writeFileSync(path.join(at, "pnpm-lock.yaml"), lockAt("4.2.1"));
@@ -106,7 +107,7 @@ await test("an example, installed on its own, is held to the same line: its pins
   ]);
 });
 
-await test("a package that installs on its own is held to the same line: its packages' pins and its lockfile", (t) => {
+test("a package that installs on its own is held to the same line: its packages' pins and its lockfile", (t) => {
   const at = workspace({
     "package.json": {},
     "packages/iii-effect/package.json": { dependencies: { effect: "4.2.1" } },
@@ -115,7 +116,7 @@ await test("a package that installs on its own is held to the same line: its pac
       dependencies: { effect: "4.2.0" },
     },
   });
-  t.after(() => {
+  t.onTestFinished(() => {
     rmSync(at, { force: true, recursive: true });
   });
   writeFileSync(path.join(at, "pnpm-lock.yaml"), lockAt("4.2.1"));
@@ -146,7 +147,7 @@ await test("a package that installs on its own is held to the same line: its pac
   ]);
 });
 
-await test("repins in place, keeping key order and layout", () => {
+test("repins in place, keeping key order and layout", () => {
   const text = `{\n  "dependencies": {\n    "effect": "4.2.0",\n    "evlog": "2.39.0"\n  }\n}\n`;
   const pins = pinsIn("package.json", parseManifest(text), "4.2.1");
   assert.equal(
@@ -155,7 +156,7 @@ await test("repins in place, keeping key order and layout", () => {
   );
 });
 
-await test("a lockfile that resolves effect at two versions is seen as two", () => {
+test("a lockfile that resolves effect at two versions is seen as two", () => {
   const lockfile = [
     "packages:",
     "",
@@ -174,7 +175,7 @@ await test("a lockfile that resolves effect at two versions is seen as two", () 
   );
 });
 
-await test("a lockfile naming another Effect version is caught in an importer, a package key and a peer suffix", () => {
+test("a lockfile naming another Effect version is caught in an importer, a package key and a peer suffix", () => {
   const lockfile = [
     "importers:",
     "  workers/old:",

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { foreignIds } from "./worker-ui.ts";
 
-await test("a page's own ids and its browser handlers pass; another worker's id is named, a mention in a sentence is not", () => {
+test("a page's own ids and its browser handlers pass; another worker's id is named, a mention in a sentence is not", () => {
   const bundle = `
     call("sample-service::items::list");
     on("iii::sample-ui::events");
@@ -15,7 +16,7 @@ await test("a page's own ids and its browser handlers pass; another worker's id 
   assert.deepEqual(foreignIds('call("greeter::greet")', "greeter"), []);
 });
 
-await test("an id with capitals after its namespace is caught; one built while the page runs is not", () => {
+test("an id with capitals after its namespace is caught; one built while the page runs is not", () => {
   assert.deepEqual(foreignIds('call("connect::Request")', "sample-service"), [
     "connect::Request",
   ]);

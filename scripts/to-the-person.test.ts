@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, test } from "node:test";
 import { pathToFileURL } from "node:url";
+
+import { afterAll, test } from "vitest";
 
 import type { OnBehalf } from "../packages/iii-effect/src/contract.ts";
 import { onBehalfProblems } from "./on-behalf.ts";
@@ -36,7 +37,7 @@ const problems = (
     hub: () => {},
   });
 
-await test("a message to the person may take its recipient from theOwnChat", () => {
+test("a message to the person may take its recipient from theOwnChat", () => {
   assert.deepEqual(
     problems(
       "    const chat = yield* theOwnChat({ backend });\n    return yield* client.send({ chat, text });"
@@ -45,7 +46,7 @@ await test("a message to the person may take its recipient from theOwnChat", () 
   );
 });
 
-await test("a message to the person may call a contract that is itself sends_to_person", () => {
+test("a message to the person may call a contract that is itself sends_to_person", () => {
   const callees = new Map<string, OnBehalf | undefined>([
     ["notesSend", "sends_to_person"],
     ["notes.send", "sends_to_person"],
@@ -74,7 +75,7 @@ await test("a message to the person may call a contract that is itself sends_to_
   );
 });
 
-await test("a recipient from the arguments, or a function id written as a string, fails", () => {
+test("a recipient from the arguments, or a function id written as a string, fails", () => {
   for (const body of [
     "    return yield* client.send({ chat: input.to, text });",
     '    return yield* call("messages::notes::send", { text });',
@@ -89,7 +90,7 @@ await test("a recipient from the arguments, or a function id written as a string
   }
 });
 
-await test("imports are read by the name the source uses, type-only ones left out", () => {
+test("imports are read by the name the source uses, type-only ones left out", () => {
   assert.deepEqual(
     importsOf(
       'import { send as notesSend, list } from "messages/contracts";\nimport * as notes from "./notes.ts";\nimport type { Thing } from "x";\nimport { type Other, kept } from "y";'
@@ -104,11 +105,11 @@ await test("imports are read by the name the source uses, type-only ones left ou
 });
 
 const fixture = mkdtempSync(path.join(tmpdir(), "to-the-person-"));
-after(() => {
+afterAll(() => {
   rmSync(fixture, { force: true, recursive: true });
 });
 
-await test("the marks of called contracts come from the module the source imports them from", async () => {
+test("the marks of called contracts come from the module the source imports them from", async () => {
   const contract = pathToFileURL(
     path.join(import.meta.dirname, "../packages/iii-effect/src/contract.ts")
   ).href;

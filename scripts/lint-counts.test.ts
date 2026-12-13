@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { adopt, compare, countFindings, move } from "./lint-counts-core.ts";
 import type { Counts, Finding } from "./lint-counts-core.ts";
@@ -22,7 +23,7 @@ const at = (rule: string, file: string, ...lines: number[]): Finding[] =>
 
 const TYPEOF = "anti-slop/no-runtime-typeof";
 
-await test("a file with as many findings as counted passes", () => {
+test("a file with as many findings as counted passes", () => {
   const { problems } = compare(
     counts({ [TYPEOF]: { "a.ts": 2 } }),
     at(TYPEOF, "a.ts", 3, 9)
@@ -30,7 +31,7 @@ await test("a file with as many findings as counted passes", () => {
   assert.deepEqual(problems, []);
 });
 
-await test("a new finding in a counted file fails with every line of that rule and the sentence against counting it", () => {
+test("a new finding in a counted file fails with every line of that rule and the sentence against counting it", () => {
   const { problems } = compare(
     counts({ [TYPEOF]: { "a.ts": 2 } }),
     at(TYPEOF, "a.ts", 9, 3, 14)
@@ -42,7 +43,7 @@ await test("a new finding in a counted file fails with every line of that rule a
   );
 });
 
-await test("a fixed finding fails until the entry is lowered, and --lower drops entries at zero", () => {
+test("a fixed finding fails until the entry is lowered, and --lower drops entries at zero", () => {
   const { lowered, problems } = compare(
     counts({ [TYPEOF]: { "a.ts": 2, "b.ts": 1 } }),
     at(TYPEOF, "a.ts", 3)
@@ -55,7 +56,7 @@ await test("a fixed finding fails until the entry is lowered, and --lower drops 
   assert.deepEqual(plain(lowered), { [TYPEOF]: { "a.ts": 1 } });
 });
 
-await test("--move carries what the old file lost, never more than the new file has", () => {
+test("--move carries what the old file lost, never more than the new file has", () => {
   const before = counts({ [TYPEOF]: { "a.ts": 3 } });
   const found = countFindings([
     ...at(TYPEOF, "a.ts", 1),
@@ -68,7 +69,7 @@ await test("--move carries what the old file lost, never more than the new file 
   assert.deepEqual(plain(before), { [TYPEOF]: { "a.ts": 3 } });
 });
 
-await test("--adopt counts the named presets, says each entry it adds or raises, and leaves other rules alone", () => {
+test("--adopt counts the named presets, says each entry it adds or raises, and leaves other rules alone", () => {
   const before = counts({
     "landmines/no-fixed-sleep": { "t.ts": 1 },
     [TYPEOF]: { "a.ts": 1 },
@@ -94,7 +95,7 @@ await test("--adopt counts the named presets, says each entry it adds or raises,
   });
 });
 
-await test("--adopt refuses a prefix that is not a counted preset, the empty one and landmines' included", () => {
+test("--adopt refuses a prefix that is not a counted preset, the empty one and landmines' included", () => {
   const before = counts({ [TYPEOF]: { "a.ts": 1 } });
   const found = countFindings(at(TYPEOF, "a.ts", 1, 2));
   for (const prefixes of [[], [""], ["landmines/"], ["anti-slop/", "x/"]]) {
@@ -109,7 +110,7 @@ await test("--adopt refuses a prefix that is not a counted preset, the empty one
   }
 });
 
-await test("--adopt never counts a finding under a template, and says which it left", () => {
+test("--adopt never counts a finding under a template, and says which it left", () => {
   const found = countFindings([
     ...at(TYPEOF, "workers/greeter/tests/compose.test.ts", 1, 2, 3),
     ...at(TYPEOF, "workers/sample-service/src/index.ts", 7),

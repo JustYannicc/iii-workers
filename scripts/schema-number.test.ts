@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { rewrite } from "./schema-number.ts";
 
-await test("Schema.Number and NumberFromString become Finite, once", () => {
+test("Schema.Number and NumberFromString become Finite, once", () => {
   const before = [
     "const A = Schema.Struct({ n: Schema.Number, s: Schema.NumberFromString });",
     "const B = Schema.Array(Schema.Number).pipe(Schema.check(Schema.isMinLength(1)));",
@@ -25,7 +26,7 @@ await test("Schema.Number and NumberFromString become Finite, once", () => {
 // A template's `${`, kept out of plain strings for the linter.
 const open = ["$", "{"].join("");
 
-await test("code inside a template's placeholder is code", () => {
+test("code inside a template's placeholder is code", () => {
   assert.deepEqual(
     rewrite(`const t = \`${open}f(Schema.Number)} Schema.Number\`;`),
     {
@@ -35,7 +36,7 @@ await test("code inside a template's placeholder is code", () => {
   );
 });
 
-await test("what the diagnostic accepts and what is kept on purpose stay", () => {
+test("what the diagnostic accepts and what is kept on purpose stay", () => {
   // Split, so the type check does not read the fixture as a directive of this file.
   const directive = ["@effect", "diagnostics-next-line"].join("-");
   const kept = [

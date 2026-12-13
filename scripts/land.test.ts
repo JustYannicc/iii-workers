@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { decide } from "./land-decision.ts";
 import type { Facts } from "./land-decision.ts";
@@ -42,11 +43,11 @@ const reasonsOf = (facts: Facts): readonly string[] => {
   return decision.land ? [] : decision.reasons;
 };
 
-await test("a head that rebases onto main and passes its gates there, checks green and main green, lands", () => {
+test("a head that rebases onto main and passes its gates there, checks green and main green, lands", () => {
   assert.deepEqual(decide(green), { land: true, ontoRed: undefined });
 });
 
-await test("a head that does not rebase onto main cleanly is told which files conflict", () => {
+test("a head that does not rebase onto main cleanly is told which files conflict", () => {
   assert.deepEqual(
     reasonsOf({
       ...green,
@@ -61,7 +62,7 @@ await test("a head that does not rebase onto main cleanly is told which files co
   );
 });
 
-await test("a head that rebases cleanly but fails a gate on main's tip is told which", () => {
+test("a head that rebases cleanly but fails a gate on main's tip is told which", () => {
   assert.deepEqual(
     reasonsOf({
       ...green,
@@ -73,7 +74,7 @@ await test("a head that rebases cleanly but fails a gate on main's tip is told w
   );
 });
 
-await test("a check still running or queued on the head refuses, naming it", () => {
+test("a check still running or queued on the head refuses, naming it", () => {
   const reasons = reasonsOf({
     ...green,
     checks: [
@@ -88,7 +89,7 @@ await test("a check still running or queued on the head refuses, naming it", () 
   ]);
 });
 
-await test("a check that failed, was cancelled or errored refuses, naming it", () => {
+test("a check that failed, was cancelled or errored refuses, naming it", () => {
   const reasons = reasonsOf({
     ...green,
     checks: [
@@ -103,13 +104,13 @@ await test("a check that failed, was cancelled or errored refuses, naming it", (
   ]);
 });
 
-await test("a head no check has reported on refuses", () => {
+test("a head no check has reported on refuses", () => {
   assert.deepEqual(reasonsOf({ ...green, checks: [] }), [
     "no check has reported on its head yet: wait for CI",
   ]);
 });
 
-await test("a running, missing or stale CI run on main refuses", () => {
+test("a running, missing or stale CI run on main refuses", () => {
   assert.deepEqual(
     reasonsOf({
       ...green,
@@ -142,7 +143,7 @@ await test("a running, missing or stale CI run on main refuses", () => {
   );
 });
 
-await test("a tip that only regenerated the README since main's newest run counts that run", () => {
+test("a tip that only regenerated the README since main's newest run counts that run", () => {
   const behind: Facts = {
     ...green,
     mainRun: {
@@ -163,13 +164,13 @@ await test("a tip that only regenerated the README since main's newest run count
   );
 });
 
-await test("a red main refuses, and says how a fix for it lands", () => {
+test("a red main refuses, and says how a fix for it lands", () => {
   assert.deepEqual(reasonsOf(redMain), [
     `main's CI run ${RUN} for aaaaaaaa ended failure: main is red; a pull request that fixes it lands with --onto-red ${RUN}`,
   ]);
 });
 
-await test("a fix for a red main lands onto it when it names the red run and passes its gates", () => {
+test("a fix for a red main lands onto it when it names the red run and passes its gates", () => {
   assert.deepEqual(decide({ ...redMain, ontoRed: RUN }), {
     land: true,
     ontoRed: RUN,
@@ -184,7 +185,7 @@ await test("a fix for a red main lands onto it when it names the red run and pas
   );
 });
 
-await test("--onto-red refuses when it names another run or main is green", () => {
+test("--onto-red refuses when it names another run or main is green", () => {
   assert.deepEqual(reasonsOf({ ...redMain, ontoRed: 7 }), [
     `--onto-red names run 7, but main's newest run is ${RUN} and ended failure: name main's red run, or leave the flag out`,
   ]);
@@ -193,7 +194,7 @@ await test("--onto-red refuses when it names another run or main is green", () =
   ]);
 });
 
-await test("a draft refuses, and every reason is given at once", () => {
+test("a draft refuses, and every reason is given at once", () => {
   const reasons = reasonsOf({
     ...green,
     isDraft: true,
@@ -212,7 +213,7 @@ const text = (conclusion: string, completedAt: string) => ({
   status: "COMPLETED",
 });
 
-await test("a check that failed and then passed on the same head counts its newest run", () => {
+test("a check that failed and then passed on the same head counts its newest run", () => {
   const rerun = [
     text("SUCCESS", "2026-12-13T10:00:00Z"),
     text("FAILURE", "2026-12-13T10:05:00Z"),
@@ -235,7 +236,7 @@ await test("a check that failed and then passed on the same head counts its newe
   );
 });
 
-await test("a check re-running after it finished counts as still running", () => {
+test("a check re-running after it finished counts as still running", () => {
   assert.deepEqual(
     reasonsOf({
       ...green,
@@ -258,7 +259,7 @@ await test("a check re-running after it finished counts as still running", () =>
   );
 });
 
-await test("a job left unexpanded by a cancelled run says nothing about the head", () => {
+test("a job left unexpanded by a cancelled run says nothing about the head", () => {
   const unexpanded = {
     completedAt: "2026-12-13T10:00:00Z",
     conclusion: "CANCELLED",

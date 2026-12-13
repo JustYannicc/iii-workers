@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { codeOnly } from "./code-text.ts";
 import { onBehalfProblems } from "./on-behalf.ts";
@@ -50,7 +51,7 @@ export const runScriptLive = implement(runScript, ({ approval }) =>
 
 const refused = /it does `yield\* check\(approval\.arguments\)` first/u;
 
-await test("checks shaped as aws's refuseCredentials and visible pass: their helpers only compute", () => {
+test("checks shaped as aws's refuseCredentials and visible pass: their helpers only compute", () => {
   for (const body of [
     "const field = credentialAt(args);\n  return field === undefined ? Effect.void : Effect.fail(new CredentialInArguments({ field }));",
     "const hidden = hiddenIn(args);\n  return hidden === undefined ? Effect.void : Effect.fail(new HiddenCharacters({ code_point: hidden }));",
@@ -59,7 +60,7 @@ await test("checks shaped as aws's refuseCredentials and visible pass: their hel
   }
 });
 
-await test("a check that calls anything but the worker's own computing helpers is no check", () => {
+test("a check that calls anything but the worker's own computing helpers is no check", () => {
   for (const [body, more] of [
     // A call inside the failure's arguments.
     [
@@ -105,7 +106,7 @@ await test("a check that calls anything but the worker's own computing helpers i
   }
 });
 
-await test("a template keeps the code of its interpolations, its text emptied", () => {
+test("a template keeps the code of its interpolations, its text emptied", () => {
   assert.equal(
     codeOnly(`const a = \`x \${f(\`y \${g('z')}\`)} w\`;`),
     `const a = \`\${f(\`\${g('')}\`)}\`;`

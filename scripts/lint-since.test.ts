@@ -3,7 +3,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, test } from "node:test";
+
+import { afterAll, test } from "vitest";
 
 import {
   addedDisables,
@@ -41,7 +42,7 @@ const base = {
   counts: counts({ "anti-slop/no-runtime-typeof": { "a.ts": 2, "b.ts": 1 } }),
 };
 
-await test("reads counts, landmines' allow lists and the files a literal override turns a rule off for", () => {
+test("reads counts, landmines' allow lists and the files a literal override turns a rule off for", () => {
   assert.deepEqual(
     [...countsOf(base.counts)].map(([entry, count]) => [
       entry.split("\u0000"),
@@ -65,7 +66,7 @@ await test("reads counts, landmines' allow lists and the files a literal overrid
   );
 });
 
-await test("nothing raised, a count lowered, or a count moved to the file its code went to: passes", () => {
+test("nothing raised, a count lowered, or a count moved to the file its code went to: passes", () => {
   assert.deepEqual(blessings(base, base), []);
   assert.deepEqual(
     blessings(base, {
@@ -85,7 +86,7 @@ await test("nothing raised, a count lowered, or a count moved to the file its co
   );
 });
 
-await test("a count raised in lint-counts.json, or one for a new file, fails with its fix", () => {
+test("a count raised in lint-counts.json, or one for a new file, fails with its fix", () => {
   const raised = blessings(base, {
     ...base,
     counts: counts({ "anti-slop/no-runtime-typeof": { "a.ts": 3, "b.ts": 1 } }),
@@ -108,7 +109,7 @@ await test("a count raised in lint-counts.json, or one for a new file, fails wit
   );
 });
 
-await test("a landmines allow raised or added, or a rule turned off for a new file, fails", () => {
+test("a landmines allow raised or added, or a rule turned off for a new file, fails", () => {
   const problems = blessings(base, {
     ...base,
     config: config({ "a.test.ts": 2, "b.test.ts": 1 }, [
@@ -131,7 +132,7 @@ await test("a landmines allow raised or added, or a rule turned off for a new fi
   );
 });
 
-await test("an added comment that turns a landmines or a counted preset rule off fails; one for another rule passes", () => {
+test("an added comment that turns a landmines or a counted preset rule off fails; one for another rule passes", () => {
   const diff = [
     "diff --git a/x.test.ts b/x.test.ts",
     "--- a/x.test.ts",
@@ -151,7 +152,7 @@ await test("an added comment that turns a landmines or a counted preset rule off
 // A repository whose main counts two findings in a.ts; a branch raises b.ts's count, and main,
 // after the branch left it, raises a.ts's. The branch is blamed for b.ts only.
 const repository = mkdtempSync(path.join(tmpdir(), "lint-since-"));
-after(() => {
+afterAll(() => {
   rmSync(repository, { force: true, recursive: true });
 });
 const git = (...args: string[]) =>
@@ -183,7 +184,7 @@ write(
 git("commit", "--quiet", "-am", "main raises a.ts");
 git("switch", "--quiet", "branch");
 
-await test("compares against the merge base, so what main did after the branch left is not the branch's", () => {
+test("compares against the merge base, so what main did after the branch left is not the branch's", () => {
   const { problems } = blessingsSince(repository, "main", (file) =>
     readFileSync(path.join(repository, file), "utf-8")
   );

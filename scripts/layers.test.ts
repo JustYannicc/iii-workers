@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import {
   addedToList,
@@ -54,14 +55,14 @@ const layerWith = (source: string) =>
 const contract = (id: string) =>
   `{ id: ${id}, description: "Does one thing.", input: {}, output: {}, json: {} }`;
 
-await test("only a manifest tagged layer is a layer", () => {
+test("only a manifest tagged layer is a layer", () => {
   assert.equal(isLayer("name: messages\ntags:\n  - layer\n  - chat\n"), true);
   assert.equal(isLayer("name: messages\ntags:\n  - chat\n"), false);
   assert.equal(isLayer("name: messages\n"), false);
   assert.equal(isLayer("- not a mapping\n"), false);
 });
 
-await test("a layer exports its backend contracts to a file and has a backend behind it", () => {
+test("a layer exports its backend contracts to a file and has a backend behind it", () => {
   const messages = {
     backends: ["messages-beeper"],
     contracts: { ids: ["messages-example::send"], kind: "ids" },
@@ -90,7 +91,7 @@ await test("a layer exports its backend contracts to a file and has a backend be
   ]);
 });
 
-await test("a layer's ./backend names contracts, whether or not a backend sits behind it", () => {
+test("a layer's ./backend names contracts, whether or not a backend sits behind it", () => {
   const listed = {
     backends: [],
     exported: { exists: true, file: "/x/b.ts", target: "./b.ts" },
@@ -118,7 +119,7 @@ await test("a layer's ./backend names contracts, whether or not a backend sits b
   );
 });
 
-await test("the list of layers without a backend is exact both ways", () => {
+test("the list of layers without a backend is exact both ways", () => {
   const health = {
     backends: [],
     contracts: { ids: ["example::health::pull"], kind: "ids" },
@@ -143,7 +144,7 @@ await test("the list of layers without a backend is exact both ways", () => {
   assert.deepEqual(addedToList(["health", "photos"], ["photos"]), []);
 });
 
-await test("the repository's list names only layers with nothing behind them", () => {
+test("the repository's list names only layers with nothing behind them", () => {
   const listed = layersWithoutBackend(root);
   for (const name of listed) {
     assert.equal(
@@ -159,7 +160,7 @@ await test("the repository's list names only layers with nothing behind them", (
   }
 });
 
-await test("a backend serves every id its layer calls on it", () => {
+test("a backend serves every id its layer calls on it", () => {
   const contracts = {
     ids: ["messages-beeper::send", "messages-beeper::list"],
     kind: "ids",
@@ -182,7 +183,7 @@ await test("a backend serves every id its layer calls on it", () => {
   );
 });
 
-await test("a layer that names nothing for its backend fails the backend, saying why", () => {
+test("a layer that names nothing for its backend fails the backend, saying why", () => {
   for (const kind of [
     "no-export",
     "no-file",
@@ -197,7 +198,7 @@ await test("a layer that names nothing for its backend fails the backend, saying
   }
 });
 
-await test("a comment or a string naming <layer>/backend is no import; an import is", async () => {
+test("a comment or a string naming <layer>/backend is no import; an import is", async () => {
   const worker = folder({
     "src/index.ts": [
       '// import { backendContracts } from "chat/backend";',
@@ -220,7 +221,7 @@ await test("a comment or a string naming <layer>/backend is no import; an import
   assert.equal(none.size, 0);
 });
 
-await test("./backend resolves from package.json exports under Node's conditions", () => {
+test("./backend resolves from package.json exports under Node's conditions", () => {
   assert.equal(
     exportTarget({ "./backend": "./src/backend.ts" }, "./backend"),
     "./src/backend.ts"
@@ -282,7 +283,7 @@ await test("./backend resolves from package.json exports under Node's conditions
   );
 });
 
-await test("a layer's backendContracts names the ids, or the backend fails", async () => {
+test("a layer's backendContracts names the ids, or the backend fails", async () => {
   assert.deepEqual(
     await backendContractsOf(
       layerWith(
@@ -330,7 +331,7 @@ await test("a layer's backendContracts names the ids, or the backend fails", asy
   );
 });
 
-await test("the messages layer names what messages-beeper serves, and beeper imports it", async () => {
+test("the messages layer names what messages-beeper serves, and beeper imports it", async () => {
   const named = await backendContractsOf(
     path.join(root, "workers/messages"),
     "beeper"
