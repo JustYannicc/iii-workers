@@ -1,0 +1,25 @@
+---
+name: onepassword
+description: >-
+  Keeps the secrets worker's values in a 1Password vault, as its backend. Reach for onepassword::status to check why secrets stored in 1Password cannot be read or written: token missing, vault not set or not found, token refused.
+---
+
+# onepassword
+
+The `secrets` worker's backend for 1Password. When `secrets` is set to `backend: {provider: worker, worker: onepassword}`, each new secret's value is stored as one item in a 1Password vault through a service account, and `secrets` keeps only the record and this worker's reference to the item. Agents keep using `secrets::*` as before; this worker is where the values sit.
+
+## When to Use
+
+- A `secrets::resolve` or `secrets::set` fails with `BACKEND_AUTH_FAILED`, `SECRET_BACKEND_UNAVAILABLE` or a `BACKEND_ERROR` naming this worker: call `onepassword::status` to see whether the token is set, the vault configured, and the vault reachable.
+- Checking a new setup before pointing `secrets` at it: `onepassword::status` should answer `reason: ok`.
+
+## Boundaries
+
+- Do not call `onepassword::secrets::put`, `get` or `delete`: they answer only the `secrets` worker and refuse every other caller with `SECRET_FORBIDDEN`. Store, read and delete values with `secrets::set`, `secrets::resolve` and `secrets::delete`.
+- It never returns a value or an item's title to anyone but `secrets`, and `onepassword::status` names neither.
+- The service account token comes from the worker's environment (`OP_SERVICE_ACCOUNT_TOKEN`); an agent cannot set it. A person fixes `token_missing` or `auth_failed` where the deployment keeps container secrets.
+- The vault is a setting a person changes in iii (entry `onepassword`, key `vault`); fix `vault_not_set`, `vault_not_found` or `vault_ambiguous` there.
+
+## Functions
+
+- `onepassword::status` — whether the worker can keep secrets now: `token`, `vault`, `reachable`, and `reason` (`ok`, `token_missing`, `vault_not_set`, `auth_failed`, `vault_not_found`, `vault_ambiguous`, `permission_denied`, `rate_limited`, `unreachable`).

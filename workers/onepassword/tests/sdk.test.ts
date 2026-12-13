@@ -1,0 +1,145 @@
+// What the port asks of 1Password's SDK, over a stand-in client: the item it creates, reads and
+// deletes; and where the service account token is read from.
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { ItemCategory, ItemFieldType, VaultType } from "@1password/sdk";
+import type { Item, ItemCreateParams } from "@1password/sdk";
+import { Option, Redacted } from "effect";
+import { test } from "vitest";
+
+import { portOver, tokenFrom } from "../src/sdk.ts";
+import type { SdkClient } from "../src/sdk.ts";
+
+const standIn = () => {
+  const items = new Map<string, Item>();
+  const created: ItemCreateParams[] = [];
+  const at = (vaultId: string, itemId: string) => {
+    const item = items.get(itemId);
+    if (item?.vaultId !== vaultId) {
+      throw new Error("resource not found");
+    }
+    return item;
+  };
+  const client: SdkClient = {
+    items: {
+      create: async (params) => {
+        created.push(params);
+        const item: Item = {
+          category: params.category,
+          createdAt: new Date(0),
+          fields: params.fields ?? [],
+          files: [],
+          id: `i${items.size + 1}`,
+          notes: params.notes ?? "",
+          sections: params.sections ?? [],
+          tags: params.tags ?? [],
+          title: params.title,
+          updatedAt: new Date(0),
+          vaultId: params.vaultId,
+          version: 1,
+          websites: [],
+        };
+        items.set(item.id, item);
+        return await Promise.resolve(item);
+      },
+      delete: async (vaultId, itemId) => {
+        at(vaultId, itemId);
+        items.delete(itemId);
+        await Promise.resolve();
+      },
+      get: async (vaultId, itemId) =>
+        await Promise.resolve(at(vaultId, itemId)),
+    },
+    vaults: {
+      list: async () =>
+        await Promise.resolve([
+          {
+            activeItemCount: 0,
+            attributeVersion: 1,
+            contentVersion: 1,
+            createdAt: new Date(0),
+            description: "",
+            id: "v1",
+            title: "Secrets",
+            updatedAt: new Date(0),
+            vaultType: VaultType.UserCreated,
+          },
+        ]),
+    },
+  };
+  return { created, items, port: portOver(client) };
+};
+
+test("a secret is a Password item: its name the title, its value the concealed password field", async () => {
+  const { created, port } = standIn();
+  const id = await port.create({
+    tags: ["iii-secret"],
+    title: "OPENAI_API_KEY",
+    value: "v",
+    vaultId: "v1",
+  });
+  assert.equal(id, "i1");
+  const [params] = created;
+  assert.equal(params?.category, ItemCategory.Password);
+  assert.equal(params?.title, "OPENAI_API_KEY");
+  assert.deepEqual(params?.tags, ["iii-secret"]);
+  assert.deepEqual(params?.fields, [
+    {
+      fieldType: ItemFieldType.Concealed,
+      id: "password",
+      title: "password",
+      value: "v",
+    },
+  ]);
+  assert.deepEqual(await port.read("v1", id), {
+    tags: ["iii-secret"],
+    value: "v",
+  });
+  assert.deepEqual(await port.vaults(), [{ id: "v1", title: "Secrets" }]);
+});
+
+test("a deleted item is gone", async () => {
+  const { port } = standIn();
+  const id = await port.create({
+    tags: [],
+    title: "A",
+    value: "v",
+    vaultId: "v1",
+  });
+  await port.remove("v1", id);
+  await assert.rejects(port.read("v1", id), /resource not found/u);
+});
+
+test("the token comes from the environment, else the first line of the token file, read each time", () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "onepassword-token-"));
+  try {
+    const file = path.join(folder, "token");
+    const fromFile = tokenFrom(Option.none(), Option.some(file));
+    // No file yet: no token. One put there later is read without a restart.
+    assert.equal(fromFile(), undefined);
+    writeFileSync(file, "ops_first\n");
+    assert.equal(fromFile(), "ops_first");
+    writeFileSync(file, "  ops_second  \nignored\n");
+    assert.equal(fromFile(), "ops_second");
+    writeFileSync(file, "\n");
+    assert.equal(fromFile(), undefined);
+    // The environment wins; a blank one does not count.
+    const both = tokenFrom(
+      Option.some(Redacted.make("ops_env")),
+      Option.some(file)
+    );
+    assert.equal(both(), "ops_env");
+    const blank = tokenFrom(
+      Option.some(Redacted.make("  ")),
+      Option.some(file)
+    );
+    writeFileSync(file, "ops_file");
+    assert.equal(blank(), "ops_file");
+    assert.equal(tokenFrom(Option.none(), Option.none())(), undefined);
+  } finally {
+    rmSync(folder, { force: true, recursive: true });
+  }
+});
