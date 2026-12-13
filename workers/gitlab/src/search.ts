@@ -134,13 +134,14 @@ const GRAPHQL = "/api/graphql";
 const REST = `${API}/`;
 
 /**
- * A path the caller gave whole, already encoded: GraphQL's as it is, and a REST path as `{+raw}`
+ * A path the caller gave whole, already encoded: GraphQL's own address, and a REST path as `{+raw}`
  * after the API's prefix, which connect puts in byte for byte and records as `<raw path>`.
  */
+// The contract lets through nothing but a REST path and GraphQL's one address.
 const asRaw = (path: string) =>
   path.startsWith(REST)
     ? { params: { raw: path.slice(REST.length) }, path: `${REST}{+raw}` }
-    : { path };
+    : { path: GRAPHQL };
 
 const anything = (input: {
   readonly account?: string | undefined;

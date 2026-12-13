@@ -49,6 +49,11 @@ const GATES: readonly (readonly [string, string, readonly string[]])[] = [
     "node",
     ["scripts/on-behalf-baseline.ts", "--since", "origin/main"],
   ],
+  [
+    "the request-path list",
+    "node",
+    ["scripts/request-paths-pending.ts", "--since", "origin/main"],
+  ],
   ["typecheck", "pnpm", ["typecheck"]],
 ];
 
