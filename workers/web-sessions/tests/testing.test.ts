@@ -125,7 +125,7 @@ await test("a read run returns what the page shows", async () => {
   assert.equal(h.tabs.open, 0, "the tab was closed");
 });
 
-await test("a write run without approval stops at the preview and returns its digest", async () => {
+await test("a write run without approval stops at the preview and returns what it read, with no digest", async () => {
   const { orders, pages } = shopPages();
   const h = await withWebSessions(shop, pages);
   const result = await h.run(
@@ -134,6 +134,7 @@ await test("a write run without approval stops at the preview and returns its di
   await h.close();
   assert.ok(result._tag === "Success", String(result));
   assert.equal(result.success.stopped, "preview");
+  assert.equal("previews" in result.success, false, "no digest to pass back");
   assert.deepEqual(result.success.results.order, {
     currency: "CHF",
     items: "2 items",

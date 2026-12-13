@@ -212,7 +212,8 @@ const LISTED = layersWithoutBackend(root);
 
 /**
  * A package's `testing` entry is a stand-in for tests (AGENTS.md): a worker's own code never
- * imports one, except its own testing entry (src/testing.ts and what it alone uses).
+ * imports one, its types included, except its own testing entry (src/testing.ts and what it alone
+ * uses); and imports no module it names only while it runs, which this cannot read.
  */
 const standInImports = (dir: string): string[] =>
   tsFiles(path.join(dir, "src"))
@@ -221,15 +222,22 @@ const standInImports = (dir: string): string[] =>
         !/^src[/\\]testing(?:\.ts$|[/\\])/u.test(path.relative(dir, file))
     )
     .flatMap((file) =>
-      importsIn(readFileSync(file, "utf-8"), file)
-        .flatMap((i) => (i.dynamic || i.typeOnly ? [] : [i.specifier]))
-        .filter(
-          (spec) => !spec.startsWith(".") && /\/testing(?:\/|$)/u.test(spec)
-        )
-        .map(
-          (spec) =>
-            `${path.relative(dir, file)} imports ${spec}, a stand-in for tests. Fix: import it only from tests/`
-        )
+      importsIn(readFileSync(file, "utf-8"), file).flatMap((i) => {
+        const at = `${path.relative(dir, file)}:${i.line}`;
+        // A module named while the worker runs could be a stand-in: it is not taken unread.
+        if (i.dynamic) {
+          return [
+            `${at} imports a module it names only while it runs, which could be a stand-in for tests. Fix: import it by a literal name`,
+          ];
+        }
+        // Its types too: a stand-in's shapes are the tests', not the worker's.
+        return !i.specifier.startsWith(".") &&
+          /\/testing(?:\/|$)/u.test(i.specifier)
+          ? [
+              `${at} imports ${i.specifier}${i.typeOnly ? "'s types" : ""}, a stand-in for tests. Fix: import it only from tests/`,
+            ]
+          : [];
+      })
     );
 
 /** The source files of the worker in `dir`, its contracts left out. */

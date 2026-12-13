@@ -57,10 +57,25 @@ const REASONS = new Map([
   ],
 ]);
 
-/** Where Connect keeps an account's session, and who reads it; creates its empty secret. */
+/**
+ * Where Connect keeps an account's session, and who reads it; creates its empty secret. The name
+ * is the one Connect returns; one other than the name every read finds it by is refused, so a
+ * session is never saved where the next read would not look.
+ */
 const placeOf = (site: string, account: string, operation: string) =>
   call(webSession, { account, site }).pipe(
-    Effect.mapError((e) => failed(operation, REASONS.get(e._tag) ?? e.message))
+    Effect.mapError((e) => failed(operation, REASONS.get(e._tag) ?? e.message)),
+    Effect.flatMap(({ consumers, secret }) => {
+      const name = secret.replace(/^secret:\/\//u, "");
+      return name === connectName(site, account)
+        ? Effect.succeed({ consumers, name })
+        : Effect.fail(
+            failed(
+              operation,
+              "Connect keeps this account's session under another name than web-sessions reads it by; nothing was saved"
+            )
+          );
+    })
   );
 
 /** Replaces the session if it still holds `expected`; fails when it changed or is gone. */
@@ -70,7 +85,7 @@ const swap = (
   expected: string,
   value: string,
   operation: string,
-  known?: { readonly consumers: readonly string[] }
+  known?: { readonly consumers: readonly string[]; readonly name: string }
 ) =>
   Effect.gen(function* replace() {
     // The secret is there, so asking for its place brings nothing into being.
@@ -78,7 +93,7 @@ const swap = (
     const { swapped } = yield* call(compareAndSet, {
       consumers: place.consumers,
       expected,
-      name: connectName(site, account),
+      name: place.name,
       value,
     }).pipe(Effect.mapError((e) => failed(operation, e.message)));
     return swapped;
@@ -97,6 +112,16 @@ export const connectSessions: Layer.Layer<Sessions, never, IIIWorker> =
         engineSessions
       );
       const provide = Effect.provideContext(engine);
+      // A session saved before Connect kept them, in web-sessions' own secret: deleted when its
+      // account signs in again or is forgotten, so none is left behind for an account Connect has.
+      const leftover = (site: string, account: string) =>
+        own
+          .remove(site, account)
+          .pipe(
+            Effect.catchTag("StoreFailed", ({ reason }) =>
+              Effect.logWarning(`left a session from before Connect: ${reason}`)
+            )
+          );
       return Sessions.of({
         read: (site, account) =>
           account === GUEST
@@ -119,6 +144,7 @@ export const connectSessions: Layer.Layer<Sessions, never, IIIWorker> =
           account === GUEST
             ? own.remove(site, account)
             : Effect.gen(function* forget() {
+                yield* leftover(site, account);
                 // Connect removes the secret before it calls forget: nothing is brought back.
                 const raw = yield* rawAt(
                   connectName(site, account),
@@ -145,6 +171,9 @@ export const connectSessions: Layer.Layer<Sessions, never, IIIWorker> =
                   options?.fresh === true
                     ? yield* placeOf(site, account, operation)
                     : undefined;
+                if (place !== undefined) {
+                  yield* leftover(site, account);
+                }
                 const raw = yield* rawAt(connectName(site, account), operation);
                 if (Option.isNone(raw)) {
                   return yield* failed(
