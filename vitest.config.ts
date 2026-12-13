@@ -3,16 +3,25 @@
 // runs in its own folder: that folder is Vitest's root and the tests' working directory, as it
 // was under `node --test`. Each test file runs in a process of its own (`forks`, `isolate`), so
 // what one file sets at load (the environment, iii-effect/private, signal handlers, child
-// processes) stays in it. The timeout stays Vitest's 5 seconds.
+// processes) stays in it.
 import path from "node:path";
 
 import { defineConfig } from "vitest/config";
+
+import { slowTests } from "./scripts/slow-tests.ts";
 
 export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
     isolate: true,
     pool: "forks",
+    // Every run prints the tests over 5 s (scripts/slow-tests.ts), so the ones that sit near the
+    // ceiling below stay in view and get faster one by one.
+    reporters: ["default", slowTests],
+    slowTestThreshold: 5000,
+    // One ceiling for every test, the counted allowance of landmines' no-flake-masking: node:test
+    // had none, and waitFor gives up at 30 s. A test of its own gets no timeout above it.
+    testTimeout: 30_000,
   },
   // What Vite's transform reads from a tsconfig, read from the root's for every file. The nearest
   // tsconfig of a file reached through a package's symlink (a page's ui/tsconfig.json, extending

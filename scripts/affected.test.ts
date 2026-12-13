@@ -40,26 +40,28 @@ await test("no package selected is one shard that runs the scripts' tests only",
   ]);
 });
 
-await test("packages are dealt by name into at most four shards, Python only where anki is", () => {
+await test("packages are dealt into at most six shards by their seconds, Python only where anki is", () => {
   const names = Array.from(
-    { length: 45 },
+    { length: 75 },
     (_, index) => `p${String(index).padStart(2, "0")}`
   );
-  const shards = shardsOf(["anki", ...names]);
-  assert.equal(shards.length, 4);
+  const shards = shardsOf(["anki", ...names], { anki: 60 });
+  assert.equal(shards.length, 6);
   assert.deepEqual(
     shards.map((shard) => shard.shard),
-    ["1 of 4", "2 of 4", "3 of 4", "4 of 4"]
+    ["1 of 6", "2 of 6", "3 of 6", "4 of 6", "5 of 6", "6 of 6"]
   );
   const dealt = shards.flatMap((shard) => shard.packages.split(" "));
   assert.deepEqual(dealt.toSorted(), ["anki", ...names].toSorted());
+  // The longest goes first, onto a shard without scripts/, and has it to itself.
   assert.deepEqual(
     shards.map((shard) => shard.python),
-    [true, false, false, false]
+    [false, true, false, false, false, false]
   );
+  assert.equal(shards[1]?.packages, "anki");
   assert.deepEqual(
     shards.map((shard) => shard.scripts),
-    [true, false, false, false]
+    [true, false, false, false, false, false]
   );
   assert.deepEqual(shardsOf(["b", "a", "c"]), shardsOf(["c", "a", "b"]));
 });

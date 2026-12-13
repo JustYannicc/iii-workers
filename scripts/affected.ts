@@ -6,13 +6,23 @@
 //   node scripts/affected.ts                  everything
 //   node scripts/affected.ts --since <ref>    what changed since the merge base with <ref>
 // In GitHub Actions it writes `everything`, `shards` and `workers` to $GITHUB_OUTPUT.
+// A shard runs its packages one at a time, each Vitest with the runner's cores to itself, so the
+// packages are dealt by how long their tests take (test-weights.json: seconds on CI's runners, one
+// package at a time, from a run's log groups; a package not listed counts as DEFAULT_SECONDS),
+// the longest first onto the shard with the least so far.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 
+import weights from "./test-weights.json" with { type: "json" };
+
 const root = path.resolve(import.meta.dirname, "..");
 const SHARD_SIZE = 10;
-const MAX_SHARDS = 4;
+const MAX_SHARDS = 6;
+// A package's seconds when test-weights.json does not list it, and the tests of scripts/.
+const DEFAULT_SECONDS = 3;
+const SCRIPTS_SECONDS = 5;
+const SECONDS: Readonly<Record<string, number>> = weights;
 // Packages whose tests need Python, installed by `pnpm --filter anki python`.
 const PYTHON_PACKAGES = new Set(["anki"]);
 const INSIDE_A_PACKAGE = /^(?:workers|packages)\/[^/]+\//u;
@@ -44,20 +54,41 @@ export interface Plan {
 export const touchesEverything = (files: readonly string[]): boolean =>
   files.some((file) => !INSIDE_A_PACKAGE.test(file));
 
-/** Sorted names dealt round-robin into at most MAX_SHARDS shards of about SHARD_SIZE; always one. */
-export const shardsOf = (names: readonly string[]): Shard[] => {
-  const sorted = [...names].toSorted();
+/**
+ * Names dealt into at most MAX_SHARDS shards of about SHARD_SIZE (always one), the longest-running
+ * first onto the shard with the fewest seconds so far; the first shard starts with scripts/.
+ */
+export const shardsOf = (
+  names: readonly string[],
+  seconds: Readonly<Record<string, number>> = SECONDS
+): Shard[] => {
   const count = Math.min(
     MAX_SHARDS,
-    Math.max(1, Math.ceil(sorted.length / SHARD_SIZE))
+    Math.max(1, Math.ceil(names.length / SHARD_SIZE))
   );
-  const groups: string[][] = Array.from({ length: count }, () => []);
-  for (const [index, name] of sorted.entries()) {
-    groups[index % count]?.push(name);
+  const secondsOf = (name: string) => seconds[name] ?? DEFAULT_SECONDS;
+  const longestFirst = [...names].toSorted(
+    (a, b) => secondsOf(b) - secondsOf(a) || a.localeCompare(b)
+  );
+  const groups: { names: string[]; seconds: number }[] = Array.from(
+    { length: count },
+    (_, index) => ({ names: [], seconds: index === 0 ? SCRIPTS_SECONDS : 0 })
+  );
+  for (const name of longestFirst) {
+    let [lightest] = groups;
+    for (const group of groups) {
+      if (lightest === undefined || group.seconds < lightest.seconds) {
+        lightest = group;
+      }
+    }
+    lightest?.names.push(name);
+    if (lightest !== undefined) {
+      lightest.seconds += secondsOf(name);
+    }
   }
   return groups.map((group, index) => ({
-    packages: group.join(" "),
-    python: group.some((name) => PYTHON_PACKAGES.has(name)),
+    packages: group.names.toSorted().join(" "),
+    python: group.names.some((name) => PYTHON_PACKAGES.has(name)),
     scripts: index === 0,
     shard: `${index + 1} of ${count}`,
   }));

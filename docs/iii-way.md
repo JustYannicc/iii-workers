@@ -360,8 +360,8 @@ Our tests run on Vitest and assert with `node:assert/strict`. Checked with a fix
 | `strict-msw`, `no-stale-render-assertion`, `no-project-max-workers`, `no-self-container-query` | correctness | on | Nothing here uses them yet. |
 | `no-test-doubles` | suspicious | on | Sees Vitest's `vi` and a global replaced with `Reflect.set` (one test does that on purpose and has the rule off); blind to `node:test`'s `mock`. |
 | `no-fixed-sleep` | suspicious | on | 1 counted: a window in which nothing may happen, with no event to wait for. |
-| `no-flake-masking` | suspicious | on | 5 counted: 4 in Effect's own suite, ported as it is; 1 bound on a test that hangs without a backoff (`node:test` has no default timeout, so it lowers one). |
-| `no-cold-start-in-test` | suspicious | on | 25 counted: the process is what those tests test (git, tar, a worker's exit code, its shutdown on SIGTERM). Its premise is Vitest's 5 s default budget, which `node:test` does not have. |
+| `no-flake-masking` | suspicious | on | 5 counted: 3 in Effect's own suite, ported as it is; 1 bound on a test that hangs without a backoff; and `vitest.config.ts`'s `testTimeout` of 30 s, the one ceiling for every test (`node:test` had none, and `waitFor` gives up at 30 s). A test over 5 s is printed as slow (`slowTestThreshold`) and listed by CI, to be made faster. |
+| `no-cold-start-in-test` | suspicious | on | 32 counted: the process is what those tests test (git, tar, a worker's exit code, its shutdown on SIGTERM). Its premise is Vitest's 5 s default budget; the ceiling here is 30 s, and a test over 5 s is printed as slow. |
 | `no-cold-import-in-test` | suspicious | on | 2 fixed (static imports), 2 counted: the import runs after the test sets the environment it reads. |
 | `no-imported-mutation` | suspicious | on | 3 counted: workflows under test read a switch the test flips. |
 | `no-elapsed-time-bound` | suspicious | on, **sees nothing of `node:assert`** | Reads `expect` only, so `assert.ok` on `Date.now()` passes it. |
