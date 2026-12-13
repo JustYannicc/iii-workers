@@ -50,6 +50,7 @@ export {
   CannotBuy,
   NeedsPerson,
   NeedsPersonApproval,
+  MaybeDone,
   NotAsAgreed,
   PageChanged,
   Payment,

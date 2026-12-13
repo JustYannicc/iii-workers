@@ -38,8 +38,8 @@ await test("a listed worker may drive it, also from a file that imports nothing 
 
 await test("a listed worker that no longer drives it must come off the list", () => {
   assert.match(
-    legacyProblems("audible", [{ path: "src/a.ts", text: newPath }]).join(","),
-    /audible no longer uses web-sessions' old write path\. Fix: take it off LEGACY/u
+    legacyProblems("linkedin", [{ path: "src/a.ts", text: newPath }]).join(","),
+    /linkedin no longer uses web-sessions' old write path\. Fix: take it off LEGACY/u
   );
 });
 

@@ -18,6 +18,8 @@ interface El {
   checked?: boolean;
   selected?: boolean;
   getAttribute: (n: string) => string | null;
+  setAttribute: (n: string, value: string) => void;
+  removeAttribute: (n: string) => void;
   closest: (css: string) => El | null;
   querySelector: (css: string) => El | null;
   querySelectorAll: (css: string) => Iterable<El>;
@@ -65,12 +67,28 @@ const run = <A>(what: string, f: () => Promise<A> | A) =>
 const checkedNow = (el: El) =>
   el.checked ?? el.getAttribute("checked") !== null;
 
+/** An option's value, as a form sends it: its `value`, else its text. */
+const optionValue = (option: El) =>
+  option.getAttribute("value") ?? (option.textContent ?? "").trim();
+
+/** A select's value, as a form sends it: its selected option's, else its first's. */
+const selectValue = (select: El) => {
+  const options = [...select.querySelectorAll("option")];
+  const chosen =
+    options.find((o) => o.getAttribute("selected") !== null) ?? options[0];
+  return chosen === undefined ? "" : optionValue(chosen);
+};
+
 /** A control's state now, as the page script reads its live property. */
 const liveState = (el: El, prop: NonNullable<Field["prop"]>) => {
   if (prop === "checked") {
     return String(checkedNow(el));
   }
-  return prop === "selected" ? String(el.selected ?? false) : (el.value ?? "");
+  if (prop === "selected") {
+    return String(el.selected ?? false);
+  }
+  // linkedom's select keeps no value: what `choose` marked selected is it.
+  return el.tagName === "SELECT" ? selectValue(el) : (el.value ?? "");
 };
 
 const fieldValue = (el: El | null, f: Field) => {
@@ -293,9 +311,18 @@ export const fakeBrowser = (
     };
 
     const submit = async (form: El) => {
-      const fields = [...form.querySelectorAll("input")].map(
-        (i): [string, string] => [i.getAttribute("name") ?? "", i.value ?? ""]
-      );
+      const fields = [
+        ...[...form.querySelectorAll("input")].map((i): [string, string] => [
+          i.getAttribute("name") ?? "",
+          i.value ?? "",
+        ]),
+        ...[...form.querySelectorAll("select")].map(
+          (select): [string, string] => [
+            select.getAttribute("name") ?? "",
+            selectValue(select),
+          ]
+        ),
+      ];
       const action = form.getAttribute("action") ?? url;
       await load(
         (form.getAttribute("method") ?? "get").toUpperCase(),
@@ -315,13 +342,20 @@ export const fakeBrowser = (
           if (el === null || el.tagName !== "SELECT") {
             return false;
           }
-          const opt = [...(el.options ?? [])].find(
-            (o) => o.value === option || norm(o.textContent) === norm(option)
+          // linkedom's select has no value to set: the chosen option is marked selected, as a
+          // form sends it.
+          const options = [...el.querySelectorAll("option")];
+          const opt = options.find(
+            (o) =>
+              optionValue(o) === option || norm(o.textContent) === norm(option)
           );
           if (opt === undefined) {
             return false;
           }
-          el.value = opt.value;
+          for (const o of options) {
+            o.removeAttribute("selected");
+          }
+          opt.setAttribute("selected", "");
           return true;
         }),
       click: (at) =>
