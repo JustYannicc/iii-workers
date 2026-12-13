@@ -5,11 +5,7 @@ import * as Effect from "effect/Effect";
 import { call, implement, serve } from "iii-effect";
 
 import { current, pick, refresh, target, view } from "./accounts.ts";
-import {
-  describeRunScriptLive,
-  prepareScriptLive,
-  runScriptLive,
-} from "./approved.ts";
+import { describeRunScriptLive, runScriptLive } from "./approved.ts";
 import { update } from "./choices.ts";
 import {
   accountClose,
@@ -219,7 +215,6 @@ export const functions = serve(
   setProductionLive,
   checkAccessLive,
   getTasksLive,
-  prepareScriptLive,
   runScriptLive,
   describeRunScriptLive,
   signInLive,

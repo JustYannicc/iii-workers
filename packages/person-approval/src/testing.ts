@@ -166,3 +166,21 @@ export const engineInfo = (gate: boolean) =>
         ),
       })
   );
+
+/**
+ * The contract as it will be once its route is built: the same, without `refuses`. A test serves
+ * the route's code on it before the route is turned on, since `implement` takes only `refusing`
+ * for a contract that says `refuses`. A worker's own code never imports this entry
+ * (`pnpm check:worker`). An administering write has no route to build yet, so it throws.
+ */
+export const asBuilt = <I, O, E>(
+  spec: FunctionSpec<I, O, E>
+): FunctionSpec<I, O, E> => {
+  if (spec.onBehalf === "administers") {
+    throw new Error(
+      `${spec.id}: an administering write refuses until a decider's own call exists; there is no built route to test`
+    );
+  }
+  const { refuses: _refuses, ...built } = spec;
+  return built;
+};

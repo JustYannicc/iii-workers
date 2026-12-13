@@ -39,6 +39,8 @@ export const placeOrderLive = implement(
 );
 ```
 
+`implement` holds the same at run time: `refusing` marks the handler it builds for its contract, and `implement` throws for any other handler of a contract that says `refuses`, a wrapper of `refusing`'s handler or one built for another contract included; `serve` fails for an implementation of one that `implement` did not build. The mark is kept inside `iii-effect` (`markRefusing`), so it stops a mistake, not code that means to get past it: anything in the process can call `markRefusing`, which `pnpm check:worker` refuses in a worker's source.
+
 `pnpm check:worker` accepts no other handler for it, and fails one whose source calls another worker (`call`), `thePerson`, an approval or a backend client (`service.send`, `fetch`, `HttpClient`, `session.run`, …). It reads the handler's own text, so it catches what the handler does directly, not what a function it calls does out of sight. It keeps its mark, its `NeedsPersonApproval` failure and its describe line, so building the route means removing `refuses` and adding the call, which the check then requires. The check fails a function that has both. `refuses` stays in the source: the engine's registration shows the mark (`on_behalf`), not the refusal, which the function answers when called.
 
 ## Administers
@@ -46,11 +48,11 @@ export const placeOrderLive = implement(
 Some writes cannot be bounded by any approval of one call: running arbitrary code with an account's rights (`aws::script::run`), replacing a whole system's setup (`home::backups::restore`), changing who else may use a system, other people's accounts (`home::users::manage`). Showing the person one describe line does not tell them what they agree to. Such a write is `onBehalf: "administers"`:
 
 - it is never reachable through an agent, whatever the receipt: its id is in agent-guard's `DEFAULT_DENY`, and its worker's `iii-permissions.yaml` denies it with a `!<id>` rule before anything allows it;
-- until a decider's own call can be told apart from one an agent released, it always refuses: `defineFunction` throws when it lacks `refuses: "…"`, and it is served by `refusing(<contract>, …)` alone;
+- until a decider's own call can be told apart from one an agent released, it always refuses: `defineFunction` throws when it lacks `refuses: "…"`, and it is served by `refusing(<contract>, …)` alone, which `implement` and `serve` hold at run time as for any `refuses` (above);
 - `requirePersonApproval` on it fails with `NeedsPersonApproval`, `reason: "administers_not_for_agents"`, before it asks the gate, so it spends no receipt, even with `GateStandIn` set to allow;
 - like a spend, send or physical act, it keeps `NeedsPersonApproval` among its failures and a describe line (`approvalDescribe`), so the gate can show it once it may be asked.
 
-`pnpm check:worker` holds all four.
+`pnpm check:worker` holds all four; `defineFunction`, `implement`, `serve` and `requirePersonApproval` hold the second and third at run time.
 
 ## The proof
 
@@ -165,6 +167,8 @@ It needs no `NeedsPersonApproval` failure or describe line of its own: the perso
 
 `person-approval/testing` has `GateStandIn`, approval-gate with receipts standing in: serve its `consume`, and `gate.allow(spec, input, session)` when the test's person allows a call. When they say no, `gate.decide("person_denies", session, spec.id, args)`, with the arguments as the call carries them. A deny leaves no receipt, as at the gate (`approval::resolve` issues one only for an allow), so `approval::receipt::consume` answers `no_allow` and the function fails with `NeedsPersonApproval`, `reason: "not_allowed"`, and does nothing: the reason a real engine gives. The gate's answer cannot tell a deny from a hold still waiting (or a rule, a grant or mode `full`), so neither can a worker: `not_allowed` is all a test of "the person said no" can assert. On an engine a denied call does not reach the function at all: the harness hands the agent the denial instead. Calls go through the real `requirePersonApproval`, so an approved one returns a real proof. It behaves as the gate does: a hold, a person's deny, an allow rule, a grant and mode `full` leave no receipt (`gate.decide(mode, …)`), and it keys receipts by the gate's own digest of the arguments, so a test passes only if the gate would let the call through. The gate's own side is covered by its tests in the fork.
 
+A route that is written but not turned on yet (its contract still says `refuses`) is tested on `asBuilt(<contract>)`, the same contract without `refuses`, since `implement` takes only `refusing` for the contract as it is: `serve(implement(asBuilt(placeOrder), placeOrderOnceBuilt))`. Calls still go through the real contract (`call(placeOrder, …)`, same id). An administering write has no route to build, so `asBuilt` throws for one. A worker's own code never imports `person-approval/testing`, so the worker it serves stays refusing.
+
 ## API
 
 | Export | What it is |
@@ -175,7 +179,7 @@ It needs no `NeedsPersonApproval` failure or describe line of its own: the perso
 | `shownInFull(arguments)` | Whether approval-gate's card shows all of them |
 | `quotes({ scope, minutes })`, `QuoteRefused`, `QuoteReason` | The quote half: `offer`, `spend`, `sweep` |
 | `thePerson({ service })`, `NoPerson` | Who the account the call acts for belongs to, from Connect |
-| `refusing(spec, refusal)` | The handler of a contract marked `refuses`: why on the wide event, then the refusal |
+| `refusing(spec, refusal)` | The handler of a contract marked `refuses`: why on the wide event, then the refusal. Marked for `spec`, so `implement` takes no other handler for it |
 | `GateStandIn` (`person-approval/testing`) | approval-gate with receipts, for a worker's tests |
 | `consumeReceipt` | The contract of `approval::receipt::consume` |
 | `describeId(spec)`, `describeContract(spec)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation |

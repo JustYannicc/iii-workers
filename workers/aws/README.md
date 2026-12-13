@@ -1,6 +1,6 @@
 # aws
 
-Your AWS accounts on the engine through IAM Identity Center: the accounts and roles your access portal assigns you, which of them are production, a default, the status of AWS's long-running tasks through AWS's managed MCP server, and scripts worked out and put in words for a person, which no agent runs. It holds no credential. The portal sign-in belongs to [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). Each request to AWS goes through `connect::request`, and connect signs it as the role the call chose, so the role's keys never reach this worker. The account and role picker is a page in iii's console, and a change in what a sign-in may use is an event.
+Your AWS accounts on the engine through IAM Identity Center: the accounts and roles your access portal assigns you, which of them are production, a default, the status of AWS's long-running tasks through AWS's managed MCP server, and a script function that no agent runs. It holds no credential. The portal sign-in belongs to [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). Each request to AWS goes through `connect::request`, and connect signs it as the role the call chose, so the role's keys never reach this worker. The account and role picker is a page in iii's console, and a change in what a sign-in may use is an event.
 
 Connect signs a person in to AWS through IAM Identity Center and signs each request to AWS's MCP server with SigV4, as the role a call names ([what connect does](#what-connect-does-and-what-it-does-not)). A connect without that refuses the worker's description, and every function that reaches AWS then refuses with `ConnectNotReady`, saying so.
 
@@ -10,7 +10,7 @@ Connect signs a person in to AWS through IAM Identity Center and signs each requ
 iii call compose::add worker=aws worker=connect
 ```
 
-It also needs iii's `state` worker (the saved choices and prepared scripts) and `cron` (the scheduled check).
+It also needs iii's `state` worker (the saved choices) and `cron` (the scheduled check).
 
 ## Quickstart
 
@@ -24,10 +24,6 @@ iii call aws::accounts::list account=work
 iii call aws::access::check account=work aws_account=sandbox role=ReadOnly
 # { "works": true, "text": ["AWS's MCP server offers 8 tools to this role."], … }
 
-iii call aws::script::prepare account=work aws_account=sandbox role=ReadOnly region=us-east-1 \
-  'arguments={"code":"await call_boto3(service_name=\"s3\", operation_name=\"ListBuckets\", params={})"}'
-# { "approval": { "quote": "…", "aws_account_id": "123456789012", "region": "us-east-1", "role": "ReadOnly", … },
-#   "summary": "In AWS account sandbox (123456789012, not marked as production) as role ReadOnly, Region us-east-1, through the sign-in work: run await call_boto3(…). Its output returns to the caller." }
 ```
 
 `aws::script::run` refuses every call for now ([below](#a-script-administers)): the person runs the script themselves in AWS, as that role.
@@ -40,7 +36,6 @@ Entry `aws` in iii's configuration worker. Change it with `configuration::set`; 
 | --- | --- | --- |
 | `production_words` | `["prod", "production"]` | An AWS account whose name contains one of these as a word of its own (`shop-prod`, `ShopProd`) starts out marked as production. A mark a person sets wins over the name |
 | `tool_call_minutes` | `15` | How long a call to AWS's MCP server may take before the worker stops waiting. A call that gets no answer may still have run, and its failure says so |
-| `approval_minutes` | `30` | How long a prepared script is kept |
 | `check_every_hours` | `6` | How often each sign-in's accounts and roles are read again, raising `aws::on-accounts-changed` for what changed |
 
 ```json
@@ -48,7 +43,7 @@ Entry `aws` in iii's configuration worker. Change it with `configuration::set`; 
   "id": "aws",
   "value": {
     "production_words": ["prod", "production", "live"],
-    "approval_minutes": 15
+    "check_every_hours": 12
   }
 }
 ```
@@ -63,13 +58,13 @@ Nobody registers an OAuth app: Identity Center registers a public client for eac
 
 ## What a person can do in AWS
 
-What this worker covers is the IAM Identity Center access portal and AWS's managed MCP server. Everything else in AWS is a Python script that calls AWS's APIs as the role the person chose, as far as that role allows: `aws::script::prepare` works out exactly what would run and says it in words, and `aws::script::run`, which would run it, refuses every call for now ([below](#a-script-administers)). Every function takes `account`, the name of a connected sign-in, and uses the default one without it. The AWS account a call acts in is `aws_account` (its twelve-digit id or its name, in any case), and `role` is a role assigned to you there.
+What this worker covers is the IAM Identity Center access portal and AWS's managed MCP server. Everything else in AWS is a Python script that calls AWS's APIs as the role the person chose, as far as that role allows: `aws::script::run`, which would run it, refuses every call for now, so the person runs it themselves in AWS ([below](#a-script-administers)). Every function takes `account`, the name of a connected sign-in, and uses the default one without it. The AWS account a call acts in is `aws_account` (its twelve-digit id or its name, in any case), and `role` is a role assigned to you there.
 
 | Through the API | Through another route              | Not possible |
 | --------------- | ---------------------------------- | ------------ |
-| 10              | 4, each refusing with `NotOffered` | 9            |
+| 9               | 4, each refusing with `NotOffered` | 9            |
 
-**Through the API (10)**, each through connect's AWS sign-in:
+**Through the API (9)**, each through connect's AWS sign-in:
 
 | Capability | Function |
 | --- | --- |
@@ -79,7 +74,6 @@ What this worker covers is the IAM Identity Center access portal and AWS's manag
 | Save a default account and role for reads, or clear it | `aws::default::set` |
 | Mark an account as production, or not | `aws::production::set` |
 | Check that a role works: an MCP session as it, listing the server's tools, running none | `aws::access::check` |
-| Work out a script for one account, role and Region, and say in words exactly what it would run | `aws::script::prepare` |
 | Follow a script that is still running | `aws::tasks::get` |
 | Sign in through the access portal | `aws::sign-in` |
 | Sign in again, or sign out | connect: `connect::accounts::sign-in`, `connect::accounts::remove` |
@@ -128,11 +122,11 @@ AWS sends nothing when assignments change, so the check reads again at the pace 
 
 A script does anything its role may in the organization's account: no line describing one call tells the person what they would agree to. So `aws::script::run` is marked `onBehalf: "administers"` ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)): it is never reachable through an agent, whatever a person allowed, and it refuses every call with `NotOffered` until a decider's own call can be told apart from one an agent released. It is in agent-guard's default deny list and denied first in [`iii-permissions.yaml`](iii-permissions.yaml). It asks nobody and reaches nothing: its handler is person-approval's `refusing`.
 
-Its contract keeps what it would take, as its whole input, an approval `aws::script::prepare` offered: the sign-in, the account id and name, its production mark, the role, the Region and the script's arguments. It keeps a describe line too, `aws::script::run::describe`, saying where, as whom and in which Region first, then the script itself (its `code`), the names of any other arguments, and where its output goes ("In AWS account shop-prod (111122223333, marked as PRODUCTION) as role ReadOnly, Region us-east-1, through the sign-in work: run print(1). Its output returns to the caller."); prepare returns the same line as `summary`, which the person can read before running the script in AWS themselves.
+Its contract keeps what it would take, as its whole input, exactly what a person would approve: the sign-in, the account id and name, its production mark, the role, the Region and the script's arguments. It keeps a describe line too, `aws::script::run::describe`, saying where, as whom and in which Region first, then the script itself (its `code`), the names of any other arguments, and where its output goes ("In AWS account shop-prod (111122223333, marked as PRODUCTION) as role ReadOnly, Region us-east-1, through the sign-in work: run print(1). Its output returns to the caller.").
 
-**The person sees the whole script.** approval-gate's card shows each string of a held call up to 256 characters and hides values under names it reads as credentials. `aws::script::prepare` refuses with `NotShownWhole` arguments it would not show whole, and with `HiddenCharacters` a script holding a character a person cannot see or one that reorders what they read (zero-width marks, bidirectional controls, tags, any format or default-ignorable character). Right-to-left letters (Hebrew, Arabic) are allowed and still move the punctuation around them on a left-to-right line, so a script that uses them reads differently from how it runs; ask for it without them.
+An earlier version also had a function that worked out such an approval and kept it in iii's state for `aws::script::run` to take. Nothing can use one while the run refuses every call, so it is gone; the scheduled check drops the approvals it left in state (`approvals_dropped` on its wide event). When a decider's own call exists, the run is built again around it.
 
-**Credentials.** Arguments that hold what looks like an AWS access key id, a secret access key or a session token are refused with `CredentialInArguments` before anything is prepared or sent. In answers and in the reasons of failures, a secret key, a session token and a presigned link's signature are withheld as `[withheld]`: a JSON field by its name (`SecretAccessKey`, `SessionToken`, `secret_key`, …), text by `name = value` or `--name value`, and a link by its `X-Amz-Signature` and `X-Amz-Security-Token`. It is a pattern match: a value printed split, encoded or reversed is not caught, which is one more reason a script is never run for an agent.
+**Credentials.** Arguments that hold what looks like an AWS access key id, a secret access key or a session token are refused with `CredentialInArguments` before anything is sent (`aws::tasks::get`). In answers and in the reasons of failures, a secret key, a session token and a presigned link's signature are withheld as `[withheld]`: a JSON field by its name (`SecretAccessKey`, `SessionToken`, `secret_key`, …), text by `name = value` or `--name value`, and a link by its `X-Amz-Signature` and `X-Amz-Security-Token`. It is a pattern match: a value printed split, encoded or reversed is not caught, which is one more reason a script is never run for an agent.
 
 ## The console page
 
@@ -140,7 +134,7 @@ The worker adds an **AWS** page to iii's console, the way a stock worker does. `
 
 ## Permissions
 
-[`iii-permissions.yaml`](iii-permissions.yaml) lets agents read and refresh the accounts, run the check, set the default, check access, read a task's status, prepare an approval, describe one (`aws::script::run::describe`) and get the sign-in link: none of these changes anything in AWS. Marking an account as production is left out, so `approval-gate` holds it for a person. Running a script is denied first: it administers (above). The refusing functions are allowed: they are marked read-only, change nothing, and an agent learns from them why and what route there is. `aws::on-accounts-changed`, `aws::ui-content` and `aws::on-config-change` are denied to agents. Every function an agent calls that reaches AWS or changes a choice tells iii's rules whether it reads or writes and for which sign-in (the contract's `guard` facts); the scheduled check, which the schedule adapter builds, states none.
+[`iii-permissions.yaml`](iii-permissions.yaml) lets agents read and refresh the accounts, run the check, set the default, check access, read a task's status, read the line a held run would show (`aws::script::run::describe`) and get the sign-in link: none of these changes anything in AWS. Marking an account as production is left out, so `approval-gate` holds it for a person. Running a script is denied first: it administers (above). The refusing functions are allowed: they are marked read-only, change nothing, and an agent learns from them why and what route there is. `aws::on-accounts-changed`, `aws::ui-content` and `aws::on-config-change` are denied to agents. Every function an agent calls that reaches AWS or changes a choice tells iii's rules whether it reads or writes and for which sign-in (the contract's `guard` facts); the scheduled check, which the schedule adapter builds, states none.
 
 ## Observability
 
@@ -181,7 +175,7 @@ The missing piece is an `auth` kind that asks a function to sign each request (m
 | `src/connect.ts` | What the worker asks of connect: its description, and `connect::request` with `sign` and `headers` |
 | `src/portal.ts`, `src/mcp.ts`, `src/send.ts`, `src/run.ts` | The access portal's two listings; one tool call over MCP's Streamable HTTP transport; one request through connect |
 | `src/accounts.ts`, `src/choices.ts`, `src/check.ts` | The listing, the marks and the default, choosing a call's target, and the scheduled check |
-| `src/approvals.ts`, `src/approved.ts` | Approvals offered, kept and used once; the script, on person-approval's receipt, and the line approval-gate shows with it |
+| `src/approvals.ts`, `src/approved.ts` | The script function, refusing (person-approval's `refusing`), and the line approval-gate would show with it |
 | `src/credentials.ts` | Refusing credentials in arguments, withholding them from answers |
 | `src/settings.ts`, `src/index.ts` | The settings; serving the functions, the scheduled check and the page, with function payloads kept out of traces (`iii-effect/private`) |
 | `src/functions.ts`, `ui/` (`ui/src/state.ts`, `ui/src/page.tsx`) | The handlers; the console page and its atoms |

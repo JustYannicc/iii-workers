@@ -7,7 +7,7 @@ import { defineSettings } from "iii-effect";
 
 export const settings = defineSettings({
   description:
-    "How the aws worker marks accounts as production, how long approvals and calls to AWS's MCP server last, and how often it looks for changed access.",
+    "How the aws worker marks accounts as production, how long calls to AWS's MCP server last, and how often it looks for changed access.",
   schema: Schema.Struct({
     production_words: Schema.Array(
       Schema.String.check(Schema.isPattern(/^[a-z0-9]{2,32}$/u))
@@ -27,14 +27,6 @@ export const settings = defineSettings({
           "How long a call to AWS's MCP server (a script, a read) may take before the worker stops waiting. A call that runs out may still have run in AWS, and says so.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(15))),
-    approval_minutes: Schema.Int.check(
-      Schema.isBetween({ maximum: 1440, minimum: 1 })
-    )
-      .annotate({
-        description:
-          "How long a prepared script's approval may wait for a person before it must be prepared again.",
-      })
-      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(30))),
     check_every_hours: Schema.Int.check(
       Schema.isBetween({ maximum: 168, minimum: 1 })
     )

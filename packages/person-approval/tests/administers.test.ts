@@ -21,9 +21,21 @@ const runScript = defineFunction({
   refuses: "no single approval bounds what a script may do",
 });
 
+// `implement` takes only `refusing` for runScript, so a handler that asks anyway is written for a
+// stand-in contract: it asks for runScript, as a handler that ignored the mark would, and the
+// refusal must still hold.
+const askAnyway = defineFunction({
+  description:
+    "Asks for an approval of cloud::script::run, and runs the script on it.",
+  error: NeedsPersonApproval,
+  id: "cloud::script::ask",
+  input: runScript.input,
+  onBehalf: "nobody_else",
+  output: runScript.output,
+});
+
 const ran: string[] = [];
-// Asks anyway, as a handler that ignored the mark would: the refusal must still hold.
-const runScriptLive = implement(runScript, (input) =>
+const askAnywayLive = implement(askAnyway, (input) =>
   Effect.gen(function* running() {
     yield* requirePersonApproval(runScript);
     ran.push(input.code);
@@ -37,9 +49,9 @@ const fromSession = { metadata: { __harness_session: "s_1" } };
 
 const run = async (caller: string) =>
   await Effect.runPromise(
-    Effect.result(call(runScript, script, fromSession)).pipe(
+    Effect.result(call(askAnyway, script, fromSession)).pipe(
       Effect.provide(
-        serve(runScriptLive, gate.consume, engineInfo(true)).pipe(
+        serve(askAnywayLive, gate.consume, engineInfo(true)).pipe(
           Layer.provideMerge(testLayer({ caller: { worker: caller } }))
         )
       )

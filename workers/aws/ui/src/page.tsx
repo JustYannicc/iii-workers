@@ -256,9 +256,9 @@ const Listing = ({
         ))}
       </ul>
       <p className="aws-ui-quiet">
-        A script runs only once you allow it in iii&rsquo;s approvals, for the
-        exact account, role, production mark and script it shows, and only once.
-        Production marks follow the account id, so a rename keeps them.
+        No script is run from here, whatever is allowed: you run one yourself in
+        AWS, as the role. Production marks follow the account id, so a rename
+        keeps them.
       </p>
     </>
   );

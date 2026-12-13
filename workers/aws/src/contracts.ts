@@ -31,9 +31,7 @@ export {
   CredentialInArguments,
   Failure,
   McpError,
-  NotShownWhole,
   Ran,
-  HiddenCharacters,
   ServiceUnavailable,
   SignInRequired,
   Target,
@@ -58,8 +56,6 @@ export {
   Approval,
   CallResult,
   describeRunScript,
-  Prepared,
-  prepareScript,
   runScript,
 } from "./approval-contracts.ts";
 export { NeedsPersonApproval } from "person-approval/contract";

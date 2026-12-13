@@ -14,7 +14,7 @@ import { CallFailed, call, decide, guard, implement, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 import { describeContract } from "person-approval/contract";
-import { GateStandIn } from "person-approval/testing";
+import { asBuilt, GateStandIn } from "person-approval/testing";
 import type { Mode } from "person-approval/testing";
 import { test } from "vitest";
 
@@ -343,11 +343,11 @@ test("the person deciding reads what each write would do, and for which account"
 
 test("a write's contract goes through requirePersonApproval: an exact allow is spent once", async () => {
   // The handlers refuse before this line runs, so the test runs it on patreon::payments::create's
-  // own contract with the refusal out of the way.
+  // own contract with the refusal out of the way (`asBuilt`).
   gate.clear();
   const input = { campaign_id: "101" };
   gate.allow(pay, input, "s_1");
-  const approved = implement(pay, () =>
+  const approved = implement(asBuilt(pay), () =>
     Effect.gen(function* approvedPay() {
       yield* requirePersonApproval(pay);
       return {

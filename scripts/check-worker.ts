@@ -66,6 +66,7 @@ import { onBehalfProblems, unmarkedWrites } from "./on-behalf.ts";
 import type { ActsFor } from "./on-behalf.ts";
 import { pathTemplateProblems } from "./path-templates.ts";
 import { RAISE_PENDING } from "./raise-pending.ts";
+import { refusingMarkProblems } from "./refusing-rule.ts";
 import { PENDING_FILE, readPending } from "./request-paths-pending.ts";
 import { requestPathProblems } from "./request-paths.ts";
 import { importsOf as importsIn } from "./source-tree.ts";
@@ -614,6 +615,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...jsonWriteProblems(name, acts, sources),
     ...kitProblems(name, sources),
     ...standInImports(dir),
+    ...refusingMarkProblems(sources),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),
     ...sweepProblems(sweeps, read("iii-permissions.yaml")),
     ...credentialProblems({
