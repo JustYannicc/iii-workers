@@ -1,6 +1,7 @@
 // What a person reads on approval-gate's card when an agent asks to act on luma.com for them: one
-// line with what happens, on which sign-in, for how much, and the words the page showed, which
-// are exactly what the call carries.
+// line with what happens, on which sign-in, for how much, then the words the page showed, which
+// are exactly what the page must show again right before the step that acts, and what the call
+// asked for, which the page does not show.
 import { implementDescription } from "person-approval";
 
 import {
@@ -11,31 +12,33 @@ import {
   describeRegister,
   describeUnfollow,
 } from "./contracts.ts";
-import { ASKED } from "./pages.ts";
+import type { Shown } from "./contracts.ts";
+import { fieldsOf } from "./pages.ts";
+
+const pairs = (record: Readonly<Record<string, string | null>>) =>
+  Object.entries(record)
+    .map(([key, value]) => `${key}: ${value ?? "(nothing)"}`)
+    .join("; ");
 
 /** What the person reads on approval-gate's card: what, on which sign-in, for how much. */
 const line = (
   what: string,
   input: {
     readonly account?: string | undefined;
-    readonly shows: Readonly<Record<string, string>>;
-    readonly total: number;
+    readonly asked: Readonly<Record<string, string>>;
+    readonly shows: Shown;
   }
 ) => {
   const on =
     input.account === undefined
       ? "the default Luma sign-in"
       : `Luma sign-in ${input.account}`;
-  // From the call rather than the page: which event or calendar, how many, the answers, the guest.
-  const asked = new Set<string>(ASKED);
-  const part = (fromCall: boolean) =>
-    Object.entries(input.shows)
-      .filter(([key]) => asked.has(key) === fromCall)
-      .map(([key, value]) => `${key}: ${value}`)
-      .join("; ");
+  const fields = fieldsOf(input.shows);
   const cost =
-    input.shows.total === undefined ? "" : `, charging ${input.shows.total}`;
-  return `${what} as ${on}${cost}. The page shows: ${part(false)}. Asked for: ${part(true)}`;
+    fields.total === undefined || fields.total === null
+      ? ""
+      : `, paying ${fields.total} (checkout's total)`;
+  return `${what} as ${on}${cost}. Nothing is done unless luma.com shows exactly these again before it acts (the host, calendar or guest, and checkout's total, right before the click that acts): ${pairs(fields)}. Asked for: ${pairs(input.asked)}`;
 };
 
 export const describeRegisterLive = implementDescription(

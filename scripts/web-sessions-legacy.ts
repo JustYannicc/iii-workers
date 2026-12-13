@@ -8,7 +8,7 @@ import type { Node } from "@babel/types";
 import { nameOf, nodesWithin, placeOf, treeOf } from "./source-tree.ts";
 
 /** The workers on the old path. Remove a worker when it moves; never add one. */
-export const LEGACY: readonly string[] = ["linkedin", "luma"];
+export const LEGACY: readonly string[] = ["linkedin"];
 
 /** Every worker that was ever on the list; the list stays within it. */
 export const EVER: readonly string[] = ["audible", "linkedin", "luma"];

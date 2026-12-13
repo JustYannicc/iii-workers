@@ -1,12 +1,15 @@
 // The guest's actions and check-in, on luma.com's own pages through web-sessions. An action runs
-// twice: luma::prepare goes as far as what the person is to approve and keeps a quote; the action's own
-// function spends that quote only on the person's recorded allow of that very call, then runs
-// the same steps again, which web-sessions lets act only while the page still shows what was
-// approved. Nothing here sees the session, a cookie or a card.
+// twice: luma::prepare runs its steps up to the one that acts, keeps a quote and returns what the
+// page showed; the action's own function spends that quote only on the person's recorded allow of
+// that very call, then builds the write from the facts the person approved (its own arguments,
+// through web-sessions' approvedWrite) and runs the same steps again, which web-sessions lets act
+// only while the page shows exactly those facts right before the step that acts. Nothing here sees
+// the session, a cookie or a card.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { quotes } from "person-approval";
 import type { ApprovalSpec, PersonApproved } from "person-approval";
+import type { MaybeDone, Step } from "web-sessions/site";
 
 import {
   accountSettings,
@@ -18,6 +21,7 @@ import {
   OutcomeUnknown,
   prepare,
   register,
+  Shown,
   unfollow,
   UnexpectedPage,
 } from "./contracts.ts";
@@ -27,13 +31,17 @@ import {
   actionSteps,
   AFTER,
   centsOf,
+  fieldsOf,
+  isOneClick,
   PlanSchema,
-  PREVIEW,
-  totalText,
+  readBackSteps,
+  readsFree,
 } from "./pages.ts";
-import type { Plan, ASKED } from "./pages.ts";
+import type { After, Plan } from "./pages.ts";
+import { readForm } from "./reads.ts";
 import { actOn, parse, runOn, Said, said, who } from "./run.ts";
 import { settings } from "./settings.ts";
+import { luma } from "./site.ts";
 
 /** Quotes for actions, in a state scope of their own, good for the quoteMinutes setting. */
 export const store = quotes({
@@ -51,136 +59,229 @@ const SPEND: Readonly<Record<Action, { readonly id: string }>> = {
   unfollow,
 };
 
-/** What a quote keeps for its action: the steps' plan and the preview's digest, signed with it. */
+/** What a quote keeps for its action: the steps' plan, and the sign-in the preview ran as. */
 const Kept = Schema.fromJsonString(
-  Schema.Struct({
-    plan: PlanSchema,
-    previews: Schema.Record(Schema.String, Schema.String),
-  })
+  Schema.Struct({ account: Schema.String, plan: PlanSchema })
 );
 const decodeKept = Schema.decodeUnknownEffect(Kept);
 const encodeKept = Schema.encodeSync(Kept);
 
-/** What a preview read: each field's text, or nothing. */
-const PreviewRead = Schema.Struct({
-  [PREVIEW]: Schema.optionalKey(
-    Schema.Record(Schema.String, Schema.NullOr(Schema.String))
-  ),
-});
 /** What the page says after acting. */
 const AfterRead = Schema.Struct({
-  [AFTER]: Schema.optionalKey(Schema.Struct({ text: Said })),
+  [AFTER]: Schema.optionalKey(Schema.Struct({ button: Said, text: Said })),
 });
 
-/** What the person approves: the page's words, and from the call what the page cannot show. */
-const showsOf = (seen: Readonly<Record<string, string | null>>, plan: Plan) => {
-  const asked: Readonly<Record<(typeof ASKED)[number], string | undefined>> = {
-    answers:
-      plan.answers === undefined || plan.answers.length === 0
-        ? undefined
-        : plan.answers.map((a) => `${a.label}: ${a.value}`).join("; "),
-    // Which event or calendar, so a lookalike with the same title cannot pass.
-    calendar_id: plan.calendar_id,
-    event_id: plan.event_id,
-    guest: plan.guest,
-    quantity: plan.quantity === undefined ? undefined : String(plan.quantity),
-    total: undefined,
-  };
-  const pairs = [...Object.entries(seen), ...Object.entries(asked)].flatMap(
-    ([key, value]) => {
-      const text = said(value);
-      return text === null ? [] : [[key, text] as const];
-    }
+/** What the page says after acting, as the steps' last read found it. */
+const pageSays = (results: Parameters<ReturnType<typeof parse>>[0]) =>
+  parse(
+    AfterRead,
+    "what the page says afterwards"
+  )(results).pipe(
+    Effect.map((read): After => ({
+      button: said(read[AFTER]?.button),
+      text: said(read[AFTER]?.text),
+    }))
   );
-  return Object.fromEntries(pairs);
+
+/** The fields that name to whom an action goes, or what it pays: the page must show them. */
+const termsOf = (steps: readonly Step[]) =>
+  steps.flatMap((step) => {
+    if (step.do !== "preview") {
+      return [];
+    }
+    return [
+      ...(step.recipient === undefined ? [] : [step.recipient]),
+      ...(step.total === undefined ? [] : [step.total.amount]),
+    ];
+  });
+
+/** The name of every preview among an action's steps. */
+const previewsOf = (steps: readonly Step[]) =>
+  steps.flatMap((step) => (step.do === "preview" ? [step.as] : []));
+
+/** What the call asked for that the page does not show: the person approves it too. */
+const askedOf = (plan: Plan) => {
+  const answers = (plan.answers ?? []).map((a) => `${a.label}: ${a.value}`);
+  const pairs: readonly (readonly [string, string | undefined])[] = [
+    ["answers", answers.length === 0 ? undefined : answers.join("; ")],
+    ["calendar_id", plan.calendar_id],
+    ["event_id", plan.event_id],
+    ["guest", plan.guest],
+    [
+      "quantity",
+      plan.quantity === undefined ? undefined : String(plan.quantity),
+    ],
+  ];
+  return Object.fromEntries(
+    pairs.flatMap(([key, value]) => (value === undefined ? [] : [[key, value]]))
+  );
 };
 
-export const prepareLive = implement(prepare, ({ account, ...plan }) =>
+/**
+ * For register and buy, read as the person before anything is clicked: the chosen ticket, open
+ * and free (register) or paid (buy), and the event's button, so the steps stop unless the page
+ * still says the same, and know whether the button registers at once.
+ */
+const withTicket = (account: string | undefined, plan: Plan) =>
+  Effect.gen(function* reading() {
+    const form = yield* readForm(who(account), plan.event_id ?? "");
+    const ticket = form.ticket_types.find((t) => t.name === plan.ticket);
+    const free = readsFree(ticket?.price ?? "");
+    if (ticket === undefined || !ticket.available || ticket.price === null) {
+      return yield* new UnexpectedPage({
+        what: `an open ticket named ${plan.ticket ?? ""}`,
+      });
+    }
+    if (plan.action === "buy") {
+      if (free) {
+        return yield* new UnexpectedPage({
+          what: `a paid ticket named ${plan.ticket ?? ""} (a free one: prepare register)`,
+        });
+      }
+      return { ...plan, button: form.action, price: ticket.price };
+    }
+    if (!free) {
+      return yield* new UnexpectedPage({
+        what: "a ticket whose price reads as free (this one may cost money: prepare buy instead)",
+      });
+    }
+    const oneClick = isOneClick(form.action);
+    if (oneClick && (plan.answers ?? []).length > 0) {
+      return yield* new UnexpectedPage({
+        what: "a form of questions (this event registers in one click: leave answers out)",
+      });
+    }
+    return { ...plan, button: form.action, oneClick };
+  });
+
+export const prepareLive = implement(prepare, ({ account, ...asked }) =>
   Effect.gen(function* preparing() {
-    (yield* EvlogLogger).set({ luma: { action: plan.action } });
+    (yield* EvlogLogger).set({ luma: { action: asked.action } });
+    const plan: Plan =
+      asked.action === "buy" || asked.action === "register"
+        ? yield* withTicket(account, asked)
+        : asked;
+    const steps = actionSteps(plan);
+    // A write with no approval: the steps run up to the one that acts and stop there.
     const ran = yield* runOn({
       ...who(account),
-      // web-sessions' old path (legacy), until this worker moves to its approvedWrite.
-      intent: {
-        legacy: true,
-        write: `${plan.action} on ${plan.event_id ?? plan.calendar_id ?? ""}`,
-      },
-      steps: actionSteps(plan),
+      intent: { write: `Get ${plan.action} ready on luma.com` },
+      steps,
     });
-    const digests = ran.previews;
-    if (ran.stopped !== "preview" || digests?.[PREVIEW] === undefined) {
+    if (ran.stopped !== "preview") {
       return yield* new UnexpectedPage({ what: "what the person approves" });
     }
-    const read = yield* parse(
-      PreviewRead,
+    const shows = yield* parse(
+      Shown,
       "what the person approves"
-    )(ran.results);
-    const shows = showsOf(read[PREVIEW] ?? {}, plan);
-    const refusal = ACTIONS[plan.action].refuses?.(shows);
+    )(
+      Object.fromEntries(
+        previewsOf(steps).map((as) => [as, ran.results[as] ?? null])
+      )
+    );
+    const page = fieldsOf(shows);
+    const unshown = termsOf(steps).find(
+      (field) =>
+        page[field] === undefined || page[field] === null || page[field] === ""
+    );
+    if (unshown !== undefined) {
+      return yield* new UnexpectedPage({
+        what: `the ${unshown} the action goes to or pays`,
+      });
+    }
+    const refusal = ACTIONS[plan.action].refuses?.(page, plan);
     if (refusal !== undefined) {
       return yield* new UnexpectedPage({ what: refusal });
     }
-    let total = 0;
-    let kept: Plan = plan;
-    if (plan.action === "buy") {
-      // The total, and how checkout must show it before the click that pays.
-      total = (centsOf(shows.price ?? "") ?? 0) * (plan.quantity ?? 1);
-      shows.total = totalText(shows.price ?? "", total);
-      kept = { ...plan, charge: shows.total };
-    }
+    const total = plan.action === "buy" ? (centsOf(page.total ?? "") ?? 0) : 0;
+    const facts = askedOf(plan);
     const { expires, quote } = yield* store.offer({
       account,
-      kept: { run: encodeKept({ plan: kept, previews: digests }) },
-      shown: { shows },
+      kept: { run: encodeKept({ account: ran.account, plan }) },
+      shown: { asked: facts, shows },
       spec: SPEND[plan.action],
       total,
     });
-    return { action: plan.action, expires, quote, shows, total };
+    return { action: plan.action, asked: facts, expires, quote, shows, total };
   })
 );
 
 /**
- * Once the quote is spent (the person allowed this very call; see store.spend), run its steps
- * again, acting only while the page still shows what was approved.
+ * The run failed after the step that acts, so it may have happened: read the page back, and say
+ * done only when it shows the action took effect. Never run it again as if nothing happened.
+ */
+const readBack = (
+  plan: Plan,
+  account: string,
+  page: Readonly<Record<string, string | null>>,
+  failure: MaybeDone
+) =>
+  Effect.gen(function* readingBack() {
+    const unknown = (now: string) =>
+      new OutcomeUnknown({
+        action: plan.action,
+        reason: `${failure.cause} at step ${failure.step}, after the step that acts; ${now}`,
+      });
+    if (failure.needs !== undefined) {
+      return yield* unknown(
+        "the account needs the person before the page can be read again"
+      );
+    }
+    const steps = readBackSteps(plan);
+    if (steps === undefined) {
+      return yield* unknown("look at the event's check-in page");
+    }
+    const after = yield* runOn({ account, intent: "read", steps }).pipe(
+      Effect.flatMap(({ results }) => pageSays(results)),
+      Effect.catch(() =>
+        Effect.fail(unknown("reading the page back failed too"))
+      )
+    );
+    if (!ACTIONS[plan.action].took(page, after)) {
+      return yield* unknown(`the page now says ${after.text ?? "nothing"}`);
+    }
+    return after;
+  });
+
+/**
+ * Once the quote is spent (the person allowed this very call; see store.spend), build the write
+ * from the facts the person approved and run the steps again: web-sessions acts only while the
+ * page shows exactly those facts right before the step that acts.
  */
 const act = (
-  input: {
-    readonly account?: string | undefined;
-    readonly shows: Readonly<Record<string, string>>;
-  },
+  input: { readonly shows: Shown },
   kept: Readonly<Record<string, string>>,
-  proof: PersonApproved<ApprovalSpec>
+  approval: PersonApproved<ApprovalSpec>
 ) =>
   Effect.gen(function* acting() {
-    const { plan, previews } = yield* decodeKept(kept.run ?? "").pipe(
+    const { account, plan } = yield* decodeKept(kept.run ?? "").pipe(
       Effect.orDie
     );
     (yield* EvlogLogger).set({ luma: { action: plan.action } });
-    const { results } = yield* actOn({
-      ...who(input.account),
-      intent: {
-        approved: previews,
-        legacy: true,
-        proof,
-        write: ACTIONS[plan.action].sentence(input.shows),
-      },
-      steps: actionSteps(plan),
-    }).pipe(
+    const steps = actionSteps(plan);
+    const page = fieldsOf(input.shows);
+    // What each preview must show again: what the person approved, this call's own arguments.
+    const intent = yield* luma.approvedWrite(approval, {
+      account,
+      shows: input.shows,
+      steps,
+      write: ACTIONS[plan.action].sentence(page),
+    });
+    const after = yield* actOn({ account, intent, steps }).pipe(
+      Effect.flatMap(({ results }) => pageSays(results)),
       // Sent, and no answer: it may have happened. Never "unavailable", which says it did not.
       Effect.catchTag("CallFailed", ({ message }) =>
         Effect.fail(
           new OutcomeUnknown({ action: plan.action, reason: message })
         )
+      ),
+      Effect.catchTag("MaybeDone", (failure) =>
+        readBack(plan, account, page, failure)
       )
     );
-    const after = yield* parse(
-      AfterRead,
-      "what the page says afterwards"
-    )(results);
-    const says = said(after[AFTER]?.text);
     return {
-      done: says !== null && ACTIONS[plan.action].took(input.shows, says),
-      page_says: says,
+      done: ACTIONS[plan.action].took(page, after),
+      page_says: after.text,
     };
   });
 

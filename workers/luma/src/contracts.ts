@@ -30,6 +30,7 @@ export {
   prepare,
   QuoteRefused,
   register,
+  Shown,
   TooFast,
   unfollow,
   UnexpectedPage,

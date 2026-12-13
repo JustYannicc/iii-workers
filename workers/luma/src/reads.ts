@@ -30,38 +30,50 @@ const InvitationsRead = Schema.Struct({
   ),
 });
 
+/** What an event's page offers before registering: its name, its button, its ticket types. */
+export const readForm = (
+  as: { readonly account?: string } | { readonly guest: true },
+  eventId: string
+) =>
+  Effect.gen(function* reading() {
+    const { results } = yield* runOn({
+      ...as,
+      intent: "read",
+      steps: formSteps(eventId),
+    });
+    const read = yield* parse(
+      FormRead,
+      "the event's registration card"
+    )(results);
+    const event = said(read.event?.name);
+    const action = said(read.cta?.label);
+    if (event === null || action === null) {
+      return yield* new UnexpectedPage({
+        what: "the event's title or its registration button",
+      });
+    }
+    const open = new Set((read.open ?? []).map((t) => said(t.name)));
+    return {
+      action,
+      event,
+      ticket_types: (read.tickets ?? []).flatMap((ticket) => {
+        const name = said(ticket.name);
+        return name === null
+          ? []
+          : [{ available: open.has(name), name, price: said(ticket.price) }];
+      }),
+    };
+  });
+
 export const registrationFormLive = implement(
   registrationForm,
   ({ account, event_id }) =>
     Effect.gen(function* reading() {
       (yield* EvlogLogger).set({ luma: { event: event_id } });
-      const { results } = yield* runOn({
-        ...(account === undefined ? { guest: true } : { account }),
-        intent: "read",
-        steps: formSteps(event_id),
-      });
-      const read = yield* parse(
-        FormRead,
-        "the event's registration card"
-      )(results);
-      const event = said(read.event?.name);
-      const action = said(read.cta?.label);
-      if (event === null || action === null) {
-        return yield* new UnexpectedPage({
-          what: "the event's title or its registration button",
-        });
-      }
-      const open = new Set((read.open ?? []).map((t) => said(t.name)));
-      return {
-        action,
-        event,
-        ticket_types: (read.tickets ?? []).flatMap((ticket) => {
-          const name = said(ticket.name);
-          return name === null
-            ? []
-            : [{ available: open.has(name), name, price: said(ticket.price) }];
-        }),
-      };
+      return yield* readForm(
+        account === undefined ? { guest: true } : { account },
+        event_id
+      );
     })
 );
 

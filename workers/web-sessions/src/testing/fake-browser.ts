@@ -310,6 +310,20 @@ export const fakeBrowser = (
       );
     };
 
+    /** What a click on `el` focuses: a label gives focus to the control it labels, as a browser does. */
+    const focusOf = (el: El): El => {
+      if (el.tagName !== "LABEL") {
+        return el;
+      }
+      const named = el.getAttribute("for");
+      const control =
+        named === null
+          ? el.querySelector("input,textarea,select")
+          : (doc?.querySelector(`[id="${named.replaceAll('"', '\\"')}"]`) ??
+            null);
+      return control ?? el;
+    };
+
     const submit = async (form: El) => {
       const fields = [
         ...[...form.querySelectorAll("input")].map((i): [string, string] => [
@@ -382,7 +396,7 @@ export const fakeBrowser = (
               await submit(form);
             }
           } else {
-            focused = el;
+            focused = focusOf(el);
           }
         }),
       // As the stock browser does: only what the current URL would be sent, path rules included.
@@ -450,7 +464,7 @@ export const fakeBrowser = (
             return Option.none();
           }
           if (select) {
-            focused = el;
+            focused = focusOf(el);
           }
           handles.push(el);
           return Option.some({ x: handles.length - 1, y: 0 });

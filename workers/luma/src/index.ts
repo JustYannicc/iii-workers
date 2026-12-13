@@ -2,7 +2,7 @@
 // can read traces sees. This worker returns guest lists, emails and the person's own events, so it
 // keeps payloads out.
 import "iii-effect/private";
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { layer, runMain } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 
@@ -11,7 +11,7 @@ import { functions } from "./functions.ts";
 import { SCOPE } from "./record.ts";
 import { feed, service } from "./service.ts";
 import { settings } from "./settings.ts";
-import { luma } from "./site.ts";
+import { ignoredOrigin, luma } from "./site.ts";
 
 const worker = layer({
   description:
@@ -29,6 +29,13 @@ runMain(
     ),
     service.registered,
     feed.registered,
-    luma.registered
+    luma.registered,
+    Layer.effectDiscard(
+      ignoredOrigin === undefined
+        ? Effect.void
+        : Effect.logWarning(
+            `LUMA_SITE_ORIGIN ${ignoredOrigin} is not a loopback origin (http://127.0.0.1:<port> or http://localhost:<port>), so it is ignored: the site stays https://luma.com`
+          )
+    )
   ).pipe(Layer.provide(worker))
 );

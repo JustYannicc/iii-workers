@@ -6,11 +6,37 @@ import { defineSite } from "web-sessions/site";
 
 import manifest from "../package.json" with { type: "json" };
 
+/** A stand-in on this machine: the only origin LUMA_SITE_ORIGIN may move the site to. */
+const LOOPBACK = /^http:\/\/(?:127\.0\.0\.1|localhost):\d{1,5}$/u;
+
+/**
+ * For a proof against a stand-in only: LUMA_SITE_ORIGIN, from the machine's environment (never a
+ * setting, which any caller of configuration::set could change), moves the site to a loopback
+ * origin, which web-sessions takes only with WEB_SESSIONS_ALLOW_LOOPBACK=1. Any other value is
+ * ignored, so it can never move luma.com's site to another public host.
+ */
+export const originFrom = (asked: string | undefined) => {
+  const standIn =
+    asked !== undefined && LOOPBACK.test(asked) ? asked : undefined;
+  return {
+    /** A value that was not a loopback origin, and so was ignored. */
+    ignored:
+      asked !== undefined && asked !== "" && standIn === undefined
+        ? asked
+        : undefined,
+    origin: standIn ?? "https://luma.com",
+  };
+};
+
+const site = originFrom(process.env.LUMA_SITE_ORIGIN);
+/** A LUMA_SITE_ORIGIN that was not a loopback origin, and so was ignored. */
+export const ignoredOrigin = site.ignored;
+
 export const luma = defineSite({
   endpoints: [],
   id: manifest.name,
   name: "Luma",
-  origins: ["https://luma.com"],
+  origins: [site.origin],
   // An event or calendar link (/event/evt-…, /calendar/cal-…) redirects to its page (/<slug>).
   pages: ["/*", "/event/*", "/calendar/*", "/check-in/*", "/home"],
   // Signed out, /home offers "Sign In"; signed in it shows the person's events and their menu.

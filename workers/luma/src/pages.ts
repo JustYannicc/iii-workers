@@ -5,8 +5,13 @@
 //   INFERRED: on a page only a signed-in person sees (the registration dialog, checkout, home,
 //         check-in), not seen yet. A run that does not find one fails with PageChanged, which
 //         names the step; nothing after it runs.
+// An action's steps mark the one step that acts in the person's name (`commits`): web-sessions
+// runs nothing past it until the page shows exactly what the person approved, read again by the
+// preview right before it. Nothing before it may change anything another person sees: a
+// registration by one-click RSVP commits at the event's own button, one with a form at its submit,
+// and a cancellation at its first click.
 import { Schema } from "effect";
-import type { Step } from "web-sessions/contracts";
+import type { Field, Step } from "web-sessions/contracts";
 
 import { Action } from "./contracts.ts";
 
@@ -19,14 +24,23 @@ const TICKET = "fieldset.ticket-type-btn";
 const OPEN_TICKET =
   "fieldset.ticket-type-btn:not(.unavailable):not([disabled])";
 const CTA = ".cta-wrapper .cta button";
+/** SEEN: where a ticket's card writes its price. */
+const priceIn = (card: string) => `${card} .fs-sm`;
 const ticketCard = (name: string) =>
   `fieldset.ticket-type-btn[aria-label="${name.replaceAll('"', '\\"')}"]`;
 
+/** SEEN: the event's hosts, one block that names them all (the page has it twice, alike). */
+const HOSTS = ".hosts.flex-column";
+
 /** INFERRED: Luma's dialog, its submit button, and where the event page says how the person stands. */
 const DIALOG = ".lux-modal, [role='dialog']";
-const SUBMIT =
-  ".lux-modal button[type='submit'], [role='dialog'] button[type='submit']";
+const inDialog = (css: string) => `.lux-modal ${css}, [role='dialog'] ${css}`;
+const SUBMIT = inDialog("button[type='submit']");
 const STANDING = ".cta-wrapper";
+/** INFERRED: checkout's total, which Luma writes as one text with its currency (CHF 78.00). */
+const TOTAL = inDialog("[class*='total'] [class*='amount']");
+/** INFERRED: the email of the guest the check-in page opened. */
+const GUEST_EMAIL = inDialog("[class*='email']");
 
 export const formSteps = (eventId: string): Step[] => [
   { do: "go", path: eventPage(eventId) },
@@ -71,38 +85,40 @@ export const PlanSchema = Schema.Struct({
   answers: Schema.optionalKey(
     Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String }))
   ),
+  /** For register and buy: the event's button as the person saw it when prepare read it. */
+  button: Schema.optionalKey(Schema.String),
   calendar_id: Schema.optionalKey(Schema.String),
-  /** For buy: the total as checkout must show it before the click that pays (from prepare). */
-  charge: Schema.optionalKey(Schema.String),
   event_id: Schema.optionalKey(Schema.String),
   guest: Schema.optionalKey(Schema.String),
+  /** For register: the button registers at once (one-click RSVP), with no form of questions. */
+  oneClick: Schema.optionalKey(Schema.Boolean),
+  /** For buy: the ticket's price as its card wrote it when prepare read it, a paid one. */
+  price: Schema.optionalKey(Schema.String),
   quantity: Schema.optionalKey(Schema.Int),
   ticket: Schema.optionalKey(Schema.String),
 });
 export type Plan = typeof PlanSchema.Type;
 
-/** The name of the preview step: what the person approves, as the page shows it. */
+/** The preview on the event's or calendar's page: what the person approves there. */
 export const PREVIEW = "approve";
+/** The preview of checkout's total, right before the click that pays. */
+export const CHECKOUT = "checkout";
 /** The name of the read after acting: what the page then says. */
 export const AFTER = "after";
 /** SEEN: what a calendar's button says when the person does not follow it. */
 export const FOLLOW = "Follow";
-/** What the person also approves that comes from the call, not the page. */
-export const ASKED = [
-  "answers",
-  "calendar_id",
-  "event_id",
-  "guest",
-  "quantity",
-  "total",
-] as const;
 
-const answerSteps = (plan: Plan): Step[] =>
+/** Answering the host's questions only fills in the form the person alone sees. */
+const answerSteps = (plan: Plan, marks: { readonly prepares: true }): Step[] =>
   (plan.answers ?? []).map(({ label, value }) => ({
     do: "fill",
     target: { text: label },
     value,
+    ...marks,
   }));
+
+/** What the event's page says of the person afterwards, and what its button says now. */
+const afterFields = { button: { css: CTA }, text: { css: STANDING } };
 
 /**
  * After submitting: the dialog closes once Luma took it (INFERRED), and the event's page then
@@ -111,61 +127,139 @@ const answerSteps = (plan: Plan): Step[] =>
  */
 const after: Step[] = [
   { do: "wait", gone: true, target: { css: DIALOG }, timeout_ms: 45_000 },
-  { as: AFTER, do: "read", fields: { text: { css: STANDING } } },
+  { as: AFTER, do: "read", fields: afterFields },
 ];
 
 /** SEEN: the first button on a calendar's page is its Follow button; INFERRED: following, it says so. */
 const CALENDAR_BUTTON = "button.lux-button";
 
-/** What a registration's preview reads: the button and the event, and the chosen ticket's card. */
+/** The chosen ticket's card, and the clicks that pick it and set how many: they only build the form. */
+const ticketPicks = (plan: Plan, card: string | undefined): Step[] =>
+  card === undefined
+    ? []
+    : [
+        { do: "click", prepares: true, target: { css: card } },
+        ...Array.from(
+          { length: Math.max(0, (plan.quantity ?? 1) - 1) },
+          (): Step => ({
+            do: "click",
+            prepares: true,
+            target: { css: `${card} button[aria-label='Increase Quantity']` },
+          })
+        ),
+      ];
+
+/** What the event page's preview reads: the event, its button, and the chosen ticket's card. */
 // A type, not an interface: a step's fields are a record, which an interface does not satisfy.
-type RegistrationPreview = Readonly<{
-  button: { readonly css: string };
-  event: { readonly css: string };
-  price?: { readonly css: string };
-  ticket?: { readonly css: string };
+type EventFields = Readonly<{
+  button: Field;
+  event: Field;
+  price?: Field;
+  ticket?: Field;
 }>;
+
+const eventFields = (card: string | undefined): EventFields => {
+  const fields: EventFields = { button: { css: CTA }, event: { css: TITLE } };
+  return card === undefined
+    ? fields
+    : {
+        ...fields,
+        price: { css: priceIn(card) },
+        ticket: { css: `${card} .name` },
+      };
+};
+
+/** INFERRED: what Luma's button says when it registers at once, with no form of questions. */
+export const isOneClick = (button: string) =>
+  /\bone[\s-]?click\b/iu.test(button);
+
+/** The event's button still says what prepare read, so a click cannot register at once unawares. */
+const sameButton = (plan: Plan): Step[] =>
+  plan.button === undefined
+    ? []
+    : [{ css: CTA, do: "expect", equals: true, text: plan.button }];
+
+/** The host the registration goes to, read right before the step that registers. */
+const hostPreview = (card: string | undefined): Step => ({
+  as: PREVIEW,
+  do: "preview",
+  fields: { ...eventFields(card), host: { css: HOSTS } },
+  recipient: "host",
+});
+
+/**
+ * One-click RSVP registers at the event's button, so that click is the commit. Otherwise the
+ * button opens a form: opening it and answering the host's questions only build what the submit
+ * sends, and the submit commits.
+ */
+const registerSteps = (plan: Plan): Step[] => {
+  const card = plan.ticket === undefined ? undefined : ticketCard(plan.ticket);
+  const start: Step[] = [
+    { do: "go", path: eventPage(plan.event_id ?? "") },
+    ...sameButton(plan),
+    ...ticketPicks(plan, card),
+  ];
+  if (plan.oneClick === true) {
+    return [
+      ...start,
+      hostPreview(card),
+      { commits: true, do: "click", target: { css: CTA } },
+      ...after,
+    ];
+  }
+  return [
+    ...start,
+    { do: "click", prepares: true, target: { css: CTA } },
+    { do: "wait", target: { css: DIALOG }, timeout_ms: 15_000 },
+    ...answerSteps(plan, { prepares: true }),
+    hostPreview(card),
+    { commits: true, do: "click", target: { css: SUBMIT } },
+    ...after,
+  ];
+};
+
+const buySteps = (plan: Plan): Step[] => {
+  const card = plan.ticket === undefined ? undefined : ticketCard(plan.ticket);
+  return [
+    { do: "go", path: eventPage(plan.event_id ?? "") },
+    ...sameButton(plan),
+    { as: PREVIEW, do: "preview", fields: eventFields(card) },
+    // The ticket still costs what prepare read, so the clicks below open checkout, never a
+    // free registration.
+    ...(card === undefined || plan.price === undefined
+      ? []
+      : [
+          {
+            css: priceIn(card),
+            do: "expect",
+            equals: true,
+            text: plan.price,
+          } as const,
+        ]),
+    ...ticketPicks(plan, card),
+    { do: "click", prepares: true, target: { css: CTA } },
+    { do: "wait", target: { css: DIALOG }, timeout_ms: 15_000 },
+    ...answerSteps(plan, { prepares: true }),
+    // Right before the click that pays, with nothing between: what checkout charges in total.
+    {
+      as: CHECKOUT,
+      do: "preview",
+      fields: { total: { css: TOTAL } },
+      total: { amount: "total", currency: "total" },
+    },
+    { commits: true, do: "click", target: { css: SUBMIT } },
+    ...after,
+  ];
+};
 
 /** An action's steps: go there, show the person what they approve, then act. */
 export const actionSteps = (plan: Plan): Step[] => {
   switch (plan.action) {
-    case "register":
+    case "register": {
+      return registerSteps(plan);
+    }
     case "buy": {
-      const ticket =
-        plan.ticket === undefined ? undefined : ticketCard(plan.ticket);
-      let fields: RegistrationPreview = {
-        button: { css: CTA },
-        event: { css: TITLE },
-      };
-      if (ticket !== undefined) {
-        fields = {
-          ...fields,
-          price: { css: `${ticket} .fs-sm` },
-          ticket: { css: `${ticket} .name` },
-        };
-      }
-      const preview: Step = { as: PREVIEW, do: "preview", fields };
-      const more = Math.max(0, (plan.quantity ?? 1) - 1);
-      return [
-        { do: "go", path: eventPage(plan.event_id ?? "") },
-        preview,
-        ...(ticket === undefined
-          ? []
-          : [{ do: "click", target: { css: ticket } } as const]),
-        ...Array.from({ length: more }, () => ({
-          do: "click" as const,
-          target: { css: `${ticket} button[aria-label='Increase Quantity']` },
-        })),
-        { do: "click", target: { css: CTA } },
-        { do: "wait", target: { css: DIALOG }, timeout_ms: 15_000 },
-        ...answerSteps(plan),
-        // Checkout must show the total the person approved before the click that pays.
-        ...(plan.charge === undefined
-          ? []
-          : [{ css: DIALOG, do: "expect", text: plan.charge } as const]),
-        { do: "click", target: { css: SUBMIT } },
-        ...after,
-      ];
+      return buySteps(plan);
     }
     case "cancel": {
       return [
@@ -173,9 +267,14 @@ export const actionSteps = (plan: Plan): Step[] => {
         {
           as: PREVIEW,
           do: "preview",
-          fields: { event: { css: TITLE }, standing: { css: STANDING } },
+          fields: {
+            event: { css: TITLE },
+            host: { css: HOSTS },
+            standing: { css: STANDING },
+          },
+          recipient: "host",
         },
-        { do: "click", target: { text: "Cancel Registration" } },
+        { commits: true, do: "click", target: { text: "Cancel Registration" } },
         { do: "wait", target: { css: DIALOG }, timeout_ms: 15_000 },
         { do: "click", target: { css: SUBMIT } },
         ...after,
@@ -192,9 +291,10 @@ export const actionSteps = (plan: Plan): Step[] => {
             button: { css: `${CALENDAR_BUTTON} .label` },
             calendar: { css: TITLE },
           },
+          recipient: "calendar",
         },
         // The button whose label the person approved; prepare checks it says what the action needs.
-        { do: "click", target: { css: CALENDAR_BUTTON } },
+        { commits: true, do: "click", target: { css: CALENDAR_BUTTON } },
         {
           as: AFTER,
           do: "read",
@@ -206,19 +306,65 @@ export const actionSteps = (plan: Plan): Step[] => {
       // INFERRED throughout: the check-in page's search, the guest's row, its Check In button.
       return [
         { do: "go", path: `/check-in/${plan.event_id ?? ""}` },
-        { as: PREVIEW, do: "preview", fields: { event: { css: TITLE } } },
         {
           do: "fill",
+          prepares: true,
           target: { css: "input[type='search'], input[placeholder*='Search']" },
           value: plan.guest ?? "",
         },
-        { do: "click", target: { text: plan.guest ?? "" } },
-        { do: "click", target: { text: "Check In" } },
+        { do: "click", prepares: true, target: { text: plan.guest ?? "" } },
+        // Right before the commit: the event, and the guest it checks in, as the page shows them.
+        {
+          as: PREVIEW,
+          do: "preview",
+          fields: { event: { css: TITLE }, guest: { css: GUEST_EMAIL } },
+          recipient: "guest",
+        },
+        // The Check In button of the guest the preview read, in their own panel, never a row's.
+        {
+          commits: true,
+          do: "click",
+          target: { css: inDialog("button[type='submit']") },
+        },
         { as: AFTER, do: "read", fields: { text: { css: DIALOG } } },
       ];
     }
     default: {
       return [];
+    }
+  }
+};
+
+/**
+ * What to read to learn whether an action took effect when its run failed after acting: the
+ * event's or the calendar's page, as AFTER. None for check-in, whose page needs a search typed.
+ */
+export const readBackSteps = (plan: Plan): Step[] | undefined => {
+  switch (plan.action) {
+    case "follow":
+    case "unfollow": {
+      return [
+        { do: "go", path: calendarPage(plan.calendar_id ?? "") },
+        {
+          as: AFTER,
+          do: "read",
+          fields: { text: { css: `${CALENDAR_BUTTON} .label` } },
+        },
+      ];
+    }
+    case "check-in": {
+      return undefined;
+    }
+    case "register":
+    case "buy":
+    case "cancel": {
+      return [
+        { do: "go", path: eventPage(plan.event_id ?? "") },
+        { as: AFTER, do: "read", fields: afterFields },
+      ];
+    }
+    default: {
+      return undefined;
     }
   }
 };
@@ -242,45 +388,58 @@ export const centsOf = (price: string): number | undefined => {
 export const readsFree = (price: string) =>
   /\b(?:free|gratis|kostenlos|gratuit)\b/iu.test(price) || centsOf(price) === 0;
 
-/** A total written the way the page wrote one ticket's price: "CHF 39" for 2 is "CHF 78". */
-export const totalText = (price: string, cents: number) =>
-  price.replace(NUMBER, (number: string) =>
-    /[.,]\d{2}$/u.test(number)
-      ? `${Math.floor(cents / 100)}${number.at(-3) ?? "."}${String(cents % 100).padStart(2, "0")}`
-      : String(cents / 100)
+/** What the page showed, every preview's fields together (no two previews share a field). */
+type Shows = Readonly<Record<string, string | null>>;
+
+/** Every preview's fields of what the page showed, together. */
+export const fieldsOf = (
+  shows: Readonly<Record<string, Readonly<Record<string, string | null>>>>
+): Shows =>
+  Object.fromEntries(
+    Object.values(shows).flatMap((fields) => Object.entries(fields))
   );
 
-type Shows = Readonly<Record<string, string>>;
+/** What the page says afterwards: of the person (or the calendar's button), and the event's button. */
+export interface After {
+  readonly text: string | null;
+  readonly button: string | null;
+}
 
 /** What each action is, as the pages show it. */
 interface ActionFacts {
-  /** What web-sessions records as what the run does, from what the person approved. */
+  /** What web-sessions records as what the run does: built only from what the page showed. */
   readonly sentence: (shows: Shows) => string;
   /** Why the page does not allow it, if it does not; checked by prepare. */
-  readonly refuses?: (shows: Shows) => string | undefined;
+  readonly refuses?: (shows: Shows, plan: Plan) => string | undefined;
   /** Whether the page afterwards says it took effect. */
-  readonly took: (shows: Shows, says: string) => boolean;
+  readonly took: (shows: Shows, after: After) => boolean;
 }
 
 const named = (shows: Shows) => shows.event ?? shows.calendar ?? "";
 
 export const ACTIONS: Readonly<Record<Action, ActionFacts>> = {
   buy: {
-    refuses: ({ price }) =>
-      (centsOf(price ?? "") ?? 0) > 0
-        ? undefined
-        : "the ticket's price, for a paid ticket",
+    refuses: ({ price, total }) => {
+      if ((centsOf(price ?? "") ?? 0) === 0) {
+        return "the ticket's price, for a paid ticket";
+      }
+      return (centsOf(total ?? "") ?? 0) > 0 ? undefined : "checkout's total";
+    },
     sentence: (shows) =>
-      `Buy ${shows.ticket ?? "a ticket"} for ${named(shows)} at ${shows.total ?? shows.price ?? "the price shown"}`,
-    took: (shows, says) => says !== shows.button,
+      `Buy ${shows.ticket ?? "a ticket"} for ${named(shows)}, paying ${shows.total ?? ""}`,
+    took: (shows, { button }) => button !== null && button !== shows.button,
   },
   cancel: {
-    sentence: (shows) => `Cancel the registration for ${named(shows)}`,
-    took: (shows, says) => says !== shows.standing,
+    sentence: (shows) =>
+      `Cancel the registration for ${named(shows)}, hosted by ${shows.host ?? ""}`,
+    took: (shows, { text }) => text !== null && text !== shows.standing,
   },
   "check-in": {
-    sentence: (shows) =>
-      `Check ${shows.guest ?? "a guest"} in at ${named(shows)}`,
+    refuses: ({ guest }, plan) =>
+      guest?.toLowerCase() === plan.guest?.toLowerCase()
+        ? undefined
+        : `the guest ${plan.guest ?? ""} opened on the check-in page`,
+    sentence: (shows) => `Check ${shows.guest ?? ""} in at ${named(shows)}`,
     took: () => true,
   },
   follow: {
@@ -289,7 +448,7 @@ export const ACTIONS: Readonly<Record<Action, ActionFacts>> = {
         ? undefined
         : "the calendar's Follow button (already following?)",
     sentence: (shows) => `Follow the calendar ${named(shows)}`,
-    took: (_shows, says) => says !== FOLLOW,
+    took: (_shows, { text }) => text !== null && text !== FOLLOW,
   },
   register: {
     refuses: ({ price }) =>
@@ -297,15 +456,15 @@ export const ACTIONS: Readonly<Record<Action, ActionFacts>> = {
         ? undefined
         : "a ticket whose price reads as free (this one may cost money: prepare buy instead)",
     sentence: (shows) =>
-      `Register for ${named(shows)}${shows.ticket === undefined ? "" : `, ${shows.ticket}`}`,
-    took: (shows, says) => says !== shows.button,
+      `Register for ${named(shows)}${shows.ticket === undefined || shows.ticket === null ? "" : `, ${shows.ticket}`}, hosted by ${shows.host ?? ""}`,
+    took: (shows, { button }) => button !== null && button !== shows.button,
   },
   unfollow: {
     refuses: ({ button }) =>
-      button !== undefined && button !== FOLLOW
+      button !== undefined && button !== null && button !== FOLLOW
         ? undefined
         : "a calendar the person follows",
     sentence: (shows) => `Unfollow the calendar ${named(shows)}`,
-    took: (_shows, says) => says === FOLLOW,
+    took: (_shows, { text }) => text === FOLLOW,
   },
 };

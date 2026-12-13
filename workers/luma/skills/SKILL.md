@@ -16,7 +16,7 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 - What a public calendar has coming up, without following it or any account: `luma::calendars::events`.
 - A host cancels an event for good: `luma::events::cancel`, with `refund` for a paid event.
 - A host puts people straight on the guest list as Going, with a free ticket: `luma::guests::add`. To invite them instead, use Luma's MCP server.
-- A person wants to register, buy a ticket, cancel, follow or unfollow a calendar, or check a guest in: call `luma::prepare` with the `action`, then the action's own function with the `quote`, `shows` and `total` it returned, unchanged. The person approves exactly those words; tell them what `shows` says before calling.
+- A person wants to register, buy a ticket, cancel, follow or unfollow a calendar, or check a guest in: call `luma::prepare` with the `action`, then the action's own function with the `quote`, `shows`, `asked` and `total` it returned, unchanged. The person approves exactly those words, and the page must show exactly `shows` again right before acting; tell them what `shows` and `asked` say before calling.
 - What an event offers before registering (ticket types, prices, whether it is a waitlist): `luma::registration::form`, no sign-in needed. Their own registration: `luma::tickets::mine`; invitations: `luma::invitations::list`.
 - `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they connect a key.
 
@@ -24,8 +24,8 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 
 - An action acts only on the person's own allow of that very call (`NeedsPersonApproval` otherwise) and only while the page still shows what they approved (`NotAsAgreed`: prepare again and show them). A quote is used once and expires (`QuoteRefused`: prepare again).
 - `NeedsPerson`: show its `fix` (sign in on luma.com again, or confirm a payment) and never retry.
-- `luma::registration::buy` spends money with the card or Link saved on Luma, and checkout must show the approved total before it pays. `luma::registration::register` takes only a ticket whose price reads as free. Check-in names the guest by email.
-- `OutcomeUnknown`: the action was sent but no answer came; look with `luma::tickets::mine` before preparing it again, never retry blindly.
+- `luma::registration::buy` spends money with the card or Link saved on Luma, and checkout must show exactly the approved total right before it pays. `luma::registration::register` takes only a ticket whose price reads as free. Check-in names the guest by email.
+- `OutcomeUnknown`: the action acted or was sent, and what happened could not be read back; look with `luma::tickets::mine` before preparing it again, never retry blindly.
 - `luma::tickets::mine` never returns the ticket's QR code or key: they are an entry pass.
 - `luma::events::cancel` deletes the event and tells every guest.
 - Changes are looked for every `checkEveryMinutes` (10 by default), not as they happen. The first look at a source only remembers it. A watched event's watch ends when the event has ended or is gone.
