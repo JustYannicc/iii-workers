@@ -17,6 +17,7 @@ import {
 import {
   Address,
   account,
+  Currency,
   Failure,
   Id,
   Line,
@@ -25,6 +26,7 @@ import {
   readOnly,
   Slot,
   SlotKind,
+  spendingAccount,
   writes,
 } from "./shapes.ts";
 import { Cart } from "./shop.ts";
@@ -91,6 +93,7 @@ export const Quote = Schema.Struct({
   address: Schema.optionalKey(
     Schema.Struct({ id: Id, label: Address.fields.label })
   ),
+  currency: Currency,
   fees: Money,
   kind: SlotKind,
   lines: Schema.Array(Line),
@@ -173,7 +176,7 @@ export const placeOrder = defineFunction({
   approvalDescribe: describeId({ id: "migros::checkout::place" }),
   id: "migros::checkout::place",
   onBehalf: "spends",
-  input: Schema.Struct({ account, ...Quote.fields }),
+  input: Schema.Struct({ account: spendingAccount, ...Quote.fields }),
   output: Schema.Struct({ order: Id, state: OrderState, total: Money }),
 });
 
@@ -260,7 +263,8 @@ export const cancelOrder = defineFunction({
   error: Schema.Union([Failure, OrderLocked, Changed, NeedsPersonApproval]),
   id: "migros::order::cancel",
   input: Schema.Struct({
-    account,
+    account: spendingAccount,
+    currency: Currency,
     order: Id,
     total: Money.annotate({
       description:
@@ -293,6 +297,7 @@ export const previewReslot = defineFunction({
   id: "migros::order::preview-reslot",
   input: Schema.Struct({ account, order: Id, slot: Id }),
   output: Schema.Struct({
+    currency: Currency,
     expires: Expires,
     fee: Money,
     order: Id,
@@ -312,7 +317,8 @@ export const reslotOrder = defineFunction({
   id: "migros::order::reslot",
   onBehalf: "spends",
   input: Schema.Struct({
-    account,
+    account: spendingAccount,
+    currency: Currency,
     fee: Money,
     order: Id,
     quote: QuoteId,
@@ -336,6 +342,7 @@ export const previewEdit = defineFunction({
   input: Schema.Struct({ account, changes: Schema.Array(EditLine), order: Id }),
   output: Schema.Struct({
     changes: Schema.Array(EditLine),
+    currency: Currency,
     expires: Expires,
     lines: Schema.Array(Line),
     order: Id,
@@ -354,8 +361,9 @@ export const editOrder = defineFunction({
   id: "migros::order::edit",
   onBehalf: "spends",
   input: Schema.Struct({
-    account,
+    account: spendingAccount,
     changes: Schema.Array(EditLine),
+    currency: Currency,
     order: Id,
     quote: QuoteId,
     total: Money.annotate({

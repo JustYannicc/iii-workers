@@ -1,11 +1,15 @@
 // Addresses, slots and orders once placed. An order can be changed while the shop still allows
-// it; each change reads the order first and refuses with OrderLocked once it is past that.
+// it; each change reads the order first and refuses with OrderLocked once it is past that. A
+// change that moves money (cancelling, moving to another slot, changing the products) goes to the
+// shop as the request the person approved, its total and what it changes bound to the arguments
+// they approved (src/migros/approved.ts).
 import { DateTime, Duration, Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
 import { addAll } from "./cart.ts";
 import {
+  CHF,
   OPEN_STATES,
   cancelOrder,
   Changed,
@@ -22,8 +26,9 @@ import {
   viewOrder,
 } from "./contracts.ts";
 import type { SlotKind, SlotQuery } from "./contracts.ts";
+import { approvedRequest, askApproved } from "./migros/approved.ts";
 import { ask, noteOn } from "./migros/client.ts";
-import { routes } from "./migros/routes.ts";
+import { routes, spends } from "./migros/routes.ts";
 import {
   booked,
   centimes,
@@ -179,22 +184,29 @@ const conflicts = <A, E, R>(
     )
   );
 
-export const cancelOrderLive = implement(
-  cancelOrder,
-  ({ account, order, total }) =>
-    Effect.gen(function* cancelling() {
-      yield* requirePersonApproval(cancelOrder);
-      const current = yield* changeable(account, order);
-      yield* note({ cancel: order });
-      if (current.total !== total) {
-        return yield* new Changed({
-          detail: `the order's total is now ${current.total} centimes, not ${total}`,
-          what: ["total"],
-        });
-      }
-      const answer = yield* ask(routes.cancel(account, order), WireOrder);
-      return toOrder(answer);
-    })
+export const cancelOrderLive = implement(cancelOrder, (input) =>
+  Effect.gen(function* cancelling() {
+    const proof = yield* requirePersonApproval(cancelOrder);
+    const { account, order, total } = input;
+    const current = yield* changeable(account, order);
+    yield* note({ cancel: order });
+    if (current.total !== total) {
+      return yield* new Changed({
+        detail: `the order's total is now ${current.total} centimes, not ${total}`,
+        what: ["total"],
+      });
+    }
+    const answer = yield* conflicts(
+      askApproved(
+        proof,
+        approvedRequest(spends.cancel(order), input),
+        WireOrder,
+        { id: order, what: "order" }
+      ),
+      ["total"]
+    );
+    return toOrder(answer);
+  })
 );
 
 /**
@@ -242,6 +254,7 @@ const reslotPrice = (
     const current = yield* changeable(account, order);
     const target = yield* freeSlot(account, current, slot);
     return {
+      currency: CHF,
       fee: target.fee,
       order,
       slot: booked(target),
@@ -274,7 +287,7 @@ export const previewReslotLive = implement(
 export const reslotOrderLive = implement(reslotOrder, (input) =>
   Effect.gen(function* reslotting() {
     const { account, ...shown } = input;
-    yield* spend(reslotOrder.id, input, shown, RESLOT_PARTS);
+    const { approval } = yield* spend(reslotOrder, input, shown, RESLOT_PARTS);
     const now = yield* reslotPrice(account, input.order, input.slot.id);
     if (now.fee !== input.fee || now.total !== input.total) {
       return yield* new Changed({
@@ -284,7 +297,15 @@ export const reslotOrderLive = implement(reslotOrder, (input) =>
     }
     yield* note({ id: input.order, reslot: input.slot.id });
     const answer = yield* conflicts(
-      ask(routes.reslot(account, input.order, input.slot.id), WireOrder),
+      askApproved(
+        approval,
+        approvedRequest(spends.reslot(input.order), {
+          ...input,
+          bound: { slotId: input.slot.id },
+        }),
+        WireOrder,
+        { id: input.order, what: "order" }
+      ),
       ["slot"]
     );
     return toOrder(answer);
@@ -292,6 +313,7 @@ export const reslotOrderLive = implement(reslotOrder, (input) =>
 );
 
 const RESLOT_PARTS = {
+  currency: "total",
   fee: "total",
   order: "slot",
   quote: "slot",
@@ -348,44 +370,48 @@ export const previewEditLive = implement(
         total: preview.total,
       });
       yield* note({ id: order, total: preview.total, was: preview.was });
-      return { ...preview, ...offered, changes, order };
+      return {
+        ...preview,
+        ...offered,
+        changes,
+        currency: CHF,
+        order,
+      };
     })
 );
 
-export const editOrderLive = implement(
-  editOrder,
-  ({ account, changes, order, quote, total }) =>
-    Effect.gen(function* editing() {
-      yield* spend(
-        editOrder.id,
-        { account, quote, total },
-        { changes, order, quote, total },
-        EDIT_PARTS
-      );
-      yield* changeable(account, order);
-      const preview = yield* previewOf(account, order, changes);
-      yield* note({ expected: total, id: order, total: preview.total });
-      if (preview.total !== total) {
-        return yield* new Changed({
-          detail: `the new total is ${preview.total} centimes, not ${total}`,
-          what: ["total"],
-        });
-      }
-      // The shop answers with the changed order: no need to read it again.
-      const edited = yield* conflicts(
-        ask(
-          routes.setOrderItems(account, order, {
-            expectedTotal: total / 100,
-            items: changes.map((change) => ({
-              id: change.product,
-              quantity: change.quantity,
-            })),
-          }),
-          WireOrderDetail,
-          { id: order, what: "order" }
-        ),
-        ["total"]
-      );
-      return toOrderDetail(edited);
-    })
+export const editOrderLive = implement(editOrder, (input) =>
+  Effect.gen(function* editing() {
+    const { account, changes, order, quote, total } = input;
+    const { approval } = yield* spend(
+      editOrder,
+      { account, quote, total },
+      { changes, order, quote, total },
+      EDIT_PARTS
+    );
+    yield* changeable(account, order);
+    const preview = yield* previewOf(account, order, changes);
+    yield* note({ expected: total, id: order, total: preview.total });
+    if (preview.total !== total) {
+      return yield* new Changed({
+        detail: `the new total is ${preview.total} centimes, not ${total}`,
+        what: ["total"],
+      });
+    }
+    // The shop answers with the changed order: no need to read it again.
+    const items = changes.map((change) => ({
+      id: change.product,
+      quantity: change.quantity,
+    }));
+    const edited = yield* conflicts(
+      askApproved(
+        approval,
+        approvedRequest(spends.setItems(order), { ...input, bound: { items } }),
+        WireOrderDetail,
+        { id: order, what: "order" }
+      ),
+      ["total"]
+    );
+    return toOrderDetail(edited);
+  })
 );

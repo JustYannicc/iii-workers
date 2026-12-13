@@ -20,7 +20,7 @@ import {
 } from "./source-tree.ts";
 
 /** Workers whose json writes in a person's name are not bound yet. Remove one when it moves. */
-export const JSON_UNBOUND: readonly string[] = ["migros"];
+export const JSON_UNBOUND: readonly string[] = [];
 
 /** Every worker that was ever on the list; the list stays within it. */
 export const JSON_UNBOUND_EVER: readonly string[] = ["migros"];

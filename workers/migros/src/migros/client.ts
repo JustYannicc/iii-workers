@@ -6,7 +6,7 @@ import { EvlogLogger } from "iii-effect";
 
 import { NotFound, ShopRefused, UnexpectedAnswer } from "../contracts.ts";
 import { Route } from "../route.ts";
-import type { ShopRequest } from "../route.ts";
+import type { ShopAnswer, ShopRequest } from "../route.ts";
 
 const ShopError = Schema.Struct({
   code: Schema.optionalKey(Schema.String),
@@ -27,7 +27,7 @@ export const codeOf = (body: unknown) => {
 };
 
 /** A path with its ids (segments of six or more characters holding a digit) as :id. */
-const shapeOf = (path: string) =>
+export const pathPattern = (path: string) =>
   path
     .split("/")
     .map((part) => (part.length >= 6 && /\d/u.test(part) ? ":id" : part))
@@ -41,46 +41,65 @@ export const noteOn =
       log.set({ [area]: fields });
     });
 
+/** A request's route (ids as :id) and its answer's status on the wide event, with `also`. */
+export const noteRoute = (
+  request: { readonly method: string; readonly path: string },
+  status: number,
+  also: Readonly<Record<string, boolean>>
+) =>
+  Effect.gen(function* noteRouteOnEvent() {
+    const log = yield* EvlogLogger;
+    log.set({
+      migros: {
+        ...also,
+        route: `${request.method} ${pathPattern(request.path)}`,
+        status,
+      },
+    });
+  });
+
 /** Send, with the route's shape and the status on the wide event; any status comes back. */
 export const exchange = (request: ShopRequest) =>
   Effect.gen(function* exchangeWithShop() {
     const route = yield* Route;
-    const log = yield* EvlogLogger;
     const answer = yield* route.send(request);
-    log.set({
-      migros: {
-        route: `${request.method} ${shapeOf(request.path)}`,
-        guest: request.guest,
-        status: answer.status,
-      },
-    });
+    yield* noteRoute(request, answer.status, { guest: request.guest });
     return answer;
   });
 
-/** Send, and pass a 2xx answer's body on; 404 is NotFound when `missing` names what. */
-export const send = (
-  request: ShopRequest,
-  missing?: { readonly what: string; readonly id: string }
-) =>
-  Effect.gen(function* sendToShop() {
-    const answer = yield* exchange(request);
+/** What the shop names when it answers 404. */
+export interface Missing {
+  readonly what: string;
+  readonly id: string;
+}
+
+/** A 2xx answer's body; 404 is NotFound when `missing` names what, any other ShopRefused. */
+export const answered =
+  (missing?: Missing) =>
+  (answer: ShopAnswer): Effect.Effect<unknown, NotFound | ShopRefused> => {
     if (answer.status === 404 && missing !== undefined) {
-      return yield* new NotFound(missing);
+      return Effect.fail(new NotFound(missing));
     }
     if (answer.status < 200 || answer.status >= 300) {
-      return yield* new ShopRefused({
-        reason: reasonOf(answer.body),
-        status: answer.status,
-      });
+      return Effect.fail(
+        new ShopRefused({
+          reason: reasonOf(answer.body),
+          status: answer.status,
+        })
+      );
     }
-    return answer.body;
-  });
+    return Effect.succeed(answer.body);
+  };
+
+/** Send, and pass a 2xx answer's body on; 404 is NotFound when `missing` names what. */
+export const send = (request: ShopRequest, missing?: Missing) =>
+  exchange(request).pipe(Effect.flatMap(answered(missing)));
 
 /** Decode a body in the shape the route answers with. */
 export const decode =
   <S extends Schema.Top & { readonly DecodingServices: never }>(
     schema: S,
-    request: ShopRequest
+    request: Pick<ShopRequest, "path"> & { readonly method: string }
   ) =>
   (body: unknown) =>
     Schema.decodeUnknownEffect(schema)(body).pipe(
@@ -100,5 +119,5 @@ export const ask = <
 >(
   request: ShopRequest,
   schema: S,
-  missing?: { readonly what: string; readonly id: string }
+  missing?: Missing
 ) => send(request, missing).pipe(Effect.flatMap(decode(schema, request)));

@@ -26,12 +26,13 @@ import {
   PICKUP,
   SLOT,
   withShop,
+  ACCOUNT,
 } from "./fixtures.ts";
 
-/** Prepare a quote; hand back what place takes (the quote without its expiry). */
+/** Prepare a quote; hand back what place takes (the quote without its expiry, and the account). */
 const prepared = (slot = SLOT) =>
-  call(prepareCheckout, { slot }).pipe(
-    Effect.map(({ expires: _, ...quote }) => quote)
+  call(prepareCheckout, { account: ACCOUNT, slot }).pipe(
+    Effect.map(({ expires: _, ...quote }) => ({ ...quote, account: ACCOUNT }))
   );
 
 await test("a quote shows lines, slot, address, the payment method's kind and the total", async () => {
@@ -198,7 +199,7 @@ await test("another saved card of the same kind refuses with Changed: payment", 
 });
 
 const changedBy = async (
-  change: (quote: Quote) => Quote,
+  change: <Q extends Quote>(quote: Q) => Q,
   world: (
     shop: Parameters<Parameters<typeof withShop>[0]>[0]["shop"]
   ) => void = () => {}

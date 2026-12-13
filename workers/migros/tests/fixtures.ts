@@ -1,6 +1,9 @@
 // The worker's functions on a test worker, talking over HTTP to a fresh stand-in shop, with the
 // wide events they leave. `today` pins the stand-in's calendar so slots are the same every run.
-import { Effect, Layer } from "effect";
+// A spend goes to the shop through web-sessions, as the request the person approved: here
+// `web-sessions::json` stands in, answered by the same shop (tests/approved.test.ts runs it on
+// web-sessions' own functions).
+import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, memoryState } from "iii-effect";
 import type {
@@ -19,7 +22,7 @@ import type { Quote } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import { webSessions } from "../src/migros/web-sessions.ts";
 import type { Route } from "../src/route.ts";
-import { standIn } from "../src/route.ts";
+import { ACCOUNT_SITE, standIn } from "../src/route.ts";
 import { settings } from "../src/settings.ts";
 import { remove } from "../src/store.ts";
 import { lookerLive } from "../src/watch.ts";
@@ -40,11 +43,38 @@ export const defaults = {
   watchMinutes: 15,
 };
 
+/** The stand-in shop's one account. */
+export const ACCOUNT = "default";
+
+type Asked = typeof json.input.Type;
+
 export interface World {
   readonly shop: Shop;
   readonly events: WideEvent[];
   readonly state: MemoryState;
+  /** Every call made to `web-sessions::json`, in order. */
+  readonly asked: Asked[];
 }
+
+/** web-sessions, standing in: each call answered by `shop`, as the account or a visitor. */
+export const throughShop = (shop: Shop, asked: Asked[]) => (input: Asked) =>
+  Effect.sync(() => {
+    asked.push(input);
+    const answer = shop.handle({
+      // The stand-in shop knows one account; every named one stands for it.
+      account: input.guest === true ? undefined : ACCOUNT,
+      body: input.body,
+      host: input.origin === ACCOUNT_SITE ? "account" : "www",
+      method: input.method,
+      path: input.path,
+      query: new URLSearchParams(input.query ?? {}),
+    });
+    return {
+      account: input.account ?? ACCOUNT,
+      body: Schema.decodeUnknownSync(Schema.Json)(answer.body ?? null),
+      status: answer.status,
+    };
+  });
 
 export const withShop = async <A, E>(
   effect: (world: World) => Effect.Effect<A, E, IIIWorker | Route>,
@@ -65,15 +95,15 @@ export const withShop = async <A, E>(
   const shop = options.shop ?? makeShop({ today: TODAY });
   const server = await serveShop(shop);
   gate.clear();
-  const world: World = { events: [], shop, state: memoryState() };
+  const world: World = { asked: [], events: [], shop, state: memoryState() };
   try {
     const route =
       options.webSessions === undefined ? standIn(server.url) : webSessions;
     const served = Layer.mergeAll(
       functions,
-      options.webSessions === undefined
-        ? Layer.empty
-        : serve(implement(json, options.webSessions)),
+      serve(
+        implement(json, options.webSessions ?? throughShop(shop, world.asked))
+      ),
       serve(gate.consume),
       watchJob.layer.pipe(Layer.provide(lookerLive))
     ).pipe(
@@ -132,5 +162,5 @@ export const callApproved = <I, O, E>(spec: FunctionSpec<I, O, E>, input: I) =>
   });
 
 /** A placing a person allowed. */
-export const placeApproved = (quote: Quote & { readonly account?: string }) =>
+export const placeApproved = (quote: Quote & { readonly account: string }) =>
   callApproved(placeOrder, quote);

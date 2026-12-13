@@ -3,6 +3,8 @@
 // best guess, served the same way by the stand-in, and are to be confirmed against what the shop's
 // own pages call before the worker is used for real. Nothing here is a route the site's pages
 // never call.
+import type { ApprovedJson } from "web-sessions/site";
+
 import { ACCOUNT_SITE } from "../route.ts";
 import type { ShopRequest } from "../route.ts";
 
@@ -100,20 +102,12 @@ export const routes = {
     as(account, "GET", "/delivery/public/v1/timeslots", { query }),
   summary: (account: string | undefined, body: unknown) =>
     as(account, "POST", "/checkout/public/v1/summary", { body }),
-  place: (account: string | undefined, body: unknown) =>
-    as(account, "POST", "/checkout/public/v1/orders", { body }),
   orders: (account: string | undefined, query: Query) =>
     as(account, "GET", ORDERS, { query }),
   order: (account: string | undefined, id: string) =>
     as(account, "GET", `${ORDERS}/${id}`),
-  cancel: (account: string | undefined, id: string) =>
-    as(account, "POST", `${ORDERS}/${id}/cancel`, { body: {} }),
-  reslot: (account: string | undefined, id: string, slotId: string) =>
-    as(account, "PUT", `${ORDERS}/${id}/timeslot`, { body: { slotId } }),
   previewItems: (account: string | undefined, id: string, items: unknown) =>
     as(account, "POST", `${ORDERS}/${id}/items/preview`, { body: { items } }),
-  setOrderItems: (account: string | undefined, id: string, body: unknown) =>
-    as(account, "PUT", `${ORDERS}/${id}/items`, { body }),
 
   // Cumulus. Known, except the receipt's lines (account.migros.ch, known path, assumed shape).
   cumulus: (account?: string) =>
@@ -135,4 +129,20 @@ export const routes = {
     as(account, "GET", `/ma/api/user/receipt/${id}/product`, {
       origin: ACCOUNT_SITE,
     }),
+};
+
+/** Where a spend writes: a method and a path; its body holds what the person approved. */
+export type SpendWrite = Pick<ApprovedJson, "method" | "path">;
+
+const write = (method: SpendWrite["method"], path: string): SpendWrite => ({
+  method,
+  path,
+});
+
+/** The four spends' writes, sent as the person approved them (src/migros/approved.ts). */
+export const spends = {
+  place: () => write("POST", "/checkout/public/v1/orders"),
+  cancel: (id: string) => write("POST", `${ORDERS}/${id}/cancel`),
+  reslot: (id: string) => write("PUT", `${ORDERS}/${id}/timeslot`),
+  setItems: (id: string) => write("PUT", `${ORDERS}/${id}/items`),
 };

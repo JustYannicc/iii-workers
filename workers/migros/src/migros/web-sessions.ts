@@ -22,6 +22,8 @@ const NOT_RUNNING =
 
 type Asked = Omit<typeof json.input.Type, "site">;
 
+const AsSent = Schema.fromJsonString(Schema.Json);
+
 /** What the request asks web-sessions for: only the fields it gives, never one set to nothing. */
 const asked = (request: ShopRequest): Asked => {
   let call: Asked = { method: request.method, path: request.path };
@@ -30,9 +32,12 @@ const asked = (request: ShopRequest): Asked => {
   } else if (request.account !== undefined) {
     call = { ...call, account: request.account };
   }
-  // The body as the JSON web-sessions takes; the shop's own calls never send anything else.
-  const body = Schema.decodeUnknownOption(Schema.Json)(request.body);
-  if (request.body !== undefined && Option.isSome(body)) {
+  // The body as the pages send it: JSON, a field set to nothing left out.
+  const body =
+    request.body === undefined
+      ? Option.none()
+      : Schema.decodeUnknownOption(AsSent)(JSON.stringify(request.body));
+  if (Option.isSome(body)) {
     call = { ...call, body: body.value };
   }
   if (request.origin !== undefined) {
@@ -45,7 +50,9 @@ const asked = (request: ShopRequest): Asked => {
 };
 
 /** web-sessions' failure, as this worker's own. */
-const failureOf = (request: ShopRequest) =>
+export const failureOf = (
+  request: Pick<ShopRequest, "guest" | "path"> & { readonly method: string }
+) =>
   Match.type<Effect.Error<ReturnType<typeof site.json>>>().pipe(
     Match.tag(
       "NeedsPerson",

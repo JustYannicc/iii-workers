@@ -37,12 +37,19 @@ import {
   placeApproved,
   SLOT,
   withShop,
+  ACCOUNT,
 } from "./fixtures.ts";
+
+/** The account and currency a cancel names, as the person approves them. */
+const asked = { account: ACCOUNT, currency: "CHF" } as const;
 
 /** Place the cart in SLOT and hand back the order's id. */
 const placed = Effect.gen(function* place() {
-  const { expires: _, ...quote } = yield* call(prepareCheckout, { slot: SLOT });
-  return (yield* placeApproved(quote)).order;
+  const { expires: _, ...quote } = yield* call(prepareCheckout, {
+    account: ACCOUNT,
+    slot: SLOT,
+  });
+  return (yield* placeApproved({ ...quote, account: ACCOUNT })).order;
 });
 
 await test("addresses and slots: delivery slots carry a fee, pickup ones a place", async () => {
@@ -115,15 +122,23 @@ await test("an order is cancelled only once the person allows it, at its total; 
       const order = yield* placed;
       const { total } = yield* call(viewOrder, { order });
       const unasked = yield* Effect.result(
-        call(cancelOrder, { order, total }, fromAgent)
+        call(cancelOrder, { ...asked, order, total }, fromAgent)
       );
       const otherTotal = yield* Effect.result(
-        callApproved(cancelOrder, { order, total: total + 1 })
+        callApproved(cancelOrder, { ...asked, order, total: total + 1 })
       );
-      const cancelled = yield* callApproved(cancelOrder, { order, total });
+      const cancelled = yield* callApproved(cancelOrder, {
+        ...asked,
+        order,
+        total,
+      });
       const past = yield* call(viewOrder, { order: "ord-past1" });
       const locked = yield* Effect.result(
-        callApproved(cancelOrder, { order: "ord-past1", total: past.total })
+        callApproved(cancelOrder, {
+          ...asked,
+          order: "ord-past1",
+          total: past.total,
+        })
       );
       return { cancelled, locked, otherTotal, unasked };
     })
@@ -145,18 +160,22 @@ await test("an order moves to the quoted slot once a person allows it; a slot ta
     Effect.gen(function* reslotting() {
       const order = yield* placed;
       const quoted = yield* call(previewReslot, {
+        account: ACCOUNT,
         order,
         slot: "d-20990603-18",
       });
-      const { expires: _, was: __, ...move } = quoted;
+      const { expires: _, was: __, ...rest } = quoted;
+      const move = { ...rest, account: ACCOUNT };
       // Waiting for the person is not their approval.
       const waiting = yield* Effect.result(call(reslotOrder, move, fromAgent));
       const moved = yield* callApproved(reslotOrder, move);
       const again = yield* call(previewReslot, {
+        account: ACCOUNT,
         order,
         slot: "d-20990604-18",
       });
-      const { expires: ___, was: ____, ...second } = again;
+      const { expires: ___, was: ____, ...next } = again;
+      const second = { ...next, account: ACCOUNT };
       shop.control.fillSlot("d-20990604-18");
       const taken = yield* Effect.result(callApproved(reslotOrder, second));
       return { moved, quoted, taken, waiting };
@@ -179,9 +198,15 @@ await test("an order's products change as quoted once a person allows it, and no
     Effect.gen(function* editing() {
       const order = yield* placed;
       const changes = [{ product: "100000007", quantity: 1 }];
-      const preview = yield* call(previewEdit, { changes, order });
-      const edit = {
+      const preview = yield* call(previewEdit, {
+        account: ACCOUNT,
         changes,
+        order,
+      });
+      const edit = {
+        account: ACCOUNT,
+        changes,
+        currency: preview.currency,
         order,
         quote: preview.quote,
         total: preview.total,

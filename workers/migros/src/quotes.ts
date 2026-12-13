@@ -9,7 +9,7 @@
 // a compare-and-set. Here they keep this worker's own failures: `QuoteGone` and `Changed`.
 import { Effect } from "effect";
 import { quotes } from "person-approval";
-import type { QuoteRefused } from "person-approval";
+import type { ApprovalSpec, QuoteRefused } from "person-approval";
 
 import { Changed, QuoteGone } from "./contracts.ts";
 import { settings } from "./settings.ts";
@@ -55,10 +55,11 @@ const asOwn = (
 /**
  * Spend a quote: a person allowed this very call, and the quote is the one offered to this
  * function and account, unchanged, unused and unexpired; it is used up now. Of two calls with one
- * quote only the first gets it.
+ * quote only the first gets it. What comes back carries the person's approval as `approval`, for
+ * the request that spends (src/migros/approved.ts).
  */
-export const spend = (
-  functionId: string,
+export const spend = <S extends ApprovalSpec>(
+  spec: S,
   given: {
     readonly account?: string | undefined;
     readonly quote: string;
@@ -68,7 +69,7 @@ export const spend = (
   parts: Readonly<Record<string, Part>>
 ) =>
   store
-    .spend({ id: functionId }, given, shown)
+    .spend(spec, given, shown)
     .pipe(
       Effect.catchTag("QuoteRefused", (refused) =>
         Effect.fail(asOwn(refused, parts))
