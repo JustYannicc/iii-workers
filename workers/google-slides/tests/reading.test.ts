@@ -14,6 +14,7 @@ import {
   ServiceRefused,
   UnexpectedAnswer,
 } from "../src/contracts.ts";
+import { MOST_BYTES } from "../src/thumbnail.ts";
 import { imageHost, slides, watched } from "./harness.ts";
 
 const EMU = 12_700;
@@ -330,6 +331,29 @@ test("a page is read by its id, and a thumbnail is the PNG itself, never Google'
       ],
     ]
   );
+});
+
+test("a thumbnail larger than the cap the contract says is refused", async () => {
+  const { host } = imageHost(new Uint8Array(MOST_BYTES + 1));
+  const { run } = slides(
+    () => ({
+      body: {
+        contentUrl: "https://lh7.googleusercontent.com/t.png",
+        height: 1,
+        width: 1,
+      },
+      status: 200,
+    }),
+    {},
+    host
+  );
+  const thumbnail = await run(
+    call(getThumbnail, { page_id: "p", presentation_id: "deck1" })
+  );
+  assert.ok(thumbnail._tag === "Failure");
+  assert.ok(thumbnail.failure instanceof UnexpectedAnswer);
+  assert.match(getThumbnail.description, /at most 8 MB/u);
+  assert.equal(MOST_BYTES, 8 * 1024 * 1024);
 });
 
 test("a thumbnail link anywhere but Google's image host is not fetched, and is not told", async () => {

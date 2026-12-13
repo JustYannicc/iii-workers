@@ -93,7 +93,7 @@ export const getPage = defineFunction({
 export const getThumbnail = defineFunction({
   ...reads,
   description:
-    "Renders a slide as a PNG and answers the image itself, base64-encoded. Each one counts as an expensive read against Google's quota.",
+    "Renders a slide as a PNG and answers the image itself, base64-encoded: at most 8 MB of PNG, or it fails with UnexpectedAnswer (a large one is about 1600 pixels wide and well under that). Each one counts as an expensive read against Google's quota.",
   error: Failure,
   id: "google-slides::pages::thumbnail",
   input: Schema.Struct({
