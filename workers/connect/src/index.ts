@@ -54,6 +54,7 @@ import { identityCenterLayer } from "./identity-center.ts";
 import { checkImportLive } from "./import-check.ts";
 import { importLive } from "./importer.ts";
 import { removeInputLive, setInputLive } from "./input-functions.ts";
+import { dropStaleInputs } from "./inputs.ts";
 import { linkKeyLive } from "./keys.ts";
 import { oauthLive } from "./oauth.ts";
 import { operatorLayer } from "./operator.ts";
@@ -230,6 +231,16 @@ const observers = Layer.effectDiscard(
     yield* syncWebSessions.pipe(
       // One wide event of its own, as an invocation would be.
       withLogger("connect.start"),
+      Effect.delay("5 seconds"),
+      Effect.forkScoped
+    );
+    // At start, inputs recorded as given whose secret is gone (given under a name connect no
+    // longer derives) come off their accounts, so the page says Not given as a request would.
+    yield* dropStaleInputs.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("stale inputs were not looked for", cause)
+      ),
+      withLogger("connect.start-inputs"),
       Effect.delay("5 seconds"),
       Effect.forkScoped
     );
