@@ -50,7 +50,8 @@ export const listRequestTypesLive = implement(listRequestTypes, (input) =>
     const page = yield* at
       .send({
         method: "GET",
-        path: `${at.api}/servicedesk/${encodeURIComponent(input.service_desk_id)}/requesttype`,
+        params: { service_desk_id: input.service_desk_id },
+        path: `${at.api}/servicedesk/{service_desk_id}/requesttype`,
         query: {
           limit: yield* pageOf(input.limit),
           searchQuery: input.query,
@@ -91,7 +92,11 @@ export const listRequestFieldsLive = implement(listRequestFields, (input) =>
     const found = yield* at
       .send({
         method: "GET",
-        path: `${at.api}/servicedesk/${encodeURIComponent(input.service_desk_id)}/requesttype/${encodeURIComponent(input.request_type_id)}/field`,
+        params: {
+          service_desk_id: input.service_desk_id,
+          request_type_id: input.request_type_id,
+        },
+        path: `${at.api}/servicedesk/{service_desk_id}/requesttype/{request_type_id}/field`,
       })
       .pipe(
         service.as(

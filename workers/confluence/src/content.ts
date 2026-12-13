@@ -6,7 +6,7 @@ import { Effect, Schema } from "effect";
 
 import { InputRefused, SpaceNotFound } from "./contracts.ts";
 import { service } from "./service.ts";
-import type { siteOf } from "./site.ts";
+import type { siteOf, Where } from "./site.ts";
 import { storageToText, textToStorage } from "./storage.ts";
 
 export type At = Effect.Success<ReturnType<typeof siteOf>>;
@@ -118,15 +118,17 @@ export const bodyOf = (input: {
       );
 
 /** The address of one page or blog post. */
-export const contentPath = (at: At, kind: Kind, id: string) =>
-  `${at.v2}/${kind}/${encodeURIComponent(id)}`;
+export const contentPath = (at: At, kind: Kind, id: string): Where => ({
+  params: { id, kind },
+  path: `${at.v2}/{kind}/{id}`,
+});
 
 /** One page or blog post, with its body in storage format. */
 export const readContent = (at: At, kind: Kind, id: string) =>
   at
     .send({
       method: "GET",
-      path: contentPath(at, kind, id),
+      ...contentPath(at, kind, id),
       query: { "body-format": "storage" },
     })
     .pipe(service.as(RawContent));
@@ -176,7 +178,7 @@ export const updateContent = Effect.fn("confluence.updateContent")(
           },
         },
         method: "PUT",
-        path: contentPath(at, kind, input.id),
+        ...contentPath(at, kind, input.id),
       })
       .pipe(service.as(RawContent));
   }

@@ -258,3 +258,42 @@ await test("a function a factory returns, and a callback handed to the worker's 
   );
   assert.equal(valued.length, 2, valued.join("\n"));
 });
+
+await test("a method of an object a factory returns is followed to its calls, and what a method returns is read", () => {
+  const site = [
+    'import { Effect } from "effect";',
+    'const siteOf = Effect.fn("siteOf")(function* (input: { site: string }) {',
+    '  const root = "/ex/{cloudId}";',
+    "  return {",
+    `    issue: (key: string) => ({ params: { key }, path: \`\${root}/issue/{key}\` }),`,
+    "    root,",
+    '    send: (request: { path: string }) => service.send({ ...request, account: "a" }),',
+    "  };",
+    "});",
+    "const comments = (at: { send: (r: { path: string }) => unknown; issue: (k: string) => { path: string } }, key: string) => at.send({ ...at.issue(key) });",
+  ];
+  const fixedPaths = valuesInPaths(
+    worker(
+      [
+        ...site,
+        `export const one = implement(spec, (input) => Effect.gen(function* () { const at = yield* siteOf(input); return yield* at.send({ method: "GET", path: \`\${at.root}/x\` }); }));`,
+        "export const two = implement(spec, (input) => Effect.gen(function* () { const at = yield* siteOf(input); return yield* comments(at, input.key); }));",
+      ].join("\n")
+    )
+  );
+  assert.deepEqual(fixedPaths, []);
+  const valued = valuesInPaths(
+    worker(
+      [
+        ...site,
+        `export const one = implement(spec, (input) => Effect.gen(function* () { const at = yield* siteOf(input); return yield* at.send({ method: "GET", path: \`\${at.root}/\${input.id}\` }); }));`,
+      ].join("\n")
+    )
+  );
+  assert.equal(valued.length, 1, valued.join("\n"));
+});
+
+await test("a request whose path cannot be read is a finding, never a pass", () => {
+  const [found] = judged(`service.send(fromElsewhere(input))`);
+  assert.match(found ?? "", /a request's path cannot be read/u);
+});

@@ -9,6 +9,30 @@ import { EvlogLogger } from "iii-effect";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
+/** Where a request goes: a path template, and the values connect fills it in with. */
+export interface Where {
+  readonly path: string;
+  readonly params?:
+    | Readonly<Record<string, string | number | undefined>>
+    | undefined;
+}
+
+/** What lies below `above`: `rest` a template, its values in `params`. */
+export const below = (
+  above: Where,
+  rest: string,
+  params: NonNullable<Where["params"]> = {}
+): Where => ({
+  params: { ...above.params, ...params },
+  path: `${above.path}${rest}`,
+});
+
+/** The request with the site's cloud id among its params, when its path names the site. */
+const onSite = <R extends Where>(request: R, cloudId: string): R =>
+  request.path.includes("{cloudId}")
+    ? { ...request, params: { ...request.params, cloudId } }
+    : request;
+
 /** The default_site setting, or undefined when it is empty. */
 export const preferredSite = settings.get.pipe(
   Effect.map(({ default_site }) =>
@@ -37,14 +61,14 @@ export const siteOf = Effect.fn("confluence.siteOf")(function* siteOf(
     yield* preferredSite
   );
   log.set({ confluence: { site: chosen.id } });
-  const root = `/ex/confluence/${encodeURIComponent(chosen.id)}`;
+  const root = "/ex/confluence/{cloudId}";
   const wiki = `${root}/wiki`;
   return {
     download: (request: Omit<ServiceCall, "account">) =>
-      service.download({ ...request, account }),
+      service.download({ ...onSite(request, chosen.id), account }),
     root,
     send: (request: Omit<ServiceCall, "account">) =>
-      service.send({ ...request, account }),
+      service.send({ ...onSite(request, chosen.id), account }),
     v1: `${wiki}/rest/api`,
     v2: `${wiki}/api/v2`,
     web: (path: string | undefined) =>

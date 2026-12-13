@@ -9,7 +9,7 @@ import type { Worklog } from "./contracts.ts";
 import { personOf, User } from "./jira-shapes.ts";
 import { textToAdf } from "./rich-text.ts";
 import { service } from "./service.ts";
-import { pageOf, siteOf } from "./site.ts";
+import { below, pageOf, siteOf } from "./site.ts";
 
 const RawWorklog = Schema.Struct({
   author: Schema.optionalKey(User),
@@ -41,7 +41,7 @@ export const listWorklogsLive = implement(listWorklogs, (input) =>
     const page = yield* at
       .send({
         method: "GET",
-        path: `${at.issue(input.key)}/worklog`,
+        ...below(at.issue(input.key), "/worklog"),
         query: { maxResults: yield* pageOf(input.limit), startAt },
       })
       .pipe(
@@ -78,7 +78,7 @@ export const addWorklogLive = implement(addWorklog, (input) =>
           timeSpent: input.time_spent.trim(),
         },
         method: "POST",
-        path: `${at.issue(input.key)}/worklog`,
+        ...below(at.issue(input.key), "/worklog"),
         query: { adjustEstimate: input.adjust_estimate ?? "auto" },
       })
       .pipe(service.as(RawWorklog));

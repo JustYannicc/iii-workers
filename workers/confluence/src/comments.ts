@@ -14,7 +14,8 @@ import {
   resolveInlineComment,
 } from "./contracts.ts";
 import { service } from "./service.ts";
-import { cursorOf, pageOf, siteOf } from "./site.ts";
+import { below, cursorOf, pageOf, siteOf } from "./site.ts";
+import type { Where } from "./site.ts";
 import { matchText, storageToText, textToStorage } from "./storage.ts";
 
 const Version = Schema.optionalKey(
@@ -64,7 +65,7 @@ export const listCommentsLive = implement(listComments, (input) =>
     const found = yield* at
       .send({
         method: "GET",
-        path: `${contentPath(at, "pages", input.id)}/footer-comments`,
+        ...below(contentPath(at, "pages", input.id), "/footer-comments"),
         query: {
           "body-format": "storage",
           cursor: input.cursor,
@@ -106,7 +107,7 @@ export const listInlineCommentsLive = implement(listInlineComments, (input) =>
     const found = yield* at
       .send({
         method: "GET",
-        path: `${contentPath(at, "pages", input.id)}/inline-comments`,
+        ...below(contentPath(at, "pages", input.id), "/inline-comments"),
         query: {
           "body-format": "storage",
           cursor: input.cursor,
@@ -180,9 +181,12 @@ export const resolveInlineCommentLive = implement(
   (input) =>
     Effect.gen(function* resolveInlineCommentHandler() {
       const at = yield* siteOf(input, { comment: input.comment_id });
-      const path = `${at.v2}/inline-comments/${encodeURIComponent(input.comment_id)}`;
+      const inline: Where = {
+        params: { comment_id: input.comment_id },
+        path: `${at.v2}/inline-comments/{comment_id}`,
+      };
       const current = yield* at
-        .send({ method: "GET", path, query: { "body-format": "storage" } })
+        .send({ method: "GET", ...inline, query: { "body-format": "storage" } })
         .pipe(service.as(RawInline));
       // Confluence takes a resolution as the comment's next version, with its body as it is.
       const changed = yield* at
@@ -196,7 +200,7 @@ export const resolveInlineCommentLive = implement(
             version: { number: (current.version?.number ?? 0) + 1 },
           },
           method: "PUT",
-          path,
+          ...inline,
         })
         .pipe(service.as(RawInline));
       return inlineOf(changed);
