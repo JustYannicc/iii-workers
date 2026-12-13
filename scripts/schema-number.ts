@@ -7,12 +7,13 @@
 // is a judgement, so `Schema.Int` stays yours too: read the diff.
 // The scanner that keeps comments and strings out does not know regular expression literals: a
 // quote or backtick inside one can throw it off. Rerunnable; a second run changes nothing.
-//   pnpm schema-number                    every tracked TypeScript file
+//   pnpm schema-number                    the workspace's packages and scripts/
 //   pnpm schema-number workers/notes      the files under these paths
 //   pnpm schema-number --check            list what it would change, and fail if anything
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { pnpmPackages } from "./affected.ts";
 import { trackedTypeScript } from "./lint-directives.ts";
 
 /** A check after the schema that the diagnostic accepts: whole or finite numbers only. */
@@ -152,7 +153,14 @@ const main = () => {
   const args = process.argv.slice(2);
   const check = args.includes("--check");
   const paths = args.filter((arg) => arg !== "--check");
-  const files = trackedTypeScript(root, paths);
+  // By default the workspace's packages and scripts/, which the type check covers; a vendored
+  // tree outside the workspace keeps its upstream's code.
+  const files = trackedTypeScript(
+    root,
+    paths.length > 0
+      ? paths
+      : ["scripts", ...pnpmPackages().map((item) => item.dir)]
+  );
   let total = 0;
   for (const file of files) {
     const before = readFileSync(path.join(root, file), "utf-8");
