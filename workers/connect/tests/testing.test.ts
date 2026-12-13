@@ -8,7 +8,8 @@ import { test } from "vitest";
 import { request, SignInRequired } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { defineService, ServiceRefused } from "../src/kit.ts";
-import { withConnect } from "../src/testing.ts";
+import { wentTo, withConnect } from "../src/testing.ts";
+import type { Sent } from "../src/testing.ts";
 
 const notes = defineService({
   api: {
@@ -165,6 +166,47 @@ test("a template connect would refuse is recorded as asked and fails as it would
     sent.map((each) => each.path),
     ["/v1/notes/{title}"]
   );
+});
+
+const suffixed = serve(
+  implement(byTitle, ({ params }) =>
+    notes.send({ method: "POST", params, path: "/v1/notes/{title}{suffix}" })
+  )
+);
+
+test("two placeholders side by side are refused, though connect would send them", async () => {
+  const { run, sent } = withConnect(suffixed, { body: {}, status: 200 });
+  const result = await run(
+    call(byTitle, { params: { suffix: "/archive", title: "n1" } }).pipe(
+      Effect.exit
+    )
+  );
+  assert.ok(result._tag === "Success" && result.success._tag === "Failure");
+  assert.match(String(result.success.cause), /side by side/u);
+  assert.deepEqual(sent.map(wentTo), ["POST /v1/notes/{title}{suffix}"]);
+});
+
+test("wentTo gives the method, the filled-in path and the query sorted by name", () => {
+  const requests: readonly Sent[] = [
+    { method: "GET", path: "/v1/notes/a%2Fb", service: "notes" },
+    {
+      method: "GET",
+      path: "/v1/notes",
+      query: { q: "a b+c", limit: "5" },
+      service: "notes",
+    },
+    {
+      method: "DELETE",
+      path: "/v1/notes?tag=x",
+      query: { all: "true" },
+      service: "notes",
+    },
+  ];
+  assert.deepEqual(requests.map(wentTo), [
+    "GET /v1/notes/a%2Fb",
+    "GET /v1/notes?limit=5&q=a+b%2Bc",
+    "DELETE /v1/notes?tag=x&all=true",
+  ]);
 });
 
 test("a request without params reaches connect exactly as before: no params key, the path as given", async () => {

@@ -113,6 +113,9 @@ export const multipart = (
   };
 };
 
+/** Values connect refuses as a param, since in a path they name no segment. */
+const NOT_A_PARAM = new Set(["", ".", ".."]);
+
 /** A path parameter's name as a placeholder takes it: letters, digits and `_`. */
 const placeholderOf = (name: string) => {
   const plain = name.replaceAll(/\W/gu, "_");
@@ -158,8 +161,14 @@ export const requestOf = (
       const values = given[param.name];
       return (Array.isArray(values) ? values : []).map(
         (each: unknown, index) => {
+          const value = queryValue(each) ?? "";
+          // Connect refuses a param that is empty, `.` or `..`; such an item holds nothing of
+          // anyone's, so it goes in the template as written, as it was sent before params.
+          if (NOT_A_PARAM.has(value)) {
+            return `${encodeURIComponent(param.name)}=${value}`;
+          }
           const name = `${placeholderOf(param.name)}_${index}`;
-          params[name] = queryValue(each) ?? "";
+          params[name] = value;
           return `${encodeURIComponent(param.name)}={${name}}`;
         }
       );

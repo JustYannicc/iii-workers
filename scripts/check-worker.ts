@@ -45,6 +45,7 @@ import {
 } from "./on-behalf-ratchet.ts";
 import { onBehalfProblems, unmarkedWrites } from "./on-behalf.ts";
 import type { ActsFor } from "./on-behalf.ts";
+import { pathTemplateProblems } from "./path-templates.ts";
 import { RAISE_PENDING } from "./raise-pending.ts";
 import { PENDING_FILE, readPending } from "./request-paths-pending.ts";
 import { requestPathProblems } from "./request-paths.ts";
@@ -366,6 +367,15 @@ const standInImports = (dir: string): string[] =>
       })
     );
 
+/** The worker's test files, as path-templates.ts reads them. */
+const testSources = (dir: string) =>
+  existsSync(path.join(dir, "tests"))
+    ? tsFiles(path.join(dir, "tests")).map((file) => ({
+        path: path.relative(dir, file).split(path.sep).join("/"),
+        text: readFileSync(file, "utf-8"),
+      }))
+    : [];
+
 /** The source files of the worker in `dir`, its contracts left out. */
 const workerSources = (dir: string) =>
   tsFiles(path.join(dir, "src"))
@@ -555,6 +565,11 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...baselineProblems(unmarkedWrites(acts), listedIn(baseline, folder)),
     ...tracePayloadProblems(sources),
     ...requestPathProblems(name, sources, pending.get(name)),
+    ...pathTemplateProblems(
+      sources,
+      testSources(dir),
+      isRecord(pkg.dependencies) && "connect" in pkg.dependencies
+    ),
     ...jsonWriteProblems(name, acts, sources),
     ...kitProblems(name, sources),
     ...standInImports(dir),
