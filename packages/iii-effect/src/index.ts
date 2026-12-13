@@ -30,7 +30,7 @@ export type { CallOptions, RaiseOptions } from "./call.ts";
 export { layer } from "./connection.ts";
 export type { WorkerOptions } from "./connection.ts";
 export { runMain } from "./main.ts";
-export { testLayer } from "./test-layer.ts";
+export { eventText, testLayer } from "./test-layer.ts";
 export { waitFor } from "./wait-for.ts";
 export type { WaitForOptions } from "./wait-for.ts";
 export type { MemoryState, TestLayerOptions } from "./test-layer.ts";

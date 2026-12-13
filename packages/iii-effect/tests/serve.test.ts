@@ -12,6 +12,7 @@ import {
   CurrentInvocation,
   defineFunction,
   EvlogLogger,
+  eventText,
   implement,
   observe,
   serve,
@@ -374,7 +375,29 @@ await test("a handler sees the call's payload as it arrived, and the wide event 
   assert.ok(result._tag === "Success");
   // As it arrived: the wire form, before the contract decoded it to a number.
   assert.deepEqual(result.success, { payload: { count: "41237" } });
-  assert.equal(JSON.stringify(events).includes("41237"), false);
+  assert.equal(eventText(events).includes("41237"), false);
+});
+
+await test("eventText leaves out what the runtime makes up for each wide event, and keeps the rest", () => {
+  const event: WideEvent = {
+    duration: "72500ms",
+    durationMs: 72_500,
+    environment: "test",
+    iii: { function: "w::f", invocation: "test-1" },
+    level: "info",
+    parentSpanId: "0072500000000000",
+    service: "app",
+    spanId: "7250000000000000",
+    timestamp: "2026-12-13T02:35:43.725Z",
+    traceId: "00000000000000000000000000072500",
+    value: 3,
+  };
+  const text = eventText([event]);
+  assert.equal(text.includes("72500"), false, text);
+  assert.equal(
+    text,
+    '[{"environment":"test","iii":{"function":"w::f","invocation":"test-1"},"level":"info","service":"app","value":3}]'
+  );
 });
 
 await test("a test layer's caller stands for the worker that made a call from outside any invocation", async () => {
