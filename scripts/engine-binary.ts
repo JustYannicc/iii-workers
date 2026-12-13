@@ -6,7 +6,6 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -136,6 +135,12 @@ export const resolveIii = async (
 ): Promise<IiiSource> => {
   const named = machine.env.III_BIN;
   if (named !== undefined && named !== "") {
+    // The scratch-engine check knows the engine by a binary called iii (isEngineCommand).
+    if (path.basename(named) !== "iii") {
+      throw new Error(
+        `III_BIN names ${path.basename(named)}; it must name a file called iii, or the scratch-engine check will not know its engine. Link or rename it.`
+      );
+    }
     return { bin: named, from: "III_BIN" };
   }
   const platform = `${machine.platform}-${machine.arch}`;
@@ -148,13 +153,11 @@ export const resolveIii = async (
   }
   const dir = cacheDir(machine, version);
   const bin = path.join(dir, "iii");
-  if (existsSync(bin)) {
-    if (sha256Of(bin) === entry.binarySha256) {
-      return { bin, from: "cache" };
-    }
-    // Changed since it was checked: fetched again, never run as it is.
-    rmSync(bin, { force: true });
+  if (sha256Of(bin) === entry.binarySha256) {
+    return { bin, from: "cache" };
   }
+  // Missing, or changed since it was checked: fetched again, never run as it is.
+  rmSync(bin, { force: true });
   mkdirSync(dir, { recursive: true });
   // Its own folder per run: two worktrees downloading at once never share a file.
   const work = mkdtempSync(path.join(dir, ".download-"));
