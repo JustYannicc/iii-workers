@@ -25,6 +25,7 @@ import {
 import { configChangeId, uiContentId } from "../packages/iii-effect/src/ids.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
 import { DEFAULT_DENY } from "../workers/agent-guard/src/settings.ts";
+import { administersProblems } from "./administers.ts";
 import { offeredToAgents } from "./approved-by.ts";
 import { tsFiles } from "./contract-imports.ts";
 import {
@@ -621,6 +622,11 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       deny: DEFAULT_DENY,
       entry: read("src/index.ts"),
       name,
+      permissions: read("iii-permissions.yaml"),
+    }),
+    ...administersProblems({
+      contracts: ownContracts(name, specs),
+      deny: DEFAULT_DENY,
       permissions: read("iii-permissions.yaml"),
     }),
     ...skillProblems(skill, name, registered),

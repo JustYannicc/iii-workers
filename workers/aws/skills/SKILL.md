@@ -1,7 +1,7 @@
 ---
 name: aws
 description: >-
-  Works in a person's AWS accounts through their IAM Identity Center access portal: lists the accounts and roles they may use and which are production, and runs a script through AWS's managed MCP server only once a person has approved exactly that script. Use it when a person asks about their AWS resources or wants something read or done in an AWS account.
+  Works in a person's AWS accounts through their IAM Identity Center access portal: lists the accounts and roles they may use and which are production, and works out a script for AWS's managed MCP server, in words, for the person to run themselves. Use it when a person asks about their AWS resources or wants something read or done in an AWS account.
 ---
 
 # aws
@@ -11,15 +11,13 @@ This worker turns a person's AWS access portal into functions. A person connects
 ## When to Use
 
 - A person asks what AWS accounts or roles they have, or which are production: `aws::accounts::list`; `aws::accounts::refresh` when access changed.
-- Something has to be read or changed in AWS: `aws::script::prepare` with the account, role, `region` (such as `us-east-1`) and `aws___run_script`'s arguments (`{ "code": "…" }`, Python that calls AWS through `call_boto3`); show the person its `summary`, then call `aws::script::run` with `approval` exactly as it came back. It runs only once the person allows that call. Anything AWS's APIs do is in reach, as far as the role allows.
+- Something has to be read or changed in AWS: `aws::script::prepare` with the account, role, `region` (such as `us-east-1`) and `aws___run_script`'s arguments (`{ "code": "…" }`, Python that calls AWS through `call_boto3`); show the person its `summary` and the script; they run it in AWS themselves, as that role. `aws::script::run` refuses every call (`NotOffered`): running arbitrary code with the account's rights is never done for an agent.
 - A script answered with a task still working: `aws::tasks::get` with its task id, as the same account and role; it reads and needs no approval.
 - `NotShownWhole` or `HiddenCharacters`: the person could not see the whole script as it would run; split it into shorter scripts (each string up to 256 characters, no names like `token` or `secret` as keys), or write it without invisible or reordering characters.
 - A person wonders whether a role works: `aws::access::check`.
 - A person wants a default for reads, or an account marked as production: `aws::default::set`, `aws::production::set`.
 - A person has to sign in, or sign in again: `aws::sign-in` gives the link; only they open it.
 - `ChooseTarget`: name the account by id and a role from `aws::accounts::list`; never guess one.
-- `NeedsPersonApproval`: the person has not allowed this very call (its `reason` says why); ask them, do not retry.
-- `NotAsApproved` or `QuoteGone`: something changed or the approval lapsed; prepare it again and show the person the new summary.
 - `ServiceUnavailable` saying the tool may have run: check in AWS before asking again.
 - `SignInRequired` or `AccountNotFound`: give the person the `sign_in_url`.
 - `ConnectNotReady`: the engine's connect does not know AWS (one without an Identity Center sign-in), so nothing that reaches AWS works; tell the person.
@@ -27,12 +25,12 @@ This worker turns a person's AWS access portal into functions. A person connects
 ## Boundaries
 
 - A script can change anything the role may: pick the least role that does the job, and say what the script does before preparing it.
-- A default never fills a script's target, and an approval is used once.
-- Never put a key, secret or token in `arguments`: such calls are refused. Secret keys, session tokens and presigned links' signatures written into answers come back as `[withheld]`; that is a best-effort match: if a script can read the role's temporary credentials in AWS's sandbox (AWS does not say), it can print them in a form the match misses.
+- A default never fills a script's target.
+- Never put a key, secret or token in `arguments`: such calls are refused. Secret keys, session tokens and presigned links' signatures written into answers come back as `[withheld]`; that is a best-effort match, which misses a value printed split or encoded.
 - No console links, no access keys, no presigned links: `aws::console::open` and `aws::credentials::get` refuse.
 - What only the root user or the console does refuses with `NotPossible`, saying what to do instead: the root user (`aws::root::manage`), closing a standalone or management account (`aws::account::close`), IAM access to billing (`aws::billing::access`), payment methods (`aws::payment-methods::change`), the support plan (`aws::support::plan`).
 - Moving objects between S3 and iii's storage (`aws::objects::download`, `aws::objects::upload`) and the portal's other applications (`aws::applications::list`) refuse, naming what each needs.
-- AWS decides what a role may do; approval never widens it.
+- AWS decides what a role may do; nothing here widens it.
 
 ## Functions
 
@@ -44,7 +42,7 @@ This worker turns a person's AWS access portal into functions. A person connects
 - `aws::access::check` — whether a role in an account works, by listing the server's tools
 - `aws::tasks::get` — AWS's aws___get_tasks: the status of a long-running script's task
 - `aws::script::prepare` — offer an approval for AWS's aws___run_script, the script shown whole
-- `aws::script::run` — run a prepared script, once, on a person's allow
+- `aws::script::run` — always refuses with `NotOffered`: a script is never run for an agent
 - `aws::objects::download` — refuses: a presigned link would leave connect
 - `aws::objects::upload` — refuses: a presigned link would leave connect
 - `aws::on-accounts-changed` — event: accounts or roles assigned or taken away; observe it

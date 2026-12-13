@@ -91,6 +91,7 @@ test("refuses is kept beside every onBehalf mark, and stays off the registration
     "spends",
     "sends",
     "acts_physically",
+    "administers",
     "sends_to_person",
     "nobody_else",
   ] as const) {
@@ -115,9 +116,13 @@ test("approvedBy names the hub of a send, spend or physical act, and is kept", (
 test("approvedBy on any other mark, without a mark, or blank, is refused", () => {
   const other =
     /test::order: approvedBy is only for a write marked onBehalf "spends", "sends" or "acts_physically"/u;
-  for (const onBehalf of ["sends_to_person", "nobody_else"] as const) {
+  for (const onBehalf of [
+    "administers",
+    "sends_to_person",
+    "nobody_else",
+  ] as const) {
     assert.throws(
-      () => marked({ approvedBy: "hub::send", onBehalf }),
+      () => marked({ approvedBy: "hub::send", onBehalf, refuses: "Not yet" }),
       other,
       onBehalf
     );
@@ -126,6 +131,18 @@ test("approvedBy on any other mark, without a mark, or blank, is refused", () =>
   assert.throws(
     () => marked({ approvedBy: " ", onBehalf: "sends" }),
     /test::order: approvedBy needs the hub function's full id/u
+  );
+});
+
+test("an administers write without refuses is refused: it always refuses for now", () => {
+  assert.throws(
+    () => marked({ onBehalf: "administers" }),
+    /test::order: onBehalf "administers" always refuses for now; say why with refuses: "…" and serve it with person-approval's refusing/u
+  );
+  assert.equal(
+    marked({ onBehalf: "administers", refuses: "No approval bounds it" })
+      .onBehalf,
+    "administers"
   );
 });
 

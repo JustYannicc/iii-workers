@@ -49,7 +49,7 @@ export const accountClose = refusing(
   new NotPossible({
     capability: "Closing a standalone or management account",
     instead:
-      "the root user closes it in the console. A member account of an organization: a role in the management account or a delegated administrator allowed organizations:CloseAccount, with aws::script::run and the person's approval.",
+      "the root user closes it in the console. A member account of an organization: a role in the management account or a delegated administrator allowed organizations:CloseAccount, which the person does themselves in AWS.",
     reason:
       "AWS documents closing a standalone account only in the console, with root credentials, and Organizations' CloseAccount cannot close the management account.",
   })
@@ -68,7 +68,7 @@ export const billingAccess = refusing(
   new NotPossible({
     capability: "Turning on IAM access to billing",
     instead:
-      "the root user turns it on in the console's account settings; once it is on, a role with billing permissions reads costs through aws::script::run.",
+      "the root user turns it on in the console's account settings; once it is on, the person reads costs as a role with billing permissions.",
     reason: "AWS lists it among the tasks that need root credentials.",
   })
 );
@@ -86,7 +86,7 @@ export const paymentMethodsChange = refusing(
   new NotPossible({
     capability: "Changing payment methods",
     instead:
-      "the person changes them in the Billing console. Reading them is AWS's ListPaymentInstruments and GetPaymentInstrument, through aws::script::run as a role allowed to.",
+      "the person changes them in the Billing console. The person reads them with AWS's ListPaymentInstruments and GetPaymentInstrument, as a role allowed to.",
     reason:
       "AWS documents ListPaymentInstruments and GetPaymentInstrument as API operations, and creating, updating and deleting a payment instrument as permission-only actions that no API operation invokes.",
   })
@@ -105,7 +105,7 @@ export const supportPlan = refusing(
   new NotPossible({
     capability: "Changing the support plan",
     instead:
-      "the person changes it in the Support plans console. Support cases are AWS's Support API, through aws::script::run, on a Business Support+, Enterprise Support or Unified Operations plan.",
+      "the person changes it in the Support plans console. The person opens support cases through AWS's Support API, on a Business Support+, Enterprise Support or Unified Operations plan.",
     reason:
       "AWS documents changing a support plan in the Support Plans console only.",
   })

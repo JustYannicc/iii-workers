@@ -1,10 +1,11 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
-// What runs only on a person's word: a script. It is prepared first: the worker works out exactly
-// what would run (sign-in, account, its name and production mark, role, Region, the script) and
-// offers it as an approval, kept in iii's state. The function that runs it takes that approval,
-// unchanged, as its whole input, so the call a person sees in iii's approval-gate shows exactly
-// it, the script whole, with a line from its describe function saying where, as whom and in which
-// Region (person-approval).
+// A script, prepared: the worker works out exactly what would run (sign-in, account, its name and
+// production mark, role, Region, the script) and offers it as an approval, kept in iii's state. The
+// function that would run it takes that approval, unchanged, as its whole input, with a line from
+// its describe function saying where, as whom and in which Region. Running arbitrary code with the
+// account's rights is what no single approval bounds, so that function administers
+// (`onBehalf: "administers"`, person-approval): never through an agent, and it refuses every call
+// until a decider's own call can be told apart from one an agent released.
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 import {
@@ -13,17 +14,15 @@ import {
   NeedsPersonApproval,
 } from "person-approval/contract";
 
+import { NotOffered } from "./refusals.ts";
 import {
   AccountLabel,
   AwsAccountId,
   AwsRegion,
   CredentialInArguments,
   Failure,
-  McpError,
   HiddenCharacters,
-  NotAsApproved,
   NotShownWhole,
-  QuoteGone,
   Ran,
   RoleName,
   reads,
@@ -93,15 +92,8 @@ const PrepareFailure = Schema.Union([
   NotShownWhole,
   HiddenCharacters,
 ]);
-const RunFailure = Schema.Union([
-  Failure,
-  McpError,
-  NotAsApproved,
-  NeedsPersonApproval,
-  QuoteGone,
-  CredentialInArguments,
-  HiddenCharacters,
-]);
+/** It refuses every call, and keeps the failure a person's approval would answer with. */
+const RunFailure = Schema.Union([Failure, NotOffered, NeedsPersonApproval]);
 
 /** What a tool call ran as, and what AWS answered. */
 export const CallResult = Schema.Struct({
@@ -137,14 +129,16 @@ export const runScript = defineFunction({
   ...runs,
   approvalDescribe: describeId({ id: RUN_SCRIPT }),
   description:
-    "Runs a script prepared by aws::script::prepare, given back unchanged. It runs only when a person allowed this very call in iii's approval-gate, once, and only if nothing it shows has changed since; anything else is refused before AWS is asked.",
+    "Would run a script prepared by aws::script::prepare, given back unchanged. Always fails with NotOffered: a script does anything the role may in the account, which no approval of one call bounds, so it is never run for an agent; a person runs it themselves in AWS.",
   error: RunFailure,
   id: RUN_SCRIPT,
   input: Approval,
-  // A script does whatever the role may in the organization's account, billed to it: it acts in the
-  // person's name, so it runs only on their approval of exactly this call (person-approval).
-  onBehalf: "spends",
+  // A script does whatever the role may in the organization's account: no describe line of one call
+  // tells the person what they would agree to (person-approval).
+  onBehalf: "administers",
   output: CallResult,
+  refuses:
+    "it runs arbitrary code with the account's rights, which no single approval bounds; it waits for a decider's own call",
 });
 
 /** The line approval-gate shows a person with a held aws::script::run. */

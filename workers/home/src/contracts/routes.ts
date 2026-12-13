@@ -122,7 +122,11 @@ export const installAddon = defineFunction({
     "installing or configuring software on the backend's host is the host owner's to do",
 });
 
-/** Restoring replaces every automation and device setting (`onBehalf: "acts_physically"`): it refuses first, and keeps its describe line. */
+/**
+ * Restoring replaces every automation and device setting, the whole home's setup, which no approval
+ * of one call bounds (`onBehalf: "administers"`): never through an agent, it refuses, and keeps its
+ * describe line.
+ */
 export const restoreBackup = defineFunction({
   approvalDescribe: describeId({ id: "home::backups::restore" }),
   description:
@@ -132,13 +136,17 @@ export const restoreBackup = defineFunction({
   input: Schema.Struct({
     backend: optional(BackendId, "The backend the backup is of."),
   }),
-  onBehalf: "acts_physically",
+  onBehalf: "administers",
   output: never,
   refuses:
     "restoring replaces the whole home's setup, so a person does it in the backend's own interface",
 });
 
-/** Adding or changing a user lets another person into the home (`onBehalf: "sends"`): it refuses first, and keeps its describe line. */
+/**
+ * Adding or changing a user changes who else may use the home, other people's accounts, which no
+ * approval of one call bounds (`onBehalf: "administers"`): never through an agent, it refuses, and
+ * keeps its describe line.
+ */
 export const manageUsers = defineFunction({
   approvalDescribe: describeId({ id: "home::users::manage" }),
   description:
@@ -148,7 +156,7 @@ export const manageUsers = defineFunction({
   input: Schema.Struct({
     backend: optional(BackendId, "The backend whose users they are."),
   }),
-  onBehalf: "sends",
+  onBehalf: "administers",
   output: never,
   refuses: "accounts are a person's to manage, in the backend's own interface",
 });

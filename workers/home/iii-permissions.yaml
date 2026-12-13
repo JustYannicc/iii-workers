@@ -24,6 +24,11 @@ rules:
   - "!home::on-change"
   # Backends report changes here; only they call it.
   - "!home::changes::report"
+  # Restoring a backup replaces the whole home's setup, and managing users changes who else may
+  # use it: no approval of one call bounds either (onBehalf "administers"), so no agent reaches
+  # them, whatever a person allowed. Both refuse every call for now.
+  - "!home::backups::restore"
+  - "!home::users::manage"
   - home::backends::list
   - home::areas::list
   - home::devices::list

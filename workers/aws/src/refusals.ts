@@ -56,8 +56,7 @@ export const consoleOpen = refusing(
   }),
   new NotPossible({
     capability: "Opening the AWS console",
-    instead:
-      "aws::script::run does what the console does through the same APIs, as the same role, with the person's approval; the person opens the console from the access portal.",
+    instead: "the person opens the console from the access portal.",
     reason:
       "a console sign-in link is a session as that role, usable by whoever holds it, and no credential leaves connect.",
   })
@@ -76,7 +75,7 @@ export const credentialsGet = refusing(
   new NotPossible({
     capability: "Handing out access keys",
     instead:
-      "call aws::script::run with the person's approval: connect signs each request as the role and hands no function its keys. The script runs in AWS's sandbox with the role's permissions; whether it can read the role's temporary credentials there AWS does not document.",
+      "the person takes the keys from the access portal themselves; the worker's own functions go through connect, which signs each request as the role and hands no function its keys.",
     reason:
       "a role's keys are a credential, and no credential reaches a function or an agent.",
   })

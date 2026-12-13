@@ -37,13 +37,18 @@ const WORDS: Record<Reason, string> = {
     "No person has allowed this call: it is still waiting, or a rule, a grant or mode full let it through, none of which is a person's approval.",
   not_through_harness:
     "This call did not come through the agent harness, so no person has approved it.",
+  administers_not_for_agents:
+    "It administers (it runs arbitrary code with an account's rights, replaces a whole system's setup, or changes who else may use it), which no approval of one call bounds: it is never reachable through an agent, and refuses every call until a decider's own call can be told apart from one an agent released.",
   caller_unnamed:
     "This call arrived without the name of the worker that made it, so it cannot be told apart from another worker's call and nothing is approved; calling again usually carries the name.",
 };
 
 const refusal = (id: string, reason: Reason) =>
   new NeedsPersonApproval({
-    message: `${id} spends or sends on a person's behalf and runs only after the person approves exactly this call in approval-gate (it must be in approval-gate's always_ask). ${WORDS[reason]}`,
+    message:
+      reason === "administers_not_for_agents"
+        ? `${id}: ${WORDS[reason]}`
+        : `${id} spends or sends on a person's behalf and runs only after the person approves exactly this call in approval-gate (it must be in approval-gate's always_ask). ${WORDS[reason]}`,
     reason,
   });
 
@@ -148,7 +153,8 @@ const REFUSED: Record<"no_allow" | "used" | "arguments_changed", Reason> = {
  * Succeeds only when a person allowed exactly this call, with exactly these arguments, in
  * approval-gate, and spends that approval so it counts once. Call it first in the handler of a
  * function that spends or sends. Anything else fails with `NeedsPersonApproval`, whose `reason`
- * says which case it is.
+ * says which case it is. A spec marked `onBehalf: "administers"` always fails
+ * (`administers_not_for_agents`), before any receipt is taken.
  *
  * What it returns is the proof, `PersonApproved<typeof spec>`: when the person decided, which
  * contract, and the arguments they approved. A kit that spends or sends takes it as an argument,
@@ -164,6 +170,11 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
         log.set({ personApproval: { approved: false, reason } });
         return yield* refusal(spec.id, reason);
       });
+    // Refused before anything is read or spent: whatever receipt the gate holds, no approval of
+    // one call covers what an administering write would do.
+    if (spec.onBehalf === "administers") {
+      return yield* refuse("administers_not_for_agents");
+    }
     const session = sessionOf(invocation?.metadata);
     // Only the harness holds a call for a person: the session stamp alone could come from any
     // worker, the caller's name comes from the engine.

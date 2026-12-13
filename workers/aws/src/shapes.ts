@@ -147,30 +147,6 @@ export class ChooseTarget extends Schema.TaggedError<ChooseTarget>()(
 }
 
 /**
- * What a person approved is not what would run now: the call's fields differ from the approval it
- * offered, or the account's name, production mark or role changed in between. Nothing was sent to
- * AWS; prepare it again, so the person approves what is true.
- */
-export class NotAsApproved extends Schema.TaggedError<NotAsApproved>()(
-  "NotAsApproved",
-  { changed: Schema.Array(Schema.String), quote: Schema.String }
-) {
-  override get message() {
-    return `What approval ${this.quote} showed is not what would run now (${this.changed.join(", ")} changed). Nothing was signed or run in AWS; prepare it again and ask the person again.`;
-  }
-}
-
-/** An approval this function never offered, one already used, or one past its time. */
-export class QuoteGone extends Schema.TaggedError<QuoteGone>()("QuoteGone", {
-  quote: Schema.String,
-  reason: Schema.String,
-}) {
-  override get message() {
-    return `Approval ${this.quote} cannot be used: ${this.reason}. Nothing was signed or run in AWS; prepare it again.`;
-  }
-}
-
-/**
  * The script's arguments hold more than approval-gate shows a person: a string over 256
  * characters, nesting deeper than 64, or a value under a name it hides as a credential. The
  * person could not see what they would allow. Nothing was prepared.

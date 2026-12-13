@@ -25,6 +25,9 @@ import type { FunctionSpec } from "iii-effect/contract";
  * - `allow_used`: a person allowed it, and that allow was already spent by an earlier run.
  * - `arguments_changed`: a person allowed a call of this function in this session, with other
  *   arguments.
+ * - `administers_not_for_agents`: the function is marked `onBehalf: "administers"` (arbitrary code
+ *   with an account's rights, a whole system's setup, who else may use it), which no single
+ *   approval bounds; it is never reachable through an agent, and refuses every call for now.
  */
 export const Reason = Schema.Literals([
   "not_through_harness",
@@ -37,6 +40,7 @@ export const Reason = Schema.Literals([
   "not_allowed",
   "allow_used",
   "arguments_changed",
+  "administers_not_for_agents",
 ]);
 export type Reason = typeof Reason.Type;
 

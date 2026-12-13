@@ -75,11 +75,53 @@ const ASKS = new Set<OnBehalf | undefined>([
   "acts_physically",
 ]);
 
+/**
+ * The marks that keep `NeedsPersonApproval` among their failures and a describe line: those that
+ * ask, and `administers`, which refuses for now and keeps them for the gate to show later.
+ */
+const KEEPS_APPROVAL = new Set<OnBehalf | undefined>([...ASKS, "administers"]);
+
 /** The marks that take a write off the baseline without a declared exit: it says it sends, spends or acts. */
 export const SAYS_IT_ACTS = new Set<OnBehalf | undefined>([
-  ...ASKS,
+  ...KEEPS_APPROVAL,
   "sends_to_person",
 ]);
+
+/** A failure and a describe line, which a function that asks, or administers, keeps. */
+const keptProblems = (fn: ActsFor): string[] => [
+  ...(fn.errors.includes("NeedsPersonApproval")
+    ? []
+    : [
+        `${fn.id} is marked onBehalf: "${fn.onBehalf}", but NeedsPersonApproval is not among its failures. Fix: add NeedsPersonApproval from person-approval/contract to its error`,
+      ]),
+  ...(fn.describes
+    ? []
+    : [
+        `${fn.id} is marked onBehalf: "${fn.onBehalf}", but names no describe function, so the person reads raw arguments. Fix: approvalDescribe: describeId(${fn.name}), with describeContract and implementDescription saying what, which account and how much (person-approval)`,
+      ]),
+];
+
+/**
+ * A write no single approval bounds refuses, for now, and never asks: an approval it asked for
+ * would be refused anyway (`administers_not_for_agents`).
+ */
+const administersProblems = (
+  fn: ActsFor,
+  source: string,
+  approves: boolean
+): string[] => [
+  ...(fn.refuses === undefined
+    ? [
+        `${fn.id} is marked onBehalf: "administers", which always refuses for now, but says no refuses. Fix: refuses: "<why no single approval bounds it>" in its contract, served by \`implement(${fn.name}, refusing(${fn.name}, (input) => new <Refusal>({ … })))\` (person-approval)`,
+      ]
+    : refusingProblems(fn, source, approves)),
+  ...(approves
+    ? [
+        `${fn.id} is marked onBehalf: "administers" and asks for a person's approval, which an administering write never gets through an agent. Fix: drop the approval call; serve it with refusing(${fn.name}, …)`,
+      ]
+    : []),
+  ...keptProblems(fn),
+];
 
 /**
  * A spend, send or physical act asks first: in every handler `implement(<name>, …)` defines, the
@@ -174,17 +216,11 @@ export const onBehalfProblems = (
       return [
         ...approvalProblems(fn, source),
         ...refusingProblems(fn, source, approves),
-        ...(fn.errors.includes("NeedsPersonApproval")
-          ? []
-          : [
-              `${fn.id} is marked onBehalf: "${fn.onBehalf}", but NeedsPersonApproval is not among its failures. Fix: add NeedsPersonApproval from person-approval/contract to its error`,
-            ]),
-        ...(fn.describes
-          ? []
-          : [
-              `${fn.id} is marked onBehalf: "${fn.onBehalf}", but names no describe function, so the person reads raw arguments. Fix: approvalDescribe: describeId(${fn.name}), with describeContract and implementDescription saying what, which account and how much (person-approval)`,
-            ]),
+        ...keptProblems(fn),
       ];
+    }
+    if (fn.onBehalf === "administers") {
+      return administersProblems(fn, source, approves);
     }
     // Any other write that cannot act yet only refuses, as a spend that cannot does.
     if (fn.refuses !== undefined) {

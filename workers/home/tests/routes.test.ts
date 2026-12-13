@@ -50,6 +50,11 @@ test("each thing no function can do refuses with NotPossible, why and where inst
   assert.deepEqual(fake.reached, []);
 });
 
+test("restoring a backup and managing users administer: no approval of one call bounds them", () => {
+  assert.equal(restoreBackup.onBehalf, "administers");
+  assert.equal(manageUsers.onBehalf, "administers");
+});
+
 const direct = providerContracts("fake");
 
 /** A worker that is not the layer calling the backend directly. */
