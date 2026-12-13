@@ -34,7 +34,7 @@ iii call google-drive::files::read id=https://docs.google.com/document/d/<id>/ed
 
 | Setting | Default | Does |
 | --- | --- | --- |
-| `maxChars` | 100000 | Characters `google-drive::files::read` returns when the caller gives no `max_chars`; the rest is cut and `truncated` is true |
+| `maxChars` | 100000 | Most characters one `google-drive::files::read` answer carries, whatever `max_chars` the caller gives; the rest follows from `next_char` |
 
 Change it with `configuration::set` on the entry `google-drive`. The worker also offers google-drive::on-config-change, which re-reads its settings on the configuration worker's notice; it is denied to agents.
 

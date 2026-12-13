@@ -85,6 +85,7 @@ const drive = (options: { mimeType?: string; tooLarge?: boolean } = {}) => {
           id: ID,
           mime_type: SHEET,
           name: "Budget",
+          next_char: null,
           text: "item,cost\nTrain,120",
           truncated: false,
         };

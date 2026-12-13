@@ -132,6 +132,7 @@ test("a Google Doc is read as Markdown", async () => {
     id: ID,
     mime_type: "application/vnd.google-apps.document",
     name: "Budget",
+    next_char: null,
     text: "# Budget\n\n| Rent | 1200 |",
     truncated: false,
   });
@@ -216,8 +217,8 @@ test("a text file is downloaded as it is, from any drive", async () => {
   );
 });
 
-test("text is cut at the setting, or at what the caller asks for", async () => {
-  const long = "x".repeat(2500);
+test("text is cut at what the caller asks for, never past the setting, and the rest follows from next_char", async () => {
+  const long = `${"a".repeat(1000)}${"b".repeat(1000)}${"c".repeat(500)}`;
   const { run } = withConnect(
     functions(1000),
     drive({ [ID]: DOC }, { [ID]: long }),
@@ -225,14 +226,25 @@ test("text is cut at the setting, or at what the caller asks for", async () => {
   );
   const bySetting = await run(call(readFile, { id: ID }));
   assert.ok(bySetting._tag === "Success");
-  assert.equal(bySetting.success.text.length, 1000);
+  assert.equal(bySetting.success.text, "a".repeat(1000));
   assert.equal(bySetting.success.truncated, true);
+  assert.equal(bySetting.success.next_char, 1000);
   const byCaller = await run(call(readFile, { id: ID, max_chars: 10 }));
   assert.ok(byCaller._tag === "Success");
-  assert.equal(byCaller.success.text, "x".repeat(10));
-  const whole = await run(call(readFile, { id: ID, max_chars: 2500 }));
-  assert.ok(whole._tag === "Success");
-  assert.equal(whole.success.truncated, false);
+  assert.equal(byCaller.success.text, "a".repeat(10));
+  // Asking for more than the person's setting allows gets the setting's worth.
+  const asked = await run(call(readFile, { id: ID, max_chars: 2500 }));
+  assert.ok(asked._tag === "Success");
+  assert.equal(asked.success.text.length, 1000);
+  const second = await run(call(readFile, { from_char: 1000, id: ID }));
+  assert.ok(second._tag === "Success");
+  assert.equal(second.success.text, "b".repeat(1000));
+  assert.equal(second.success.next_char, 2000);
+  const last = await run(call(readFile, { from_char: 2000, id: ID }));
+  assert.ok(last._tag === "Success");
+  assert.equal(last.success.text, "c".repeat(500));
+  assert.equal(last.success.truncated, false);
+  assert.equal(last.success.next_char, null);
 });
 
 test("a file that is not text is refused without downloading it, with where to open it", async () => {
@@ -299,6 +311,7 @@ test("the wide event says which file and how much, never its name or text", asyn
   const event = events.find((each) => "file" in each);
   assert.deepEqual(event?.file, {
     chars: 9,
+    from: 0,
     id: ID,
     link: false,
     mime_type: "application/vnd.google-apps.document",
