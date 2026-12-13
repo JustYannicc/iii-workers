@@ -3,6 +3,7 @@
 // under the name it will keep and with the input and output it will have, so the gap is visible
 // and a caller's code does not change the day its route lands: today it fails with NotOffered,
 // naming why and the route planned.
+import { SecretReference } from "connect/contracts";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -163,7 +164,9 @@ export const createToken = planned(
         id: Schema.Int,
         name: Schema.String,
         scopes: Schema.Array(Schema.String),
-        secret: Schema.String,
+        secret: SecretReference.annotate({
+          description: "Where the token is kept: its secret:// name.",
+        }),
       }),
     })
 );

@@ -1,3 +1,4 @@
+import { SecretReference } from "connect/contracts";
 import { Id } from "connect/service";
 // What in Grafana comes with a credential: invitations (their codes join the org), contact points
 // (their secrets reach Slack, PagerDuty, email), service account tokens. Each is here so a person's
@@ -175,7 +176,7 @@ export const createToken = defineFunction({
   }),
   output: Schema.Struct({
     id: Schema.Int,
-    secret: Schema.String.annotate({
+    secret: SecretReference.annotate({
       description:
         "Where the token is kept, such as secret://GRAFANA_TOKEN_CI.",
     }),

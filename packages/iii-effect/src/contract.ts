@@ -108,6 +108,8 @@ export interface FunctionSpec<I, O, E> {
   readonly approvedBy?: string | undefined;
   /** Plumbing nobody looks up: the engine's default listings leave it out (`metadata: { internal: true }`). */
   readonly internal?: boolean | undefined;
+  /** Its answer carries a credential: who it is for, never an agent. See `defineFunction`. */
+  readonly returnsCredential?: string | undefined;
 }
 
 /**
@@ -273,7 +275,16 @@ const assertMarks = (spec: {
   readonly readOnly?: boolean | undefined;
   readonly refuses?: string | undefined;
   readonly approvedBy?: string | undefined;
+  readonly returnsCredential?: string | undefined;
 }) => {
+  if (
+    spec.returnsCredential !== undefined &&
+    spec.returnsCredential.trim() === ""
+  ) {
+    throw new Error(
+      `${spec.id}: returnsCredential needs who the credential is for, and why not an agent`
+    );
+  }
   if (spec.onBehalf !== undefined && !ON_BEHALF.includes(spec.onBehalf)) {
     throw new Error(`${spec.id}: onBehalf is one of ${ON_BEHALF.join(", ")}`);
   }
@@ -372,6 +383,13 @@ export const defineFunction = <I, O, E = never>(spec: {
    * mark theirs; it can still be called.
    */
   readonly internal?: boolean | undefined;
+  /**
+   * Its answer carries a credential (a token, a key, a code that signs someone in, a link that
+   * opens without signing in): who it is for, and why not an agent, in a few words. No agent may
+   * call it: `pnpm check:worker` holds it to agent-guard's default deny list and to a `!` rule in
+   * the worker's iii-permissions.yaml, and the worker keeps payloads off traces.
+   */
+  readonly returnsCredential?: string | undefined;
   /** How the function meets the guard; see `GuardDeclaration`. Absent: guarded, no facts. */
   readonly guard?: GuardDeclaration<NoInfer<I>>;
   /** The kept declaration of a contract spread into this one; `guard` replaces it. */
@@ -416,11 +434,16 @@ export const defineFunction = <I, O, E = never>(spec: {
     ...(spec.onBehalf === undefined ? {} : { onBehalf: spec.onBehalf }),
     ...(internal === true ? { internal } : {}),
   };
+  // Only a function whose answer carries a credential says who it is for.
+  const credential =
+    spec.returnsCredential === undefined
+      ? contract
+      : { ...contract, returnsCredential: spec.returnsCredential };
   // Only a backend's write carries its hub, and only a write that cannot act yet carries why.
   const approved =
     spec.approvedBy === undefined
-      ? contract
-      : { ...contract, approvedBy: spec.approvedBy };
+      ? credential
+      : { ...credential, approvedBy: spec.approvedBy };
   return spec.refuses === undefined
     ? approved
     : { ...approved, refuses: spec.refuses };

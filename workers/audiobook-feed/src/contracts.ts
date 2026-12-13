@@ -220,6 +220,8 @@ export const mintToken = defineFunction({
     "Mints a new token for one feed, the library's unless a book is named, replacing the one before, and returns it this once: the person adds the feed in their podcast app with it. Only its hash is kept, so it is never shown again; mint another to replace it. For a person to call: agents are denied it.",
   id: "audiobook-feed::feeds::mint",
   input: feedInput,
+  returnsCredential:
+    "The person adding a feed to their podcast app: the token opens their books.",
   output: Schema.Struct({
     address: Schema.String.annotate({
       description:

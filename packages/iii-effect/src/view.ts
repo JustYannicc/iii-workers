@@ -57,7 +57,7 @@ export const viewReader = (worker: string) =>
   });
 
 /**
- * The metadata a contract's view, visibility and read-only mark become on the engine, for the
+ * The metadata a contract's view, visibility and marks become on the engine, for the
  * worker `worker`; `undefined` for a contract with none of them.
  */
 export const viewMetadata = (
@@ -84,7 +84,11 @@ export const viewMetadata = (
     ...(spec.onBehalf === undefined ? {} : { on_behalf: spec.onBehalf }),
     ...(internal === true ? { internal } : {}),
   };
-  return Object.keys(metadata).length === 0 ? undefined : metadata;
+  const marked =
+    spec.returnsCredential === undefined
+      ? metadata
+      : { ...metadata, returns_credential: spec.returnsCredential };
+  return Object.keys(marked).length === 0 ? undefined : marked;
 };
 
 // `pnpm pack-worker` replaces this name with the worker's views, read from `views/` at build.

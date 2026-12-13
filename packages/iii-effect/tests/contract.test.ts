@@ -151,3 +151,33 @@ test("refuses on a readOnly function, without a mark, or without a reason, is re
     /test::order: refuses needs the reason/u
   );
 });
+
+test("returnsCredential is kept and goes on the registration; blank is refused", () => {
+  const spec = defineFunction({
+    description: "x",
+    id: "test::codes",
+    input: Ok,
+    output: Ok,
+    readOnly: true,
+    returnsCredential: "An administrator handing codes to a locked-out user",
+  });
+  assert.equal(
+    spec.returnsCredential,
+    "An administrator handing codes to a locked-out user"
+  );
+  assert.deepEqual(viewMetadata(spec, "test"), {
+    read_only: true,
+    returns_credential: "An administrator handing codes to a locked-out user",
+  });
+  assert.throws(
+    () =>
+      defineFunction({
+        description: "x",
+        id: "test::codes",
+        input: Ok,
+        output: Ok,
+        returnsCredential: " ",
+      }),
+    /test::codes: returnsCredential needs who the credential is for/u
+  );
+});

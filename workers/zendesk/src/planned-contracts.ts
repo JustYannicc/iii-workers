@@ -1,6 +1,7 @@
 // What a person does in Zendesk's own pages that its Support API does not carry, or that needs
 // connect to do more than it does. Each is a function with the input and output it will have;
 // until its route is built it fails with NotOffered, which names that route.
+import { SecretReference } from "connect/contracts";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -16,7 +17,7 @@ const SecretName = Schema.String.check(
   description:
     "The name to keep it under in the secret store, such as ZENDESK_WEBHOOK_SECRET.",
 });
-const SecretReference = Schema.String.annotate({
+const KeptAt = SecretReference.annotate({
   description:
     "Where the new credential is kept: secret://NAME. Never the value.",
 });
@@ -166,7 +167,7 @@ export const createApiToken = defineFunction({
     description: Schema.String.check(Schema.isMinLength(1)),
     store_as: SecretName,
   }),
-  output: Schema.Struct({ id: Schema.Int, secret: SecretReference }),
+  output: Schema.Struct({ id: Schema.Int, secret: KeptAt }),
 });
 
 export const createOAuthClient = defineFunction({
@@ -181,7 +182,7 @@ export const createOAuthClient = defineFunction({
     redirect_uris: Schema.Array(Schema.String),
     store_as: SecretName,
   }),
-  output: Schema.Struct({ id: Schema.Int, secret: SecretReference }),
+  output: Schema.Struct({ id: Schema.Int, secret: KeptAt }),
 });
 
 export const renewOAuthClientSecret = defineFunction({
@@ -190,7 +191,7 @@ export const renewOAuthClientSecret = defineFunction({
   ),
   id: "zendesk::oauth-clients::new-secret",
   input: Schema.Struct({ account, id: ZendeskId, store_as: SecretName }),
-  output: Schema.Struct({ secret: SecretReference }),
+  output: Schema.Struct({ secret: KeptAt }),
 });
 
 export const storeWebhookSecret = defineFunction({
@@ -203,5 +204,5 @@ export const storeWebhookSecret = defineFunction({
     id: text("The webhook's id."),
     store_as: SecretName,
   }),
-  output: Schema.Struct({ secret: SecretReference }),
+  output: Schema.Struct({ secret: KeptAt }),
 });
