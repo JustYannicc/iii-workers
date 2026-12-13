@@ -4,12 +4,10 @@
 // whom it goes) last, as the step right before the commit, so what was read is what is committed.
 // Steps that build the cart come before it, are read by it, and only prepare.
 import type { Intent, Step } from "./contracts.ts";
-import { acts, commitsAt, onOldPath } from "./step-shape.ts";
+import { acts, commitsAt, onOldPath, termFields } from "./step-shape.ts";
 
-/** Whether a preview names what a spend pays or to whom a send goes. */
-const namesTerms = (step: Step) =>
-  step.do === "preview" &&
-  (step.total !== undefined || step.recipient !== undefined);
+/** Whether a preview names what a spend pays, to whom a send goes, or what it publishes. */
+const namesTerms = (step: Step) => termFields(step).length > 0;
 
 /** Why a write's commit and previews are refused, or nothing. */
 const commitRefusal = (steps: readonly Step[]): string | undefined => {
@@ -64,7 +62,7 @@ const commitRefusal = (steps: readonly Step[]): string | undefined => {
   }
   const terms = steps.findLastIndex(namesTerms);
   if (terms !== -1 && terms !== commit - 1) {
-    return `step ${terms + 1} names the total or recipient, but step ${commit + 1} commits; the preview that reads what is paid is the step right before the commit, with nothing between them`;
+    return `step ${terms + 1} names the write's terms (total, recipient or published), but step ${commit + 1} commits; the preview that reads them is the step right before the commit, with nothing between them`;
   }
   return undefined;
 };
@@ -98,12 +96,10 @@ export const stepsRefusal = (
       step.do === "preview" &&
       namesTerms(step) &&
       (step.each !== undefined ||
-        [step.total?.amount, step.total?.currency, step.recipient].some(
-          (key) => key !== undefined && !Object.hasOwn(step.fields, key)
-        ))
+        termFields(step).some((key) => !Object.hasOwn(step.fields, key)))
   );
   if (unnamed !== -1) {
-    return `step ${unnamed + 1}'s total and recipient name its own fields, in a preview without each`;
+    return `step ${unnamed + 1}'s total, recipient and published name its own fields, in a preview without each`;
   }
   return undefined;
 };

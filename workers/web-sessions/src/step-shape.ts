@@ -138,7 +138,26 @@ export const Step = Schema.Union([
     recipient: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:
-          "The field that says to whom it goes, in a preview without each. A send's approval needs exactly one preview with a recipient, and the approved facts carry it",
+          "The field that says to whom it goes, in a preview without each. A send's approval needs exactly one preview with a recipient or published, and the approved facts carry it",
+      })
+    ),
+    published: Schema.optionalKey(
+      Schema.Struct({
+        content: Schema.Array(Schema.NonEmptyString)
+          .check(Schema.isMinLength(1))
+          .annotate({
+            description:
+              "The fields that hold what is published, as it will read once committed (a headline, a post's text)",
+          }),
+        audience: Schema.optionalKey(
+          Schema.NonEmptyString.annotate({
+            description:
+              "The field that says who can see it, when the page shows that; otherwise the service worker states it in approvedWrite's audience",
+          })
+        ),
+      }).annotate({
+        description:
+          "For a send with no single recipient: which of this preview's fields are what is published, and who can see it, in a preview without each. A send's approval needs exactly one preview with a recipient or published, and the approved facts carry it",
       })
     ),
   }).annotate({
@@ -176,6 +195,22 @@ export const Step = Schema.Union([
 export type Step = typeof Step.Type;
 
 /** The step marked as the one that commits a write, if any. */
+/** The fields a preview names as a write's terms: what is paid, to whom it goes, what is published. */
+export const termFields = (step: Step): string[] =>
+  step.do === "preview"
+    ? [
+        ...new Set(
+          [
+            step.total?.amount,
+            step.total?.currency,
+            step.recipient,
+            ...(step.published?.content ?? []),
+            step.published?.audience,
+          ].filter((name) => name !== undefined)
+        ),
+      ]
+    : [];
+
 export const commitsAt = (steps: readonly Step[]): number[] =>
   steps.flatMap((step, index) =>
     "commits" in step && step.commits ? [index] : []
