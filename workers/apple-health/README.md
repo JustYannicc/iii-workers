@@ -196,7 +196,7 @@ Those stay in the memory of the worker that ran the import, and `apple-health::i
 
 ## Observability
 
-This worker keeps every function's input and output out of the engine's traces: `src/private.ts` sets `III_DISABLE_TRACE_PAYLOADS=1` before anything is served, whatever the environment says. The export's ranges cross the engine as `storage::getObject` answers; whether the storage worker's own traces keep them is the storage worker's setting, not this one's. Each call is one wide event, with the import's id, the hash of its bucket and key, and the object's size. Each import is one more wide event (action `import`) from start to end, with totals only: bytes, XML read, records seen, sent, changed and refused, batches, how many kinds and how many records skipped, sleep nights skipped, how many elements were left and under how many names (the names are in state and the progress, never on the event), and on failure its `failure` code. A read's event carries how many it returned and whether there are more, or whether Me was found; an ECG read's, the number of ECGs or of samples. No event carries a value, a day, a kind or Apple type, a source's or device's name, a key, a path or a bucket.
+This worker keeps every function's input and output out of the engine's traces: its first import, `iii-effect/private`, sets `III_DISABLE_TRACE_PAYLOADS=1` before anything is served, whatever the environment says. The export's ranges cross the engine as `storage::getObject` answers; whether the storage worker's own traces keep them is the storage worker's setting, not this one's. Each call is one wide event, with the import's id, the hash of its bucket and key, and the object's size. Each import is one more wide event (action `import`) from start to end, with totals only: bytes, XML read, records seen, sent, changed and refused, batches, how many kinds and how many records skipped, sleep nights skipped, how many elements were left and under how many names (the names are in state and the progress, never on the event), and on failure its `failure` code. A read's event carries how many it returned and whether there are more, or whether Me was found; an ECG read's, the number of ECGs or of samples. No event carries a value, a day, a kind or Apple type, a source's or device's name, a key, a path or a bucket.
 
 ## Not established
 
@@ -209,7 +209,6 @@ This worker keeps every function's input and output out of the engine's traces: 
 | `src/contracts.ts` | The import's contracts, the cancel and the progress; it re-exports the rest and the failures |
 | `src/contracts/ecgs.ts`, `src/contracts/reads.ts`, `src/contracts/refused.ts`, `src/contracts/object.ts` | The ECG reads, the reads of export.xml, the refusing functions, and the export they take |
 | `src/failures/` | One file per way something fails: the functions' tagged failures, the run's, and the reader's |
-| `src/private.ts` | Keeps payloads out of traces; imported first by `src/index.ts` |
 | `src/imports.ts` | Imports as a service: one at a time, in the background, cancellable, status and totals in `state` |
 | `src/stored.ts` | What `state` holds of an import, and the reason for each failure code |
 | `src/run.ts` | One import: the export stepped through, batches handed to `health::ingest` |
