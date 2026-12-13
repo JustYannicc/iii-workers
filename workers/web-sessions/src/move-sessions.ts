@@ -1,6 +1,7 @@
 // The one move of sessions web-sessions kept under its own name into Connect's, run at every
 // start until nothing is left: for each account, Connect's empty secret takes the session by
-// compare-and-set, and web-sessions' copy is deleted only once Connect's holds one. Stopping
+// compare-and-set, and web-sessions' copy is deleted only once Connect's holds one, or when
+// Connect keeps no such account, so no copy is left behind for good. Stopping
 // halfway loses nothing; running again finishes it. A visitor's session stays where it is.
 import { Effect, Layer, Option, Redacted } from "effect";
 import { call } from "iii-effect";
@@ -30,7 +31,20 @@ const moveOne = (site: string, account: string) =>
     if (Option.isNone(ours)) {
       return false;
     }
-    const place = yield* call(webSession, { account, site });
+    const asked = yield* call(webSession, { account, site }).pipe(
+      Effect.map(Option.some),
+      // An account Connect does not keep is no account: its session is not kept either.
+      Effect.catchTag("AccountNotFound", () =>
+        Effect.succeed(
+          Option.none<{ consumers: readonly string[]; secret: string }>()
+        )
+      )
+    );
+    if (Option.isNone(asked)) {
+      yield* call(secretDelete, { name: sessionName(site, account) });
+      return true;
+    }
+    const place = asked.value;
     const theirs = yield* valueAt(place.secret);
     if (Option.isNone(theirs)) {
       return false;
