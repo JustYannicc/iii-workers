@@ -7,6 +7,7 @@ import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { getLive, putLive, removeLive, statusLive } from "./backend.ts";
+import { callerCheckLive } from "./caller-check.ts";
 import { callersLayer } from "./callers.ts";
 import { layer as onePassword } from "./sdk.ts";
 import { settings } from "./settings.ts";
@@ -20,7 +21,7 @@ const worker = layer({
 });
 
 runMain(
-  serve(putLive, getLive, removeLive, statusLive).pipe(
+  serve(putLive, getLive, removeLive, statusLive, callerCheckLive).pipe(
     Layer.provide(
       Layer.mergeAll(
         settings.layer,

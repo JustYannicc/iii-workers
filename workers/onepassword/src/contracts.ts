@@ -130,3 +130,26 @@ export const status = defineFunction({
   }),
   readOnly: true,
 });
+
+/**
+ * The name the caller check tries: reserved, never a real secret. `callerCheck` refuses to try
+ * while anything is stored under it.
+ */
+export const PROBE_NAME = "IIIVERIFY_CALLER_CHECK_PROBE";
+
+export const callerCheck = defineFunction({
+  description:
+    "Proves the secrets worker refuses a worker that is not one of its managers: asks secrets::access to share a reserved name no secret has, and reports what secrets answered. A secrets worker that checks callers refuses (SECRET_FORBIDDEN); stock iii secrets answers SECRET_NOT_FOUND. Nothing is written either way, and nothing is tried while that name exists.",
+  id: "onepassword::caller-check",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    code: Schema.String.annotate({
+      description:
+        "What secrets answered: SECRET_FORBIDDEN, SECRET_NOT_FOUND, ACCEPTED (it shared it), PROBE_NAME_TAKEN (nothing tried), or the engine's code when secrets could not be asked.",
+    }),
+    refused: Schema.Boolean.annotate({
+      description: "secrets refused this worker (SECRET_FORBIDDEN).",
+    }),
+  }),
+  readOnly: true,
+});
