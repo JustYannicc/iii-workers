@@ -6,6 +6,7 @@
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { quotes } from "person-approval";
+import type { ApprovalSpec, PersonApproved } from "person-approval";
 
 import {
   accountSettings,
@@ -99,7 +100,9 @@ export const prepareLive = implement(prepare, ({ account, ...plan }) =>
     (yield* EvlogLogger).set({ luma: { action: plan.action } });
     const ran = yield* runOn({
       ...who(account),
+      // web-sessions' old path (legacy), until this worker moves to its approvedWrite.
       intent: {
+        legacy: true,
         write: `${plan.action} on ${plan.event_id ?? plan.calendar_id ?? ""}`,
       },
       steps: actionSteps(plan),
@@ -145,7 +148,8 @@ const act = (
     readonly account?: string | undefined;
     readonly shows: Readonly<Record<string, string>>;
   },
-  kept: Readonly<Record<string, string>>
+  kept: Readonly<Record<string, string>>,
+  proof: PersonApproved<ApprovalSpec>
 ) =>
   Effect.gen(function* acting() {
     const { plan, previews } = yield* decodeKept(kept.run ?? "").pipe(
@@ -156,6 +160,8 @@ const act = (
       ...who(input.account),
       intent: {
         approved: previews,
+        legacy: true,
+        proof,
         write: ACTIONS[plan.action].sentence(input.shows),
       },
       steps: actionSteps(plan),
@@ -183,43 +189,47 @@ const act = (
 // sign-in.
 export const registerLive = implement(register, (input) =>
   Effect.gen(function* registering() {
-    const { kept } = yield* store.spend(register, input, input);
-    return yield* act(input, kept);
+    const { approval, kept } = yield* store.spend(register, input, input);
+    return yield* act(input, kept, approval);
   })
 );
 
 export const buyLive = implement(buy, (input) =>
   Effect.gen(function* buying() {
-    const { kept } = yield* store.spend(buy, input, input);
-    return yield* act(input, kept);
+    const { approval, kept } = yield* store.spend(buy, input, input);
+    return yield* act(input, kept, approval);
   })
 );
 
 export const cancelRegistrationLive = implement(cancelRegistration, (input) =>
   Effect.gen(function* cancelling() {
-    const { kept } = yield* store.spend(cancelRegistration, input, input);
-    return yield* act(input, kept);
+    const { approval, kept } = yield* store.spend(
+      cancelRegistration,
+      input,
+      input
+    );
+    return yield* act(input, kept, approval);
   })
 );
 
 export const followLive = implement(follow, (input) =>
   Effect.gen(function* following() {
-    const { kept } = yield* store.spend(follow, input, input);
-    return yield* act(input, kept);
+    const { approval, kept } = yield* store.spend(follow, input, input);
+    return yield* act(input, kept, approval);
   })
 );
 
 export const unfollowLive = implement(unfollow, (input) =>
   Effect.gen(function* unfollowing() {
-    const { kept } = yield* store.spend(unfollow, input, input);
-    return yield* act(input, kept);
+    const { approval, kept } = yield* store.spend(unfollow, input, input);
+    return yield* act(input, kept, approval);
   })
 );
 
 export const checkInLive = implement(checkIn, (input) =>
   Effect.gen(function* checkingIn() {
-    const { kept } = yield* store.spend(checkIn, input, input);
-    return yield* act(input, kept);
+    const { approval, kept } = yield* store.spend(checkIn, input, input);
+    return yield* act(input, kept, approval);
   })
 );
 

@@ -1,0 +1,266 @@
+// The intent of a write that goes ahead only if the page shows exactly what a person approved.
+// web-sessions proves that the page showed these facts in this run; that a person approved them
+// is person-approval's: the write is built from its proof (`PersonApproved`), which only
+// `requirePersonApproval` makes, so a write cannot be built without the approval before it.
+import { Effect, Option, Predicate, Schema } from "effect";
+import type { OnBehalf } from "iii-effect/contract";
+import { approvalOf } from "person-approval";
+import type { Approval, ApprovalSpec, PersonApproved } from "person-approval";
+
+import { NotAllowed } from "./contracts.ts";
+import type { Step } from "./contracts.ts";
+import { digestOf } from "./preview.ts";
+
+type Preview = Extract<Step, { readonly do: "preview" }>;
+
+const isPreview = (step: Step): step is Preview => step.do === "preview";
+
+/** Set only on an intent this module built: the kit's `run` takes no approval without it. */
+export const Issued: unique symbol = Symbol("web-sessions approved write");
+
+/** A write intent that carries an approval: only `approvedWrite` makes one. */
+export interface ApprovedIntent {
+  readonly [Issued]: true;
+  readonly approved: Readonly<Record<string, string>>;
+  readonly write: string;
+}
+
+/** What a service worker's spend or send function knows when it builds a write's approval. */
+export interface ApprovedWrite {
+  readonly account: string;
+  /** The same steps as the preview run. */
+  readonly steps: readonly Step[];
+  /** The same words as the preview run. */
+  readonly write: string;
+  /**
+   * What each preview must show, by its `as`: the facts the person approved, rebuilt from the
+   * function's own arguments, never taken from a caller.
+   */
+  readonly shows: Readonly<Record<string, Schema.Json>>;
+}
+
+/** The marks a person approves call by call: only these build an approved write. */
+const APPROVED = new Set<OnBehalf>(["spends", "sends", "acts_physically"]);
+
+type Mark = OnBehalf;
+
+/** The fields a preview names as what a spend pays or where a send goes, by what they are. */
+const namedIn = (onBehalf: Mark, p: Preview) => {
+  if (onBehalf === "spends") {
+    return p.total === undefined ? [] : [p.total.amount, p.total.currency];
+  }
+  return p.recipient === undefined ? [] : [p.recipient];
+};
+
+/**
+ * Fails unless exactly one preview names what a spend pays in total (or to whom a send goes) and
+ * the approved facts carry it: what the preview does not read is not compared, so these are.
+ */
+const carriesTheTerms = (
+  site: string,
+  onBehalf: Mark,
+  input: ApprovedWrite,
+  previews: readonly Preview[]
+) => {
+  const what =
+    onBehalf === "spends"
+      ? "what the person pays in total (total: { amount, currency })"
+      : "to whom it goes (recipient)";
+  const naming = previews.filter((p) => namedIn(onBehalf, p).length > 0);
+  const [p] = naming;
+  if (naming.length !== 1 || p === undefined) {
+    return Effect.fail(
+      new NotAllowed({
+        reason: `a ${onBehalf === "spends" ? "spend" : "send"} names ${what} on exactly one preview; these steps have ${naming.length}. A site that does not show it cannot be written to this way`,
+        site,
+      })
+    );
+  }
+  const keys = namedIn(onBehalf, p);
+  const carried = Schema.decodeUnknownOption(
+    Schema.Struct(
+      Object.fromEntries(keys.map((key) => [key, Schema.NonEmptyString]))
+    )
+  )(input.shows[p.as]);
+  return Option.isSome(carried)
+    ? Effect.void
+    : Effect.fail(
+        new NotAllowed({
+          reason: `the approved facts for ${p.as} carry no ${keys.join(" and ")}: the person approves ${what}`,
+          site,
+        })
+      );
+};
+
+/**
+ * The intent for `run`, or NotAllowed when the function is not marked as acting in the person's
+ * name, a preview has nothing approved, or a spend no total (a send no recipient).
+ */
+/** Every text and number in a value, as text: the facts it holds, wherever they sit. */
+const factsIn = (value: Schema.Json): string[] => {
+  if (value === null) {
+    return [];
+  }
+  if (Predicate.isString(value)) {
+    return [value];
+  }
+  if (Predicate.isNumber(value) || Predicate.isBoolean(value)) {
+    return [String(value)];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap(factsIn);
+  }
+  return Object.values(value).flatMap(factsIn);
+};
+
+export const approvedIntent = (
+  site: string,
+  approval: Approval,
+  input: ApprovedWrite
+) =>
+  Effect.gen(function* approve() {
+    const { contract } = approval;
+    const { onBehalf } = contract;
+    if (onBehalf === undefined || !APPROVED.has(onBehalf)) {
+      return yield* new NotAllowed({
+        reason: `${contract.id} is ${onBehalf === undefined ? "not marked onBehalf" : `marked ${onBehalf}`}: a write built with approvedWrite is a spend, a send or a physical act, which the person approves call by call`,
+        site,
+      });
+    }
+    // The page must show the facts the person approved: none in `shows` from anywhere else.
+    const approvedFacts = new Set(
+      factsIn(
+        Option.getOrNull(
+          Schema.decodeUnknownOption(Schema.Json)(approval.arguments)
+        )
+      )
+    );
+    const stray = Object.entries(input.shows).find(([, shown]) =>
+      factsIn(shown).some((fact) => !approvedFacts.has(fact))
+    );
+    if (stray !== undefined) {
+      return yield* new NotAllowed({
+        reason: `what preview ${stray[0]} must show holds a fact that is not among the arguments the person approved`,
+        site,
+      });
+    }
+    // When the person decided, on the trace of the write it lets go ahead.
+    yield* Effect.annotateCurrentSpan({ approvedAt: approval.decidedAt });
+    const previews = input.steps.filter(isPreview);
+    const unshown = previews.find((p) => !Object.hasOwn(input.shows, p.as));
+    if (previews.length === 0 || unshown !== undefined) {
+      return yield* new NotAllowed({
+        reason:
+          unshown === undefined
+            ? "a write's steps have no preview to approve"
+            : `nothing approved for preview ${unshown.as}`,
+        site,
+      });
+    }
+    yield* carriesTheTerms(site, onBehalf, input, previews);
+    const approved = new Map(
+      previews.map((p) => [
+        p.as,
+        digestOf({
+          account: input.account,
+          as: p.as,
+          site,
+          steps: input.steps,
+          value: input.shows[p.as] ?? null,
+          write: input.write,
+        }),
+      ])
+    );
+    const intent: ApprovedIntent = {
+      [Issued]: true,
+      approved: Object.fromEntries(approved),
+      write: input.write,
+    };
+    return intent;
+  });
+
+/**
+ * The kit's write from person-approval's proof: refused unless `requirePersonApproval` issued it
+ * in this process, then built for the contract the proof is for and the arguments it carries.
+ */
+export const approvedWriteOf = (
+  site: string,
+  proof: PersonApproved<ApprovalSpec>,
+  input: ApprovedWrite
+) =>
+  Effect.gen(function* fromProof() {
+    const approval = approvalOf(proof);
+    if (Option.isNone(approval)) {
+      return yield* new NotAllowed({
+        reason:
+          "the approval was not issued by requirePersonApproval in this process",
+        site,
+      });
+    }
+    return yield* approvedIntent(site, approval.value, input);
+  });
+
+/**
+ * A write of a service worker still on the old path (only those in check:worker's list, which
+ * only shrinks): its own run's digests handed back as `approved`, and with them the proof of the
+ * person's approval its handler asked for (`requirePersonApproval`, or a quote store's `spend`).
+ * Going away once the list is empty.
+ */
+export interface LegacyIntent {
+  readonly legacy: true;
+  readonly write: string;
+  readonly approved?: Readonly<Record<string, string>> | undefined;
+  readonly proof?: PersonApproved<ApprovalSpec> | undefined;
+}
+
+/** What the kit's `run` takes: a read, a write to show the person, one approvedWrite built, or a write on the old path. */
+export type KitIntent =
+  | "read"
+  | {
+      readonly write: string;
+      readonly approved?: undefined;
+      readonly legacy?: undefined;
+    }
+  | ApprovedIntent
+  | LegacyIntent;
+
+/** The intent as `web-sessions::run` takes it, or NotAllowed for an approval the person did not give. */
+export const wireIntent = (site: string, intent: KitIntent) =>
+  Effect.gen(function* wire() {
+    if (intent === "read") {
+      return "read" as const;
+    }
+    if ("legacy" in intent && intent.legacy === true) {
+      if (intent.approved === undefined) {
+        return { legacy: true as const, write: intent.write };
+      }
+      // On the old path too, nothing acts without the person's approval: the kit sees its proof.
+      const approval =
+        intent.proof === undefined ? Option.none() : approvalOf(intent.proof);
+      const mark = Option.getOrUndefined(approval)?.contract.onBehalf;
+      if (mark === undefined || !APPROVED.has(mark)) {
+        return yield* new NotAllowed({
+          reason:
+            "a write on the old path that acts carries the proof of the person's approval its handler asked for (requirePersonApproval, or a quote store's spend)",
+          site,
+        });
+      }
+      return {
+        approved: intent.approved,
+        legacy: true as const,
+        write: intent.write,
+      };
+    }
+    if (Issued in intent) {
+      return { approved: intent.approved, write: intent.write };
+    }
+    if (intent.approved === undefined) {
+      return { write: intent.write };
+    }
+    // An approval the kit did not build (one made by hand, or a run's own answer passed back).
+    return yield* new NotAllowed({
+      reason:
+        "a write's approval is built with approvedWrite from what the person approved, never by hand",
+      site,
+    });
+  });

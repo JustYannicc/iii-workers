@@ -1,19 +1,22 @@
-// A browser for tests: real HTTP to the stand-in site with a cookie jar, pages parsed with
+// A browser for tests: real HTTP to a stand-in site with a cookie jar, pages parsed with
 // linkedom, forms submitted on click or Enter. No layout and no JavaScript beyond the one
-// localStorage line the stand-in writes; enough to run web-sessions' flows for real.
+// localStorage line the stand-in writes; enough to run web-sessions' flows for real. Used by
+// web-sessions' own tests and by `web-sessions/testing`; the worker itself never loads it.
 import { Effect, Layer, Option, Schema } from "effect";
 import { parseHTML } from "linkedom";
 
-import { Browser, BrowserFailed } from "../src/browser.ts";
-import type { Cookie, Requested, Tab } from "../src/browser.ts";
-import type { Field, Target } from "../src/contracts.ts";
-import { afterSetCookies, cookieHeader, jsonOf } from "../src/http.ts";
+import { Browser, BrowserFailed } from "../browser.ts";
+import type { Cookie, Requested, Tab } from "../browser.ts";
+import type { Field, Target } from "../contracts.ts";
+import { afterSetCookies, cookieHeader, jsonOf } from "../http.ts";
 
 interface El {
   tagName: string;
   id: string;
   textContent: string | null;
   value?: string;
+  checked?: boolean;
+  selected?: boolean;
   getAttribute: (n: string) => string | null;
   closest: (css: string) => El | null;
   querySelector: (css: string) => El | null;
@@ -58,6 +61,18 @@ const run = <A>(what: string, f: () => Promise<A> | A) =>
   });
 
 /** A field's text, or its attribute when it names one; null when nothing matches. */
+/** Whether a box or switch is checked now: what a click set, else what the page was sent with. */
+const checkedNow = (el: El) =>
+  el.checked ?? el.getAttribute("checked") !== null;
+
+/** A control's state now, as the page script reads its live property. */
+const liveState = (el: El, prop: NonNullable<Field["prop"]>) => {
+  if (prop === "checked") {
+    return String(checkedNow(el));
+  }
+  return prop === "selected" ? String(el.selected ?? false) : (el.value ?? "");
+};
+
 const fieldValue = (el: El | null, f: Field) => {
   if (el === null) {
     return null;
@@ -84,6 +99,9 @@ const fieldValue = (el: El | null, f: Field) => {
   ) {
     return "[withheld]";
   }
+  if (f.prop !== undefined) {
+    return liveState(el, f.prop);
+  }
   if (f.attr !== undefined) {
     return el.getAttribute(f.attr);
   }
@@ -101,13 +119,25 @@ const fieldValue = (el: El | null, f: Field) => {
 };
 
 const pick =
-  (fields: Readonly<Record<string, Field>>) =>
-  (root: { querySelector: El["querySelector"] }) =>
+  (fields: Readonly<Record<string, Field>>, single: readonly string[] = []) =>
+  (root: Pick<El, "querySelector" | "querySelectorAll">) =>
     Object.fromEntries(
-      Object.entries(fields).map(([name, f]) => [
-        name,
-        fieldValue(root.querySelector(f.css), f),
-      ])
+      Object.entries(fields).map(([name, f]) => {
+        if (!single.includes(name)) {
+          return [name, fieldValue(root.querySelector(f.css), f)];
+        }
+        // As the page script: every match, shown or hidden, says the same, or how many there were.
+        const all = [...root.querySelectorAll(f.css)].map((el) =>
+          fieldValue(el, f)
+        );
+        const [first] = all;
+        return [
+          name,
+          all.length > 0 && all.every((v) => v === first)
+            ? (first ?? null)
+            : { matched: all.length },
+        ];
+      })
     );
 
 /** What a person would read on a control: its text, else its value, else its label. */
@@ -118,7 +148,18 @@ const labelOf = (el: El) =>
     ) ?? el.getAttribute("aria-label")
   );
 
-export const fakeBrowser = (): FakeBrowser => {
+/** How the browser sends one request: the runtime's `fetch`, or one narrowed to a stand-in. */
+export type Send = (url: URL, init: RequestInit) => Promise<Response>;
+
+/**
+ * `send` is what every request goes through; the runtime's own fetch by default, a narrower one
+ * where a test must reach nothing but its stand-in.
+ */
+export const fakeBrowser = (
+  through: { readonly send?: Send } = {}
+): FakeBrowser => {
+  const send: Send =
+    through.send ?? (async (url, init) => await fetch(url, init));
   const typed: string[] = [];
   const state: Omit<FakeBrowser, "layer"> = {
     opened: { count: 0, open: 0 },
@@ -150,7 +191,7 @@ export const fakeBrowser = (): FakeBrowser => {
       }
       const nowSec = Date.now() / 1000;
       const cookie = cookieHeader(jar, next, nowSec);
-      const res = await fetch(next, {
+      const res = await send(next, {
         ...(payload === undefined ? {} : { body: payload }),
         headers: {
           ...extra,
@@ -289,7 +330,14 @@ export const fakeBrowser = (): FakeBrowser => {
           if (el === undefined) {
             throw new Error("nothing there");
           }
-          if (el.tagName === "A") {
+          const kind = (el.getAttribute("type") ?? "").toLowerCase();
+          if (
+            el.tagName === "INPUT" &&
+            (kind === "checkbox" || kind === "radio")
+          ) {
+            // A click turns a box over, and checks a radio button.
+            el.checked = kind === "radio" ? true : !checkedNow(el);
+          } else if (el.tagName === "A") {
             await load("GET", el.getAttribute("href") ?? url);
           } else if (
             el.tagName === "BUTTON" ||
@@ -414,15 +462,16 @@ export const fakeBrowser = (): FakeBrowser => {
       })),
       read: (
         each: string | undefined,
-        fields: Readonly<Record<string, Field>>
+        fields: Readonly<Record<string, Field>>,
+        single: readonly string[] = []
       ) =>
         run("read", () => {
           if (doc === undefined) {
             return null;
           }
           return each === undefined
-            ? pick(fields)(doc)
-            : [...doc.querySelectorAll(each)].map(pick(fields));
+            ? pick(fields, single)(doc)
+            : [...doc.querySelectorAll(each)].map(pick(fields, single));
         }),
       setCookies: (cookies) =>
         run("set cookies", () => {

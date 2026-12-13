@@ -1,7 +1,7 @@
 // iii's secrets worker in memory, for tests: what a test layer's `intercept` answers for the
 // functions web-sessions calls on it, with the codes the real one answers (SECRET_NOT_FOUND).
 import { Effect } from "effect";
-import { CallFailed } from "iii-effect";
+import { CallFailed } from "iii-effect/contract";
 
 const field = (payload: unknown, key: string): unknown =>
   typeof payload === "object" && payload !== null

@@ -91,8 +91,8 @@ export const previewSetHeadlineLive = implement(previewSetHeadline, headline);
 
 export const setHeadlineLive = implement(setHeadline, (input) =>
   Effect.gen(function* saveHeadline() {
-    yield* requirePersonApproval(setHeadline);
-    return yield* headline(input);
+    const proof = yield* requirePersonApproval(setHeadline);
+    return yield* headline({ ...input, proof });
   })
 );
 
@@ -105,8 +105,8 @@ export const previewSetAboutLive = implement(previewSetAbout, about);
 
 export const setAboutLive = implement(setAbout, (input) =>
   Effect.gen(function* saveAbout() {
-    yield* requirePersonApproval(setAbout);
-    return yield* about(input);
+    const proof = yield* requirePersonApproval(setAbout);
+    return yield* about({ ...input, proof });
   })
 );
 
@@ -145,8 +145,8 @@ export const previewEditExperienceLive = implement(
 
 export const editExperienceLive = implement(editExperience, (input) =>
   Effect.gen(function* saveRoleEdit() {
-    yield* requirePersonApproval(editExperience);
-    return yield* roleEdit(input);
+    const proof = yield* requirePersonApproval(editExperience);
+    return yield* roleEdit({ ...input, proof });
   })
 );
 
@@ -172,8 +172,8 @@ export const previewEditEducationLive = implement(
 
 export const editEducationLive = implement(editEducation, (input) =>
   Effect.gen(function* saveSchoolEdit() {
-    yield* requirePersonApproval(editEducation);
-    return yield* schoolEdit(input);
+    const proof = yield* requirePersonApproval(editEducation);
+    return yield* schoolEdit({ ...input, proof });
   })
 );
 
@@ -227,8 +227,8 @@ export const previewRemoveExperienceLive = implement(
 
 export const removeExperienceLive = implement(removeExperience, (input) =>
   Effect.gen(function* saveRoleRemoval() {
-    yield* requirePersonApproval(removeExperience);
-    return yield* roleRemoval(input);
+    const proof = yield* requirePersonApproval(removeExperience);
+    return yield* roleRemoval({ ...input, proof });
   })
 );
 
@@ -241,8 +241,8 @@ export const previewRemoveEducationLive = implement(
 
 export const removeEducationLive = implement(removeEducation, (input) =>
   Effect.gen(function* saveSchoolRemoval() {
-    yield* requirePersonApproval(removeEducation);
-    return yield* schoolRemoval(input);
+    const proof = yield* requirePersonApproval(removeEducation);
+    return yield* schoolRemoval({ ...input, proof });
   })
 );
 
@@ -255,8 +255,8 @@ export const previewAddSkillLive = implement(previewAddSkill, skillAdded);
 
 export const addSkillLive = implement(addSkill, (input) =>
   Effect.gen(function* saveSkill() {
-    yield* requirePersonApproval(addSkill);
-    return yield* skillAdded(input);
+    const proof = yield* requirePersonApproval(addSkill);
+    return yield* skillAdded({ ...input, proof });
   })
 );
 
@@ -269,8 +269,8 @@ export const previewRemoveSkillLive = implement(
 
 export const removeSkillLive = implement(removeSkill, (input) =>
   Effect.gen(function* saveSkillRemoval() {
-    yield* requirePersonApproval(removeSkill);
-    return yield* skillRemoval(input);
+    const proof = yield* requirePersonApproval(removeSkill);
+    return yield* skillRemoval({ ...input, proof });
   })
 );
 
@@ -286,8 +286,8 @@ export const previewSetOpenToWorkLive = implement(
 
 export const setOpenToWorkLive = implement(setOpenToWork, (input) =>
   Effect.gen(function* saveOpenToWork() {
-    yield* requirePersonApproval(setOpenToWork);
-    return yield* openToWork(input);
+    const proof = yield* requirePersonApproval(setOpenToWork);
+    return yield* openToWork({ ...input, proof });
   })
 );
 
@@ -322,8 +322,8 @@ export const previewAddFeaturedLive = implement(previewAddFeatured, featured);
 export const addFeaturedLive = implement(addFeatured, (input) =>
   Effect.gen(function* saveFeatured() {
     yield* noUpload(input.item);
-    yield* requirePersonApproval(addFeatured);
-    return yield* featured(input);
+    const proof = yield* requirePersonApproval(addFeatured);
+    return yield* featured({ ...input, proof });
   })
 );
 
@@ -336,7 +336,7 @@ export const previewRemoveFeaturedLive = implement(
 
 export const removeFeaturedLive = implement(removeFeatured, (input) =>
   Effect.gen(function* saveFeaturedRemoval() {
-    yield* requirePersonApproval(removeFeatured);
-    return yield* featuredRemoval(input);
+    const proof = yield* requirePersonApproval(removeFeatured);
+    return yield* featuredRemoval({ ...input, proof });
   })
 );

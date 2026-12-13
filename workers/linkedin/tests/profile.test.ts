@@ -326,7 +326,7 @@ await test("sets the headline in two calls: its preview, which saves nothing and
   assert.deepEqual(writes(h.runs), [
     {
       account: "personal",
-      intent: { write: sentence },
+      intent: { legacy: true, write: sentence },
       site: "linkedin",
       steps,
     },
@@ -350,7 +350,11 @@ await test("sets the headline in two calls: its preview, which saves nothing and
   assert.deepEqual(saves(h.runs), [
     {
       account: "personal",
-      intent: { approved: { [as ?? ""]: digest }, write: sentence },
+      intent: {
+        approved: { [as ?? ""]: digest },
+        legacy: true,
+        write: sentence,
+      },
       site: "linkedin",
       steps,
     },

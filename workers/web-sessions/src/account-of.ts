@@ -84,19 +84,34 @@ const setTo = (route: Settings["routes"][string] | undefined): string => {
 };
 
 /**
- * Fails when the account is set to run somewhere that is not available yet, or, with `required`,
- * anywhere but that egress route. Asked at a function's entry and again by gate.ts before every
- * tab and request, so a setting changed during a call still holds.
+ * Fails when the account is set to run somewhere that is not available yet, or, with a required
+ * egress route (the site's `require_egress`, or the call's), anywhere but that route. Asked at a
+ * function's entry and again by gate.ts before every tab and request, so a setting changed during
+ * a call still holds.
  */
 export const routeOf = (
   site: Site,
   account: string,
   s: Settings,
-  required?: string
+  asked?: string
 ) => {
   const route = s.routes[`${site.id}/${account}`];
-  // A caller that needs the account to leave by one route says so, and is refused here, where the
-  // call is made, unless the account is set to exactly that route.
+  const required = site.require_egress ?? asked;
+  if (
+    site.require_egress !== undefined &&
+    asked !== undefined &&
+    asked !== site.require_egress
+  ) {
+    return Effect.fail(
+      new RouteUnavailable({
+        reason: `the call requires egress route ${asked}, and the site requires ${site.require_egress}; nothing was sent`,
+        route: setTo(route),
+        site: site.id,
+      })
+    );
+  }
+  // A site or a caller that needs the account to leave by one route says so, and is refused here,
+  // where the call is made, unless the account is set to exactly that route.
   if (
     required !== undefined &&
     !(route?.runs_on === "engine" && route.egress === required)
@@ -104,7 +119,7 @@ export const routeOf = (
     const set = setTo(route);
     return Effect.fail(
       new RouteUnavailable({
-        reason: `the call requires egress route ${required}, and the account is set to ${set}; nothing was sent`,
+        reason: `${site.require_egress === undefined ? "the call" : "the site"} requires egress route ${required}, and the account is set to ${set}; nothing was sent`,
         route: set,
         site: site.id,
       })

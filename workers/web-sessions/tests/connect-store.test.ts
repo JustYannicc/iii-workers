@@ -18,7 +18,7 @@ import { movedToConnect } from "../src/move-sessions.ts";
 import { saveAccount } from "../src/records.ts";
 import { Sessions } from "../src/store.ts";
 import type { Saved } from "../src/store.ts";
-import { fakeSecrets } from "./secrets.ts";
+import { fakeSecrets } from "../src/testing/secrets.ts";
 
 const session: Saved = {
   cookies: [{ name: "sid", value: "s-1" }],

@@ -32,10 +32,16 @@ import {
   listedIn,
   sendsOrSpendsCount,
 } from "./on-behalf-ratchet.ts";
-import { onBehalfProblems, unmarkedWrites } from "./on-behalf.ts";
+import {
+  onBehalfProblems,
+  unmarkedWrites,
+  webWriteProblems,
+} from "./on-behalf.ts";
 import { RAISE_PENDING } from "./raise-pending.ts";
+import { importsOf as importsIn } from "./source-tree.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
 import { tracePayloadProblems } from "./trace-payloads.ts";
+import { legacyProblems } from "./web-sessions-legacy.ts";
 import {
   actsFor,
   definedOutside,
@@ -204,6 +210,28 @@ const layersBehind = async (
 /** The layers that land before their first backend, listed by name (layers-without-backend.json). */
 const LISTED = layersWithoutBackend(root);
 
+/**
+ * A package's `testing` entry is a stand-in for tests (AGENTS.md): a worker's own code never
+ * imports one, except its own testing entry (src/testing.ts and what it alone uses).
+ */
+const standInImports = (dir: string): string[] =>
+  tsFiles(path.join(dir, "src"))
+    .filter(
+      (file) =>
+        !/^src[/\\]testing(?:\.ts$|[/\\])/u.test(path.relative(dir, file))
+    )
+    .flatMap((file) =>
+      importsIn(readFileSync(file, "utf-8"), file)
+        .flatMap((i) => (i.dynamic || i.typeOnly ? [] : [i.specifier]))
+        .filter(
+          (spec) => !spec.startsWith(".") && /\/testing(?:\/|$)/u.test(spec)
+        )
+        .map(
+          (spec) =>
+            `${path.relative(dir, file)} imports ${spec}, a stand-in for tests. Fix: import it only from tests/`
+        )
+    );
+
 const checkWorker = async (folder: string): Promise<string[]> => {
   const dir = path.join(root, "workers", folder);
   const missing = missingFiles(dir);
@@ -335,6 +363,9 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ),
     ...baselineProblems(unmarkedWrites(acts), listedIn(baseline, folder)),
     ...tracePayloadProblems(sources),
+    ...webWriteProblems(acts, sources),
+    ...legacyProblems(name, sources),
+    ...standInImports(dir),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),
     ...skillProblems(skill, name, registered),
     ...readmeProblems(readme, name),

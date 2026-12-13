@@ -20,9 +20,8 @@ import { asAccount, saveChanges } from "./accounts.ts";
 import { headersFor } from "./auth.ts";
 import { BrowserFailed } from "./browser.ts";
 import type { Answer, Browser } from "./browser.ts";
-import { download, json, NotAllowed } from "./contracts.ts";
+import { download, json, NeedsPerson, NotAllowed } from "./contracts.ts";
 import type {
-  NeedsPerson,
   RouteUnavailable,
   SiteUnavailable,
   TooFast,
@@ -295,7 +294,25 @@ const callSite = (input: Request, kind: Kind) =>
           yield* saveFrom(afterTokens);
         }
         return answer;
-      }).pipe(Effect.tap((answer) => judge(answer)));
+      }).pipe(
+        Effect.tap((answer) =>
+          judge(answer).pipe(
+            // A call that is not a GET has been sent by now: signed out or not, it may have done
+            // what it asked, so it is never renewed and sent again (acted: the call itself).
+            Effect.mapError((failure) =>
+              failure._tag === "NeedsPerson" && input.method !== "GET"
+                ? new NeedsPerson({
+                    account: failure.account,
+                    acted: [1],
+                    fix: failure.fix,
+                    site: failure.site,
+                    why: failure.why,
+                  })
+                : failure
+            )
+          )
+        )
+      );
 
     const answer = yield* withRenewal(
       site,
