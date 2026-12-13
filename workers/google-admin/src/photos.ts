@@ -7,7 +7,6 @@ import {
   account,
   act,
   ask,
-  at,
   DIRECTORY,
   Done,
   Failure,
@@ -15,6 +14,7 @@ import {
   reads,
   writes,
 } from "./shared.ts";
+import type { Where } from "./shared.ts";
 
 const GooglePhoto = Schema.Struct({
   height: Schema.optionalKey(Schema.Int),
@@ -71,8 +71,10 @@ export const deletePhoto = defineFunction({
   output: Done,
 });
 
-const path = (user: string) =>
-  `${DIRECTORY}/users/${at(user)}/photos/thumbnail`;
+const photoAt = (user: string): Where => ({
+  params: { user },
+  path: `${DIRECTORY}/users/{user}/photos/thumbnail`,
+});
 
 /** Google's web-safe base64 (- _ and * or . for padding) as plain base64. */
 const plain = (data: string) =>
@@ -91,7 +93,7 @@ const photo = (found: typeof GooglePhoto.Type) => ({
 
 export const photos = serve(
   implement(getPhoto, (input) =>
-    ask({ account: input.account, path: path(input.user) }, GooglePhoto).pipe(
+    ask({ account: input.account, ...photoAt(input.user) }, GooglePhoto).pipe(
       Effect.map(photo)
     )
   ),
@@ -106,12 +108,12 @@ export const photos = serve(
             : { mimeType: input.mime_type }),
         },
         method: "PATCH",
-        path: path(input.user),
+        ...photoAt(input.user),
       },
       GooglePhoto
     ).pipe(Effect.map(photo))
   ),
   implement(deletePhoto, (input) =>
-    act({ account: input.account, method: "DELETE", path: path(input.user) })
+    act({ account: input.account, method: "DELETE", ...photoAt(input.user) })
   )
 );

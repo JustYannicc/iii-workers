@@ -76,12 +76,34 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 interface Ask {
   readonly account?: string | undefined;
   readonly method?: Method;
+  /** A path under the API, or a template of one with `params`: each value goes in params. */
   readonly path: string;
+  readonly params?:
+    | Readonly<Record<string, string | number | undefined>>
+    | undefined;
   readonly query?: Readonly<
     Record<string, string | number | boolean | undefined>
   >;
   readonly body?: unknown;
 }
+
+/** Where a request goes: a path template, and the values connect fills it in with. */
+export interface Where {
+  readonly path: string;
+  readonly params?:
+    | Readonly<Record<string, string | number | undefined>>
+    | undefined;
+}
+
+/** What lies below `above`: `rest` a template, its values in `params`. */
+export const below = (
+  above: Where,
+  rest: string,
+  params: NonNullable<Where["params"]> = {}
+): Where => ({
+  params: { ...above.params, ...params },
+  path: `${above.path}${rest}`,
+});
 
 /** One request through connect, decoded with `schema`; a mismatch is `UnexpectedAnswer`. */
 export const ask = <A>(request: Ask, schema: Schema.Codec<A, unknown>) =>
@@ -95,10 +117,11 @@ export const ask = <A>(request: Ask, schema: Schema.Codec<A, unknown>) =>
 export const chrome = <A, E, R>(
   who: string | undefined,
   collection: "printers" | "printServers",
-  use: (at_: {
-    readonly parent: string;
-    readonly path: string;
-  }) => Effect.Effect<A, E, R>
+  use: (
+    at_: Where & {
+      readonly parent: string;
+    }
+  ) => Effect.Effect<A, E, R>
 ) =>
   ask(
     { account: who, path: `${DIRECTORY}/customers/${MY_CUSTOMER}` },
@@ -107,8 +130,9 @@ export const chrome = <A, E, R>(
     Effect.flatMap(({ id }) => {
       const parent = `customers/${at(id)}`;
       return use({
+        params: { collection, customer: id },
         parent,
-        path: `${DIRECTORY}/${parent}/chrome/${collection}`,
+        path: `${DIRECTORY}/customers/{customer}/chrome/{collection}`,
       });
     })
   );

@@ -39,7 +39,11 @@ export const RawTicket = Schema.Struct({
 });
 export type RawTicket = typeof RawTicket.Type;
 
-export const ticketPath = (id: number) => `/api/v2/tickets/${id}.json`;
+/** A ticket, its id in params. */
+export const ticketAt = (id: number) => ({
+  params: { id },
+  path: "/api/v2/tickets/{id}.json",
+});
 
 /**
  * Where a person opens a ticket: its API address names the account's own subdomain

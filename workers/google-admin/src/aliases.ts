@@ -9,7 +9,7 @@ import {
   act,
   all,
   ask,
-  at,
+  below,
   DIRECTORY,
   Done,
   Failure,
@@ -17,6 +17,7 @@ import {
   reads,
   writes,
 } from "./shared.ts";
+import type { Where } from "./shared.ts";
 
 const GoogleAlias = Schema.Struct({ alias: Schema.String });
 // Google types the list's items as any; each is an Alias.
@@ -83,11 +84,13 @@ export const removeGroupAlias = defineFunction({
   output: Done,
 });
 
-const of = (owner: "users" | "groups", key: string) =>
-  `${DIRECTORY}/${owner}/${at(key)}/aliases`;
+const of = (owner: "users" | "groups", key: string): Where => ({
+  params: { key, owner },
+  path: `${DIRECTORY}/{owner}/{key}/aliases`,
+});
 
-const listed = (account_: string | undefined, path: string) =>
-  ask({ account: account_, path }, GoogleAliases).pipe(
+const listed = (account_: string | undefined, where: Where) =>
+  ask({ account: account_, ...where }, GoogleAliases).pipe(
     Effect.flatMap((answer) =>
       all(
         "aliases",
@@ -96,9 +99,9 @@ const listed = (account_: string | undefined, path: string) =>
     )
   );
 
-const added = (account_: string | undefined, path: string, alias: string) =>
+const added = (account_: string | undefined, where: Where, alias: string) =>
   ask(
-    { account: account_, body: { alias }, method: "POST", path },
+    { account: account_, body: { alias }, method: "POST", ...where },
     GoogleAlias
   );
 
@@ -113,7 +116,7 @@ export const aliases = serve(
     act({
       account: input.account,
       method: "DELETE",
-      path: `${of("users", input.user)}/${at(input.alias)}`,
+      ...below(of("users", input.user), "/{alias}", { alias: input.alias }),
     })
   ),
   implement(listGroupAliases, (input) =>
@@ -126,7 +129,7 @@ export const aliases = serve(
     act({
       account: input.account,
       method: "DELETE",
-      path: `${of("groups", input.group)}/${at(input.alias)}`,
+      ...below(of("groups", input.group), "/{alias}", { alias: input.alias }),
     })
   )
 );

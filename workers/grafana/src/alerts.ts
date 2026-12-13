@@ -133,7 +133,8 @@ export const getAlertRuleLive = implement(getAlertRule, ({ account, uid }) =>
       .send({
         account,
         method: "GET",
-        path: `/api/v1/provisioning/alert-rules/${encodeURIComponent(uid)}`,
+        params: { uid },
+        path: `/api/v1/provisioning/alert-rules/{uid}`,
       })
       .pipe(grafana.as(RawRuleDefinition));
     log.set({ grafana: { rule: uid } });
@@ -253,7 +254,8 @@ export const expireSilenceLive = implement(expireSilence, ({ account, id }) =>
     yield* grafana.send({
       account,
       method: "DELETE",
-      path: `${ALERTMANAGER}/silence/${encodeURIComponent(id)}`,
+      params: { id },
+      path: `${ALERTMANAGER}/silence/{id}`,
     });
     log.set({ grafana: { silence: id } });
     return { id };

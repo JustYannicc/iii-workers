@@ -5,7 +5,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { applyMacro, listMacros } from "./contracts.ts";
 import { listAll } from "./paging.ts";
-import { maybe, OneTicket, ticketOf, ticketPath } from "./raw.ts";
+import { maybe, OneTicket, ticketOf, ticketAt } from "./raw.ts";
 import { service } from "./service.ts";
 
 const MacrosPage = Schema.Struct({
@@ -107,13 +107,14 @@ export const applyMacroLive = implement(applyMacro, (input) =>
     // Zendesk works out the ticket after the macro without saving it; this saves it, refused if
     // the ticket changed since it was read here, before the macro was worked out.
     const before = yield* service
-      .send({ account, method: "GET", path: ticketPath(input.ticket_id) })
+      .send({ account, method: "GET", ...ticketAt(input.ticket_id) })
       .pipe(service.as(UpdatedAt));
     const { result } = yield* service
       .send({
         account,
         method: "GET",
-        path: `/api/v2/tickets/${input.ticket_id}/macros/${input.id}/apply.json`,
+        params: { ticket_id: input.ticket_id, id: input.id },
+        path: `/api/v2/tickets/{ticket_id}/macros/{id}/apply.json`,
       })
       .pipe(service.as(Applied));
     const changes = Object.fromEntries(
@@ -136,7 +137,7 @@ export const applyMacroLive = implement(applyMacro, (input) =>
           }),
         },
         method: "PUT",
-        path: ticketPath(input.ticket_id),
+        ...ticketAt(input.ticket_id),
       })
       .pipe(service.as(OneTicket));
     return ticketOf(ticket);

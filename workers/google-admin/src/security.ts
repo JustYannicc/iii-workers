@@ -10,7 +10,6 @@ import {
   act,
   all,
   ask,
-  at,
   DIRECTORY,
   Done,
   Failure,
@@ -19,6 +18,7 @@ import {
   Segment,
   writes,
 } from "./shared.ts";
+import type { Where } from "./shared.ts";
 
 export const Token = Schema.Struct({
   anonymous: Schema.optionalKey(Schema.Boolean),
@@ -140,15 +140,22 @@ export const turnOffTwoStep = defineFunction({
   output: Done,
 });
 
-const of = (user: string, part: string) =>
-  `${DIRECTORY}/users/${at(user)}/${part}`;
+/** Under a user: `part` a template, its values in `params`. */
+const of = (
+  user: string,
+  part: string,
+  params: Readonly<Record<string, string | number>> = {}
+): Where => ({
+  params: { ...params, user },
+  path: `${DIRECTORY}/users/{user}/${part}`,
+});
 const Items = <S extends Schema.Top>(item: S) =>
   Schema.Struct({ items: Schema.optionalKey(Schema.Array(item)) });
 
 export const security = serve(
   implement(listTokens, (input) =>
     ask(
-      { account: input.account, path: of(input.user, "tokens") },
+      { account: input.account, ...of(input.user, "tokens") },
       Items(Token)
     ).pipe(Effect.flatMap((answer) => all("tokens", answer.items)))
   ),
@@ -156,7 +163,7 @@ export const security = serve(
     ask(
       {
         account: input.account,
-        path: of(input.user, `tokens/${at(input.client_id)}`),
+        ...of(input.user, "tokens/{client_id}", { client_id: input.client_id }),
       },
       Token
     )
@@ -165,18 +172,20 @@ export const security = serve(
     act({
       account: input.account,
       method: "DELETE",
-      path: of(input.user, `tokens/${at(input.client_id)}`),
+      ...of(input.user, "tokens/{client_id}", { client_id: input.client_id }),
     })
   ),
   implement(listAsps, (input) =>
-    ask(
-      { account: input.account, path: of(input.user, "asps") },
-      Items(Asp)
-    ).pipe(Effect.flatMap((answer) => all("asps", answer.items)))
+    ask({ account: input.account, ...of(input.user, "asps") }, Items(Asp)).pipe(
+      Effect.flatMap((answer) => all("asps", answer.items))
+    )
   ),
   implement(getAsp, (input) =>
     ask(
-      { account: input.account, path: of(input.user, `asps/${input.code_id}`) },
+      {
+        account: input.account,
+        ...of(input.user, "asps/{code_id}", { code_id: input.code_id }),
+      },
       Asp
     )
   ),
@@ -184,12 +193,12 @@ export const security = serve(
     act({
       account: input.account,
       method: "DELETE",
-      path: of(input.user, `asps/${input.code_id}`),
+      ...of(input.user, "asps/{code_id}", { code_id: input.code_id }),
     })
   ),
   implement(listVerificationCodes, (input) =>
     ask(
-      { account: input.account, path: of(input.user, "verificationCodes") },
+      { account: input.account, ...of(input.user, "verificationCodes") },
       Items(VerificationCode)
     ).pipe(
       Effect.flatMap((answer) =>
@@ -203,19 +212,19 @@ export const security = serve(
   implement(generateVerificationCodes, (input) =>
     act({
       account: input.account,
-      path: of(input.user, "verificationCodes/generate"),
+      ...of(input.user, "verificationCodes/generate"),
     })
   ),
   implement(invalidateVerificationCodes, (input) =>
     act({
       account: input.account,
-      path: of(input.user, "verificationCodes/invalidate"),
+      ...of(input.user, "verificationCodes/invalidate"),
     })
   ),
   implement(turnOffTwoStep, (input) =>
     act({
       account: input.account,
-      path: of(input.user, "twoStepVerification/turnOff"),
+      ...of(input.user, "twoStepVerification/turnOff"),
     })
   )
 );

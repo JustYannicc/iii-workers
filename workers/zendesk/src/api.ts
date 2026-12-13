@@ -69,6 +69,17 @@ const refuse = (capability: string, route: string) =>
     return yield* new NotOffered({ capability, route, why: "needs_connect" });
   });
 
+const API = "/api/v2/";
+
+/**
+ * A path the caller gave whole as `{+raw}` after the API's prefix: connect puts it in byte for byte
+ * and records it as `<raw path>`. The contract lets through only paths under it.
+ */
+const asRaw = (path: string) => ({
+  params: { raw: path.slice(API.length) },
+  path: `${API}{+raw}`,
+});
+
 export const apiReadLive = implement(apiRead, ({ account, path, query }) =>
   Effect.gen(function* apiReadHandler() {
     const log = yield* EvlogLogger;
@@ -79,7 +90,12 @@ export const apiReadLive = implement(apiRead, ({ account, path, query }) =>
         OWN_CREDENTIALS
       );
     }
-    const body = yield* service.send({ account, method: "GET", path, query });
+    const body = yield* service.send({
+      account,
+      method: "GET",
+      ...asRaw(path),
+      query,
+    });
     return { body: body ?? null };
   })
 );
@@ -101,7 +117,7 @@ export const apiWriteLive = implement(apiWrite, (input) =>
       account: input.account,
       body: input.body,
       method: input.method,
-      path: input.path,
+      ...asRaw(input.path),
       query: input.query,
     });
     return { body: body ?? null };

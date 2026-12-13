@@ -6,7 +6,6 @@ import { defineFunction, implement, serve } from "iii-effect";
 import {
   account,
   ask,
-  at,
   Failure,
   listed,
   Most,
@@ -154,7 +153,8 @@ export const transfers = serve(
     ask(
       {
         account: input.account,
-        path: `${TRANSFER}/applications/${at(input.application)}`,
+        params: { application: input.application },
+        path: `${TRANSFER}/applications/{application}`,
       },
       Application
     )
@@ -186,7 +186,8 @@ export const transfers = serve(
     ask(
       {
         account: input.account,
-        path: `${TRANSFER}/transfers/${at(input.transfer)}`,
+        params: { transfer: input.transfer },
+        path: `${TRANSFER}/transfers/{transfer}`,
       },
       DataTransfer
     )

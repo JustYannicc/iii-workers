@@ -40,6 +40,7 @@ const TicketsPage = Schema.Struct({
 export const ticketPage = (input: {
   readonly account?: string | undefined;
   readonly path: string;
+  readonly params?: Readonly<Record<string, number>> | undefined;
   readonly size?: number | undefined;
   readonly cursor?: string | undefined;
   readonly sort?: string | undefined;
@@ -50,6 +51,7 @@ export const ticketPage = (input: {
       .send({
         account: input.account,
         method: "GET",
+        params: input.params,
         path: input.path,
         query: { ...pageQuery(size, input.cursor), sort: input.sort },
       })

@@ -7,8 +7,8 @@ import {
   account,
   act,
   ask,
-  at,
   bareId,
+  below,
   chrome,
   Done,
   Failure,
@@ -171,10 +171,11 @@ export const deletePrinters = defineFunction({
 
 export const printing = serve(
   implement(listPrinters, (input) =>
-    chrome(input.account, "printers", ({ path }) =>
+    chrome(input.account, "printers", ({ params, path }) =>
       ask(
         {
           account: input.account,
+          params,
           path,
           query: {
             filter: input.filter,
@@ -199,29 +200,38 @@ export const printing = serve(
     )
   ),
   implement(getPrinter, (input) =>
-    chrome(input.account, "printers", ({ path }) =>
+    chrome(input.account, "printers", ({ params, path }) =>
       ask(
-        { account: input.account, path: `${path}/${at(input.printer)}` },
+        {
+          account: input.account,
+          ...below({ params, path }, "/{printer}", { printer: input.printer }),
+        },
         Printer
       )
     )
   ),
   implement(createPrinter, (input) =>
-    chrome(input.account, "printers", ({ path }) =>
+    chrome(input.account, "printers", ({ params, path }) =>
       ask(
-        { account: input.account, body: input.printer, method: "POST", path },
+        {
+          account: input.account,
+          body: input.printer,
+          method: "POST",
+          params,
+          path,
+        },
         Printer
       )
     )
   ),
   implement(updatePrinter, (input) =>
-    chrome(input.account, "printers", ({ path }) =>
+    chrome(input.account, "printers", ({ params, path }) =>
       ask(
         {
           account: input.account,
           body: input.changes,
           method: "PATCH",
-          path: `${path}/${at(input.printer)}`,
+          ...below({ params, path }, "/{printer}", { printer: input.printer }),
           query: { updateMask: maskOf(input.changes) },
         },
         Printer
@@ -229,16 +239,16 @@ export const printing = serve(
     )
   ),
   implement(deletePrinter, (input) =>
-    chrome(input.account, "printers", ({ path }) =>
+    chrome(input.account, "printers", ({ params, path }) =>
       act({
         account: input.account,
         method: "DELETE",
-        path: `${path}/${at(input.printer)}`,
+        ...below({ params, path }, "/{printer}", { printer: input.printer }),
       })
     )
   ),
   implement(createPrinters, (input) =>
-    chrome(input.account, "printers", ({ parent, path }) =>
+    chrome(input.account, "printers", ({ params, parent, path }) =>
       ask(
         {
           account: input.account,
@@ -246,7 +256,7 @@ export const printing = serve(
             requests: input.printers.map((printer) => ({ parent, printer })),
           },
           method: "POST",
-          path: `${path}:batchCreatePrinters`,
+          ...below({ params, path }, ":batchCreatePrinters"),
         },
         Schema.Struct({
           failures: Schema.optionalKey(Schema.Array(Failed)),
@@ -261,13 +271,13 @@ export const printing = serve(
     )
   ),
   implement(deletePrinters, (input) =>
-    chrome(input.account, "printers", ({ path }) =>
+    chrome(input.account, "printers", ({ params, path }) =>
       ask(
         {
           account: input.account,
           body: { printerIds: input.printers },
           method: "POST",
-          path: `${path}:batchDeletePrinters`,
+          ...below({ params, path }, ":batchDeletePrinters"),
         },
         Schema.Struct({
           failedPrinters: Schema.optionalKey(Schema.Array(Failed)),

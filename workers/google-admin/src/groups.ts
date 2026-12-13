@@ -8,7 +8,6 @@ import {
   account,
   act,
   ask,
-  at,
   counted,
   DIRECTORY,
   Done,
@@ -21,6 +20,7 @@ import {
   reads,
   writes,
 } from "./shared.ts";
+import type { Where } from "./shared.ts";
 
 export const Group = Schema.Struct({
   description: Schema.NullOr(Schema.String),
@@ -142,7 +142,10 @@ export const deleteGroup = defineFunction({
   output: Done,
 });
 
-const one = (key: string) => `${DIRECTORY}/groups/${at(key)}`;
+const one = (key: string): Where => ({
+  params: { key },
+  path: `${DIRECTORY}/groups/{key}`,
+});
 
 export const groups = serve(
   implement(listGroups, (input) =>
@@ -169,7 +172,7 @@ export const groups = serve(
     })
   ),
   implement(getGroup, (input) =>
-    ask({ account: input.account, path: one(input.group) }, GoogleGroup).pipe(
+    ask({ account: input.account, ...one(input.group) }, GoogleGroup).pipe(
       Effect.map(group)
     )
   ),
@@ -180,12 +183,11 @@ export const groups = serve(
     ).pipe(Effect.map(group))
   ),
   implement(updateGroup, ({ account: who, group: key, ...body }) =>
-    ask(
-      { account: who, body, method: "PATCH", path: one(key) },
-      GoogleGroup
-    ).pipe(Effect.map(group))
+    ask({ account: who, body, method: "PATCH", ...one(key) }, GoogleGroup).pipe(
+      Effect.map(group)
+    )
   ),
   implement(deleteGroup, (input) =>
-    act({ account: input.account, method: "DELETE", path: one(input.group) })
+    act({ account: input.account, method: "DELETE", ...one(input.group) })
   )
 );

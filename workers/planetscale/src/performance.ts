@@ -33,7 +33,7 @@ export const getMetricsLive = implement(
     const where = { branch, database, organization };
     return readMetrics({
       account,
-      path: underBranch(where, "metrics"),
+      at: underBranch(where, "metrics"),
       query: { ...query, metrics: joined(metrics) },
       where,
     }).pipe(Effect.tap(({ series }) => note({ series: series.length })));
@@ -45,7 +45,7 @@ export const getInstantMetricsLive = implement(
   ({ account, metrics, ...where }) =>
     readInstantMetrics({
       account,
-      path: underBranch(where, "metrics", "instant"),
+      at: underBranch(where, "metrics/instant"),
       query: { metrics: joined(metrics) },
       where,
     })
@@ -57,7 +57,7 @@ export const getQueryMetricsLive = implement(
     const where = { branch, database, organization };
     return readMetrics({
       account,
-      path: underBranch(where, "metrics", "query"),
+      at: underBranch(where, "metrics/query"),
       query: { ...query, metrics: joined(metrics) },
       where,
     });
@@ -70,7 +70,7 @@ export const listQueriesLive = implement(
     const where = { branch, database, organization };
     return queryPage({
       account,
-      path: underBranch(where, "insights"),
+      at: underBranch(where, "insights"),
       query,
       where,
     }).pipe(Effect.map(({ items }) => ({ queries: items })));
@@ -83,7 +83,7 @@ export const listQueryErrorsLive = implement(
     const where = { branch, database, organization };
     return errorPage({
       account,
-      path: underBranch(where, "insights", "errors"),
+      at: underBranch(where, "insights/errors"),
       query,
       where,
     }).pipe(Effect.map(({ items }) => ({ errors: items })));

@@ -7,8 +7,8 @@ import {
   account,
   act,
   ask,
-  at,
   bareId,
+  below,
   chrome,
   Done,
   Failure,
@@ -153,115 +153,110 @@ export const deletePrintServers = defineFunction({
   }),
 });
 
-/** The print servers' collection, and its parent customer. */
-const servers = (who: string | undefined) =>
-  chrome(who, "printServers", ({ parent, path }) =>
-    Effect.succeed({ customer: parent, path })
-  );
-
 export const printServers = serve(
   implement(listPrintServers, (input) =>
-    servers(input.account).pipe(
-      Effect.flatMap(({ path }) =>
-        ask(
-          {
-            account: input.account,
-            path,
-            query: {
-              filter: input.filter,
-              orderBy: input.order_by,
-              orgUnitId:
-                input.org_unit_id === undefined
-                  ? undefined
-                  : bareId(input.org_unit_id),
-              pageSize: input.limit,
-              pageToken: input.page_token,
-            },
+    chrome(input.account, "printServers", ({ params, path }) =>
+      ask(
+        {
+          account: input.account,
+          params,
+          path,
+          query: {
+            filter: input.filter,
+            orderBy: input.order_by,
+            orgUnitId:
+              input.org_unit_id === undefined
+                ? undefined
+                : bareId(input.org_unit_id),
+            pageSize: input.limit,
+            pageToken: input.page_token,
           },
-          Schema.Struct({
-            nextPageToken: optional,
-            printServers: Schema.optionalKey(Schema.Array(PrintServer)),
-          })
-        )
-      ),
+        },
+        Schema.Struct({
+          nextPageToken: optional,
+          printServers: Schema.optionalKey(Schema.Array(PrintServer)),
+        })
+      )
+    ).pipe(
       Effect.flatMap((answer) =>
         listed("print_servers", answer.printServers, answer.nextPageToken)
       )
     )
   ),
   implement(getPrintServer, (input) =>
-    servers(input.account).pipe(
-      Effect.flatMap(({ path }) =>
-        ask(
-          { account: input.account, path: `${path}/${at(input.print_server)}` },
-          PrintServer
-        )
+    chrome(input.account, "printServers", ({ params, path }) =>
+      ask(
+        {
+          account: input.account,
+          ...below({ params, path }, "/{print_server}", {
+            print_server: input.print_server,
+          }),
+        },
+        PrintServer
       )
     )
   ),
   implement(createPrintServer, (input) =>
-    servers(input.account).pipe(
-      Effect.flatMap(({ path }) =>
-        ask(
-          {
-            account: input.account,
-            body: input.print_server,
-            method: "POST",
-            path,
-          },
-          PrintServer
-        )
+    chrome(input.account, "printServers", ({ params, path }) =>
+      ask(
+        {
+          account: input.account,
+          body: input.print_server,
+          method: "POST",
+          params,
+          path,
+        },
+        PrintServer
       )
     )
   ),
   implement(updatePrintServer, (input) =>
-    servers(input.account).pipe(
-      Effect.flatMap(({ path }) =>
-        ask(
-          {
-            account: input.account,
-            body: input.changes,
-            method: "PATCH",
-            path: `${path}/${at(input.print_server)}`,
-            query: { updateMask: maskOf(input.changes) },
-          },
-          PrintServer
-        )
+    chrome(input.account, "printServers", ({ params, path }) =>
+      ask(
+        {
+          account: input.account,
+          body: input.changes,
+          method: "PATCH",
+          ...below({ params, path }, "/{print_server}", {
+            print_server: input.print_server,
+          }),
+          query: { updateMask: maskOf(input.changes) },
+        },
+        PrintServer
       )
     )
   ),
   implement(deletePrintServer, (input) =>
-    servers(input.account).pipe(
-      Effect.flatMap(({ path }) =>
-        act({
-          account: input.account,
-          method: "DELETE",
-          path: `${path}/${at(input.print_server)}`,
-        })
-      )
+    chrome(input.account, "printServers", ({ params, path }) =>
+      act({
+        account: input.account,
+        method: "DELETE",
+        ...below({ params, path }, "/{print_server}", {
+          print_server: input.print_server,
+        }),
+      })
     )
   ),
   implement(createPrintServers, (input) =>
-    servers(input.account).pipe(
-      Effect.flatMap(({ customer, path }) =>
-        ask(
-          {
-            account: input.account,
-            body: {
-              requests: input.print_servers.map((printServer) => ({
-                parent: customer,
-                printServer,
-              })),
-            },
-            method: "POST",
-            path: `${path}:batchCreatePrintServers`,
+    chrome(input.account, "printServers", ({ params, parent, path }) =>
+      ask(
+        {
+          account: input.account,
+          body: {
+            requests: input.print_servers.map((printServer) => ({
+              parent,
+              printServer,
+            })),
           },
-          Schema.Struct({
-            failures: Schema.optionalKey(Schema.Array(Failed)),
-            printServers: Schema.optionalKey(Schema.Array(PrintServer)),
-          })
-        )
-      ),
+          method: "POST",
+          ...below({ params, path }, ":batchCreatePrintServers"),
+        },
+        Schema.Struct({
+          failures: Schema.optionalKey(Schema.Array(Failed)),
+          printServers: Schema.optionalKey(Schema.Array(PrintServer)),
+        })
+      )
+    ).pipe(
       Effect.map((answer) => ({
         failures: answer.failures ?? [],
         print_servers: answer.printServers ?? [],
@@ -269,21 +264,20 @@ export const printServers = serve(
     )
   ),
   implement(deletePrintServers, (input) =>
-    servers(input.account).pipe(
-      Effect.flatMap(({ path }) =>
-        ask(
-          {
-            account: input.account,
-            body: { printServerIds: input.print_servers },
-            method: "POST",
-            path: `${path}:batchDeletePrintServers`,
-          },
-          Schema.Struct({
-            failedPrintServers: Schema.optionalKey(Schema.Array(Failed)),
-            printServerIds: Schema.optionalKey(Schema.Array(Schema.String)),
-          })
-        )
-      ),
+    chrome(input.account, "printServers", ({ params, path }) =>
+      ask(
+        {
+          account: input.account,
+          body: { printServerIds: input.print_servers },
+          method: "POST",
+          ...below({ params, path }, ":batchDeletePrintServers"),
+        },
+        Schema.Struct({
+          failedPrintServers: Schema.optionalKey(Schema.Array(Failed)),
+          printServerIds: Schema.optionalKey(Schema.Array(Schema.String)),
+        })
+      )
+    ).pipe(
       Effect.map((answer) => ({
         deleted: answer.printServerIds ?? [],
         failures: answer.failedPrintServers ?? [],

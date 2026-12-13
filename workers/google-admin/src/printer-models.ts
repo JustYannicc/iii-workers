@@ -6,6 +6,7 @@ import { defineFunction, implement, serve } from "iii-effect";
 import {
   account,
   ask,
+  below,
   chrome,
   Failure,
   listed,
@@ -43,11 +44,11 @@ export const listPrinterModels = defineFunction({
 
 export const printerModels = serve(
   implement(listPrinterModels, (input) =>
-    chrome(input.account, "printers", ({ path }) =>
+    chrome(input.account, "printers", ({ params, path }) =>
       ask(
         {
           account: input.account,
-          path: `${path}:listPrinterModels`,
+          ...below({ params, path }, ":listPrinterModels"),
           query: {
             filter: input.filter,
             pageSize: input.limit,
