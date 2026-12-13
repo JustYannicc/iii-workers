@@ -7,12 +7,19 @@ import { Effect, Layer } from "effect";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
 
-import { statusOf, urlOf, withheldAt, withhold } from "./api.ts";
+import {
+  protocolHeaders,
+  statusOf,
+  urlOf,
+  withheldAt,
+  withhold,
+} from "./api.ts";
 import { getAccount, request, RequestRefused } from "./contracts.ts";
 import type { Account, RequestFailure, Service } from "./contracts.ts";
 import { fillPath } from "./path-template.ts";
 import { whyNot } from "./services.ts";
-import { atSite } from "./sites.ts";
+import { originFor } from "./signed.ts";
+import { atSite, sampleRegion } from "./sites.ts";
 
 /** What the service answers: a status and a body, as connect::request passes it on. */
 export interface Answer {
@@ -73,6 +80,26 @@ export const asSent = (input: typeof request.input.Type): Sent => {
   return filled.sent;
 };
 
+/**
+ * Refuses what connect would refuse before anything goes out: a path off the service's address,
+ * or off the signed origin a request names, an origin it does not sign for, a header it does not
+ * declare, or a signature asked of a service that has no roles.
+ */
+const sendsTo = Effect.fnUntraced(function* sendsTo(
+  service: Service,
+  input: typeof request.input.Type
+) {
+  yield* protocolHeaders(service, input);
+  if (input.sign === undefined) {
+    return yield* urlOf(service, input);
+  }
+  const origin = yield* originFor(service, input.sign.origin);
+  return yield* urlOf(
+    { ...service, api: { ...service.api, base_url: origin.base_url } },
+    input
+  );
+});
+
 const isFailure = (reply: Answer | ConnectFailure): reply is ConnectFailure =>
   reply instanceof Error;
 
@@ -97,7 +124,11 @@ export const withConnect = (
   const at =
     service === undefined
       ? undefined
-      : atSite(service, account.site ?? service.site?.example);
+      : atSite(
+          service,
+          account.site ?? service.site?.example,
+          sampleRegion(service)
+        );
   const sent: Sent[] = [];
   const connect = serve(
     implement(request, (input) =>
@@ -108,7 +139,7 @@ export const withConnect = (
         const one = filled.ok ? filled.sent : input;
         sent.push(one);
         if (at !== undefined) {
-          yield* urlOf(at, input);
+          yield* sendsTo(at, input);
         }
         if (!filled.ok) {
           return yield* new RequestRefused({ reason: filled.reason });

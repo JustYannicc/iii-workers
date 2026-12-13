@@ -8,6 +8,7 @@ import {
   HttpClientRequest,
   UrlParams,
 } from "effect/http";
+import type { HttpClientResponse } from "effect/http";
 
 import type { AccountRecord } from "./accounts.ts";
 import { isLoopbackHttp, safeAddress } from "./addresses.ts";
@@ -20,6 +21,7 @@ import {
 import type { Service, Withheld } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { fillPath, shownTemplate } from "./path-template.ts";
+import { passedNames, sentHeaders } from "./request-headers.ts";
 import { settings } from "./settings.ts";
 
 export interface ApiRequest {
@@ -39,6 +41,8 @@ export interface ApiRequest {
   readonly answer?: "json" | "base64" | undefined;
   /** The Accept header for this request, in place of the description's or JSON. */
   readonly accept?: string | undefined;
+  /** Protocol headers the service's api.send_headers names, such as mcp-session-id. */
+  readonly headers?: Readonly<Record<string, string>> | undefined;
 }
 
 export interface ApiResponse {
@@ -57,18 +61,25 @@ export interface ApiResponse {
 const PASSED =
   /^(?:link|location|retry-after|x-ratelimit-.+|ratelimit(?:-.+)?)$/u;
 
-const passedOn = (
+/** The answer's headers a caller gets: connect's own and those the service declared. */
+export const passedOn = (
+  service: Service,
   headers: Readonly<Record<string, string>>,
-  token: Redacted.Redacted
-) =>
-  Object.fromEntries(
+  secrets: readonly Redacted.Redacted[]
+) => {
+  const declared = passedNames(service);
+  return Object.fromEntries(
     Object.entries(headers)
-      .filter(([name]) => PASSED.test(name.toLowerCase()))
+      .filter(
+        ([name]) =>
+          PASSED.test(name.toLowerCase()) || declared.has(name.toLowerCase())
+      )
       .map(([name, value]) => [
         name,
-        scrubBytes(Buffer.from(value, "latin1"), token).toString("latin1"),
+        scrubAll(Buffer.from(value, "latin1"), secrets).toString("latin1"),
       ])
   );
+};
 
 /** The Accept a request goes with: its own, the description's, or JSON. */
 const accepting = (service: Service, request: ApiRequest) => {
@@ -254,6 +265,13 @@ const credential = (
   request: HttpClientRequest.HttpClientRequest
 ) => HttpClientRequest.HttpClientRequest) => {
   const { auth } = service;
+  // Identity Center's portal takes its token in a header of its own.
+  if (auth.type === "aws_identity_center") {
+    return HttpClientRequest.setHeader(
+      "x-amz-sso_bearer_token",
+      Redacted.value(token)
+    );
+  }
   // A sign-in's token and a client's own token both go as a bearer token.
   if (auth.type !== "api_key") {
     return HttpClientRequest.bearerToken(token);
@@ -480,12 +498,24 @@ const scrubBytes = (bytes: Buffer, token: Redacted.Redacted): Buffer => {
   return Buffer.from(scrubbed, "latin1");
 };
 
+/** Every one of these credentials blanked, each as scrubBytes blanks one. */
+export const scrubAll = (
+  bytes: Buffer,
+  secrets: readonly Redacted.Redacted[]
+): Buffer => {
+  let scrubbed = bytes;
+  for (const secret of secrets) {
+    scrubbed = scrubBytes(scrubbed, secret);
+  }
+  return scrubbed;
+};
+
 /**
  * What an answer says, whatever it was asked for as. JSON is parsed and has the fields the
  * service names withheld; when that changed anything, the rewritten bytes go in place of the
  * originals, so a download cannot get around it.
  */
-const answerOf = (
+export const answerOf = (
   service: Service,
   paths: readonly string[],
   bytes: Buffer,
@@ -549,6 +579,21 @@ const withBody = (
   );
 };
 
+/** The protocol headers a request carries, or a refusal naming the first one not declared. */
+export const protocolHeaders = (
+  service: Service,
+  request: ApiRequest
+): Effect.Effect<Readonly<Record<string, string>>, RequestRefused> => {
+  const sent = sentHeaders(service, request.headers);
+  return sent.ok
+    ? Effect.succeed(sent.headers)
+    : Effect.fail(
+        new RequestRefused({
+          reason: `${service.name} does not take the header ${sent.name}: only those its api.send_headers names`,
+        })
+      );
+};
+
 /** What kind of failure it was, as Effect names it: `TransportError`, `TimeoutError`. */
 const kindOf = (failure: { readonly _tag: string }): string =>
   HttpClientError.isHttpClientError(failure)
@@ -607,6 +652,36 @@ const traceTemplated = <A extends ApiResponse, E, R>(
   );
 };
 
+/**
+ * An answer's body, read as it arrives, counted after decompression, and given up the moment it
+ * is too much: a service that sends more than it announced, or announces nothing, is stopped all
+ * the same.
+ */
+export const readCapped = Effect.fnUntraced(function* readCapped(
+  response: HttpClientResponse.HttpClientResponse,
+  most: number,
+  tooLarge: (bytes: number) => AnswerTooLarge
+) {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  // An answer with no body at all (a delete's 204, a 304) is zero bytes: Effect refuses to
+  // make a stream of it, which is not the service failing.
+  yield* response.stream.pipe(
+    Stream.runForEach((chunk) => {
+      size += chunk.byteLength;
+      chunks.push(chunk);
+      return size > most ? Effect.fail(tooLarge(size)) : Effect.void;
+    }),
+    Effect.catchIf(
+      (failure) =>
+        failure._tag === "HttpClientError" &&
+        failure.reason._tag === "EmptyBodyError",
+      () => Effect.void
+    )
+  );
+  return Buffer.concat(chunks);
+});
+
 /** Send one request with the given token. Any HTTP status is an answer; only transport fails. */
 export const send = Effect.fn("connect.send")(function* send(
   service: Service,
@@ -615,8 +690,10 @@ export const send = Effect.fn("connect.send")(function* send(
 ) {
   const client = yield* HttpClient.HttpClient;
   const url = yield* urlOf(service, request);
+  const sent = yield* protocolHeaders(service, request);
   const base = HttpClientRequest.make(request.method)(url).pipe(
     HttpClientRequest.setHeaders(service.api.headers ?? {}),
+    HttpClientRequest.setHeaders(sent),
     credential(service, token),
     accepting(service, request)
   );
@@ -650,26 +727,10 @@ export const send = Effect.fn("connect.send")(function* send(
     if (announced > most) {
       return yield* tooLarge(announced);
     }
-    // Read as it arrives, counted after decompression, and given up the moment it is too much:
-    // a service that sends more than it announced, or announces nothing, is stopped all the same.
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    // An answer with no body at all (a delete's 204, a 304) is zero bytes: Effect refuses to
-    // make a stream of it, which is not the service failing.
-    yield* response.stream.pipe(
-      Stream.runForEach((chunk) => {
-        size += chunk.byteLength;
-        chunks.push(chunk);
-        return size > most ? Effect.fail(tooLarge(size)) : Effect.void;
-      }),
-      Effect.catchIf(
-        (failure) =>
-          failure._tag === "HttpClientError" &&
-          failure.reason._tag === "EmptyBodyError",
-        () => Effect.void
-      )
+    const bytes = scrubBytes(
+      yield* readCapped(response, most, tooLarge),
+      token
     );
-    const bytes = scrubBytes(Buffer.concat(chunks), token);
     const read = answerOf(
       service,
       [sentPath, `${at.pathname}${at.search}`],
@@ -682,7 +743,7 @@ export const send = Effect.fn("connect.send")(function* send(
           ? (read.rewritten ?? bytes).toString("base64")
           : read.body,
       content_type: type,
-      headers: passedOn(response.headers, token),
+      headers: passedOn(service, response.headers, [token]),
       // A refusal from a host that never saw the credential says nothing about it.
       credentialed: carried,
       status: statusOf(service, read.judged, response.status),

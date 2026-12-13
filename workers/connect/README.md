@@ -359,7 +359,7 @@ defineService(
 
 ### A service at each account's own address, or with clients of its own
 
-Two shapes need more than a description of one place.
+Three shapes need more than a description of one place.
 
 **Each account has its own site**, such as a Zendesk subdomain or a self-hosted GitLab. Write `{site}` wherever the account's value goes, and say what kind of value it is:
 
@@ -402,6 +402,42 @@ defineService({
 - **Tokens.** Connect gets a token when one is needed, keeps it in memory only, reuses it until shortly before it runs out, and gets a new one when the API refuses it. The worker sees neither the token nor the secret. A client the token endpoint refuses with a 401 or 403, or `invalid_client`, needs the person to link it again.
 - **Options.** `scopes` are sent only when given. `auth_method` is `basic` (the default, as RFC 6749 prefers) or `post` for a token endpoint that wants the secret in the form. Only `basic` is covered by a test so far. Which of the two Tailscale's endpoint takes, and its scope names, are not proven here; its documentation sends the form, so check before copying the example.
 
+**A sign-in through AWS IAM Identity Center**, where a person signs in once at their organization's access portal and each request runs as an AWS account and role chosen per call, as the `aws` worker does:
+
+```ts
+// Shaped like the aws worker's description
+defineService({
+  api: {
+    base_url: "https://portal.sso.{region}.amazonaws.com",
+    pass_headers: ["mcp-session-id"],
+    send_headers: ["mcp-session-id", "mcp-protocol-version"],
+    signed: [
+      {
+        base_url: "https://signed.example.com",
+        name: "mcp",
+        region: "us-east-1",
+        service: "aws-mcp",
+      },
+    ],
+  },
+  auth: { scopes: ["sso:account:access"], type: "aws_identity_center" },
+  id: "aws",
+  name: "AWS",
+  site: {
+    example: "example.awsapps.com",
+    kind: "host",
+    name: "AWS access portal",
+    region: "Identity Center region",
+  },
+});
+```
+
+- **What the person does.** On connect's page they give the account a name, the access portal's host and the region Identity Center lives in. Connect registers a public client with Identity Center for that sign-in (`RegisterClient`), starts a device authorization for `https://<portal>/start`, and shows AWS's link and the code to check there. The page updates by itself while connect asks AWS for the token at the pace AWS sets, waiting longer on `slow_down`. Nobody registers an app.
+- **The account.** It is named by its portal: `identity` is `{ id: "https://<portal>/start", name: "<portal>" }`, one account per portal. The client's secret and its expiry are kept with the tokens in the token store. Connect renews the token with the refresh token while the client's secret lasts; after that the account asks the person to sign in again. Removing it signs it out at AWS (the portal's `Logout`). A sign-in made elsewhere cannot be imported, since it belongs to the client that started it.
+- **Portal requests.** `connect::request` sends the token to `api.base_url` in AWS's `x-amz-sso_bearer_token` header. `{region}` is filled in only with a name shaped like AWS's regions (`^[a-z]{2}(-[a-z]+)+-\d$`).
+- **Signed requests.** With `sign: { origin, account_id, role, wait_seconds }`, the request goes to the `api.signed` origin named, signed with SigV4 for its `service` and `region` with the role's temporary keys (`GetRoleCredentials`). The keys stay in memory, per sign-in, account and role, until five minutes before they run out, and are dropped when the account is removed or signed in again; they are never stored or returned, and the exact keys are blanked in every answer and in the headers passed back. Connect waits `wait_seconds` (up to an hour) for the answer and never sends a signed request again by itself. A role the portal refuses comes back as status 403; a token it refuses is renewed once.
+- **What this does not cover.** The person behind a sign-in is not named (one sign-in per portal), and objects are not carried between S3 and iii's storage.
+
 - `api.base_url` is the only origin the service's credential is sent to. `api.headers` are sent with every request, for an API that wants its version named; they may not carry a credential. `api.client_id_header` names a header that carries the client id of the OAuth app the account signed in with on every request, the who-am-I request included, as Twitch wants with `Client-Id`; it is only for a service signed in to with an OAuth app, and is refused where `api.headers` would refuse the name. `api.withhold` names fields removed from every answer that reads as JSON, whatever its content type, for an API that hands out a credential of its own. An entry `{ "path": "/api/v4/projects/*/variables", "fields": ["value"] }` removes them only from the answers of the endpoints the path names (every path that starts with its segments, `*` for any one segment), for a field that is a secret in one answer and harmless elsewhere, as GitLab's `value` is; it cannot reach into XML, CSV or JSONP, so a service that can answer those should not. `api.token_refused` is for an API that answers a refused token with 200 and says so in the body, as Slack does with `{"ok": false, "error": "invalid_auth"}`: `{ "field": "error", "values": ["invalid_auth", "token_revoked"] }` makes connect treat such an answer as a 401, so it renews the token or asks the person. `api.failed` is for an API that answers a failure with 200 and says so in the body, as Slack does with `{"ok": false, "error": "channel_not_found"}`: `{ "field": "ok", "equals": false }` makes connect answer such a reply with status 400, so the kit raises `ServiceRefused` with the service's reason. Connect asks for JSON unless `api.headers` names an `Accept`, or a call passes `accept` (such as GitHub's `application/vnd.github.raw`). It passes back the answer's `link`, `location`, `retry-after` and rate-limit headers as `headers`; page by cursor or by the next page's path, since a full next-page address is not a path.
 - `identity` says whose the credential is: `path`, a `GET` under `base_url`, or `url`, a full address for a suite whose services have no who-am-I of their own (Google's userinfo, which `suites.google` fills in). `id` and `name` name fields of its answer, dotted for nested ones (`user.emailAddress`). It names the account on the page, keeps two people apart, and is the health check. It is required for a sign-in. For a key it is optional; without it a key is linked untested and two accounts are told apart by where their keys are kept. In a suite every service's `id` must give the same value for one person. A `url` is bound to the account like `base_url`: if it moves, the account asks to be signed in again.
 - `auth.type: "api_key"`: `in` is `header` or `query`, `name` the header or parameter, `prefix` what goes before the key, such as `Bearer ` with its space. `in: "basic"` sends HTTP basic auth with the account's `user` and the key as the password, as Atlassian wants: the person gives the user (usually their email) when linking, and it is kept on the account. Zendesk's API tokens are basic auth too, with `email/token` as the user.
@@ -415,11 +451,13 @@ defineService({
   - `token_path` says where the person's token is in the token answer when it is not at the top: Slack puts it under `authed_user`. Whatever the service calls it, it is sent as a bearer token.
 - `site: { name, kind, example }` is for a service whose address is each account's own, such as a Zendesk subdomain or a self-hosted GitLab: its addresses write `{site}` where the account's value goes (`https://{site}.zendesk.com`, and the same in `issuer` and the endpoints). `kind` is `label` (one part of a host name, such as `acme`) or `host` (a whole host name, such as `gitlab.example.com`); every address a site fills in is judged as the URL parser reads it (so `0x7f.1` is `127.0.0.1`): it must be HTTPS and must not be an IP number, a bare name or a local-network name. A name that only resolves to an inside address passes that shape; HTTPS certificates are what stop it. The page asks for it with `name`; `connect::accounts::sign-in` and `connect::accounts::link` take it as `site`. A link that names a site shows the person the address before they go there. The account keeps its site; signing it in again goes to the same one, a sign-in for another site is another account, and the same person may have one account per site. An account with a site cannot be rebuilt from the token store alone, because the store does not keep the site. An operator's app belongs to the site it was registered at (`connect::clients::set` takes `site`), and a service whose sign-in endpoints hold `{site}` must hold it in `issuer` too: a provider whose apps are per site (Zendesk without a global client, self-hosted GitLab) can then be signed in to at that site only; use a key for the others.
 - `auth.type: "client_credentials"` is for an API whose clients get their own tokens, with no one signing in, as Tailscale's do: `token_endpoint`, optional `scopes`, and `auth_method` (`basic`, the default, or `post`). The person links it like a key: the client's id as `user`, its secret by reference. Connect asks for a token when one is needed, keeps it in memory only, and asks again when the service refuses it.
+- `api.send_headers` names the protocol headers a request may carry in `headers` (`mcp-session-id`); `api.pass_headers` names answer headers passed back beside connect's own. Neither may name a header that carries a credential or belongs to the request itself (`authorization`, `cookie`, `set-cookie`, `host`, `content-type`, `x-amz-*`, `proxy-*`), and a request naming any other header is refused before it goes.
+- `auth.type: "aws_identity_center"` with `site.region` and `api.signed`: [above](#a-service-at-each-accounts-own-address-or-with-clients-of-its-own). It takes no `identity`, no `suite` and no `deliver`.
 - `suite: { id, name }` makes the service part of a suite. Every service of a suite must sign in the same way: the same `auth` but for `scopes`. Connect refuses one that differs.
 
 Every address in a description must be HTTPS, or `localhost`.
 
-Not supported yet, and worth a line under "Needs from Connect" in a service's pull request when it needs one: a second origin that takes the same token (Slack's `files.slack.com`), interactive sign-in (AWS), turning PKCE off for a provider that refuses it, and request signing (AWS, HMAC).
+Not supported yet, and worth a line under "Needs from Connect" in a service's pull request when it needs one: a second origin that takes the same token (Slack's `files.slack.com`), turning PKCE off for a provider that refuses it, and request signing other than AWS's (HMAC).
 
 ## Trust
 
@@ -440,7 +478,8 @@ Anything connected to the engine can call `connect::request`, and so act as any 
 | `ui/`, `src/console-ui.ts` | The Accounts page in iii's console, built with `@iii-dev/console-ui` (`pnpm build:ui`; `pnpm pack-worker` builds it), and how connect serves its files |
 | `src/oauth.ts` | Discovery, client registration, the code exchange and renewal, on `oauth4webapi` |
 | `src/grant.ts`, `src/credentials.ts` | The sign-in as it is stored, keys, and the one place a credential is handed out and renewed |
-| `src/api.ts` | Requests as an account, pinned to the service's origin |
+| `src/api.ts`, `src/request-headers.ts` | Requests as an account, pinned to the service's origin, and the protocol headers a service declares |
+| `src/identity-center.ts`, `src/device-sign-in.ts`, `src/device-route.ts`, `src/signed.ts` | AWS IAM Identity Center: its OIDC and portal APIs, the device sign-in and its page, and requests signed as a role |
 | `src/sign-in.ts`, `src/keys.ts`, `src/routes.ts`, `src/pages.ts` | A sign-in from click to saved account, a key from reference to account, and the pages |
 | `src/check.ts` | The scheduled check, and recovery when the store changes |
 | `src/functions.ts` | The account functions |

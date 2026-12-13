@@ -6,6 +6,7 @@ import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
 
 import { request, SignInRequired } from "../src/contracts.ts";
+import type { Service } from "../src/contracts.ts";
 import { defineService, ServiceRefused } from "../src/kit.ts";
 import { withConnect } from "../src/testing.ts";
 
@@ -193,4 +194,85 @@ test("a request without params reaches connect exactly as before: no params key,
       service: "notes",
     },
   ]);
+});
+
+const portal: Service = {
+  api: {
+    base_url: "https://portal.sso.{region}.amazonaws.com",
+    pass_headers: ["mcp-session-id"],
+    send_headers: ["mcp-session-id"],
+    signed: [
+      {
+        base_url: "https://signed.example.com",
+        name: "mcp",
+        region: "us-east-1",
+        service: "aws-mcp",
+      },
+    ],
+  },
+  auth: { scopes: ["sso:account:access"], type: "aws_identity_center" },
+  id: "aws",
+  name: "AWS",
+  site: {
+    example: "example.awsapps.com",
+    kind: "host",
+    name: "AWS access portal",
+    region: "Identity Center region",
+  },
+};
+
+const signedCall = defineFunction({
+  description: "Sends one signed request as a role.",
+  error: request.error,
+  id: "aws::signed",
+  input: Schema.Struct({
+    header: Schema.String,
+    origin: Schema.String,
+  }),
+  output: Schema.Int,
+});
+const signedFunctions = serve(
+  implement(signedCall, ({ header, origin }) =>
+    call(request, {
+      headers: { [header]: "s1" },
+      method: "POST",
+      path: "/mcp",
+      service: "aws",
+      sign: {
+        account_id: "123456789012",
+        origin,
+        role: "ReadOnly",
+        wait_seconds: 5,
+      },
+    }).pipe(
+      Effect.map(({ status }) => status),
+      Effect.catchTag("CallFailed", Effect.die)
+    )
+  )
+);
+
+test("a signed request is held to the origins and headers the description declares", async () => {
+  const { run, sent } = withConnect(
+    signedFunctions,
+    { body: "event: message", status: 200 },
+    { service: portal }
+  );
+  const kept = await run(
+    call(signedCall, { header: "mcp-session-id", origin: "mcp" })
+  );
+  const header = await run(
+    call(signedCall, { header: "x-amz-security-token", origin: "mcp" }).pipe(
+      Effect.exit
+    )
+  );
+  const origin = await run(
+    call(signedCall, { header: "mcp-session-id", origin: "elsewhere" }).pipe(
+      Effect.exit
+    )
+  );
+  assert.ok(kept._tag === "Success" && kept.success === 200);
+  assert.ok(header._tag === "Success" && header.success._tag === "Failure");
+  assert.ok(origin._tag === "Success" && origin.success._tag === "Failure");
+  assert.equal(sent.length, 3);
+  assert.deepEqual(sent[0]?.sign?.origin, "mcp");
 });

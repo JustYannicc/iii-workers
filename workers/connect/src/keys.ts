@@ -21,7 +21,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
-import { isOAuth, linkKey, SignInFailed } from "./contracts.ts";
+import { signsIn, linkKey, SignInFailed } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
@@ -132,7 +132,7 @@ export const link = (input: typeof linkKey.input.Type) =>
     const given = yield* findService(input.service);
     const suite = suiteOf(given);
     const name = suiteName(given);
-    if (isOAuth(given) || given.auth.type === "web_session") {
+    if (signsIn(given) || given.auth.type === "web_session") {
       return yield* new SignInFailed({
         kind: "not_set_up",
         reason: `${given.name} is connected by signing in, not with a key. Use connect::accounts::sign-in.`,

@@ -28,9 +28,11 @@ import {
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
+import { whyNotHeaderLists } from "./request-headers.ts";
 import { SelfFetch } from "./self-fetch.ts";
 import { claim, liveServices, servesSite } from "./service-owners.ts";
-import { atSite, isSite, whyNotSite } from "./sites.ts";
+import { whyNotSigned } from "./signed.ts";
+import { atSite, isSite, sampleRegion, whyNotSite } from "./sites.ts";
 import { keyName } from "./token-store.ts";
 import { isWebSession } from "./web-accounts.ts";
 
@@ -167,6 +169,26 @@ const whyNotSignInOrigins = (auth: Service["auth"]): string | undefined => {
     : `sign_in_origins takes origins only (scheme and host), not ${notOrigin}`;
 };
 
+/**
+ * Why an Identity Center description cannot be taken: one sign-in per access portal, named by
+ * it, at an address each account gives, in a suite of its own, delivered to no stock worker.
+ */
+const whyNotCenter = (service: Service): string | undefined => {
+  if (service.auth.type !== "aws_identity_center") {
+    return undefined;
+  }
+  if (service.site?.kind !== "host") {
+    return "an Identity Center sign-in asks for the access portal's host: site.kind host";
+  }
+  if (service.identity !== undefined) {
+    return "an Identity Center sign-in is named by its access portal; it takes no identity";
+  }
+  if (service.suite !== undefined || service.deliver !== undefined) {
+    return "an Identity Center sign-in is a suite of its own and is delivered to no worker";
+  }
+  return undefined;
+};
+
 /** Why a service's description cannot be taken, if it cannot. */
 export const whyNot = (given: Service): string | undefined => {
   const badSite = whyNotSite(given);
@@ -174,7 +196,7 @@ export const whyNot = (given: Service): string | undefined => {
     return badSite;
   }
   // Addresses are checked as an account would have them.
-  const service = atSite(given, given.site?.example);
+  const service = atSite(given, given.site?.example, sampleRegion(given));
   const { auth, identity } = service;
   const unsafe = addressesOf(service).find((address) => !safeAddress(address));
   const badOrigin = whyNotSignInOrigins(auth);
@@ -184,7 +206,11 @@ export const whyNot = (given: Service): string | undefined => {
   if (unsafe !== undefined) {
     return `${unsafe} is not an HTTPS address`;
   }
-  const badHeaders = whyNotHeaders(service);
+  const badHeaders =
+    whyNotHeaders(service) ??
+    whyNotHeaderLists(service) ??
+    whyNotSigned(service) ??
+    whyNotCenter(service);
   if (badHeaders !== undefined) {
     return badHeaders;
   }

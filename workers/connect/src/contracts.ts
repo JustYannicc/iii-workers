@@ -187,6 +187,37 @@ const McpServer = Schema.Struct({
 });
 
 /**
+ * A sign-in through AWS IAM Identity Center: connect registers a public client with the
+ * account's Identity Center region, shows the person AWS's device link and code, and keeps the
+ * token it gets. Requests to the portal (api.base_url) carry that token; requests to a signed
+ * origin are signed (SigV4) with the credentials of the role a call names.
+ */
+const IdentityCenter = Schema.Struct({
+  scopes: Schema.Array(Schema.String).annotate({
+    description: "What the sign-in asks for: sso:account:access.",
+  }),
+  type: Schema.Literal("aws_identity_center"),
+});
+
+/** An origin connect signs requests to (SigV4) as the role a call names, never with the token. */
+export const SignedOrigin = Schema.Struct({
+  base_url: Schema.String.annotate({
+    description: "An HTTPS origin, scheme and host only.",
+  }),
+  name: slug("What a request names it by in sign.origin, such as mcp."),
+  region: Schema.String.annotate({
+    description: "The region its signatures are made for, such as us-east-1.",
+  }),
+  service: Schema.String.check(
+    Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,62}$/u)
+  ).annotate({
+    description:
+      "The service name its signatures are made for, such as aws-mcp.",
+  }),
+});
+export type SignedOrigin = typeof SignedOrigin.Type;
+
+/**
  * A service a person uses through the site's own pages, signed in by the web-sessions worker,
  * which keeps the session and acts on the pages. connect keeps the account: its name, labels,
  * default, suite and state, from web-sessions' account events.
@@ -246,6 +277,24 @@ export const Service = Schema.Struct({
           "For an API that answers a refused token with 200: the answer's field and the values that mean the token was refused, such as Slack's error with invalid_auth and token_revoked. Connect treats such an answer as a 401.",
       })
     ),
+    pass_headers: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description:
+          "Answer headers a caller needs beside the ones connect passes back already, such as mcp-session-id for an MCP server. Never one that could carry a credential.",
+      })
+    ),
+    send_headers: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description:
+          "Headers a request may carry in its headers, such as mcp-session-id and mcp-protocol-version: protocol headers, never a credential. connect::request refuses any other.",
+      })
+    ),
+    signed: Schema.optionalKey(
+      Schema.Array(SignedOrigin).annotate({
+        description:
+          "For an Identity Center sign-in: origins connect::request sends to signed (SigV4) as the role a call's sign names, never with the sign-in's token.",
+      })
+    ),
     client_id_header: Schema.optionalKey(
       Schema.String.annotate({
         description:
@@ -271,6 +320,7 @@ export const Service = Schema.Struct({
     ClientCredentials,
     McpServer,
     WebSession,
+    IdentityCenter,
   ]),
   deliver: Schema.optionalKey(
     Delivery.annotate({
@@ -328,6 +378,12 @@ export const Service = Schema.Struct({
         description:
           "label: one part of a host name, such as acme for https://{site}.zendesk.com. host: a whole host name, such as gitlab.example.com for https://{site}. Never an address, a port or an IP number.",
       }),
+      region: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "For an Identity Center sign-in, what a person is asked for beside the site: the region Identity Center lives in, such as Identity Center region. api.base_url writes {region} where it goes.",
+        })
+      ),
     }).annotate({
       description:
         "For a service whose address is each account's own: its addresses write {site} where the account's value goes, such as https://{site}.zendesk.com. The person gives it when connecting; the account keeps it.",
@@ -350,6 +406,16 @@ export type Service = typeof Service.Type;
 export type OAuthService = Service & { readonly auth: typeof OAuth2.Type };
 export const isOAuth = (service: Service): service is OAuthService =>
   service.auth.type === "oauth2";
+/** A service people sign in to through AWS IAM Identity Center. */
+export type CenterService = Service & {
+  readonly auth: typeof IdentityCenter.Type;
+};
+export const isCenter = (service: Service): service is CenterService =>
+  service.auth.type === "aws_identity_center";
+/** A service whose accounts hold a sign-in connect renews: OAuth, or Identity Center. */
+export type SignedInService = OAuthService | CenterService;
+export const signsIn = (service: Service): service is SignedInService =>
+  isOAuth(service) || isCenter(service);
 /** A service whose client gets its own tokens. */
 export type MachineService = Service & {
   readonly auth: typeof ClientCredentials.Type;
@@ -890,6 +956,12 @@ export const request = defineFunction({
         description: "The type of body_base64, such as image/png.",
       })
     ),
+    headers: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.String).annotate({
+        description:
+          "Protocol headers this request carries, only those the service's api.send_headers names, such as mcp-session-id. Never a credential.",
+      })
+    ),
     method: Schema.Literals(["GET", "POST", "PUT", "PATCH", "DELETE"]),
     params: Schema.optionalKey(
       Schema.Record(Schema.String, Schema.String).annotate({
@@ -903,6 +975,26 @@ export const request = defineFunction({
     }),
     query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     service: ServiceId,
+    sign: Schema.optionalKey(
+      Schema.Struct({
+        account_id: Schema.String.check(Schema.isPattern(/^\d{12}$/u)).annotate(
+          { description: "The AWS account, 12 digits." }
+        ),
+        origin: slug("The api.signed origin it goes to, such as mcp."),
+        role: Schema.String.check(
+          Schema.isPattern(/^[\w+=,.@-]{1,64}$/u)
+        ).annotate({ description: "The role assigned in that account." }),
+        wait_seconds: Schema.Int.check(
+          Schema.isBetween({ maximum: 3600, minimum: 1 })
+        ).annotate({
+          description:
+            "How long to wait for the answer, up to an hour. An answer lost after the request went out is not sent again.",
+        }),
+      }).annotate({
+        description:
+          "For an Identity Center sign-in: send the request to the named signed origin, signed (SigV4) as this account and role. The role's credentials stay in connect; a role the portal refuses comes back as status 403.",
+      })
+    ),
   }),
   output: Schema.Struct({
     account: AccountLabel.annotate({

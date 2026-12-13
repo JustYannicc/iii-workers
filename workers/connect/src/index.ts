@@ -36,6 +36,7 @@ import {
 } from "./contracts.ts";
 import { credentialsLive } from "./credentials.ts";
 import { deliverAllowPageLive, deliverPageLive } from "./deliver-page.ts";
+import { deviceSignInsLive } from "./device-sign-in.ts";
 import {
   accountChangedLive,
   checkAccountLive,
@@ -49,6 +50,7 @@ import {
   setDefaultAccountLive,
   signInLive,
 } from "./functions.ts";
+import { identityCenterLayer } from "./identity-center.ts";
 import { checkImportLive } from "./import-check.ts";
 import { importLive } from "./importer.ts";
 import { linkKeyLive } from "./keys.ts";
@@ -73,6 +75,7 @@ import {
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { signInsLive } from "./sign-in.ts";
+import { rolesLive } from "./signed.ts";
 import { engineTokenStore, TokenStore } from "./token-store.ts";
 import {
   syncWebSessions,
@@ -255,9 +258,12 @@ const recovery = Layer.effectDiscard(
   })
 );
 
-const services = signInsLive.pipe(
+const services = deviceSignInsLive.pipe(
+  Layer.provideMerge(rolesLive),
+  Layer.provideMerge(signInsLive),
   Layer.provideMerge(selfFetchLayer),
   Layer.provideMerge(credentialsLive),
+  Layer.provideMerge(identityCenterLayer()),
   Layer.provideMerge(oauthLive),
   Layer.provideMerge(
     Layer.mergeAll(engineTokenStore, announce, publicUrl, operatorLayer())

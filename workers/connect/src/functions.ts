@@ -48,6 +48,7 @@ import {
 import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
 import { shownTemplate } from "./path-template.ts";
+import { Roles, sendSigned } from "./signed.ts";
 import { atSite } from "./sites.ts";
 import { webSites } from "./web-accounts.ts";
 import { syncWebSessions } from "./web-reconcile.ts";
@@ -67,7 +68,7 @@ const resolve = Effect.fnUntraced(function* resolve(input: {
   const log = yield* EvlogLogger;
   log.set({ connect: { account: record.account, service: found.id } });
   // At the account's own address, for a service that has one per account.
-  return { record, service: atSite(found, record.site) };
+  return { record, service: atSite(found, record.site, record.region) };
 });
 
 /**
@@ -190,6 +191,9 @@ export const removeAccountLive = implement(removeAccount, (input) =>
         )
       )
     );
+    // An Identity Center sign-in is signed out at AWS while its token still works, and its
+    // roles' keys are dropped; whatever AWS answers, the account goes.
+    yield* (yield* Roles).signOut(suite, record);
     // Then the record: an account without a saved sign-in asks for a new one, while a saved
     // sign-in without an account would be a token nothing lists. A key the account pointed at is
     // the person's and stays where it is.
@@ -315,9 +319,24 @@ export const requestLive = implement(request, (input) =>
         reason: `${carried.name} is used through its own pages: call its worker's functions, which go through web-sessions`,
       });
     }
+    if (
+      input.sign !== undefined &&
+      carried.auth.type !== "aws_identity_center"
+    ) {
+      return yield* new RequestRefused({
+        reason: `${carried.name} does not sign requests as a role`,
+      });
+    }
     const { record, service } = yield* resolve(input);
-    const response = yield* sendAs(service, record, input);
+    // A signed request goes to the origin it names, as the role; the rest to the API, as the account.
+    const response =
+      input.sign === undefined
+        ? yield* sendAs(service, record, input)
+        : yield* sendSigned(service, record, input, input.sign);
     log.set({ connect: { status: response.status } });
+    if (input.sign !== undefined) {
+      log.set({ connect: { signed: input.sign.origin } });
+    }
     return {
       account: record.account,
       body: response.body,
