@@ -6,7 +6,7 @@ description: >-
 
 # media
 
-The media worker is for work on video and audio as such: knowing what a video is, getting its timed captions, getting what is said in it when it has no captions, or getting the file to keep, cut or play. It runs yt-dlp, ffmpeg and whisper.cpp in a Podman container on its own host, one container per job, and puts downloads into a bucket of iii's `storage` worker, from where any caller gets them with a signed link or in ranges. To turn any link into readable text without caring whether it is a video, use `web::fetch` with `format: "markdown"` (`reader::read` where `web` has no page reader) instead; the reader behind it calls this worker for video and audio.
+The media worker is for work on video and audio as such: knowing what a video is, getting its timed captions, getting what is said in it when it has no captions, or getting the file to keep, cut or play. It runs yt-dlp, ffmpeg and whisper.cpp in a Podman container on its own host, one container per job, and puts downloads into a bucket of iii's `storage` worker, from where any caller gets them with a signed link or in ranges. To turn any link into readable text without caring whether it is a video, use `web::fetch` with `format: "markdown"` and `offset: 0` (`reader::read` when the answer is not marked `page_reader: true`) instead; the reader behind it calls this worker for video and audio.
 
 Jobs differ in length by orders of magnitude: the details of a video take seconds, an hour of audio without captions takes minutes. Each function answers `status: "done"` with its result, or `status: "working"` with its stage after `wait_seconds`; the job keeps running, and calling again with the same input joins it. Results are kept, so asking again costs nothing. A job's stages and its end are also raised as `media::on-job`.
 
@@ -24,7 +24,7 @@ It needs the container program and the worker's image on its host, and iii's `st
 
 ## Boundaries
 
-- To read a link as text, whatever it is, use `web::fetch` with `format: "markdown"` (`reader::read` where `web` has no page reader); the reader calls this worker for video and audio and returns Markdown.
+- To read a link as text, whatever it is, use `web::fetch` with `format: "markdown"` and `offset: 0` (`reader::read` when the answer is not marked `page_reader: true`); the reader calls this worker for video and audio and returns Markdown.
 - Live dictation and short clips you hold in memory belong to the `voice` worker (`voice::transcribe`, `voice::dictation::*`); this worker is for recordings of minutes to hours, from links or storage.
 - It does not log in or pass cookies. A video behind a sign-in, an age check or a bot check fails with reason `refused`; sites often refuse servers' addresses.
 - Playlists, channels and live streams are not jobs: a link to one is taken as its first video, or fails while the stream is live.
