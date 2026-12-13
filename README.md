@@ -53,6 +53,7 @@ Layers and tools beside iii's own workers.
 | [linkedin](workers/linkedin) | A person's own LinkedIn profile, read and edited through their own signed-in web session. |
 | [mcp-apps](workers/mcp-apps) | Offers each app's functions that have a view to MCP hosts, one MCP address per app. |
 | [media](workers/media) | Gets video and audio from a link - its details, the file, its captions and its speech put into words. |
+| [messages](workers/messages) | One door to a person's own chats on every network, with each network a backend behind it. |
 | [migros](workers/migros) | Migros's online shop as functions, from catalogue and the usual items through cart, slots and checkout behind approval to orders and Cumulus. |
 | [nebula](workers/nebula) | Nebula behind the watching layer, where every function that reads or changes something in Nebula refuses with NotOffered and names the web sessions route it needs. |
 | [obsidian](workers/obsidian) | An Obsidian vault as a Git repository the engine holds, with search, links, tags, writes, history and device sync. |
@@ -105,6 +106,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [google-maps](workers/google-maps) | Everything a person does in Google Maps as functions - places, reviews, photos, addresses, routes with traffic, tolls and fares, weather and air quality through the Maps Platform API, the rest named with its route. |
 | [grafana](workers/grafana) | Grafana dashboards, data source queries, alerts and annotations as functions, for any Grafana instance connected through the connect worker. |
 | [luma](workers/luma) | Luma events from both sides, as a guest and as a host - events, registrations, tickets, guests, check-in, and changes raised as events - for any Luma account connected through Connect. |
+| [messages-beeper](workers/messages-beeper) | A person's chats on every network Beeper connects, through the Beeper Desktop API, as a backend of messages. |
 | [miro](workers/miro) | Miro boards and what is on them as functions, for any Miro account connected through the connect worker. |
 | [patreon](workers/patreon) | A patron's Patreon memberships, tiers and the creators they support, as functions and behind the watching layer. |
 | [planetscale](workers/planetscale) | PlanetScale's organizations, databases, branches, metrics and Query Insights as functions, for any PlanetScale account connected through connect. |
@@ -112,6 +114,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [spotify](workers/spotify) | Spotify search, playlists and playback control as functions, for any Spotify account connected through connect. |
 | [todoist](workers/todoist) | Todoist's tasks, projects, sections, labels and comments as functions, for any Todoist account connected through the connect worker. |
 | [trello](workers/trello) | Trello boards, lists and cards as functions, for any Trello account connected through Connect. |
+| [twitch](workers/twitch) | Followed channels, who is live, new broadcasts, clips and sending chat from a person's own Twitch account, behind the watching layer. |
 | [vercel](workers/vercel) | Vercel projects, deployments and their build logs as functions, for any Vercel account connected through connect. |
 | [withings](workers/withings) | Withings sleep mats, scales and watches as functions, and the Withings source of the health worker, for any Withings account connected through the connect worker. |
 | [zendesk](workers/zendesk) | Zendesk Support tickets, their conversations, views and search as functions, for any Zendesk account connected through the connect worker. |
