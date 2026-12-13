@@ -608,6 +608,21 @@ test("a video the media worker is missing for says to ask reader::status, not it
   assert.doesNotMatch(read.body, /crun|fuse|exited/u);
 });
 
+test("a lone surrogate in a page's words or title is sent well formed, so web takes the answer", async (t) => {
+  const broken = html(
+    `${prose(300)}<p>half \uD83D a pair</p>`,
+    "",
+    "Title \uDE00 half"
+  );
+  const world = await makeDoorWorld(t, {
+    fetch: () => Effect.succeed(page(broken)),
+  });
+  const read = envelope(await world.askWeb({ url: "https://example.org/a" }));
+  assert.ok(read.body.isWellFormed());
+  assert.ok(JSON.stringify(read.reader).isWellFormed());
+  assert.match(read.body, /\uFFFD/u);
+});
+
 test("an answer says what the read was under reader", async (t) => {
   const world = await makeDoorWorld(t, { fetch: article });
   const read = envelope(await world.askWeb({ url: "https://example.org/a" }));

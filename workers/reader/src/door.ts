@@ -153,7 +153,7 @@ const bare = (address: string) =>
 
 /** A field the read does not know, left out of what web passes on. */
 const known = (text: string | null) =>
-  text === null || text === "" ? undefined : text;
+  text === null || text === "" ? undefined : text.toWellFormed();
 
 /** What the read was, as web passes it on under `reader`: the fields reader::read gives. */
 const detailsOf = (done: Done): ReadDetails => ({
@@ -164,7 +164,7 @@ const detailsOf = (done: Done): ReadDetails => ({
   paywalled: done.paywalled,
   published: known(done.published),
   site: known(done.site),
-  warnings: done.warnings,
+  warnings: done.warnings.map((warning) => warning.toWellFormed()),
 });
 
 /** The bytes `reader` takes in the answer, as JSON (a field left out takes none). */
@@ -220,7 +220,11 @@ const envelopeFields = (done: Done, maxBytes: number) => {
       all.findIndex((other) => bare(other) === bare(address)) === at
   );
   if (chain.length > 0) {
-    return { ...fields, final_url: done.url, redirect_chain: chain };
+    return {
+      ...fields,
+      final_url: done.url.toWellFormed(),
+      redirect_chain: chain.map((address) => address.toWellFormed()),
+    };
   }
   return fields;
 };
@@ -235,7 +239,11 @@ export const envelopeOf = (done: Done, maxBytes: number): Read => {
     done.next_offset === null &&
     Buffer.byteLength(head) + Buffer.byteLength(done.text) <= room;
   if (whole) {
-    return { ...fields, body: `${head}${done.text}`, bytes_truncated: false };
+    return {
+      ...fields,
+      body: `${head}${done.text}`.toWellFormed(),
+      bytes_truncated: false,
+    };
   }
   const left = room - Buffer.byteLength(head) - Buffer.byteLength(TRUNCATED);
   // Too little room for the heading and the note: the start of the body as it fits, at least one
@@ -244,7 +252,7 @@ export const envelopeOf = (done: Done, maxBytes: number): Read => {
     left > 0
       ? `${head}${fitBytes(done.text, left)}${TRUNCATED}`
       : byteWindow(`${head}${done.text}`, 0, room, false).part;
-  return { ...fields, body, bytes_truncated: true };
+  return { ...fields, body: body.toWellFormed(), bytes_truncated: true };
 };
 
 /** A window of a text: its part, and where the text goes on (null at its end). */
@@ -313,7 +321,7 @@ const windowEnvelope = (
   window: ByteWindow
 ): Read => ({
   ...fields,
-  body: window.part,
+  body: window.part.toWellFormed(),
   bytes_truncated: window.next !== null,
   next_offset: window.next,
 });
