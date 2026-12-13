@@ -168,7 +168,7 @@ Many sites document nothing. `web-sessions::discover` opens the site for the per
 
 A run's effect is read from its steps, never from what the caller says: a step that clicks, presses a key, types, picks an option or calls a non-GET endpoint makes it a write, and the guard is told so. A run with `intent: "read"` that would act is refused before anything is sent. A write says what it does, `intent: { write: "Order 3 items for USD 42.10, delivery Friday" }`, marks the one step that makes it happen with `commits: true`, and shows the person every `preview` before that step, or it is refused.
 
-**What each side proves.** web-sessions proves that, in this run, the page showed exactly the facts the write's approval was built from, right before the step that commits it. It does not know whether a person approved anything. That a person approved exactly those facts is `person-approval`'s, in the service worker's handler, and that it happens once rests on person-approval's receipt: the same facts can be replayed as often as a caller likes without it. A spend or send cannot build its write without calling `requirePersonApproval` first: `approvedWrite` takes the proof that call hands back, and nothing else makes one. `pnpm check:worker` refuses a non-GET `json` in the handler of a function marked `onBehalf`. A non-GET `json` from a function that is not marked (a write that is the person's alone, such as enrolling them in a free class) stays allowed. The digest's function is not exported: an approval is built with `approvedWrite` or not at all.
+**What each side proves.** web-sessions proves that, in this run, the page showed exactly the facts the write's approval was built from, right before the step that commits it. It does not know whether a person approved anything. That a person approved exactly those facts is `person-approval`'s, in the service worker's handler, and that it happens once rests on person-approval's receipt: the same facts can be replayed as often as a caller likes without it. A spend or send cannot build its write without calling `requirePersonApproval` first: `approvedWrite` takes the proof that call hands back, and nothing else makes one. A json write in a person's name is bound the same way, with `approvedJson` (below). A non-GET `json` from a function marked `nobody_else` (a write that is the person's alone, such as enrolling them in a free class) stays allowed. The digest's function is not exported: an approval is built with `approvedWrite` or not at all.
 
 A service worker writes in one way, with two functions and the same steps and words in both:
 
@@ -221,6 +221,41 @@ const buy = implement(buyContract, (o) =>
 
 `approvedWrite` computes each preview's digest from the site, the account, the preview's name, what it shows, every step and the words. An approval for one account, other steps or other words never passes. What `shows` holds must equal what the preview step reads, field for field: each field's text as the page shows it.
 
+### Json writes
+
+A write through one of the site's own endpoints has no page to read, so what is compared is what is sent. The spend or send function asks the person first, then builds the request with `kit.approvedJson(proof, { account, method, path, query?, body?, origin?, binds, terms, audience? })` and sends what it hands back with `kit.json(intent)`:
+
+- `binds` holds, by JSON pointer into the body (`/total/amount`, `/items/0/id`), the facts the person approved, rebuilt from the function's own arguments. Each must be one of those arguments, and the body must hold exactly it there, or the write is refused.
+- `terms` names which bound places are the write's terms, as a preview names its fields: `total: { amount, currency }` for a spend, `recipient`, or `published: { content, audience? }` for a send, with `audience` stated when nothing bound says who can see it.
+- web-sessions sends only the request the approval was built for: the method, path, query, body and host, for that account. A call carrying an approval that is not this request's digest is refused before anything is sent, and the kit refuses an approval set by hand.
+
+```ts
+const place = implement(placeContract, (order) =>
+  Effect.gen(function* () {
+    const proof = yield* requirePersonApproval(placeContract);
+    const intent = yield* shop.approvedJson(proof, {
+      account,
+      method: "POST",
+      path: "/api/orders",
+      body: {
+        cart: order.cart,
+        total: { amount: order.total, currency: order.currency },
+      },
+      binds: {
+        "/total/amount": order.total,
+        "/total/currency": order.currency,
+      },
+      terms: {
+        total: { amount: "/total/amount", currency: "/total/currency" },
+      },
+    });
+    return yield* shop.json(intent);
+  })
+);
+```
+
+`pnpm check:worker` holds it: in a worker on web-sessions, the handler of a function marked `spends`, `sends` or `acts_physically`, and every function of the worker's own it reaches (in its file, or through a relative import), makes no json call but a GET written as such, or one given what `approvedJson` built. A call behind a service the handler yields (a `Context`) is not followed.
+
 ### The old path
 
 Before writes took person-approval's proof, a write marked no commit: it ran up to its first acting step, and its second run passed the preview's digests back as `intent: { approved, write }`. That path stays, as `intent: { legacy: true, write }` and `{ approved, legacy: true, proof, write }`, only for the services that used it, until each moves to `approvedWrite`:
@@ -233,7 +268,13 @@ Before writes took person-approval's proof, a write marked no commit: it ran up 
 
 On the old path a run stops before its first acting step unless it carries `approved`, the run's preview comes before that step, and the answer carries `previews`, the digests, which anyone can recompute from the steps and words. So the digests prove nothing about a person: each listed service asks the person in its own handler first (`requirePersonApproval`, or its quote store's `spend`), and passes the proof that hands back as `proof`. The kit refuses an old-path intent that carries `approved` without a proof issued in its process, before anything is sent. Each service's tests show its handler refusing, with nothing run, when the person did not allow exactly that call.
 
-None of the listed services runs on an engine while it is on the list. Moving one is its own change: mark the commit step, add `prepares` where it needs it, build the intent with `approvedWrite(proof, …)`, and take the worker off the list in the same pull request. When the list is empty, the old path goes, with the plain digests.
+One more worker writes through `json` in a person's name with nothing bound, behind a service the rule cannot follow, until it moves to `approvedJson`:
+
+- migros
+
+`pnpm check:worker` holds that list too (`JSON_UNBOUND` in `scripts/web-json.ts`): a listed worker that no longer makes an unbound json call must come off it, and the list never takes a worker that was not on it.
+
+None of the services on either list runs on an engine while it is on it. Moving one is its own change: mark the commit step, add `prepares` where it needs it, build the intent with `approvedWrite(proof, …)`, and take the worker off the list in the same pull request. When the list is empty, the old path goes, with the plain digests.
 
 ## Testing a service
 

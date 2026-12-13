@@ -44,6 +44,23 @@ export const digestOf = (bound: {
 }): string => createHash("sha256").update(canonical(bound)).digest("hex");
 
 /**
+ * A json write's digest: the request exactly as it is sent (method, path, query, body and host),
+ * bound to the site and the account. An approval built for one request never passes for another.
+ */
+export const requestDigestOf = (bound: {
+  readonly site: string;
+  readonly account: string;
+  readonly method: string;
+  readonly path: string;
+  readonly query?: Readonly<Record<string, string>> | undefined;
+  readonly body?: unknown;
+  readonly origin?: string | undefined;
+}): string =>
+  createHash("sha256")
+    .update(canonical({ json: true, ...bound }))
+    .digest("hex");
+
+/**
  * What a run does at a preview: goes on (a read run, or an approved preview the page still
  * shows), stops (a write run with no approval for it), or fails NotAsAgreed.
  */
