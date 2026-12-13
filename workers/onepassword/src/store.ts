@@ -8,6 +8,8 @@ import { Context, Data, Effect, Layer, Option, Redacted } from "effect";
 export type FailureKind =
   /** No service account token: not in the environment, and no token file with one. */
   | "token_missing"
+  /** The token file can be read by other users, so it is not used. */
+  | "token_file_exposed"
   /** The token was refused, has expired or is malformed. */
   | "auth"
   /** No item (or vault) at the given id. */
@@ -52,8 +54,8 @@ export interface Port {
 }
 
 export interface ItemStore {
-  /** Whether a service account token is there, asked again each time: a token file may appear. */
-  readonly tokenPresent: () => boolean;
+  /** Whether a usable token is there, asked again each time: a token file may appear or change. */
+  readonly token: () => TokenState;
   readonly vaults: Effect.Effect<readonly Vault[], StoreFailed>;
   readonly create: (item: {
     readonly vaultId: string;
@@ -130,19 +132,29 @@ export const classify = (error: Error): StoreFailed => {
   return new StoreFailed({ kind, ...cause });
 };
 
+/** A usable token, or why there is none. */
+export type TokenState = "present" | "token_missing" | "token_file_exposed";
+
 /**
- * The store over a port. `connect` makes the client (and signs in); it is asked again after a
- * failure, so a token that works again, or one that appears later, is picked up without a
- * restart. Undefined: no token can ever come. `present` says whether a token is there now.
+ * The store over a port. `connect` makes the client (and signs in). It is asked again after a
+ * failed sign-in, after 1Password refuses the token (revoked or expired), and when `stale` says
+ * the token changed since the client signed in, so a token that appears, is replaced or comes
+ * back is used on the next call without a restart. Undefined: no token can ever come. `state`
+ * says whether a usable token is there now.
  */
 export const storeOver = (
   connect: (() => Promise<Port>) | undefined,
-  present: () => boolean = () => connect !== undefined
+  state: () => TokenState = () =>
+    connect === undefined ? "token_missing" : "present",
+  stale: () => boolean = () => false
 ): ItemStore => {
   let client: Promise<Port> | undefined;
   const port = async (): Promise<Port> => {
     if (connect === undefined) {
       throw new StoreFailed({ kind: "token_missing" });
+    }
+    if (client !== undefined && stale()) {
+      client = undefined;
     }
     if (client === undefined) {
       const made = connect();
@@ -161,7 +173,17 @@ export const storeOver = (
       catch: (thrown) =>
         classify(thrown instanceof Error ? thrown : new Error(String(thrown))),
       try: async () => await f(await port()),
-    });
+    }).pipe(
+      // A token 1Password refuses now (revoked, expired) is not kept: the next call signs in
+      // again, with whatever token is there by then.
+      Effect.tapError((failure) =>
+        Effect.sync(() => {
+          if (failure.kind === "auth") {
+            client = undefined;
+          }
+        })
+      )
+    );
   return {
     create: ({ value, ...item }) =>
       use(
@@ -179,7 +201,7 @@ export const storeOver = (
       use(async (each) => {
         await each.remove(vaultId, itemId);
       }),
-    tokenPresent: present,
+    token: state,
     vaults: use(async (each) => await each.vaults()),
   };
 };
