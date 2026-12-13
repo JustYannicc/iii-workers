@@ -2,12 +2,12 @@
 // `exec` record, no sweep and no completion replays it, in this process or the next, and only
 // `resume` does.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Schema } from "effect";
 import { Activity, DurableDeferred, Workflow } from "effect/workflow";
 import { memoryState } from "iii-effect";
 import type { MemoryState } from "iii-effect";
+import { test } from "vitest";
 
 import {
   attention,
@@ -54,7 +54,7 @@ const parkedFailed = (state: MemoryState, executionId: string) => () =>
   field(stored(state, executionId), "failed") === true &&
   keysIn(state, attention).length === 0;
 
-await test("SuspendOnFailure parks a failed run; sweeps, a completion and a restart leave it; resume replays it", async () => {
+test("SuspendOnFailure parks a failed run; sweeps, a completion and a restart leave it; resume replays it", async () => {
   ran.clear();
   fault.on = true;
   const state = memoryState();
@@ -126,7 +126,7 @@ const RefusingLive = Refusing.toLayer(() =>
   })
 );
 
-await test("SuspendOnFailure: an activity's failure is not recorded, and resume runs the activity again", async () => {
+test("SuspendOnFailure: an activity's failure is not recorded, and resume runs the activity again", async () => {
   ran.clear();
   refusing.on = true;
   const state = memoryState();

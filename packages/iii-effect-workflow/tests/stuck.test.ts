@@ -1,11 +1,11 @@
 // A journal write that never succeeds: each run it cuts short is counted on the run row, and at
 // the limit the row is stuck and the sweep leaves it alone until an explicit resume.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Schema } from "effect";
 import { Activity, Workflow } from "effect/workflow";
 import { memoryState } from "iii-effect";
+import { test } from "vitest";
 
 import {
   attention,
@@ -31,7 +31,7 @@ const PoisonedLive = Poisoned.toLayer(() =>
   })
 );
 
-await test("a run the journal keeps cutting short is stuck after the limit; resume clears it", async () => {
+test("a run the journal keeps cutting short is stuck after the limit; resume clears it", async () => {
   ran.clear();
   const real = memoryState();
   const fault = { on: true };
@@ -85,7 +85,7 @@ await test("a run the journal keeps cutting short is stuck after the limit; resu
   await worker.close();
 });
 
-await test("a run that records its result leaves no count behind", async () => {
+test("a run that records its result leaves no count behind", async () => {
   ran.clear();
   const real = memoryState();
   const fault = { on: true };

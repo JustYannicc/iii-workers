@@ -1,17 +1,18 @@
-// What Effect's own engine tests (effect-suite.test.ts) expect from @effect/vitest, on node:test,
-// and the engine they run against: this one on iii-effect's test layer, cases that differ skipped.
+// What Effect's own engine tests (suite.test.ts) take from @effect/vitest, with the cases this
+// engine answers differently skipped by name, each with its reason; chai's `assert` as far as the
+// cases use it; and the engine they run against: this one on iii-effect's test layer.
 import nodeAssert from "node:assert/strict";
-import { describe as nodeDescribe, test } from "node:test";
 import { setTimeout as tick } from "node:timers/promises";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 
+import { it as effectIt } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import type { Scope } from "effect";
-import { TestClock, TestConsole } from "effect/testing";
 import { WorkflowEngine } from "effect/workflow";
 import { memoryState, testLayer } from "iii-effect";
 import { stateGet } from "iii-effect/state";
+import { test } from "vitest";
 
 import { layer } from "../../src/index.ts";
 
@@ -33,47 +34,45 @@ const skipped: Record<string, string> = {
     "closing the layer leaves runs to the next process and runs no compensation",
 };
 
-const TestServices = Layer.mergeAll(TestConsole.layer, TestClock.layer());
-
 type Case = () => Effect.Effect<unknown, unknown, Scope.Scope>;
 
-const run = async (
-  name: string,
-  body: Case,
-  timeout: number,
-  clock: boolean
-) => {
-  await test(name, { skip: skipped[name] ?? false, timeout }, async () => {
-    const scoped = Effect.scoped(Effect.suspend(body));
-    await Effect.runPromise(
-      clock ? scoped.pipe(Effect.provide(TestServices)) : scoped
-    );
+// Reported as skipped, with the reason as its note.
+const skip = (name: string, reason: string) => {
+  test(name, (context) => {
+    context.skip(reason);
   });
 };
 
-const effect = async (name: string, body: Case, timeout = 10_000) => {
-  await run(name, body, timeout, true);
+const effect = (name: string, body: Case, timeout?: number) => {
+  const reason = skipped[name];
+  if (reason === undefined) {
+    effectIt.effect(name, body, timeout);
+  } else {
+    skip(name, reason);
+  }
 };
 
 /** `it` of @effect/vitest: `effect` with the test clock, `live` with the real one. */
 export const it = {
   effect: Object.assign(effect, {
     skipIf:
-      (condition: boolean) =>
-      async (name: string, body: Case, timeout = 10_000) => {
+      (condition: boolean) => (name: string, body: Case, timeout?: number) => {
         if (!condition) {
-          await effect(name, body, timeout);
+          effect(name, body, timeout);
         }
       },
   }),
-  live: async (name: string, body: Case, timeout = 10_000) => {
-    await run(name, body, timeout, false);
+  live: (name: string, body: Case, timeout?: number) => {
+    const reason = skipped[name];
+    if (reason === undefined) {
+      effectIt.live(name, body, timeout);
+    } else {
+      skip(name, reason);
+    }
   },
 };
 
-export const describe = async (name: string, body: () => void) => {
-  await nodeDescribe(name, body);
-};
+export { describe } from "@effect/vitest";
 
 /** The part of chai's `assert` the cases use. */
 interface Assert {

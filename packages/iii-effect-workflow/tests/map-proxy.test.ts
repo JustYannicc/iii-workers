@@ -2,7 +2,6 @@
 // iii-effect-adapters' http-api adapter on this engine: each operation is an iii function the http
 // worker calls (no engine; the calls carry the payload the http worker sends).
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Layer, Schema } from "effect";
 import { HttpApi } from "effect/http-api";
@@ -20,6 +19,7 @@ import {
   serveHttpApi,
 } from "iii-effect-adapters/http-api";
 import { InputStream } from "iii-sdk";
+import { test } from "vitest";
 
 import { attention, boot, count, keysIn, ran, until } from "./harness.ts";
 import { Approval, Order, OrderLive } from "./workflows.ts";
@@ -60,7 +60,7 @@ const post = (path: string, body: Schema.Json): typeof HttpRequest.Type => {
   };
 };
 
-await test("WorkflowProxy's HttpApi group served through the http adapter: one iii function per operation", () => {
+test("WorkflowProxy's HttpApi group served through the http adapter: one iii function per operation", () => {
   assert.deepEqual(
     httpApiRoutes(Api, { prefix: "shop" }).map(({ id, method, path }) => ({
       id,
@@ -83,7 +83,7 @@ await test("WorkflowProxy's HttpApi group served through the http adapter: one i
   );
 });
 
-await test("WorkflowProxy over HTTP: discard starts, the plain call waits for the result, resume answers", async () => {
+test("WorkflowProxy over HTTP: discard starts, the plain call waits for the result, resume answers", async () => {
   ran.clear();
   const state = memoryState();
   const worker = await boot(ProxyLive, { state });
@@ -129,7 +129,7 @@ await test("WorkflowProxy over HTTP: discard starts, the plain call waits for th
   await worker.close();
 });
 
-await test("WorkflowProxy over HTTP: a payload the workflow's schema refuses is the API's 400", async () => {
+test("WorkflowProxy over HTTP: a payload the workflow's schema refuses is the API's 400", async () => {
   const worker = await boot(ProxyLive, { state: memoryState() });
   const refused = await worker.run(
     call(

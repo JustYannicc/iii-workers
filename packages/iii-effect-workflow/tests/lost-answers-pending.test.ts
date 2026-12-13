@@ -1,11 +1,11 @@
 // A lost answer at each write to the attention scope (run, clock and parent rows), at the failure
 // counters and at the interrupt signal: the store applied the call, the journal saw a timeout.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Cause, Effect, Exit, Layer, Option, Schema } from "effect";
 import { Activity, DurableDeferred, Workflow } from "effect/workflow";
 import { memoryState } from "iii-effect";
+import { test } from "vitest";
 
 import {
   attention,
@@ -44,7 +44,7 @@ const OnceLive = Once.toLayer(() =>
   })
 );
 
-await test("run row written, answer lost: the retry finds its own row; the run starts once and the row goes", async () => {
+test("run row written, answer lost: the retry finds its own row; the run starts once and the row goes", async () => {
   ran.clear();
   const state = memoryState();
   const loss = loseFirst(creating(startsWith("run/")));
@@ -67,7 +67,7 @@ const approveChild = (executionId: string, value: string) =>
     value,
   });
 
-await test("run row and deferred both written, answers lost: the completer succeeds and the run completes without a sweep", async () => {
+test("run row and deferred both written, answers lost: the completer succeeds and the run completes without a sweep", async () => {
   const state = memoryState();
   const armed = { on: false };
   const run = loseFirst(
@@ -92,7 +92,7 @@ await test("run row and deferred both written, answers lost: the completer succe
   await worker.close();
 });
 
-await test("parent row written, answer lost: the retry finds its own row; the child wakes the parent and the row goes", async () => {
+test("parent row written, answer lost: the retry finds its own row; the child wakes the parent and the row goes", async () => {
   const state = memoryState();
   const loss = loseFirst(creating(startsWith("parent/")));
   const worker = await boot(Layer.mergeAll(ParentLive, ChildLive), {
@@ -115,7 +115,7 @@ await test("parent row written, answer lost: the retry finds its own row; the ch
   await worker.close();
 });
 
-await test("parent row deleted after the wake, answer lost: the retried delete answers null; no sweep wakes the parent again", async () => {
+test("parent row deleted after the wake, answer lost: the retried delete answers null; no sweep wakes the parent again", async () => {
   const state = memoryState();
   const loss = loseFirst(deleting(startsWith("parent/")));
   const worker = await boot(Layer.mergeAll(ParentLive, ChildLive), {
@@ -139,7 +139,7 @@ await test("parent row deleted after the wake, answer lost: the retried delete a
   await worker.close();
 });
 
-await test("run row of a completion for no execution deleted by a sweep, answer lost: the retry answers null; the next sweep finds nothing", async () => {
+test("run row of a completion for no execution deleted by a sweep, answer lost: the retry answers null; the next sweep finds nothing", async () => {
   const state = memoryState();
   const loss = loseFirst(deleting(startsWith("run/")));
   const worker = await boot(ChildLive, { intercept: loss.intercept, state });
@@ -208,14 +208,14 @@ const interruptInFlight = async (loss: Loss, name: string) => {
   await worker.close();
 };
 
-await test("interrupt signal recorded while the run is in flight, answer lost: the run still stops; the next activity never runs", async () => {
+test("interrupt signal recorded while the run is in flight, answer lost: the run still stops; the next activity never runs", async () => {
   await interruptInFlight(
     loseFirst(creating(is("def/Workflow/InterruptSignal"))),
     "i1"
   );
 });
 
-await test("run row turned explicit by an interrupt, answer lost: the run still stops; the next activity never runs", async () => {
+test("run row turned explicit by an interrupt, answer lost: the run still stops; the next activity never runs", async () => {
   await interruptInFlight(
     loseFirst(
       swapping(
@@ -261,7 +261,7 @@ const poisoned = async (loss: Loss, fault: { on: boolean }) => {
   return { failures, id, real, row, worker };
 };
 
-await test("failed run counted, answer lost: counted once, not twice; stuck only at the limit", async () => {
+test("failed run counted, answer lost: counted once, not twice; stuck only at the limit", async () => {
   const fault = { on: true };
   const loss = loseFirst(
     swapping(startsWith("run/"), (value) => field(value, "failures") === 1)
@@ -291,7 +291,7 @@ await test("failed run counted, answer lost: counted once, not twice; stuck only
   await worker.close();
 });
 
-await test("run marked stuck, answer lost: marked once; the sweep skips it and resume still clears it", async () => {
+test("run marked stuck, answer lost: marked once; the sweep skips it and resume still clears it", async () => {
   const fault = { on: true };
   const loss = loseFirst(
     swapping(startsWith("run/"), (value) => field(value, "stuck") === true)
@@ -345,7 +345,7 @@ const RecoversLive = Recovers.toLayer(() =>
   })
 );
 
-await test("failure count cleared, answer lost: the row is clean, parks once and goes; the approval completes it", async () => {
+test("failure count cleared, answer lost: the row is clean, parks once and goes; the approval completes it", async () => {
   ran.clear();
   const real = memoryState();
   const fault = { on: true };

@@ -62,13 +62,11 @@ const landmines = {
       },
     },
   ],
-  // Effect's own suite, ported as it is; and a bound on a test that hangs without a backoff
-  // (node:test has no default timeout, so it lowers one rather than raising it).
+  // Effect's own suite, ported as it is; and a bound on a test that hangs without a backoff.
   "landmines/no-flake-masking": [
     "error",
     {
       allow: {
-        "packages/iii-effect-workflow/tests/effect-suite/shim.ts": 1,
         "packages/iii-effect-workflow/tests/effect-suite/suite.test.ts": 3,
         "packages/iii-effect/tests/session-ends.test.ts": 1,
       },

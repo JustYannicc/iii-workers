@@ -36,6 +36,8 @@
           "effect/ExecutionPlan",
           // iii-effect: spans into iii's traces.
           "@effect/opentelemetry/OtelTracer",
+          // Tests: @effect/vitest's it, which runs Effect's own workflow-engine suite.
+          "@effect/vitest#it",
           // iii-effect-adapters: AI tools as iii functions.
           "effect/ai",
           // iii-effect: serve reports a failed invocation to the reporters in its context, and its

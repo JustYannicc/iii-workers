@@ -1,12 +1,12 @@
 // A lost answer at each write to an execution's own records, and at the flush: the store applied
 // the call, the journal saw a timeout and retried. The retry must find its own write, not run twice.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Option, Schema } from "effect";
 import { Activity, DurableDeferred, Workflow } from "effect/workflow";
 import { memoryState, testLayer } from "iii-effect";
 import type { MemoryState } from "iii-effect";
+import { test } from "vitest";
 
 import { makeStateJournal } from "../src/journal.ts";
 import { tables } from "../src/records.ts";
@@ -61,7 +61,7 @@ const row = {
 };
 const slot = { key: "run/x", scope: "j.pending" };
 
-await test("journal: a create whose answer is lost finds its own record and reports it wrote it", async () => {
+test("journal: a create whose answer is lost finds its own record and reports it wrote it", async () => {
   const state = memoryState();
   const loss = loseFirst(creating(is("run/x")));
   const journal = await journalOver(state, loss);
@@ -72,7 +72,7 @@ await test("journal: a create whose answer is lost finds its own record and repo
   assert.deepEqual(existing, Option.none());
 });
 
-await test("journal: a swap whose answer is lost finds its own record and reports it swapped", async () => {
+test("journal: a swap whose answer is lost finds its own record and reports it swapped", async () => {
   const state = memoryState();
   const loss = loseFirst(swapping(is("run/x")));
   const journal = await journalOver(state, loss);
@@ -86,7 +86,7 @@ await test("journal: a swap whose answer is lost finds its own record and report
   assert.deepEqual(recordAt(state, "j.pending", "run/x"), next);
 });
 
-await test("journal: an equal record that was there before the call is someone else's", async () => {
+test("journal: an equal record that was there before the call is someone else's", async () => {
   const state = memoryState();
   const loss = loseFirst(() => false);
   const journal = await journalOver(state, loss);
@@ -101,7 +101,7 @@ await test("journal: an equal record that was there before the call is someone e
   assert.equal(stale, false);
 });
 
-await test("journal: a delete whose answer is lost is retried, and the retry answers null", async () => {
+test("journal: a delete whose answer is lost is retried, and the retry answers null", async () => {
   const state = memoryState();
   const loss = loseFirst(deleting(is("run/x")));
   const journal = await journalOver(state, loss);
@@ -138,20 +138,20 @@ const runOnce = async (loss: Loss, id: string) => {
   return { state, worker };
 };
 
-await test("exec created, answer lost: the retry finds its own record and the run starts once; the step runs once", async () => {
+test("exec created, answer lost: the retry finds its own record and the run starts once; the step runs once", async () => {
   const loss = loseFirst(creating(is("exec")));
   const { worker } = await runOnce(loss, "e1");
   assert.equal(count("once body"), 1);
   await worker.close();
 });
 
-await test("act recorded, answer lost: the retry finds its own record; the activity does not run again", async () => {
+test("act recorded, answer lost: the retry finds its own record; the activity does not run again", async () => {
   const loss = loseFirst(creating(is("act/step/1")));
   const { worker } = await runOnce(loss, "e2");
   await worker.close();
 });
 
-await test("exec result recorded, answer lost: the retry finds the result recorded and does not write it again", async () => {
+test("exec result recorded, answer lost: the retry finds the result recorded and does not write it again", async () => {
   const loss = loseFirst(swapping(is("exec"), resultTag("Complete")));
   const { state, worker } = await runOnce(loss, "e3");
   // One write landed; every retry after it changed nothing.
@@ -164,7 +164,7 @@ await test("exec result recorded, answer lost: the retry finds the result record
   await worker.close();
 });
 
-await test("run row deleted at completion, answer lost: the retried delete answers null; nothing is left", async () => {
+test("run row deleted at completion, answer lost: the retried delete answers null; nothing is left", async () => {
   const loss = loseFirst(deleting(startsWith("run/")));
   const { worker } = await runOnce(loss, "e4");
   await until("the retry", retried(loss));
@@ -221,7 +221,7 @@ const parkThenApprove = async (loss: Loss, name: string) => {
   return { id, state, worker };
 };
 
-await test("exec suspension recorded, answer lost: the run still parks and its row goes; the approval completes it", async () => {
+test("exec suspension recorded, answer lost: the run still parks and its row goes; the approval completes it", async () => {
   const loss = loseFirst(swapping(is("exec"), resultTag("Suspended")));
   const { worker } = await parkThenApprove(loss, "p1");
   // Start, then the one wake of the approval.
@@ -229,14 +229,14 @@ await test("exec suspension recorded, answer lost: the run still parks and its r
   await worker.close();
 });
 
-await test("deferred recorded, answer lost: the completer succeeds and the run is woken once", async () => {
+test("deferred recorded, answer lost: the completer succeeds and the run is woken once", async () => {
   const loss = loseFirst(creating(is("def/approval")));
   const { worker } = await parkThenApprove(loss, "p2");
   assert.equal(count("waits body"), 2);
   await worker.close();
 });
 
-await test("run row deleted as the run parks, answer lost: the row is gone and a later completion still wakes it", async () => {
+test("run row deleted as the run parks, answer lost: the row is gone and a later completion still wakes it", async () => {
   const loss = loseFirst(deleting(startsWith("run/")));
   const { worker } = await parkThenApprove(loss, "p3");
   await until("the retry", retried(loss));
@@ -245,7 +245,7 @@ await test("run row deleted as the run parks, answer lost: the row is gone and a
   await worker.close();
 });
 
-await test("clock recorded, answer lost: the timer is armed with the first deadline; the sleep ends once", async () => {
+test("clock recorded, answer lost: the timer is armed with the first deadline; the sleep ends once", async () => {
   ran.clear();
   const state = memoryState();
   const loss = loseFirst(creating(startsWith("clock/")));
@@ -263,7 +263,7 @@ await test("clock recorded, answer lost: the timer is armed with the first deadl
   await worker.close();
 });
 
-await test("fired clock's deferred recorded, answer lost: the run is woken and the step after the sleep runs once", async () => {
+test("fired clock's deferred recorded, answer lost: the run is woken and the step after the sleep runs once", async () => {
   ran.clear();
   const state = memoryState();
   const loss = loseFirst(creating(is("def/DurableClock/nap")));
@@ -282,7 +282,7 @@ await test("fired clock's deferred recorded, answer lost: the run is woken and t
   await worker.close();
 });
 
-await test("clock row deleted once fired, answer lost: the retried delete answers null; no sweep fires it again", async () => {
+test("clock row deleted once fired, answer lost: the retried delete answers null; no sweep fires it again", async () => {
   ran.clear();
   const state = memoryState();
   const loss = loseFirst(deleting(startsWith("clock/")));
@@ -303,7 +303,7 @@ await test("clock row deleted once fired, answer lost: the retried delete answer
 
 const FLUSH = `${WORKER}::state::compare-and-set`;
 
-await test("flush after the activity's record, answer lost: the flush is retried and the write counts as done", async () => {
+test("flush after the activity's record, answer lost: the flush is retried and the write counts as done", async () => {
   ran.clear();
   const state = memoryState();
   const calls: string[] = [];

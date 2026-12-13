@@ -3,13 +3,13 @@
 // fires, and a step's key is the same in every replay and every process.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { test } from "node:test";
 
 import { Effect, Schedule, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { Activity, DurableDeferred, Workflow } from "effect/workflow";
 import { memoryState } from "iii-effect";
 import type { MemoryState } from "iii-effect";
+import { test } from "vitest";
 
 import {
   attention,
@@ -71,7 +71,7 @@ const FlakyLive = Flaky.toLayer(() =>
   })
 );
 
-await test("Activity.retry records each attempt under its own number, and a new process reads them back", async () => {
+test("Activity.retry records each attempt under its own number, and a new process reads them back", async () => {
   attempts.length = 0;
   const state = memoryState();
   const first = await boot(FlakyLive, { state });
@@ -128,7 +128,7 @@ const PatientLive = Patient.toLayer(() =>
   }).pipe(Activity.retry({ schedule: Schedule.spaced("1 hour"), times: 2 }))
 );
 
-await test("Activity.retry with a schedule waits on a durable clock that the next process's sweep fires", async () => {
+test("Activity.retry with a schedule waits on a durable clock that the next process's sweep fires", async () => {
   waited.length = 0;
   const state = memoryState();
   const first = await boot(PatientLive, { state });
@@ -225,7 +225,7 @@ const KeyedLive = Keyed.toLayer(() =>
   })
 );
 
-await test("Activity.idempotencyKey is the same in every replay and process, per step and per attempt", async () => {
+test("Activity.idempotencyKey is the same in every replay and process, per step and per attempt", async () => {
   keysSeen.body.length = 0;
   keysSeen.attempt.length = 0;
   const state = memoryState();

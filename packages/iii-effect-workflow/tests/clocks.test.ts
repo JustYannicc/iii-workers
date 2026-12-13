@@ -1,12 +1,12 @@
 // A clock's deadline wakes its run through a call of the worker's own sweep, so every wake is an
 // invocation; a lost call leaves the clock for the next tick, and sweeps never overlap.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Schema } from "effect";
 import { implement, memoryState, serve } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { stateList } from "iii-effect/state";
+import { test } from "vitest";
 
 import {
   attention,
@@ -36,7 +36,7 @@ const watchingSweeps = (
   };
 };
 
-await test("a clock's deadline calls the worker's sweep, which fires it", async () => {
+test("a clock's deadline calls the worker's sweep, which fires it", async () => {
   ran.clear();
   const real = memoryState();
   const sweeps: unknown[] = [];
@@ -51,7 +51,7 @@ await test("a clock's deadline calls the worker's sweep, which fires it", async 
   await worker.close();
 });
 
-await test("a failed sweep call leaves the clock for the next tick", async () => {
+test("a failed sweep call leaves the clock for the next tick", async () => {
   ran.clear();
   const real = memoryState();
   const sweeps: unknown[] = [];
@@ -77,7 +77,7 @@ await test("a failed sweep call leaves the clock for the next tick", async () =>
   await worker.close();
 });
 
-await test("a sweep asked for while one runs makes it go round again; two never run at once", async () => {
+test("a sweep asked for while one runs makes it go round again; two never run at once", async () => {
   const real = memoryState();
   const entered = Promise.withResolvers<undefined>();
   const release = Promise.withResolvers<undefined>();
