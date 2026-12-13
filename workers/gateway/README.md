@@ -35,7 +35,7 @@ Set `GATEWAY_INSTANCES` in the worker's environment to a JSON object keyed by in
 }
 ```
 
-Usage history requires Node.js 22.13.0 or newer for built-in SQLite. Set `GATEWAY_HISTORY_ID_KEY` to a random 32-byte secret encoded as 64 hexadecimal characters. Generate it once, for example with `openssl rand -hex 32`, and keep it stable across restarts and restores so new imports can match retained rows. The worker keeps `history.sqlite` in `GATEWAY_DATA_DIR`, which defaults to `~/.local/share/iii-workers/gateway`. Move an existing file with the worker stopped. During the first sync, the gateway rekeys older rows and removes the old refusal fingerprints. Allow disk space for SQLite to rebuild the file. Set `GATEWAY_PRICES_URL` in the worker's environment to override the price catalogue at `https://models.dev/api.json`.
+The gateway bundle targets Node.js 24. It loads built-in SQLite only when the history store starts. For usage history, set `GATEWAY_HISTORY_ID_KEY` to a random 32-byte secret encoded as 64 hexadecimal characters. Generate it once, for example with `openssl rand -hex 32`, and keep it stable across restarts and restores so new imports can match retained rows. The worker keeps `history.sqlite` in `GATEWAY_DATA_DIR`, which defaults to `~/.local/share/iii-workers/gateway`. Move an existing file with the worker stopped. During the first sync, the gateway rekeys older rows and removes the old refusal fingerprints. Allow disk space for SQLite to rebuild the file. Set `GATEWAY_PRICES_URL` in the worker's environment to override the price catalogue at `https://models.dev/api.json`.
 
 The balancer always permits `gateway::balance::shares`. Set `GATEWAY_BALANCE_RULES` to a comma-separated list of additional function IDs the balancer may call.
 
