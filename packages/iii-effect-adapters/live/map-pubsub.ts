@@ -125,7 +125,7 @@ const waitUntil = (what: string, condition: () => boolean) =>
       yield* Effect.sleep("50 millis");
     }
     if (!condition()) {
-      yield* Effect.die(new Error(`waited 15 s for ${what}`));
+      return yield* Effect.die(new Error(`waited 15 s for ${what}`));
     }
   });
 

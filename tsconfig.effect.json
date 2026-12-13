@@ -15,11 +15,7 @@
           // An Effect made and never run is a bug wherever it is, tests included.
           "floatingEffect": "error",
           // AGENTS.md: numbers are Schema.Finite or Schema.Int; `pnpm schema-number` rewrites.
-          "schemaNumber": "error",
-          // Its `return yield*` in a generator that returns nothing else fails Ultracite's
-          // typescript/consistent-return; where the narrowing it keeps matters, tsc and tsrs
-          // report a type error anyway.
-          "missingReturnYieldStar": "off"
+          "schemaNumber": "error"
         },
         // The unstable Effect modules this repository builds on, each on purpose; any other one
         // warns, which fails the check.

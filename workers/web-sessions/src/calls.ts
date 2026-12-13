@@ -101,7 +101,7 @@ const sentOnce = (site: string, account: string, input: Request) =>
     }
     const fresh = yield* yield* spend(site, account, input.nonce);
     if (!fresh) {
-      yield* new NotAllowed({
+      return yield* new NotAllowed({
         reason:
           "this approved write was already sent once; nothing was sent again. Ask the person again for another",
         site,

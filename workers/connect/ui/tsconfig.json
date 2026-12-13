@@ -5,6 +5,7 @@
   ],
   "compilerOptions": {
     "allowImportingTsExtensions": true,
+    "noImplicitReturns": true,
     "noUncheckedIndexedAccess": true,
     "verbatimModuleSyntax": true,
     "lib": ["ES2024", "DOM", "DOM.Iterable"]

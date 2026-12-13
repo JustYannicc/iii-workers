@@ -57,7 +57,7 @@ export const waitFor = (
       yield* Effect.sleep("5 millis");
     }
     if (!done()) {
-      yield* Effect.die(
+      return yield* Effect.die(
         new Error(`waited ${Duration.format(limit)} for ${what}`)
       );
     }

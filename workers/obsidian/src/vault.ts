@@ -179,7 +179,10 @@ export const staysInside = (folder: Folder, path: string, given: string) =>
       real = yield* realOf(candidate);
     }
     if (real !== undefined && !inside(folder, real)) {
-      yield* new BadPath({ path: given, reason: "leaves the notes folder" });
+      return yield* new BadPath({
+        path: given,
+        reason: "leaves the notes folder",
+      });
     }
   });
 

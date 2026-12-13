@@ -91,7 +91,7 @@ export const CrashLive = Crash.toLayer(() =>
         yield* bump("slow");
         slowMode.started.resolve(undefined);
         if (slowMode.block) {
-          yield* Effect.never;
+          return yield* Effect.never;
         }
       }),
       name: "slow",

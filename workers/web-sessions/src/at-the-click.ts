@@ -30,7 +30,7 @@ export const sameAtTheClick = (
   Effect.gen(function* check() {
     const seen = yield* tab.probe({});
     if (seen.path !== before.path) {
-      yield* new PageChanged({
+      return yield* new PageChanged({
         expected: `the page step ${index} read (${before.path}), still open for the click`,
         site,
         step: index + 1,
@@ -42,7 +42,7 @@ export const sameAtTheClick = (
       termFields(before.step)
     );
     if (canonical(again) !== canonical(before.value)) {
-      yield* new NotAsAgreed({
+      return yield* new NotAsAgreed({
         expected: `what step ${index} read, at the click`,
         found: "the page changed it before the click",
         site,
@@ -67,7 +67,7 @@ export const atTheClick = (
       yield* sameAtTheClick(tab, site, before, index);
     }
     if (spendOnce !== undefined && !(yield* spendOnce)) {
-      yield* new NotAllowed({
+      return yield* new NotAllowed({
         reason:
           "this approved write already ran once; nothing was done again. Ask the person again for another",
         site,

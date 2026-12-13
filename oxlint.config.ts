@@ -102,6 +102,10 @@ const landmines = {
 const off = {
   // Layout is oxfmt's; its autofix would reflow nearly every file.
   "anti-slop/require-readable-spacing": "off",
+  // Effect's missingReturnYieldStar wants `return yield* Effect.fail(…)` in a generator that
+  // returns nothing else, which this rule reports. It takes no option for generators, and an
+  // override can pick files only; tsconfig's noImplicitReturns covers a missed return instead.
+  "typescript/consistent-return": "off",
 } satisfies DummyRuleMap;
 
 // Findings that were there when a rule was adopted, counted per file in lint-counts.json: the rule

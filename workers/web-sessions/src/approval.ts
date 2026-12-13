@@ -214,7 +214,7 @@ export const approvalHolds = (
       factsIn(shown).some((fact) => !approvedFacts.has(fact))
     );
     if (stray !== undefined) {
-      yield* new NotAllowed({
+      return yield* new NotAllowed({
         reason: `what preview ${stray[0]} must show holds a fact that is not among the arguments the person approved`,
         site,
       });
@@ -222,7 +222,7 @@ export const approvalHolds = (
     const previews = input.steps.filter(isPreview);
     const unshown = previews.find((p) => !Object.hasOwn(input.shows, p.as));
     if (previews.length === 0 || unshown !== undefined) {
-      yield* new NotAllowed({
+      return yield* new NotAllowed({
         reason:
           unshown === undefined
             ? "a write's steps have no preview to approve"
