@@ -58,6 +58,7 @@ Layers and tools beside iii's own workers.
 | [nebula](workers/nebula) | Nebula behind the watching layer, where every function that reads or changes something in Nebula refuses with NotOffered and names the web sessions route it needs. |
 | [notify](workers/notify) | Tells the person something on a chat they already read, with a title, a body, how urgent it is, a link and actions. |
 | [obsidian](workers/obsidian) | An Obsidian vault as a Git repository the engine holds, with search, links, tags, writes, history and device sync. |
+| [photos](workers/photos) | One photo library for every caller, whatever library is behind it. |
 | [reader](workers/reader) | Reads a link and returns what it says as text - pages, PDFs, office files, video and audio, posts on X. |
 | [rules](workers/rules) | Rules a person can read, answering continue, deny or hold for a call about to run, as the policy of approval-gate for agents and of the guard for everyone else. |
 | [sbb](workers/sbb) | A person's own SBB account, from tickets and travelcards to buying a ticket and EasyRide, behind the routes that reach it. |
@@ -90,7 +91,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [google-forms](workers/google-forms) | Reads, creates and changes a person's Google Forms, publishes or closes them and reads their answers, for any Google account connected through the connect worker. |
 | [google-health](workers/google-health) | Fitbit and other data in Google's health platform as functions to read, and that source of the health worker, for any Google account connected through the connect worker. |
 | [google-meet](workers/google-meet) | Reads a person's Google Meet conferences, recordings, transcripts and notes, and makes and manages meeting spaces, for any Google account connected through the connect worker. |
-| [google-photos](workers/google-photos) | Lets a person pick photos and videos from Google Photos and reads what they picked, and keeps albums of its own, for any Google account connected through the connect worker. |
+| [google-photos](workers/google-photos) | Google Photos behind the photos layer, and what only Google has, such as picking photos and videos, albums with enrichments and the person's Takeout archives, for any Google account connected through the connect worker. |
 | [google-sheets](workers/google-sheets) | Reads and writes a person's Google Sheets, cells, tabs, structure and developer metadata, for any Google account connected through connect. |
 | [google-slides](workers/google-slides) | Reads and edits a person's Google Slides presentations, for any Google account connected through the connect worker. |
 | [youtube](workers/youtube) | Reads and changes a person's YouTube subscriptions, playlists and liked videos, and serves YouTube behind the watching layer, for any Google account connected through the connect worker. |
