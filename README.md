@@ -112,6 +112,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [patreon](workers/patreon) | A patron's Patreon memberships, tiers and the creators they support, as functions and behind the watching layer. |
 | [planetscale](workers/planetscale) | PlanetScale's organizations, databases, branches, metrics and Query Insights as functions, for any PlanetScale account connected through connect. |
 | [plex](workers/plex) | A person's own Plex Media Server and Plex account, with On Deck, the watchlist, history, progress and plays as they happen. |
+| [simplelogin](workers/simplelogin) | SimpleLogin email aliases as functions, including an alias for a website in one call, for any SimpleLogin account connected through the connect worker. |
 | [spotify](workers/spotify) | Spotify search, playlists and playback control as functions, for any Spotify account connected through connect. |
 | [todoist](workers/todoist) | Todoist's tasks, projects, sections, labels and comments as functions, for any Todoist account connected through the connect worker. |
 | [trello](workers/trello) | Trello boards, lists and cards as functions, for any Trello account connected through Connect. |
