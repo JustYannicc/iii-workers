@@ -8,6 +8,7 @@ const TIP = "a".repeat(40);
 const OLDER = "b".repeat(40);
 
 const green: Facts = {
+  changedSinceRun: [],
   checks: [
     { conclusion: "SUCCESS", name: "check", status: "COMPLETED" },
     { conclusion: "SKIPPED", name: "readme", status: "COMPLETED" },
@@ -92,11 +93,36 @@ await test("a red, running, missing or stale CI run on main refuses", () => {
   assert.deepEqual(
     reasonsOf({
       ...green,
+      changedSinceRun: ["scripts/land.ts"],
       mainRun: { conclusion: "success", headSha: OLDER, status: "completed" },
     }),
     [
-      "main's tip aaaaaaaa has no CI run yet (the newest is for bbbbbbbb): wait for it",
+      "main's tip aaaaaaaa has no CI run yet (the newest is for bbbbbbbb, and more than the generated README changed since): wait for it",
     ]
+  );
+});
+
+await test("a tip that only regenerated the README since main's newest run counts that run", () => {
+  const behind: Facts = {
+    ...green,
+    mainRun: { conclusion: "success", headSha: OLDER, status: "completed" },
+  };
+  assert.deepEqual(decide({ ...behind, changedSinceRun: ["README.md"] }), {
+    land: true,
+  });
+  assert.deepEqual(
+    reasonsOf({ ...behind, changedSinceRun: ["README.md", "AGENTS.md"] }),
+    [
+      "main's tip aaaaaaaa has no CI run yet (the newest is for bbbbbbbb, and more than the generated README changed since): wait for it",
+    ]
+  );
+  assert.deepEqual(
+    reasonsOf({
+      ...behind,
+      changedSinceRun: ["README.md"],
+      mainRun: { conclusion: "failure", headSha: OLDER, status: "completed" },
+    }),
+    ["main's CI run for bbbbbbbb ended failure: main is red, fix main first"]
   );
 });
 

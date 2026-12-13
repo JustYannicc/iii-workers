@@ -51,7 +51,17 @@ export interface Facts {
   readonly mainTip: string;
   /** The newest run of the CI workflow on main, if there is one. */
   readonly mainRun: MainRun | undefined;
+  /**
+   * The files that differ between that run's commit and main's tip, when they are not the same
+   * commit. CI's readme job commits the regenerated README.md with the workflow's own token, which
+   * starts no run, so main's tip is often a commit no run is for.
+   */
+  readonly changedSinceRun: readonly string[];
 }
+
+// What may change on main after its newest run without a run of its own: the README the readme job
+// regenerates from the workers' manifests.
+const GENERATED_ON_MAIN = new Set(["README.md"]);
 
 export type Decision =
   | { readonly land: true }
@@ -110,17 +120,20 @@ export const decide = (facts: Facts): Decision => {
   const run = facts.mainRun;
   if (run === undefined) {
     reasons.push("main has no CI run: wait for one");
-  } else if (run.headSha !== facts.mainTip) {
+  } else if (
+    run.headSha !== facts.mainTip &&
+    !facts.changedSinceRun.every((file) => GENERATED_ON_MAIN.has(file))
+  ) {
     reasons.push(
-      `main's tip ${facts.mainTip.slice(0, 8)} has no CI run yet (the newest is for ${run.headSha.slice(0, 8)}): wait for it`
+      `main's tip ${facts.mainTip.slice(0, 8)} has no CI run yet (the newest is for ${run.headSha.slice(0, 8)}, and more than the generated README changed since): wait for it`
     );
   } else if (run.status !== "completed") {
     reasons.push(
-      `main's CI run for ${facts.mainTip.slice(0, 8)} is still running: wait for it`
+      `main's CI run for ${run.headSha.slice(0, 8)} is still running: wait for it`
     );
   } else if (run.conclusion !== "success") {
     reasons.push(
-      `main's CI run for ${facts.mainTip.slice(0, 8)} ended ${run.conclusion}: main is red, fix main first`
+      `main's CI run for ${run.headSha.slice(0, 8)} ended ${run.conclusion}: main is red, fix main first`
     );
   }
   return reasons.length === 0 ? { land: true } : { land: false, reasons };
@@ -179,7 +192,14 @@ const main = (number: string | undefined): void => {
       "headSha,status,conclusion",
     ])
   );
+  const changedSinceRun =
+    mainRun === undefined || mainRun.headSha === mainTip
+      ? []
+      : run("git", ["diff", "--name-only", mainRun.headSha, mainTip])
+          .split("\n")
+          .filter((file) => file !== "");
   const decision = decide({
+    changedSinceRun,
     checks: pull.statusCheckRollup,
     headContainsMain,
     isDraft: pull.isDraft,
