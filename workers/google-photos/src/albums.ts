@@ -16,7 +16,10 @@ import { albumOf, AlbumPage, GoogleAlbum } from "./library-shapes.ts";
 import { note } from "./note.ts";
 import { library } from "./service.ts";
 
-const albumPath = (id: string) => `/v1/albums/${encodeURIComponent(id)}`;
+const albumPath = (id: string) => ({
+  params: { album: id },
+  path: `/v1/albums/{album}`,
+});
 const Album = library.as(GoogleAlbum);
 
 // https://developers.google.com/photos/library/reference/rest/v1/albums/addEnrichment
@@ -95,9 +98,7 @@ export const createAlbumLive = implement(createAlbum, ({ account, title }) =>
 
 export const getAlbumLive = implement(getAlbum, ({ account, id }) =>
   note({ album: id }).pipe(
-    Effect.andThen(
-      library.send({ account, method: "GET", path: albumPath(id) })
-    ),
+    Effect.andThen(library.send({ account, method: "GET", ...albumPath(id) })),
     Album,
     Effect.map(albumOf)
   )
@@ -135,7 +136,7 @@ export const updateAlbumLive = implement(
               : { coverPhotoMediaItemId: cover_item_id }),
           },
           method: "PATCH",
-          path: albumPath(id),
+          ...albumPath(id),
           // Only what was given, so nothing else is cleared.
           query: {
             updateMask: [
@@ -160,7 +161,8 @@ export const addEnrichmentLive = implement(addEnrichment, (input) =>
           newEnrichmentItem: enrichmentOf(input.enrichment),
         },
         method: "POST",
-        path: `${albumPath(input.id)}:addEnrichment`,
+        params: albumPath(input.id).params,
+        path: `${albumPath(input.id).path}:addEnrichment`,
       })
     ),
     library.as(Added),
@@ -181,7 +183,8 @@ const batch =
           account: input.account,
           body: { mediaItemIds: input.item_ids },
           method: "POST",
-          path: `${albumPath(input.id)}:${verb}`,
+          params: { ...albumPath(input.id).params, verb },
+          path: `${albumPath(input.id).path}:{verb}`,
         })
       ),
       Effect.as(input.item_ids.length)

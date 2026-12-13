@@ -45,7 +45,8 @@ export const listResponsesLive = implement(listResponses, (input) =>
       .send({
         account: input.account,
         method: "GET",
-        path: `${formPath(input.form_id)}/responses`,
+        params: formPath(input.form_id).params,
+        path: `${formPath(input.form_id).path}/responses`,
         query: {
           filter:
             input.submitted_after === undefined
@@ -78,7 +79,8 @@ export const getResponseLive = implement(
         .send({
           account,
           method: "GET",
-          path: `${formPath(form_id)}/responses/${encodeURIComponent(id)}`,
+          params: { ...formPath(form_id).params, id },
+          path: `${formPath(form_id).path}/responses/{id}`,
         })
         .pipe(service.as(GoogleResponse));
       return responseOf(response);

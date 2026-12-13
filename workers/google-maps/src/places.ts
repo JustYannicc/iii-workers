@@ -97,7 +97,8 @@ export const getPlaceLive = implement(getPlace, (input) =>
       .send({
         account: input.account,
         method: "GET",
-        path: `/v1/places/${encodeURIComponent(input.id)}`,
+        params: { id: input.id },
+        path: `/v1/places/{id}`,
         query: {
           fields:
             input.energy === true

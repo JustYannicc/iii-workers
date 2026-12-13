@@ -313,7 +313,8 @@ export const cancelLeaveLive = implement(cancelLeave, (input) =>
     account: input.account,
     form: { reason: input.reason },
     method: "PATCH",
-    path: `/api/v3/leave-tracker/leaves/${encodeURIComponent(input.id)}`,
+    params: { id: input.id },
+    path: `/api/v3/leave-tracker/leaves/{id}`,
   }).pipe(Effect.as({ id: input.id }))
 );
 

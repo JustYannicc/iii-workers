@@ -2,6 +2,7 @@
 // can read traces sees. This worker returns a person's library and purchases, so it keeps
 // payloads out, before anything is served.
 import "iii-effect/private";
+// Request paths are ids only: its paths go to web-sessions, which takes no params yet, and hold only Audible's ASINs and its own fixed endpoints.
 import { Layer } from "effect";
 import { layer, runMain } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";

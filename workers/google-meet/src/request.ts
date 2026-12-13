@@ -7,15 +7,41 @@ import { service } from "./service.ts";
 
 const at = encodeURIComponent;
 
+/** Where a request goes: a path template, and the values connect fills it in with. */
+export interface Where {
+  readonly path: string;
+  readonly params?: Readonly<Record<string, string>> | undefined;
+}
+
+/** What lies below `above`: `rest` a template, its values in `params`. */
+export const below = (
+  above: Where,
+  rest: string,
+  params: Readonly<Record<string, string>> = {}
+): Where => ({
+  params: { ...above.params, ...params },
+  path: `${above.path}${rest}`,
+});
+
 export const paths = {
-  conference: (conference: string) => `/v2/conferenceRecords/${at(conference)}`,
-  member: (space: string, member: string) =>
-    `${paths.space(space)}/members/${at(member)}`,
-  participant: (conference: string, participant: string) =>
-    `${paths.conference(conference)}/participants/${at(participant)}`,
-  space: (space: string) => `/v2/spaces/${at(space)}`,
-  transcript: (conference: string, transcript: string) =>
-    `${paths.conference(conference)}/transcripts/${at(transcript)}`,
+  conference: (conference: string): Where => ({
+    params: { conference },
+    path: "/v2/conferenceRecords/{conference}",
+  }),
+  member: (space: string, member: string): Where =>
+    below(paths.space(space), "/members/{member}", { member }),
+  participant: (conference: string, participant: string): Where =>
+    below(paths.conference(conference), "/participants/{participant}", {
+      participant,
+    }),
+  space: (space: string): Where => ({
+    params: { space },
+    path: "/v2/spaces/{space}",
+  }),
+  transcript: (conference: string, transcript: string): Where =>
+    below(paths.conference(conference), "/transcripts/{transcript}", {
+      transcript,
+    }),
 };
 
 export { at };
@@ -30,9 +56,10 @@ export const note = (fields: Readonly<Record<string, string | number>>) =>
 /** One resource, decoded with Google's shape. */
 export const getOne = <A>(
   account: string | undefined,
-  path: string,
+  where: Where,
   schema: Schema.Codec<A, unknown>
-) => service.send({ account, method: "GET", path }).pipe(service.as(schema));
+) =>
+  service.send({ account, method: "GET", ...where }).pipe(service.as(schema));
 
 const Token = Schema.Struct({
   nextPageToken: Schema.optionalKey(Schema.String),
@@ -65,7 +92,7 @@ export const getPage = <A>(
     readonly page_token?: string | undefined;
     readonly filter?: string | undefined;
   },
-  path: string,
+  where: Where,
   key: string,
   item: Schema.Codec<A, unknown>
 ) =>
@@ -73,7 +100,7 @@ export const getPage = <A>(
     .send({
       account: input.account,
       method: "GET",
-      path,
+      ...where,
       query: {
         filter: input.filter,
         pageSize: input.limit,

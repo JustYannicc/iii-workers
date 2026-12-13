@@ -16,7 +16,7 @@ import {
   message,
   pageOf,
 } from "./beeper.ts";
-import { BACKEND, done, download, json, part, refuse } from "./client.ts";
+import { BACKEND, done, download, json, refuse } from "./client.ts";
 import {
   attachment,
   edit,
@@ -43,7 +43,8 @@ export const listLive = implement(list, (input) =>
     const page = yield* json(
       {
         method: "GET",
-        path: `${chatPath(input.chat)}/messages`,
+        params: chatPath(input.chat).params,
+        path: `${chatPath(input.chat).path}/messages`,
         query: {
           cursor: input.cursor,
           direction:
@@ -96,7 +97,7 @@ export const getLive = implement(get, (input) =>
   Effect.gen(function* getting() {
     yield* fromHub("beeper");
     const found = yield* json(
-      { method: "GET", path: messagePath(input.chat, input.message) },
+      { method: "GET", ...messagePath(input.chat, input.message) },
       BeeperMessage
     );
     return { message: message(found) };
@@ -116,7 +117,7 @@ const allows = (
     const found = yield* json(
       {
         method: "GET",
-        path: chatPath(chatId),
+        ...chatPath(chatId),
         query: { maxParticipantCount: 1 },
       },
       BeeperChat
@@ -184,7 +185,8 @@ const sendMessage = (input: In<typeof send>) =>
           text: input.text,
         }),
         method: "POST",
-        path: `${chatPath(input.chat)}/messages`,
+        params: chatPath(input.chat).params,
+        path: `${chatPath(input.chat).path}/messages`,
       },
       Schema.Struct({ chatID: Schema.String, pendingMessageID: Schema.String })
     );
@@ -209,7 +211,7 @@ const editMessage = (input: In<typeof edit>) =>
     return yield* done({
       body: { text: input.text },
       method: "PUT",
-      path: messagePath(input.chat, input.message),
+      ...messagePath(input.chat, input.message),
     });
   });
 
@@ -226,7 +228,7 @@ const deleteMessage = (input: In<typeof remove>) =>
     yield* allows(input.chat, "delete", "delete");
     return yield* done({
       method: "DELETE",
-      path: messagePath(input.chat, input.message),
+      ...messagePath(input.chat, input.message),
       query: { forEveryone: input.for_everyone ?? true },
     });
   });
@@ -245,12 +247,17 @@ const reactToMessage = (input: In<typeof react>) =>
     return yield* input.remove === true
       ? done({
           method: "DELETE",
-          path: `${messagePath(input.chat, input.message)}/reactions/${part(input.reaction)}`,
+          params: {
+            ...messagePath(input.chat, input.message).params,
+            reaction: input.reaction,
+          },
+          path: `${messagePath(input.chat, input.message).path}/reactions/{reaction}`,
         })
       : done({
           body: { reactionKey: input.reaction },
           method: "POST",
-          path: `${messagePath(input.chat, input.message)}/reactions`,
+          params: messagePath(input.chat, input.message).params,
+          path: `${messagePath(input.chat, input.message).path}/reactions`,
         });
   });
 
@@ -279,7 +286,7 @@ export const attachmentLive = implement(attachment, (input) =>
     // The address is read from the message again, never taken from the caller.
     const [chatId, messageId, index] = ref.value;
     const held = yield* json(
-      { method: "GET", path: messagePath(chatId, messageId) },
+      { method: "GET", ...messagePath(chatId, messageId) },
       BeeperMessage
     );
     const address = held.attachments?.[index]?.srcURL;

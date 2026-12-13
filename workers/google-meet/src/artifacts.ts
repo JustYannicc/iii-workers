@@ -21,7 +21,7 @@ import {
   recordingOf,
   transcriptEntryOf,
 } from "./google.ts";
-import { at, getOne, getPage, note, paths } from "./request.ts";
+import { below, getOne, getPage, note, paths } from "./request.ts";
 import { settings } from "./settings.ts";
 
 export const listRecordingsLive = implement(listRecordings, (input) =>
@@ -29,7 +29,7 @@ export const listRecordingsLive = implement(listRecordings, (input) =>
     Effect.andThen(
       getPage(
         input,
-        `${paths.conference(input.conference_id)}/recordings`,
+        below(paths.conference(input.conference_id), "/recordings"),
         "recordings",
         GoogleRecording
       )
@@ -48,7 +48,9 @@ export const getRecordingLive = implement(
       Effect.andThen(
         getOne(
           account,
-          `${paths.conference(conference_id)}/recordings/${at(recording_id)}`,
+          below(paths.conference(conference_id), "/recordings/{recording_id}", {
+            recording_id,
+          }),
           GoogleRecording
         )
       ),
@@ -61,7 +63,7 @@ export const listTranscriptsLive = implement(listTranscripts, (input) =>
     Effect.andThen(
       getPage(
         input,
-        `${paths.conference(input.conference_id)}/transcripts`,
+        below(paths.conference(input.conference_id), "/transcripts"),
         "transcripts",
         GoogleDocArtifact
       )
@@ -99,7 +101,10 @@ export const listTranscriptEntriesLive = implement(
       });
       const { items, next_page_token } = yield* getPage(
         input,
-        `${paths.transcript(input.conference_id, input.transcript_id)}/entries`,
+        below(
+          paths.transcript(input.conference_id, input.transcript_id),
+          "/entries"
+        ),
         "transcriptEntries",
         GoogleTranscriptEntry
       );
@@ -119,7 +124,11 @@ export const getTranscriptEntryLive = implement(
       yield* note({ conference: conference_id, transcript: transcript_id });
       const entry = yield* getOne(
         account,
-        `${paths.transcript(conference_id, transcript_id)}/entries/${at(entry_id)}`,
+        below(
+          paths.transcript(conference_id, transcript_id),
+          "/entries/{entry_id}",
+          { entry_id }
+        ),
         GoogleTranscriptEntry
       );
       return transcriptEntryOf(entryTextLimit)(entry);
@@ -131,7 +140,7 @@ export const listSmartNotesLive = implement(listSmartNotes, (input) =>
     Effect.andThen(
       getPage(
         input,
-        `${paths.conference(input.conference_id)}/smartNotes`,
+        below(paths.conference(input.conference_id), "/smartNotes"),
         "smartNotes",
         GoogleDocArtifact
       )
@@ -150,7 +159,11 @@ export const getSmartNoteLive = implement(
       Effect.andThen(
         getOne(
           account,
-          `${paths.conference(conference_id)}/smartNotes/${at(smart_note_id)}`,
+          below(
+            paths.conference(conference_id),
+            "/smartNotes/{smart_note_id}",
+            { smart_note_id }
+          ),
           GoogleDocArtifact
         )
       ),

@@ -12,8 +12,9 @@ export const BACKEND = "beeper";
 
 export interface Request {
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  /** Under the address, starting with /v1/; path parts are encoded by the caller. */
+  /** Under the address, starting with /v1/; with `params`, a template whose values go in params. */
   readonly path: string;
+  readonly params?: Readonly<Record<string, string>>;
   readonly query?: Readonly<
     Record<string, string | number | boolean | undefined>
   >;

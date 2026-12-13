@@ -57,7 +57,8 @@ export const placeReviewsLive = implement(placeReviews, (input) =>
       .send({
         account: input.account,
         method: "GET",
-        path: `/v1/places/${encodeURIComponent(input.id)}`,
+        params: { id: input.id },
+        path: `/v1/places/{id}`,
         query: {
           fields: REVIEW_FIELDS,
           languageCode: language,
@@ -90,7 +91,8 @@ export const placePhotosLive = implement(placePhotos, (input) =>
       .send({
         account: input.account,
         method: "GET",
-        path: `/v1/places/${encodeURIComponent(input.id)}`,
+        params: { id: input.id },
+        path: `/v1/places/{id}`,
         query: { fields: "photos" },
       })
       .pipe(places.as(GooglePhotos));
@@ -105,7 +107,8 @@ export const placePhotosLive = implement(placePhotos, (input) =>
           .send({
             account: input.account,
             method: "GET",
-            path: `/v1/${photo.name}/media`,
+            params: { name: photo.name },
+            path: `/v1/{name*}/media`,
             query: {
               maxHeightPx: most,
               maxWidthPx: most,

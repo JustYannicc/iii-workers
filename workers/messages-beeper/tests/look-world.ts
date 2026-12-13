@@ -3,6 +3,7 @@
 // as Beeper Desktop would, and the hub's messages::backends::deliver answering as the hub does.
 // Each look runs on a fresh worker; a test that needs one held in its middle waits on its signals.
 import { request } from "connect/contracts";
+import { asSent } from "connect/testing";
 import { Deferred, Effect, Fiber, Layer, Option, Schema } from "effect";
 import { CallFailed, call, implement, serve, testLayer } from "iii-effect";
 import type { MemoryState } from "iii-effect";
@@ -160,8 +161,9 @@ export const world = (given: {
     answer: "takes",
     served: true,
   };
-  const connect = implement(request, (sent) =>
+  const connect = implement(request, (asked) =>
     Effect.sync(() => {
+      const sent = asSent(asked);
       const url = new URL(`http://beeper${sent.path}`);
       for (const [key, value] of Object.entries(sent.query ?? {})) {
         url.searchParams.set(key, value);

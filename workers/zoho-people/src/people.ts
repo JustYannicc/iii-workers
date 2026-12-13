@@ -14,7 +14,9 @@ type Values = NonNullable<ServiceCall["query"]>;
 export interface Ask {
   readonly account: string | undefined;
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  /** A path, or with `params` a template of one: each value in it goes in params. */
   readonly path: string;
+  readonly params?: Readonly<Record<string, string>>;
   readonly query?: Values;
   /** Sent as a form, as Zoho People's writes take their fields. */
   readonly form?: Values;
@@ -37,6 +39,7 @@ export const ask = (request: Ask) =>
     .download({
       account: request.account,
       method: request.method,
+      params: request.params,
       path: request.path,
       ...(request.query === undefined ? {} : { query: request.query }),
       ...(request.form === undefined ? {} : { bytes: formOf(request.form) }),

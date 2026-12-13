@@ -21,7 +21,7 @@ import {
   participantOf,
   participantSessionOf,
 } from "./google.ts";
-import { at, getOne, getPage, note, paths } from "./request.ts";
+import { below, getOne, getPage, note, paths } from "./request.ts";
 
 export const listConferencesLive = implement(listConferences, (input) =>
   Effect.gen(function* list() {
@@ -35,7 +35,7 @@ export const listConferencesLive = implement(listConferences, (input) =>
       (account) =>
         getPage(
           { ...input, account },
-          "/v2/conferenceRecords",
+          { path: "/v2/conferenceRecords" },
           "conferenceRecords",
           GoogleConference
         )
@@ -75,7 +75,7 @@ export const listParticipantsLive = implement(listParticipants, (input) =>
     Effect.andThen(
       getPage(
         input,
-        `${paths.conference(input.conference_id)}/participants`,
+        below(paths.conference(input.conference_id), "/participants"),
         "participants",
         GoogleParticipant
       )
@@ -112,7 +112,10 @@ export const listParticipantSessionsLive = implement(
       Effect.andThen(
         getPage(
           input,
-          `${paths.participant(input.conference_id, input.participant_id)}/participantSessions`,
+          below(
+            paths.participant(input.conference_id, input.participant_id),
+            "/participantSessions"
+          ),
           "participantSessions",
           GoogleParticipantSession
         )
@@ -131,7 +134,11 @@ export const getParticipantSessionLive = implement(
       Effect.andThen(
         getOne(
           account,
-          `${paths.participant(conference_id, participant_id)}/participantSessions/${at(session_id)}`,
+          below(
+            paths.participant(conference_id, participant_id),
+            "/participantSessions/{session_id}",
+            { session_id }
+          ),
           GoogleParticipantSession
         )
       ),

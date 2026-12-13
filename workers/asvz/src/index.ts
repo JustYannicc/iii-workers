@@ -1,5 +1,6 @@
 // Keeps every function's input and output out of the engine's traces, before anything is served.
 import "iii-effect/private";
+// Request paths are ids only: its paths go to web-sessions, which takes no params yet, and hold only ASVZ's lesson, registration and membership ids.
 import { Layer } from "effect";
 import { layer, runMain } from "iii-effect";
 

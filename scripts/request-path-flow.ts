@@ -775,9 +775,10 @@ export class Flow {
     if (method === undefined || makers === undefined) {
       return undefined;
     }
-    const objects = makers.flatMap(
-      ({ call: made, file: where }) =>
-        this.returnsOf(made, where, EMPTY, depth + 1) ?? []
+    const objects = makers.flatMap(({ call: made, file: where }) =>
+      made.node.type === "ObjectExpression"
+        ? [{ env: EMPTY, file: where, returned: made }]
+        : (this.returnsOf(made, where, EMPTY, depth + 1) ?? [])
     );
     const methods = objects.flatMap(({ file: at, returned }) =>
       returned.node.type === "ObjectExpression"
@@ -862,7 +863,9 @@ export class Flow {
         ? child(declared, "init")
         : undefined;
     const call = init === undefined ? undefined : (unwrapped(init) ?? init);
-    return call?.node.type === "CallExpression"
+    // A const that is an object literal of the worker's (`const paths = { … }`) is its own maker.
+    return call?.node.type === "CallExpression" ||
+      call?.node.type === "ObjectExpression"
       ? [{ call, file: found.file }]
       : undefined;
   }

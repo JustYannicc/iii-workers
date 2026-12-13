@@ -18,7 +18,10 @@ import { atMost, MARKDOWN } from "./limits.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
-const crawl = (id: string) => `/v2/crawl/${encodeURIComponent(id)}`;
+const crawl = (id: string) => ({
+  params: { crawl: id },
+  path: `/v2/crawl/{crawl}`,
+});
 
 export const startCrawlLive = implement(startCrawl, (input) =>
   Effect.gen(function* startCrawlHandler() {
@@ -64,7 +67,7 @@ export const getCrawlLive = implement(
         .send({
           account,
           method: "GET",
-          path: crawl(id),
+          ...crawl(id),
           query: { skip: after },
         })
         .pipe(service.as(CrawlAnswer));
@@ -100,7 +103,7 @@ export const cancelCrawlLive = implement(
       const log = yield* EvlogLogger;
       log.set({ firecrawl: { crawl: id } });
       const answer = yield* service
-        .send({ account, method: "DELETE", path: crawl(id) })
+        .send({ account, method: "DELETE", ...crawl(id) })
         .pipe(service.as(CancelAnswer));
       log.set({ firecrawl: { status: answer.status } });
       return { crawl_id: id, status: answer.status };

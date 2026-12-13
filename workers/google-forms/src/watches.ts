@@ -33,9 +33,14 @@ const watchOf = (watch: GoogleWatch) => ({
   topic: watch.target?.topic?.topicName ?? null,
 });
 
-const watchesPath = (form: string) => `${formPath(form)}/watches`;
-const watchPath = (form: string, watch: string) =>
-  `${watchesPath(form)}/${encodeURIComponent(watch)}`;
+const watchesPath = (form: string) => ({
+  params: formPath(form).params,
+  path: `${formPath(form).path}/watches`,
+});
+const watchPath = (form: string, watch: string) => ({
+  params: { ...watchesPath(form).params, watch },
+  path: `${watchesPath(form).path}/{watch}`,
+});
 
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms.watches/create
 export const createWatchLive = implement(createWatch, (input) =>
@@ -52,7 +57,7 @@ export const createWatchLive = implement(createWatch, (input) =>
           watchId: input.watch_id,
         }),
         method: "POST",
-        path: watchesPath(input.form_id),
+        ...watchesPath(input.form_id),
       })
       .pipe(service.as(GoogleWatch));
     log.set({ "google-forms": { form: input.form_id, watch: watch.id } });
@@ -64,7 +69,7 @@ export const listWatchesLive = implement(listWatches, ({ account, form_id }) =>
   Effect.gen(function* listWatchesHandler() {
     const log = yield* EvlogLogger;
     const list = yield* service
-      .send({ account, method: "GET", path: watchesPath(form_id) })
+      .send({ account, method: "GET", ...watchesPath(form_id) })
       .pipe(service.as(WatchList));
     const watches = list.watches ?? [];
     log.set({ "google-forms": { form: form_id, watches: watches.length } });
@@ -83,7 +88,8 @@ export const renewWatchLive = implement(
         .send({
           account,
           method: "POST",
-          path: `${watchPath(form_id, watch_id)}:renew`,
+          params: watchPath(form_id, watch_id).params,
+          path: `${watchPath(form_id, watch_id).path}:renew`,
         })
         .pipe(service.as(GoogleWatch));
       return watchOf(watch);
@@ -100,7 +106,7 @@ export const deleteWatchLive = implement(
       yield* service.send({
         account,
         method: "DELETE",
-        path: watchPath(form_id, watch_id),
+        ...watchPath(form_id, watch_id),
       });
       return { deleted: true };
     })
