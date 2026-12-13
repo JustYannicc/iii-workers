@@ -57,7 +57,7 @@ Until 0.1 the reader ran the media tools itself. Their settings and environment 
 | `mediaTimeoutMinutes`, `mediaCpus`, `mediaMemoryGb` | `timeoutMinutes`, `cpus`, `memoryGb` |
 | `READER_CONTAINER_COMMAND`, `READER_CONTAINER_ARGS`, `READER_MEDIA_IMAGE`, `READER_MEDIA_CONCURRENCY` | `MEDIA_CONTAINER_COMMAND`, `MEDIA_CONTAINER_ARGS`, `MEDIA_IMAGE`, `MEDIA_CONCURRENCY` |
 
-The image is `signalbox-media:1`, built from `workers/media/container`. A stored reader entry that still holds the old settings is read as before; the old keys are ignored.
+The image is `media:1`, built from `workers/media/container`. A stored reader entry that still holds the old settings is read as before; the old keys are ignored.
 
 ## What it reads
 
@@ -136,7 +136,7 @@ A failure is remembered, so callers that ask again get it at once: for a minute 
 
 - **reads it**, and answers with `web::fetch`'s success envelope: `content_type: "text/markdown"`, `transformed: "markdown"`, the text in `body` under a heading (its title; what it is, its site, author, date and length; the address it came from; and, as quoted lines, what limits trust in it). `body` holds at most `max_bytes`; a transcript gives the time of each paragraph. A link that led elsewhere has `final_url` and, in `redirect_chain`, the link and the redirects of the page's own fetch (not the hops of a chain of short links, nor those of a page that turned out to be a video). The caller's content-negotiation headers (`accept-language` among them) are ignored: a link is read the same way whatever they say.
 - **is still reading** when the caller's time is nearly spent, and answers `{ ok: false, error: "timeout" }` with a message that says to call again with the same url, format and offset; the read goes on and the next call joins it.
-- **passes** (`{ "pass": true }`) when it could not read the link (the site's error or refusal, no text, a worker missing), and for `format: "text"`, since it answers in Markdown only; `web` then fetches as it would without a reader.
+- **passes** (`{ "pass": true }`) when it could not read the link (the site's error or refusal, no text, a worker missing); `web` then fetches as it would without a reader. `format: "text"` is read as `markdown` is, and answered in Markdown, which is text (`content_type` says so): a PDF or a video asked for as text would otherwise come back as bytes or a player page.
 - **says what a video or audio link is** when the media worker cannot read it here (`unavailable`): a short Markdown text naming the link, `media::transcript` as what reads it, and the media worker's own reason, which names `MEDIA_CONTAINER_ARGS` when the container's network is what is missing. A plain fetch would give only the player page.
 
 It is for `web` alone, and never looser than `web`'s own address guard:

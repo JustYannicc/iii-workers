@@ -40,7 +40,7 @@ export const HOST_DEFAULTS: Host["Service"] = {
   proxied: false,
   route: Effect.succeed({ known: false }),
   dataDir: "data/media",
-  mediaImage: "localhost/signalbox-media:1",
+  mediaImage: "localhost/media:1",
 };
 
 const text = (name: string, fallback: string) =>

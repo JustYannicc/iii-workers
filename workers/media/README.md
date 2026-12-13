@@ -128,7 +128,7 @@ yt-dlp, ffmpeg and whisper.cpp run in a container, never on the host: they parse
 
 ```sh
 git clone https://github.com/JustYannicc/iii-workers && cd iii-workers
-podman build -t signalbox-media:1 workers/media/container
+podman build -t media:1 workers/media/container
 ```
 
 It pins every download by checksum and is about 1.4 GB, most of it the two speech models. YouTube breaks old yt-dlp versions within weeks: when videos start failing, raise `YT_DLP_VERSION` and its checksum and build again. The command line is Podman's; Docker lacks two of the flags used and is not supported.
@@ -155,7 +155,7 @@ What belongs to the machine and not to how the worker works comes from its envir
 | --- | --- | --- |
 | `MEDIA_CONTAINER_COMMAND` | `podman` | The container program, or the path to it |
 | `MEDIA_CONTAINER_ARGS` | `[]` | Extra arguments for `podman run`, as a JSON array; see Network |
-| `MEDIA_IMAGE` | `localhost/signalbox-media:1` | The image |
+| `MEDIA_IMAGE` | `localhost/media:1` | The image |
 | `MEDIA_DATA_DIR` | `data/media` | Kept results, and files on their way into or out of a container |
 | `MEDIA_CONCURRENCY` | `2` | How many jobs have a container at once; the rest wait their turn |
 | `MEDIA_ALLOW_PRIVATE_ADDRESSES` | `false` | Let the worker's own check pass links to the host, private networks and tailnet addresses. Each redirect is still asked through `web::fetch`, which always refuses private networks and the tailnet range, and this host unless its `allow_loopback` is on (which this README says to turn off), so such links still fail there |
