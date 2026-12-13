@@ -63,37 +63,81 @@ const KEPT = new Set([
   "EMBED",
 ]);
 
+/** What a read sees of the tab: its markup, and the state a person gave its controls. */
+interface Live {
+  readonly valueOf: (el: El) => string;
+  readonly isChecked: (el: El) => boolean;
+}
+
+const CREDENTIAL =
+  /(?:token|secret|password|passwd|csrf|xsrf|nonce|auth|session|key|sig)/iu;
+
+/** A control's state now, as the page script reads its live property. */
+const liveState = (el: El, prop: NonNullable<Field["prop"]>, live: Live) => {
+  if (prop === "checked") {
+    return String(live.isChecked(el));
+  }
+  if (prop === "selected") {
+    const select = el.closest("select");
+    return String(
+      select !== null &&
+        live.valueOf(select) === (el.getAttribute("value") ?? "")
+    );
+  }
+  return live.valueOf(el);
+};
+
 /**
- * The fields' text, or their attribute where one is named; null where nothing matches. A hidden
- * or password input, a script, meta or link element, and an attribute named like a credential
- * read `[withheld]`, whatever is asked, as web-sessions' own read script does.
+ * One field of one element: its text, its attribute (what the page was sent with) where one is
+ * named, or its live state (`prop`: what a person made it). A hidden or password input, a script,
+ * meta or link element, and an attribute named like a credential read `[withheld]`, whatever is
+ * asked, as web-sessions' own read script does.
+ */
+const fieldOf = (el: El | null, f: Field, live: Live) => {
+  if (el === null) {
+    return null;
+  }
+  const kind = (el.getAttribute("type") ?? "").toLowerCase();
+  if (
+    (el.tagName === "INPUT" && (kind === "hidden" || kind === "password")) ||
+    KEPT.has(el.tagName) ||
+    (f.attr !== undefined && CREDENTIAL.test(f.attr))
+  ) {
+    return "[withheld]";
+  }
+  if (f.prop !== undefined) {
+    return liveState(el, f.prop, live);
+  }
+  return f.attr === undefined
+    ? (el.textContent ?? "").replaceAll(/\s+/gu, " ").trim()
+    : el.getAttribute(f.attr);
+};
+
+/**
+ * The fields; null where nothing matches. A field named in `single` reads every match, shown or
+ * hidden: the one value they all read, else `{ matched: n }`, as web-sessions' read script does.
  */
 const pickFields =
-  (fields: Readonly<Record<string, Field>>) =>
-  (root: { querySelector: El["querySelector"] }) =>
+  (
+    fields: Readonly<Record<string, Field>>,
+    live: Live,
+    single: readonly string[] = []
+  ) =>
+  (root: Pick<El, "querySelector" | "querySelectorAll">) =>
     Object.fromEntries(
       Object.entries(fields).map(([name, f]) => {
-        const el = root.querySelector(f.css);
-        if (el === null) {
-          return [name, null];
+        if (!single.includes(name)) {
+          return [name, fieldOf(root.querySelector(f.css), f, live)];
         }
-        const kind = (el.getAttribute("type") ?? "").toLowerCase();
-        if (
-          (el.tagName === "INPUT" &&
-            (kind === "hidden" || kind === "password")) ||
-          KEPT.has(el.tagName) ||
-          (f.attr !== undefined &&
-            /(?:token|secret|password|passwd|csrf|xsrf|nonce|auth|session|key|sig)/iu.test(
-              f.attr
-            ))
-        ) {
-          return [name, "[withheld]"];
-        }
+        const all = [...root.querySelectorAll(f.css)].map((el) =>
+          fieldOf(el, f, live)
+        );
+        const [first] = all;
         return [
           name,
-          f.attr === undefined
-            ? (el.textContent ?? "").replaceAll(/\s+/gu, " ").trim()
-            : el.getAttribute(f.attr),
+          all.length > 0 && all.every((v) => v === first)
+            ? (first ?? null)
+            : { matched: all.length },
         ];
       })
     );
@@ -335,14 +379,15 @@ const makeTab = (tabId: string): Tab => {
         origin: origin(),
         path: url === "about:blank" ? "" : new URL(url).pathname,
       })),
-    read: (each, fields) =>
+    read: (each, fields, single) =>
       attempt("read", () => {
         if (doc === undefined) {
           return null;
         }
+        const pick = pickFields(fields, { isChecked, valueOf }, single);
         return each === undefined
-          ? pickFields(fields)(doc)
-          : [...doc.querySelectorAll(each)].map(pickFields(fields));
+          ? pick(doc)
+          : [...doc.querySelectorAll(each)].map(pick);
       }),
     requests: attempt("requests", () => ({
       dropped: 0,

@@ -13,15 +13,23 @@ import type { Section } from "./shapes.ts";
 import { linkedin } from "./site.ts";
 import { appears, go } from "./steps.ts";
 
+/** A profile as a change needs it: its address, and the web-sessions account it is signed in as. */
+export interface Known {
+  /** The profile's address (`example-person-000` in /in/example-person-000/). */
+  readonly name: string;
+  /** The account web-sessions ran as, named even when the call named none: a save is bound to it. */
+  readonly account: string;
+}
+
 /**
  * Each account's profile address, learned from `/in/me/` and kept in memory. A run's steps name
  * literal paths, and learning it costs a run of its own at the person's pace, so it is learned
  * once per account and again only when its pages are gone.
  */
-export class Vanities extends Context.Service<Vanities, Map<string, string>>()(
+export class Vanities extends Context.Service<Vanities, Map<string, Known>>()(
   "linkedin/Vanities"
 ) {
-  static readonly layer = Layer.sync(Vanities, () => new Map<string, string>());
+  static readonly layer = Layer.sync(Vanities, () => new Map<string, Known>());
 }
 
 const Shown = Schema.NullOr(Schema.String);
@@ -35,6 +43,7 @@ const keyOf = (account: string | undefined) => account ?? "";
 /** The address read off `/in/me/`, which LinkedIn sends to the member's own profile. */
 const learned = (
   account: string | undefined,
+  ranAs: string,
   link: string | null | undefined
 ) =>
   Effect.gen(function* learn() {
@@ -45,26 +54,30 @@ const learned = (
         what: "the profile's address",
       });
     }
-    (yield* Vanities).set(keyOf(account), name);
-    return name;
+    const known: Known = { account: ranAs, name };
+    (yield* Vanities).set(keyOf(account), known);
+    return known;
   });
 
 const link = { link: { attr: "href", css: PROFILE.link } };
 
-/** The profile's address for the account (`example-person-000` in /in/example-person-000/). */
+/** The profile's address for the account, and the account web-sessions runs as. */
 export const vanity = (account: string | undefined) =>
   Effect.gen(function* lookUp() {
     const cached = (yield* Vanities).get(keyOf(account));
     if (cached !== undefined) {
       return cached;
     }
-    const { results } = yield* runOnLinkedIn({
+    const ran = yield* runOnLinkedIn({
       ...asAccount(account),
       intent: "read",
       steps: [go(ME), { as: "me", do: "read", fields: link }],
     });
-    const me = yield* linkedin.as(Shows, "the profile's address")(results.me);
-    return yield* learned(account, me.link);
+    const me = yield* linkedin.as(
+      Shows,
+      "the profile's address"
+    )(ran.results.me);
+    return yield* learned(account, ran.account, me.link);
   });
 
 /**
@@ -73,12 +86,11 @@ export const vanity = (account: string | undefined) =>
  */
 export const withVanity = <A, E, R>(
   account: string | undefined,
-  use: (name: string) => Effect.Effect<A, E, R>
+  use: (known: Known) => Effect.Effect<A, E, R>
 ) =>
   Effect.gen(function* withName() {
     const known = yield* Vanities;
-    const name = yield* vanity(account);
-    return yield* use(name).pipe(
+    return yield* use(yield* vanity(account)).pipe(
       Effect.tapError((failure) =>
         Effect.sync(() => {
           if (failure instanceof PageChanged && failure.step <= 2) {
@@ -89,7 +101,10 @@ export const withVanity = <A, E, R>(
     );
   });
 
-/** What a form shows now: attributes of its controls (an input's value, a box's checked). */
+/**
+ * What a form was sent with: attributes of its controls (an input's value, a box's checked). It
+ * names an entry and says which boxes start ticked; what is saved is read live, right before Save.
+ */
 export const shownOn = (
   account: string | undefined,
   path: string,
@@ -163,12 +178,13 @@ const readList = (name: string, section: Section): Step[] => [
   },
 ];
 
-export const getProfileLive = implement(getProfile, (input) =>
+/** The profile as linkedin::profile::get reads it; a save reads it back with this too. */
+export const readProfile = (input: typeof getProfile.input.Type) =>
   Effect.gen(function* read() {
     const log = yield* EvlogLogger;
     const lists = LISTS.filter((s) => input.sections?.includes(s) ?? true);
     log.set({ linkedin: { lists } });
-    const known = (yield* Vanities).get(keyOf(input.account));
+    const known = (yield* Vanities).get(keyOf(input.account))?.name;
     // With the address known, one run reads everything; else the top first, which gives it.
     const first = yield* runOnLinkedIn({
       ...asAccount(input.account),
@@ -184,7 +200,7 @@ export const getProfileLive = implement(getProfile, (input) =>
       Top,
       "the top of the profile"
     )(first.results.top);
-    const name = yield* learned(input.account, top.link);
+    const { name } = yield* learned(input.account, first.account, top.link);
     const results =
       known === undefined && lists.length > 0
         ? (yield* runOnLinkedIn({
@@ -251,5 +267,6 @@ export const getProfileLive = implement(getProfile, (input) =>
       profile.featured = featured;
     }
     return profile;
-  })
-);
+  });
+
+export const getProfileLive = implement(getProfile, readProfile);

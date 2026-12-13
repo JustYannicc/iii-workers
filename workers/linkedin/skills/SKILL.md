@@ -8,48 +8,53 @@ description: >-
 
 This worker reads and changes one person's own LinkedIn profile. LinkedIn has no API that writes a member's profile, so it works the way the person would: in a private browser tab signed in as them, through `web-sessions`, on LinkedIn's own edit forms, at a person's pace. It never holds the session or the password, and neither does the agent.
 
-Each change changes exactly one thing, in two calls. First its preview, `<change>::preview`: it opens LinkedIn's form, reads it before anything is typed and saves nothing, returning `status: "preview"`, the change in words as `change`, what the form showed as `shown`, and `previews`. Show the person `change`. Then the change itself, with the same input and `approved` set to those `previews`, is the save: approval-gate holds it for the person, who sees one line saying what it would do, and it runs only on their allow of exactly that call, used once, asking before it opens any page. Make it only after the person has seen `change` and wants it saved. Reading the profile needs no approval. It needs `web-sessions` and a LinkedIn account signed in there by Connect; `account` names it when the person has more than one.
+Each change changes exactly one thing, in two calls with the same input. First its preview, `<change>::preview`: it opens LinkedIn's form, fills it in as asked, reads it right before Save and saves nothing, returning `status: "preview"`, the change in words as `change`, and what the form shows right before Save as `shown`. Show the person both. Then the change itself, with exactly the same input, is the save: approval-gate holds it for the person, who sees one line saying what it would do, and it runs only on their allow of exactly that call, used once, asking before it opens any page; LinkedIn's Save is pressed only if the form shows exactly what the input says. Make it only after the person has seen `change` and wants it saved. Reading the profile needs no approval. It needs `web-sessions` and a LinkedIn account signed in there by Connect; `account` names it when the person has more than one.
 
 ## When to Use
 
 - A person asks what their LinkedIn profile says, or wants it compared with their CV: `linkedin::profile::get`.
 - A person wants their headline or About text changed.
-- A person wants a role or a school corrected or removed. Read the profile first: the edit and remove functions take the entry's `id` from it.
+- A person wants a role or a school added, corrected or removed. Read the profile first: the edit and remove functions take the entry's `id` from it, and a removal its name too (a role's `title`, a `school`, a skill's `name`, a featured item's `title`).
 - A person wants a skill added or removed.
-- A person wants Open to work turned on (say who sees it: `recruiters_only` or `all_members`) or off.
+- A person wants Open to work turned on (say who sees it: `recruiters_only` or `all_members`).
 - A person wants a link or one of their own posts featured, or a featured item removed.
 
 ## Boundaries
 
-- `NeedsPersonApproval` on the save: the person did not allow exactly that call (a rule, a grant, mode `full` or the previews alone are not an allow; an allow is used once), or the deployment cannot ask them. Its `reason` says which; treat every reason alike. Nothing was saved; never retry the same call. Tell the person the change is previewed and not saved, show them `change`, and ask them how to go on.
+- `NeedsPersonApproval` on the save: the person did not allow exactly that call (a rule, a grant, mode `full` or the preview alone are not an allow; an allow is used once), or the deployment cannot ask them. Its `reason` says which; treat every reason alike. Nothing was saved; never retry the same call. Tell the person the change is previewed and not saved, show them `change`, and ask them how to go on.
 - approval-gate shows the person strings up to 256 characters: a longer argument, such as a long About text, is refused (`not_shown_in_full`). Offer a shorter text.
-- Never pass `approved` the person did not give for that exact change. Change the input and the approval no longer holds: call the preview again.
-- `NotAsAgreed` on the save: the form no longer shows what was previewed, or the input is not the one approved. Nothing was saved; get a new preview and ask again.
+- `audience` is required on the headline, About, edits, removals, skills and featured: always `"everyone who can see the LinkedIn profile"`, since LinkedIn's form does not show who sees it and the person approves it as an argument. An add takes `share_with_network` instead: `false` unless the person asks for their network to be told.
+- Change the input and the approval no longer holds: call the preview again and ask again.
+- `NotAsAgreed`: the form does not show what the input says (`expected`, `found`). On a preview it is often LinkedIn's suggestion for a typeahead (location, school, skill) reading otherwise: call again with LinkedIn's words, which `found` shows. On a save the form changed since the preview, or the entry is named otherwise. Nothing was saved; preview again and ask again.
+- `MaybeDone` on a save: Save was pressed and the run failed after it, so the change may be saved (where the worker could tell from the profile, it already answered `saved`). Read the profile back with `linkedin::profile::get`, tell the person it may be done, and never repeat the save blind.
+- A role edit names at least one of title, company, description, location, start or an end date: employment type, location type and an end of `present` are not read back by LinkedIn's form, so they change only beside one of those.
 - One change per call, and only on the person's own profile. Never loop over many changes without the person asking for each; LinkedIn restricts automated use of accounts.
 - It does not read other people's profiles, send messages or invitations, post, comment, react, endorse, follow, read the feed, search or apply for jobs, change the photo, or change the account itself: each of those functions refuses with `NeedsAnotherRoute` (those that would reach someone are not open to agents without approval; do not call them, the reason is below), whose `route` names who does it (mostly the person, in LinkedIn's own app or site; for what is public about a member, `exa::web::search`, which reads the web, not their LinkedIn profile) and whose `reason` says why this worker does not. Tell the person; do not try another way around it. `NotPossible` would mean no route does it; nothing here is.
 - `NeedsPerson` means the person must act: their `fix` says what. LinkedIn's security check ("let's do a quick security check"), a captcha or a signed-out session all land here. Nothing was changed, and calling again does not help before they have.
-- `PageChanged` means LinkedIn's page did not look as expected: report it, do not retry. Asking for something already so (turning Open to work off when it is off, featuring a post that is not the person's own) ends this way too, so read the profile first.
+- `PageChanged` means LinkedIn's page did not look as expected: report it, do not retry. Asking for something already so (featuring a post that is not the person's own or is already featured) ends this way too, so read the profile first.
 - `TooFast` carries `retry_after_ms`; wait that long before the next call.
 - An edit changes only the fields it names. A field cannot be emptied; set new text instead.
-- Adding a role or a school refuses with `NeedsAnotherRoute`, opening no page and asking no approval: web-sessions cannot read the live state of LinkedIn's share switch, so whether the entry is shared with the person's network cannot be verified. The person adds it in LinkedIn's own app; then read the profile, and edit or remove it here by its `id`.
+- Turning Open to work off refuses with `NeedsAnotherRoute`, opening no page and asking no approval: LinkedIn's form shows nothing to hold the save to. The person turns it off in LinkedIn's own app.
 - `ExitNodeRequired`: the machine names no egress route for LinkedIn and does not allow the engine's own address. Nothing was sent (a save has spent the person's allow by then); whoever runs the machine sets it, so tell the person, do not retry.
 - `RouteUnavailable`: the machine requires an egress route the account does not leave by. Nothing was sent; tell the person, do not retry.
-- Typeahead fields (location, school, skill, open-to-work roles) take LinkedIn's first suggestion for what is given: be specific.
+- Typeahead fields (location, school, skill) take LinkedIn's first suggestion only when it reads exactly as given; open-to-work roles take the first suggestion and are not read back. Be specific.
 - Featuring an uploaded file is refused with `NeedsAnotherRoute`; feature a link to it instead.
 
 ## Functions
 
 - `linkedin::profile::get` — the profile: name, headline, about, open to work, and the experience, education, skills and featured lists with the ids edits take. Each list is a page of its own at the person's pace: pass `sections` to read only the lists needed.
 - `linkedin::profile::set-headline::preview` — preview setting the headline under the name; saves nothing.
-- `linkedin::profile::set-headline` — save it, with `approved`, on the person's allow.
+- `linkedin::profile::set-headline` — save it, with the same input, on the person's allow.
 - `linkedin::profile::set-about::preview` — preview setting the About text.
 - `linkedin::profile::set-about` — save it.
-- `linkedin::profile::experience::add` — refuses: the person adds a role in LinkedIn's app, since whether it is shared with their network cannot be verified.
+- `linkedin::profile::experience::add::preview` — preview adding a role, with `share_with_network`.
+- `linkedin::profile::experience::add` — save it.
 - `linkedin::profile::experience::edit::preview` — preview changing the named fields of one role.
 - `linkedin::profile::experience::edit` — save it.
-- `linkedin::profile::experience::remove::preview` — preview removing one role, named as its form shows it.
+- `linkedin::profile::experience::remove::preview` — preview removing one role, by `id` and `title`.
 - `linkedin::profile::experience::remove` — save it.
-- `linkedin::profile::education::add` — refuses: the person adds a school in LinkedIn's app, since whether it is shared with their network cannot be verified.
+- `linkedin::profile::education::add::preview` — preview adding a school, with `share_with_network`.
+- `linkedin::profile::education::add` — save it.
 - `linkedin::profile::education::edit::preview` — preview changing the named fields of one school.
 - `linkedin::profile::education::edit` — save it.
 - `linkedin::profile::education::remove::preview` — preview removing one school.
@@ -58,7 +63,7 @@ Each change changes exactly one thing, in two calls. First its preview, `<change
 - `linkedin::profile::skills::add` — save it.
 - `linkedin::profile::skills::remove::preview` — preview removing one skill.
 - `linkedin::profile::skills::remove` — save it.
-- `linkedin::profile::open-to-work::set::preview` — preview turning Open to work on, with who sees it and roles to add, or off.
+- `linkedin::profile::open-to-work::set::preview` — preview turning Open to work on, with who sees it and roles to add; off refuses.
 - `linkedin::profile::open-to-work::set` — save it.
 - `linkedin::profile::featured::add::preview` — preview featuring a link or one of the person's own posts.
 - `linkedin::profile::featured::add` — save it.

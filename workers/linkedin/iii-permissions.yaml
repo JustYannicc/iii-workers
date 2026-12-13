@@ -1,9 +1,9 @@
 # Agent permissions for the linkedin worker. First match wins.
 #
 # Reading the person's own profile changes nothing, and neither does a change's preview
-# (`<change>::preview`): it reads LinkedIn's form and saves nothing, so an agent may call both
-# without approval. Every change itself (the save, given the preview's digests as `approved`)
-# publishes on the profile in the person's name, for others to see (`onBehalf: "sends"`): none is
+# (`<change>::preview`): it fills in LinkedIn's form in a private tab, reads it right before Save
+# and saves nothing, so an agent may call both without approval. Every change itself (the save,
+# with the same input as its preview) publishes on the profile in the person's name, for others to see (`onBehalf: "sends"`): none is
 # listed here, so each needs approval, and the deployment puts each in approval-gate's
 # `always_ask`, so no mode, rule or grant lets one through. A save runs only on the person's allow
 # of exactly that call, spent once (person-approval); in mode `full`, or under an allow rule or
@@ -11,8 +11,9 @@
 #
 # What would reach another person but this worker does not do (a message, an invitation, a post,
 # a comment, a reaction, an endorsement, a follow, viewing a member's profile, the photo, Easy
-# Apply, adding a role or a school) is declared as the send it would be and refuses with
-# NeedsAnotherRoute before it asks anyone: agents are not offered it. Reading the feed or job
+# Apply) is declared as the send it would be and refuses with NeedsAnotherRoute before it asks
+# anyone: agents are not offered it. Turning Open to work off refuses the same way, before any
+# page or approval. Reading the feed or job
 # listings, and changing the account itself (the person's own), refuse the same way and change
 # nothing, so they are listed: an agent may call them to learn why.
 #
@@ -24,11 +25,13 @@ rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!linkedin::on-config-change"
   - linkedin::profile::get
-  # A change's preview: it reads the form and saves nothing.
+  # A change's preview: it fills in the form, reads it and saves nothing.
   - linkedin::profile::set-headline::preview
   - linkedin::profile::set-about::preview
+  - linkedin::profile::experience::add::preview
   - linkedin::profile::experience::edit::preview
   - linkedin::profile::experience::remove::preview
+  - linkedin::profile::education::add::preview
   - linkedin::profile::education::edit::preview
   - linkedin::profile::education::remove::preview
   - linkedin::profile::skills::add::preview

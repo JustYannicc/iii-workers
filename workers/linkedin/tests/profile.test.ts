@@ -2,13 +2,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { Effect } from "effect";
-import type { Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { call, waitFor } from "iii-effect";
 import type { FunctionSpec, IIIWorker } from "iii-effect";
 import { describeId } from "person-approval/contract";
-import type { GateStandIn } from "person-approval/testing";
 import { acts } from "web-sessions/contracts";
+import type { Step } from "web-sessions/site";
 import {
   NeedsPerson,
   NotAllowed,
@@ -20,9 +19,7 @@ import {
 
 import {
   addEducation,
-  addEducationByForm,
   addExperience,
-  addExperienceByForm,
   addFeatured,
   addReaction,
   applyJob,
@@ -33,8 +30,9 @@ import {
   followMember,
   getPerson,
   inviteConnection,
-  previewAddEducationByForm,
-  previewAddExperienceByForm,
+  MaybeDone,
+  previewAddEducation,
+  previewAddExperience,
   previewAddFeatured,
   previewAddSkill,
   previewEditEducation,
@@ -71,9 +69,18 @@ import {
   setHeadline,
   setOpenToWork,
 } from "../src/contracts.ts";
-import { EDUCATION, EXPERIENCE, FEATURED, SHARE, SKILL } from "../src/pages.ts";
+import {
+  EDUCATION,
+  EXPERIENCE,
+  FEATURED,
+  POST,
+  SHARE,
+  SKILL,
+} from "../src/pages.ts";
+import { PROFILE_AUDIENCE } from "../src/shapes.ts";
 import {
   atPreview,
+  formShows,
   fromSession,
   harness,
   PROFILE_LINK,
@@ -81,7 +88,11 @@ import {
   SESSION,
   writes,
 } from "./harness.ts";
-import type { RunInput, plain as plainAnswer } from "./harness.ts";
+import type { plain as plainAnswer, RunInput } from "./harness.ts";
+
+const audience = PROFILE_AUDIENCE;
+/** What a change's sentence says of who sees it, where the form does not. */
+const SEEN = `, seen by ${PROFILE_AUDIENCE}`;
 
 const failure = <E>(
   result:
@@ -120,26 +131,57 @@ const only = (r: RunInput | undefined): RunInput => {
 const paths = (r: RunInput) =>
   r.steps.flatMap((s) => (s.do === "go" ? [s.path] : []));
 
-/** web-sessions reading a form: the values given, under `form`. */
-/** web-sessions reading a form: each field asked for, by its selector. */
-const formShows =
-  (byCss: Readonly<Record<string, string | null>>) =>
-  (input: RunInput, plain: typeof plainAnswer) => {
-    const read = input.steps.find((s) => s.do === "read" && s.as === "form");
-    return input.intent === "read" && read?.do === "read"
-      ? Effect.succeed({
-          account: "personal",
-          results: {
-            form: Object.fromEntries(
-              Object.entries(read.fields).map(([k, f]) => [
-                k,
-                byCss[f.css] ?? null,
-              ])
-            ),
-          },
-        })
-      : plain(input);
-  };
+/** Whether a step clicks `css`. */
+const clicks = (s: Step, css: string) =>
+  s.do === "click" && "css" in s.target && s.target.css === css;
+
+/** The preview of a run, which must have one. */
+const previewOf = (r: RunInput) => {
+  const step = r.steps.find((s) => s.do === "preview");
+  assert.ok(step?.do === "preview", "the run previews");
+  return step;
+};
+
+/**
+ * A write's shape, as web-sessions holds it: exactly one step commits, and it acts; every step
+ * that acts before it only prepares; the preview naming what is published is the step right
+ * before it; nothing acts after it.
+ */
+const heldWrite = (r: RunInput, what: string) => {
+  const commits = r.steps.flatMap((s, i) =>
+    "commits" in s && s.commits ? [i] : []
+  );
+  assert.equal(commits.length, 1, `${what}: one step commits`);
+  const at = commits[0] ?? -1;
+  const commit = r.steps[at];
+  assert.ok(commit !== undefined && acts(commit), `${what}: the commit acts`);
+  for (const step of r.steps.slice(0, at).filter(acts)) {
+    assert.ok(
+      "prepares" in step && step.prepares,
+      `${what}: ${JSON.stringify(step)} prepares`
+    );
+  }
+  const preview = r.steps[at - 1];
+  assert.ok(
+    preview?.do === "preview",
+    `${what}: the preview is right before the commit`
+  );
+  assert.ok(
+    (preview.published?.content.length ?? 0) > 0,
+    `${what}: the preview names what is published`
+  );
+  assert.equal(
+    r.steps.slice(at + 1).some(acts),
+    false,
+    `${what}: nothing acts after the commit`
+  );
+  assert.equal(
+    r.steps.filter((s) => s.do === "preview").length,
+    1,
+    `${what}: one preview`
+  );
+  return preview;
+};
 
 /** web-sessions reading pages: what each read step finds, by its `as`. */
 const pagesShow =
@@ -272,13 +314,18 @@ await test("reads only the lists asked for, the top from /in/me/, and learns the
 });
 
 await test("with the address known, the top and the lists are one run", async () => {
-  const h = harness(
-    pagesShow({ me: { link: PROFILE_LINK }, skills: [], top: blankTop })
+  const pages = pagesShow({
+    me: { link: PROFILE_LINK },
+    skills: [],
+    top: blankTop,
+  });
+  const h = harness((input, plain) =>
+    input.intent === "read" ? pages(input) : plain(input)
   );
   success(
     await h.go(
       Effect.andThen(
-        call(previewSetHeadline, { headline: "x" }),
+        call(previewSetHeadline, { audience, headline: "x" }),
         call(getProfile, { sections: ["skills"] })
       )
     )
@@ -289,28 +336,54 @@ await test("with the address known, the top and the lists are one run", async ()
   ]);
 });
 
-await test("sets the headline in two calls: its preview, which saves nothing and asks no approval, then the save on the person's allow of exactly that call, once", async () => {
+const ROLE = {
+  company: "Acme",
+  end: "present",
+  share_with_network: false,
+  start: { month: 1, year: 2020 },
+  title: "Engineer",
+} as const;
+
+const HEADLINE_CSS = 'textarea[id*="profileEditFormElement"][id$="-headline"]';
+
+await test("sets the headline in two calls with the same input: its preview, which saves nothing and asks no approval, then the save on the person's allow of exactly that call, once", async () => {
   const h = harness(undefined, { save_wait_ms: 9000 });
-  const sentence = 'Set the LinkedIn headline to "Staff Engineer at Acme"';
-  const input = { account: "personal", headline: "Staff Engineer at Acme" };
+  const sentence = `Set the LinkedIn headline to "Staff Engineer at Acme"${SEEN}`;
+  const input = {
+    account: "personal",
+    audience,
+    headline: "Staff Engineer at Acme",
+  } as const;
   // The preview is no save: it needs neither the harness's session nor an allow.
   const first = success(await h.go(call(previewSetHeadline, input)));
-  assert.equal(first.status, "preview");
-  assert.equal(first.change, sentence);
-  assert.deepEqual(first.shown, { headline: null });
+  assert.deepEqual(first, {
+    account: "personal",
+    change: sentence,
+    shown: { headline: "Staff Engineer at Acme" },
+    status: "preview",
+  });
   assert.deepEqual(h.gate.asked, [], "the preview asked the gate nothing");
-  const [as, digest] = Object.entries(first.previews ?? {})[0] ?? [];
-  assert.match(as ?? "", /^change_[0-9a-f]{40}$/u);
-  const headline = {
-    css: 'textarea[id*="profileEditFormElement"][id$="-headline"]',
-  };
-  // The preview comes before anything acts: the form is read, then filled and saved.
+  const preview = previewOf(only(writes(h.runs)[0]));
+  assert.match(preview.as, /^change_[0-9a-f]{40}$/u);
+  const headline = { css: HEADLINE_CSS };
+  // The form is filled in (preparing only the open form), read live right before Save, saved.
   const steps = [
     { do: "go", path: "/in/example-person-000/edit/intro/" },
     { do: "wait", target: headline, timeout_ms: 9000 },
-    { as, do: "preview", fields: { headline } },
-    { do: "fill", target: headline, value: "Staff Engineer at Acme" },
     {
+      do: "fill",
+      prepares: true,
+      target: headline,
+      value: "Staff Engineer at Acme",
+    },
+    {
+      as: preview.as,
+      do: "preview",
+      fields: { headline: { css: HEADLINE_CSS, prop: "value" } },
+      published: { content: ["headline"] },
+    },
+    {
+      commits: true,
       do: "click",
       target: {
         css: '.artdeco-modal button[data-view-name="profile-form-save"]',
@@ -326,42 +399,38 @@ await test("sets the headline in two calls: its preview, which saves nothing and
   assert.deepEqual(writes(h.runs), [
     {
       account: "personal",
-      intent: { legacy: true, write: sentence },
+      intent: { write: sentence },
       site: "linkedin",
       steps,
     },
   ]);
   assert.equal(saves(h.runs).length, 0, "the first call saves nothing");
-  const again = { ...input, approved: first.previews ?? {} };
-  // The previews alone are not the person's allow: refused, and nothing is sent to web-sessions.
+  // The same input again without the person's allow: refused, and nothing is sent to web-sessions.
   const sent = h.runs.length;
   assert.equal(
-    refusedFor(await h.go(call(setHeadline, again, fromSession))),
+    refusedFor(await h.go(call(setHeadline, input, fromSession))),
     "not_allowed"
   );
   assert.equal(h.runs.length, sent, "nothing was sent to web-sessions");
-  h.gate.allow(setHeadline, again, SESSION);
-  const second = success(await h.go(call(setHeadline, again, fromSession)));
+  h.gate.allow(setHeadline, input, SESSION);
+  const second = success(await h.go(call(setHeadline, input, fromSession)));
   assert.deepEqual(second, {
     account: "personal",
     change: sentence,
     status: "saved",
   });
-  assert.deepEqual(saves(h.runs), [
-    {
-      account: "personal",
-      intent: {
-        approved: { [as ?? ""]: digest },
-        legacy: true,
-        write: sentence,
-      },
-      site: "linkedin",
-      steps,
-    },
-  ]);
+  // The save's write is built by approvedWrite: an approval for the preview, the same steps and words.
+  const [save] = saves(h.runs);
+  assert.deepEqual(only(save).steps, steps);
+  const { intent } = only(save);
+  assert.ok(intent !== "read");
+  assert.equal(intent.write, sentence);
+  assert.equal(intent.legacy, undefined, "never web-sessions' old path");
+  assert.deepEqual(Object.keys(intent.approved ?? {}), [preview.as]);
+  assert.match(intent.approved?.[preview.as] ?? "", /^[0-9a-f]{64}$/u);
   // The allow is spent once: the same call again is refused, and nothing more is sent.
   assert.equal(
-    refusedFor(await h.go(call(setHeadline, again, fromSession))),
+    refusedFor(await h.go(call(setHeadline, input, fromSession))),
     "allow_used"
   );
   assert.equal(saves(h.runs).length, 1);
@@ -373,38 +442,38 @@ await test("sets the headline in two calls: its preview, which saves nothing and
   assert.equal(JSON.stringify(own).includes("Staff Engineer"), false);
 });
 
-await test("a form that no longer shows what the person approved is NotAsAgreed, and nothing is saved", async () => {
-  let shown = { headline: "Engineer at Acme" };
-  const h = harness((input, plain) => atPreview(input, shown) ?? plain(input));
-  const first = success(
-    await h.go(call(previewSetHeadline, { headline: "x" }))
+await test("a preview whose form reads otherwise than the call is NotAsAgreed, before the person is asked", async () => {
+  const h = harness(
+    (input, plain) =>
+      atPreview(input, { headline: "Staff Engineer" }) ?? plain(input)
   );
-  assert.deepEqual(first.shown, { headline: "Engineer at Acme" });
-  const again = { approved: first.previews ?? {}, headline: "x" };
-  h.gate.allow(setHeadline, again, SESSION);
-  shown = { headline: "Changed elsewhere" };
-  const got = failure(await h.go(call(setHeadline, again, fromSession)));
-  assert.ok(got instanceof NotAsAgreed);
+  const got = failure(
+    await h.go(
+      call(previewSetHeadline, { audience, headline: "Staff Engineer " })
+    )
+  );
+  assert.ok(got instanceof NotAsAgreed, JSON.stringify(got));
+  assert.equal(got.expected, 'headline: "Staff Engineer "');
+  assert.equal(got.found, 'headline: "Staff Engineer"');
+  assert.equal(got.step, 4, "the preview right before Save");
+  assert.deepEqual(h.gate.asked, []);
 });
 
 await test("an allow for one change never saves another", async () => {
   const h = harness();
-  const first = success(
-    await h.go(call(previewSetHeadline, { headline: "x" }))
-  );
-  const approved = first.previews ?? {};
-  h.gate.allow(setHeadline, { approved, headline: "x" }, SESSION);
-  // Another headline, with the same previews: not what the person allowed.
+  success(await h.go(call(previewSetHeadline, { audience, headline: "x" })));
+  h.gate.allow(setHeadline, { audience, headline: "x" }, SESSION);
+  // Another headline: not what the person allowed.
   assert.equal(
     refusedFor(
-      await h.go(call(setHeadline, { approved, headline: "y" }, fromSession))
+      await h.go(call(setHeadline, { audience, headline: "y" }, fromSession))
     ),
     "arguments_changed"
   );
   // Another function altogether.
   assert.equal(
     refusedFor(
-      await h.go(call(setAbout, { about: "x", approved }, fromSession))
+      await h.go(call(setAbout, { about: "x", audience }, fromSession))
     ),
     "not_allowed"
   );
@@ -417,10 +486,8 @@ for (const mode of ["hold", "allow_rule", "grant", "full"] as const) {
   // oxlint-disable-next-line no-await-in-loop -- each case reads its own stand-in's runs, one at a time.
   await test(`a save the gate let through by ${mode} has no allow, and is refused with nothing sent`, async () => {
     const h = harness();
-    const first = success(
-      await h.go(call(previewSetHeadline, { headline: "x" }))
-    );
-    const again = { approved: first.previews ?? {}, headline: "x" };
+    const again = { audience, headline: "x" };
+    success(await h.go(call(previewSetHeadline, again)));
     h.gate.decide(mode, SESSION, setHeadline.id, again);
     const sent = h.runs.length;
     assert.equal(
@@ -433,14 +500,12 @@ for (const mode of ["hold", "allow_rule", "grant", "full"] as const) {
 
 await test("a save called by another worker is refused, even with the harness's session stamp and the person's allow", async () => {
   const h = harness(undefined, { caller: "another-worker" });
-  const first = success(
-    await h.go(call(previewSetHeadline, { headline: "x" }))
-  );
-  const again = { approved: first.previews ?? {}, headline: "x" };
-  h.gate.allow(setHeadline, again, SESSION);
+  const input = { audience, headline: "x" };
+  success(await h.go(call(previewSetHeadline, input)));
+  h.gate.allow(setHeadline, input, SESSION);
   const sent = h.runs.length;
   assert.equal(
-    refusedFor(await h.go(call(setHeadline, again, fromSession))),
+    refusedFor(await h.go(call(setHeadline, input, fromSession))),
     "not_through_harness"
   );
   assert.equal(h.runs.length, sent);
@@ -449,42 +514,45 @@ await test("a save called by another worker is refused, even with the harness's 
 
 await test("an About longer than approval-gate's card shows is refused, and nothing is sent", async () => {
   const h = harness();
-  const about = "x".repeat(257);
-  const first = success(await h.go(call(previewSetAbout, { about })));
+  const input = { about: "x".repeat(257), audience };
+  const first = success(await h.go(call(previewSetAbout, input)));
   assert.equal(first.status, "preview");
-  const again = { about, approved: first.previews ?? {} };
-  h.gate.allow(setAbout, again, SESSION);
+  h.gate.allow(setAbout, input, SESSION);
   const sent = h.runs.length;
   assert.equal(
-    refusedFor(await h.go(call(setAbout, again, fromSession))),
+    refusedFor(await h.go(call(setAbout, input, fromSession))),
     "not_shown_in_full"
   );
   assert.equal(h.runs.length, sent);
 });
 
-await test("the describe functions say in one line what a held call would do, from its input alone", async () => {
+await test("the describe functions say in one line what a held call would do and who sees it, from its input alone", async () => {
   const h = harness();
-  const approved = { [`change_${"0".repeat(40)}`]: "a".repeat(64) };
   const lines = success(
     await h.go(
       Effect.all([
         call(describeSetHeadline, {
-          arguments: { approved, headline: "Staff" },
+          arguments: { audience, headline: "Staff" },
         }),
         call(describeSetAbout, {
-          arguments: { about: "Hi.", account: "work", approved },
+          arguments: { about: "Hi.", account: "work", audience },
         }),
-        call(describeRemoveExperience, { arguments: { approved, id: "12" } }),
+        call(describeRemoveExperience, {
+          arguments: { audience, id: "12", title: "Engineer" },
+        }),
         call(describeEditEducation, {
-          arguments: { approved, grade: "Example grade", id: "77" },
+          arguments: { audience, grade: "Example grade", id: "77" },
         }),
         call(describeSetOpenToWork, {
           arguments: {
-            approved,
             open: true,
             titles: ["Staff Engineer"],
             visibility: "recruiters_only",
           },
+        }),
+        call(describeAddExperience, { arguments: ROLE }),
+        call(describeAddEducation, {
+          arguments: { school: "Example University", share_with_network: true },
         }),
       ])
     )
@@ -492,11 +560,13 @@ await test("the describe functions say in one line what a held call would do, fr
   assert.deepEqual(
     lines.map((l) => l.summary),
     [
-      'Save on the LinkedIn profile of the default account: set the headline to "Staff"',
-      'Save on the LinkedIn profile of account "work": set the About section to "Hi."',
-      "Save on the LinkedIn profile of the default account: remove the role with id 12",
-      'Save on the LinkedIn profile of the default account: change the education with id 77: grade "Example grade"',
+      `Save on the LinkedIn profile of the default account: set the headline to "Staff"${SEEN}`,
+      `Save on the LinkedIn profile of account "work": set the About section to "Hi."${SEEN}`,
+      `Save on the LinkedIn profile of the default account: remove the role "Engineer" (id 12)${SEEN}`,
+      `Save on the LinkedIn profile of the default account: change the education with id 77: grade "Example grade"${SEEN}`,
       'Save on the LinkedIn profile of the default account: turn Open to work on, seen by recruiters only, adding the roles "Staff Engineer"',
+      'Save on the LinkedIn profile of the default account: add the role "Engineer" at "Acme", with end present and start January 2020, not shared with the person\'s network',
+      'Save on the LinkedIn profile of the default account: add the school "Example University", shared with the person\'s network',
     ]
   );
   assert.equal(h.runs.length, 0, "describing opens no page");
@@ -505,69 +575,31 @@ await test("the describe functions say in one line what a held call would do, fr
 await test("sets the about section", async () => {
   const h = harness();
   const out = success(
-    await h.go(call(previewSetAbout, { about: "Line one.\nLine two." }))
+    await h.go(
+      call(previewSetAbout, { about: "Line one.\nLine two.", audience })
+    )
   );
   assert.equal(
     out.change,
-    'Set the LinkedIn About section to "Line one.\\nLine two."'
+    `Set the LinkedIn About section to "Line one.\\nLine two."${SEEN}`
   );
-  assert.deepEqual(paths(only(writes(h.runs)[0])), [
-    "/in/example-person-000/edit/about/",
-  ]);
+  assert.deepEqual(out.shown, { about: "Line one.\nLine two." });
+  const write = only(writes(h.runs)[0]);
+  assert.deepEqual(paths(write), ["/in/example-person-000/edit/about/"]);
+  heldWrite(write, "about");
 });
 
-/** The form path for adding a role or a school, which the worker refuses and serves only for these tests, under ids of its own. */
-const byForm = { addsByForm: true } as const;
-
-await test("the worker refuses adding a role or a school with NeedsAnotherRoute, before opening any page or asking approval", async () => {
-  const role = {
-    company: "Acme",
-    end: "present",
-    start: { month: 1, year: 2020 },
-    title: "Engineer",
-  } as const;
-  const school = { school: "Example University" } as const;
-  // Allowed by the person, from the harness, with nowhere to leave from: still refused, unspent.
-  const h = harness(undefined, { engineAddress: false });
-  h.gate.allow(addExperience, { ...role, approved: {} }, SESSION);
-  h.gate.allow(addEducation, { ...school, approved: {} }, SESSION);
-  const results = await Promise.all([
-    h.go(call(addExperience, role)),
-    h.go(call(addEducation, school)),
-    h.go(call(addExperience, { ...role, approved: {} }, fromSession)),
-    h.go(call(addEducation, { ...school, approved: {} }, fromSession)),
-  ]);
-  for (const result of results) {
-    const got = failure(result);
-    assert.ok(got instanceof NeedsAnotherRoute, JSON.stringify(got));
-    assert.equal(got.route, "LinkedIn's own app, by the person");
-    assert.equal(
-      got.reason,
-      "web-sessions cannot read a switch's live state, so whether the entry is shared with the person's network cannot be verified"
-    );
-  }
-  assert.equal(h.runs.length, 0, "no page was opened");
-  assert.equal(h.gate.size, 2, "no approval was asked for or spent");
-  for (const id of [addExperience.id, addEducation.id]) {
-    const own = h.events.filter((event) => event.action === id);
-    assert.equal(own.length, 2, id);
-    assert.ok(
-      own.every((event) => event.refused === addExperience.refuses),
-      id
-    );
-  }
-});
-
-await test("adds a role: reads whether the form ticks 'currently working', and unticks it for an end date", async () => {
-  const h = harness(formShows({ [EXPERIENCE.current]: "" }), byForm);
+await test("adds a role: reads whether the form ticks 'currently working', unticks it for an end date, and reads back what it typed and chose", async () => {
+  const h = harness(formShows({ [EXPERIENCE.current]: "" }));
   const out = success(
     await h.go(
-      call(previewAddExperienceByForm, {
+      call(previewAddExperience, {
         company: "Acme",
         employment_type: "full_time",
         end: { month: 3, year: 2025 },
         location: "Springfield",
         location_type: "hybrid",
+        share_with_network: false,
         start: { month: 1, year: 2020 },
         title: "Engineer",
       })
@@ -577,19 +609,23 @@ await test("adds a role: reads whether the form ticks 'currently working', and u
     out.change,
     'Add the role "Engineer" at "Acme" to the LinkedIn experience, with employment type Full-time, end March 2025, location "Springfield", location type Hybrid and start January 2020, not shared with the person\'s network'
   );
+  // What Save sends is read back as the call gave it: text, places and the pickers' option values.
+  assert.deepEqual(out.shown, {
+    company: "Acme",
+    end_month: "3",
+    end_year: "2025",
+    location: "Springfield",
+    share: "false",
+    start_month: "1",
+    start_year: "2020",
+    title: "Engineer",
+  });
   const [read, write] = h.runs.slice(1);
   assert.deepEqual(paths(only(read)), [
     "/in/example-person-000/edit/forms/position/new/",
   ]);
   const { steps } = only(write);
-  assert.ok(
-    steps.some(
-      (s) =>
-        s.do === "click" &&
-        "css" in s.target &&
-        s.target.css === EXPERIENCE.current
-    )
-  );
+  assert.ok(steps.some((s) => clicks(s, EXPERIENCE.current)));
   assert.ok(steps.some((s) => s.do === "choose" && s.option === "Full-time"));
   assert.ok(
     steps.some(
@@ -600,69 +636,54 @@ await test("adds a role: reads whether the form ticks 'currently working', and u
         s.option === "2025"
     )
   );
+  // Who is told is the form's share switch, read live as the audience.
+  const preview = heldWrite(only(write), "a new role");
+  assert.deepEqual(preview.fields.share, { css: SHARE, prop: "checked" });
+  assert.deepEqual(preview.fields.title, {
+    css: EXPERIENCE.title,
+    prop: "value",
+  });
+  assert.equal(preview.published?.audience, "share");
+  assert.equal(preview.published?.content.includes("share"), false);
 });
 
 await test("adds a current role without touching a box that is already ticked", async () => {
-  const h = harness(formShows({ [EXPERIENCE.current]: "" }), byForm);
-  success(
-    await h.go(
-      call(previewAddExperienceByForm, {
-        company: "Acme",
-        end: "present",
-        start: { month: 1, year: 2020 },
-        title: "Engineer",
-      })
-    )
-  );
+  const h = harness(formShows({ [EXPERIENCE.current]: "" }));
+  success(await h.go(call(previewAddExperience, ROLE)));
   const write = only(writes(h.runs)[0]);
   assert.equal(
-    write.steps.some(
-      (s) =>
-        s.do === "click" &&
-        "css" in s.target &&
-        s.target.css === EXPERIENCE.current
-    ),
+    write.steps.some((s) => clicks(s, EXPERIENCE.current)),
     false
   );
 });
 
-/** Whether a run clicks the share toggle. */
-const clicksShare = (r: RunInput) =>
-  r.steps.some(
-    (s) => s.do === "click" && "css" in s.target && s.target.css === SHARE
-  );
+/** Whether a run clicks the share switch. */
+const clicksShare = (r: RunInput) => r.steps.some((s) => clicks(s, SHARE));
 
-const ROLE = {
-  company: "Acme",
-  end: "present",
-  start: { month: 1, year: 2020 },
-  title: "Engineer",
-} as const;
-
-await test("the form path for adding a role or a school sets LinkedIn's share toggle explicitly: off unless asked, and the sentence says which", async () => {
-  // LinkedIn's form starts with the toggle on.
-  const on = harness(
-    formShows({ [EXPERIENCE.current]: "", [SHARE]: "" }),
-    byForm
-  );
-  const quiet = success(await on.go(call(previewAddExperienceByForm, ROLE)));
+await test("adding a role or a school sets LinkedIn's share switch as the call says, off unless asked, reads it live right before Save, and the sentence says which", async () => {
+  // LinkedIn's form starts with the switch on.
+  const on = harness(formShows({ [EXPERIENCE.current]: "", [SHARE]: "" }));
+  const quiet = success(await on.go(call(previewAddExperience, ROLE)));
   assert.ok(
     quiet.change.endsWith(", not shared with the person's network"),
     quiet.change
   );
+  assert.equal(quiet.shown?.share, "false");
   const shared = success(
     await on.go(
-      call(previewAddExperienceByForm, { ...ROLE, share_with_network: true })
+      call(previewAddExperience, { ...ROLE, share_with_network: true })
     )
   );
   assert.ok(
     shared.change.endsWith(", shared with the person's network"),
     shared.change
   );
+  assert.equal(shared.shown?.share, "true");
   const school = success(
     await on.go(
-      call(previewAddEducationByForm, {
+      call(previewAddEducation, {
         school: "Example University",
+        share_with_network: false,
         start: { year: 2011 },
       })
     )
@@ -675,7 +696,7 @@ await test("the form path for adding a role or a school sets LinkedIn's share to
   assert.equal(clicksShare(only(offRole)), true, "switched off");
   assert.equal(clicksShare(only(onRole)), false, "left on, as asked");
   assert.equal(clicksShare(only(offSchool)), true, "switched off");
-  // The school's form is read first, for the toggle, as the role's is.
+  // The school's form is read first, for the switch, as the role's is.
   assert.ok(
     on.runs.some(
       (r) =>
@@ -683,41 +704,64 @@ await test("the form path for adding a role or a school sets LinkedIn's share to
         paths(r).includes("/in/example-person-000/edit/forms/education/new/")
     )
   );
-  // The preview reads the toggle, so a form changed after it is NotAsAgreed.
   for (const run of writes(on.runs)) {
-    const preview = run.steps.find((s) => s.do === "preview");
-    assert.ok(preview?.do === "preview" && "share" in preview.fields);
+    assert.equal(heldWrite(run, "an add").published?.audience, "share");
   }
 
   // A form that shows it off is switched on only when asked.
-  const off = harness(formShows({ [EXPERIENCE.current]: "" }), byForm);
-  success(await off.go(call(previewAddExperienceByForm, ROLE)));
+  const off = harness(formShows({ [EXPERIENCE.current]: "" }));
+  success(await off.go(call(previewAddExperience, ROLE)));
   success(
     await off.go(
-      call(previewAddExperienceByForm, { ...ROLE, share_with_network: true })
+      call(previewAddExperience, { ...ROLE, share_with_network: true })
     )
   );
   const [stays, turned] = writes(off.runs).map(only);
   assert.equal(clicksShare(only(stays)), false, "left off");
   assert.equal(clicksShare(only(turned)), true, "switched on, as asked");
 
-  const lines = success(
-    await on.go(
-      Effect.all([
-        call(describeAddExperience, { arguments: ROLE }),
-        call(describeAddEducation, {
-          arguments: { school: "Example University", share_with_network: true },
-        }),
-      ])
-    )
+  // A switch that does not stand as asked right before Save (a page's script turned it back) is
+  // NotAsAgreed, and the person is not asked.
+  const turnedBack = harness((input, plain) => {
+    const at = input.steps.find((s) => s.do === "preview");
+    return at?.do === "preview" && input.intent !== "read"
+      ? (atPreview(input, { ...quiet.shown, share: "true" }) ?? plain(input))
+      : plain(input);
+  });
+  const got = failure(await turnedBack.go(call(previewAddExperience, ROLE)));
+  assert.ok(got instanceof NotAsAgreed, JSON.stringify(got));
+  assert.deepEqual(turnedBack.gate.asked, []);
+});
+
+await test("an add saves on the person's allow of exactly that call, with the share switch as asked among what approvedWrite holds the form to", async () => {
+  const h = harness();
+  const first = success(await h.go(call(previewAddExperience, ROLE)));
+  h.gate.allow(addExperience, ROLE, SESSION);
+  const saved = success(await h.go(call(addExperience, ROLE, fromSession)));
+  assert.equal(saved.status, "saved");
+  assert.equal(saved.change, first.change);
+  const [save] = saves(h.runs);
+  assert.deepEqual(only(save).steps, only(writes(h.runs)[0]).steps);
+  // Shared, when the person allowed it unshared, is another call: refused, nothing sent.
+  const sent = h.runs.length;
+  h.gate.allow(
+    addEducation,
+    { school: "S", share_with_network: false },
+    SESSION
   );
-  assert.deepEqual(
-    lines.map((l) => l.summary),
-    [
-      'Preview, saving nothing, on the LinkedIn profile of the default account: add the role "Engineer" at "Acme", with end present and start January 2020, not shared with the person\'s network',
-      'Preview, saving nothing, on the LinkedIn profile of the default account: add the school "Example University", shared with the person\'s network',
-    ]
+  assert.equal(
+    refusedFor(
+      await h.go(
+        call(
+          addEducation,
+          { school: "S", share_with_network: true },
+          fromSession
+        )
+      )
+    ),
+    "arguments_changed"
   );
+  assert.equal(h.runs.length, sent);
 });
 
 await test("edits a role: names it as its form shows it and changes only the fields given", async () => {
@@ -727,6 +771,7 @@ await test("edits a role: names it as its form shows it and changes only the fie
   const out = success(
     await h.go(
       call(previewEditExperience, {
+        audience,
         end: "present",
         id: "12",
         title: "Staff Engineer",
@@ -735,67 +780,112 @@ await test("edits a role: names it as its form shows it and changes only the fie
   );
   assert.equal(
     out.change,
-    'Change the LinkedIn role "Engineer at Acme" (id 12): end present and title "Staff Engineer"'
+    `Change the LinkedIn role "Engineer at Acme" (id 12): end present and title "Staff Engineer"${SEEN}`
   );
+  // Only what the call sets is read back: the title; the box an end of present ticks is not.
+  assert.deepEqual(out.shown, { title: "Staff Engineer" });
   const write = only(writes(h.runs)[0]);
   assert.deepEqual(paths(write), [
     "/in/example-person-000/edit/forms/position/12/",
   ]);
   const fills = write.steps.filter((s) => s.do === "fill");
   assert.equal(fills.length, 1);
-  assert.ok(
-    write.steps.some(
-      (s) =>
-        s.do === "click" &&
-        "css" in s.target &&
-        s.target.css === EXPERIENCE.current
+  assert.ok(write.steps.some((s) => clicks(s, EXPERIENCE.current)));
+  const preview = heldWrite(write, "a role's edit");
+  assert.equal(preview.published?.audience, undefined, "stated, not read");
+});
+
+await test("an edit that names nothing the form reads back as given is refused before anything runs", async () => {
+  const h = harness();
+  const results = await Promise.all([
+    h.go(call(previewEditExperience, { audience, id: "12" })),
+    h.go(call(previewEditExperience, { audience, end: "present", id: "12" })),
+    h.go(
+      call(previewEditExperience, {
+        audience,
+        employment_type: "contract",
+        id: "12",
+        location_type: "remote",
+      })
+    ),
+    h.go(call(previewEditEducation, { audience, id: "77" })),
+  ]);
+  for (const result of results) {
+    assert.equal(result._tag, "Failure");
+  }
+  assert.equal(h.runs.length, 0);
+  // Beside a field it reads back, the employment type changes too.
+  success(
+    await h.go(
+      call(previewEditExperience, {
+        audience,
+        employment_type: "contract",
+        id: "12",
+        title: "Engineer",
+      })
     )
   );
 });
 
-await test("an edit that names nothing to change is refused before anything runs", async () => {
-  const h = harness();
-  const result = await h.go(call(previewEditExperience, { id: "12" }));
-  assert.equal(result._tag, "Failure");
-  assert.equal(h.runs.length, 0);
+await test("who sees it is one of the arguments the person approves: a save or preview without it is refused by its contract", () => {
+  for (const fn of [setHeadline, previewSetHeadline]) {
+    assert.ok(
+      Option.isNone(Schema.decodeUnknownOption(fn.input)({ headline: "x" })),
+      fn.id
+    );
+    assert.ok(
+      Option.isNone(
+        Schema.decodeUnknownOption(fn.input)({
+          audience: "only me",
+          headline: "x",
+        })
+      ),
+      fn.id
+    );
+  }
 });
 
-await test("removes a role after naming it, through Delete and LinkedIn's confirmation", async () => {
-  const h = harness(
-    formShows({ [EXPERIENCE.company]: "Acme", [EXPERIENCE.title]: "Engineer" })
+await test("removes a role named as the person knows it, through Delete and LinkedIn's confirmation, whose button is the commit", async () => {
+  const h = harness(formShows({ [EXPERIENCE.title]: "Engineer" }));
+  const out = success(
+    await h.go(
+      call(previewRemoveExperience, { audience, id: "12", title: "Engineer" })
+    )
   );
-  const out = success(await h.go(call(previewRemoveExperience, { id: "12" })));
   assert.equal(
     out.change,
-    'Remove the role "Engineer at Acme" (id 12) from the LinkedIn profile'
+    `Remove the role "Engineer" (id 12) from the LinkedIn profile${SEEN}`
   );
+  assert.deepEqual(out.shown, { title: "Engineer" });
   const write = only(writes(h.runs)[0]);
   assert.deepEqual(
     write.steps.map((s) => s.do),
-    ["go", "wait", "preview", "click", "wait", "click", "wait"]
+    ["go", "wait", "click", "wait", "preview", "click", "wait"]
   );
+  heldWrite(write, "a removal");
 });
 
-await test("a role whose form shows no name is named by its id", async () => {
-  const h = harness(formShows({}));
-  const out = success(await h.go(call(previewRemoveExperience, { id: "12" })));
-  assert.equal(
-    out.change,
-    "Remove the role with id 12 from the LinkedIn profile"
+await test("a removal whose form names another entry is NotAsAgreed at the preview, and nothing is asked", async () => {
+  const h = harness(formShows({ [EXPERIENCE.title]: "Intern" }));
+  const got = failure(
+    await h.go(
+      call(previewRemoveExperience, { audience, id: "12", title: "Engineer" })
+    )
   );
+  assert.ok(got instanceof NotAsAgreed, JSON.stringify(got));
+  assert.equal(got.found, 'title: "Intern"');
+  assert.deepEqual(h.gate.asked, []);
 });
 
 await test("education: add, edit and remove", async () => {
-  const h = harness(
-    formShows({ [EDUCATION.school]: "Example University" }),
-    byForm
-  );
+  const h = harness(formShows({ [EDUCATION.school]: "Example University" }));
   const added = success(
     await h.go(
-      call(previewAddEducationByForm, {
+      call(previewAddEducation, {
         degree: "BSc",
         end: { year: 2014 },
         school: "Example University",
+        share_with_network: false,
       })
     )
   );
@@ -803,19 +893,33 @@ await test("education: add, edit and remove", async () => {
     added.change,
     'Add the school "Example University" to the LinkedIn education, with degree "BSc" and end 2014, not shared with the person\'s network'
   );
+  assert.deepEqual(added.shown, {
+    degree: "BSc",
+    end_year: "2014",
+    school: "Example University",
+    share: "false",
+  });
   const edited = success(
-    await h.go(call(previewEditEducation, { grade: "Example grade", id: "77" }))
+    await h.go(
+      call(previewEditEducation, { audience, grade: "Example grade", id: "77" })
+    )
   );
   assert.equal(
     edited.change,
-    'Change the LinkedIn education "Example University" (id 77): grade "Example grade"'
+    `Change the LinkedIn education "Example University" (id 77): grade "Example grade"${SEEN}`
   );
   const removed = success(
-    await h.go(call(previewRemoveEducation, { id: "77" }))
+    await h.go(
+      call(previewRemoveEducation, {
+        audience,
+        id: "77",
+        school: "Example University",
+      })
+    )
   );
   assert.equal(
     removed.change,
-    'Remove the education "Example University" (id 77) from the LinkedIn profile'
+    `Remove the education "Example University" (id 77) from the LinkedIn profile${SEEN}`
   );
   assert.deepEqual(writes(h.runs).map(paths), [
     ["/in/example-person-000/edit/forms/education/new/"],
@@ -824,19 +928,21 @@ await test("education: add, edit and remove", async () => {
   ]);
 });
 
-await test("skills: add takes LinkedIn's suggestion; remove names the skill", async () => {
+await test("skills: add takes LinkedIn's suggestion only when it reads as given; remove names the skill", async () => {
   const h = harness(formShows({ [SKILL.name]: "Effect" }));
   const added = success(
-    await h.go(call(previewAddSkill, { name: "TypeScript" }))
+    await h.go(call(previewAddSkill, { audience, name: "TypeScript" }))
   );
   assert.equal(
     added.change,
-    'Add the skill "TypeScript" to the LinkedIn profile'
+    `Add the skill "TypeScript" to the LinkedIn profile${SEEN}`
   );
-  const removed = success(await h.go(call(previewRemoveSkill, { id: "5" })));
+  const removed = success(
+    await h.go(call(previewRemoveSkill, { audience, id: "5", name: "Effect" }))
+  );
   assert.equal(
     removed.change,
-    'Remove the skill "Effect" (id 5) from the LinkedIn profile'
+    `Remove the skill "Effect" (id 5) from the LinkedIn profile${SEEN}`
   );
   const add = only(writes(h.runs)[0]);
   assert.ok(
@@ -847,9 +953,20 @@ await test("skills: add takes LinkedIn's suggestion; remove names the skill", as
         s.target.css.includes('role="option"')
     )
   );
+  // LinkedIn's suggestion reads otherwise: the profile would say something else, so it stops here.
+  const other = harness(
+    (input, plain) =>
+      atPreview(input, { skill: "TypeScript (programming language)" }) ??
+      plain(input)
+  );
+  const got = failure(
+    await other.go(call(previewAddSkill, { audience, name: "TypeScript" }))
+  );
+  assert.ok(got instanceof NotAsAgreed, JSON.stringify(got));
+  assert.equal(got.found, 'skill: "TypeScript (programming language)"');
 });
 
-await test("open to work: on with its visibility and roles, off, and on without a visibility refused", async () => {
+await test("open to work: on with its visibility, read live as who sees it, and roles; off refused naming its route before anything; on without a visibility refused", async () => {
   const h = harness();
   const on = success(
     await h.go(
@@ -864,59 +981,81 @@ await test("open to work: on with its visibility and roles, off, and on without 
     on.change,
     'Turn Open to work on on the LinkedIn profile, seen by recruiters only, adding the roles "Staff Engineer"'
   );
-  const off = success(await h.go(call(previewSetOpenToWork, { open: false })));
-  assert.equal(off.change, "Turn Open to work off on the LinkedIn profile");
-  const [onRun, offRun] = writes(h.runs);
-  assert.ok(
-    only(onRun).steps.some(
-      (s) =>
-        s.do === "click" &&
-        "css" in s.target &&
-        s.target.css.includes('value="RECRUITERS_ONLY"')
-    )
-  );
-  assert.ok(
-    only(offRun).steps.some(
-      (s) =>
-        s.do === "click" &&
-        "css" in s.target &&
-        s.target.css.includes("open-to-work-delete")
-    )
-  );
+  assert.deepEqual(on.shown, { visibility: "true" });
+  const onRun = only(writes(h.runs)[0]);
+  const radio = '.artdeco-modal input[type="radio"][value="RECRUITERS_ONLY"]';
+  assert.ok(onRun.steps.some((s) => clicks(s, radio)));
+  const preview = heldWrite(onRun, "open to work");
+  assert.deepEqual(preview.fields, {
+    visibility: { css: radio, prop: "checked" },
+  });
+  assert.deepEqual(preview.published, {
+    audience: "visibility",
+    content: ["visibility"],
+  });
+  // Off: refused, the route named, before any page or approval; an allow is left unspent.
   const before = h.runs.length;
+  h.gate.allow(setOpenToWork, { open: false }, SESSION);
+  const results = await Promise.all([
+    h.go(call(previewSetOpenToWork, { open: false })),
+    h.go(call(setOpenToWork, { open: false }, fromSession)),
+  ]);
+  for (const result of results) {
+    const got = failure(result);
+    assert.ok(got instanceof NeedsAnotherRoute, JSON.stringify(got));
+    assert.equal(got.route, "LinkedIn's own app, by the person");
+  }
+  assert.equal(h.gate.size, 1, "the allow is unspent");
   const refused = await h.go(call(previewSetOpenToWork, { open: true }));
   assert.equal(refused._tag, "Failure");
   assert.equal(h.runs.length, before);
 });
 
 await test("featured: a link, a post, removing one, and an upload refused naming its route", async () => {
-  const h = harness(formShows({ [FEATURED.title]: "My talk" }));
+  const h = harness(
+    formShows({
+      [FEATURED.title]: "My talk",
+      [POST.urn]: "urn:li:activity:7",
+    })
+  );
   const link = success(
     await h.go(
       call(previewAddFeatured, {
+        audience,
         item: { kind: "link", title: "Talk", url: "https://example.com/talk" },
       })
     )
   );
   assert.equal(
     link.change,
-    'Feature the link https://example.com/talk on the LinkedIn profile, with title "Talk"'
+    `Feature the link https://example.com/talk on the LinkedIn profile, with title "Talk"${SEEN}`
   );
+  assert.deepEqual(link.shown, {
+    title: "Talk",
+    url: "https://example.com/talk",
+  });
   const post = success(
     await h.go(
       call(previewAddFeatured, {
+        audience,
         item: { kind: "post", post: "urn:li:activity:7" },
       })
     )
   );
   assert.equal(
     post.change,
-    "Feature the post urn:li:activity:7 at the top of the LinkedIn profile"
+    `Feature the post urn:li:activity:7 at the top of the LinkedIn profile${SEEN}`
   );
-  const removed = success(await h.go(call(previewRemoveFeatured, { id: "3" })));
+  // The post's urn, which LinkedIn puts on it, is what the preview holds the menu's item to.
+  assert.deepEqual(post.shown, { post: "urn:li:activity:7" });
+  const removed = success(
+    await h.go(
+      call(previewRemoveFeatured, { audience, id: "3", title: "My talk" })
+    )
+  );
   assert.equal(
     removed.change,
-    'Remove the featured item "My talk" (id 3) from the LinkedIn profile'
+    `Remove the featured item "My talk" (id 3) from the LinkedIn profile${SEEN}`
   );
   assert.deepEqual(writes(h.runs).map(paths), [
     ["/in/example-person-000/edit/forms/featured/link/new/"],
@@ -926,7 +1065,10 @@ await test("featured: a link, a post, removing one, and an upload refused naming
   const before = h.runs.length;
   const media = failure(
     await h.go(
-      call(previewAddFeatured, { item: { kind: "media", name: "cv.pdf" } })
+      call(previewAddFeatured, {
+        audience,
+        item: { kind: "media", name: "cv.pdf" },
+      })
     )
   );
   assert.ok(media instanceof NeedsAnotherRoute, JSON.stringify(media));
@@ -934,7 +1076,7 @@ await test("featured: a link, a post, removing one, and an upload refused naming
   assert.equal(media.reason, "web-sessions has no step that uploads a file");
   // Its save is refused the same way before it asks: the person's allow is left unspent.
   const upload = {
-    approved: { [`change_${"0".repeat(40)}`]: "a".repeat(64) },
+    audience,
     item: { kind: "media", name: "cv.pdf" },
   } as const;
   h.gate.allow(addFeatured, upload, SESSION);
@@ -944,7 +1086,7 @@ await test("featured: a link, a post, removing one, and an upload refused naming
   assert.equal(h.runs.length, before, "nothing was sent to web-sessions");
 });
 
-/** One change as the tests make it: its preview, its save with `approved`, and the person's allow. */
+/** One change as the tests make it: its preview, and its save with the same input. */
 interface Made {
   readonly preview: () => Effect.Effect<
     typeof setHeadline.output.Type,
@@ -952,96 +1094,120 @@ interface Made {
     IIIWorker
   >;
   readonly save: (
-    approved: Approved,
     options?: typeof fromSession
   ) => Effect.Effect<typeof setHeadline.output.Type, unknown, IIIWorker>;
-  /** The person allows exactly the call `save(approved, fromSession)` makes. */
-  readonly allow: (gate: GateStandIn, approved: Approved) => void;
+  /** The person allows exactly the call `save(fromSession)` makes. */
+  readonly allow: (gate: ReturnType<typeof harness>["gate"]) => void;
 }
-
-type Approved = Readonly<Record<string, string>>;
 
 /** A change of `preview` and `save`, with `input`. */
 const change = <I, E, E2>(
   preview: FunctionSpec<I, typeof setHeadline.output.Type, E>,
-  save: FunctionSpec<
-    I & { readonly approved: { readonly [x: string]: string } },
-    typeof setHeadline.output.Type,
-    E2
-  >,
+  save: FunctionSpec<I, typeof setHeadline.output.Type, E2>,
   input: I
 ): Made => ({
-  allow: (gate, approved) => {
-    gate.allow(save, { ...input, approved }, SESSION);
+  allow: (gate) => {
+    gate.allow(save, input, SESSION);
   },
   preview: () => call(preview, input),
-  save: (approved, options) => call(save, { ...input, approved }, options),
+  save: (options) => call(save, input, options),
 });
 
 /** Every change. */
 const EVERY: readonly Made[] = [
-  change(previewSetHeadline, setHeadline, { headline: "x" }),
-  change(previewSetAbout, setAbout, { about: "x" }),
-  change(previewAddExperienceByForm, addExperienceByForm, {
+  change(previewSetHeadline, setHeadline, { audience, headline: "x" }),
+  change(previewSetAbout, setAbout, { about: "x", audience }),
+  change(previewAddExperience, addExperience, {
     company: "A",
     end: "present",
+    share_with_network: false,
     start: { month: 1, year: 2020 },
     title: "T",
   }),
-  change(previewEditExperience, editExperience, { id: "12", title: "T" }),
-  change(previewRemoveExperience, removeExperience, { id: "12" }),
-  change(previewAddEducationByForm, addEducationByForm, { school: "S" }),
-  change(previewEditEducation, editEducation, { grade: "6", id: "77" }),
-  change(previewRemoveEducation, removeEducation, { id: "77" }),
-  change(previewAddSkill, addSkill, { name: "Effect" }),
-  change(previewRemoveSkill, removeSkill, { id: "5" }),
+  change(previewEditExperience, editExperience, {
+    audience,
+    id: "12",
+    title: "T",
+  }),
+  change(previewRemoveExperience, removeExperience, {
+    audience,
+    id: "12",
+    title: "T",
+  }),
+  change(previewAddEducation, addEducation, {
+    school: "S",
+    share_with_network: true,
+  }),
+  change(previewEditEducation, editEducation, {
+    audience,
+    grade: "6",
+    id: "77",
+  }),
+  change(previewRemoveEducation, removeEducation, {
+    audience,
+    id: "77",
+    school: "S",
+  }),
+  change(previewAddSkill, addSkill, { audience, name: "Effect" }),
+  change(previewRemoveSkill, removeSkill, {
+    audience,
+    id: "5",
+    name: "Effect",
+  }),
   change(previewSetOpenToWork, setOpenToWork, {
     open: true,
     visibility: "all_members",
   }),
-  change(previewSetOpenToWork, setOpenToWork, { open: false }),
   change(previewAddFeatured, addFeatured, {
+    audience,
     item: { kind: "link", url: "https://example.com/a" },
   }),
   change(previewAddFeatured, addFeatured, {
+    audience,
     item: { kind: "post", post: "urn:li:activity:7" },
   }),
-  change(previewRemoveFeatured, removeFeatured, { id: "3" }),
+  change(previewRemoveFeatured, removeFeatured, {
+    audience,
+    id: "3",
+    title: "T",
+  }),
 ];
 
-await test("every change previews before anything acts, is refused with only the previews, and saves on the person's allow of exactly that call", async () => {
+/** Forms as LinkedIn sends them for every change above: the entries' names, the post's urn. */
+const SENT = {
+  [EDUCATION.school]: "S",
+  [EXPERIENCE.title]: "T",
+  [POST.urn]: "urn:li:activity:7",
+  [SKILL.name]: "Effect",
+};
+
+await test("every change fills its form, reads it right before the one step that commits, is refused without the allow, and saves the same steps on the person's allow of exactly that call", async () => {
   // Each change on its own stand-in.
   await Promise.all(
     EVERY.map(async ({ allow, preview, save }) => {
-      const h = harness(formShows({}), byForm);
+      const h = harness(formShows(SENT));
       const first = success(await h.go(preview()));
       assert.equal(first.status, "preview", first.change);
       assert.equal(saves(h.runs).length, 0, first.change);
-      const [write] = writes(h.runs);
-      const { steps } = only(write);
-      const at = steps.findIndex((step) => step.do === "preview");
-      assert.ok(at > 0, `${first.change}: a preview`);
-      assert.ok(
-        !steps.slice(0, at).some(acts),
-        `${first.change}: nothing acts before the preview, fills included`
-      );
-      assert.ok(
-        steps.slice(at + 1).some(acts),
-        `${first.change}: what acts follows the preview`
-      );
-      const approved = first.previews ?? {};
+      const { steps } = only(writes(h.runs)[0]);
+      heldWrite(only(writes(h.runs)[0]), first.change);
       const sent = h.runs.length;
       assert.equal(
-        refusedFor(await h.go(save(approved, fromSession))),
+        refusedFor(await h.go(save(fromSession))),
         "not_allowed",
         first.change
       );
       assert.equal(h.runs.length, sent, `${first.change}: nothing sent`);
-      allow(h.gate, approved);
-      const second = success(await h.go(save(approved, fromSession)));
+      allow(h.gate);
+      // approvedWrite builds the write from the person's approval and the call's own arguments.
+      const second = success(await h.go(save(fromSession)));
       assert.equal(second.status, "saved", first.change);
       assert.equal(second.change, first.change);
-      assert.deepEqual(only(saves(h.runs)[0]).steps, steps, first.change);
+      const saved = only(saves(h.runs)[0]);
+      assert.deepEqual(saved.steps, steps, first.change);
+      assert.ok(saved.intent !== "read");
+      assert.equal(saved.intent.write, first.change);
+      assert.equal(saved.intent.legacy, undefined, first.change);
     })
   );
 });
@@ -1049,13 +1215,12 @@ await test("every change previews before anything acts, is refused with only the
 await test("every change's save made outside the agent harness's session is refused, with the person's allow there, and nothing is sent", async () => {
   await Promise.all(
     EVERY.map(async ({ allow, preview, save }) => {
-      const h = harness(formShows({}), byForm);
+      const h = harness(formShows(SENT));
       const first = success(await h.go(preview()));
-      const approved = first.previews ?? {};
-      allow(h.gate, approved);
+      allow(h.gate);
       const sent = h.runs.length;
       assert.equal(
-        refusedFor(await h.go(save(approved))),
+        refusedFor(await h.go(save())),
         "not_through_harness",
         first.change
       );
@@ -1063,6 +1228,76 @@ await test("every change's save made outside the agent harness's session is refu
       assert.equal(h.gate.size, 1, `${first.change}: the allow is unspent`);
     })
   );
+});
+
+/** Save pressed, then the run failed: web-sessions cannot tell whether LinkedIn saved. */
+const maybeDone = new MaybeDone({
+  cause: "PageChanged",
+  committed: 5,
+  site: "linkedin",
+  step: 6,
+});
+
+/** web-sessions where Save acts and the run fails after it, with the profile's top showing `headline`. */
+const afterSave =
+  (headline: string) => (input: RunInput, plain: typeof plainAnswer) => {
+    if (input.intent !== "read" && input.intent.approved !== undefined) {
+      return Effect.fail(maybeDone);
+    }
+    if (input.steps.some((s) => s.do === "read" && s.as === "top")) {
+      return Effect.succeed({
+        account: "personal",
+        results: {
+          top: {
+            about: null,
+            details: null,
+            headline,
+            link: PROFILE_LINK,
+            name: null,
+            open: null,
+            titles: null,
+          },
+        },
+      });
+    }
+    return plain(input);
+  };
+
+await test("a save whose run fails after Save acted reads the profile back: saved when it shows the change, else MaybeDone, never run again", async () => {
+  const input = { audience, headline: "Staff Engineer" } as const;
+  const shows = harness(afterSave("Staff Engineer"));
+  success(await shows.go(call(previewSetHeadline, input)));
+  shows.gate.allow(setHeadline, input, SESSION);
+  const saved = success(await shows.go(call(setHeadline, input, fromSession)));
+  assert.equal(saved.status, "saved");
+  assert.equal(saves(shows.runs).length, 1, "the save ran once");
+  assert.equal(
+    shows.runs.at(-1)?.intent,
+    "read",
+    "then the profile was read back"
+  );
+
+  const not = harness(afterSave("Engineer at Acme"));
+  success(await not.go(call(previewSetHeadline, input)));
+  not.gate.allow(setHeadline, input, SESSION);
+  const got = failure(await not.go(call(setHeadline, input, fromSession)));
+  assert.ok(got instanceof MaybeDone, JSON.stringify(got));
+  assert.equal(got.committed, 5);
+  assert.equal(
+    saves(not.runs).length,
+    1,
+    "never run again as if nothing happened"
+  );
+
+  // An edit, which the profile cannot confirm field by field, passes MaybeDone on as it came.
+  const edit = { audience, id: "12", title: "Staff" } as const;
+  const e = harness(afterSave("x"));
+  success(await e.go(call(previewEditExperience, edit)));
+  e.gate.allow(editExperience, edit, SESSION);
+  const passed = failure(await e.go(call(editExperience, edit, fromSession)));
+  assert.ok(passed instanceof MaybeDone, JSON.stringify(passed));
+  assert.equal(saves(e.runs).length, 1);
+  assert.equal(e.runs.at(-1)?.intent !== "read", true, "nothing read after it");
 });
 
 await test("each web-sessions failure comes back typed and is not retried", async () => {
@@ -1083,7 +1318,7 @@ await test("each web-sessions failure comes back typed and is not retried", asyn
         input.intent === "read" ? plain(input) : Effect.fail(sent)
       );
       const got = failure(
-        await h.go(call(previewSetHeadline, { headline: "x" }))
+        await h.go(call(previewSetHeadline, { audience, headline: "x" }))
       );
       assert.equal(got?._tag, sent._tag);
       assert.equal(writes(h.runs).length, 1, `${sent._tag} was not retried`);
@@ -1102,7 +1337,9 @@ await test("a checkpoint while learning the address is NeedsPerson at once, with
       })
     )
   );
-  const got = failure(await h.go(call(previewSetHeadline, { headline: "x" })));
+  const got = failure(
+    await h.go(call(previewSetHeadline, { audience, headline: "x" }))
+  );
   assert.ok(got instanceof NeedsPerson);
   assert.equal(got.why, "confirm_identity");
   assert.equal(h.runs.length, 1);
@@ -1121,8 +1358,8 @@ await test("PageChanged comes back and the profile's address is learned again on
   });
   const first = await h.go(
     Effect.zip(
-      call(previewSetHeadline, { headline: "x" }).pipe(Effect.flip),
-      call(previewSetHeadline, { headline: "y" })
+      call(previewSetHeadline, { audience, headline: "x" }).pipe(Effect.flip),
+      call(previewSetHeadline, { audience, headline: "y" })
     )
   );
   const [changed] = success(first);
@@ -1145,7 +1382,9 @@ await test("an address that is not a profile is UnexpectedPage, and nothing is w
       results: input.intent === "read" ? { me: { link: null } } : {},
     })
   );
-  const got = failure(await h.go(call(previewSetHeadline, { headline: "x" })));
+  const got = failure(
+    await h.go(call(previewSetHeadline, { audience, headline: "x" }))
+  );
   assert.equal(got?._tag, "UnexpectedPage");
   assert.equal(writes(h.runs).length, 0);
 });
@@ -1168,8 +1407,10 @@ await test("every change is a send that asks first, its preview only reads; only
   const PAIRS = [
     [previewSetHeadline, setHeadline],
     [previewSetAbout, setAbout],
+    [previewAddExperience, addExperience],
     [previewEditExperience, editExperience],
     [previewRemoveExperience, removeExperience],
+    [previewAddEducation, addEducation],
     [previewEditEducation, editEducation],
     [previewRemoveEducation, removeEducation],
     [previewAddSkill, addSkill],
@@ -1186,36 +1427,18 @@ await test("every change is a send that asks first, its preview only reads; only
     assert.equal(save.onBehalf, "sends", save.id);
     assert.equal(save.refuses, undefined, save.id);
     assert.equal(save.approvalDescribe, describeId(save), save.id);
+    // The save takes exactly the preview's input: the change itself, no digest.
+    assert.equal(save.input, preview.input, save.id);
   }
   // iii's rules are told a preview reads and a save writes, for the account.
-  assert.deepEqual(previewSetHeadline.guarding?.facts?.({ headline: "x" }), {
-    effect: "read",
-  });
   assert.deepEqual(
-    setHeadline.guarding?.facts?.({
-      account: "work",
-      approved: {},
-      headline: "x",
-    }),
+    previewSetHeadline.guarding?.facts?.({ audience, headline: "x" }),
+    { effect: "read" }
+  );
+  assert.deepEqual(
+    setHeadline.guarding?.facts?.({ account: "work", audience, headline: "x" }),
     { account: "work", effect: "write" }
   );
-  // Adding a role or a school: the send it would be, refusing; its form path, under ids the
-  // worker does not serve, asks as every save does and is described by the add's own line.
-  for (const [add, viaForm] of [
-    [addExperience, addExperienceByForm],
-    [addEducation, addEducationByForm],
-  ] as const) {
-    assert.equal(add.onBehalf, "sends", add.id);
-    assert.ok(add.refuses !== undefined, add.id);
-    assert.equal(add.approvalDescribe, describeId(add), add.id);
-    assert.equal(viaForm.id, `${add.id}-by-form`);
-    assert.equal(viaForm.onBehalf, "sends", viaForm.id);
-    assert.equal(viaForm.refuses, undefined, viaForm.id);
-    // Kept out of default listings: the worker does not serve it.
-    const { internal: unlisted } = viaForm;
-    assert.equal(unlisted, true, viaForm.id);
-    assert.equal(viaForm.approvalDescribe, describeId(add), viaForm.id);
-  }
   // What this worker does not do and would reach someone: not offered to agents.
   const SENDS = [
     sendMessage,
@@ -1242,22 +1465,9 @@ await test("every change is a send that asks first, its preview only reads; only
       '- "!linkedin::on-config-change"',
       "- linkedin::profile::get",
       ...PAIRS.map(([preview]) => `- ${preview.id}`),
-      ...[
-        setHeadline,
-        setAbout,
-        addExperience,
-        editExperience,
-        removeExperience,
-        addEducation,
-        editEducation,
-        removeEducation,
-        addSkill,
-        removeSkill,
-        setOpenToWork,
-        addFeatured,
-        removeFeatured,
-        ...SENDS,
-      ].map((fn) => `- ${describeId(fn)}`),
+      ...[...PAIRS.map(([, save]) => save), ...SENDS].map(
+        (fn) => `- ${describeId(fn)}`
+      ),
       ...OPEN.map((fn) => `- ${fn.id}`),
     ]
   );

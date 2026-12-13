@@ -1,15 +1,12 @@
-// Adding a role or a school. LinkedIn's form has a switch that tells the person's network, whose
-// live state web-sessions cannot read, so the adds are declared as the sends they would be and
-// refuse (refusals.ts). The form path that would make them is kept under ids of its own, which the
-// worker does not serve, held to every rule a save is (changes.ts, functionsAddingByForm).
+// Adding a role or a school through LinkedIn's form. The form has a switch that tells the person's
+// network of the new entry: the call says whether it is on (`share_with_network`), the steps set
+// it, and the preview right before Save reads it live, as who is told, so the save goes on only
+// if it stands as the person approved. Each save asks for the person's approval first.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-import { describeId, NeedsPersonApproval } from "person-approval/contract";
 
-import { NeedsAnotherRoute, SHARE_UNVERIFIED } from "./another-route.ts";
 import {
   account,
-  failures,
   optional,
   previewing,
   profileId,
@@ -17,7 +14,6 @@ import {
 } from "./change-kinds.ts";
 import type { Plain } from "./change-kinds.ts";
 import {
-  Approved,
   educationFields,
   experienceFields,
   ShareWithNetwork,
@@ -27,7 +23,7 @@ const roleAdded = {
   ...optional(experienceFields),
   company: experienceFields.company,
   end: experienceFields.end,
-  share_with_network: Schema.optionalKey(ShareWithNetwork),
+  share_with_network: ShareWithNetwork,
   start: experienceFields.start,
   title: experienceFields.title,
 };
@@ -35,79 +31,35 @@ const roleAdded = {
 const schoolAdded = {
   ...optional(educationFields),
   school: educationFields.school,
-  share_with_network: Schema.optionalKey(ShareWithNetwork),
+  share_with_network: ShareWithNetwork,
 };
 
-const ADD_EXPERIENCE = profileId("experience::add");
-const ADD_EDUCATION = profileId("education::add");
-
-/** An add as the write it would be, refused before anything with the route that makes it. */
-const addRefused = <Fields extends Plain>(
+/** An add: its preview, and its save with the same input, the share switch among it. */
+const add = <Fields extends Plain>(
   id: string,
   description: string,
   fields: Fields
-) =>
-  defineFunction({
-    ...saving(id),
-    description: `${description} Refused with NeedsAnotherRoute, opening no page and asking no approval: ${SHARE_UNVERIFIED.reason}; the person adds it in LinkedIn's own app.`,
-    error: Schema.Union([...failures, NeedsPersonApproval, NeedsAnotherRoute]),
-    input: Schema.Struct({
-      account,
-      approved: Schema.optionalKey(Approved),
-      ...fields,
+) => {
+  const input = Schema.Struct({ account, ...fields });
+  const says = `${description} The form's share switch is set as share_with_network says and read right before Save: who is told is what the person approves.`;
+  return {
+    preview: defineFunction({ ...previewing(profileId(id), says), input }),
+    save: defineFunction({
+      ...saving(profileId(id)),
+      description: says,
+      input,
     }),
-    refuses: SHARE_UNVERIFIED.reason,
-  });
+  };
+};
 
-export const addExperience = addRefused(
-  ADD_EXPERIENCE,
+export const { preview: previewAddExperience, save: addExperience } = add(
+  "experience::add",
   "Adds a role to the experience on the person's LinkedIn profile.",
   roleAdded
 );
 
-export const addEducation = addRefused(
-  ADD_EDUCATION,
+export const { preview: previewAddEducation, save: addEducation } = add(
+  "education::add",
   "Adds a school to the education on the person's LinkedIn profile.",
   schoolAdded
 );
-
-/**
- * Adding a role or a school through LinkedIn's form, setting its share switch as asked: the path
- * the worker refuses, since the switch's live state cannot be read. Kept, and held to every rule a
- * save is, under ids of their own that the worker does not serve (`functionsAddingByForm` serves
- * them, for the tests); the person reads the add's own describe line.
- */
-const byForm = <Fields extends Plain>(
-  id: string,
-  description: string,
-  fields: Fields
-) => ({
-  preview: defineFunction({
-    ...previewing(`${id}-by-form`, description),
-    input: Schema.Struct({ account, ...fields }),
-    internal: true,
-  }),
-  save: defineFunction({
-    ...saving(`${id}-by-form`),
-    approvalDescribe: describeId({ id }),
-    description: `${description} Through LinkedIn's form, whose share switch cannot be verified; not served.`,
-    input: Schema.Struct({ account, approved: Approved, ...fields }),
-    internal: true,
-  }),
-});
-
-export const {
-  preview: previewAddExperienceByForm,
-  save: addExperienceByForm,
-} = byForm(
-  ADD_EXPERIENCE,
-  "Adds a role to the experience on the person's LinkedIn profile.",
-  roleAdded
-);
-
-export const { preview: previewAddEducationByForm, save: addEducationByForm } =
-  byForm(
-    ADD_EDUCATION,
-    "Adds a school to the education on the person's LinkedIn profile.",
-    schoolAdded
-  );

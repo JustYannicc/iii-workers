@@ -98,8 +98,8 @@ export const EDUCATION = {
 
 /**
  * The switch on a new role's or school's form that tells the person's network about it ("Share
- * with network", "Notify network"): a checkbox whose `checked` says it is on. LinkedIn's form is
- * known to start with it on.
+ * with network", "Notify network"): a checkbox, on while it is checked. LinkedIn's form is known
+ * to start with it on; what is saved is what it is right before Save.
  */
 export const SHARE = field("input", "shareWithNetwork");
 
@@ -117,7 +117,6 @@ export const FEATURED = {
 } as const;
 
 export const OPEN_TO_WORK = {
-  delete: ".artdeco-modal button[data-test-open-to-work-delete]",
   title: field("input", "jobTitles"),
   /** The radio button for who sees it, by the value LinkedIn gives each. */
   visibility: {
@@ -129,15 +128,14 @@ export const OPEN_TO_WORK = {
 } as const;
 
 /**
- * A post: who wrote it and what it says, as its page shows them; its control menu, and the menu's
+ * A post: its urn, which LinkedIn puts on the post's container; its control menu, and the menu's
  * "feature on top of profile" item, which LinkedIn offers on the member's own posts only.
  */
 export const POST = {
-  author: "main .update-components-actor__title",
   feature:
     '.feed-shared-control-menu__content [data-control-name="feature_post"]',
   menu: "button.feed-shared-control-menu__trigger",
-  text: "main .update-components-text",
+  urn: 'main [data-urn^="urn:li:"]',
 } as const;
 
 /** The last number in an edit link: LinkedIn's id of the entry. */

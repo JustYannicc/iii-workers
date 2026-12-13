@@ -1,5 +1,5 @@
 // The steps a person takes on LinkedIn's forms, as web-sessions runs them: go to the form, wait
-// for it, fill it, save, and wait for LinkedIn to close it.
+// for it, fill it, read it right before Save, save, and wait for LinkedIn to close it.
 import type { Field, Step } from "web-sessions/site";
 
 import { DIALOG, SUGGESTION } from "./pages.ts";
@@ -21,7 +21,9 @@ export const goes = (selector: string, ms: number): Step => ({
   timeout_ms: ms,
 });
 
-export const click = (selector: string): Step => ({
+export const click = (
+  selector: string
+): Extract<Step, { readonly do: "click" }> => ({
   do: "click",
   target: css(selector),
 });
@@ -45,37 +47,39 @@ export const pick = (selector: string, value: string, ms: number): Step[] => [
   click(SUGGESTION),
 ];
 
-/** Save the open form and wait for LinkedIn to close it; a form that stays open did not save. */
-export const save = (ms: number): Step[] => [
-  click(DIALOG.save),
-  goes(DIALOG.open, ms),
-];
+/** The click that saves the open form, and the wait for LinkedIn to close it after. */
+export const save = (ms: number) => ({
+  after: [goes(DIALOG.open, ms)],
+  commit: click(DIALOG.save),
+});
 
-/** Delete what the open form edits, confirming as LinkedIn asks. */
-export const confirmDelete = (
-  ms: number,
-  control: string = DIALOG.delete
-): Step[] => [
-  click(control),
-  appears(DIALOG.confirm, ms),
-  click(DIALOG.confirm),
-  goes(DIALOG.confirm, ms),
-];
+/**
+ * Deleting what the open form edits: Delete opens LinkedIn's confirmation, which only asks; its
+ * button is what deletes, and the wait for it to close comes after.
+ */
+export const confirmDelete = (ms: number) => ({
+  after: [goes(DIALOG.confirm, ms)],
+  commit: click(DIALOG.confirm),
+  prepare: [click(DIALOG.delete), appears(DIALOG.confirm, ms)],
+});
 
-/** A form control's value as the page holds it. */
+/** A form control's value as the page was sent it: what an entry is before anything is typed. */
 export const value = (selector: string): Field => ({
   attr: "value",
   css: selector,
 });
 
-/** A control's text. */
-export const text = (selector: string): Field => ({ css: selector });
+/** A field's value now, typed or picked: what Save sends. */
+export const typed = (selector: string): Field => ({
+  css: selector,
+  prop: "value",
+});
 
-/** The preview web-sessions binds the write to, read just before the step that commits. */
-export const preview = (
-  as: string,
-  fields: Readonly<Record<string, Field>>
-): Step => ({ as, do: "preview", fields });
+/** Whether a box, switch or radio button is on now: what Save sends. */
+export const on = (selector: string): Field => ({
+  css: selector,
+  prop: "checked",
+});
 
 /** A month picker and a year picker, by the option values LinkedIn gives them (1–12, the year). */
 export const date = (
@@ -86,3 +90,48 @@ export const date = (
   ...(when.month === undefined ? [] : [choose(month, String(when.month))]),
   choose(year, String(when.year)),
 ];
+
+/** Fields read right before Save, and what each must read: the call's own words. */
+export interface Shown {
+  readonly reads: Readonly<Record<string, Field>>;
+  readonly shows: Readonly<Record<string, string>>;
+}
+
+/** One field read right before Save, typed or picked, which must read `want`. */
+export const shown = (
+  name: string,
+  field: Field,
+  want: string | undefined
+): Shown =>
+  want === undefined
+    ? { reads: {}, shows: {} }
+    : { reads: { [name]: field }, shows: { [name]: want } };
+
+/** Several, as one. */
+export const allShown = (parts: readonly Shown[]): Shown => ({
+  reads: Object.fromEntries(parts.flatMap((p) => Object.entries(p.reads))),
+  shows: Object.fromEntries(parts.flatMap((p) => Object.entries(p.shows))),
+});
+
+/**
+ * What the pickers read once chosen, and what they must read: the month and the year as the
+ * call gives them, which are LinkedIn's option values.
+ */
+export const dateShown = (
+  name: string,
+  month: string,
+  year: string,
+  when: { readonly month?: number; readonly year: number } | undefined
+): Shown =>
+  allShown([
+    shown(
+      `${name}_month`,
+      typed(month),
+      when?.month === undefined ? undefined : String(when.month)
+    ),
+    shown(
+      `${name}_year`,
+      typed(year),
+      when === undefined ? undefined : String(when.year)
+    ),
+  ]);

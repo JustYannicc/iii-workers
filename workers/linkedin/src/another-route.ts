@@ -36,13 +36,12 @@ export const UPLOAD = {
 } as const satisfies Why;
 
 /**
- * Adding a role or a school: LinkedIn's form has a switch that tells the person's network, and
- * web-sessions reads a control's `checked` attribute, the form's starting default, never its live
- * state, so the worker cannot verify the switch stands as the person asked.
+ * Turning Open to work off: LinkedIn deletes it from a form that shows nothing reading as the
+ * call's own words, so there is nothing to hold the save to right before the delete is confirmed.
  */
-export const SHARE_UNVERIFIED = {
+export const OPEN_TO_WORK_OFF = {
   reason:
-    "web-sessions cannot read a switch's live state, so whether the entry is shared with the person's network cannot be verified",
+    "LinkedIn's form shows nothing that reads as the call's own words when it deletes Open to work, so web-sessions has nothing to hold the save to before it is confirmed",
   route: APP,
 } as const satisfies Why;
 

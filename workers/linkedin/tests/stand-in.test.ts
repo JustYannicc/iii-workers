@@ -2,8 +2,8 @@
 // register and sign-in (its owners, previews, rules, pace and checks for a person), with a browser
 // for the stand-in in place of iii's stock one. The steps this worker sends must work on forms of
 // LinkedIn's shape, stay inside the pages it declares, save nothing before the person approves
-// exactly that call (approval-gate with receipts standing in), and stop at LinkedIn's security
-// check.
+// exactly that call (approval-gate with receipts standing in), save only when the form shows
+// exactly what the person approved right before Save, and stop at LinkedIn's security check.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -38,15 +38,15 @@ import { fakeSecrets } from "../../web-sessions/src/testing/secrets.ts";
 import { defaults as kitDefaults } from "../../web-sessions/tests/harness.ts";
 import manifest from "../package.json" with { type: "json" };
 import {
-  addEducationByForm,
-  addExperienceByForm,
+  addEducation,
+  addExperience,
   addFeatured,
   addSkill,
   editEducation,
   editExperience,
   getProfile,
-  previewAddEducationByForm,
-  previewAddExperienceByForm,
+  previewAddEducation,
+  previewAddExperience,
   previewAddFeatured,
   previewAddSkill,
   previewEditEducation,
@@ -67,9 +67,10 @@ import {
   setOpenToWork,
 } from "../src/contracts.ts";
 import { EgressRoute } from "../src/egress.ts";
-import { functionsAddingByForm } from "../src/functions.ts";
+import { functions } from "../src/functions.ts";
 import { Vanities } from "../src/profile.ts";
 import { settings } from "../src/settings.ts";
+import { PROFILE_AUDIENCE } from "../src/shapes.ts";
 import { describeLinkedIn } from "../src/site.ts";
 import { formBrowser } from "./stand-in/browser.ts";
 import { CSRF_INPUT, PASSWORD, startStandIn, USER } from "./stand-in/site.ts";
@@ -94,9 +95,7 @@ const newVault = () =>
   ]);
 
 /**
- * One engine: LinkedIn's functions, with a role and a school added through LinkedIn's form (the
- * path the worker refuses, proved here on its own), web-sessions' own and approval-gate's
- * receipts, on a test layer named `name`, beside a second named `connect` for the person's account manager. Engines
+ * One engine: LinkedIn's functions, web-sessions' own and approval-gate's receipts, on a test layer named `name`, beside a second named `connect` for the person's account manager. Engines
  * given the same `shared` (iii's state and secrets, and the sessions) see the same sites, owners
  * and accounts, so one named for another worker calls web-sessions as that worker would.
  */
@@ -119,7 +118,7 @@ const engine = (
   };
   const named = (name: string, caller?: string) =>
     Layer.mergeAll(
-      functionsAddingByForm,
+      functions,
       serve(runLive, registerLive, signInLive, gate.consume, engineInfo(true))
     ).pipe(
       Layer.provide(
@@ -207,33 +206,64 @@ const asWorker = <A, E, R>(effect: Effect.Effect<A, E, R>, worker: string) =>
     within: undefined,
   });
 
+/** Who sees a change to the profile's own fields, as every such call states it. */
+const SEEN = { audience: PROFILE_AUDIENCE } as const;
+
+type Changed = typeof setHeadline.output.Type;
+
 /**
  * A change as the person makes it: its preview saves nothing (`check` runs in between, on the
- * profile as it was), the person allows exactly the save in approval-gate, and the save carries
- * the previews and saves it, spending that allow.
+ * profile as it was), the person allows exactly the save in approval-gate, and the save, with the
+ * same input, saves it, spending that allow. What the preview showed comes back with it.
  */
 const approved =
   <I, E, E2>(
-    preview: FunctionSpec<I, typeof setHeadline.output.Type, E>,
-    save: FunctionSpec<
-      I & { readonly approved: { readonly [x: string]: string } },
-      typeof setHeadline.output.Type,
-      E2
-    >
+    preview: FunctionSpec<I, Changed, E>,
+    save: FunctionSpec<I, Changed, E2>
   ) =>
   (input: I, check?: () => void) =>
     Effect.gen(function* twice() {
       const first = yield* call(preview, input);
       assert.equal(first.status, "preview", first.change);
-      assert.ok(Object.keys(first.previews ?? {}).length > 0, first.change);
       check?.();
-      const saving = { ...input, approved: first.previews ?? {} };
-      gate.allow(save, saving, SESSION);
-      const second = yield* call(save, saving, fromSession);
+      gate.allow(save, input, SESSION);
+      const second = yield* call(save, input, fromSession);
       assert.equal(second.status, "saved", second.change);
       assert.equal(second.change, first.change);
-      return second;
+      return { ...second, shown: first.shown ?? {} };
     });
+
+type RunInput = typeof run.input.Type;
+type Step = RunInput["steps"][number];
+
+/** The saves web-sessions was asked to run: writes carrying an approval. */
+const savesOf = (runs: readonly RunInput[]) =>
+  runs.filter((r) => r.intent !== "read" && r.intent.approved !== undefined);
+
+/**
+ * A save's steps as web-sessions requires them: every acting step before Save marked prepares,
+ * Save the one commit, and the preview naming what is published right before it. Returns that
+ * preview.
+ */
+const committedAsAgreed = (steps: readonly Step[]) => {
+  const commit = steps.findIndex((s) => "commits" in s && s.commits);
+  assert.ok(commit > 0, "a step commits");
+  assert.equal(steps.filter((s) => "commits" in s && s.commits).length, 1);
+  const before = steps.slice(0, commit);
+  for (const step of before) {
+    if (
+      step.do === "click" ||
+      step.do === "fill" ||
+      step.do === "choose" ||
+      step.do === "press"
+    ) {
+      assert.equal(step.prepares, true, JSON.stringify(step));
+    }
+  }
+  const terms = steps[commit - 1];
+  assert.equal(terms?.do, "preview", "the preview is right before Save");
+  return terms?.do === "preview" ? terms : undefined;
+};
 
 const ok = <A>(
   result:
@@ -271,29 +301,47 @@ await test("reads the stand-in's profile, its lists and their ids, through Linke
   assert.equal(e.browser.opened.open, 0, "every tab was closed");
 });
 
-await test("sets the headline and the about section on the stand-in's forms", async () => {
+await test("sets the headline and the about section on the stand-in's forms, holding Save to the text typed", async () => {
   const e = engine();
   await e.connected();
-  ok(
+  const seen = ok(
     await e.go(
       Effect.gen(function* flow() {
-        yield* approved(previewSetHeadline, setHeadline)(
-          { headline: "Staff Engineer at Acme" },
+        const headline = yield* approved(previewSetHeadline, setHeadline)(
+          { ...SEEN, headline: "Staff Engineer at Acme" },
           () => {
             assert.equal(site.profile.headline, "Engineer at Acme");
           }
         );
         yield* approved(previewSetAbout, setAbout)(
-          { about: "Now I build bigger things." },
+          { ...SEEN, about: "Now I build bigger things." },
           () => {
             assert.equal(site.profile.about, "I build things.");
           }
         );
+        return headline;
       })
     )
   );
+  assert.deepEqual(seen.shown, { headline: "Staff Engineer at Acme" });
+  assert.equal(
+    seen.change,
+    `Set the LinkedIn headline to "Staff Engineer at Acme", seen by ${PROFILE_AUDIENCE}`
+  );
   assert.equal(site.profile.headline, "Staff Engineer at Acme");
   assert.equal(site.profile.about, "Now I build bigger things.");
+  // The save went the new way: an approved write, off the old path, with Save its one commit.
+  const [save] = savesOf(e.runs);
+  assert.ok(save !== undefined && save.intent !== "read");
+  assert.equal(save.intent.legacy, undefined);
+  const terms = committedAsAgreed(save.steps);
+  assert.deepEqual(terms?.published, { content: ["headline"] });
+  assert.deepEqual(Object.values(terms?.fields ?? {}), [
+    {
+      css: 'textarea[id*="profileEditFormElement"][id$="-headline"]',
+      prop: "value",
+    },
+  ]);
 });
 
 await test("adds, edits and removes a role, ticking 'currently working' only as needed, and switching off the share LinkedIn's form starts with", async () => {
@@ -303,14 +351,15 @@ await test("adds, edits and removes a role, ticking 'currently working' only as 
     await e.go(
       Effect.gen(function* flow() {
         const add = yield* approved(
-          previewAddExperienceByForm,
-          addExperienceByForm
+          previewAddExperience,
+          addExperience
         )({
           company: "Initech",
           employment_type: "contract",
           end: { month: 6, year: 2019 },
           location: "Springfield",
           location_type: "remote",
+          share_with_network: false,
           start: { month: 2, year: 2018 },
           title: "Consultant",
         });
@@ -324,6 +373,7 @@ await test("adds, edits and removes a role, ticking 'currently working' only as 
           previewEditExperience,
           editExperience
         )({
+          ...SEEN,
           end: "present",
           id,
           title: "Senior Consultant",
@@ -332,9 +382,7 @@ await test("adds, edits and removes a role, ticking 'currently working' only as 
         const removed = yield* approved(
           previewRemoveExperience,
           removeExperience
-        )({
-          id,
-        });
+        )({ ...SEEN, id, title: "Senior Consultant" });
         return { add, added, after, edited, id, removed, shared };
       })
     )
@@ -343,7 +391,23 @@ await test("adds, edits and removes a role, ticking 'currently working' only as 
     seen.add.change.endsWith(", not shared with the person's network"),
     seen.add.change
   );
-  assert.equal(seen.shared, false, "the share toggle was switched off");
+  // The share switch is who is told: read live right before Save, off as the call asked.
+  assert.deepEqual(seen.add.shown, {
+    company: "Initech",
+    end_month: "6",
+    end_year: "2019",
+    location: "Springfield",
+    share: "false",
+    start_month: "2",
+    start_year: "2018",
+    title: "Consultant",
+  });
+  const [addSave] = savesOf(e.runs);
+  assert.deepEqual(
+    committedAsAgreed(addSave?.steps ?? [])?.published?.audience,
+    "share"
+  );
+  assert.equal(seen.shared, false, "the share switch was switched off");
   assert.deepEqual(seen.added, {
     company: "Initech",
     description: "",
@@ -356,7 +420,7 @@ await test("adds, edits and removes a role, ticking 'currently working' only as 
   });
   assert.equal(
     seen.edited.change,
-    `Change the LinkedIn role "Consultant at Initech" (id ${seen.id}): end present and title "Senior Consultant"`
+    `Change the LinkedIn role "Consultant at Initech" (id ${seen.id}): end present and title "Senior Consultant", seen by ${PROFILE_AUDIENCE}`
   );
   assert.equal(seen.after.end, null);
   assert.equal(seen.after.title, "Senior Consultant");
@@ -367,8 +431,9 @@ await test("adds, edits and removes a role, ticking 'currently working' only as 
   );
   assert.equal(
     seen.removed.change,
-    `Remove the role "Senior Consultant at Initech" (id ${seen.id}) from the LinkedIn profile`
+    `Remove the role "Senior Consultant" (id ${seen.id}) from the LinkedIn profile, seen by ${PROFILE_AUDIENCE}`
   );
+  assert.deepEqual(seen.removed.shown, { title: "Senior Consultant" });
   assert.equal(site.profile.roles.has(seen.id), false);
   assert.equal(site.profile.roles.has("12"), true, "only that role went");
 });
@@ -380,8 +445,8 @@ await test("adds a school shared with the network as asked, edits and removes it
     await e.go(
       Effect.gen(function* flow() {
         const add = yield* approved(
-          previewAddEducationByForm,
-          addEducationByForm
+          previewAddEducation,
+          addEducation
         )({
           degree: "BSc",
           end: { year: 2014 },
@@ -399,6 +464,7 @@ await test("adds a school shared with the network as asked, edits and removes it
           previewEditEducation,
           editEducation
         )({
+          ...SEEN,
           grade: "Example grade",
           id: school,
         });
@@ -406,15 +472,19 @@ await test("adds a school shared with the network as asked, edits and removes it
         const removed = yield* approved(
           previewRemoveEducation,
           removeEducation
-        )({
-          id: school,
-        });
-        yield* approved(previewAddSkill, addSkill)({ name: "TypeScript" });
+        )({ ...SEEN, id: school, school: "Example University" });
+        yield* approved(
+          previewAddSkill,
+          addSkill
+        )({ ...SEEN, name: "TypeScript" });
         const skill =
           [...site.profile.skills].find(([, s]) => s === "TypeScript")?.[0] ??
           "";
         assert.notEqual(skill, "");
-        yield* approved(previewRemoveSkill, removeSkill)({ id: skill });
+        yield* approved(
+          previewRemoveSkill,
+          removeSkill
+        )({ ...SEEN, id: skill, name: "TypeScript" });
         return { add, added, after, edited, removed, school, shared, skill };
       })
     )
@@ -423,7 +493,8 @@ await test("adds a school shared with the network as asked, edits and removes it
     seen.add.change.endsWith(", shared with the person's network"),
     seen.add.change
   );
-  assert.equal(seen.shared, true, "the share toggle was left on, as asked");
+  assert.equal(seen.add.shown.share, "true");
+  assert.equal(seen.shared, true, "the share switch was left on, as asked");
   assert.deepEqual(seen.added, {
     degree: "BSc",
     end: "2014",
@@ -434,73 +505,152 @@ await test("adds a school shared with the network as asked, edits and removes it
   });
   assert.equal(
     seen.edited.change,
-    `Change the LinkedIn education "Example University" (id ${seen.school}): grade "Example grade"`
+    `Change the LinkedIn education "Example University" (id ${seen.school}): grade "Example grade", seen by ${PROFILE_AUDIENCE}`
   );
   assert.equal(seen.after.grade, "Example grade");
   assert.equal(seen.after.degree, "BSc", "a field not named stays as it was");
   assert.equal(
     seen.removed.change,
-    `Remove the education "Example University" (id ${seen.school}) from the LinkedIn profile`
+    `Remove the education "Example University" (id ${seen.school}) from the LinkedIn profile, seen by ${PROFILE_AUDIENCE}`
   );
   assert.equal(site.profile.schools.has(seen.school), false);
   assert.equal(site.profile.schools.has("77"), true, "only that school went");
   assert.equal(site.profile.skills.has(seen.skill), false);
 });
 
-await test("turns open to work on for recruiters only, then off", async () => {
+await test("the share switch LinkedIn's form starts with on is read live: its markup still says on once it is switched off", async () => {
+  const e = engine();
+  await e.connected();
+  const read = ok(
+    await e.go(
+      asWorker(
+        call(run, {
+          account: "personal",
+          intent: { write: "Read the share switch" },
+          site: "linkedin",
+          steps: [
+            {
+              do: "go",
+              path: "/in/example-person-000/edit/forms/education/new/",
+            },
+            {
+              do: "click",
+              prepares: true,
+              target: {
+                css: 'input[id*="profileEditFormElement"][id$="-shareWithNetwork"]',
+              },
+            },
+            {
+              as: "share",
+              do: "preview",
+              fields: {
+                attr: {
+                  attr: "checked",
+                  css: 'input[id$="-shareWithNetwork"]',
+                },
+                now: { css: 'input[id$="-shareWithNetwork"]', prop: "checked" },
+              },
+            },
+            {
+              commits: true,
+              do: "click",
+              target: {
+                css: '.artdeco-modal button[data-view-name="profile-form-save"]',
+              },
+            },
+          ],
+        }),
+        "linkedin"
+      )
+    )
+  );
+  assert.equal(read.stopped, "preview");
+  assert.deepEqual(read.results.share, { attr: "", now: "false" });
+});
+
+await test("turns open to work on for recruiters only, its choice read as who sees it; turning it off is refused before anything opens", async () => {
   const e = engine();
   await e.connected();
   const on = ok(
     await e.go(
-      Effect.gen(function* flow() {
-        yield* approved(
-          previewSetOpenToWork,
-          setOpenToWork
-        )({
-          open: true,
-          titles: ["Staff Engineer"],
-          visibility: "recruiters_only",
-        });
-        const shown =
-          site.profile.open === null ? null : { ...site.profile.open };
-        yield* approved(previewSetOpenToWork, setOpenToWork)({ open: false });
-        return shown;
+      approved(
+        previewSetOpenToWork,
+        setOpenToWork
+      )({
+        open: true,
+        titles: ["Staff Engineer"],
+        visibility: "recruiters_only",
       })
     )
   );
-  assert.deepEqual(on, {
+  assert.deepEqual(on.shown, { visibility: "true" });
+  const [save] = savesOf(e.runs);
+  assert.deepEqual(committedAsAgreed(save?.steps ?? [])?.published, {
+    audience: "visibility",
+    content: ["visibility"],
+  });
+  const shown = site.profile.open === null ? null : { ...site.profile.open };
+  assert.deepEqual(shown, {
     titles: ["Staff Engineer"],
     visibility: "RECRUITERS_ONLY",
   });
-  assert.equal(site.profile.open, null);
+  const before = e.runs.length;
+  const opened = e.browser.opened.count;
+  gate.allow(setOpenToWork, { open: false }, SESSION);
+  const off = ok(
+    await e.go(
+      Effect.all([
+        Effect.flip(call(previewSetOpenToWork, { open: false })),
+        Effect.flip(call(setOpenToWork, { open: false }, fromSession)),
+      ])
+    )
+  );
+  assert.deepEqual(
+    off.map((failure) => failure._tag),
+    ["NeedsAnotherRoute", "NeedsAnotherRoute"]
+  );
+  assert.equal(e.runs.length, before, "nothing reached web-sessions");
+  assert.equal(e.browser.opened.count, opened, "no page was opened");
+  assert.notEqual(site.profile.open, null);
 });
 
 await test("features a link and a post, and removes a featured item", async () => {
   const e = engine();
   await e.connected();
-  ok(
+  const post = ok(
     await e.go(
       Effect.gen(function* flow() {
-        yield* approved(
+        const link = yield* approved(
           previewAddFeatured,
           addFeatured
         )({
+          ...SEEN,
           item: {
             kind: "link",
             title: "Slides",
             url: "https://example.com/slides",
           },
         });
-        yield* approved(
+        assert.deepEqual(link.shown, {
+          title: "Slides",
+          url: "https://example.com/slides",
+        });
+        const featuredPost = yield* approved(
           previewAddFeatured,
           addFeatured
         )({
+          ...SEEN,
           item: { kind: "post", post: "urn:li:activity:7" },
         });
-        yield* approved(previewRemoveFeatured, removeFeatured)({ id: "3" });
+        yield* approved(
+          previewRemoveFeatured,
+          removeFeatured
+        )({ ...SEEN, id: "3", title: "My talk" });
+        return featuredPost;
       })
     )
   );
+  assert.deepEqual(post.shown, { post: "urn:li:activity:7" });
   assert.ok(
     [...site.profile.featured.values()].some(
       (f) => f.title === "Slides" && f.url === "https://example.com/slides"
@@ -514,23 +664,47 @@ await test("features a link and a post, and removes a featured item", async () =
   assert.equal(site.profile.featured.has("3"), false);
 });
 
-await test("an allowed change meets a form that changed since the preview: NotAsAgreed, and nothing is saved", async () => {
+await test("an allowed save meets a form that changed since the preview: NotAsAgreed, and nothing is removed", async () => {
   const e = engine();
   await e.connected();
+  const input = { ...SEEN, id: "12", title: "Engineer" };
   const result = await e.go(
     Effect.gen(function* flow() {
-      const input = { headline: "Approved headline" };
-      const first = yield* call(previewSetHeadline, input);
-      const saving = { ...input, approved: first.previews ?? {} };
-      gate.allow(setHeadline, saving, SESSION);
-      // The headline changes elsewhere between the preview and the person's allow.
-      site.profile.headline = "Changed elsewhere";
-      return yield* call(setHeadline, saving, fromSession);
-    })
+      const first = yield* call(previewRemoveExperience, input);
+      assert.deepEqual(first.shown, { title: "Engineer" });
+      gate.allow(removeExperience, input, SESSION);
+      // The role is renamed elsewhere between the preview and the save.
+      const role = site.profile.roles.get("12");
+      assert.ok(role !== undefined);
+      role.title = "Renamed elsewhere";
+      return yield* call(removeExperience, input, fromSession);
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          const role = site.profile.roles.get("12");
+          if (role !== undefined) {
+            role.title = "Engineer";
+          }
+        })
+      )
+    )
   );
   const failure = result._tag === "Failure" ? result.failure : undefined;
   assert.equal(failure?._tag, "NotAsAgreed");
-  assert.equal(site.profile.headline, "Changed elsewhere");
+  assert.equal(site.profile.roles.has("12"), true, "nothing was removed");
+  // The save ran up to its preview, which read another name, and pressed nothing after it.
+  assert.equal(savesOf(e.runs).length, 1);
+});
+
+await test("a preview whose form shows another entry than the one named is NotAsAgreed before the person is asked", async () => {
+  const e = engine();
+  await e.connected();
+  const result = await e.go(
+    call(previewRemoveExperience, { ...SEEN, id: "12", title: "Not this one" })
+  );
+  const failure = result._tag === "Failure" ? result.failure : undefined;
+  assert.equal(failure?._tag, "NotAsAgreed");
+  assert.equal(site.profile.roles.has("12"), true);
 });
 
 await test("an allow for one headline never saves another", async () => {
@@ -539,16 +713,11 @@ await test("an allow for one headline never saves another", async () => {
   const before = site.profile.headline;
   const result = await e.go(
     Effect.gen(function* flow() {
-      const first = yield* call(previewSetHeadline, { headline: "Approved" });
-      const previews = first.previews ?? {};
-      gate.allow(
-        setHeadline,
-        { approved: previews, headline: "Approved" },
-        SESSION
-      );
+      yield* call(previewSetHeadline, { ...SEEN, headline: "Approved" });
+      gate.allow(setHeadline, { ...SEEN, headline: "Approved" }, SESSION);
       return yield* call(
         setHeadline,
-        { approved: previews, headline: "Something else" },
+        { ...SEEN, headline: "Something else" },
         fromSession
       );
     })
@@ -562,7 +731,73 @@ await test("an allow for one headline never saves another", async () => {
   assert.equal(site.profile.headline, before);
 });
 
-const HELD = { headline: "Held headline" };
+await test("Save acted and LinkedIn's form stayed open: the headline is read back and saved, an edit that cannot be read back is MaybeDone", async () => {
+  const e = engine();
+  await e.connected();
+  const outcome = ok(
+    await e.go(
+      Effect.gen(function* flow() {
+        site.mode.stuck = true;
+        const headline = yield* approved(
+          previewSetHeadline,
+          setHeadline
+        )({
+          ...SEEN,
+          headline: "Read back after Save",
+        });
+        const reads = e.runs.filter((r) => r.intent === "read").length;
+        const edit = { ...SEEN, description: "Saved, maybe", id: "12" };
+        yield* call(previewEditExperience, edit);
+        gate.allow(editExperience, edit, SESSION);
+        const maybe = yield* Effect.flip(
+          call(editExperience, edit, fromSession)
+        );
+        return { headline, maybe, reads };
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            site.mode.stuck = false;
+          })
+        )
+      )
+    )
+  );
+  assert.equal(outcome.headline.status, "saved");
+  assert.equal(site.profile.headline, "Read back after Save");
+  // The profile was read after the save failed past Save: that read is what says it saved.
+  const [headlineSave] = savesOf(e.runs);
+  assert.ok(headlineSave !== undefined);
+  const afterSave = e.runs.slice(e.runs.indexOf(headlineSave) + 1);
+  assert.ok(
+    afterSave.some(
+      (r) =>
+        r.intent === "read" &&
+        r.steps.some((s) => s.do === "read" && s.as === "top")
+    ),
+    "the profile was read back"
+  );
+  assert.ok(outcome.reads > 0);
+  assert.equal(outcome.maybe._tag, "MaybeDone");
+  const [, editSave] = savesOf(e.runs);
+  const commit =
+    (editSave?.steps ?? []).findIndex((s) => "commits" in s && s.commits) + 1;
+  assert.equal(
+    outcome.maybe._tag === "MaybeDone" ? outcome.maybe.committed : 0,
+    commit
+  );
+  assert.equal(
+    outcome.maybe._tag === "MaybeDone" ? outcome.maybe.step : 0,
+    commit + 1,
+    "the wait for LinkedIn to close the form, after Save"
+  );
+  assert.equal(
+    site.profile.roles.get("12")?.description,
+    "Saved, maybe",
+    "it was saved: MaybeDone says it may be"
+  );
+});
+
+const HELD = { ...SEEN, headline: "Held headline" };
 
 /**
  * What can surround a save without the person's allow of exactly it. In none of them may anything
@@ -602,7 +837,7 @@ const UNALLOWED: readonly {
   {
     options: fromSession,
     reason: "not_allowed",
-    what: "the previews passed back as approved, with no allow",
+    what: "the same input sent again after its preview, with no allow",
   },
   {
     mode: "person_allows",
@@ -622,11 +857,10 @@ for (const { mode, options, reason, what } of UNALLOWED) {
       Effect.gen(function* flow() {
         const first = yield* call(previewSetHeadline, HELD);
         assert.equal(first.status, "preview");
-        const saving = { ...HELD, approved: first.previews ?? {} };
         if (mode !== undefined) {
-          gate.decide(mode, SESSION, setHeadline.id, saving);
+          gate.decide(mode, SESSION, setHeadline.id, HELD);
         }
-        return yield* call(setHeadline, saving, options);
+        return yield* call(setHeadline, HELD, options);
       })
     );
     const failure = result._tag === "Failure" ? result.failure : undefined;
@@ -636,15 +870,10 @@ for (const { mode, options, reason, what } of UNALLOWED) {
       reason
     );
     assert.equal(site.profile.headline, before);
-    // Only the preview's run reached web-sessions as a write, and it acts on nothing before it.
+    // Only the preview's run reached web-sessions as a write, and it stops before Save.
     const written = e.runs.filter((r) => r.intent !== "read");
     assert.equal(written.length, 1);
-    assert.equal(
-      written.some(
-        (r) => r.intent !== "read" && r.intent.approved !== undefined
-      ),
-      false
-    );
+    assert.equal(savesOf(e.runs).length, 0);
   });
 }
 
@@ -756,7 +985,10 @@ await test("LinkedIn's security check stops the run with NeedsPerson before anyt
   const result = await e.go(
     Effect.gen(function* flow() {
       site.mode.checkpoint = true;
-      return yield* call(previewSetHeadline, { headline: "Should not land" });
+      return yield* call(previewSetHeadline, {
+        ...SEEN,
+        headline: "Should not land",
+      });
     }).pipe(
       Effect.ensuring(
         Effect.sync(() => {

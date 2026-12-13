@@ -3,8 +3,8 @@
 import type { Step } from "web-sessions/site";
 
 import type {
-  previewAddEducationByForm,
-  previewAddExperienceByForm,
+  previewAddEducation,
+  previewAddExperience,
   previewEditEducation,
   previewEditExperience,
 } from "./contracts.ts";
@@ -12,16 +12,21 @@ import type { Change } from "./edits.ts";
 import { EDUCATION, EXPERIENCE, formPath, SHARE } from "./pages.ts";
 import type { End } from "./shapes.ts";
 import {
+  allShown,
   appears,
   choose,
   click,
   date,
+  dateShown,
   fill,
   go,
+  on,
   pick,
   save,
-  value,
+  shown,
+  typed,
 } from "./steps.ts";
+import type { Shown } from "./steps.ts";
 import {
   EMPLOYMENT,
   entry,
@@ -29,33 +34,55 @@ import {
   LOCATION,
   quoted,
   said,
+  seenBy,
   sharing,
   until,
   when,
 } from "./words.ts";
 
-type Role = Omit<typeof previewEditExperience.input.Type, "account" | "id">;
-type School = Omit<typeof previewEditEducation.input.Type, "account" | "id">;
+type Role = Omit<
+  typeof previewEditExperience.input.Type,
+  "account" | "audience" | "id"
+>;
+type School = Omit<
+  typeof previewEditEducation.input.Type,
+  "account" | "audience" | "id"
+>;
 
 // ── Sharing with the network ──────────────────────────────────────────────────────────────────
 
-/** What a new entry's preview reads of the share toggle: whether it is on. */
-const shareShown = { share: { attr: "checked", css: SHARE } };
+/** Who a new entry is told to: the share switch, read live right before Save, as the call says. */
+const shareShown = (share: boolean): Shown =>
+  shown("share", on(SHARE), String(share));
 
 /**
- * LinkedIn's share toggle, set explicitly: clicked only when it is not already as asked, which is
- * off unless the call asks for it on. `shown` is whether the form showed it on.
+ * LinkedIn's share switch, set explicitly: clicked only when the form was not sent with it as
+ * asked. `sent` is whether the form was sent with it on.
  */
-const shareSteps = (share: boolean | undefined, shown: boolean): Step[] =>
-  (share === true) === shown ? [] : [click(SHARE)];
+const shareSteps = (share: boolean, sent: boolean): Step[] =>
+  share === sent ? [] : [click(SHARE)];
 
 // ── Experience ───────────────────────────────────────────────────────────────────────────────
 
-/** What a role's preview reads: the role the form holds. */
-const roleShown = {
-  company: value(EXPERIENCE.company),
-  title: value(EXPERIENCE.title),
-};
+/**
+ * What a role's form reads right before Save, and what it must read: each field the call sets
+ * that the form reads back as given. The employment type and the location type are chosen by
+ * LinkedIn's words for them, and an end of present is a box, so those are not read back.
+ */
+const roleShown = (role: Role): Shown =>
+  allShown([
+    shown("title", typed(EXPERIENCE.title), role.title),
+    shown("company", typed(EXPERIENCE.company), role.company),
+    shown("location", typed(EXPERIENCE.location), role.location),
+    shown("description", typed(EXPERIENCE.description), role.description),
+    dateShown("start", EXPERIENCE.startMonth, EXPERIENCE.startYear, role.start),
+    dateShown(
+      "end",
+      EXPERIENCE.endMonth,
+      EXPERIENCE.endYear,
+      role.end === "present" ? undefined : role.end
+    ),
+  ]);
 
 /** What a role's change says, field by field, title and company aside. */
 export const roleDetails = (role: Role) => [
@@ -117,47 +144,60 @@ export interface NewForm {
 
 export const addRole = (
   vanity: string,
-  input: typeof previewAddExperienceByForm.input.Type,
+  input: typeof previewAddExperience.input.Type,
   form: NewForm,
   ms: number
 ): Change => ({
-  acts: [
-    ...roleSteps(input, form.current, ms),
-    ...shareSteps(input.share_with_network, form.shared),
-    ...save(ms),
-  ],
+  ...save(ms),
   change: `Add the role ${quoted(input.title)} at ${quoted(input.company)} to the LinkedIn experience, with ${listed(roleDetails(input))}, ${sharing(input.share_with_network)}`,
+  heard: { field: "share" },
   open: [
     go(formPath(vanity, "position")),
     appears(EXPERIENCE.title, ms),
     appears(SHARE, ms),
   ],
-  shows: { ...roleShown, ...shareShown },
+  prepare: [
+    ...roleSteps(input, form.current, ms),
+    ...shareSteps(input.share_with_network, form.shared),
+  ],
+  terms: allShown([roleShown(input), shareShown(input.share_with_network)]),
 });
 
 export const editRole = (
   vanity: string,
   input: typeof previewEditExperience.input.Type,
-  shown: {
+  sent: {
     readonly title: string | null;
     readonly company: string | null;
     readonly current: boolean;
   },
   ms: number
 ): Change => ({
-  acts: [...roleSteps(input, shown.current, ms), ...save(ms)],
-  change: `Change ${entry("LinkedIn role", input.id, [shown.title, shown.company])}: ${listed(roleChanges(input))}`,
+  ...save(ms),
+  change: `Change ${entry("LinkedIn role", input.id, [sent.title, sent.company])}: ${listed(roleChanges(input))}${seenBy(input.audience)}`,
+  heard: { stated: input.audience },
   open: [
     go(formPath(vanity, "position", input.id)),
     appears(EXPERIENCE.title, ms),
   ],
-  shows: roleShown,
+  prepare: roleSteps(input, sent.current, ms),
+  terms: roleShown(input),
 });
 
 // ── Education ────────────────────────────────────────────────────────────────────────────────
 
-/** What a school's preview reads: the school the form holds. */
-const schoolShown = { school: value(EDUCATION.school) };
+/** What a school's form reads right before Save, and what it must read: every field the call sets. */
+const schoolShown = (school: School): Shown =>
+  allShown([
+    shown("school", typed(EDUCATION.school), school.school),
+    shown("degree", typed(EDUCATION.degree), school.degree),
+    shown("field_of_study", typed(EDUCATION.field), school.field_of_study),
+    shown("grade", typed(EDUCATION.grade), school.grade),
+    shown("activities", typed(EDUCATION.activities), school.activities),
+    shown("description", typed(EDUCATION.description), school.description),
+    dateShown("start", EDUCATION.startMonth, EDUCATION.startYear, school.start),
+    dateShown("end", EDUCATION.endMonth, EDUCATION.endYear, school.end),
+  ]);
 
 /** What a school's change says, field by field, the school aside. */
 export const schoolDetails = (school: School) => [
@@ -201,7 +241,7 @@ const schoolSteps = (school: School, ms: number): Step[] => [
 
 export const addSchool = (
   vanity: string,
-  input: typeof previewAddEducationByForm.input.Type,
+  input: typeof previewAddEducation.input.Type,
   shared: boolean,
   ms: number
 ): Change => {
@@ -210,32 +250,35 @@ export const addSchool = (
     ...said(input.start, (v) => `start ${when(v)}`),
   ];
   return {
-    acts: [
-      ...schoolSteps(input, ms),
-      ...shareSteps(input.share_with_network, shared),
-      ...save(ms),
-    ],
+    ...save(ms),
     change: `Add the school ${quoted(input.school)} to the LinkedIn education${rest.length === 0 ? "" : `, with ${listed(rest)}`}, ${sharing(input.share_with_network)}`,
+    heard: { field: "share" },
     open: [
       go(formPath(vanity, "education")),
       appears(EDUCATION.school, ms),
       appears(SHARE, ms),
     ],
-    shows: { ...schoolShown, ...shareShown },
+    prepare: [
+      ...schoolSteps(input, ms),
+      ...shareSteps(input.share_with_network, shared),
+    ],
+    terms: allShown([schoolShown(input), shareShown(input.share_with_network)]),
   };
 };
 
 export const editSchool = (
   vanity: string,
   input: typeof previewEditEducation.input.Type,
-  shown: { readonly school: string | null },
+  sent: { readonly school: string | null },
   ms: number
 ): Change => ({
-  acts: [...schoolSteps(input, ms), ...save(ms)],
-  change: `Change ${entry("LinkedIn education", input.id, [shown.school])}: ${listed(schoolChanges(input))}`,
+  ...save(ms),
+  change: `Change ${entry("LinkedIn education", input.id, [sent.school])}: ${listed(schoolChanges(input))}${seenBy(input.audience)}`,
+  heard: { stated: input.audience },
   open: [
     go(formPath(vanity, "education", input.id)),
     appears(EDUCATION.school, ms),
   ],
-  shows: schoolShown,
+  prepare: schoolSteps(input, ms),
+  terms: schoolShown(input),
 });

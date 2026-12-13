@@ -1,20 +1,16 @@
-// Every function the worker serves, once: the worker and its tests serve this. Adding a role or a
-// school is refused (refusals.ts); functionsAddingByForm also serves the form path, under ids of
-// its own, for the tests that prove that path on its own.
+// Every function the worker serves, once: the worker and its tests serve this.
 import { Layer } from "effect";
 import { serve } from "iii-effect";
 
 import {
-  addEducationByFormLive,
-  addExperienceByFormLive,
-  previewAddEducationByFormLive,
-  previewAddExperienceByFormLive,
-} from "./by-form.ts";
-import {
+  addEducationLive,
+  addExperienceLive,
   addFeaturedLive,
   addSkillLive,
   editEducationLive,
   editExperienceLive,
+  previewAddEducationLive,
+  previewAddExperienceLive,
   previewAddFeaturedLive,
   previewAddSkillLive,
   previewEditEducationLive,
@@ -36,23 +32,26 @@ import {
 } from "./changes.ts";
 import { describes } from "./describe.ts";
 import { getProfileLive } from "./profile.ts";
-import { addsRefused, refusals } from "./refusals.ts";
+import { refusals } from "./refusals.ts";
 
 /** Everything the worker serves. */
 export const functions = Layer.mergeAll(
   describes,
   refusals,
-  addsRefused,
   serve(
     getProfileLive,
     previewSetHeadlineLive,
     setHeadlineLive,
     previewSetAboutLive,
     setAboutLive,
+    previewAddExperienceLive,
+    addExperienceLive,
     previewEditExperienceLive,
     editExperienceLive,
     previewRemoveExperienceLive,
     removeExperienceLive,
+    previewAddEducationLive,
+    addEducationLive,
     previewEditEducationLive,
     editEducationLive,
     previewRemoveEducationLive,
@@ -67,16 +66,5 @@ export const functions = Layer.mergeAll(
     addFeaturedLive,
     previewRemoveFeaturedLive,
     removeFeaturedLive
-  )
-);
-
-/** The same, with the form path for adding a role or a school served beside the refusals. */
-export const functionsAddingByForm = Layer.merge(
-  functions,
-  serve(
-    previewAddExperienceByFormLive,
-    addExperienceByFormLive,
-    previewAddEducationByFormLive,
-    addEducationByFormLive
   )
 );
