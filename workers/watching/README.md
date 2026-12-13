@@ -54,7 +54,7 @@ Entry `watching` in iii's configuration worker, changed with `configuration::set
 | `watching::watched::set` | Marks an item watched or not in the service | `NotOffered`, `NotPossible`, `ServiceFailed`, `NoProvider` |
 | `watching::history::record` | Keeps a play, or moves one on | `HistoryUnavailable` |
 | `watching::history::list`, `watching::history::get` | The history, newest first, filtered; one play | `NoSuchPlay`, `HistoryUnavailable` |
-| `watching::history::correct`, `watching::history::forget` | Change a play; take it out for good | `NoSuchPlay`, `HistoryUnavailable` |
+| `watching::history::correct`, `watching::history::forget` | Change a play; leave it out of every read (it stays on disk: see [Forgetting a play](#forgetting-a-play)) | `NoSuchPlay`, `HistoryUnavailable` |
 | `watching::history::import` | Read a service's own history into this one, 1000 plays a call unless `most` says otherwise | `NotOffered`, `NotPossible`, `ServiceFailed`, `NoProvider`, `HistoryUnavailable` |
 | `watching::on-watch` | The event raised at most once for each change to the history |  |
 
@@ -88,6 +88,16 @@ Otherwise it is a new play. The look and the write are one transaction, so two r
 - `viewer` keeps people apart: a service whose plays of more than one person reach the engine sets it uniquely per person (Plex: server id and user id). Plays without one are the engine owner's.
 - A correction that moves a play to another service, or its times to another day while it is still being reported, can leave later reports of it unmatched: correct a play once it has ended.
 - It lives in one table, `watching_plays`, made at start if missing.
+
+### Forgetting a play
+
+`watching::history::forget` deletes nothing. It sets `forgotten` on the play's row in `watching_plays`: the row stays in the database with its item, times, device and viewer, and every read leaves it out. It is kept so the play stays gone: a later report of the same viewing, from a service following plays live or from an import of the service's history, joins the forgotten row instead of making a new play.
+
+Erasing a play for good takes more than this worker does:
+
+1. Remove it from the service's own history first, in the service's app. Once its row is gone, the next import or look brings it back as a new play.
+2. Delete its row from `watching_plays` in the database the `database` worker's connection points at, then have the database rewrite the freed space (`VACUUM` on SQLite): a deleted row can stay readable in the file until then.
+3. Deal with the copies outside the table: backups or snapshots of that database, and whatever observers of `watching::on-watch` kept, since each event raised for the play carried its item. The engine's traces hold no payloads (see [Observability](#observability)), and its wide events only the play's id.
 
 ## Adding a service
 

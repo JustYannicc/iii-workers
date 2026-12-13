@@ -13,6 +13,7 @@ rules:
   - "!plex::on-config-change"
   - "!plex::on-play"
   - "!plex::webhook"
+  - "!plex::on-account-changed"
   - plex::sessions::list
   - plex::libraries::list
   - plex::library-items::list

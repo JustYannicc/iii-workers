@@ -181,7 +181,7 @@ export type PlayEvent = typeof PlayEvent.Type;
 
 export const checkPlays = defineFunction({
   description:
-    "Looks at the Plex server now: records what plays and what finished in the watch history (watching::history::record) and raises plex::on-play for each change. It runs by itself every poll_seconds.",
+    "Looks at the Plex server now: records what plays and what finished in the watch history (watching::history::record) and raises plex::on-play for each change. It runs by itself every poll_seconds while a Plex server account is connected.",
   error: Failure,
   id: "plex::plays::check",
   input: Schema.Struct({}),
@@ -214,6 +214,29 @@ export const onPlay = defineFunction({
   input: PlayEvent,
   output: PlayEvent,
   private: true,
+});
+
+export const onAccountChanged = defineFunction({
+  description:
+    "Starts or stops following when a Plex server account is connected or removed in connect. It observes connect::accounts::on-changed; agents do not call it.",
+  id: "plex::on-account-changed",
+  // What of connect's AccountEvent it reads; the rest of the event is left out.
+  input: Schema.Struct({
+    input: Schema.Struct({
+      account: Schema.String,
+      service: Schema.String,
+      status: Schema.String,
+    }),
+  }),
+  internal: true,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    following: Schema.Boolean.annotate({
+      description: "Whether a Plex server account is connected now.",
+    }),
+  }),
+  // Not private: the engine refuses to deliver an observation to a private function. Agents are
+  // denied it in iii-permissions.yaml.
 });
 
 export const WEBHOOK_PATH = "/plex/webhook";

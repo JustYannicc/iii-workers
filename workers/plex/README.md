@@ -40,7 +40,7 @@ iii call connect::accounts::link service=plex-tv secret=secret://PLEX_TOKEN
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `poll_seconds` | `30` | How often the server is asked what plays now and what finished; `0` stops following |
+| `poll_seconds` | `30` | How often the server is asked what plays now and what finished, while a Plex server account is connected in connect; `0` stops following. Without one nothing is asked and nothing is logged: the worker hears of a new one from connect's `connect::accounts::on-changed`. A server that does not answer is asked half as often after each miss, down to once every 30 minutes |
 | `users` | `[]` | Whose plays are followed, by Plex user id or name (names are looked up in the server's accounts); empty for the server's owner only. Each user's plays stay apart in the history (`viewer` is the server's id and the user's) |
 | `account` | `""` | Which linked account's server is followed; empty for the default |
 | `catch_up_hours` | `24` | At start, how far back the server's history is read, for plays made while the worker was away; one look reads at most 5000 plays, and `watching::history::import` reads more |
@@ -102,7 +102,7 @@ Behind `watching` (internal, called through the layer as `plex::watching::…`):
 
 Through the API: 16, of which the live TV row refuses with `NotOffered`. Needs another route: 3. Not possible: 2.
 
-Two events: `plex::on-play` here, and `watching::on-watch`, raised at most once for each change the followed plays make to the watch history. Both are signals of the moment, not content events (see what [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching#adding-a-service) says of events): `plex::on-play` is raised when a look at the server (every `poll_seconds`, or the webhook) sees a followed play start, change state or end, even when recording it in the history failed; a change between two looks is not seen, and a raise that fails is logged, not repeated. What it has seen is kept in memory, so after a restart plays still running are raised again and plays that ended meanwhile raise no `stopped`. The plays, not their pauses, are kept in the watch history.
+Two events: `plex::on-play` here, and `watching::on-watch`, raised at most once for each change the followed plays make to the watch history. Both are signals of the moment, not content events (see what [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching#adding-a-service) says of events): `plex::on-play` is raised when a look at the server (every `poll_seconds` while a server account is connected, or the webhook) sees a followed play start, change state or end, even when recording it in the history failed; a change between two looks is not seen, and a raise that fails is logged, not repeated. What it has seen is kept in memory, so after a restart plays still running are raised again and plays that ended meanwhile raise no `stopped`. The plays, not their pauses, are kept in the watch history.
 
 ## Failures
 
