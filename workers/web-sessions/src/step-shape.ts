@@ -240,31 +240,49 @@ export const acts = (step: Step): boolean =>
   (step.do === "json" && step.method !== "GET") ||
   (step.do === "go" && step.commits === true);
 
-/** A preview's digest, as a run returned it. */
-const Digest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u));
+/**
+ * The person's approval of a write, as person-approval's proof carries it, put on the run by the
+ * kit's approvedWrite (never by hand): the function they approved, the arguments they approved,
+ * and what each preview must show, rebuilt from those arguments. web-sessions checks it before
+ * anything is sent and goes past each preview only if the page reads exactly what it says.
+ */
+export const Approval = Schema.Struct({
+  account: Schema.NonEmptyString.annotate({
+    description:
+      "The account the approval is for: a run as another account is refused before anything is sent",
+  }),
+  arguments: Schema.Json.annotate({
+    description: "The arguments the person approved, as the proof carries them",
+  }),
+  audience: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({
+      description:
+        "Who can see what a send publishes, where the page does not show it: one of the arguments",
+    })
+  ),
+  contract: Schema.Struct({
+    id: Schema.NonEmptyString,
+    on_behalf: Schema.Literals(["spends", "sends", "acts_physically"]),
+  }).annotate({
+    description:
+      "The function the person approved, one of the calling worker's own, and its mark",
+  }),
+  nonce: Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/u)).annotate({
+    description:
+      "Spent right before the commit acts: the write runs once, and a run with one already spent is refused with nothing done",
+  }),
+  shows: Schema.Record(Schema.String, Schema.Json).annotate({
+    description:
+      "What each preview must read, by its `as`: facts among the approved arguments",
+  }),
+});
+export type Approval = typeof Approval.Type;
 
 /** Whether a run only reads, or changes something in the person's name, and what. */
 export const Intent = Schema.Union([
   Schema.Literal("read"),
   Schema.Struct({
-    approved: Schema.optionalKey(
-      Schema.Record(Schema.String, Digest).annotate({
-        description:
-          "The digest of what each preview must show, by its `as`, made with the kit's approvedWrite (digestOf) from the facts the person approved, the same steps and the same words. The run goes on past the preview only if the page shows exactly that. It proves only what the page shows, not that a person approved it: the calling service worker passes it only after a person's recorded allow for exactly those facts, used once",
-      })
-    ),
-    nonce: Schema.optionalKey(
-      Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/u)).annotate({
-        description:
-          "Set by the kit's approvedWrite, never by hand: an approved write runs once. web-sessions spends it right before the commit acts, and a run with one already spent is refused with nothing done",
-      })
-    ),
-    legacy: Schema.optionalKey(
-      Schema.Literal(true).annotate({
-        description:
-          "A write of a service worker still on the old path (named in check:worker's list, which only shrinks): its steps mark no commit, an unapproved run stops before its first acting step, and the run's answer carries each preview's digest. Going away: see web-sessions' README",
-      })
-    ),
+    approval: Schema.optionalKey(Approval),
     write: Schema.NonEmptyString.annotate({
       description:
         "Exactly what will happen, as a person would confirm it: 'Order 3 items for USD 42.10, delivery Friday'",
@@ -272,7 +290,3 @@ export const Intent = Schema.Union([
   }),
 ]);
 export type Intent = typeof Intent.Type;
-
-/** Whether a run is a write still on the old path. */
-export const onOldPath = (intent: Intent): boolean =>
-  intent !== "read" && intent.legacy === true;

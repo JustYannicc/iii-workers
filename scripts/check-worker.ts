@@ -41,7 +41,7 @@ import { importsOf as importsIn } from "./source-tree.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
 import { tracePayloadProblems } from "./trace-payloads.ts";
 import { jsonWriteProblems } from "./web-json.ts";
-import { legacyProblems } from "./web-sessions-legacy.ts";
+import { kitProblems } from "./web-sessions-kit.ts";
 import {
   actsFor,
   calleeMarks,
@@ -421,7 +421,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...tracePayloadProblems(sources),
     ...(PARAMS_PATHS.has(name) ? requestPathProblems(sources) : []),
     ...jsonWriteProblems(name, acts, sources),
-    ...legacyProblems(name, sources),
+    ...kitProblems(name, sources),
     ...standInImports(dir),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),
     ...skillProblems(skill, name, registered),

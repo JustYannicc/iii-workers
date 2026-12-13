@@ -22,10 +22,10 @@ import type {
 } from "./contracts.ts";
 import { json } from "./json-step.ts";
 import { Pace } from "./pace.ts";
-import { atPreview, digestOf } from "./preview.ts";
+import { atPreview } from "./preview.ts";
 import { pageUrl } from "./rules.ts";
 import { inspect } from "./session.ts";
-import { acts, commitsAt, onOldPath, termFields } from "./step-shape.ts";
+import { acts, commitsAt, termFields } from "./step-shape.ts";
 import type { Saved } from "./store.ts";
 import { withhold } from "./withhold.ts";
 
@@ -443,7 +443,7 @@ const asCommitted = (
 };
 
 /**
- * Every read, preview and json step's result under its `as`, each preview's digest, and whether
+ * Every read, preview and json step's result under its `as`, and whether
  * the run stopped at a preview that waits for the person's approval.
  */
 export const runSteps = (
@@ -461,7 +461,6 @@ export const runSteps = (
   Effect.gen(function* run() {
     const pace = yield* Pace;
     const results: Record<string, Schema.Json> = {};
-    const previews: Record<string, string> = {};
     const r: Run = {
       account,
       changed: (index, expected) =>
@@ -475,9 +474,6 @@ export const runSteps = (
       take: pace.turn(site.id, account, turn.gapMs, turn.mostWaitMs),
     };
     const [commit] = commitsAt(steps);
-    // Where an unapproved run stops: before the commit, or on the old path before the first step
-    // that acts, as it did before commits were marked.
-    const stopAt = onOldPath(intent) ? steps.findIndex(acts) : commit;
     const acting: Acting = { acted: false, steps: [] };
     // A preview without an approval stops the run before its committing step, after every
     // preview has been read: the person is shown all of them (the items and the total) at once.
@@ -486,8 +482,8 @@ export const runSteps = (
     let before: ReadBefore | undefined;
     for (const [index, step] of steps.entries()) {
       // Steps before the commit (building the cart) run, and are read by the previews after them.
-      if (waiting.stop && index === stopAt) {
-        return { previews, results, stopped: true };
+      if (waiting.stop && index === commit) {
+        return { results, stopped: true };
       }
       if (step.do !== "go") {
         yield* stillOnSite(r).pipe(
@@ -531,16 +527,13 @@ export const runSteps = (
         before = { path: seen.path, step, value: result.value };
       }
       if (result.preview === true) {
-        const digest = digestOf({
-          account,
-          as: result.as,
-          site: site.id,
-          steps,
-          value: result.value,
-          write: intent === "read" ? "" : intent.write,
-        });
-        previews[result.as] = digest;
-        const next = atPreview(intent, site.id, index + 1, result.as, digest);
+        const next = atPreview(
+          intent,
+          site.id,
+          index + 1,
+          result.as,
+          result.value
+        );
         if (next === "stop") {
           waiting.stop = true;
         } else if (next !== "go") {
@@ -548,5 +541,5 @@ export const runSteps = (
         }
       }
     }
-    return { previews, results, stopped: waiting.stop };
+    return { results, stopped: waiting.stop };
   });

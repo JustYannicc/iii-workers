@@ -425,9 +425,8 @@ await test("sets the headline in two calls with the same input: its preview, whi
   const { intent } = only(save);
   assert.ok(intent !== "read");
   assert.equal(intent.write, sentence);
-  assert.equal(intent.legacy, undefined, "never web-sessions' old path");
-  assert.deepEqual(Object.keys(intent.approved ?? {}), [preview.as]);
-  assert.match(intent.approved?.[preview.as] ?? "", /^[0-9a-f]{64}$/u);
+  assert.deepEqual(Object.keys(intent.approval?.shows ?? {}), [preview.as]);
+  assert.match(intent.approval?.nonce ?? "", /^[0-9a-f]{32}$/u);
   // The allow is spent once: the same call again is refused, and nothing more is sent.
   assert.equal(
     refusedFor(await h.go(call(setHeadline, input, fromSession))),
@@ -1207,7 +1206,6 @@ await test("every change fills its form, reads it right before the one step that
       assert.deepEqual(saved.steps, steps, first.change);
       assert.ok(saved.intent !== "read");
       assert.equal(saved.intent.write, first.change);
-      assert.equal(saved.intent.legacy, undefined, first.change);
     })
   );
 });
@@ -1241,7 +1239,7 @@ const maybeDone = new MaybeDone({
 /** web-sessions where Save acts and the run fails after it, with the profile's top showing `headline`. */
 const afterSave =
   (headline: string) => (input: RunInput, plain: typeof plainAnswer) => {
-    if (input.intent !== "read" && input.intent.approved !== undefined) {
+    if (input.intent !== "read" && input.intent.approval !== undefined) {
       return Effect.fail(maybeDone);
     }
     if (input.steps.some((s) => s.do === "read" && s.as === "top")) {

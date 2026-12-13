@@ -9,9 +9,8 @@ import type { IIIWorker } from "iii-effect";
 import { stateSwap } from "iii-effect/state";
 
 import { freshNonce } from "./approval.ts";
-import { NotAllowed, SiteUnavailable } from "./contracts.ts";
+import { SiteUnavailable } from "./contracts.ts";
 import type { Intent } from "./contracts.ts";
-import { onOldPath } from "./step-shape.ts";
 
 const SPENT = "web-sessions.spent";
 
@@ -47,22 +46,13 @@ export const spend = (site: string, account: string, nonce: string) =>
   });
 
 /**
- * The spend a run makes at its commit: none for a read, an unapproved write or the old path; for
- * an approved write, its nonce, or NotAllowed when it has none.
+ * The spend a run makes at its commit: none for a read or an unapproved write; for an approved
+ * write, its approval's nonce.
  */
 export const spendingOf = (site: string, account: string, intent: Intent) =>
   Effect.gen(function* spending() {
-    const approved =
-      intent !== "read" && !onOldPath(intent) && intent.approved !== undefined;
-    if (!approved) {
+    if (intent === "read" || intent.approval === undefined) {
       return Option.none<Effect.Effect<boolean, SiteUnavailable>>();
     }
-    if (intent.nonce === undefined) {
-      return yield* new NotAllowed({
-        reason:
-          "an approved write carries the nonce approvedWrite gave it, so it runs once; build it with approvedWrite",
-        site,
-      });
-    }
-    return Option.some(yield* spend(site, account, intent.nonce));
+    return Option.some(yield* spend(site, account, intent.approval.nonce));
   });

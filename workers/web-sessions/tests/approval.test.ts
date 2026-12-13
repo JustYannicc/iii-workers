@@ -133,66 +133,6 @@ const placeWithCopyLive = implement(placeWithCopy, (order) =>
   })
 );
 
-/** The same order on web-sessions' old write path, as audible, linkedin and luma write it still. */
-const placeOldPath = defineFunction({
-  approvalDescribe: "stand-in-shop::orders::old::describe",
-  description: "Places the cart's order on the old write path.",
-  error: NeedsPersonApproval,
-  id: "stand-in-shop::orders::old",
-  input: Order,
-  onBehalf: "spends",
-  output: Ended,
-});
-
-/** The old path's steps: a preview before the first step that acts, and no commit marked. */
-const oldSteps: readonly Step[] = [
-  { do: "go", path: "/cart" },
-  {
-    as: "order",
-    do: "preview",
-    each: ".cart-item",
-    fields: { name: { css: ".name" }, price: { css: ".price" } },
-  },
-  { do: "click", target: { text: "Checkout" } },
-];
-
-/** Its preview run: stops at the preview and hands back the digests. */
-const oldPreview = (order: typeof Order.Type) =>
-  shop.run({
-    account,
-    intent: { legacy: true, write: wordsFor(order) },
-    steps: oldSteps,
-  });
-
-const ended = <A, E extends { readonly _tag: string }, R>(
-  run: Effect.Effect<A, E, R>
-) =>
-  run.pipe(
-    Effect.result,
-    Effect.map((r) => ({
-      ended: r._tag === "Success" ? "ok" : r.failure._tag,
-    }))
-  );
-
-const placeOldPathLive = implement(placeOldPath, (order) =>
-  Effect.gen(function* place() {
-    const proof = yield* requirePersonApproval(placeOldPath);
-    const { previews } = yield* oldPreview(order).pipe(Effect.orDie);
-    return yield* ended(
-      shop.run({
-        account,
-        intent: {
-          approved: previews ?? {},
-          legacy: true,
-          proof,
-          write: wordsFor(order),
-        },
-        steps: oldSteps,
-      })
-    );
-  })
-);
-
 /** One engine: web-sessions, the gate stand-in and the shop's functions; calls from the harness. */
 const engine = (gate: GateStandIn) =>
   harness({
@@ -200,7 +140,6 @@ const engine = (gate: GateStandIn) =>
     functions: serve(
       placeOrderLive,
       placeWithCopyLive,
-      placeOldPathLive,
       gate.consume,
       engineInfo(true)
     ),
@@ -292,47 +231,6 @@ await test("the page must show only what the person approved: a fact from elsewh
   );
   assert.ok(result._tag === "Failure");
   assert.equal(result.failure._tag, "NotAllowed");
-});
-
-await test("the old path still takes a person's allow: the proof its handler asked for goes up to the bank", async () => {
-  const gate = new GateStandIn();
-  gate.allow(placeOldPath, cart, "s_1");
-  const { answer, clicked } = await spendAs(
-    gate,
-    call(placeOldPath, cart, session)
-  );
-  assert.ok(answer._tag === "Success", JSON.stringify(answer));
-  assert.deepEqual(
-    { ended: answer.success.ended, clicked },
-    { clicked: 1, ended: "NeedsPerson" }
-  );
-});
-
-await test("an old-path write that acts without the proof its handler asked for is refused before web-sessions runs it", async () => {
-  const { answer, clicked } = await spendAs(
-    new GateStandIn(),
-    asWorker(
-      Effect.gen(function* oldWithout() {
-        const { previews } = yield* oldPreview(cart);
-        return yield* ended(
-          shop.run({
-            account,
-            intent: {
-              approved: previews ?? {},
-              legacy: true,
-              write: wordsFor(cart),
-            },
-            steps: oldSteps,
-          })
-        );
-      })
-    )
-  );
-  assert.ok(answer._tag === "Success", JSON.stringify(answer));
-  assert.deepEqual(
-    { ended: answer.success.ended, clicked },
-    { clicked: 0, ended: "NotAllowed" }
-  );
 });
 
 await site.close();

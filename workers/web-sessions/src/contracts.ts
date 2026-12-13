@@ -87,12 +87,6 @@ export const run = defineFunction({
   }),
   output: Schema.Struct({
     account: Schema.String,
-    previews: Schema.optionalKey(
-      Schema.Record(Schema.String, Schema.String).annotate({
-        description:
-          "For a write on the old path only (intent.legacy): each preview's digest, by its `as`. A write on the new path is built with approvedWrite, and its run answers none",
-      })
-    ),
     results: Results,
     stopped: Schema.optionalKey(
       Schema.Literal("preview").annotate({

@@ -4,7 +4,7 @@
 // whom it goes) last, as the step right before the commit, so what was read is what is committed.
 // Steps that build the cart come before it, are read by it, and only prepare.
 import type { Intent, Step } from "./contracts.ts";
-import { acts, commitsAt, onOldPath, termFields } from "./step-shape.ts";
+import { acts, commitsAt, termFields } from "./step-shape.ts";
 
 /** Whether a preview names what a spend pays, to whom a send goes, or what it publishes. */
 const namesTerms = (step: Step) => termFields(step).length > 0;
@@ -75,13 +75,6 @@ export const stepsRefusal = (
   const first = steps.findIndex(acts);
   if (first !== -1 && intent === "read") {
     return `step ${first + 1} (${steps[first]?.do}) acts on the site; a read run only goes to pages, reads, previews, expects, waits and calls GET endpoints`;
-  }
-  // A write on the old path keeps main's rule from before: a preview before its first acting step.
-  if (onOldPath(intent)) {
-    return first !== -1 &&
-      !steps.slice(0, first).some((step) => step.do === "preview")
-      ? `a write run shows the person a preview before its first acting step (step ${first + 1})`
-      : undefined;
   }
   // A run that acts, or that marks a step as its commit, is held to the write's rules.
   const refused =

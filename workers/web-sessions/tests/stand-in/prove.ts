@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { Effect, Schema } from "effect";
 import { call, defineFunction, layer } from "iii-effect";
 
-import { approvedIntent } from "../../src/approval.ts";
+import { approvedIntent, freshNonce } from "../../src/approval.ts";
 import {
   check,
   download,
@@ -238,7 +238,20 @@ const proof = Effect.gen(function* prove() {
       {
         ...as,
         intent: {
-          approved: { order: "0".repeat(64) },
+          // Coherent, but for other prices than the page shows.
+          approval: {
+            account: "personal",
+            arguments: { pays: { amount: "0.99", currency: "USD" } },
+            contract: {
+              id: "stand-in-shop::orders::place",
+              on_behalf: "spends" as const,
+            },
+            nonce: freshNonce(),
+            shows: {
+              order: [],
+              pays: { amount: "0.99", currency: "USD" },
+            },
+          },
           write: "Order 2 items for USD 4.80",
         },
         steps: order,

@@ -35,12 +35,7 @@ export {
 } from "./contracts.ts";
 export type { Field, Intent, Site, Step, Target } from "./contracts.ts";
 export type { ApprovedJson, ApprovedJsonIntent } from "./approved-json.ts";
-export type {
-  ApprovedIntent,
-  ApprovedWrite,
-  KitIntent,
-  LegacyIntent,
-} from "./approval.ts";
+export type { ApprovedIntent, ApprovedWrite, KitIntent } from "./approval.ts";
 
 /** A result that is not what the service worker expected: its schema or the site changed. */
 export class UnexpectedPage extends Schema.TaggedError<UnexpectedPage>()(
@@ -69,7 +64,7 @@ export const defineSite = (site: Site) => ({
     /** How long to wait for web-sessions' answer, when a run's worst case is longer than the engine's default. */
     options?: CallOptions
   ) =>
-    wireIntent(site.id, input.intent).pipe(
+    wireIntent(site.id, input.intent, input).pipe(
       Effect.flatMap((intent) =>
         call(run, { ...input, intent, site: site.id }, options)
       )
