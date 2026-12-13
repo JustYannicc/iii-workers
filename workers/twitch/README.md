@@ -297,4 +297,5 @@ Each has a `<function>::describe` that says in one line what the person approves
 | `src/contracts-refusals.ts`, `src/contracts-purchases.ts`, `src/contracts-site.ts`, `src/refusals.ts`, `src/approval-lines.ts`, `src/routes.ts` | What needs another route, refusing with it: following, chat and whispers, predictions and points; what the person buys and claims; what else twitch.tv does |
 | `src/watching.ts` | Twitch behind the watching layer |
 | `src/settings.ts` | The settings |
+| `live/` | The events' proof on a scratch engine: a stand-in for connect and Twitch, a subscriber that knows only the two events, restarts of each side and of the engine, and a raise that never answers given up once. `III_URL=… node workers/twitch/live/events.ts`; with `ENGINE_STOP` and `ENGINE_START` set to shell commands it also restarts the engine |
 | `tests/` | Everything against a stand-in for connect and Twitch, and behind watching's own router (`watching/testing`) |
