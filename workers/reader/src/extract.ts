@@ -37,31 +37,31 @@ const BOT_BODY =
 const CONSENT_TITLE =
   /before you continue|cookie (?:consent|settings|preferences|policy)|your privacy (?:choices|settings)|privacy (?:settings|choices)|zustimmung|einwilligung|datenschutzeinstellungen/iu;
 const CONSENT_ADDRESS = /\/(?:consent|zustimmung|gdpr-consent)(?:\/|$)/iu;
-// A sign-in page says it is one (its title or its address) and asks for a password (a password
-// field, the word, or both title and address): a site's own password box beside a short article,
-// or a short article about signing in, is not enough alone.
+// A sign-in page is told by where it is, not by what it talks about: a password field at a sign-in
+// address (a site sends a reader there to sign in), or a sign-in host with a sign-in title (a
+// form drawn by script has no field yet). A title alone, a password box in a site's header, or a
+// short page about signing in is read: refusing a readable page costs more than missing a wall,
+// which comes back with a warning that it may need a sign-in.
 const SIGN_IN_TITLE =
-  /\b(?:sign[ -]?in|log[ -]?in|anmelden|einloggen|se connecter|connexion|iniciar sesi[oó]n|accedi)\b/iu;
-const SIGN_IN_ADDRESS =
-  /\/(?:log-?in|sign-?in|auth|sso|session\/new|users\/sign_in|accounts?\/login)(?:\/|$)/iu;
-const PASSWORD_FIELD = /<input\b[^>]*\btype\s*=\s*["']?password\b/iu;
-const PASSWORD_WORD = /\bpassword\b|passwort|mot de passe|contrase[ñn]a/iu;
+  /\b(?:sign[ -]?in|log[ -]?in|anmelden|einloggen|se connecter|iniciar sesi[oó]n|accedi|inloggen)\b/iu;
+const SIGN_IN_PATH =
+  /(?:^|\/)(?:wp-)?(?:log[-_]?in|sign[-_]?in|servicelogin|sso)(?:\.\w+)?(?:\/|$)|\/session\/new(?:\/|$)|\/(?:users|members|admins|accounts?)\/(?:sign_in|login)(?:\/|$)/iu;
+const SIGN_IN_HOST = /^(?:login|signin|auth|accounts|sso)\./iu;
 
 /** Whether a short page is a sign-in page, by the rule above. */
 const signIn = (
-  html: string,
-  markdown: string,
+  hasPasswordField: boolean,
   title: string | null,
   address: URL | undefined
 ): boolean => {
-  const titled = SIGN_IN_TITLE.test(title ?? "");
-  const addressed =
-    address !== undefined && SIGN_IN_ADDRESS.test(address.pathname);
+  if (address === undefined) {
+    return false;
+  }
+  const atHost = SIGN_IN_HOST.test(address.hostname);
+  const atPath = SIGN_IN_PATH.test(address.pathname);
   return (
-    (titled || addressed) &&
-    (PASSWORD_FIELD.test(html) ||
-      PASSWORD_WORD.test(markdown) ||
-      (titled && addressed))
+    (hasPasswordField && (atPath || atHost)) ||
+    (atHost && SIGN_IN_TITLE.test(title ?? ""))
   );
 };
 
@@ -137,6 +137,10 @@ export const extract = (
     try: async () => {
       const document = parse(html);
       // Read before defuddle rewrites the document.
+      // Read from the parsed document, never by pattern over the raw HTML, which a page could
+      // make slow.
+      const hasPasswordField =
+        document.querySelector('input[type="password" i]') !== null;
       const media =
         meta(document, "og:type").startsWith("video") ||
         meta(document, "og:video") !== "" ||
@@ -165,7 +169,7 @@ export const extract = (
               CONSENT_ADDRESS.test(address.pathname)))
         ) {
           wall = "consent wall";
-        } else if (signIn(html, markdown, title, address)) {
+        } else if (signIn(hasPasswordField, title, address)) {
           wall = "sign-in page";
         }
       }

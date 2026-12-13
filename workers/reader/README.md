@@ -121,7 +121,7 @@ A read that fails does so with `ReadFailed`: a `reason` to branch on, a `message
 | `not_a_link` | The input is not an http(s) address. The reader does not search. |
 | `blocked_address` | The link, or a redirect on its way, points at the reader's host, a private network or a tailnet address. |
 | `not_found` | The site says there is nothing there, or the name does not exist. |
-| `refused` | A sign-in page, a bot check, a consent wall, a rate limit or another refusal (HTTP 4xx) that the reader did not get past. A sign-in page is a short page whose title or address says sign-in and that asks for a password (a password field or the word), or whose title and address both say it; a short page it cannot place comes back with a warning that it may need a sign-in. |
+| `refused` | A sign-in page, a bot check, a consent wall, a rate limit or another refusal (HTTP 4xx) that the reader did not get past. A sign-in page is a short page with a password field at a sign-in address (`/login`, `/signin`, `/users/sign_in`, `wp-login.php` and the like) or host (`login.`, `accounts.`, `sso.` and the like), or at such a host under a sign-in title. A title alone, a site's own password box beside a short article, or a short page about signing in is read: a short page it cannot place comes back with a warning that it may need a sign-in. |
 | `no_text` | It was opened and holds nothing to read: a scan, a video without speech, a live stream. |
 | `too_large` | Larger than `maxDownloadMb`, or audio longer than the media worker's `maxAudioMinutes`. |
 | `timeout` | It did not answer in time. |
@@ -148,6 +148,21 @@ It is for `web` alone, and never looser than `web`'s own address guard:
 With `offset` (a `web` with `page_reader` forwards it), the answer is a window of the body one answer gives, the heading and the reader's text: it starts `offset` bytes of UTF-8 in and holds at most `max_bytes` bytes, both ends on character boundaries, as `web` cuts its own windows (a `max_bytes` smaller than one character gets the character whole, which `web` keeps, so the paging moves on), and has `next_offset` while the text goes on, or null at its end. Its offsets count in the reader's text, not the plain fetch's; `web` marks its answers `page_reader: true`. Later windows are kept to the text of the first as far as the reader can tell: it remembers what it gave `web` for each link (the read, or its note about a video), the last 10,000 links, until it restarts, and forgets a link when it passes its first window. Past the first window, a link it gave nothing for was `web`'s own from the first window and is passed; one whose read is gone, is being read again, was read again since, or fails is answered `{ ok: false, error: "failed" }`, and `web` returns an error instead of another text; a note goes on being the note. It cannot tell everything: after a restart later windows are passed, and `web`'s answers stop being marked; and since the memory is per link and `web` says neither who is calling nor whether it used an answer, another caller's first window of the same link can change what a caller already paging gets (windows of a new read, `web`'s plain fetch, or the reader's text after `web`'s), as can a reader answer that reached `web` too late to be used, and a later window asked with too little time for `web` to ask a reader at all (`timeout_ms` under about 4.3 s), which `web` fetches plainly. A caller that sees `page_reader: true` come or go reads again from 0. Without `offset`, a text longer than `max_bytes` is cut and says so.
 
 `web` must refuse this host's own addresses: stock `web` fetches loopback unless its `allow_loopback` setting is false, and through it a link would reach the engine's own ports. Set it to false. `reader::status` asks `web::fetch` for `http://127.0.0.1:0/` and reports web pages, and everything read through `web`, not ready when `web` does not refuse it, or cannot be asked.
+
+### What a caller of web::fetch does not get
+
+`web` builds the answer it returns from a fixed set of fields (`status`, `body`, `content_type`, `transformed`, `next_offset`, `redirect_chain`, `final_url`, `page_reader`, `bytes_truncated`) and drops any other the reader sends. A failure other than `timeout` makes it fall back to its plain fetch. So, through `web::fetch`:
+
+| `reader::read` gives | Through `web::fetch` |
+| --- | --- |
+| `kind`, `site`, `author`, `published`, `duration_seconds` | A line under the heading (`Video, its transcript · example.com · by … · 12 min`), not fields |
+| `paywalled`, `warnings`, `complete: false` | Quoted lines under the heading (`complete: false` always comes with a warning saying why), not fields |
+| The `ReadFailed` reason (`refused`, `no_text`, `too_large`, …) and its message | Lost: the reader passes, and `web` answers with its plain fetch (a video or audio the media worker cannot read is the exception: its note says so) |
+| `fresh: true` | No way to ask: `cache-control: no-cache` makes `web` read alone, without the reader |
+
+Carrying these as fields needs `web`'s page-reader protocol to pass them on, for instance a `reader` object on a success and the reason beside a fallback. That is a change to the `web` change offered upstream, not to this worker.
+
+On an engine where agents are denied `reader::read`, `web::fetch` has already asked the reader, so an unmarked answer that is cut, refused or thin is final from there: an agent says what came back and gives the person the link, and `reader::status` says whether a worker the reader needs is missing.
 
 ## What it needs
 

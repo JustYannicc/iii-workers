@@ -20,6 +20,7 @@ It leans on other workers of the same engine: `web` for every request, `browser`
 - A document is behind a link, not on disk: read it as above; `pdf` and `document` are for files you already hold.
 - `web::fetch` answered `error: "timeout"` with a message saying to call again, or `reader::read` said `status: "working"`: the read is still running. Call again with the same link (and `format` and `offset`), with a `timeout_ms` (`web::fetch`) or `wait_seconds` (`reader::read`) that fits your own call timeout, until the text comes. A `web::fetch` timeout that says to raise `timeout_ms` is the site being slow: raise it.
 - The answer has a `next_offset`: the text is longer than one answer. Call again with that `offset`; stop when `next_offset` is null. `web::fetch` gives `next_offset` only when the call had an `offset`. A `page_reader: true` that comes or goes between windows means read again from offset 0; if it keeps changing, read from 0 with the header `cache-control: no-cache`, which `web` reads alone, unmarked.
+- Agents are denied `reader::read` here: `web::fetch` has already asked the reader, so an unmarked answer that is cut, refused or thin is final. Say what came back (a sign-in, a refusal, a short page) and give the person the link.
 - You want to know what the reader can read here before relying on it, or a read failed with reason `unavailable`: `reader::status`.
 
 ## Boundaries
@@ -29,6 +30,7 @@ It leans on other workers of the same engine: `web` for every request, `browser`
 - It recognises no text in pictures: a scanned PDF fails with reason `no_text`, and the pictures in a post are described only when their author described them.
 - Read `warnings` and `complete` (through `web::fetch`, the quoted lines under the heading) before trusting the text. A transcript made by a speech model or from automatic captions gets names and rare words wrong; a page may not be whole.
 - `text` is the content alone. The title, the source and the date are separate fields.
+- Through `web::fetch`, kind, paywall and warnings come as lines under the heading, not fields; a failed read comes back as `web`'s plain answer without the reason; `fresh` cannot be asked for (`cache-control: no-cache` reads with `web` alone). `web` passes on only its own fields.
 - Links to the reader's own host, private networks and tailnet addresses are refused with reason `blocked_address`.
 - A failure is remembered for a short while and answered again without a new attempt; `reader::read` with `fresh: true` tries again. Do not pass `fresh` while polling a read that is `working`.
 - A profile, a search or a list on X is not a post and is read as an ordinary page, which X usually refuses.
