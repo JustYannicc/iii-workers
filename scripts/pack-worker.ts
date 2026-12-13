@@ -15,6 +15,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { build } from "esbuild";
+import type { Plugin } from "esbuild";
 
 import { pollId } from "../packages/iii-effect-adapters/src/changes.ts";
 import { configChangeId, uiContentId } from "../packages/iii-effect/src/ids.ts";
@@ -217,10 +218,51 @@ const out = path.join(dir, "build");
 rmSync(out, { force: true, recursive: true });
 mkdirSync(path.join(out, "dist"), { recursive: true });
 
+// A CommonJS module that reads a WebAssembly file beside itself (`path.join(__dirname,
+// "core_bg.wasm")`, as wasm-bindgen's Node output does) has no `__dirname` in an ES module
+// bundle. Such a module gets one that points at dist/ (`__iiiBundleDir`, from the banner), and
+// its .wasm files are copied there. No other module changes.
+const WASM_NAME = /["'`](?<file>[\w.-]+\.wasm)["'`]/gu;
+const wasmFiles = new Map<string, string>();
+const wasmBeside: Plugin = {
+  name: "wasm-beside",
+  setup: (plugin) => {
+    // esbuild runs the filter in Go, which has no `u` flag.
+    // oxlint-disable-next-line require-unicode-regexp
+    plugin.onLoad({ filter: /\.c?js$/ }, (args) => {
+      const source = readFileSync(args.path, "utf-8");
+      if (!source.includes("__dirname")) {
+        return null;
+      }
+      const beside = [...source.matchAll(WASM_NAME)].flatMap((match) => {
+        const file = match.groups?.file ?? "";
+        return existsSync(path.join(path.dirname(args.path), file))
+          ? [file]
+          : [];
+      });
+      if (beside.length === 0) {
+        return null;
+      }
+      for (const file of beside) {
+        const from = path.join(path.dirname(args.path), file);
+        const known = wasmFiles.get(file);
+        if (known !== undefined && known !== from) {
+          fail(`two bundled modules load a WebAssembly file named ${file}`);
+        }
+        wasmFiles.set(file, from);
+      }
+      return {
+        contents: `var __dirname = __iiiBundleDir;\n${source}`,
+        loader: "js",
+      };
+    });
+  },
+};
+
 // One self-contained file, so the bundle needs no install step.
 await build({
   banner: {
-    js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);",
+    js: "import { createRequire as __cr } from 'node:module'; import { fileURLToPath as __iiiPathOf } from 'node:url'; const require = __cr(import.meta.url); const __iiiBundleDir = __iiiPathOf(new URL('.', import.meta.url));",
   },
   bundle: true,
   // The views, read above: iii-effect serves them from here instead of from views/.
@@ -231,8 +273,12 @@ await build({
   format: "esm",
   outfile: path.join(out, "dist/index.js"),
   platform: "node",
+  plugins: [wasmBeside],
   target: "node24",
 });
+for (const [file, from] of wasmFiles) {
+  cpSync(from, path.join(out, "dist", file));
+}
 for (const file of ["iii.worker.yaml", "README.md"]) {
   cpSync(path.join(dir, file), path.join(out, file));
 }
