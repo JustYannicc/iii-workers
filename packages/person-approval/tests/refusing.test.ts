@@ -94,6 +94,7 @@ await test("refusing answers a refusal, never NeedsPersonApproval", () => {
     reason: "not_allowed",
   });
   // @ts-expect-error NeedsPersonApproval is not NotOffered, NotPossible or NeedsAnotherRoute.
+  // @effect-diagnostics-next-line missingEffectError:off -- the refused failure is the test; @ts-expect-error does not cover Effect's diagnostics (Effect-TS/tsgo#1101)
   refusing(order, () => approval);
   assert.deepEqual(REFUSALS, [
     "NotOffered",

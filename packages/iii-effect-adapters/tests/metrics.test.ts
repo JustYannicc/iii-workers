@@ -118,10 +118,10 @@ const run = async <A>(effect: Effect.Effect<A>) =>
               testLayer(),
               Layer.succeed(Metric.MetricRegistry, registry())
             )
-          )
+          ),
+          Layer.provideMerge(TestClock.layer())
         )
-      ),
-      Effect.provide(TestClock.layer())
+      )
     )
   );
 
@@ -238,10 +238,10 @@ await test("a name another kind already took is skipped, with one warning", asyn
               capture,
               Layer.succeed(Metric.MetricRegistry, registry())
             )
-          )
+          ),
+          Layer.provideMerge(TestClock.layer())
         )
-      ),
-      Effect.provide(TestClock.layer())
+      )
     )
   );
   assert.deepEqual(points, [

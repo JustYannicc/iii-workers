@@ -259,8 +259,12 @@ const setup = (
   const run = async <A, E>(program: Effect.Effect<A, E, IIIWorker>) =>
     await Effect.runPromise(
       program.pipe(
-        Effect.provide(layer.pipe(Layer.provideMerge(worker))),
-        Effect.provide(TestClock.layer())
+        Effect.provide(
+          layer.pipe(
+            Layer.provideMerge(worker),
+            Layer.provideMerge(TestClock.layer())
+          )
+        )
       )
     );
   return { dueWrites, emitted, reset, run, spec, tried, upstream, watching };
@@ -1102,10 +1106,10 @@ await test("a poll called while another runs is skipped, saying so", async () =>
                 observed: (id) => id === onChanged.id,
                 state: memoryState(),
               })
-            )
+            ),
+            Layer.provideMerge(TestClock.layer())
           )
-        ),
-        Effect.provide(TestClock.layer())
+        )
       );
     })
   );

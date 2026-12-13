@@ -2,9 +2,10 @@
 // Effect's own WorkflowEngine tests, run against this engine (see shim.ts).
 // Copied from https://github.com/Effect-TS/effect, packages/effect/test/workflow/WorkflowEngine.test.ts
 // at tag effect@4.2.0, under the MIT License below; the file is unchanged at effect@4.2.1.
-// Changed: the imports, and every `WorkflowEngine.layerMemory` replaced by `layerIii`, and three
-// `as const` / `!` where this repository's tsconfig checks indexed access, and reformatted; the
-// cases are otherwise Effect's.
+// Changed: the imports, and every `WorkflowEngine.layerMemory` replaced by `layerIii`, every
+// `Schema.Number` by `Schema.Finite` (this repository's type check refuses `Schema.Number`), and
+// three `as const` / `!` where this repository's tsconfig checks indexed access, and reformatted;
+// the cases are otherwise Effect's.
 /*
  * MIT License
  *
@@ -222,8 +223,8 @@ describe("WorkflowEngine", () => {
   );
 
   const IncrementWorkflow = Workflow.make("WorkflowEngine/IncrementWorkflow", {
-    payload: { value: Schema.Number },
-    success: Schema.Number,
+    payload: { value: Schema.Finite },
+    success: Schema.Finite,
     idempotencyKey: ({ value }) => String(value),
   });
 
@@ -232,8 +233,8 @@ describe("WorkflowEngine", () => {
   );
 
   class ClassWorkflow extends Workflow.make("WorkflowEngine/ClassWorkflow", {
-    payload: { value: Schema.Number },
-    success: Schema.Number,
+    payload: { value: Schema.Finite },
+    success: Schema.Finite,
     idempotencyKey: ({ value }) => String(value),
   }) {}
 
@@ -304,12 +305,12 @@ describe("WorkflowEngine", () => {
         Effect.gen(function* () {
           const Parent = Workflow.make("WorkflowEngine/FanOutParent", {
             payload: {},
-            success: Schema.Array(Schema.Number),
+            success: Schema.Array(Schema.Finite),
             idempotencyKey: () => "parent",
           });
           const Child = Workflow.make("WorkflowEngine/FanOutChild", {
-            payload: { index: Schema.Number },
-            success: Schema.Number,
+            payload: { index: Schema.Finite },
+            success: Schema.Finite,
             idempotencyKey: ({ index }) => String(index),
           });
           const started = new Set<number>();
@@ -321,7 +322,7 @@ describe("WorkflowEngine", () => {
               parentRuns++;
               return Activity.make({
                 name: "fan-out",
-                success: Schema.Array(Schema.Number),
+                success: Schema.Array(Schema.Finite),
                 execute: Effect.suspend(() => {
                   activityRuns++;
                   return Effect.forEach(
@@ -476,18 +477,18 @@ describe("WorkflowEngine", () => {
         const release = yield* Latch.make();
         const Parent = Workflow.make("WorkflowEngine/CleanupParent", {
           payload: {},
-          success: Schema.Array(Schema.Number),
+          success: Schema.Array(Schema.Finite),
           idempotencyKey: () => "parent",
         });
         const Child = Workflow.make("WorkflowEngine/CleanupChild", {
-          payload: { index: Schema.Number },
-          success: Schema.Number,
+          payload: { index: Schema.Finite },
+          success: Schema.Finite,
           idempotencyKey: ({ index }) => String(index),
         });
         const ParentLayer = Parent.toLayer(() =>
           Activity.make({
             name: "children",
-            success: Schema.Array(Schema.Number),
+            success: Schema.Array(Schema.Finite),
             execute: Effect.forEach(
               [0, 1],
               (index) => Child.execute({ index }),
@@ -612,26 +613,26 @@ describe("WorkflowEngine", () => {
         let attempts = 0;
         const Parent = Workflow.make("WorkflowEngine/InheritedCauseParent", {
           payload: {},
-          success: Schema.Number,
+          success: Schema.Finite,
           idempotencyKey: () => "parent",
         });
         const Child = Workflow.make("WorkflowEngine/InheritedCauseChild", {
           payload: {},
-          success: Schema.Number,
+          success: Schema.Finite,
           idempotencyKey: () => "child",
         }).annotate(Workflow.SuspendOnFailure, true);
         // Await from an activity, so its own result must not inherit the failure.
         const ParentLayer = Parent.toLayer(() =>
           Activity.make({
             name: "child",
-            success: Schema.Number,
+            success: Schema.Finite,
             execute: Child.execute({}),
           })
         );
         const ChildLayer = Child.toLayer(() =>
           Activity.make({
             name: "flaky",
-            success: Schema.Number,
+            success: Schema.Finite,
             execute: Effect.suspend(() =>
               ++attempts === 1 ? Effect.die("boom") : Effect.succeed(attempts)
             ),
@@ -872,12 +873,12 @@ describe("WorkflowEngine", () => {
           const started = new Set<number>();
           const Parent = Workflow.make(`WorkflowEngine/PendingParent/${mode}`, {
             payload: {},
-            success: Schema.Array(Schema.Number),
+            success: Schema.Array(Schema.Finite),
             idempotencyKey: () => "parent",
           });
           const Child = Workflow.make(`WorkflowEngine/PendingChild/${mode}`, {
-            payload: { index: Schema.Number },
-            success: Schema.Number,
+            payload: { index: Schema.Finite },
+            success: Schema.Finite,
             idempotencyKey: ({ index }) => {
               if (index === 1) {
                 if (mode === "failure")
@@ -890,7 +891,7 @@ describe("WorkflowEngine", () => {
           const ParentLayer = Parent.toLayer(() =>
             Activity.make({
               name: "children",
-              success: Schema.Array(Schema.Number),
+              success: Schema.Array(Schema.Finite),
               execute: Effect.forEach(
                 [0, 1],
                 (index) => {
@@ -1005,7 +1006,7 @@ describe("WorkflowEngine", () => {
           const Child = Workflow.make(
             `WorkflowEngine/SiblingDispatchChild/${discard}`,
             {
-              payload: { index: Schema.Number },
+              payload: { index: Schema.Finite },
               idempotencyKey: ({ index }) => String(index),
             }
           );
@@ -1110,7 +1111,7 @@ describe("WorkflowEngine", () => {
       Effect.gen(function* () {
         const makeWorkflow = (tag: string) =>
           Workflow.make(tag, {
-            payload: { key: Schema.String, value: Schema.Number },
+            payload: { key: Schema.String, value: Schema.Finite },
             idempotencyKey: ({ key }) => key,
           });
 
@@ -2511,7 +2512,7 @@ describe("WorkflowEngine", () => {
             setupDraws.push(yield* Random.next);
             yield* Activity.make({
               name: "SetupDraw",
-              success: Schema.Number,
+              success: Schema.Finite,
               execute: Random.next,
             });
             return (_now: number, _input: string) =>

@@ -132,10 +132,7 @@ const check = (ok: boolean, line: string) => {
 // the defaults name a secret that does not exist, so a read may fail.
 const readUntil = (holdMinutes: number) =>
   call(read, {}).pipe(
-    Effect.filterOrFail(
-      (seen) => seen.holdMinutes === holdMinutes,
-      (seen) => new Error(`still ${seen.holdMinutes}`)
-    ),
+    Effect.filterOrFail((seen) => seen.holdMinutes === holdMinutes),
     Effect.retry(Schedule.spaced("100 millis")),
     Effect.timeout("10 seconds")
   );

@@ -340,8 +340,7 @@ const silent = async <A, E>(made: Effect.Effect<A, E, IIIWorker>) => {
       }
       return yield* Fiber.join(fiber);
     }).pipe(
-      Effect.provide(layer),
-      Effect.provide(TestClock.layer()),
+      Effect.provide(layer.pipe(Layer.provideMerge(TestClock.layer()))),
       Effect.scoped
     )
   );

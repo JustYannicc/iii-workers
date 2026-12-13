@@ -90,7 +90,7 @@ const isPackage = (value: unknown): value is { name: string; path: string } =>
   typeof value.path === "string";
 
 /** The workspace's packages pnpm selects, the root left out. */
-const pnpmPackages = (filter?: string): Package[] => {
+export const pnpmPackages = (filter?: string): Package[] => {
   const args = ["ls", "--recursive", "--depth", "-1", "--json"];
   const output = execFileSync(
     "pnpm",

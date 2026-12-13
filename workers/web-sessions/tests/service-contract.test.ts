@@ -1001,9 +1001,15 @@ await test("registered says once why web-sessions is not answering, not every fi
         }
       })
     ).pipe(
-      Effect.provide(Logger.layer([counted])),
       Effect.provide(
-        Layer.mergeAll(testLayer({ name: "stand-in-shop" }), TestClock.layer())
+        Logger.layer([counted]).pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              testLayer({ name: "stand-in-shop" }),
+              TestClock.layer()
+            )
+          )
+        )
       )
     )
   );

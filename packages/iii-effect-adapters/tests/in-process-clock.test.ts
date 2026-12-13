@@ -41,7 +41,9 @@ const onTestClock = async <A, E>(
   program: Effect.Effect<A, E, IIIWorker>
 ) =>
   await Effect.runPromise(
-    program.pipe(Effect.provide(worker), Effect.provide(TestClock.layer()))
+    program.pipe(
+      Effect.provide(worker.pipe(Layer.provideMerge(TestClock.layer())))
+    )
   );
 
 await test("a served handler that sleeps an hour finishes when TestClock.adjust reaches the hour", async () => {

@@ -106,8 +106,12 @@ const world = () => {
             "0 millis"
           )
         ),
-        Effect.provide(event.layer.pipe(Layer.provideMerge(worker))),
-        Effect.provide(TestClock.layer())
+        Effect.provide(
+          event.layer.pipe(
+            Layer.provideMerge(worker),
+            Layer.provideMerge(TestClock.layer())
+          )
+        )
       )
     );
   };
@@ -238,8 +242,12 @@ await test("two copies never look at once: the second, trying while the first lo
     return async () =>
       await Effect.runPromise(
         call(spec, {}).pipe(
-          Effect.provide(layer.pipe(Layer.provideMerge(worker))),
-          Effect.provide(TestClock.layer())
+          Effect.provide(
+            layer.pipe(
+              Layer.provideMerge(worker),
+              Layer.provideMerge(TestClock.layer())
+            )
+          )
         )
       );
   };
@@ -336,8 +344,12 @@ await test("with the lease run out and two copies looking at once, a change is s
     return async () => {
       const look = await Effect.runPromise(
         call(spec, {}).pipe(
-          Effect.provide(layer.pipe(Layer.provideMerge(worker))),
-          Effect.provide(TestClock.layer())
+          Effect.provide(
+            layer.pipe(
+              Layer.provideMerge(worker),
+              Layer.provideMerge(TestClock.layer())
+            )
+          )
         )
       );
       given.push(...(look.gave_up ?? []));
@@ -425,8 +437,12 @@ await test("a copy that read the due list, stalled, and claims after another cop
     return async () => {
       const look = await Effect.runPromise(
         call(spec, {}).pipe(
-          Effect.provide(layer.pipe(Layer.provideMerge(worker))),
-          Effect.provide(TestClock.layer())
+          Effect.provide(
+            layer.pipe(
+              Layer.provideMerge(worker),
+              Layer.provideMerge(TestClock.layer())
+            )
+          )
         )
       );
       given.push(...(look.gave_up ?? []));
@@ -538,8 +554,12 @@ const staleCopy = async (stallAfter: "cursor" | "due list") => {
     return async () => {
       const look = await Effect.runPromise(
         call(spec, {}).pipe(
-          Effect.provide(layer.pipe(Layer.provideMerge(worker))),
-          Effect.provide(TestClock.layer())
+          Effect.provide(
+            layer.pipe(
+              Layer.provideMerge(worker),
+              Layer.provideMerge(TestClock.layer())
+            )
+          )
         )
       );
       given.push(...(look.gave_up ?? []));

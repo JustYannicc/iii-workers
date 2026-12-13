@@ -74,14 +74,15 @@ const decodeWorkerList = Schema.decodeUnknownOption(WorkerList);
 // reads the new connection's first frame; the gate relies on that.
 const listsNamed = (client: SdkClient, id: string) =>
   Effect.tryPromise({
-    catch: (error) => error,
+    // Only the engine's code is read: a refusal ends the wait.
+    catch: codeOf,
     try: async () =>
       await client.call({ function_id: "engine::workers::list", payload: {} }),
   }).pipe(
     // A refusal ends the wait; any other failure (a timeout, the engine busy) is asked again.
     Effect.match({
-      onFailure: (failed): boolean | "refused" =>
-        codeOf(failed) === DENIED ? "refused" : false,
+      onFailure: (code): boolean | "refused" =>
+        code === DENIED ? "refused" : false,
       onSuccess: (answer): boolean | "refused" =>
         Option.exists(decodeWorkerList(answer), ({ workers }) =>
           workers.some(

@@ -8,7 +8,7 @@
 // its answer is lost, the next read says whether it landed. A closing record found in the store
 // is finished: emitted (unless this process emitted it already) and replaced or deleted. Once the
 // lane sets out to end a session, touches open its successor: they never join what is ending.
-import { Cause, Clock, Duration, Effect, Schedule } from "effect";
+import { Cause, Clock, Duration, Effect, Schedule, Schema } from "effect";
 
 import { messageOf } from "./errors.ts";
 import {
@@ -22,6 +22,11 @@ import {
 import type { End, Ident, Stored, Touch } from "./session-record.ts";
 import { LATE_CALL, passing } from "./session-store.ts";
 import type { SessionStore } from "./session-store.ts";
+
+/** The key holds a value this module did not write: it cannot be written over safely. */
+class NotASession extends Schema.TaggedError<NotASession>()("NotASession", {
+  message: Schema.String,
+}) {}
 
 /** A touch waiting to be written, and the session its invocation was told it joined. */
 export interface Pending {
@@ -206,11 +211,9 @@ export const runLane = (ctx: LaneContext, entry: Entry) => {
       const found = parse(raw);
       const now = yield* Clock.currentTimeMillis;
       if (found.kind === "unknown") {
-        return yield* Effect.fail(
-          new Error(
-            `${ctx.store.scope}/${key} holds something that is not a session`
-          )
-        );
+        return yield* new NotASession({
+          message: `${ctx.store.scope}/${key} holds something that is not a session`,
+        });
       }
       if (found.kind === "gone") {
         yield* ctx.store.delete(key);

@@ -351,7 +351,9 @@ const run = async <A, E>(
     )
   );
   const result = await Effect.runPromise(
-    Effect.result(effect).pipe(Effect.provide(settled), Effect.provide(layer))
+    Effect.result(effect).pipe(
+      Effect.provide(settled.pipe(Layer.provideMerge(layer)))
+    )
   );
   return { announced, asked, events, result };
 };
