@@ -11,6 +11,7 @@ import type { AnySpec, FunctionSpec } from "./contract.ts";
 import { engineName } from "./engine-name.ts";
 import { admission, Guarding } from "./guard.ts";
 import { checkOwnership } from "./ownership.ts";
+import { reportFailure } from "./report.ts";
 import { makeRunning } from "./running.ts";
 import { CurrentInvocation, IIIWorker, InvocationNotes } from "./service.ts";
 import type { IncomingCall } from "./service.ts";
@@ -167,7 +168,9 @@ const invocation = (
       incoming.invocation === undefined
         ? undefined
         : { ...incoming.invocation, payload }
-    )
+    ),
+    // Outside `CurrentInvocation`, so a reporter's fiber holds no payload; in the caller's trace.
+    reportFailure(servable.spec.id)
   );
   return inTrace(incoming, program);
 };

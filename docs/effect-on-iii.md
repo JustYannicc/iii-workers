@@ -46,7 +46,7 @@ Proposals to iii, evlog and Effect are in [upstream.md](upstream.md). Testing an
 | `HttpApi` and `HttpRouter` behind the engine's HTTP port | `iii-effect-adapters/http-api` | `http` |
 | A worker's page in iii's console: atoms (`effect/reactivity`) that call the worker's functions | `iii-effect-ui` | the console's page host |
 
-**Designed, not built, and no worker here needs one yet:** a `DecisionModel` over `judge::evaluate`, an `HttpClient` through `web::fetch`, a one-shot timer outside a workflow, `PersistedQueue` and `CircuitBreaker` stores on `state`, adaptive rate limiting, `effect/rpc` as a second way to write functions, Postgres and MySQL through `database`, and an `ErrorReporter` in `serve`. Each row says what it would stand on.
+**Designed, not built, and no worker here needs one yet:** a `DecisionModel` over `judge::evaluate`, an `HttpClient` through `web::fetch`, a one-shot timer outside a workflow, `PersistedQueue` and `CircuitBreaker` stores on `state`, adaptive rate limiting, `effect/rpc` as a second way to write functions, and Postgres and MySQL through `database`. Each row says what it would stand on.
 
 **Does not fit:** `effect/cluster`'s sharding and runners (iii gives a function one host), anything that must survive a restart without a record (`Schedule`, `Effect.sleep`), websockets through the `http` worker, `FileSystem` over object storage, STM across workers, browser and edge runtimes.
 
@@ -70,8 +70,8 @@ Each table is one area. A row is an Effect API a worker author reaches for, what
 |                                            | Modules | Rows |
 | ------------------------------------------ | ------- | ---- |
 | **works as is**                            | 282     | 54   |
-| **adapter built**                          | 114     | 52   |
-| **designed**                               | 26      | 16   |
+| **adapter built**                          | 115     | 53   |
+| **designed**                               | 25      | 15   |
 | **does not fit**                           | 296     | 29   |
 | in one process, on no row                  | 152     |      |
 | not placed                                 | 0       |      |
@@ -281,7 +281,7 @@ Automations are better written as flows (`iii-effect-flow`): records in declared
 | `Metric.enableRuntimeMetricsLayer` | Effect's fiber counters and gauges, through the same layer. | `engine::metrics::list` | `iii-effect-adapters/metrics` | **adapter built** | engine: `live/metrics.ts`. test: `tests/metrics.test.ts`. `live/metrics.ts` is not part of any routine run: each run leaves about 40 metric points in the engine's memory for an hour |
 | Native histograms (`OtelMetrics` from `@effect/opentelemetry`) | `OtelMetrics` attaches a producer to a metric reader, and the SDK keeps its only reader private: `registerWorker` takes no reader or producer. The engine stores explicit-bucket histograms natively, so the gap is the SDK's. | `engine::metrics::list` | none | **does not fit** | test: `tests/map-observability-otlp.test.ts`. source: `@effect/opentelemetry/src/OtelMetrics.ts`, `iii-effect/src/connection.ts`. unverified: Not run on an engine: it would leave metric points, and the SDK offers no way in. Read in iii-sdk and @iii-dev/helpers 0.27.1 and on iii's main branch (0.28.0-rc.4), unchanged: `OtelConfig` has `metricsEnabled` and `metricsExportIntervalMs` only, one `PeriodicExportingMetricReader` is made in a module-private variable, and sdk-metrics refuses to bind a reader to a second provider. The test shows Effect's own OTLP export carrying the buckets |
 | `Otlp.layerJson`, `OtlpTracer` to a collector beside the engine | `Otlp.layerJson` replaces the worker's tracer, so its spans go to the collector and leave the engine's traces; logs and metrics go to both. The engine itself takes no OTLP: the SDK sends telemetry over its own websocket. | nothing | none | **does not fit** | test: `tests/map-observability-otlp.test.ts`. source: `effect/src/observability/Otlp.ts`, `effect/src/observability/OtlpTracer.ts`. unverified: Not run against a real collector or beside an engine; the test's collector is an `HttpClient` stand-in. Read in iii's source at 0.27.1 and on main: the worker port serves `/`, `/otel` and channels, with OTLP JSON in prefixed websocket frames; `/v1/traces` exists only on the engine's outbound exporter |
-| `ErrorReporter` | `serve` would report a failed invocation's cause, as `HttpEffect` and `RpcServer` do. Today a reporter sees nothing from a handler unless the handler wraps itself in `Effect.withErrorReporting`, and `runMain` turns off reporting of the worker's own exit. | nothing: a reporter sends where it likes | a report in `serve` | **designed** | test: `tests/map-observability-errors.test.ts`. source: `effect/src/ErrorReporter.ts`, `effect/src/http/HttpEffect.ts`, `effect/src/rpc/RpcServer.ts`, `iii-effect/src/serve.ts`, `iii-effect/src/main.ts`. The report from `serve` is a todo test. A failed invocation is already an error-level wide event, which `observability::on-log` and iii's `sentinel` worker see |
+| `ErrorReporter` | `serve` reports a failed invocation's cause to the reporters in its context, as `HttpEffect` and `RpcServer` do: a defect, a typed failure, the rules being unavailable. Invalid input and the rules' denials and holds are answers to the caller and are left out. `runMain` turns off reporting of the worker's own exit. | nothing: a reporter sends where it likes | `iii-effect` `serve` | **adapter built** | test: `tests/map-observability-errors.test.ts`, `iii-effect/tests/serve-reports.test.ts`, `iii-effect/tests/serve-reports-private.test.ts`. source: `effect/src/ErrorReporter.ts`, `effect/src/http/HttpEffect.ts`, `effect/src/rpc/RpcServer.ts`, `iii-effect/src/serve.ts`, `iii-effect/src/report.ts`, `iii-effect/src/main.ts`. unverified: Not run on an engine; the tests serve on the test layer. A reporter's fiber holds no `CurrentInvocation`, so no payload. With payloads off (`iii-effect/private`) a schema error is reported as a bare `SchemaError` naming the function, since a check's message or a `reportInput` issue can hold the value. A failed invocation is also an error-level wide event, which `observability::on-log` and iii's `sentinel` worker see |
 
 <!-- pnpm effect-map: end -->
 
@@ -776,6 +776,7 @@ Done in `iii-effect`:
 | --- | --- |
 | `defineFunction` and `defineSettings` accept `Schema.Duration` | The check meant for `Schema.Number` refused any JSON Schema naming `"Infinity"`, and `Duration`'s JSON form has a `_tag` of that name. It now flags only a number branch beside a branch naming `NaN` or `±Infinity`. |
 | `serve` tracks an invocation from its first step | `runFork` runs a fiber synchronously before it returns, so a close caused in that first run found nothing to drain: the handler ran on and its caller was never answered. The invocation is now tracked before `runFork` starts it. |
+| `serve` reports a failed invocation's cause to the `ErrorReporter`s in its context | As `HttpEffect` does a request's, so a reporter in the worker's layer (an outside error tracker) sees every failure of the worker's own: a defect, a typed failure, the rules being unavailable. Invalid input and the rules' denials and holds are answers to the caller and are left out. With payloads off a schema error is reported without its issue, which can hold the value. |
 
 Not made, proposed:
 
@@ -783,7 +784,6 @@ Not made, proposed:
 | --- | --- |
 | `defineFunction` keeps its id as a literal type | Typed clients, conversion to an `Rpc` and tool names all need it; today they need a cast. |
 | `serve` hands a call's `metadata` to the handler | The rules check and any middleware will want more about a call than its payload. |
-| `serve` reports a failed invocation's cause to `ErrorReporter` | As `HttpEffect` does, after decoding and the guard, so a reporter in the worker's layer sees every failure. A todo test in `tests/map-observability-errors.test.ts` waits for it. Build it when a worker wants an outside error tracker. |
 | `layer` fails when the engine refuses the worker outside `runMain` | Today the refusal is only logged when nothing provides `OnWorkerStopped`, so a second `layer` in a `ManagedRuntime` stays up with no functions. |
 | The shutdown drain waits on the live clock | On `TestClock` a test that leaves a handler asleep never closes its worker. |
 | A finished workflow execution removes its clock rows | A race's losing timeout keeps its row and its timer until the deadline, when the sweep fires it into the completed execution. |
