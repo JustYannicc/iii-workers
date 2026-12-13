@@ -1,38 +1,25 @@
 # Testing and tooling
 
-How the tests here run, what Vitest and `@effect/vitest` would change, what iii itself offers for tests, and which parts of VoidZero's Vite+ would replace anything here. Checked against Effect 4.2.1, `iii-sdk` 0.27.1, Vitest 5.1.2, `@effect/vitest` 4.2.1 and Vite+ 1.9.0.
+How the tests here run, what `@effect/vitest` adds, what iii itself offers for tests, and which parts of VoidZero's Vite+ would replace anything here. Checked against Effect 4.2.1, `iii-sdk` 0.27.1, Vitest 5.1.2, `@effect/vitest` 4.2.1 and Vite+ 1.9.0.
 
-## Recommendation
+## Where it stands
 
-1. Vitest 5.1 with `@effect/vitest` 4.2.1 suits these tests better than `node:test`, and moving to it is mechanical: a script and about fifteen edits by hand. `node:assert/strict` stays: no assertion changes.
-2. Write new Effect tests with `it.effect`, `it.live` and `layer(...)`; convert an existing test only when it is touched. The migration rewrites no test body.
-3. Leave `testLayer` as it is. iii has no Vitest worker and no test harness to build on; its own TypeScript workers run Vitest over private fakes.
-4. Do not adopt Vite+ now. `vp test` is the same Vitest, its lint and format are the Oxlint and Oxfmt used here, and its type check is `tsrs`, which runs here without Vite+, with Effect's diagnostics, through `@effect/tsgo`.
-5. Keep esbuild in `scripts/pack-worker.ts`. Rolldown or tsdown would replace one `build()` call with no measured gain.
-
-Cost, measured: 202 test files, 1,647 tests, about 5,900 assertions. The change touches 246 files and about 2,000 lines, all but about fifteen sites by script. Wall time is the same as now.
+1. Every test runs on Vitest 5.1.2, with `@effect/vitest` 4.2.1 beside it; `node:assert/strict` stays the assertion library. `node:test` is gone, and `pnpm check:runners` keeps it gone.
+2. New Effect tests may use `it.effect`, `it.live` and `layer(...)`; an existing test moves to them when it is touched. Effect's own workflow-engine suite already runs on them.
+3. `testLayer` stays as it is. iii has no Vitest worker and no test harness to build on; its own TypeScript workers run Vitest over private fakes.
+4. Vite+ is not adopted. `vp test` is the same Vitest, its lint and format are the Oxlint and Oxfmt used here, and its type check is `tsrs`, which runs here without Vite+, with Effect's diagnostics, through `@effect/tsgo`.
+5. esbuild stays in `scripts/pack-worker.ts`. Rolldown or tsdown would replace one `build()` call with no measured gain.
 
 ## (a) Vitest and `@effect/vitest`
 
-### What the tests do now
+### How the tests run
 
-Every package runs `node --test "tests/*.test.ts"` on Node 24 type stripping; the root adds `node --test "scripts/*.test.ts"`. Counted over the tracked files:
-
-| What | Count |
-| --- | --- |
-| Test files (`*.test.ts`) | 202, in 42 packages and `scripts/` (57,669 lines) |
-| `test(...)` calls | 1,647, every one `await test(...)` at the top level |
-| `describe(...)` | 2, both in the Effect suite's shim |
-| `import assert from "node:assert/strict"` | 200 files |
-| `assert.*` calls | 5,887: `equal` 2,403, `deepEqual` 1,725, `ok` 1,291, `match` 300, the rest under 40 each |
-| Context helpers | `t.after` 53, `t.mock.method` 3, `context.diagnostic` 3, `afterEach` 1 |
-| Effect run by hand | `Effect.runPromise` 184, `runPromiseExit` 24, `runSync` 22 |
-| `Effect.provide(TestClock.layer())` | 35, in 13 files |
-| Files using `testLayer` | 31 |
-
-`pnpm test` on the tree as committed: 1,827 tests in 42 packages, all passing, in 29 to 43 seconds of wall time (four runs). `workers/obsidian` alone takes 23 seconds; the other packages take under 7 seconds each.
-
-`packages/iii-effect-workflow/tests/effect-suite/suite.test.ts` (Effect's 49 workflow-engine cases) is in a subfolder, so that package's `test` names it beside `tests/*.test.ts`.
+- **One package at a time.** A package's `test` script is `vitest run --config ../../vitest.config.ts`, run in its own folder. Vitest 5 reads a config only from the folder it starts in (it does not look in the folders above), so each package names the root's; that folder is then Vitest's root and the tests' working directory, as it was under `node --test`, which tests that read `process.cwd()` rely on. The root's `test:scripts` runs `scripts/*.test.ts` the same way. `examples/shadcn-atoms` and `packages/ui-sdk-effect` install on their own and have a `vitest.config.ts` each.
+- **A process per test file** (`pool: "forks"`, `isolate: true`): what a file sets at load (the environment, `iii-effect/private`, signal handlers, child processes) stays in it.
+- **One ceiling, 30 s** (`testTimeout`), for every test: `node:test` had none, and `waitFor` gives up at 30 s. It is the one timeout landmines' `no-flake-masking` counts in the config; a test gets no timeout of its own above it. Vitest's default of 5 s is below what about twenty tests take on CI's runners, each of them a whole computation (a cap of 64 MiB, a reconciliation, a page that waits out a step's limit), not a wait on nothing.
+- **Slow tests are listed** (`slowTestThreshold: 5_000`, `scripts/slow-tests.ts`): every run prints each test over 5 s, and CI's test jobs list them after the tests. They are the ones to make faster, one at a time, wherever that keeps the test testing what it is for.
+- **CI's shards** run their packages one at a time, so a test's time is its own and not its neighbours'; `scripts/affected.ts` deals the packages into up to six shards by how long each takes (`scripts/test-weights.json`), the longest first onto the shard with the least.
+- **The transform.** Vitest compiles `.ts` itself through Vite's Oxc transform, reading `tsconfig.base.json` for every file (`tsconfig` in `vitest.config.ts`), which keeps imports as written, as Node's type stripping does. A page's own `ui/tsconfig.json` is not read: it extends `iii-effect-ui/tsconfig.page.json` through the package's symlink, and Vite resolves that file's `extends` from the link and misses. Vitest does not type-check; `pnpm typecheck` does, with Vitest's and `@effect/vitest`'s types.
 
 ### What `@effect/vitest` adds
 
@@ -45,100 +32,21 @@ From its source at 4.2.1 (`src/index.ts`, `src/internal/internal.ts` in the [npm
 - **`it.prop`** runs a property test over `Schema`s or `Arbitrary`s. No test here is a property test today; a round-trip of every contract's input and output schema would be the first candidate.
 - **`it.flakyTest`**, `it.effect.each`, `skipIf`, `runIf`, and assertion helpers (`assertSome`, `assertSuccess`, `assertExitFailure` and others).
 
-What it would change in the files read for this page:
+What it changes in the files read for this page:
 
-| File | Today | With `@effect/vitest` |
+| File | Before | With `@effect/vitest` |
 | --- | --- | --- |
 | `packages/iii-effect/tests/serve.test.ts` | A `run` helper per file builds `testLayer`, collects events, runs `Effect.runPromise(Effect.result(...))`. | The helper stays: it collects the wide events. `it.effect` saves the `runPromise` line. Little shorter. |
 | `packages/iii-effect-adapters/tests/lock.test.ts` | `Effect.runPromise(program.pipe(Effect.provide(worker()), Effect.provide(TestClock.layer())))` at the end of each test. | `it.effect(name, () => Effect.gen(...).pipe(Effect.provide(worker())))`; `TestClock` comes with `it.effect`. One test converted: 71 lines to 68, still passing. The first test sleeps on the real clock and needs `it.live`: a choice per test, not a pattern. |
 | `packages/iii-effect-workflow/tests/engine.test.ts` | `boot` starts a worker and each test ends with `await worker.close()`, outside any `finally`: a failed assertion leaves the worker running. | The worker as a scoped layer closes on failure and on timeout. More correct, about as long. |
 | `workers/todoist/tests/*.test.ts` | Promise style through `withConnect(...).run(call(...))`. | Only the import changes. |
-| `packages/iii-effect-workflow/tests/effect-suite/shim.ts` | 188 lines rebuilding `it.effect`, `it.live`, `describe` and chai's `assert` on `node:test`. | 95 lines: the skip list and the engine layer over `@effect/vitest`'s own `it`. Effect's 42 cases pass and 7 skip, as before. |
+| `packages/iii-effect-workflow/tests/effect-suite/shim.ts` | 188 lines rebuilding `it.effect`, `it.live`, `describe` and chai's `assert` on `node:test`. | Done: `it` and `describe` come from `@effect/vitest`, beside the skip list (each skip with its reason as its note), chai's `assert` as far as the cases use it, and the engine layer. Effect's 42 cases pass and 7 skip, as before. |
 
 The gain is correctness at the edges (cleanup on failure, interrupt on timeout, full Causes) more than length. About 61 test files, almost all in `packages/iii-effect*`, run Effects by hand and would benefit; the worker tests mostly call through promise helpers and would not.
 
 ### What the test linters see
 
-Lint rules about tests are written for Vitest, so some guard nothing on `node:test`. Each rule of [`@interfere/landmines`](https://www.npmjs.com/package/@interfere/landmines) 0.4.0 was checked with one fixture written twice, once per runner:
-
-- **Fire on both:** `no-fixed-sleep`, `no-flake-masking`, `no-unsignaled-poll`, `no-shared-signal`, `no-cold-start-in-test`, `no-cold-import-in-test`, `no-imported-mutation`.
-- **Fire on Vitest only:** `no-test-doubles` (it does not see `node:test`'s `mock.method`, `t.mock.fn` or `mock.module`), `no-conditional-expect` (it does not see `node:assert` under an `if`), `no-elapsed-time-bound` (it does not see `assert.ok(Date.now() - start < 100)`).
-- **Written with Vitest in mind:** `no-cold-start-in-test` and `no-cold-import-in-test` reason from Vitest's 5-second default timeout, which `node:test` does not have, and `no-flake-masking` reads `node:test`'s `{ timeout }` as raising a limit where it sets one.
-
-Ultracite's `vitest` preset (`vitest/no-conditional-expect` and the rest) likewise sees only Vitest. They key on Vitest's and Jest's APIs, so `node:test`'s mocks and `node:assert` pass them unseen. So three test rules guard nothing on `node:test` that they would guard on Vitest; teaching landmines `node:test` would be the other way to close that. That is one more point for the move, not the deciding one.
-
-### Does it run here
-
-With Vitest 5.1.2 and `@effect/vitest` 4.2.1 at the root of a copy of this tree:
-
-- **TypeScript files and settings.** Vitest transforms `.ts` itself through Vite's Oxc transform, not Node's type stripping. Imports with `.ts` extensions resolve; `erasableSyntaxOnly` and `verbatimModuleSyntax` are compile-time settings that the transform does not need. All 199 package test files ran.
-- **TypeScript 7.** Vitest does not type-check. `pnpm -r typecheck` with `tsc` 7.0.2 passes over the converted tests with Vitest's and `@effect/vitest`'s types, after the one fix listed below.
-- **`node:assert` under Vitest.** Works unchanged: a failing `assert.match` is reported with expected and received values. Nothing has to move to `expect`.
-- **Versions.** `@effect/vitest` 4.2.1 has peers `vitest >=5.0.0 <6.0.0` and `effect ^4.2.1`. It does not support Vitest 4. Vitest 5.1.2 needs Node `^22.18.0 || ^24.11.0 || >=26.0.0` and Vite 6.4, 7 or 8; the repository's `engines` (`>=24.11`) and CI (Node 24) fit. [Vitest 5.0](https://vitest.dev/blog/vitest-5.html) came out on 3 September 2026, [5.1](https://vitest.dev/blog/vitest-5-1) on 2 November; 5.1.2 is from 25 November.
-- **Result.** 199 files, 1,869 tests passed and 7 skipped: the 1,827 from before plus Effect's 49 suite cases, which Vitest's `tests/**/*.test.ts` include picks up.
-- **Footprint.** About 40 packages (Vite, Rolldown, Lightning CSS, chai and Vitest's own), and 645 more lines in `pnpm-lock.yaml`.
-
-Configuration: one `vitest.config.ts` at the root, with one project per package, and a four-line setup file. No package needs its own config.
-
-```ts
-// vitest.config.ts
-const packages = ["packages", "workers"].flatMap((group) =>
-  readdirSync(group).map((name) => `${group}/${name}`)
-);
-export default defineConfig({
-  test: {
-    testTimeout: 30_000, // node:test has none; waitFor gives up at 30 s
-    hookTimeout: 30_000,
-    restoreMocks: true, // as node:test's t.mock restores after each test
-    projects: packages.map((root) => ({
-      extends: true,
-      test: {
-        include: ["tests/**/*.test.ts"],
-        name: root,
-        provide: { packageRoot: root },
-        root,
-        setupFiles: [path.resolve(import.meta.dirname, "vitest.setup.ts")],
-      },
-    })),
-  },
-});
-// vitest.setup.ts: each package's tests run in its own directory, as `node --test` did.
-process.chdir(path.resolve(import.meta.dirname, inject("packageRoot")));
-```
-
-The `chdir` matters: tests in `packages/iii-effect` assert that stack traces lose `process.cwd()`, which is the package directory under `node --test`. Each package's `test` script becomes `vitest run --project <package>` or stays a `pnpm -r` run of `vitest run`; the root `test` becomes one `vitest run`.
-
-### Time
-
-| Run | Wall time |
-| --- | --- |
-| `node --test`, per package through `pnpm -r` | 32.2, 43.4, 29.4, 35.1 s |
-| `vitest run`, all packages as projects in one process | 30.3, 32.1, 24.2, 34.6 s |
-
-Run alternately; the two are the same within the noise. `workers/obsidian` sets the floor in both. CI time on GitHub's runners was not measured.
-
-### Is it mechanical
-
-After the four patterns below and the hand edits in the table, the whole suite, `pnpm -r typecheck` and `oxlint` on the tests pass.
-
-| Pattern | Sites | By |
-| --- | --- | --- |
-| `from "node:test"` to `from "vitest"` (`test`, `afterEach`, `type TestContext`) | 201 files | script |
-| `await test(` to `test(`: Vitest's `test` returns nothing, and type-aware lint refuses the `await` (`await-thenable`, `no-confusing-void-expression`) | 1,627 | script |
-| `t.after(` to `t.onTestFinished(` | 53 | script |
-| `"test": "node --test \"tests/*.test.ts\""` to `"test": "vitest run"` | 42 | script |
-| `import assert from "node:assert/strict"` and every `assert.*` | 200 files | unchanged |
-| A context parameter named `test`, not `t` (`workers/media`, `workers/reader` harnesses) | 2 | person |
-| `t.mock.method(console, "error", f)` to `vi.spyOn(console, "error").mockImplementation(f)`; `.mock.calls[0]?.arguments[0]` to `.mock.calls[0]?.[0]` | 3 | person |
-| `context.diagnostic(...)` to `await context.annotate(...)` | 3 | person |
-| A structural type `{ after: ... }` for the context (`workers/events`) | 1 | person |
-| A stack-frame regex expecting `(tests/wire.test.ts:L:C)`; under Vitest the frame has no parentheses | 1 | person |
-| Helpers that wrapped `await test(...)` are now `async` with no `await` (`require-await`), or keep an unused `t` | 4 | person |
-| `prefer-await-to-callbacks` newly reported in `packages/iii-effect/tests/contract.test.ts` | 2 | person |
-| The Effect suite's shim, onto `@effect/vitest`; drop its glob from the package's `test` | 1 | person |
-| A 5-second test (`workers/gateway` front door) over Vitest's default timeout | config | `testTimeout` |
-
-Nothing changes in `src/`. Tests that spawn `node` on `.ts` files (`packages/iii-effect/tests/main.test.ts`, `workers/agent-guard`, `workers/obsidian`) still run those files on Node's type stripping.
+Each rule of [`@interfere/landmines`](https://www.npmjs.com/package/@interfere/landmines) 0.4.0 was checked with one fixture written for each runner. `no-fixed-sleep`, `no-flake-masking`, `no-unsignaled-poll`, `no-shared-signal`, `no-cold-start-in-test`, `no-cold-import-in-test` and `no-imported-mutation` see the tests under either. `no-test-doubles` sees Vitest's `vi` (a `mockImplementation` replaces behaviour; a bare `vi.spyOn` only watches, which is how the tests that read what was logged do it) and was blind to `node:test`'s `mock`. `no-conditional-expect` and `no-elapsed-time-bound` read `expect` only, so they guard nothing `node:assert` does. Ultracite's `vitest` preset keys on Vitest's and Jest's APIs too; adopting it is a decision of its own.
 
 ## (b) iii and Vitest
 
@@ -158,7 +66,7 @@ So `testLayer` should ignore it: there is nothing to sit on or beside. `testLaye
 
 | Command | Runs | Status | Here now |
 | --- | --- | --- | --- |
-| `vp test` | Vitest 5.1.2, config in a `test` block of `vite.config.ts`, APIs from `vite-plus/test` ([guide](https://viteplus.dev/guide/test)) | stable | `node --test`; Vitest 5.1.2 after the migration |
+| `vp test` | Vitest 5.1.2, config in a `test` block of `vite.config.ts`, APIs from `vite-plus/test` ([guide](https://viteplus.dev/guide/test)) | stable | Vitest 5.1.2, `vitest.config.ts` |
 | `vp lint`, `vp fmt` | Oxlint 1.96.0, Oxfmt 0.81.0 | Oxfmt is beta | Oxlint 1.96, Oxfmt 0.80 through `ultracite` 8.3.2 |
 | `vp check` | Oxfmt, Oxlint, and type checks through `tsrs` (7.1.0-rc.3), a Rust port of the TypeScript 7 checker by the Oxc project (Apache-2.0), when `typeAware` and `typeCheck` are on ([guide](https://viteplus.dev/guide/check)) | `tsrs` is a release candidate | `pnpm typecheck`: `tsc` 7.0.2 on every project as the gate, with `@effect/tsgo`'s Effect-patched `tsrs` 7.1.0-rc.2 beside it; and `oxlint-tsgolint` |
 | `vp pack` | tsdown 0.23 on Rolldown; executables through tsdown's experimental `exe`, Node 25.7 or later ([guide](https://viteplus.dev/guide/pack)) | tsdown is pre-1.0 | esbuild 0.27, one `build()` call in `scripts/pack-worker.ts` |
@@ -168,7 +76,7 @@ So `testLayer` should ignore it: there is nothing to sit on or beside. `testLaye
 
 Weighed one part at a time:
 
-- **`vp test`.** The same Vitest the migration brings, with the config in `vite.config.ts` and imports from `vite-plus/test` instead of `vitest`. Adopting Vite+ first would make every test import a Vite+ import; adopting Vitest first keeps that a one-line change later.
+- **`vp test`.** The same Vitest the tests run on, with the config in `vite.config.ts` and imports from `vite-plus/test` instead of `vitest`. Adopting it would change one import line in every test file.
 - **`vp lint` and `vp fmt`.** The same Oxlint and Oxfmt versions as here. `ultracite` is the standards layer here and its presets are imported into `oxlint.config.ts` and `oxfmt.config.ts`; moving them into `vite.config.ts` gains nothing and couples lint rules to the Vite+ release train.
 - **`vp check`.** Its type check is `tsrs`. `@effect/tsgo` runs an Effect-patched `tsrs` on its own (`effect-tsgo tsrs --noEmit`), giving the type errors and Effect's own diagnostics in one pass; on this tree it agreed with `tsc` 7.0.2 with no differences, at about a third of the CPU. That is the checker worth taking, and it needs no Vite+. Oxlint 1.92 and later can also use `tsrs-lint` in place of `oxlint-tsgolint` for type-aware rules (not tried here).
 - **`vp pack`, Rolldown and tsdown against esbuild.** `pack-worker` bundles each worker into one ESM file for `node24` with esbuild; packing all 35 workers takes 25.7 seconds, most of it process start-up and tarballs. Rolldown 1.4 is past 1.0; tsdown 0.23 is not, nor is esbuild (0.27 here, 0.28.2 latest). A swap would rewrite about 15 lines and test every bundle again, for no measured gain. Rolldown's plugin model would matter only if a bundle needed transforms esbuild lacks; none does.
@@ -177,22 +85,16 @@ Weighed one part at a time:
 
 Risks: Vite+ is past 1.0 but its pack is not and its type checker is a release candidate; it is one more layer between the repository and tools it already pins directly; config moves into `vite.config.ts` blocks that only `vp` reads; and it adds no capability the parts here lack. The licence is no risk: Vite+, Vitest, Rolldown, tsdown, Oxlint and Oxfmt are MIT.
 
-## The migration pull request
+## How the move was done
 
-One mechanical change. A pull request open beside it that adds tests conflicts with it in those tests.
+`scripts/to-vitest.ts [<folder>…]` moved each package: its files that imported `node:test`, rewritten on their syntax tree (`to-vitest-transform.ts`, `to-vitest-context.ts`), and its `test` script. The import moves to `vitest` (`after` and `before` becoming `afterAll` and `beforeAll`); `await test(` loses its `await`, since Vitest's `test` registers and returns nothing, and a helper left with no `await` loses its `async` and its callers their `await`; an awaited `Promise.all(xs.map(…))` that only registers tests becomes a `for … of`; a `no-await-in-loop` disable above an `await test(` goes; a context's `after(` becomes `onTestFinished(`. What has no mechanical form it prints, `<file>:<line>: <what>`, and leaves for a person:
 
-1. **A script, `scripts/to-vitest.ts`,** written like `scripts/rename-plain.ts`: safe to run again, with `--check` that lists what is left and exits 1. It does the four scripted patterns above and nothing else.
-2. **Dependencies.** Add `vitest` 5.1.2 and `@effect/vitest` 4.2.1 as exact root `devDependencies`; `pnpm install`.
-3. **Config.** Add `vitest.config.ts` and `vitest.setup.ts` at the root (above). Change the root `test` script to `vitest run && node --test "scripts/*.test.ts"`, or move `scripts/` in as one more project.
-4. **Run the script, then the hand edits** in the table above (about fifteen sites, each named). Replace the Effect suite's shim with `@effect/vitest`; the include covers its folder.
-5. **Guard.** Add `node scripts/to-vitest.ts --check` to CI, so a pull request that still imports `node:test` fails with the command that fixes it.
-6. **Docs.** `AGENTS.md` (how tests are written), `packages/iii-effect/README.md` (testing on `testLayer` under `it.effect`), `docs/iii-way.md` (the conventions row on tests), and `workers/greeter/tests` so `pnpm new-worker` scaffolds Vitest.
+- **Top-level code after a test.** Vitest runs every top-level statement while it collects the tests, before any runs: a teardown at the end of a file moved into `afterAll`, and setup or a computed value between tests was read to check that it touches nothing an earlier test changes.
+- **`node:test`'s mocks** became a pass-through `vi.spyOn`, restored in `onTestFinished`, where a test only reads what was logged, and `vi.useFakeTimers` for a clock; **`context.diagnostic`** became `await context.annotate`; **a `skip` or `todo` option** became `context.skip(reason)` or `{ todo: true }`.
+- **A frame regex** that expected `(file:line:col)` also takes Vitest's frame for an anonymous function, `at file:line:col`; **an export list** read from a module is sorted by name, as Node lists a namespace's keys and Vitest's loader does not.
+- **Two tests that waited out a real interval** (five one-second retries of a flow stage; a five-second shutdown grace) take a short one through a parameter instead.
 
-Checked before merging: the script's `--check` is clean; `pnpm check`, `pnpm check:public`, `pnpm check:worker`, `pnpm typecheck`, `pnpm exec tsc --noEmit -p tsconfig.json` pass; Vitest reports at least the test count `node --test` reported on the base commit, plus the Effect suite's 49 cases; and `pnpm pack-worker` still builds every worker.
-
-Open pull requests that land afterwards rebase and run `node scripts/to-vitest.ts`, as with `rename-plain`. The pull request touches only `tests/`, `package.json` files, the lockfile and the root config, so a service pull request conflicts only in its own `package.json` test script and the lockfile, both regenerated by the script and `pnpm install`.
-
-Estimated size: about 246 files and about 2,000 lines changed each way, nearly all one-line substitutions; 645 lockfile lines; two new config files. Converting test bodies to `it.effect` is not part of it.
+Each package found and passed the same tests under Vitest as under `node --test` on the commit before. A second run of the script changes nothing; a branch that adds `node:test` files runs it again after its rebase.
 
 ### What would change this
 

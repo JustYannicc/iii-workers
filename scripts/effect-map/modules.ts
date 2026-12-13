@@ -1091,7 +1091,7 @@ export const PLACEMENTS: readonly Placement[] = [
   },
   {
     inProcess:
-      "A test helper for code under `node --test` (`TestConsole`, `TestTerminal`, `TestSchema`), with no engine.",
+      "A test helper for code under Vitest (`TestConsole`, `TestTerminal`, `TestSchema`), with no engine.",
     modules: [
       "effect/testing/TestConsole",
       "effect/testing/TestSchema",

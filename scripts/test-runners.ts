@@ -3,8 +3,11 @@
 // the root's vitest.config.ts (`--config`) or on a config of the package's own, or `node --test`
 // with its globs. A test file (`*.test.ts`, `.tsx`, `.mts`, …) belongs to the nearest folder above
 // it with a package.json.
-//   pnpm check:runners     fail when a test file is run by no runner, by both, or by Vitest while
-//                          it imports node:test (or the other way round); print the files per runner
+// Every test here runs on Vitest, so node:test stays gone: no file imports it and no test script
+// runs `node --test`.
+//   pnpm check:runners     fail when a test file is run by no runner or by two, when a file
+//                          imports node:test, or when a test script runs node --test; print the
+//                          files per runner
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -181,16 +184,19 @@ const main = () => {
         counts.set(runner, (counts.get(runner) ?? 0) + 1);
       }
     }
-    // Under Vitest, a node:test test anywhere in the package (a helper a test imports, too) runs
-    // inside Vitest's process, and its failure does not fail the run.
-    if (runners.vitest !== undefined) {
-      for (const file of files.sources) {
-        if (importsIn(file).has("node:test")) {
-          problems.push(
-            `${file}: imports node:test in a package whose tests run on Vitest; node scripts/to-vitest.ts moves it`
-          );
-        }
+    // A node:test test under Vitest (a helper a test imports, too) runs inside Vitest's process,
+    // and its failure does not fail the run; and node:test is gone, so none is anywhere.
+    for (const file of files.sources) {
+      if (importsIn(file).has("node:test")) {
+        problems.push(
+          `${file}: imports node:test; node scripts/to-vitest.ts ${folder || "."} moves it to Vitest`
+        );
       }
+    }
+    if (runners.node.length > 0) {
+      problems.push(
+        `${folder || "the root"}/package.json: its test script runs node --test; node scripts/to-vitest.ts ${folder || "."} moves it to Vitest`
+      );
     }
   }
   console.log(

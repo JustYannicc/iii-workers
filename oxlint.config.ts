@@ -38,7 +38,7 @@ const landmines = {
     },
   ],
   // The process is what these tests test (git, tar, a worker's exit code, its shutdown on
-  // SIGTERM); node:test has no default budget for a cold start to eat.
+  // SIGTERM); a cold start fits under Vitest's 30 s ceiling.
   "landmines/no-cold-start-in-test": [
     "error",
     {
