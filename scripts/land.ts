@@ -1,152 +1,118 @@
-// Merge a pull request only when what was checked is what lands: its head contains the current tip
-// of main, every check on that exact head passed, main's own newest CI run passed on main's tip, and
-// it is not a draft. Then it rebases it onto main with GitHub's merge, pinned to that head.
+// Merge a pull request only when what lands is what was checked. Main moves often, so the head need
+// not contain main's tip: `pnpm land` rebases the head onto the current tip itself, in a throwaway
+// worktree, and runs there the gates that hold the rules across packages (check:worker,
+// check:imports, the on-behalf baseline, typecheck). It also needs every check on the exact head
+// green, main's newest CI run green, and the pull request not a draft. Then it merges with GitHub's
+// rebase, pinned to that head.
 //   pnpm land <number>
-// No flag skips a refusal: the refusal says what to do instead.
+//   pnpm land <number> --onto-red <run id>   a pull request that fixes a red main, naming the red run
+// Nothing skips a refusal: the refusal says what to do instead.
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
-import { Schema } from "effect";
+import {
+  decide,
+  decodePullRequest,
+  decodeRuns,
+  short,
+} from "./land-decision.ts";
+import type { MergedTree } from "./land-decision.ts";
 
-/** One check on the pull request's head, as GitHub reports a check run or a commit status. */
-const CheckSchema = Schema.Struct({
-  /** A check run's conclusion (`SUCCESS`, `FAILURE`, `SKIPPED`, …), once completed. */
-  conclusion: Schema.optional(Schema.String),
-  /** A check run's name, or a commit status's context. */
-  context: Schema.optional(Schema.String),
-  name: Schema.optional(Schema.String),
-  /** A commit status's state (`SUCCESS`, `PENDING`, `FAILURE`, `ERROR`). */
-  state: Schema.optional(Schema.String),
-  /** A check run's status (`COMPLETED`, `IN_PROGRESS`, …); absent for a commit status. */
-  status: Schema.optional(Schema.String),
-});
-export type Check = typeof CheckSchema.Type;
+const run = (command: string, args: readonly string[], cwd?: string): string =>
+  execFileSync(command, args, {
+    cwd,
+    encoding: "utf-8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
 
-const MainRunSchema = Schema.Struct({
-  conclusion: Schema.String,
-  headSha: Schema.String,
-  status: Schema.String,
-});
-export type MainRun = typeof MainRunSchema.Type;
+const succeeds = (
+  command: string,
+  args: readonly string[],
+  cwd: string
+): boolean => {
+  try {
+    run(command, args, cwd);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
-const PullRequestSchema = Schema.Struct({
-  headRefOid: Schema.String,
-  isDraft: Schema.Boolean,
-  state: Schema.String,
-  statusCheckRollup: Schema.Array(CheckSchema),
-});
+/** The gates where rules across packages live, and that take a couple of minutes together. */
+const GATES: readonly (readonly [string, string, readonly string[]])[] = [
+  ["check:worker", "pnpm", ["check:worker"]],
+  ["check:imports", "pnpm", ["check:imports"]],
+  [
+    "the on-behalf baseline",
+    "node",
+    ["scripts/on-behalf-baseline.ts", "--since", "origin/main"],
+  ],
+  ["typecheck", "pnpm", ["typecheck"]],
+];
 
-const decodePullRequest = Schema.decodeUnknownSync(
-  Schema.fromJsonString(PullRequestSchema)
-);
-const decodeRuns = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Array(MainRunSchema))
-);
+/** Rebase the head onto main's tip in a throwaway worktree and run the gates on what results. */
+const proveMerge = (head: string): MergedTree => {
+  const folder = mkdtempSync(path.join(tmpdir(), "land-"));
+  // No hooks: the rebase only builds the tree that would land.
+  const git = (args: readonly string[]): string =>
+    run("git", ["-c", "core.hooksPath=/dev/null", ...args], folder);
+  try {
+    run("git", ["worktree", "add", "--quiet", "--detach", folder, head]);
+    try {
+      git(["rebase", "--quiet", "origin/main"]);
+    } catch {
+      const files = git(["diff", "--name-only", "--diff-filter=U"])
+        .split("\n")
+        .filter((file) => file !== "");
+      git(["rebase", "--abort"]);
+      return { files, kind: "conflict" };
+    }
+    run("pnpm", ["install", "--frozen-lockfile", "--prefer-offline"], folder);
+    const gates = GATES.flatMap(([name, command, args]) =>
+      succeeds(command, args, folder) ? [] : [name]
+    );
+    return gates.length === 0 ? { kind: "passed" } : { gates, kind: "failed" };
+  } finally {
+    succeeds("git", ["worktree", "remove", "--force", folder], process.cwd());
+    rmSync(folder, { force: true, recursive: true });
+  }
+};
 
-export interface Facts {
-  readonly isDraft: boolean;
-  /** Whether the pull request's head has the current tip of `origin/main` in its history. */
-  readonly headContainsMain: boolean;
-  readonly checks: readonly Check[];
-  /** The tip of `origin/main`. */
-  readonly mainTip: string;
-  /** The newest run of the CI workflow on main, if there is one. */
-  readonly mainRun: MainRun | undefined;
-  /**
-   * The files that differ between that run's commit and main's tip, when they are not the same
-   * commit. CI's readme job commits the regenerated README.md with the workflow's own token, which
-   * starts no run, so main's tip is often a commit no run is for.
-   */
-  readonly changedSinceRun: readonly string[];
+const USAGE =
+  "Usage: pnpm land <pull request number> [--onto-red <run id of main's red run>]";
+
+interface Arguments {
+  readonly number: string;
+  readonly ontoRed: number | undefined;
 }
 
-// What may change on main after its newest run without a run of its own: the README the readme job
-// regenerates from the workers' manifests.
-const GENERATED_ON_MAIN = new Set(["README.md"]);
-
-export type Decision =
-  | { readonly land: true }
-  | { readonly land: false; readonly reasons: readonly string[] };
-
-// A job that a pull request skips by design (one that only runs on main) neither passes nor fails:
-// the final `check` job is what fails when a job it needs was skipped.
-const PASSED = new Set(["SUCCESS", "SKIPPED", "NEUTRAL"]);
-
-const nameOf = (check: Check): string =>
-  check.name ?? check.context ?? "a check";
-
-const outcomeOf = (check: Check): "passed" | "pending" | "failed" => {
-  if (check.state !== undefined) {
-    if (check.state === "SUCCESS") {
-      return "passed";
-    }
-    return check.state === "PENDING" || check.state === "EXPECTED"
-      ? "pending"
-      : "failed";
-  }
-  if (check.status !== "COMPLETED") {
-    return "pending";
-  }
-  return PASSED.has(check.conclusion ?? "") ? "passed" : "failed";
-};
-
-/** Whether a pull request may land, and every reason it may not. */
-export const decide = (facts: Facts): Decision => {
-  const reasons: string[] = [];
-  if (facts.isDraft) {
-    reasons.push("it is a draft: mark it ready for review");
-  }
-  if (!facts.headContainsMain) {
-    reasons.push(
-      `its head does not contain main's tip ${facts.mainTip.slice(0, 8)}: rebase on main and push`
-    );
-  }
-  if (facts.checks.length === 0) {
-    reasons.push("no check has reported on its head yet: wait for CI");
-  }
-  const pending = facts.checks.filter(
-    (check) => outcomeOf(check) === "pending"
-  );
-  const failed = facts.checks.filter((check) => outcomeOf(check) === "failed");
-  if (pending.length > 0) {
-    reasons.push(
-      `checks still running on its head: ${pending.map(nameOf).join(", ")}`
-    );
-  }
-  if (failed.length > 0) {
-    reasons.push(
-      `checks that did not pass on its head: ${failed.map(nameOf).join(", ")}`
-    );
-  }
-  const run = facts.mainRun;
-  if (run === undefined) {
-    reasons.push("main has no CI run: wait for one");
-  } else if (
-    run.headSha !== facts.mainTip &&
-    !facts.changedSinceRun.every((file) => GENERATED_ON_MAIN.has(file))
-  ) {
-    reasons.push(
-      `main's tip ${facts.mainTip.slice(0, 8)} has no CI run yet (the newest is for ${run.headSha.slice(0, 8)}, and more than the generated README changed since): wait for it`
-    );
-  } else if (run.status !== "completed") {
-    reasons.push(
-      `main's CI run for ${run.headSha.slice(0, 8)} is still running: wait for it`
-    );
-  } else if (run.conclusion !== "success") {
-    reasons.push(
-      `main's CI run for ${run.headSha.slice(0, 8)} ended ${run.conclusion}: main is red, fix main first`
-    );
-  }
-  return reasons.length === 0 ? { land: true } : { land: false, reasons };
-};
-
-const run = (command: string, args: readonly string[]): string =>
-  execFileSync(command, args, { encoding: "utf-8" }).trim();
-
-const main = (number: string | undefined): void => {
+const argumentsOf = (argv: readonly string[]): Arguments | undefined => {
+  const [number, flag, red] = argv;
   if (number === undefined || !/^\d+$/u.test(number)) {
-    console.error("Usage: pnpm land <pull request number>");
+    return undefined;
+  }
+  if (flag === undefined) {
+    return { number, ontoRed: undefined };
+  }
+  return flag === "--onto-red" && red !== undefined && /^\d+$/u.test(red)
+    ? { number, ontoRed: Number(red) }
+    : undefined;
+};
+
+const filesBetween = (from: string, to: string): readonly string[] =>
+  run("git", ["diff", "--name-only", from, to])
+    .split("\n")
+    .filter((file) => file !== "");
+
+const main = (argv: readonly string[]): void => {
+  const given = argumentsOf(argv);
+  if (given === undefined) {
+    console.error(USAGE);
     process.exit(2);
   }
+  const { number, ontoRed } = given;
   const pull = decodePullRequest(
     run("gh", [
       "pr",
@@ -160,7 +126,7 @@ const main = (number: string | undefined): void => {
     console.error(`#${number} is ${pull.state.toLowerCase()}, not open.`);
     process.exit(1);
   }
-  // The exact head that was read, and main as it is now; the merge below is pinned to that head, so
+  // The exact head that was read, and main as it is now. The merge below is pinned to that head, so
   // a push after this point makes it refuse rather than land something unchecked.
   run("git", [
     "fetch",
@@ -170,12 +136,6 @@ const main = (number: string | undefined): void => {
     pull.headRefOid,
   ]);
   const mainTip = run("git", ["rev-parse", "origin/main"]);
-  let headContainsMain = true;
-  try {
-    run("git", ["merge-base", "--is-ancestor", mainTip, pull.headRefOid]);
-  } catch {
-    headContainsMain = false;
-  }
   const [mainRun] = decodeRuns(
     run("gh", [
       "run",
@@ -189,22 +149,23 @@ const main = (number: string | undefined): void => {
       "--limit",
       "1",
       "--json",
-      "headSha,status,conclusion",
+      "databaseId,headSha,status,conclusion",
     ])
   );
-  const changedSinceRun =
-    mainRun === undefined || mainRun.headSha === mainTip
-      ? []
-      : run("git", ["diff", "--name-only", mainRun.headSha, mainTip])
-          .split("\n")
-          .filter((file) => file !== "");
+  console.error(
+    `Rebasing #${number} onto main's tip ${short(mainTip)} and running its gates…`
+  );
   const decision = decide({
-    changedSinceRun,
+    changedSinceRun:
+      mainRun === undefined || mainRun.headSha === mainTip
+        ? []
+        : filesBetween(mainRun.headSha, mainTip),
     checks: pull.statusCheckRollup,
-    headContainsMain,
     isDraft: pull.isDraft,
     mainRun,
     mainTip,
+    merged: proveMerge(pull.headRefOid),
+    ontoRed,
   });
   if (!decision.land) {
     console.error(`#${number} does not land:`);
@@ -212,6 +173,9 @@ const main = (number: string | undefined): void => {
       console.error(`- ${reason}`);
     }
     process.exit(1);
+  }
+  if (decision.ontoRed !== undefined) {
+    console.log(`Landing onto a red main: it fixes run ${decision.ontoRed}.`);
   }
   run("gh", [
     "pr",
@@ -230,11 +194,9 @@ const main = (number: string | undefined): void => {
     "--jq",
     ".mergeCommit.oid",
   ]);
-  console.log(
-    `#${number} landed at ${pull.headRefOid.slice(0, 8)} as ${merged}`
-  );
+  console.log(`#${number} landed at ${short(pull.headRefOid)} as ${merged}`);
 };
 
 if (import.meta.main) {
-  main(process.argv[2]);
+  main(process.argv.slice(2));
 }
