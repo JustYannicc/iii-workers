@@ -1,4 +1,5 @@
 import { AnswerTooLarge } from "connect/service";
+import type { ServiceCall } from "connect/service";
 // What every handler shares: where a project or group lives in the API, a page of a list, one
 // GET decoded, and telling text from bytes.
 import { Effect, Schema } from "effect";
@@ -7,17 +8,30 @@ import { NotOffered, TOO_LARGE } from "./contracts.ts";
 import { API, service, WITHHELD } from "./service.ts";
 import { settings } from "./settings.ts";
 
-const enc = encodeURIComponent;
+/** Where a request goes: a path template, and the values connect fills it in with. */
+export type At = Pick<ServiceCall, "params" | "path">;
+type Params = NonNullable<ServiceCall["params"]>;
 
-/** A project by id or full path: GitLab takes group%2Fproject in place of the id. */
-export const projectPath = (project: string) =>
-  `${API}/projects/${enc(project)}`;
-export const mrPath = (project: string, iid: number) =>
-  `${projectPath(project)}/merge_requests/${iid}`;
-export const groupPath = (group: string) => `${API}/groups/${enc(group)}`;
+/** A path that holds no value. */
+export const fixedAt = (path: string): At => ({ path });
 
-/** A path inside a repository or artifacts archive, each part encoded on its own. */
-export const segments = (path: string) => path.split("/").map(enc).join("/");
+/** What lies below `above`: `rest` a template, its values in `params`. */
+export const below = (above: At, rest: string, params: Params = {}): At => ({
+  params: { ...above.params, ...params },
+  path: `${above.path}${rest}`,
+});
+
+/** A project by id or full path: `{project}` is one segment, so group/project goes as group%2Fproject. */
+export const projectAt = (project: string): At => ({
+  params: { project },
+  path: `${API}/projects/{project}`,
+});
+export const mrAt = (project: string, iid: number): At =>
+  below(projectAt(project), "/merge_requests/{iid}", { iid });
+export const groupAt = (group: string): At => ({
+  params: { group },
+  path: `${API}/groups/{group}`,
+});
 
 /** The page asked for, with the per_page setting when the caller did not say. */
 export const pageOf = ({
@@ -32,19 +46,19 @@ export const pageOf = ({
   );
 
 /** The list endpoint of a project's or group's items, or of the account's across GitLab. */
-export const listPath = (
+export const listAt = (
   items: string,
   where: {
     readonly project?: string | undefined;
     readonly group?: string | undefined;
   }
-) => {
+): At => {
   if (where.project !== undefined) {
-    return `${projectPath(where.project)}/${items}`;
+    return below(projectAt(where.project), "/{items}", { items });
   }
   return where.group === undefined
-    ? `${API}/${items}`
-    : `${groupPath(where.group)}/${items}`;
+    ? { params: { items }, path: `${API}/{items}` }
+    : below(groupAt(where.group), "/{items}", { items });
 };
 
 /** The names of the fields given, for a wide event: which fields changed, never their values. */
@@ -59,12 +73,12 @@ type Query = Readonly<Record<string, string | number | boolean | undefined>>;
 /** One GET as the account, decoded with the schema. */
 export const get = <A>(
   account: string | undefined,
-  path: string,
+  where: At,
   schema: Schema.Codec<A, unknown>,
   query?: Query
 ) =>
   service
-    .send({ account, method: "GET", path, query })
+    .send({ account, method: "GET", ...where, query })
     .pipe(service.as(schema));
 
 /**
@@ -73,14 +87,14 @@ export const get = <A>(
  */
 export const everyPage = <A>(
   account: string | undefined,
-  path: string,
+  where: At,
   schema: Schema.Codec<A, unknown>,
   pages = 10
 ) =>
   Effect.gen(function* allPages() {
     const items: A[] = [];
     for (let page = 1; page <= pages; page += 1) {
-      const found = yield* get(account, path, Schema.Array(schema), {
+      const found = yield* get(account, where, Schema.Array(schema), {
         page,
         per_page: 100,
       });
@@ -96,7 +110,7 @@ export const everyPage = <A>(
 export const write = <A>(
   account: string | undefined,
   method: "POST" | "PUT",
-  path: string,
+  where: At,
   schema: Schema.Codec<A, unknown>,
   body?: Readonly<Record<string, unknown>>
 ) =>
@@ -110,7 +124,7 @@ export const write = <A>(
               Object.entries(body).filter(([, value]) => value !== undefined)
             ),
       method,
-      path,
+      ...where,
     })
     .pipe(service.as(schema));
 

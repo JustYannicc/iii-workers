@@ -54,10 +54,15 @@ export const listCardsLive = implement(
           account,
           method: "GET",
           // The contract lets through exactly one of the two.
-          path:
-            board_id === undefined
-              ? `/1/lists/${encodeURIComponent(list_id ?? "")}/cards`
-              : `/1/boards/${encodeURIComponent(board_id)}/cards/${filter ?? "open"}`,
+          ...(board_id === undefined
+            ? {
+                params: { list_id: list_id ?? "" },
+                path: "/1/lists/{list_id}/cards",
+              }
+            : {
+                params: { board_id, filter: filter ?? "open" },
+                path: "/1/boards/{board_id}/cards/{filter}",
+              }),
           query: { fields: CARD_FIELDS },
         })
       ),
@@ -73,7 +78,8 @@ export const getCardLive = implement(getCard, ({ account, id }) =>
       service.send({
         account,
         method: "GET",
-        path: `/1/cards/${encodeURIComponent(id)}`,
+        params: { id },
+        path: `/1/cards/{id}`,
         query: { fields: CARD_FIELDS },
       })
     ),
@@ -107,7 +113,8 @@ export const updateCardLive = implement(
           account,
           body,
           method: "PUT",
-          path: `/1/cards/${encodeURIComponent(id)}`,
+          params: { id },
+          path: `/1/cards/{id}`,
         })
       ),
       service.as(Card)
@@ -131,7 +138,8 @@ export const createCommentLive = implement(
           account,
           body: { text },
           method: "POST",
-          path: `/1/cards/${encodeURIComponent(card_id)}/actions/comments`,
+          params: { card_id },
+          path: `/1/cards/{card_id}/actions/comments`,
         })
       ),
       service.as(CommentAction),

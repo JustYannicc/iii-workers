@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { listAccounts, request } from "connect/contracts";
 import type { Account } from "connect/contracts";
-import { withConnect } from "connect/testing";
+import { asSent, withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
@@ -137,8 +137,9 @@ const fanOut = async (answer: (sent: Sent) => Answer, range?: string) => {
   const sent: Sent[] = [];
   const events: WideEvent[] = [];
   const connect = serve(
-    implement(request, (input) =>
+    implement(request, (given) =>
       Effect.sync(() => {
+        const input = asSent(given);
         sent.push(input);
         return { account: input.account ?? "personal", ...answer(input) };
       })

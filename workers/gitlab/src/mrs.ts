@@ -18,13 +18,14 @@ import {
   viewMr,
 } from "./contracts.ts";
 import {
+  below,
   get,
   givenKeys,
   joined,
-  listPath,
-  mrPath,
+  listAt,
+  mrAt,
   pageOf,
-  projectPath,
+  projectAt,
   write,
 } from "./requests.ts";
 import { note } from "./service.ts";
@@ -55,7 +56,7 @@ export const listMrsLive = implement(
       const whose = across
         ? (scope ?? (someone ? "all" : "assigned_to_me"))
         : scope;
-      const path = listPath("merge_requests", { group, project });
+      const path = listAt("merge_requests", { group, project });
       const merge_requests = yield* get(
         account,
         path,
@@ -86,7 +87,7 @@ const Approvals = Schema.Struct({
 export const viewMrLive = implement(viewMr, ({ account, iid, project }) =>
   Effect.gen(function* view() {
     yield* note({ iid, project });
-    const at = mrPath(project, iid);
+    const at = mrAt(project, iid);
     const [found, approvals] = yield* Effect.all(
       [
         get(
@@ -97,7 +98,7 @@ export const viewMrLive = implement(viewMr, ({ account, iid, project }) =>
             head_pipeline: maybe(PipelineSummary),
           })
         ),
-        get(account, `${at}/approvals`, Approvals),
+        get(account, below(at, "/approvals"), Approvals),
       ],
       { concurrency: 2 }
     );
@@ -121,7 +122,7 @@ export const diffMrLive = implement(
       return {
         diffs: yield* get(
           account,
-          `${mrPath(project, iid)}/diffs`,
+          below(mrAt(project, iid), "/diffs"),
           Schema.Array(Diff),
           page
         ),
@@ -137,12 +138,12 @@ export const createMrLive = implement(
       // GitLab needs a target; the project's default branch is what its page offers.
       const target =
         target_branch ??
-        (yield* get(account, projectPath(project), Project)).default_branch ??
+        (yield* get(account, projectAt(project), Project)).default_branch ??
         undefined;
       const created = yield* write(
         account,
         "POST",
-        `${projectPath(project)}/merge_requests`,
+        below(projectAt(project), "/merge_requests"),
         MergeRequest,
         { ...fields, labels: joined(labels), target_branch: target }
       );
@@ -167,7 +168,7 @@ export const editMrLive = implement(
       project,
     }).pipe(
       Effect.andThen(
-        write(account, "PUT", mrPath(project, iid), MergeRequest, body)
+        write(account, "PUT", mrAt(project, iid), MergeRequest, body)
       )
     );
   }
@@ -185,13 +186,19 @@ export const mergeMrLive = implement(
   }) =>
     note({ iid, project, when_pipeline_succeeds }).pipe(
       Effect.andThen(
-        write(account, "PUT", `${mrPath(project, iid)}/merge`, MergeRequest, {
-          ...fields,
-          // auto_merge from GitLab 17.11; older instances know only the first name.
-          auto_merge: when_pipeline_succeeds,
-          merge_when_pipeline_succeeds: when_pipeline_succeeds,
-          should_remove_source_branch: remove_source_branch,
-        })
+        write(
+          account,
+          "PUT",
+          below(mrAt(project, iid), "/merge"),
+          MergeRequest,
+          {
+            ...fields,
+            // auto_merge from GitLab 17.11; older instances know only the first name.
+            auto_merge: when_pipeline_succeeds,
+            merge_when_pipeline_succeeds: when_pipeline_succeeds,
+            should_remove_source_branch: remove_source_branch,
+          }
+        )
       )
     )
 );

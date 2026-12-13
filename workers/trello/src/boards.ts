@@ -20,7 +20,8 @@ export const getMemberLive = implement(getMember, ({ account, id = "me" }) =>
       service.send({
         account,
         method: "GET",
-        path: `/1/members/${encodeURIComponent(id)}`,
+        params: { id },
+        path: `/1/members/{id}`,
         query: { fields: fieldsOf(Member) },
       })
     ),
@@ -54,7 +55,8 @@ export const listListsLive = implement(
         service.send({
           account,
           method: "GET",
-          path: `/1/boards/${encodeURIComponent(board_id)}/lists`,
+          params: { board_id },
+          path: `/1/boards/{board_id}/lists`,
           query: { fields: fieldsOf(List), filter: filter ?? "open" },
         })
       ),

@@ -30,6 +30,7 @@ It needs `connect` running on the same engine, with an OAuth app set up there fo
 - It does not hear events as they happen yet (`gitlab::project::watch` refuses); read `gitlab::todo::list` and `gitlab::event::list` when asked.
 - Credentials (runner, trigger, deploy and access tokens, OAuth application secrets) and every CI/CD variable's value come back as `[withheld]`, even through `gitlab::api::get`; everything else, files included, comes back as it is. `gitlab::api::get` takes no GraphQL; neither function reads secure files or Terraform state.
 - A request through `gitlab::api` that would send a credential (a variable's `value` to `/variables`, a `password`, a GraphQL argument or variable with a credential's name) fails with `NotOffered`: a person sets secrets in GitLab.
+- The `path` of `gitlab::api` and `gitlab::api::get` takes no query string (`?` or `#`): put a query in `query`. It goes as it was given; a path that ends in `/`, holds `//`, a `.` or `..` segment, a space, `[`, `]` or a bare `%` is refused: encode them (`%20`, `%5B`, `%5D`, `%25`).
 - `gitlab::api` refuses, with `NotOffered`, a GraphQL query that selects `value` or a field ending in `token`, `secret`, `password`, `apiKey` or another credential's name, whatever alias it is given: select other fields.
 - A job log or download above 10 MB fails with `NotOffered`, naming connect's setting; `lines` only cuts what was read.
 - A masked CI/CD variable cannot be set and no variable's value can be read: secrets never pass through a function.

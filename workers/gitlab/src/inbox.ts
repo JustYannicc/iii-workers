@@ -17,7 +17,7 @@ import {
   Todo,
   Variable,
 } from "./contracts.ts";
-import { get, pageOf, projectPath, write } from "./requests.ts";
+import { below, fixedAt, get, pageOf, projectAt, write } from "./requests.ts";
 import { API, note, service } from "./service.ts";
 
 export const listTodosLive = implement(
@@ -25,10 +25,15 @@ export const listTodosLive = implement(
   ({ account, state, ...paging }) =>
     Effect.gen(function* todos() {
       const page = yield* pageOf(paging);
-      const found = yield* get(account, `${API}/todos`, Schema.Array(Todo), {
-        state: state ?? "pending",
-        ...page,
-      });
+      const found = yield* get(
+        account,
+        fixedAt(`${API}/todos`),
+        Schema.Array(Todo),
+        {
+          state: state ?? "pending",
+          ...page,
+        }
+      );
       yield* note({ found: found.length });
       return { todos: found };
     })
@@ -40,10 +45,9 @@ export const doneTodoLive = implement(doneTodo, ({ account, id }) =>
       service.send({
         account,
         method: "POST",
-        path:
-          id === undefined
-            ? `${API}/todos/mark_as_done`
-            : `${API}/todos/${id}/mark_as_done`,
+        ...(id === undefined
+          ? fixedAt(`${API}/todos/mark_as_done`)
+          : { params: { id }, path: `${API}/todos/{id}/mark_as_done` }),
       })
     ),
     Effect.as({ done: true })
@@ -58,8 +62,8 @@ export const listEventsLive = implement(
       const page = yield* pageOf(paging);
       const path =
         project === undefined
-          ? `${API}/events`
-          : `${projectPath(project)}/events`;
+          ? fixedAt(`${API}/events`)
+          : below(projectAt(project), "/events");
       return {
         events: yield* get(account, path, Schema.Array(Event), {
           after,
@@ -78,7 +82,7 @@ export const listVariablesLive = implement(
       return {
         variables: yield* get(
           account,
-          `${projectPath(project)}/variables`,
+          below(projectAt(project), "/variables"),
           Schema.Array(Variable),
           page
         ),
@@ -86,8 +90,8 @@ export const listVariablesLive = implement(
     })
 );
 
-const variablePath = (project: string, key: string) =>
-  `${projectPath(project)}/variables/${encodeURIComponent(key)}`;
+const variableAt = (project: string, key: string) =>
+  below(projectAt(project), "/variables/{key}", { key });
 
 // GitLab has one call to create and another to change. The variable is read first: one that is
 // masked or hidden holds a secret, which a function may neither write nor unmask.
@@ -101,7 +105,7 @@ export const setVariableLive = implement(
       }
       const environment_scope = fields.environment_scope ?? "*";
       const query = { "filter[environment_scope]": environment_scope };
-      const at = variablePath(project, fields.key);
+      const at = variableAt(project, fields.key);
       const existing = yield* get(account, at, Variable, query).pipe(
         Effect.map((found) => found as typeof Variable.Type | undefined),
         Effect.catchTag("ServiceRefused", (refused) =>
@@ -118,13 +122,13 @@ export const setVariableLive = implement(
         return yield* write(
           account,
           "POST",
-          `${projectPath(project)}/variables`,
+          below(projectAt(project), "/variables"),
           Variable,
           body
         );
       }
       return yield* service
-        .send({ account, body, method: "PUT", path: at, query })
+        .send({ account, body, method: "PUT", ...at, query })
         .pipe(service.as(Variable));
     })
 );
@@ -137,7 +141,7 @@ export const deleteVariableLive = implement(
         service.send({
           account,
           method: "DELETE",
-          path: variablePath(project, key),
+          ...variableAt(project, key),
           query:
             environment_scope === undefined
               ? undefined

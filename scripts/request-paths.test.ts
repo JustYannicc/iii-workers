@@ -115,4 +115,7 @@ await test("a file that does not parse is a finding, never a pass", () => {
 await test("the rule holds the workers that send their values through params", () => {
   assert.ok(PARAMS_PATHS.has("gmail"));
   assert.ok(PARAMS_PATHS.has("google-calendar"));
+  for (const worker of ["gitlab", "google-sheets", "trello"]) {
+    assert.ok(PARAMS_PATHS.has(worker), worker);
+  }
 });

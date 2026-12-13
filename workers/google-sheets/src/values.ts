@@ -21,10 +21,10 @@ import {
   BatchUpdateValuesResponse,
   ClearValuesResponse,
   MatchedValueRanges,
-  spreadsheetPath,
+  SPREADSHEET,
   UpdateValuesResponse,
   ValueRange,
-  valuesPath,
+  VALUES,
 } from "./google.ts";
 import { service } from "./service.ts";
 
@@ -33,7 +33,8 @@ export const getValuesLive = implement(getValues, (input) =>
     .send({
       account: input.account,
       method: "GET",
-      path: valuesPath(input.spreadsheet_id, input.range),
+      params: { range: input.range, spreadsheetId: input.spreadsheet_id },
+      path: VALUES,
       query: {
         dateTimeRenderOption: input.date_time_render_option,
         majorDimension: input.major_dimension,
@@ -86,7 +87,8 @@ export const batchGetValuesLive = implement(batchGetValues, (input) =>
         valueRenderOption: input.value_render_option,
       }),
       method: "POST",
-      path: `${spreadsheetPath(input.spreadsheet_id)}/values:batchGetByDataFilter`,
+      params: { spreadsheetId: input.spreadsheet_id },
+      path: `${SPREADSHEET}/values:batchGetByDataFilter`,
     })
     .pipe(
       service.as(MatchedValueRanges),
@@ -107,7 +109,8 @@ export const updateValuesLive = implement(updateValues, (input) =>
         values: input.rows,
       }),
       method: "PUT",
-      path: valuesPath(input.spreadsheet_id, input.range),
+      params: { range: input.range, spreadsheetId: input.spreadsheet_id },
+      path: VALUES,
       query: { valueInputOption: input.value_input_option ?? "RAW" },
     })
     .pipe(
@@ -134,7 +137,8 @@ export const batchUpdateValuesLive = implement(batchUpdateValues, (input) =>
         valueInputOption: input.value_input_option ?? "RAW",
       },
       method: "POST",
-      path: `${spreadsheetPath(input.spreadsheet_id)}/values:batchUpdate`,
+      params: { spreadsheetId: input.spreadsheet_id },
+      path: `${SPREADSHEET}/values:batchUpdate`,
     })
     .pipe(
       service.as(BatchUpdateValuesResponse),
@@ -159,7 +163,8 @@ export const appendValuesLive = implement(appendValues, (input) =>
       account: input.account,
       body: { range: input.range, values: input.rows },
       method: "POST",
-      path: `${valuesPath(input.spreadsheet_id, input.range)}:append`,
+      params: { range: input.range, spreadsheetId: input.spreadsheet_id },
+      path: `${VALUES}:append`,
       query: {
         insertDataOption: input.insert_data_option ?? "INSERT_ROWS",
         valueInputOption: input.value_input_option ?? "RAW",
@@ -187,7 +192,8 @@ export const clearValuesLive = implement(clearValues, (input) =>
       account: input.account,
       body: {},
       method: "POST",
-      path: `${valuesPath(input.spreadsheet_id, input.range)}:clear`,
+      params: { range: input.range, spreadsheetId: input.spreadsheet_id },
+      path: `${VALUES}:clear`,
     })
     .pipe(
       service.as(ClearValuesResponse),
@@ -205,7 +211,8 @@ export const batchClearValuesLive = implement(batchClearValues, (input) =>
       account: input.account,
       body: { ranges: input.ranges },
       method: "POST",
-      path: `${spreadsheetPath(input.spreadsheet_id)}/values:batchClear`,
+      params: { spreadsheetId: input.spreadsheet_id },
+      path: `${SPREADSHEET}/values:batchClear`,
     })
     .pipe(
       service.as(BatchClearValuesResponse),

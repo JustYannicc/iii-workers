@@ -7,7 +7,7 @@ import { Refusal } from "./planned.ts";
 import {
   account,
   Failure,
-  FilePath,
+  ArtifactPath,
   Iid,
   maybe,
   NumericId,
@@ -232,9 +232,7 @@ export const jobArtifact = defineFunction({
   id: "gitlab::job::artifact",
   input: Schema.Struct({
     ...job,
-    path: FilePath.annotate({
-      description: "The file's path inside the artifacts.",
-    }),
+    path: ArtifactPath,
   }),
   output: Schema.Struct({
     content: Schema.String,

@@ -10,7 +10,7 @@ import {
   MatchedMetadata,
   metadataOf,
 } from "./google-filters.ts";
-import { spreadsheetPath } from "./google.ts";
+import { SPREADSHEET } from "./google.ts";
 import { service } from "./service.ts";
 
 const note = Effect.fn("google-sheets.noteMetadata")(function* note(
@@ -28,7 +28,11 @@ export const getDeveloperMetadataLive = implement(
         account: input.account,
         method: "GET",
         // metadata_id is an integer, so it cannot change the path.
-        path: `${spreadsheetPath(input.spreadsheet_id)}/developerMetadata/${input.metadata_id}`,
+        params: {
+          metadata_id: String(input.metadata_id),
+          spreadsheetId: input.spreadsheet_id,
+        },
+        path: `${SPREADSHEET}/developerMetadata/{metadata_id}`,
       })
       .pipe(
         service.as(GoogleMetadata),
@@ -50,7 +54,8 @@ export const searchDeveloperMetadataLive = implement(
         account: input.account,
         body: { dataFilters: input.data_filters.map(filterOf) },
         method: "POST",
-        path: `${spreadsheetPath(input.spreadsheet_id)}/developerMetadata:search`,
+        params: { spreadsheetId: input.spreadsheet_id },
+        path: `${SPREADSHEET}/developerMetadata:search`,
       })
       .pipe(
         service.as(MatchedMetadata),

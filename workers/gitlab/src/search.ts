@@ -24,14 +24,15 @@ import {
 } from "./contracts.ts";
 import { refusedFields } from "./graphql.ts";
 import {
-  get,
-  listPath,
-  pageOf,
-  projectPath,
+  below,
   credentialsSent,
+  get,
+  listAt,
+  pageOf,
+  projectAt,
   slipsPastWithhold,
 } from "./requests.ts";
-import { note, service } from "./service.ts";
+import { API, note, service } from "./service.ts";
 
 interface Where {
   readonly account?: string | undefined;
@@ -54,7 +55,7 @@ const search = <A>(
     const paging = yield* pageOf({ page, per_page });
     const found = yield* get(
       account,
-      listPath("search", { group, project }),
+      listAt("search", { group, project }),
       Schema.Array(schema),
       {
         scope,
@@ -102,7 +103,7 @@ export const listReleasesLive = implement(
       return {
         releases: yield* get(
           account,
-          `${projectPath(project)}/releases`,
+          below(projectAt(project), "/releases"),
           Schema.Array(Release),
           page
         ),
@@ -117,7 +118,7 @@ export const viewReleaseLive = implement(
       Effect.andThen(
         get(
           account,
-          `${projectPath(project)}/releases/${encodeURIComponent(tag)}`,
+          below(projectAt(project), "/releases/{tag}", { tag }),
           Release
         )
       )
@@ -129,6 +130,17 @@ export const viewReleaseLive = implement(
  * to read, not a failure. Fields that hold a credential are withheld by connect as everywhere.
  */
 const GRAPHQL = "/api/graphql";
+
+const REST = `${API}/`;
+
+/**
+ * A path the caller gave whole, already encoded: GraphQL's as it is, and a REST path as `{+raw}`
+ * after the API's prefix, which connect puts in byte for byte and records as `<raw path>`.
+ */
+const asRaw = (path: string) =>
+  path.startsWith(REST)
+    ? { params: { raw: path.slice(REST.length) }, path: `${REST}{+raw}` }
+    : { path };
 
 const anything = (input: {
   readonly account?: string | undefined;
@@ -173,7 +185,7 @@ const anything = (input: {
       ...(input.account === undefined ? {} : { account: input.account }),
       ...(input.body === undefined ? {} : { body: input.body }),
       method: input.method,
-      path: input.path,
+      ...asRaw(input.path),
       ...(input.query === undefined ? {} : { query: input.query }),
       service: service.id,
     }).pipe(

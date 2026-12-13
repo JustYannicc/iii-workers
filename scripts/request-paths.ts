@@ -30,9 +30,12 @@ import type { SourceFile } from "./trace-payloads.ts";
 
 /** The workers whose request paths hold no value: each sends its values through `params`. */
 export const PARAMS_PATHS: ReadonlySet<string> = new Set([
+  "gitlab",
   "gmail",
   "google-calendar",
+  "google-sheets",
   "sample-service",
+  "trello",
 ]);
 
 const CONSTANT = /^[A-Z][A-Z\d_]*$/u;

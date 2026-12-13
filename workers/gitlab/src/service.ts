@@ -16,7 +16,8 @@ export const note = (
 /** Where GitLab's REST API lives under an instance's address. */
 export const API = "/api/v4";
 
-const v4 = (path: string) => `${API}${path}`;
+/** An endpoint pattern under the API, from a literal such as the variables of every project. */
+const v4 = (endpointPath: string) => `${API}${endpointPath}`;
 
 /**
  * The fields of GitLab's answers that hold a credential, and the endpoints whose answers hold

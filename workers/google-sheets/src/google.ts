@@ -7,11 +7,9 @@ import { Cell } from "./contracts/shared.ts";
 
 const Count = Schema.optionalKey(Schema.Int);
 
-/** The path of a spreadsheet, and of its values API. */
-export const spreadsheetPath = (id: string) =>
-  `/v4/spreadsheets/${encodeURIComponent(id)}`;
-export const valuesPath = (id: string, range: string) =>
-  `${spreadsheetPath(id)}/values/${encodeURIComponent(range)}`;
+/** A spreadsheet, and a range of its values, as templates: the id and the range go in `params`. */
+export const SPREADSHEET = "/v4/spreadsheets/{spreadsheetId}";
+export const VALUES = `${SPREADSHEET}/values/{range}`;
 
 // https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values#ValueRange
 export const ValueRange = Schema.Struct({

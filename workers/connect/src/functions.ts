@@ -47,6 +47,7 @@ import {
 } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
+import { shownTemplate } from "./path-template.ts";
 import { atSite } from "./sites.ts";
 import { webSites } from "./web-accounts.ts";
 import { syncWebSessions } from "./web-reconcile.ts";
@@ -296,7 +297,13 @@ export const getAccountLive = implement(getAccount, (input) =>
 export const requestLive = implement(request, (input) =>
   Effect.gen(function* requestHandler() {
     const log = yield* EvlogLogger;
-    log.set({ connect: { method: input.method, path: input.path } });
+    log.set({
+      connect: {
+        method: input.method,
+        path:
+          input.params === undefined ? input.path : shownTemplate(input.path),
+      },
+    });
     const carried = yield* findService(input.service);
     if (carried.auth.type === "mcp") {
       return yield* new RequestRefused({

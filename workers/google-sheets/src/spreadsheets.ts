@@ -23,7 +23,7 @@ import {
   tabOf,
 } from "./google-spreadsheet.ts";
 import type { GridData } from "./google-spreadsheet.ts";
-import { spreadsheetPath, ValueRange, valuesPath } from "./google.ts";
+import { SPREADSHEET, ValueRange, VALUES } from "./google.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -32,7 +32,8 @@ const fetchSpreadsheet = (account: string | undefined, id: string) =>
     .send({
       account,
       method: "GET",
-      path: spreadsheetPath(id),
+      params: { spreadsheetId: id },
+      path: SPREADSHEET,
       query: { fields: SPREADSHEET_FIELDS, includeGridData: false },
     })
     .pipe(service.as(Spreadsheet));
@@ -106,7 +107,8 @@ export const getSpreadsheetByDataFilterLive = implement(
             includeGridData: true,
           },
           method: "POST",
-          path: `${spreadsheetPath(input.spreadsheet_id)}:getByDataFilter`,
+          params: { spreadsheetId: input.spreadsheet_id },
+          path: `${SPREADSHEET}:getByDataFilter`,
           query: { fields: GRID_FIELDS },
         })
         .pipe(service.as(Spreadsheet));
@@ -170,7 +172,11 @@ export const readSpreadsheetLive = implement(readSpreadsheet, (input) =>
             .send({
               account: first.value.asked,
               method: "GET",
-              path: valuesPath(input.spreadsheet_id, input.range),
+              params: {
+                range: input.range,
+                spreadsheetId: input.spreadsheet_id,
+              },
+              path: VALUES,
             })
             .pipe(
               service.as(ValueRange),
