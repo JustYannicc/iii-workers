@@ -131,7 +131,7 @@ for (const template of TEMPLATES.filter((each) => each !== name)) {
 // The worker's name is its prefix. iii-effect adds two functions of its own under it: settings
 // bring `<name>::on-config-change`, views bring `<name>::ui-read`; and a worker may serve one
 // built from its name by hand (`${options.name}::on-log`), as check-worker also reads them.
-// iii-effect-adapters' changes() adds `<event>::poll` (below).
+// iii-effect-adapters' changes() adds `<event>::poll` and `<event>::poll::reset` (below).
 const prefix = `${name}::`;
 const built = textFiles("src").flatMap((file) =>
   [...read(file).matchAll(/`\$\{[\w.]*name\}::(?<rest>[a-z0-9:-]+)`/gu)].map(
@@ -160,7 +160,8 @@ const specs = Object.values(
     ? [value]
     : []
 );
-// An event served with changes() from iii-effect-adapters has its poll, `<event>::poll`, beside it.
+// An event served with changes() from iii-effect-adapters has its poll, `<event>::poll`, and the
+// poll's reset, `<event>::poll::reset`, beside it.
 const polled = textFiles("src").some((file) =>
   /from ["']iii-effect-adapters\/changes["']/u.test(read(file))
 )
@@ -168,7 +169,7 @@ const polled = textFiles("src").some((file) =>
       // The filter above kept only specs whose id is a string.
       const id = String(spec.id);
       return "private" in spec && spec.private === true && isEventId(id)
-        ? [pollId(id)]
+        ? [pollId(id), `${pollId(id)}::reset`]
         : [];
     })
   : [];

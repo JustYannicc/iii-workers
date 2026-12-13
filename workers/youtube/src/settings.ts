@@ -16,18 +16,10 @@ export const settings = defineSettings({
     "How youtube reads from YouTube, how much of the daily quota it may spend, and how often it looks for new uploads and live streams.",
   schema: Schema.Struct({
     check_every_minutes: withDefault(
-      between(0, 1440)
-        .check(
-          Schema.makeFilter(
-            (minutes: number) =>
-              minutes % 5 === 0 ||
-              "a multiple of 5: the schedule fires every five minutes"
-          )
-        )
-        .annotate({
-          description:
-            "How often the subscribed channels are looked at for youtube::on-upload and youtube::on-live, in minutes: 0 never, else a multiple of 5, as the schedule fires every five minutes. Each look costs about as many quota units as releases_most_channels channels plus 5, per watched account: 100 channels every 60 minutes is about 2,500 units a day, and 400 every 5 minutes about 118,000.",
-        }),
+      between(0, 1440).annotate({
+        description:
+          "How often the subscribed channels are looked at for youtube::on-upload and youtube::on-live while something observes them, in minutes; 0 stops the looks (no account is looked at, and every record stays as it was). Each look costs about as many quota units as releases_most_channels channels plus 5, per watched account: 100 channels every 60 minutes is about 2,500 units a day, and 400 every minute about 590,000.",
+      }),
       60
     ),
     concurrency: withDefault(
@@ -51,6 +43,13 @@ export const settings = defineSettings({
       }),
       10_000
     ),
+    event_attempts: withDefault(
+      between(1, 100).annotate({
+        description:
+          "Looks an event may be tried on when its raise may have landed (it timed out, or was raised and its record not saved) before it is passed over, said as gave_up with its event_id on the poll's wide event. A raise the engine refused does not count.",
+      }),
+      3
+    ),
     look_share_percent: withDefault(
       between(0, 100).annotate({
         description:
@@ -61,23 +60,16 @@ export const settings = defineSettings({
     most_due: withDefault(
       between(1, 5000).annotate({
         description:
-          "How many events of one account may be on the due list at once: each event a look raises takes a place until it lands, so a look raises no more new events than there is room for, and leaves the rest for a later look. When that many wait after failed raises, the look holds: it raises only those, records nothing new and says due_full, until the engine takes them. Each look reads their details again, 1 quota unit per 50 of the look's share: 1,000 adds 20 a look.",
+          "How many events of one account may wait to be raised again (a raise that failed) before the look holds: it moves its cursor no further, takes nothing new on, and says due_full, until the engine takes them. A held look reads the channels again from its cursor at each tick.",
       }),
       1000
     ),
     raises_per_look: withDefault(
       between(1, 1000).annotate({
         description:
-          "How many events one look raises at most, each after its own claim on the due list: it bounds a look's time and its writes to iii's state. The rest stays for a later look, said as more_due.",
+          "How many events one look raises at most: it bounds a look's time and its writes to iii's state. The rest wait, said as more_due, and the next look comes a second later.",
       }),
       25
-    ),
-    raises_for_new_percent: withDefault(
-      between(0, 100).annotate({
-        description:
-          "The share of raises_per_look kept for new events while any wait, in percent, rounded up, and below 100 never all of them: what is due to be raised again takes the rest, and any the new ones leave. So events the engine keeps refusing, which stay due without bound, never hold new ones off. At 100, or with a look of one raise, the raises go to what is new while any waits: what is due then waits, counting no tries, for as long as new events keep coming.",
-      }),
-      20
     ),
     releases_cache_minutes: withDefault(
       between(0, 1440).annotate({

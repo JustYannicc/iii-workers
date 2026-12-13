@@ -1,9 +1,10 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // What happens on the channels a person subscribes to, as events other workers observe: a new
 // upload, and a channel going live. They come from a look at the subscribed channels every
-// `check_every_minutes` (watch.ts), so they arrive within that time; a stream that starts and
-// ends between two looks is seen as an upload, not as live. Each is raised at least once, with an
-// event_id that is the same every time one thing is raised: a subscriber drops what it had.
+// `check_every_minutes` while something observes them (watch.ts, on changes()), so they arrive
+// within that time; a stream that starts and ends between two looks is seen as an upload, not as
+// live. Each is raised at least once, with an event_id that is the same every time one thing is
+// raised: a subscriber drops what it had.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { Item } from "watching/backend";

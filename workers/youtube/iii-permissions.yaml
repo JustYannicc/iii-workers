@@ -15,8 +15,9 @@
 # first, and belong in approval-gate's always_ask.
 #
 # youtube::on-config-change is the settings reload hook and the events are raised by this worker
-# alone: agents may call none of them. youtube::watch, the schedule's function, is not listed, so
-# an agent's call to look now (spending quota) needs approval.
+# alone: agents may call none of them. The events' poll looks on the worker's own clock, spending
+# quota: agents may not call it. Its reset clears what is due: a person's step after a record
+# could not be read.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -25,8 +26,11 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!youtube::on-config-change"
+  # The events: observed, never called. Their poll asks YouTube on the worker's own clock.
   - "!youtube::on-upload"
   - "!youtube::on-live"
+  - "!youtube::on-upload::poll"
+  - "!youtube::on-upload::poll::reset"
   - youtube::videos::search
   - youtube::videos::get
   - youtube::videos::report-reasons

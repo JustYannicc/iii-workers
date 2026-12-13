@@ -275,7 +275,8 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   const reloadHook = existsSync(path.join(dir, "src/settings.ts"))
     ? configChangeId(name)
     : undefined;
-  // A worker offering events with changes() serves `<event>::poll` behind each of them.
+  // A worker offering events with changes() serves `<event>::poll` and `<event>::poll::reset`
+  // behind each of them.
   const usesChanges = sources.some((file) =>
     /from ["']iii-effect-adapters\/changes["']/u.test(file.text)
   );
@@ -293,9 +294,11 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   const hooks = [
     ...(reloadHook === undefined ? [] : [reloadHook]),
     ...(usesChanges
-      ? specs
-          .filter((spec) => spec.private && isEventId(spec.id))
-          .map((spec) => pollId(spec.id))
+      ? specs.flatMap((spec) =>
+          spec.private && isEventId(spec.id)
+            ? [pollId(spec.id), `${pollId(spec.id)}::reset`]
+            : []
+        )
       : []),
     ...(specs.some((spec) => spec.view !== undefined)
       ? [viewReaderId(name)]
