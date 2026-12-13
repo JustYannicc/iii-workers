@@ -18,6 +18,7 @@ import {
   signInBinding,
   suiteName,
   suiteOf,
+  publicUrl,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
@@ -26,7 +27,7 @@ import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
 import { operatorClients } from "./oauth.ts";
-import { atSite, siteOf } from "./sites.ts";
+import { atSite, siteOf, tailnetOf } from "./sites.ts";
 import { keyName } from "./token-store.ts";
 
 const refused = (reason: string) => new SignInFailed({ kind: "key", reason });
@@ -148,7 +149,13 @@ export const link = (input: typeof linkKey.input.Type) =>
     const others = yield* accountsOf(suite);
     const existing = others.find((record) => record.account === account);
     yield* stillFree(input.secret, suite, account);
-    const site = yield* siteOf(given, account, existing, input.site);
+    const site = yield* siteOf(
+      given,
+      account,
+      existing,
+      input.site,
+      tailnetOf(yield* publicUrl)
+    );
     const service = atSite(given, site);
     const user = yield* userOf(service, input.user ?? existing?.user);
     const at = yield* now;

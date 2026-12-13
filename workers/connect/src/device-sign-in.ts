@@ -13,6 +13,7 @@ import {
   personConflict,
   saveAccount,
   setDefault,
+  publicUrl,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { isRegion } from "./addresses.ts";
@@ -25,7 +26,7 @@ import type { OAuthRejected, OAuthUnavailable, Tokens } from "./oauth.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { Roles } from "./signed.ts";
-import { atSite, siteOf } from "./sites.ts";
+import { atSite, siteOf, tailnetOf } from "./sites.ts";
 
 type PollFailure = OAuthRejected | OAuthUnavailable;
 
@@ -238,7 +239,13 @@ export const deviceSignInsLive: Layer.Layer<
           const existing = (yield* accountsOf(given.id)).find(
             (record) => record.account === account
           );
-          const chosen = yield* siteOf(given, account, existing, site);
+          const chosen = yield* siteOf(
+            given,
+            account,
+            existing,
+            site,
+            tailnetOf(yield* publicUrl)
+          );
           const where = existing?.region ?? region?.trim().toLowerCase();
           if (chosen === undefined || where === undefined || !isRegion(where)) {
             return yield* refused(

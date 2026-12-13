@@ -152,6 +152,21 @@ test("a suite needs an app only while the instance has none for it; a key is giv
   assert.equal(of("google")?.keyHere, undefined);
 });
 
+test("a key service with a site takes its key here too, asking for the site", () => {
+  const server = {
+    accounts: [],
+    id: "media",
+    name: "Media server",
+    sign_in_url: "https://engine.example.com:3111/connect#media",
+    site: "Server address",
+    suite: "media",
+    suite_name: "Media server",
+    takes: "key" as const,
+  };
+  const [row] = suitesOf([server], [], []);
+  assert.deepEqual(row?.keyHere, { service: "media", site: "Server address" });
+});
+
 test("a secret given on the page is named as the console's secrets field takes names", () => {
   assert.equal(secretName("google", "client_secret"), "GOOGLE_CLIENT_SECRET");
   assert.equal(

@@ -1,7 +1,8 @@
 // Plex is two places a person's token works: their own Plex Media Server, reached at an address
-// of their own (a host name served over HTTPS on 443; on a tailnet, the machine's tailnet name), and
-// their Plex account at plex.tv, where the watchlist lives. Connect holds one account for each;
-// both are linked with the same token, kept once in the secret store.
+// of their own (a host name served over HTTPS; on a tailnet, the machine's tailnet name, with a
+// port when connect is in that tailnet), and their Plex account at plex.tv, where the watchlist
+// lives. Connect holds one account for each; both are linked with the same token, kept once in
+// the secret store.
 import { defineService } from "connect/service";
 
 /** The person's Plex Media Server. */
@@ -22,7 +23,7 @@ export const server = defineService({
   site: {
     example: "plex.example.com",
     kind: "host",
-    name: "Plex server address (HTTPS on 443)",
+    name: "Plex server address (HTTPS)",
   },
 });
 

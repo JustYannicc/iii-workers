@@ -37,7 +37,9 @@ const NoAccount = ({
     return (
       <div className="connect-ui-account connect-ui-account-none-key">
         <span className="connect-ui-quiet">
-          No key linked yet. Give a {suite.name} API key to connect it.
+          {suite.keyHere.site === undefined
+            ? `No key linked yet. Give a ${suite.name} API key to connect it.`
+            : `No key linked yet. Give the ${suite.keyHere.site} and a ${suite.name} key to connect it.`}
         </span>
         <KeyForm
           field={give.field}

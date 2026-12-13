@@ -32,7 +32,13 @@ import { whyNotHeaderLists } from "./request-headers.ts";
 import { SelfFetch } from "./self-fetch.ts";
 import { claim, liveServices, servesSite } from "./service-owners.ts";
 import { whyNotSigned } from "./signed.ts";
-import { atSite, isSite, sampleRegion, whyNotSite } from "./sites.ts";
+import {
+  atSite,
+  isSite,
+  sampleRegion,
+  whyNotSite,
+  tailnetOf,
+} from "./sites.ts";
 import { keyName } from "./token-store.ts";
 import { isWebSession } from "./web-accounts.ts";
 
@@ -426,7 +432,10 @@ export const setClientLive = implement(setClient, (input) =>
     log.set({ connect: { suite } });
     if (found.service.site !== undefined) {
       const site = input.site?.toLowerCase();
-      if (site === undefined || !isSite(found.service, site)) {
+      if (
+        site === undefined ||
+        !isSite(found.service, site, tailnetOf(yield* publicUrl))
+      ) {
         return yield* new ServiceRejected({
           reason: `${suiteName(found.service)}'s apps belong to one site: give the site this one was registered at`,
         });

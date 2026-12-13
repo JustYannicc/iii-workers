@@ -175,10 +175,11 @@ export const AppNeeded = ({
   );
 };
 
-/** What the key form takes, the key as its reference. */
+/** What the key form takes, the key as its reference, and the site for a service that has one. */
 export interface KeyInput {
   readonly account: string;
   readonly secret: string;
+  readonly site?: string;
 }
 
 /** A key service's first key, given here: a name for the account and the key's reference. */
@@ -193,14 +194,19 @@ export const KeyForm = ({
 }) => {
   const [name, setName] = useState("main");
   const [secret, setSecret] = useState<string | undefined>(undefined);
+  const [site, setSite] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const id = useId();
   const account = tidyName(name);
+  const siteName = suite.keyHere?.site;
+  const given = site.trim().toLowerCase();
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     let why: string | null = null;
     if (account === "") {
       why = "Give it a name, such as main or work.";
+    } else if (siteName !== undefined && given === "") {
+      why = `Give the ${siteName}.`;
     } else if (secret === undefined || !REFERENCE.test(secret)) {
       why = `Give the ${suite.name} key.`;
     }
@@ -208,7 +214,11 @@ export const KeyForm = ({
     if (why !== null || secret === undefined) {
       return;
     }
-    onLink({ account, secret });
+    onLink(
+      siteName === undefined
+        ? { account, secret }
+        : { account, secret, site: given }
+    );
     setSecret(undefined);
   };
   return (
@@ -217,6 +227,14 @@ export const KeyForm = ({
         A name for this account
       </label>
       <Input id={`${id}-name`} onChange={setName} value={name} />
+      {siteName !== undefined && (
+        <>
+          <label className="connect-ui-label" htmlFor={`${id}-site`}>
+            {siteName}
+          </label>
+          <Input id={`${id}-site`} onChange={setSite} value={site} />
+        </>
+      )}
       <SecretInput
         field={field}
         id={`${id}-secret`}

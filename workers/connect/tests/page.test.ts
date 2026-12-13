@@ -398,3 +398,31 @@ test("a key given on the page links the account by the key's reference", async (
   ]);
   assert.equal(registry.get(announcement)?.text, "Notes (main) is connected.");
 });
+
+test("a key given on the page with its site links the account at that site", async () => {
+  const { asked, console } = writes(() => sample.accounts[0]);
+  const registry = console.registry();
+  registry.set(linkKeyHere, {
+    account: "main",
+    secret: "secret://MEDIA_MAIN_KEY",
+    service: "notes",
+    // check-public: allow-next-line a made-up tailnet the test needs
+    site: "media.tail1234.ts.net:8443",
+    suite: suite("notes"),
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, linkKeyHere, { suspendOnWaiting: true })
+  );
+  assert.deepEqual(asked, [
+    {
+      functionId: "connect::accounts::link",
+      payload: {
+        account: "main",
+        secret: "secret://MEDIA_MAIN_KEY",
+        service: "notes",
+        // check-public: allow-next-line a made-up tailnet the test needs
+        site: "media.tail1234.ts.net:8443",
+      },
+    },
+  ]);
+});
