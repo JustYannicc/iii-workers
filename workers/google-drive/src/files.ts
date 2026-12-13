@@ -150,15 +150,23 @@ export const readFileLive = implement(readFile, (input) =>
     });
     // Connect parses a JSON file; it is text all the same.
     const text = typeof body === "string" ? body : JSON.stringify(body ?? "");
-    const most = input.max_chars ?? (yield* settings.get).maxChars;
-    const truncated = text.length > most;
-    log.set({ file: { chars: text.length, truncated } });
+    // An answer goes to whoever called, an agent's turn included: never more than the person's
+    // setting, whatever the caller asks for. The rest comes in further parts.
+    const { maxChars } = yield* settings.get;
+    const most = Math.min(input.max_chars ?? maxChars, maxChars);
+    const from = Math.min(input.from_char ?? 0, text.length);
+    const rest = text.slice(from);
+    const part = rest.length > most ? cut(rest, most) : rest;
+    const end = from + part.length;
+    const truncated = end < text.length;
+    log.set({ file: { chars: text.length, from, truncated } });
     return {
       format: exported?.format ?? formatOf(file.mimeType),
       id: file.id,
       mime_type: file.mimeType,
       name: file.name,
-      text: truncated ? cut(text, most) : text,
+      next_char: truncated ? end : null,
+      text: part,
       truncated,
     };
   })

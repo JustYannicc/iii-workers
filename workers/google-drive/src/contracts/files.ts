@@ -193,12 +193,18 @@ export const readFile = defineFunction({
   input: Schema.Struct({
     account,
     id: FileOrLink,
+    from_char: Schema.optionalKey(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+        description:
+          "Where to start: a next_char from the part before; the beginning unless given.",
+      })
+    ),
     max_chars: Schema.optionalKey(
       Schema.Int.check(
         Schema.isBetween({ maximum: 2_000_000, minimum: 1 })
       ).annotate({
         description:
-          "Most characters to return; the worker's setting (100,000 unless changed) when left out.",
+          "Most characters to return, never more than the worker's setting (100,000 unless changed), which is also what it returns when left out.",
       })
     ),
   }),
@@ -211,9 +217,13 @@ export const readFile = defineFunction({
     mime_type: Schema.String,
     name: Schema.String,
     text: Schema.String,
+    next_char: Schema.NullOr(Schema.Int).annotate({
+      description:
+        "Where the rest starts, to pass back as from_char; null when this part ends the file.",
+    }),
     truncated: Schema.Boolean.annotate({
       description:
-        "The text was longer than the most asked for and was cut there.",
+        "The text goes on past this part: read the rest from next_char.",
     }),
   }),
 });

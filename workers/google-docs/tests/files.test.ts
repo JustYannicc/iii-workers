@@ -145,6 +145,7 @@ const drive = () => {
           id: "doc1",
           mime_type: DETAILS.mime_type,
           name: DETAILS.name,
+          next_char: null,
           text: "# Garden plans\n",
           truncated: false,
         };

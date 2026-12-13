@@ -118,6 +118,8 @@ const drive = (mimeType = DETAILS.mime_type) => {
           id: "deck1",
           mime_type: DETAILS.mime_type,
           name: DETAILS.name,
+          next_char: null,
+
           text: "Quarterly review\nRevenue up",
           truncated: false,
         };
@@ -291,6 +293,8 @@ test("google-drive's own failures reach the caller as they are; a shortcut is na
         id: "deck1",
         mime_type: DETAILS.mime_type,
         name: DETAILS.name,
+        next_char: null,
+
         text: "x",
         truncated: true,
       })
