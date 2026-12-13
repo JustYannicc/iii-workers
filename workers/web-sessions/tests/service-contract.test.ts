@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { Effect, Layer, Logger, Option } from "effect";
+import type { Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call, testLayer } from "iii-effect";
 import type { OnBehalf } from "iii-effect/contract";
@@ -921,6 +922,146 @@ await test("registered says once why web-sessions is not answering, not every fi
     )
   );
   assert.equal(warnings.length, 1, warnings.join("\n"));
+});
+
+// ---- A send that publishes ---------------------------------------------------------------------
+
+/** A profile's nickname, published to whoever sees the profile: no one recipient. */
+const setNick = {
+  id: "stand-in-shop::profile::nick",
+  onBehalf: "sends",
+} as const;
+
+interface NickPublished {
+  readonly content: readonly string[];
+  readonly audience: string;
+}
+
+/** The nickname typed, read as the field holds it now, right before the click that saves it. */
+const nickSteps = (typed: string, published: Partial<NickPublished> = {}) => [
+  { do: "go", path: "/account" } as const,
+  {
+    do: "fill",
+    prepares: true,
+    target: { css: "input[name=nick]" },
+    value: typed,
+  } as const,
+  {
+    as: "post",
+    do: "preview",
+    fields: {
+      seen: { css: "[data-user]" },
+      text: { css: "input[name=nick]", prop: "value" },
+    },
+    published: { content: ["text"], ...published },
+  } as const,
+  {
+    commits: true,
+    do: "click",
+    target: { css: "input[name=share]" },
+  } as const,
+];
+
+/** The approved send of a nickname: the facts as its arguments, the audience among them or not. */
+const nickWrite = (
+  steps: readonly Step[],
+  shows: Readonly<Record<string, Schema.Json>>,
+  args: Readonly<Record<string, Schema.Json>>,
+  audience?: string
+) =>
+  approvedIntent(
+    shop.site.id,
+    { arguments: args, contract: setNick, decidedAt: undefined },
+    { account, audience, shows, steps, write: "Set the nickname to bob" }
+  );
+
+await test("a send with no one recipient names what it publishes and who can see it, and commits only when the page reads what was approved", async () => {
+  const h = harness({ vault });
+  const everyone = "everyone who sees the profile";
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      const steps = nickSteps("bob");
+      const run = (
+        typed: string,
+        audience?: string,
+        args?: Readonly<Record<string, Schema.Json>>
+      ) =>
+        outcome(
+          nickWrite(
+            steps,
+            { post: { seen: "Ada", text: typed } },
+            { audience: everyone, nick: typed, seen: "Ada", ...args },
+            audience
+          ).pipe(
+            Effect.flatMap((intent) => shop.run({ account, intent, steps }))
+          )
+        );
+      return {
+        // What was typed is what the person approved, and so is who can see it.
+        approved: yield* run("bob", everyone),
+        // The page holds another text than the approved one: nothing is saved.
+        otherText: yield* run("bobby", everyone),
+        // Who can see it is said, as one of the arguments the person approved.
+        noAudience: yield* run("bob"),
+        audienceNotApproved: yield* run("bob", "only me", {}),
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    approved: "ok",
+    audienceNotApproved: "NotAllowed",
+    noAudience: "NotAllowed",
+    otherText: "NotAsAgreed",
+  });
+});
+
+await test("a page that shows who can see it is read for that, and a stated audience beside it is refused", async () => {
+  const steps = nickSteps("bob", { audience: "seen" });
+  const shows = { post: { seen: "Ada", text: "bob" } };
+  const args = { audience: "everyone", nick: "bob", seen: "Ada" };
+  const read = await Effect.runPromise(outcome(nickWrite(steps, shows, args)));
+  const both = await Effect.runPromise(
+    outcome(nickWrite(steps, shows, args, "everyone"))
+  );
+  const notCarried = await Effect.runPromise(
+    outcome(nickWrite(steps, { post: { text: "bob" } }, args))
+  );
+  assert.deepEqual(
+    { both, notCarried, read },
+    { both: "NotAllowed", notCarried: "NotAllowed", read: "ok" }
+  );
+});
+
+await test("what a send publishes names the preview's own fields, read right before the commit", async () => {
+  const h = harness({ vault });
+  const elsewhere = nickSteps("bob", { content: ["headline"] });
+  const early = nickSteps("bob");
+  const [go, fill, post, save] = early;
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      const intent = { write: "Set the nickname to bob" };
+      return {
+        early: yield* outcome(
+          shop.run({
+            account,
+            intent,
+            steps: [go, post, fill, save].filter((s) => s !== undefined),
+          })
+        ),
+        elsewhere: yield* outcome(
+          shop.run({ account, intent, steps: elsewhere })
+        ),
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    early: "NotAllowed",
+    elsewhere: "NotAllowed",
+  });
 });
 
 await site.close();

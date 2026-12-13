@@ -37,6 +37,11 @@ export interface ApprovedWrite {
    * function's own arguments, never taken from a caller.
    */
   readonly shows: Readonly<Record<string, Schema.Json>>;
+  /**
+   * Who can see what a send publishes, as the person approved it, when the page does not show it
+   * (a profile's own fields): one of the function's arguments. Left out when the preview reads it.
+   */
+  readonly audience?: string | undefined;
 }
 
 /** The marks a person approves call by call: only these build an approved write. */
@@ -44,36 +49,45 @@ const APPROVED = new Set<OnBehalf>(["spends", "sends", "acts_physically"]);
 
 type Mark = OnBehalf;
 
-/** The fields a preview names as what a spend pays or where a send goes, by what they are. */
-const namedIn = (onBehalf: Mark, p: Preview) => {
+/** The fields a preview names as what a spend pays, or where a send goes or what it publishes. */
+const namedIn = (onBehalf: Mark, p: Preview): string[] => {
   if (onBehalf === "spends") {
     return p.total === undefined ? [] : [p.total.amount, p.total.currency];
   }
-  return p.recipient === undefined ? [] : [p.recipient];
+  return [
+    ...(p.recipient === undefined ? [] : [p.recipient]),
+    ...(p.published?.content ?? []),
+    ...(p.published?.audience === undefined ? [] : [p.published.audience]),
+  ];
+};
+
+const TERMS = {
+  send: "to whom it goes (recipient), or what it publishes and who can see it (published)",
+  spend: "what the person pays in total (total: { amount, currency })",
 };
 
 /**
- * Fails unless exactly one preview names what a spend pays in total (or to whom a send goes) and
- * the approved facts carry it: what the preview does not read is not compared, so these are.
+ * Fails unless exactly one preview names what a spend pays in total (or to whom a send goes, or
+ * what it publishes) and the approved facts carry it: what the preview does not read is not
+ * compared, so these are. A send that publishes says who can see it: read on the page when it
+ * shows that, else stated in `audience` from the arguments the person approved.
  */
 const carriesTheTerms = (
   site: string,
   onBehalf: Mark,
   input: ApprovedWrite,
-  previews: readonly Preview[]
+  previews: readonly Preview[],
+  approvedFacts: ReadonlySet<string>
 ) => {
-  const what =
-    onBehalf === "spends"
-      ? "what the person pays in total (total: { amount, currency })"
-      : "to whom it goes (recipient)";
+  const kind = onBehalf === "spends" ? "spend" : "send";
+  const what = TERMS[kind];
+  const refuse = (reason: string) =>
+    Effect.fail(new NotAllowed({ reason, site }));
   const naming = previews.filter((p) => namedIn(onBehalf, p).length > 0);
   const [p] = naming;
   if (naming.length !== 1 || p === undefined) {
-    return Effect.fail(
-      new NotAllowed({
-        reason: `a ${onBehalf === "spends" ? "spend" : "send"} names ${what} on exactly one preview; these steps have ${naming.length}. A site that does not show it cannot be written to this way`,
-        site,
-      })
+    return refuse(
+      `a ${kind} names ${what} on exactly one preview; these steps have ${naming.length}. A site that does not show it cannot be written to this way`
     );
   }
   const keys = namedIn(onBehalf, p);
@@ -82,14 +96,32 @@ const carriesTheTerms = (
       Object.fromEntries(keys.map((key) => [key, Schema.NonEmptyString]))
     )
   )(input.shows[p.as]);
-  return Option.isSome(carried)
-    ? Effect.void
-    : Effect.fail(
-        new NotAllowed({
-          reason: `the approved facts for ${p.as} carry no ${keys.join(" and ")}: the person approves ${what}`,
-          site,
-        })
-      );
+  if (Option.isNone(carried)) {
+    return refuse(
+      `the approved facts for ${p.as} carry no ${keys.join(" and ")}: the person approves ${what}`
+    );
+  }
+  if (onBehalf === "spends" || p.published === undefined) {
+    return input.audience === undefined
+      ? Effect.void
+      : refuse(
+          "audience is for a send that publishes; these steps publish nothing"
+        );
+  }
+  if (p.published.audience !== undefined) {
+    return input.audience === undefined
+      ? Effect.void
+      : refuse(
+          `preview ${p.as} reads who can see it (${p.published.audience}); leave audience out, so the page's own words are what is compared`
+        );
+  }
+  const audience = input.audience?.trim() ?? "";
+  if (audience === "" || !approvedFacts.has(input.audience ?? "")) {
+    return refuse(
+      `preview ${p.as} publishes, and the page does not show who can see it: audience says so, as one of the arguments the person approved`
+    );
+  }
+  return Effect.void;
 };
 
 /**
@@ -157,7 +189,7 @@ export const approvedIntent = (
         site,
       });
     }
-    yield* carriesTheTerms(site, onBehalf, input, previews);
+    yield* carriesTheTerms(site, onBehalf, input, previews, approvedFacts);
     const approved = new Map(
       previews.map((p) => [
         p.as,

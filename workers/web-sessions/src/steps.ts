@@ -23,7 +23,7 @@ import { Pace } from "./pace.ts";
 import { atPreview, digestOf } from "./preview.ts";
 import { pageUrl } from "./rules.ts";
 import { inspect } from "./session.ts";
-import { acts, commitsAt, onOldPath } from "./step-shape.ts";
+import { acts, commitsAt, onOldPath, termFields } from "./step-shape.ts";
 import type { Saved } from "./store.ts";
 import { withhold } from "./withhold.ts";
 
@@ -306,14 +306,7 @@ const runStep = (
       return read(r, step, index);
     }
     case "preview": {
-      const single = [
-        ...new Set(
-          [step.total?.amount, step.total?.currency, step.recipient].filter(
-            (name) => name !== undefined
-          )
-        ),
-      ];
-      return read(r, step, index, single).pipe(
+      return read(r, step, index, termFields(step)).pipe(
         Effect.map((res) => ({ ...res, preview: true as const }))
       );
     }
