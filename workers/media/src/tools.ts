@@ -214,6 +214,9 @@ export const toolsLive = Layer.effect(
         [
           "run",
           "--detach",
+          // The image is built on this host: a missing one fails here, never pulled from a
+          // registry under that name.
+          "--pull=never",
           "--rm",
           "--init",
           "--name",

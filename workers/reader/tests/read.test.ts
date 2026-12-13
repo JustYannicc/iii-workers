@@ -248,62 +248,85 @@ test("a bot check is refused; an article about cookies or GDPR is an article", a
   assert.equal(answer.kind, "page");
 });
 
-test("a sign-in page is refused: a password field, or a sign-in address and title", async (t) => {
+test("a sign-in page is refused: a password field at a sign-in address, or a sign-in host and title", async (t) => {
   const form = html(
-    '<form><label>Email <input type="email"></label><label>Password <input type="password" name="p"></label></form>',
+    '<form><label>Email <input type="email"></label><label>Password <input type="PASSWORD" name="p"></label></form>',
     "",
-    "Sign in"
+    "Welcome back"
   );
   const signIn = await makeWorld(t, {
-    fetch: () => Effect.succeed(page(form)),
-    render: (url) => Effect.succeed({ html: form, status: 200, url }),
+    fetch: (url) =>
+      Effect.succeed(
+        url === "https://example.org/a"
+          ? redirect("https://example.org/users/sign_in?next=/a")
+          : page(form)
+      ),
+    render: () =>
+      Effect.succeed({
+        html: form,
+        status: 200,
+        url: "https://example.org/users/sign_in?next=/a",
+      }),
   });
   const refused = failure(await signIn.ask({ link: "https://example.org/a" }));
   assert.equal(refused.reason, "refused");
   assert.match(refused.message, /sign-in page/u);
 
-  // Drawn by script, so no field yet: the address it was sent to and its title say it.
-  const drawn = html("<div id='app'></div>", "", "Log in to Example");
-  const redirected = await makeWorld(t, {
+  // Drawn by script, so no field yet: a sign-in host and its title say it.
+  const drawn = html("<div id='app'></div>", "", "Sign in to your account");
+  const hosted = await makeWorld(t, {
     fetch: (url) =>
       Effect.succeed(
-        url.endsWith("/a") ? redirect("https://example.org/login") : page(drawn)
+        url.endsWith("/a")
+          ? redirect("https://login.example.org/authorize")
+          : page(drawn)
       ),
     render: () =>
       Effect.succeed({
         html: drawn,
         status: 200,
-        url: "https://example.org/login",
+        url: "https://login.example.org/authorize",
       }),
   });
-  const sent = failure(await redirected.ask({ link: "https://example.org/a" }));
+  const sent = failure(await hosted.ask({ link: "https://example.org/a" }));
   assert.equal(sent.reason, "refused");
   assert.match(sent.message, /sign-in page/u);
 });
 
-test("a short article beside the site's own password box, or about signing in, is read", async (t) => {
-  const brief = html(
-    '<p>The council met on Tuesday and agreed the budget.</p><aside><input type="password"></aside>'
-  );
-  const news = await makeWorld(t, {
-    fetch: () => Effect.succeed(page(brief)),
-    render: (url) => Effect.succeed({ html: brief, status: 200, url }),
-  });
+test("a short page about signing in, or beside the site's own password box, is read", async (t) => {
+  const readable = async (link: string, body: string, title: string) => {
+    const world = await makeWorld(t, {
+      fetch: () => Effect.succeed(page(html(body, "", title))),
+      render: (url) =>
+        Effect.succeed({ html: html(body, "", title), status: 200, url }),
+    });
+    return done(await world.ask({ link })).kind;
+  };
+  // A forum thread titled for logging in, under a header login box.
   assert.equal(
-    done(await news.ask({ link: "https://example.org/news/budget" })).kind,
+    await readable(
+      "https://forum.example.org/t/cant-log-in-after-the-update/123",
+      '<p>Since the update I cannot log in.</p><aside><input type="password"></aside>',
+      "Can't log in after the update"
+    ),
     "page"
   );
-
-  const guide = html(
-    `${prose(300)}<p>Choose a password you do not use elsewhere.</p>`,
-    "",
-    "How to sign in"
-  );
-  const long = await makeWorld(t, {
-    fetch: () => Effect.succeed(page(guide)),
-  });
+  // A short help page at a sign-in path, with no field.
   assert.equal(
-    done(await long.ask({ link: "https://example.org/help/sign-in" })).kind,
+    await readable(
+      "https://example.org/help/sign-in",
+      "<p>Use the email you signed up with.</p>",
+      "Sign in help"
+    ),
+    "page"
+  );
+  // A short brief that mentions passwords, at an address about authentication.
+  assert.equal(
+    await readable(
+      "https://example.org/docs/auth",
+      "<p>Email and password, or a passkey.</p>",
+      "Authentication"
+    ),
     "page"
   );
 });
