@@ -135,6 +135,12 @@ export const DEFAULT_DENY: readonly string[] = [
   // person adds it to another app themselves.
   "google-calendar::calendars::secret-address",
   "audiobook-feed::feeds::revoke",
+  // Writes no approval of one call bounds (onBehalf "administers"): arbitrary code with an
+  // account's rights, a whole system's setup, who else may use it. Never through an agent,
+  // whatever a person allowed; each refuses every call for now.
+  "aws::script::run",
+  "home::backups::restore",
+  "home::users::manage",
   // Act on a website as any signed-in account, sign accounts in or forget them: agents use a
   // service worker's own functions, never the session behind them.
   "web-sessions::*",

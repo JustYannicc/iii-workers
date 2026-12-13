@@ -31,9 +31,7 @@ export {
   CredentialInArguments,
   Failure,
   McpError,
-  NotAsApproved,
   NotShownWhole,
-  QuoteGone,
   Ran,
   HiddenCharacters,
   ServiceUnavailable,
@@ -164,7 +162,7 @@ export const checkAccess = defineFunction({
 export const getTasks = defineFunction({
   ...reads,
   description:
-    "AWS's aws___get_tasks on its managed MCP server: the status of a long-running script started by aws::script::run, as the AWS account and role that script ran as (or the saved default). `arguments` are the tool's, such as the task id the script's answer gave. Reads only.",
+    "AWS's aws___get_tasks on its managed MCP server: the status of a long-running script started through aws___run_script, as the AWS account and role that script ran as (or the saved default). `arguments` are the tool's, such as the task id the script's answer gave. Reads only.",
   error: Schema.Union([Failure, McpError, CredentialInArguments]),
   id: "aws::tasks::get",
   input: Schema.Struct({

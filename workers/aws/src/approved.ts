@@ -1,14 +1,10 @@
-// What runs only on a person's word: preparing a script's approval, then running it once through
-// AWS's aws___run_script. The person's word is person-approval's: approval-gate's receipt for a
-// person's allow of exactly this call, spent once (`requirePersonApproval`).
+// A script: preparing its approval, which says in words where, as whom and in which Region it would
+// run, and the function that would run it through AWS's aws___run_script, which administers
+// (`onBehalf: "administers"`) and refuses every call for now (person-approval's `refusing`).
 import * as Effect from "effect/Effect";
 import type { JsonObject } from "effect/Schema";
 import { implement } from "iii-effect";
-import {
-  implementDescription,
-  requirePersonApproval,
-  shownInFull,
-} from "person-approval";
+import { implementDescription, refusing, shownInFull } from "person-approval";
 
 import { target } from "./accounts.ts";
 import {
@@ -16,16 +12,9 @@ import {
   prepareScript,
   runScript,
 } from "./approval-contracts.ts";
-import {
-  hiddenIn,
-  offer,
-  stillAsApproved,
-  summaryOf,
-  useOnce,
-} from "./approvals.ts";
+import { hiddenIn, offer, summaryOf } from "./approvals.ts";
 import { refuseCredentials } from "./credentials.ts";
-import { TOOLS } from "./mcp.ts";
-import { runTool } from "./run.ts";
+import { NotOffered } from "./refusals.ts";
 import { note, signInOf } from "./send.ts";
 import { HiddenCharacters, NotShownWhole } from "./shapes.ts";
 
@@ -81,31 +70,21 @@ export const describeRunScriptLive = implementDescription(
 );
 
 /**
- * Everything a run checks before AWS is asked, in order: no credential and no hidden character in
- * the script (an approval in state may not be one this worker offered); a person allowed this very
- * call, which spends the gate's receipt; the account and role are still as it shows (the role read
- * again from AWS, the name and mark from what is saved); and, last, the approval is this
- * function's, unused, in time and unchanged, and is used up. A check that fails before the receipt
- * leaves it for the person's call.
+ * A script administers: it runs arbitrary code with the account's rights, which no approval of one
+ * call bounds. It refuses every call, asking nobody and reaching nothing, until a decider's own
+ * call can be told apart from one an agent released.
  */
-export const runScriptLive = implement(runScript, (approval) =>
-  Effect.gen(function* running() {
-    yield* refuseCredentials(approval.arguments);
-    yield* visible(approval.arguments);
-    yield* requirePersonApproval(runScript);
-    const ran = yield* target(approval.account, {
-      aws_account_id: approval.aws_account_id,
-      role: approval.role,
-    });
-    yield* stillAsApproved(approval, ran);
-    const { identity } = yield* signInOf(approval.account);
-    yield* useOnce(runScript.id, approval, identity);
-    yield* note({ approved: approval.quote });
-    return yield* runTool(
-      ran,
-      TOOLS.script,
-      approval.arguments,
-      approval.region
-    );
-  })
+export const runScriptLive = implement(
+  runScript,
+  refusing(
+    runScript,
+    () =>
+      new NotOffered({
+        capability: "Running a script in AWS",
+        reason:
+          "a script does anything the role may in the account, so no approval of one call says what the person agrees to; it is never run for an agent.",
+        route:
+          "a call the person makes themselves, which iii cannot yet tell apart from one an agent released; until then the person runs it in AWS (CloudShell, the CLI or the console) as the role.",
+      })
+  )
 );

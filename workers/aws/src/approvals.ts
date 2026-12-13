@@ -1,7 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
-// Approvals: offered by the prepare function, used once by the function that runs them. The person's
-// word is person-approval's (`requirePersonApproval`, in approved.ts); here the approval itself is
-// kept, checked against what was offered, and used up with a compare-and-set before AWS is asked.
+// Approvals: offered by the prepare function and kept until they lapse. The function that would run
+// one, aws::script::run, administers (`onBehalf: "administers"`) and refuses every call for now, so
+// nothing uses them yet; what a person would read is still worked out here (its describe line).
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -10,14 +10,11 @@ import { KeyValueStore } from "effect/persistence";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import type { Json, JsonObject } from "effect/Schema";
-import { call } from "iii-effect";
-import { stateSwap } from "iii-effect/state";
 
 import { Approval } from "./approval-contracts.ts";
-import { SCOPE } from "./choices.ts";
 import { isFields, isList } from "./credentials.ts";
 import { settings } from "./settings.ts";
-import { NotAsApproved, QuoteGone, ServiceUnavailable } from "./shapes.ts";
+import { ServiceUnavailable } from "./shapes.ts";
 import type { Ran } from "./shapes.ts";
 
 /** An approval as kept: which function may use it, and whether it was used. */
@@ -28,8 +25,6 @@ const Kept = Schema.Struct({
   identity: Schema.String,
   used: Schema.Boolean,
 });
-type Kept = typeof Kept.Type;
-
 const codec = Schema.fromJsonString(Schema.toCodecJson(Kept));
 const decode = Schema.decodeUnknownOption(codec);
 const encode = Schema.encodeSync(codec);
@@ -137,86 +132,6 @@ export const offer = (input: {
       .pipe(Effect.mapError(unavailable));
     return { approval, summary: summaryOf(approval) };
   });
-
-/** Every field of an approval, which all must come back as they were offered. */
-const FIELDS = [
-  "account",
-  "account_name",
-  "arguments",
-  "aws_account_id",
-  "expires",
-  "production",
-  "quote",
-  "region",
-  "role",
-] as const satisfies readonly (keyof Approval)[];
-
-/** Which fields of what was given differ from what was offered. */
-const differing = (given: Approval, offered: Approval) =>
-  FIELDS.filter(
-    (field) => canonical(given[field]) !== canonical(offered[field])
-  );
-
-/**
- * Use the approval once for `functionId`: it must be one this worker offered to that function, not
- * used, not past its time, and given back unchanged. It is marked used with a compare-and-set, so
- * two calls cannot both use it.
- */
-export const useOnce = (
-  functionId: string,
-  given: Approval,
-  identity: string
-) =>
-  Effect.gen(function* using() {
-    const gone = (reason: string) =>
-      new QuoteGone({ quote: given.quote, reason });
-    const kv = yield* KeyValueStore.KeyValueStore;
-    const text = yield* kv
-      .get(keyOf(given.quote))
-      .pipe(Effect.mapError(unavailable));
-    const kept = text === undefined ? Option.none() : decode(text);
-    if (Option.isNone(kept) || kept.value.function !== functionId) {
-      return yield* gone(`this worker did not offer it to ${functionId}`);
-    }
-    if (kept.value.used) {
-      return yield* gone("it was used already");
-    }
-    if (kept.value.identity !== identity) {
-      return yield* gone(
-        `the sign-in ${given.account} is another one than when it was prepared`
-      );
-    }
-    const now = yield* DateTime.now;
-    if (DateTime.toEpochMillis(now) > Date.parse(kept.value.approval.expires)) {
-      return yield* gone("it is past its time");
-    }
-    const changed = differing(given, kept.value.approval);
-    if (changed.length > 0) {
-      return yield* new NotAsApproved({ changed, quote: given.quote });
-    }
-    const swap = yield* call(stateSwap, {
-      expected: text,
-      key: keyOf(given.quote),
-      scope: SCOPE,
-      value: encode({ ...kept.value, used: true } satisfies Kept),
-    }).pipe(Effect.mapError(unavailable));
-    if (!swap.swapped) {
-      return yield* gone("another call used it at the same moment");
-    }
-    return given.quote;
-  });
-
-/** What would run now differs from what the approval shows: the account's name, mark or role. */
-export const stillAsApproved = (approval: Approval, ran: Ran) => {
-  const changed = [
-    ...(ran.account_name === approval.account_name ? [] : ["account_name"]),
-    ...(ran.production === approval.production ? [] : ["production"]),
-    ...(ran.role === approval.role ? [] : ["role"]),
-  ];
-  return changed.length === 0
-    ? Effect.void
-    : Effect.fail(new NotAsApproved({ changed, quote: approval.quote }));
-};
 
 /** Drop the approvals past their time; a person cannot allow those any more. */
 export const sweep = Effect.gen(function* sweeping() {

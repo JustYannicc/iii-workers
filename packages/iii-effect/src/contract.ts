@@ -96,9 +96,10 @@ export interface FunctionSpec<I, O, E> {
   /** What it does in a person's name; see `OnBehalf` and `person-approval`. */
   readonly onBehalf?: OnBehalf | undefined;
   /**
-   * Why a write cannot act yet, beside the `onBehalf` mark of what it would be (any of the five,
+   * Why a write cannot act yet, beside the `onBehalf` mark of what it would be (any of the six,
    * never `readOnly`): it answers its refusal before anything else, asking no one. Removing it
-   * makes what the mark requires (`requirePersonApproval`, `thePerson`) required again.
+   * makes what the mark requires (`requirePersonApproval`, `thePerson`) required again; an
+   * `administers` write always says it.
    */
   readonly refuses?: string | undefined;
   /**
@@ -119,12 +120,16 @@ export interface FunctionSpec<I, O, E> {
  * account's own address, or `nobody_else`: it changes only the person's own things or the
  * worker's own state, costs nothing and reaches nobody else. The first three run only on a
  * person's approval of exactly that call (`requirePersonApproval`); `sends_to_person` takes its
- * recipient from the account (`thePerson`), never from an argument.
+ * recipient from the account (`thePerson`), never from an argument. `administers` is a write no
+ * single approval bounds: running arbitrary code with an account's rights, replacing a whole
+ * system's setup, changing who else may use it. It is never reachable through an agent, and for
+ * now it always refuses (`refuses`).
  */
 export type OnBehalf =
   | "spends"
   | "sends"
   | "acts_physically"
+  | "administers"
   | "sends_to_person"
   | "nobody_else";
 
@@ -132,6 +137,7 @@ const ON_BEHALF: readonly OnBehalf[] = [
   "spends",
   "sends",
   "acts_physically",
+  "administers",
   "sends_to_person",
   "nobody_else",
 ];
@@ -298,6 +304,13 @@ const assertMarks = (spec: {
       throw new Error(`${spec.id}: refuses needs the reason it cannot act yet`);
     }
   }
+  // No approval of one call bounds what it would do, and a decider's own call cannot yet be told
+  // from one an agent released, so it refuses until then.
+  if (spec.onBehalf === "administers" && spec.refuses === undefined) {
+    throw new Error(
+      `${spec.id}: onBehalf "administers" always refuses for now; say why with refuses: "…" and serve it with person-approval's refusing`
+    );
+  }
   if (spec.approvedBy !== undefined) {
     if (!APPROVED_AT_HUB.has(spec.onBehalf)) {
       throw new Error(
@@ -359,16 +372,18 @@ export const defineFunction = <I, O, E = never>(spec: {
   readonly approvalDescribe?: string | undefined;
   /**
    * What it does in a person's name: `spends` money, `sends` to someone else, `acts_physically`,
+   * `administers` (what no single approval bounds; never through an agent, refuses for now),
    * `sends_to_person`, or `nobody_else` (changes only the person's own things or the worker's own state, costs
    * nothing, reaches nobody else). See `OnBehalf`; `pnpm check:worker` holds the handler to it.
    */
   readonly onBehalf?: OnBehalf | undefined;
   /**
    * For a write whose route is not built yet: why it cannot act, in a few words. It keeps the
-   * `onBehalf` mark of what it would be, any of the five (never `readOnly`), and its handler
+   * `onBehalf` mark of what it would be, any of the six (never `readOnly`), and its handler
    * is person-approval's `refusing`, which answers the refusal and does nothing else; one marked
-   * `"spends"`, `"sends"` or `"acts_physically"` keeps its `NeedsPersonApproval` failure and
-   * describe line, and calls no `requirePersonApproval`.
+   * `"spends"`, `"sends"`, `"acts_physically"` or `"administers"` keeps its `NeedsPersonApproval`
+   * failure and describe line, and calls no `requirePersonApproval`. Required with
+   * `"administers"`.
    */
   readonly refuses?: string | undefined;
   /**

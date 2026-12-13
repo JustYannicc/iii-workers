@@ -20,16 +20,17 @@ Mark such a function's contract `onBehalf: "spends"` or `"sends"`; `pnpm check:w
 | `"sends"` | Anything another person sees or is told of | A calendar event with guests, a comment, a like or reaction, a share, an invite, a status change others see, a page in a shared space |
 | `"spends"` | Anything that charges the person | A purchase, a paid membership or a change to it, a fee |
 | `"acts_physically"` | Anything it does in the physical world | Unlocking a door, opening a garage, turning on a heater |
+| `"administers"` | What no single approval bounds: one describe line cannot tell the person what they agree to. Never reachable through an agent, and always refusing for now ([below](#administers)) | Running arbitrary code with an account's rights, replacing a whole system's setup, changing who else may use a system |
 
 Model tokens a worker spends through iii's router are the operator's cost, not a purchase in the person's name: a function that only asks a model, such as `greeter::compose`, is `"nobody_else"`. A report about someone else to a platform (a phishing report, a reported video or file) is a send.
 
 An admin action on another person's account (making them an admin, wiping their device, turning off their two-step verification) is never `"nobody_else"`: it changes someone else's things. It waits in the backlog until it gets a value of its own or a person's approval, and never takes `"nobody_else"` to shrink the list.
 
-The marks are required: every function that is not `readOnly: true` carries one of the five, and the check fails one that carries none. Only an event (`private`) is exempt; `internal` and `visibility: ["app"]` hide a function, they let any caller in, so they exempt nothing (the writes from before that rule are listed in one file per worker, `scripts/on-behalf/<worker>.json`, which only shrinks).
+The marks are required: every function that is not `readOnly: true` carries one of the six, and the check fails one that carries none. Only an event (`private`) is exempt; `internal` and `visibility: ["app"]` hide a function, they let any caller in, so they exempt nothing (the writes from before that rule are listed in one file per worker, `scripts/on-behalf/<worker>.json`, which only shrinks).
 
-A write leaves the baseline only by being marked `"spends"`, `"sends"`, `"acts_physically"` or `"sends_to_person"`. Any other way (marked `"nobody_else"` or `readOnly`, made an event, renamed, deleted) needs a line under `exits` in its worker's `scripts/on-behalf/<worker>.json` saying where it went (`nobody_else`, `readOnly`, `private`, `renamed:<new id>` or `deleted`, as the code now says) and why, added in the same change; only a line that change adds counts. That file only grows: a removed or changed line fails, and pull-request CI (`node scripts/on-behalf-baseline.ts --since`) fails an exit without a line.
+A write leaves the baseline only by being marked `"spends"`, `"sends"`, `"acts_physically"`, `"administers"` or `"sends_to_person"`. Any other way (marked `"nobody_else"` or `readOnly`, made an event, renamed, deleted) needs a line under `exits` in its worker's `scripts/on-behalf/<worker>.json` saying where it went (`nobody_else`, `readOnly`, `private`, `renamed:<new id>` or `deleted`, as the code now says) and why, added in the same change; only a line that change adds counts. That file only grows: a removed or changed line fails, and pull-request CI (`node scripts/on-behalf-baseline.ts --since`) fails an exit without a line.
 
-Any write whose route is not built yet answers its refusal before it asks anyone. It declares what it would be, any of the five marks, plus `refuses`: a spend, send or physical act keeps its failure and describe line, and one that would change only the person's own things is `"nobody_else"` plus `refuses`. `readOnly` never takes `refuses` (`defineFunction` throws), and `check:worker` accepts only `refusing(<contract>, …)` as the handler of a function that says `refuses`. Say why in the contract, `refuses: "Ordering is not offered yet"`, and serve it with `refusing`, which puts why on the wide event as `refused` and answers the refusal, nothing else. The refusal is `NotOffered`, `NotPossible` or `NeedsAnotherRoute` (never `NeedsPersonApproval`), and the function that builds it is pure: it makes the failure from the input and does nothing else. A third argument, optional, notes the worker's own fields on the wide event, such as the account a refused call was for: `refusing(spec, refusal, (input) => Effect.succeed({ shop: { account: input.account } }))`; it may read (a setting, say), and reaches nothing. Pass it as an inline arrow or a const the worker defines: `check:worker` follows it through the worker's own helpers and fails a note that runs, yields or reaches anything there, or calls what the worker does not define.
+Any write whose route is not built yet answers its refusal before it asks anyone. It declares what it would be, any of the six marks, plus `refuses`: a spend, send or physical act keeps its failure and describe line, and one that would change only the person's own things is `"nobody_else"` plus `refuses`. `readOnly` never takes `refuses` (`defineFunction` throws), and `check:worker` accepts only `refusing(<contract>, …)` as the handler of a function that says `refuses`. Say why in the contract, `refuses: "Ordering is not offered yet"`, and serve it with `refusing`, which puts why on the wide event as `refused` and answers the refusal, nothing else. The refusal is `NotOffered`, `NotPossible` or `NeedsAnotherRoute` (never `NeedsPersonApproval`), and the function that builds it is pure: it makes the failure from the input and does nothing else. A third argument, optional, notes the worker's own fields on the wide event, such as the account a refused call was for: `refusing(spec, refusal, (input) => Effect.succeed({ shop: { account: input.account } }))`; it may read (a setting, say), and reaches nothing. Pass it as an inline arrow or a const the worker defines: `check:worker` follows it through the worker's own helpers and fails a note that runs, yields or reaches anything there, or calls what the worker does not define.
 
 ```ts
 export const placeOrderLive = implement(
@@ -39,6 +40,17 @@ export const placeOrderLive = implement(
 ```
 
 `pnpm check:worker` accepts no other handler for it, and fails one whose source calls another worker (`call`), `thePerson`, an approval or a backend client (`service.send`, `fetch`, `HttpClient`, `session.run`, …). It reads the handler's own text, so it catches what the handler does directly, not what a function it calls does out of sight. It keeps its mark, its `NeedsPersonApproval` failure and its describe line, so building the route means removing `refuses` and adding the call, which the check then requires. The check fails a function that has both. `refuses` stays in the source: the engine's registration shows the mark (`on_behalf`), not the refusal, which the function answers when called.
+
+## Administers
+
+Some writes cannot be bounded by any approval of one call: running arbitrary code with an account's rights (`aws::script::run`), replacing a whole system's setup (`home::backups::restore`), changing who else may use a system, other people's accounts (`home::users::manage`). Showing the person one describe line does not tell them what they agree to. Such a write is `onBehalf: "administers"`:
+
+- it is never reachable through an agent, whatever the receipt: its id is in agent-guard's `DEFAULT_DENY`, and its worker's `iii-permissions.yaml` denies it with a `!<id>` rule before anything allows it;
+- until a decider's own call can be told apart from one an agent released, it always refuses: `defineFunction` throws when it lacks `refuses: "…"`, and it is served by `refusing(<contract>, …)` alone;
+- `requirePersonApproval` on it fails with `NeedsPersonApproval`, `reason: "administers_not_for_agents"`, before it asks the gate, so it spends no receipt, even with `GateStandIn` set to allow;
+- like a spend, send or physical act, it keeps `NeedsPersonApproval` among its failures and a describe line (`approvalDescribe`), so the gate can show it once it may be asked.
+
+`pnpm check:worker` holds all four.
 
 ## The proof
 
@@ -64,6 +76,7 @@ A quote store's `spend` returns the offer with the same proof as `approval`, han
 | `gate_without_receipts` | approval-gate runs, but keeps no receipts | Stock approval-gate, before the change above |
 | `no_gate` | No approval-gate runs on the engine | Nothing asked a person |
 | `gate_unavailable` | approval-gate did not answer | Nothing is approved without it; trying again may work |
+| `administers_not_for_agents` | Any call of a function marked `onBehalf: "administers"`, whoever makes it and whatever the gate holds | No approval of one call bounds it ([below](#administers)); refused before the gate is asked, so no receipt is spent |
 
 A function served in a named engine namespace is not supported yet: the invocation does not say which namespace it runs in, so the receipt, kept for the held call's namespace, is not found. Serve such functions in the default namespace.
 
