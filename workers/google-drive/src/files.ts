@@ -49,11 +49,18 @@ const formatOf = (mime: string) => {
   return mime === "text/csv" ? "csv" : "text";
 };
 
-/** The first `most` characters, without leaving half of a character that takes two. */
+/** UTF-16 units the character at `at` takes: two beyond the first plane, such as an emoji. */
+const widthAt = (text: string, at: number) =>
+  (text.codePointAt(at) ?? 0) > 0xff_ff ? 2 : 1;
+
+/**
+ * The first `most` characters, never half of one that takes two, and always at least one whole
+ * character: a part that kept nothing would hand back the same next_char for ever.
+ */
 const cut = (text: string, most: number) => {
-  // A character beyond the first plane, such as an emoji, starts at the last place kept.
-  const end = (text.codePointAt(most - 1) ?? 0) > 0xff_ff ? most - 1 : most;
-  return text.slice(0, end);
+  // A character that takes two and starts at the last place kept goes to the next part.
+  const end = widthAt(text, most - 1) === 2 ? most - 1 : most;
+  return text.slice(0, Math.max(end, widthAt(text, 0)));
 };
 
 const isText = (mime: string) =>

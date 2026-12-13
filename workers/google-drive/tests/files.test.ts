@@ -247,6 +247,41 @@ test("text is cut at what the caller asks for, never past the setting, and the r
   assert.equal(last.success.next_char, null);
 });
 
+test("a part never splits an emoji and always moves on, even one character at a time", async () => {
+  const text = "a😀b😀😀";
+  const { run } = withConnect(
+    functions(1000),
+    drive({ [ID]: DOC }, { [ID]: text }),
+    { service: service.service }
+  );
+  // Where each part starts, as the part before says: every one moves on by a whole character.
+  const starts = [0, 1, 3, 4, 6];
+  const parts = await Promise.all(
+    starts.map(
+      async (from) =>
+        await run(call(readFile, { from_char: from, id: ID, max_chars: 1 }))
+    )
+  );
+  assert.deepEqual(
+    parts.map((part) =>
+      part._tag === "Success"
+        ? [part.success.text, part.success.next_char]
+        : ["failed", null]
+    ),
+    [
+      ["a", 1],
+      ["😀", 3],
+      ["b", 4],
+      ["😀", 6],
+      ["😀", null],
+    ]
+  );
+  const two = await run(call(readFile, { id: ID, max_chars: 2 }));
+  assert.ok(two._tag === "Success");
+  assert.equal(two.success.text, "a");
+  assert.equal(two.success.next_char, 1);
+});
+
 test("a file that is not text is refused without downloading it, with where to open it", async () => {
   const { run, sent } = withConnect(
     functions(),
