@@ -690,8 +690,20 @@ test("a read cut by the worker stopping ends its session as stopped", async (t) 
 const down = () =>
   Effect.fail(new Trouble({ message: "no route to host", reason: "failed" }));
 
-test("a failed read is answered to those who ask again; fresh tries again", async (t) => {
-  const world = await makeWorld(t, { fetch: down, render: down });
+test("a failed read is answered to those who ask again; fresh tries again once it is old enough", async (t) => {
+  // By default a failure younger than retryFailedSeconds (30) is answered as it is, fresh or not.
+  const looping = await makeWorld(t, { fetch: down, render: down });
+  failure(await looping.ask({ link: "https://example.org/down" }));
+  failure(await looping.ask({ link: "https://example.org/down" }));
+  failure(await looping.ask({ fresh: true, link: "https://example.org/down" }));
+  failure(await looping.ask({ fresh: true, link: "https://example.org/down" }));
+  assert.equal(looping.calls.fetched.length, 1);
+  // Once it is that old (here at once), fresh tries again.
+  const world = await makeWorld(t, {
+    fetch: down,
+    render: down,
+    settings: { retryFailedSeconds: 0 },
+  });
   failure(await world.ask({ link: "https://example.org/down" }));
   failure(await world.ask({ link: "https://example.org/down" }));
   assert.equal(world.calls.fetched.length, 1);

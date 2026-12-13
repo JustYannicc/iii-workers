@@ -82,10 +82,14 @@ export class Readings extends Context.Service<
     readonly start: <R>(
       options: StartOptions<R>
     ) => Effect.Effect<Started, never, R>;
-    /** Forget a read that failed, or one that ended more than `olderThan` ago. A read under way stays. */
+    /**
+     * Forget a read that failed more than `failedOlderThan` ago, or one that ended well more than
+     * `olderThan` ago. A read under way stays.
+     */
     readonly forget: (
       id: string,
-      olderThan: Duration.Duration
+      olderThan: Duration.Duration,
+      failedOlderThan: Duration.Duration
     ) => Effect.Effect<void>;
   }
 >()("reader/Readings") {}
@@ -234,15 +238,15 @@ export const readingsLive = Layer.effect(
 
     return {
       find: (id) => Effect.sync(() => Option.fromNullishOr(known.get(id))),
-      forget: (id, olderThan) =>
+      forget: (id, olderThan, failedOlderThan) =>
         Effect.sync(() => {
           const running = known.get(id);
-          if (
-            running !== undefined &&
-            running.endedAt !== null &&
-            (running.failed ||
-              Date.now() - running.endedAt >= Duration.toMillis(olderThan))
-          ) {
+          if (running === undefined || running.endedAt === null) {
+            return;
+          }
+          const age = Date.now() - running.endedAt;
+          const after = running.failed ? failedOlderThan : olderThan;
+          if (age >= Duration.toMillis(after)) {
             known.delete(id);
           }
         }),

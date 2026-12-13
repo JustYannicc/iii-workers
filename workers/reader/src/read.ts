@@ -120,7 +120,13 @@ export const readLive = implement(read, (input) =>
     log.set({ reader: { fresh, id, link: onLogs(input.link), way: to.way } });
 
     if (fresh) {
-      yield* readings.forget(id, FRESH);
+      // A failure is tried again only once it is this old: a caller looping on fresh must not
+      // start a browser or a transcript job on every call.
+      yield* readings.forget(
+        id,
+        FRESH,
+        Duration.seconds(current.retryFailedSeconds)
+      );
     }
     let found = Option.getOrUndefined(yield* readings.find(id));
     let started = false;

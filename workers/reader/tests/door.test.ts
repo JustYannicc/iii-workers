@@ -502,6 +502,45 @@ test("a link the reader cannot read is answered with why, for web to set beside 
   );
 });
 
+test("a failure says its reason in fixed words, never what a tool or site answered", async (t) => {
+  const world = await makeDoorWorld(t, {
+    fetch: () =>
+      Effect.fail(
+        new Trouble({
+          message:
+            "ERROR: [generic] unable to extract: token=abc123 in a tool's own words",
+          reason: "failed",
+        })
+      ),
+  });
+  const answer = await world.askWeb({ url: "https://example.org/broken" });
+  failedWith(answer, "failed");
+  assert.ok(answer._tag === "Success" && "message" in answer.success);
+  assert.equal(answer.success.message, "The read failed.");
+});
+
+test("reader counts against max_bytes: the answer's body and reader fit it, and long warnings give way", async (t) => {
+  const world = await makeDoorWorld(t, { fetch: article });
+  const url = "https://example.org/a";
+  const sizes = [400, 2000];
+  const answers = await Promise.all(
+    sizes.map(
+      async (max_bytes) => await world.askWeb({ max_bytes, offset: 0, url })
+    )
+  );
+  for (const [at, answer] of answers.entries()) {
+    const read = envelope(answer);
+    const used =
+      Buffer.byteLength(read.body) +
+      Buffer.byteLength(JSON.stringify(read.reader ?? {}));
+    assert.ok(used <= (sizes[at] ?? 0), `${used} > ${sizes[at]}`);
+    assert.ok(read.next_offset !== null, "the text goes on");
+  }
+  // A reader too large for a small answer is left out rather than cut into the body.
+  const tiny = envelope(await world.askWeb({ max_bytes: 40, offset: 0, url }));
+  assert.equal(tiny.reader, undefined);
+});
+
 test("an answer says what the read was under reader", async (t) => {
   const world = await makeDoorWorld(t, { fetch: article });
   const read = envelope(await world.askWeb({ url: "https://example.org/a" }));
@@ -515,9 +554,10 @@ test("an answer says what the read was under reader", async (t) => {
   assert.ok(!JSON.stringify(read.reader).includes('"author"'));
 });
 
-test("fresh tries a remembered failure again", async (t) => {
+test("fresh tries a remembered failure again once it is old enough", async (t) => {
   const world = await makeDoorWorld(t, {
     fetch: () => Effect.succeed({ status: 404 }),
+    settings: { retryFailedSeconds: 0 },
   });
   const url = "https://example.org/gone";
   failedWith(await world.askWeb({ url }), "not_found");
