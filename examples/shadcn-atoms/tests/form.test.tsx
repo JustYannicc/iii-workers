@@ -2,12 +2,12 @@
 // handed to react-hook-form's standard-schema resolver, the pairing shadcn's form docs use. The
 // form gets Effect's issues on the right fields, and the decoded value on submit.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { Schema } from "effect";
 import { useForm } from "react-hook-form";
 import type { FieldErrors, UseFormReturn } from "react-hook-form";
+import { test } from "vitest";
 
 import { cleanup, render, settle } from "./dom.tsx";
 
@@ -17,7 +17,7 @@ const Account = Schema.Struct({
 });
 type Form = UseFormReturn<typeof Account.Encoded, unknown, typeof Account.Type>;
 
-await test("an Effect Schema validates a react-hook-form form through the standard-schema resolver", async () => {
+test("an Effect Schema validates a react-hook-form form through the standard-schema resolver", async () => {
   let form: Form | undefined;
   const Page = () => {
     form = useForm({

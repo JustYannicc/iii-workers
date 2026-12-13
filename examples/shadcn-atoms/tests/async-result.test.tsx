@@ -1,11 +1,11 @@
 // The registry's async-result: a query's AsyncResult through shadcn's Skeleton, Alert and the
 // render prop, read straight from an atom with useAtomValue.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { useAtomValue } from "@effect/atom-react";
 import { Schema } from "effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { test } from "vitest";
 
 import { AsyncResultView } from "@/components/async-result";
 
@@ -15,7 +15,7 @@ class BlankName extends Schema.TaggedError<BlankName>()("BlankName", {
   given: Schema.String,
 }) {}
 
-await test("async-result draws a skeleton, then the value, keeps it while reading again, then the failure", async () => {
+test("async-result draws a skeleton, then the value, keeps it while reading again, then the failure", async () => {
   const registry = AtomRegistry.make();
   const greeting = Atom.make<
     AsyncResult.AsyncResult<string, BlankName | Error>

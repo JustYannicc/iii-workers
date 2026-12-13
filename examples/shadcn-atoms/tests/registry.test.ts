@@ -7,8 +7,9 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { test } from "vitest";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const committed = path.join(root, "registry", "r");
@@ -29,7 +30,7 @@ const files = async (folder: string) => {
   return Object.fromEntries(read);
 };
 
-await test("registry/r is the shadcn CLI's build of registry/registry.json", async () => {
+test("registry/r is the shadcn CLI's build of registry/registry.json", async () => {
   const fresh = await mkdtemp(path.join(tmpdir(), "registry-"));
   try {
     execFileSync(

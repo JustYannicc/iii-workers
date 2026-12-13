@@ -4,10 +4,10 @@
 // selected/onSelect), and Input's DOM event is read in the handler. No component here wraps or
 // adapts one of shadcn's; each `Page` is what a page of ours would write.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { useAtom } from "@effect/atom-react";
 import { Atom, AtomRegistry } from "effect/reactivity";
+import { test } from "vitest";
 
 import { Calendar } from "@/generated/ui/calendar";
 import {
@@ -42,7 +42,7 @@ const only = (selector: string) => {
   return element;
 };
 
-await test("Switch: checked and onCheckedChange take useAtom's pair as it is", async () => {
+test("Switch: checked and onCheckedChange take useAtom's pair as it is", async () => {
   const registry = AtomRegistry.make();
   const enabled = Atom.make(false);
   const Page = () => {
@@ -66,7 +66,7 @@ await test("Switch: checked and onCheckedChange take useAtom's pair as it is", a
   await cleanup();
 });
 
-await test("Select: value and onValueChange take useAtom's pair as it is", async () => {
+test("Select: value and onValueChange take useAtom's pair as it is", async () => {
   const registry = AtomRegistry.make();
   const person = Atom.make<string | null>("ada");
   const Page = () => {
@@ -110,7 +110,7 @@ await test("Select: value and onValueChange take useAtom's pair as it is", async
   await cleanup();
 });
 
-await test("Dialog: open and onOpenChange take useAtom's pair as it is", async () => {
+test("Dialog: open and onOpenChange take useAtom's pair as it is", async () => {
   const registry = AtomRegistry.make();
   const open = Atom.make(false);
   const Page = () => {
@@ -155,7 +155,7 @@ const chosenDays = () =>
     ...document.querySelectorAll<HTMLElement>('[data-selected-single="true"]'),
   ].map((button) => button.textContent);
 
-await test("Input: value, and onChange's DOM event read in the handler", async () => {
+test("Input: value, and onChange's DOM event read in the handler", async () => {
   const registry = AtomRegistry.make();
   const name = Atom.make("Ada");
   const Page = () => {
@@ -187,7 +187,7 @@ await test("Input: value, and onChange's DOM event read in the handler", async (
   await cleanup();
 });
 
-await test("Calendar: selected and onSelect take useAtom's pair as it is", async () => {
+test("Calendar: selected and onSelect take useAtom's pair as it is", async () => {
   const registry = AtomRegistry.make();
   const day = Atom.make<Date | undefined>(new Date(2026, 2, 14));
   const Page = () => {
