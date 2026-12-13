@@ -16,6 +16,7 @@ import { importsOf } from "./source-tree.ts";
 const root = path.resolve(import.meta.dirname, "..");
 const SKIP = new Set(["node_modules", "dist", ".git", ".iii"]);
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/u;
+const SOURCE = /\.[cm]?[jt]sx?$/u;
 // Vitest's own default `include`, for a package that runs it on a config of its own.
 const VITEST_DEFAULT = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 const NODE_TEST = /node(?: --import \S+)* --test(?<globs>(?: "[^"]+")+)/gu;
@@ -106,14 +107,20 @@ export const testImportsOf = (text: string, file: string): Set<string> =>
     })
   );
 
-/** Every package folder (a folder with a package.json), and its test files. */
+interface Files {
+  /** Its test files, by the name pattern. */
+  readonly tests: string[];
+  /** Every TypeScript and JavaScript file of it, tests and helpers alike. */
+  readonly sources: string[];
+}
+
+/** Every package folder (a folder with a package.json), and its files. */
 const packages = (
   folder: string,
-  found = new Map<string, string[]>()
-): Map<string, string[]> => {
-  const owner = folder;
-  const files: string[] = [];
-  found.set(owner, files);
+  found = new Map<string, Files>()
+): Map<string, Files> => {
+  const files: Files = { sources: [], tests: [] };
+  found.set(folder, files);
   const walk = (at: string) => {
     for (const entry of readdirSync(path.join(root, at), {
       withFileTypes: true,
@@ -125,8 +132,11 @@ const packages = (
         } else {
           walk(relative);
         }
-      } else if (entry.isFile() && TEST_FILE.test(entry.name)) {
-        files.push(relative);
+      } else if (entry.isFile() && SOURCE.test(entry.name)) {
+        files.sources.push(relative);
+        if (TEST_FILE.test(entry.name)) {
+          files.tests.push(relative);
+        }
       }
     }
   };
@@ -134,33 +144,52 @@ const packages = (
   return found;
 };
 
+const importsIn = (file: string) =>
+  testImportsOf(readFileSync(path.join(root, file), "utf-8"), file);
+
+/** What is wrong with one test file, given the runners that take it. */
+const problemOf = (
+  file: string,
+  folder: string,
+  taken: readonly string[]
+): string | undefined => {
+  if (taken.length === 0) {
+    return `${file}: no runner takes it; the test script of ${folder || "the root"} does not reach it`;
+  }
+  if (taken.length > 1) {
+    return `${file}: run twice, by ${taken.join(" and ")}`;
+  }
+  if (taken[0] === "node --test" && importsIn(file).has("vitest")) {
+    return `${file}: runs under node --test and imports Vitest`;
+  }
+  return undefined;
+};
+
 const main = () => {
   const problems: string[] = [];
   const counts = new Map<string, number>();
   for (const [folder, files] of packages("")) {
     const runners = runnersOf(testCommand(folder === "" ? "." : folder));
-    for (const file of files) {
+    for (const file of files.tests) {
       const inside = folder === "" ? file : path.posix.relative(folder, file);
       const taken = runnersFor(runners, inside);
-      const imports = testImportsOf(
-        readFileSync(path.join(root, file), "utf-8"),
-        file
-      );
-      if (taken.length === 0) {
-        problems.push(
-          `${file}: no runner takes it; the test script of ${folder || "the root"} does not reach it`
-        );
-      } else if (taken.length > 1) {
-        problems.push(`${file}: run twice, by ${taken.join(" and ")}`);
-      } else if (taken[0] === "vitest" && imports.has("node:test")) {
-        problems.push(
-          `${file}: runs under Vitest and imports node:test; node scripts/to-vitest.ts moves it`
-        );
-      } else if (taken[0] === "node --test" && imports.has("vitest")) {
-        problems.push(`${file}: runs under node --test and imports Vitest`);
+      const problem = problemOf(file, folder, taken);
+      if (problem !== undefined) {
+        problems.push(problem);
       }
       for (const runner of taken) {
         counts.set(runner, (counts.get(runner) ?? 0) + 1);
+      }
+    }
+    // Under Vitest, a node:test test anywhere in the package (a helper a test imports, too) runs
+    // inside Vitest's process, and its failure does not fail the run.
+    if (runners.vitest !== undefined) {
+      for (const file of files.sources) {
+        if (importsIn(file).has("node:test")) {
+          problems.push(
+            `${file}: imports node:test in a package whose tests run on Vitest; node scripts/to-vitest.ts moves it`
+          );
+        }
       }
     }
   }

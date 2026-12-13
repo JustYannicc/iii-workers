@@ -84,6 +84,44 @@ await test("an awaited Promise.all over map that only registers tests becomes a 
   );
 });
 
+await test("a map callback with a return of its own stays a callback, and is left for a person", () => {
+  const before = lines(
+    from("test"),
+    "await Promise.all(",
+    "  cases.map(async (each) => {",
+    "    if (each.skip) return;",
+    "    await test(each.name, () => undefined);",
+    "  })",
+    ");"
+  );
+  const { text, manual } = toVitest(before, "a.test.ts");
+  assert.ok(text.includes("cases.map((each) => {"), text);
+  assert.deepEqual(manual, [
+    "3: a callback that registers tests is no longer async; check its caller",
+  ]);
+});
+
+await test("a value computed after a test is left for a person; a literal is not", () => {
+  const before = lines(
+    from("test"),
+    'await test("bumps", () => undefined);',
+    "const seen = count;",
+    'const name = "fixed";',
+    'await test("reads", () => undefined);'
+  );
+  assert.deepEqual(toVitest(before, "a.test.ts").manual, [
+    "3: top-level code after a test: Vitest runs it before every test",
+  ]);
+});
+
+await test("a header comment on the import keeps a blank line under it", () => {
+  const before = lines("// What this file tests.", from("test"), "");
+  assert.equal(
+    toVitest(before, "a.test.ts").text,
+    lines("// What this file tests.", "", 'import { test } from "vitest";', "")
+  );
+});
+
 await test("what has no Vitest form of its own is left for a person, by line", () => {
   const before = lines(
     from("test"),
