@@ -9,13 +9,39 @@ import type { Site } from "web-sessions/site";
 
 import { PACE_MS, settings } from "./settings.ts";
 
+/** A stand-in on this machine: the only origin LINKEDIN_SITE_ORIGIN may move the site to. */
+const LOOPBACK = /^http:\/\/(?:127\.0\.0\.1|localhost):\d{1,5}$/u;
+
+/**
+ * For a proof against a stand-in only: LINKEDIN_SITE_ORIGIN, from the machine's environment (never
+ * a setting, which any caller of configuration::set could change), moves the site to a loopback
+ * origin, which web-sessions takes only with WEB_SESSIONS_ALLOW_LOOPBACK=1. Any other value is
+ * ignored, so it can never move LinkedIn's site to another public host.
+ */
+export const originFrom = (asked: string | undefined) => {
+  const standIn =
+    asked !== undefined && LOOPBACK.test(asked) ? asked : undefined;
+  return {
+    /** A value that was not a loopback origin, and so was ignored. */
+    ignored:
+      asked !== undefined && asked !== "" && standIn === undefined
+        ? asked
+        : undefined,
+    origin: standIn ?? "https://www.linkedin.com",
+  };
+};
+
+const where = originFrom(process.env.LINKEDIN_SITE_ORIGIN);
+/** A LINKEDIN_SITE_ORIGIN that was not a loopback origin, and so was ignored. */
+export const ignoredOrigin = where.ignored;
+
 /** LinkedIn's description at a pace; the pace is a setting, the rest is LinkedIn's shape. */
 export const describeLinkedIn = (pace_ms: number): Site => ({
   contract: CONTRACT,
   endpoints: [],
   id: "linkedin",
   name: "LinkedIn",
-  origins: ["https://www.linkedin.com"],
+  origins: [where.origin],
   pace_ms,
   pages: [
     "/feed/",

@@ -6,11 +6,12 @@ Reads and edits a person's own LinkedIn profile: headline, about, experience, ed
 
 ```sh
 iii call compose::add worker=linkedin
+iii call compose::add worker=connect
 iii call compose::add worker=web-sessions
 iii call compose::add worker=browser
 ```
 
-It needs `web-sessions` and iii's `browser` worker on the engine, and a LinkedIn account signed in through `web-sessions` by Connect (see [The first account](#the-first-account)). Saving a change also needs iii's `approval-gate` with receipts (`approval::receipt::consume`, the change listed in [`docs/upstream.md`](https://github.com/JustYannicc/iii-workers/tree/main/docs/upstream.md) as "a receipt for a person's allow, spent once"); with stock `approval-gate`, or none, every save is refused and only the preview works (see [Saving needs the person's approval](#saving-needs-the-persons-approval)). And it needs the machine's operator to say where LinkedIn sees the person from, in the worker's environment: `LINKEDIN_EGRESS_ROUTE`, or `LINKEDIN_ALLOW_ENGINE_ADDRESS=1` (see [Configuration](#configuration)). With neither, every function that opens a LinkedIn page fails with `ExitNodeRequired` and nothing is sent.
+It needs [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), `web-sessions` and iii's `browser` worker on the engine, and a LinkedIn account added on Connect's page and signed in through `web-sessions` (see [The first account](#the-first-account)). The worker registers the service `linkedin` with Connect as it starts, so Connect's page offers **Connect** for LinkedIn. Saving a change also needs iii's `approval-gate` with receipts (`approval::receipt::consume`, the change listed in [`docs/upstream.md`](https://github.com/JustYannicc/iii-workers/tree/main/docs/upstream.md) as "a receipt for a person's allow, spent once"); with stock `approval-gate`, or none, every save is refused and only the preview works (see [Saving needs the person's approval](#saving-needs-the-persons-approval)). And it needs the machine's operator to say where LinkedIn sees the person from, in the worker's environment: `LINKEDIN_EGRESS_ROUTE`, or `LINKEDIN_ALLOW_ENGINE_ADDRESS=1` (see [Configuration](#configuration)). With neither, every function that opens a LinkedIn page fails with `ExitNodeRequired` and nothing is sent.
 
 ## Quickstart
 
@@ -43,6 +44,7 @@ The worker's environment, set by whoever runs the engine. Neither is a setting: 
 | --- | --- |
 | `LINKEDIN_EGRESS_ROUTE` | The egress route of iii's `tailscale` worker every LinkedIn page must leave by, such as `home`: a name of lowercase letters, digits and hyphens, as `tailscale` takes it. Every run requires it (see [Where LinkedIn sees the person from](#where-linkedin-sees-the-person-from)). A value that is not a route's name is `ExitNodeRequired` |
 | `LINKEDIN_ALLOW_ENGINE_ADDRESS` | `1` lets LinkedIn traffic leave from the engine's own address when no route is named. Anything else, or unset, does not |
+| `LINKEDIN_SITE_ORIGIN` | For a proof against a stand-in only: a loopback origin (`http://127.0.0.1:<port>` or `http://localhost:<port>`) takes the place of `https://www.linkedin.com` in the site web-sessions drives, which web-sessions accepts only with `WEB_SESSIONS_ALLOW_LOOPBACK=1`. Any other value is ignored, with a warning when the worker starts |
 
 With no route named and no `LINKEDIN_ALLOW_ENGINE_ADDRESS=1`, every function that opens a LinkedIn page fails with `ExitNodeRequired`, naming `LINKEDIN_EGRESS_ROUTE`, and nothing is sent. A save asks for the person's approval before anything else, so a save the person allowed spends that allow and then fails the same way; its preview, which comes first, has already failed with `ExitNodeRequired`, so a person is not normally asked. The functions that open no page (the refusals and the describe functions) answer as always.
 
@@ -177,7 +179,7 @@ The worker is built to act as the person would, and only when they ask:
 
 Each change function, and each refusing function that would reach someone, has a describe function, `<function>::describe`, which approval-gate calls to show the person deciding one line built from the call's input: for a change, which account (the default account when none is named), what changes, naming an entry by its id (and a removed one by its name), and who sees it; for the others, as which account and what would be sent to whom. They change nothing, and `iii-permissions.yaml` lists them. `linkedin::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
 
-LinkedIn belongs to this worker in `web-sessions`: it registers the site under its own name when it starts, and makes every `web-sessions` call itself, so another worker, or a call that names no worker, gets `NotAllowed` there. Agents are denied `web-sessions::*`, so an agent changes the profile only through `linkedin::*`.
+LinkedIn belongs to this worker in `web-sessions` and in Connect: it registers the site under its own name when it starts, and the `web_session` service of the same id with Connect, where the person's LinkedIn accounts are kept, and makes every `web-sessions` call itself, so another worker, or a call that names no worker, gets `NotAllowed` there. Agents are denied `web-sessions::*`, so an agent changes the profile only through `linkedin::*`.
 
 ## Observability
 
@@ -198,14 +200,41 @@ On `testLayer` they also prove that turning Open to work off and featuring an up
 
 No test touches LinkedIn.
 
+### The live proof
+
+`live/prove.ts` runs the same path on a real engine, against the stand-in only: `live/stand-in.ts` serves the tests' stand-in pages (`tests/stand-in/site.ts`) on a loopback port, and `live/gate.ts` stands in for approval-gate with receipts (person-approval's `GateStandIn`, in a process named `approval-gate`), since stock approval-gate keeps none. From the repository's root, with the pinned iii:
+
+```sh
+pnpm engine --with browser --with cron
+node workers/linkedin/live/stand-in.ts 4731
+# connect, web-sessions and linkedin, each from its folder, with the worker's dev command minus --watch:
+#   web-sessions: WEB_SESSIONS_MANAGERS=connect,linkedin-proof WEB_SESSIONS_ALLOW_LOOPBACK=1
+#   linkedin:     LINKEDIN_SITE_ORIGIN=http://127.0.0.1:4731 LINKEDIN_ALLOW_ENGINE_ADDRESS=1
+cd workers/linkedin && LINKEDIN_SITE_ORIGIN=http://127.0.0.1:4731 \
+  III_HTTP_URL=<the http worker's address, which pnpm engine prints> \
+  III_URL=<.env's III_URL> node live/prove.ts
+pnpm engine stop
+```
+
+It prints each check with what it saw, and `ALL PASS`:
+
+- (a) Connect lists `linkedin` as a web service in a suite of its own, and web-sessions refuses a registration of the site from another worker (`NotAllowed`);
+- (b) the account `personal` is made by pressing **Connect** on Connect's own page (`/connect/start?service=linkedin&account=personal`, same-origin, through iii's http worker) and signed in from the vault with the stand-in's login, as an account manager does; web-sessions and Connect both say `connected`;
+- (c) `linkedin::profile::set-headline::preview` fills the stand-in's form, says who sees the headline (everyone who can see the profile), and the stand-in records no write;
+- (d) the save through the harness is `NeedsPersonApproval` with no gate on the engine (`no_gate`), and with the gate but no allow (`not_allowed`), the stand-in recording no write;
+- (e) on the person's allow of exactly that call, the save posts the headline approved to the stand-in's edit form once; the same call again is `NeedsPersonApproval` (`allow_used`) and posts nothing;
+- (f) a removal of a role, previewed and allowed, whose role is renamed on the page before the save, is `NotAsAgreed` at the preview right before Save, and nothing is removed.
+
+Nothing in it reaches LinkedIn: every value is the stand-in's own.
+
 The paths and selectors in [src/pages.ts](https://github.com/JustYannicc/iii-workers/blob/main/workers/linkedin/src/pages.ts) are what LinkedIn's pages are known to use. They are unverified against LinkedIn's live pages; [The first account](#the-first-account) says how to check them.
 
 ## The first account
 
 The first time a LinkedIn account is connected, check the description against what LinkedIn shows that account:
 
-1. Start `browser`, `web-sessions` and `linkedin`, with the operator's choice of egress in `linkedin`'s environment (see [Configuration](#configuration)). `linkedin` registers LinkedIn with `web-sessions` as it starts.
-2. Sign the account in through `web-sessions`, by the person, in iii's Browser app. `web-sessions` takes a sign-in only from LinkedIn's own worker or an account manager (Connect), so it starts from Connect's page; `iii call` names no worker and is refused. A login from the vault is likely to meet LinkedIn's security check, so let the person sign in in the tab. They finish there and press Continue; `web-sessions::accounts::list` then says `connected`.
+1. Start `browser`, `connect`, `web-sessions` and `linkedin`, with the operator's choice of egress in `linkedin`'s environment (see [Configuration](#configuration)). `linkedin` registers LinkedIn with `web-sessions`, and its `web_session` service `linkedin` with Connect, as it starts.
+2. Add the account on Connect's page (**Accounts** in iii's console, or `<public_url>/connect`): **Connect** beside LinkedIn, under a name such as `personal`. Connect makes the account and asks `web-sessions` to sign it in; `web-sessions` takes a sign-in only from LinkedIn's own worker or an account manager (Connect), so `iii call` names no worker and is refused. A login from the vault is likely to meet LinkedIn's security check, so the person signs in in the private tab that opens in iii's Browser app, and presses Continue there. `web-sessions::accounts::list` and Connect's Accounts page then say `connected`. The live proof (see [Proof](#the-live-proof)) adds an account the same way against the stand-in.
 
 3. Run discovery (`web-sessions::discover`, then `web-sessions::discoveries::get`, which take the same callers as a sign-in) while the person edits one thing by hand (their headline, set back afterwards), and presses Continue. While they edit, note the addresses the tab shows for the profile, the edit dialog and its Save.
 
