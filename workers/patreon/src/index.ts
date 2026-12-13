@@ -6,9 +6,8 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { makeFollower, onMembershipLive } from "./follow.ts";
+import { membershipEvents } from "./follow.ts";
 import { functionsLive } from "./functions.ts";
-import { polling } from "./poll.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { watchingLive } from "./watching.ts";
@@ -20,14 +19,13 @@ const worker = layer({
   version: manifest.version,
 });
 
-// The functions, the watching layer's operations, the events and the look that raises them every
-// poll_minutes, and the description connect needs, registered when the worker starts.
+// The functions, the watching layer's operations, the event and the poll that raises it every
+// poll_minutes while something observes it, and the description connect needs, registered when the
+// worker starts.
 runMain(
-  Layer.mergeAll(polling, service.registered).pipe(
-    Layer.provideMerge(
-      serve(...functionsLive, ...watchingLive, makeFollower(), onMembershipLive)
-    ),
-    Layer.provide(settings.layer),
-    Layer.provide(worker)
-  )
+  Layer.mergeAll(
+    serve(...functionsLive, ...watchingLive),
+    membershipEvents.layer,
+    service.registered
+  ).pipe(Layer.provide(settings.layer), Layer.provide(worker))
 );

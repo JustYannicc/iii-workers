@@ -5,6 +5,5 @@
 export const RAISE_PENDING: ReadonlySet<string> = new Set([
   "aws",
   "connect",
-  "patreon",
   "web-sessions",
 ]);
