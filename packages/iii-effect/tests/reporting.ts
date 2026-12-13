@@ -3,7 +3,7 @@
 import { inspect } from "node:util";
 
 import { Effect, ErrorReporter, Layer, Schema } from "effect";
-import type { Cause } from "effect";
+import type { Cause, Result } from "effect";
 
 import {
   call,
@@ -95,12 +95,22 @@ export const reportsOf = async <A, E>(
       name: error.name,
     });
   });
+  await resultWith([reporter], effect);
+  return seen;
+};
+
+/** `effect`'s result against the probe served with `reporters` around it. */
+export const resultWith = async <A, E>(
+  reporters: readonly ErrorReporter.ErrorReporter[],
+  effect: Effect.Effect<A, E, IIIWorker>
+): Promise<Result.Result<A, E>> => {
   const live = serve(probeLive).pipe(
-    Layer.provide(ErrorReporter.layer([reporter])),
+    Layer.provide(ErrorReporter.layer(reporters)),
     Layer.provideMerge(testLayer())
   );
-  await Effect.runPromise(Effect.result(effect).pipe(Effect.provide(live)));
-  return seen;
+  return await Effect.runPromise(
+    Effect.result(effect).pipe(Effect.provide(live))
+  );
 };
 
 /** The names of the errors reported for `effect`. */
