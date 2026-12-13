@@ -8,7 +8,7 @@ import type { Node } from "@babel/types";
 import { nameOf, nodesWithin, placeOf, treeOf } from "./source-tree.ts";
 
 /** The workers on the old path. Remove a worker when it moves; never add one. */
-export const LEGACY: readonly string[] = ["linkedin"];
+export const LEGACY: readonly string[] = [];
 
 /** Every worker that was ever on the list; the list stays within it. */
 export const EVER: readonly string[] = ["audible", "linkedin", "luma"];
@@ -78,6 +78,10 @@ export const legacyProblems = (
     : [];
   const direct = uses.flatMap((u) => u.direct);
   const onList = listed.includes(worker);
+  const who =
+    listed.length === 0
+      ? "which no worker uses any more"
+      : `which only ${listed.join(", ")} may use until each moves`;
   return [
     ...direct.map(
       (at) =>
@@ -85,7 +89,7 @@ export const legacyProblems = (
     ),
     ...(legacy.length > 0 && !onList
       ? [
-          `${legacy[0]}: drives web-sessions' old write path (legacy), which only ${LEGACY.join(", ")} may use until each moves. Fix: a commit step and approvedWrite(<the approval its handler asked for>, …), as web-sessions' README says under Writes`,
+          `${legacy[0]}: drives web-sessions' old write path (legacy), ${who}. Fix: a commit step and approvedWrite(<the approval its handler asked for>, …), as web-sessions' README says under Writes`,
         ]
       : []),
     ...(legacy.length === 0 && onList

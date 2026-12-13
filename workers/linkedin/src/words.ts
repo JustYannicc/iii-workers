@@ -87,3 +87,6 @@ export const sharing = (share: boolean | undefined) =>
   share === true
     ? "shared with the person's network"
     : "not shared with the person's network";
+
+/** Who sees a change once saved, as the person approves it, in its sentence. */
+export const seenBy = (audience: string) => `, seen by ${audience}`;

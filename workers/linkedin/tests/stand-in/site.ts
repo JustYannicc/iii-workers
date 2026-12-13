@@ -10,6 +10,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
 
 import { Schema } from "effect";
+import type { Pages } from "web-sessions/testing";
 
 export const USER = "person@example.com";
 export const PASSWORD = "correct horse battery staple";
@@ -54,8 +55,11 @@ export interface StandIn {
     /** Each role or school added, by its key: whether LinkedIn told the network of it. */
     shared: Map<string, boolean>;
   };
-  /** Switches LinkedIn's checks on and off while it runs. */
-  readonly mode: { checkpoint: boolean; captcha: boolean };
+  /**
+   * Switches LinkedIn's checks on and off while it runs; with `stuck`, a form saves what it is
+   * sent and then stays open, as LinkedIn's dialog does when its script fails after the save.
+   */
+  readonly mode: { checkpoint: boolean; captcha: boolean; stuck: boolean };
   readonly close: () => Promise<void>;
 }
 
@@ -302,8 +306,8 @@ const details = (profile: Profile, section: string): string | undefined => {
   }
 };
 
-/** An entry's edit form, empty for `new`. */
-const entryForm = (
+/** An entry's edit dialog, empty for `new`. */
+const entryDialog = (
   profile: Profile,
   path: string,
   kind: string,
@@ -311,28 +315,37 @@ const entryForm = (
 ): string | undefined => {
   switch (kind) {
     case "position": {
-      return page(roleForm(path, "POSITION", profile.roles.get(key)));
+      return roleForm(path, "POSITION", profile.roles.get(key));
     }
     case "education": {
-      return page(schoolForm(path, "EDUCATION", profile.schools.get(key)));
+      return schoolForm(path, "EDUCATION", profile.schools.get(key));
     }
     case "skills": {
-      return page(
-        dialog(
-          path,
-          input("SKILL", "skill", profile.skills.get(key)) +
-            suggestions("TypeScript"),
-          key !== "new"
-        )
+      return dialog(
+        path,
+        input("SKILL", "skill", profile.skills.get(key)) +
+          suggestions("TypeScript"),
+        key !== "new"
       );
     }
     default: {
       const item = profile.featured.get(key);
       return item === undefined
         ? undefined
-        : page(dialog(path, input("FEATURED", "title", item.title), true));
+        : dialog(path, input("FEATURED", "title", item.title), true);
     }
   }
+};
+
+/** An entry's edit form, as its own page. */
+const entryForm = (
+  profile: Profile,
+  path: string,
+  kind: string,
+  key: string
+): string | undefined => {
+  const html = entryDialog(profile, path, kind, key);
+  return html === undefined ? undefined : page(html);
 };
 
 const openToWorkForm = (path: string) =>
@@ -343,11 +356,11 @@ const openToWorkForm = (path: string) =>
 /** A post of the member's: its menu offers to feature it, or to remove it once featured. */
 const postPage = (profile: Profile, path: string, urn: string) =>
   page(
-    `<main><div class="update-components-actor__title">${esc(profile.name)}</div><div class="update-components-text">${esc(`Post ${urn}`)}</div><button class="feed-shared-control-menu__trigger" type="button">More</button><div class="feed-shared-control-menu__content">${
+    `<main><div data-urn="${esc(urn)}"><div class="update-components-actor__title">${esc(profile.name)}</div><div class="update-components-text">${esc(`Post ${urn}`)}</div><button class="feed-shared-control-menu__trigger" type="button">More</button><div class="feed-shared-control-menu__content">${
       [...profile.featured.values()].some((f) => f.title === urn)
         ? `<button data-control-name="unfeature_post">Remove from Featured</button>`
         : `<form method="post" action="${path}feature">${csrf}<button data-control-name="feature_post">Feature on top of profile</button></form>`
-    }</div></main>`
+    }</div></div></main>`
   );
 
 /** What a GET of a signed-in path shows. */
@@ -467,7 +480,7 @@ const saveAt = (
 /** What a POST does to the profile: where LinkedIn then shows the member, or a confirmation to show. */
 type Posted =
   | { readonly to: string }
-  | { readonly confirm: string }
+  | { readonly confirm: string; readonly over: string }
   | undefined;
 
 const postAt = (
@@ -488,7 +501,14 @@ const postAt = (
   const deleted = DELETE.exec(path)?.groups;
   if (deleted !== undefined) {
     if (deleted.confirmed === undefined) {
-      return { confirm: `${path}confirm` };
+      // LinkedIn's confirmation opens over the entry's form, which stays open beneath it.
+      const formAt = path.replace(/delete$/u, "");
+      return {
+        confirm: `${path}confirm`,
+        over:
+          entryDialog(profile, formAt, deleted.kind ?? "", deleted.key ?? "") ??
+          "",
+      };
     }
     removeEntry(profile, deleted.kind ?? "", deleted.key ?? "");
     return { to: `${BASE}/` };
@@ -507,7 +527,7 @@ const postAt = (
     return { to: `${BASE}/` };
   }
   if (path === `${open}delete`) {
-    return { confirm: `${open}deleteconfirm` };
+    return { confirm: `${open}deleteconfirm`, over: "" };
   }
   if (path === `${open}deleteconfirm`) {
     profile.open = null;
@@ -563,7 +583,7 @@ const newProfile = (): Profile => ({
 
 export const startStandIn = async (): Promise<StandIn> => {
   const sessions = new Set<string>();
-  const mode = { captcha: false, checkpoint: false };
+  const mode = { captcha: false, checkpoint: false, stuck: false };
   const profile = newProfile();
   let next = 100;
   const newKey = () => {
@@ -636,9 +656,10 @@ export const startStandIn = async (): Promise<StandIn> => {
       if (posted === undefined) {
         send(res, 404, page("<main>Not found</main>"));
       } else if ("confirm" in posted) {
-        send(res, 200, page(confirm(posted.confirm)));
+        send(res, 200, page(posted.over + confirm(posted.confirm)));
       } else {
-        to(res, posted.to);
+        // Stuck, the form saved and stays open: LinkedIn shows it again instead of the profile.
+        to(res, mode.stuck ? path : posted.to);
       }
     } else {
       const html = pageAt(profile, path);
@@ -682,4 +703,37 @@ export const startStandIn = async (): Promise<StandIn> => {
     origin: `http://127.0.0.1:${port}`,
     profile,
   };
+};
+
+/**
+ * The stand-in's profile pages as `web-sessions/testing` scripts a site: the profile's top and
+ * the new skill's form, whose Save adds the skill. Its session is the kit's, not a sign-in here.
+ */
+export const scriptedSkillPages = () => {
+  const profile = newProfile();
+  let next = 200;
+  const newKey = () => {
+    next += 1;
+    return String(next);
+  };
+  const skills = `${BASE}/edit/forms/skills/new/`;
+  const shown = (path: string) => () => pageAt(profile, path) ?? "";
+  const pages: Pages = {
+    "/feed/": page("<main>Feed</main>"),
+    "/in/me/": { redirect: `${BASE}/` },
+    [`${BASE}/`]: shown(`${BASE}/`),
+    [skills]: shown(skills),
+    [`POST ${skills}`]: (request) => {
+      const posted = postAt(
+        profile,
+        skills,
+        new URLSearchParams(request.form),
+        newKey
+      );
+      return posted !== undefined && "to" in posted
+        ? { redirect: posted.to }
+        : { html: "<main>Not found</main>", status: 404 };
+    },
+  };
+  return { pages, profile };
 };

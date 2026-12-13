@@ -26,19 +26,30 @@ await test("a worker off the list that drives the old path fails, naming the lin
   assert.match(problem ?? "", /approvedWrite/u);
 });
 
+// A list naming one worker, as LEGACY did while a worker was still moving.
+const listed = ["linkedin"];
+
 await test("a listed worker may drive it, also from a file that imports nothing of web-sessions", () => {
   assert.deepEqual(
-    legacyProblems("linkedin", [
-      { path: "src/site.ts", text: site },
-      { path: "src/routes.ts", text: `export const i = { legacy: true };\n` },
-    ]),
+    legacyProblems(
+      "linkedin",
+      [
+        { path: "src/site.ts", text: site },
+        { path: "src/routes.ts", text: `export const i = { legacy: true };\n` },
+      ],
+      listed
+    ),
     []
   );
 });
 
 await test("a listed worker that no longer drives it must come off the list", () => {
   assert.match(
-    legacyProblems("linkedin", [{ path: "src/a.ts", text: newPath }]).join(","),
+    legacyProblems(
+      "linkedin",
+      [{ path: "src/a.ts", text: newPath }],
+      listed
+    ).join(","),
     /linkedin no longer uses web-sessions' old write path\. Fix: take it off LEGACY/u
   );
 });

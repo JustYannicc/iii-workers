@@ -48,7 +48,14 @@ export type Visibility = typeof Visibility.Type;
 
 export const ShareWithNetwork = Schema.Boolean.annotate({
   description:
-    "Whether LinkedIn tells the person's network about the new entry. Adding a role or a school is refused, since this cannot be verified on LinkedIn's form",
+    "Whether LinkedIn tells the person's network about the new entry: false unless the person asks for it. The form's switch is set to it and read live right before Save, and the save goes on only if it stands so",
+});
+
+/** Who sees a change to the profile's own fields, where LinkedIn's form does not say. */
+export const PROFILE_AUDIENCE = "everyone who can see the LinkedIn profile";
+
+export const ProfileAudience = Schema.Literal(PROFILE_AUDIENCE).annotate({
+  description: `Who sees the change once saved, as the person approves it. LinkedIn's form for it does not say, and LinkedIn shows the profile's fields to whoever can see the profile, so this is the only value: "${PROFILE_AUDIENCE}"`,
 });
 
 export const LocationType = Schema.Literals(["on_site", "hybrid", "remote"]);
@@ -144,15 +151,6 @@ export const Profile = Schema.Struct({
 });
 export type Profile = typeof Profile.Type;
 
-/** A preview's digest, as web-sessions returns it. */
-const Digest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u));
-
-/** The previews a person approved: what the change's preview returned as `previews`. */
-export const Approved = Schema.Record(Schema.String, Digest).annotate({
-  description:
-    "The previews the person approved: pass back the `previews` this change's preview (<change>::preview) returned for the same input. The save runs only on the person's allow of exactly this call in approval-gate, used once, asked before anything else; otherwise it fails with NeedsPersonApproval and nothing is saved",
-});
-
 /** What a change did, or does once the person approves it, in words. */
 export const Changed = Schema.Struct({
   account: Schema.String,
@@ -160,21 +158,15 @@ export const Changed = Schema.Struct({
     description:
       "The change in words, the same in both calls: what the person approves, and the sentence web-sessions is given as the write",
   }),
-  previews: Schema.optionalKey(
-    Approved.annotate({
-      description:
-        "With status preview: the digests to pass to the change itself as `approved`, with the same input, once the person has approved the change",
-    })
-  ),
   shown: Schema.optionalKey(
     Schema.Record(Schema.String, Shown).annotate({
       description:
-        "With status preview: what LinkedIn's form showed before anything was typed or clicked, the entry the change lands on",
+        "With status preview: what LinkedIn's form shows right before Save, filled in as asked. The save reads the form again there and goes on only if it shows exactly this",
     })
   ),
   status: Schema.Literals(["preview", "saved"]).annotate({
     description:
-      "preview: nothing was saved; show the person `change`, and once they approve call the change itself with the same input and `approved: previews`. saved: LinkedIn saved the change, on the person's allow of exactly that call",
+      "preview: nothing was saved; show the person `change` and `shown`, and once they approve call the change itself with the same input. saved: LinkedIn saved the change, on the person's allow of exactly that call",
   }),
 });
 

@@ -8,11 +8,9 @@ import { Effect } from "effect";
 import { EvlogLogger, implement, serve } from "iii-effect";
 import { refusing } from "person-approval";
 
-import { NeedsAnotherRoute, SHARE_UNVERIFIED, WHY } from "./another-route.ts";
+import { NeedsAnotherRoute, WHY } from "./another-route.ts";
 import type { Why } from "./another-route.ts";
 import {
-  addEducation,
-  addExperience,
   addReaction,
   applyJob,
   changeAccount,
@@ -82,16 +80,4 @@ export const refusals = serve(
   implement(readFeed, answers(WHY.readFeed)),
   implement(searchJobs, answers(WHY.searchJobs)),
   implement(changeAccount, answers(WHY.changeAccount))
-);
-
-/** Adding a role or a school, refused before any page is opened or any approval asked. */
-export const addsRefused = serve(
-  implement(
-    addExperience,
-    refusing(addExperience, () => new NeedsAnotherRoute(SHARE_UNVERIFIED))
-  ),
-  implement(
-    addEducation,
-    refusing(addEducation, () => new NeedsAnotherRoute(SHARE_UNVERIFIED))
-  )
 );
