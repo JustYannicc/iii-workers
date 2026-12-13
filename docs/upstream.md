@@ -17,8 +17,8 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      24 |
-| To file as a pull request |     102 |
-| To file as an issue       |      20 |
+| To file as a pull request |     101 |
+| To file as an issue       |      21 |
 | Ours, not upstream        |      21 |
 | Withdrawn                 |      14 |
 | **All**                   | **181** |
@@ -962,15 +962,13 @@ Status: **issue** to router-for-me/CLIProxyAPI, before any pull request.
 
 The proxy stores each vendor's rate-limit headers raw (`sdk/cliproxy/auth/types.go:370`) and reads them only for its own cooldowns, so anything that shows an account's weekly or five-hour window parses them again (`workers/gateway/src/limits.ts` here). Normalised windows (used, limit, resets at) on the management API would let that go. None of the earlier pull requests offered there has been merged, so this asks whether they want it first.
 
-## To ui-sdk's Effect adapter
-
-### `@ui-sdk/effect`: render a popup into its `container`
-
-Status: **pr** to Saissaken/ui (branch `effect-ui-adapter`, the code of vercel-labs/ui#1665).
-
-`packages/ui-sdk-effect` builds `@ui-sdk/effect` from one commit of that branch (`8c5370b7`). A root popup part takes a `container` prop in every ui-sdk adapter, resolved by `portalTarget` (`packages/core/src/foundation/platform/platform.ts`) and rendered there by each framework's popup (React's `renderPopup`, `packages/react/src/popup.tsx`); the Effect adapter accepts the prop and does nothing with it, because Effect UI keeps a node where its view put it, and the branch skips the shared test for it ("skip the dialog viewport container case for Effect"). A popup therefore always renders in place, in the browser's top layer, which is right for most pages but not for one that needs its popups in a given element. The change is the adapter rendering a root popup's content into the resolved container and unskipping that test; it goes to the branch, since the adapter is not in ui-sdk yet.
-
 ## To Effect
+
+### `effect/ui`: render a view's subtree into another node
+
+Status: **issue** to Effect-TS/effect (`effect/ui`, `Renderer`).
+
+ui-sdk's components take a `container` prop on a root popup, and every ui-sdk adapter renders the popup there (React's `renderPopup` portals it, `packages/react/src/popup.tsx`). Its Effect UI adapter, `@ui-sdk/effect` (vercel-labs/ui#1665; `packages/ui-sdk-effect` here builds it from `Saissaken/ui` `8c5370b7`), accepts the prop and does nothing with it, and skips the shared test for it, because Effect UI has no way to put a view's subtree under another node: the renderer computes each child's node range from its rendered tree and never inserts by index (`Renderer.ts`, the `Host` contract), so an adapter that moved a node itself would break the diff, and Effect UI's own kit renders its popups in place, in the top layer (`kit/Popover.ts`, `portal`). A popup rendered in place is right for most pages; one that must render into a given element cannot. Asked for: a view node that renders its children under a target node the host resolves, with events and the diff following it there, so the adapter can honour `container` and unskip the test. How it fits the renderer is Effect UI's design, so an issue first, with the adapter's skipped case as the example.
 
 ### `HttpEffect.toHandled` fails although its type says it cannot
 
