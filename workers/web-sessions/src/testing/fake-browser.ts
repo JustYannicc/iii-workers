@@ -310,7 +310,7 @@ export const fakeBrowser = (
       );
     };
 
-    /** What a click on `el` focuses: a label gives focus to the control it labels, as a browser does. */
+    /** The control a label labels (for=…, or one inside it), as a browser takes a click on it; else `el`. */
     const focusOf = (el: El): El => {
       if (el.tagName !== "LABEL") {
         return el;
@@ -374,10 +374,13 @@ export const fakeBrowser = (
         }),
       click: (at) =>
         run("click", async () => {
-          const el = handles[at.x];
-          if (el === undefined) {
+          const hit = handles[at.x];
+          if (hit === undefined) {
             throw new Error("nothing there");
           }
+          // A click on a label is a click on the control it labels: a box turns over, a field
+          // takes focus.
+          const el = focusOf(hit);
           const kind = (el.getAttribute("type") ?? "").toLowerCase();
           if (
             el.tagName === "INPUT" &&
@@ -396,7 +399,7 @@ export const fakeBrowser = (
               await submit(form);
             }
           } else {
-            focused = focusOf(el);
+            focused = el;
           }
         }),
       // As the stock browser does: only what the current URL would be sent, path rules included.
