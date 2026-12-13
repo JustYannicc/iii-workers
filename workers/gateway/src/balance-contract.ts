@@ -152,14 +152,19 @@ const DisplayedVendorResult = VendorResult.mapFields((fields) => ({
   accounts: Schema.Array(
     fields.accounts.value.mapFields((account) => ({
       ...account,
-      email: Schema.optionalKey(Schema.String),
+      email: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "The account email, returned only to the gateway worker, its console page and its views.",
+        })
+      ),
     }))
   ),
 }));
 
 export const balanceExplain = defineFunction({
   description:
-    "Shows each vendor's latest proposed shares and the weights read from the proxy. Includes each account's reason, the trigger, the calculation time and known account emails. Watch mode writes nothing to the proxy.",
+    "Shows each vendor's latest proposed shares and the weights read from the proxy. Includes each account's reason, the trigger and the calculation time. Watch mode writes nothing to the proxy.",
   error: Schema.Union([UnknownInstance, BalanceFailed]),
   id: "gateway::balance::explain",
   input: Schema.Struct({ instance: Which }),

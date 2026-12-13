@@ -2,8 +2,10 @@
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { canSeeAccountEmails } from "./account-email-access.ts";
 import {
   countByKind,
+  emailOf,
   labelOf,
   readAccounts,
   toAccount,
@@ -72,9 +74,11 @@ export const accountsListLive = implement(accountsList, ({ instance: name }) =>
   Effect.gen(function* accountsListHandler() {
     const { connection, log } = yield* open(name);
     const { entries, observedAt } = yield* readAccounts(connection);
-    const accounts = entries.map((entry) =>
-      toAccount(connection.instance, entry)
-    );
+    const includeEmail = yield* canSeeAccountEmails;
+    const accounts = entries.map((entry) => ({
+      ...toAccount(connection.instance, entry),
+      ...present({ email: includeEmail ? emailOf(entry) : undefined }),
+    }));
     log.set({
       gateway: {
         accounts: accounts.map((account) => ({

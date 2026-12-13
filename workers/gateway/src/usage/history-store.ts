@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import {
   MessageChannel,
   Worker,
@@ -107,19 +107,23 @@ const decodeThreadData = Schema.decodeUnknownSync(
 );
 
 /** One connection owns writes. A read can open an existing file without initializing it. */
-const runStoreThread = (parent: MessagePort) => {
+const runStoreThread = (parent: MessagePort, Database: typeof DatabaseSync) => {
   const { path, key } = decodeThreadData(workerData);
   let writer: DatabaseSync | undefined;
   const database: Database = {
     write: () => {
-      writer ??= openHistory(path, Redacted.make(Buffer.from(key, "hex")));
+      writer ??= openHistory(
+        Database,
+        path,
+        Redacted.make(Buffer.from(key, "hex"))
+      );
       return writer;
     },
     read: (query) => {
       if (writer !== undefined || !existsSync(path)) {
         return query(writer ?? null);
       }
-      const reader = new DatabaseSync(path, { readOnly: true });
+      const reader = new Database(path, { readOnly: true });
       try {
         return query(reader);
       } finally {
@@ -145,7 +149,8 @@ const runStoreThread = (parent: MessagePort) => {
 
 // In a registry bundle this module and the gateway entry point share one file.
 if (!isMainThread && parentPort !== null) {
-  runStoreThread(parentPort);
+  const { DatabaseSync: Database } = await import("node:sqlite");
+  runStoreThread(parentPort, Database);
 }
 
 type Execute = <K extends Command>(

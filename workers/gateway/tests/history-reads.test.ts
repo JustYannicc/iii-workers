@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
@@ -19,7 +22,12 @@ import {
   usageDayStart,
 } from "../src/usage/calendar.ts";
 import { FIXTURE_NOW as now } from "./fixtures.ts";
-import { harness } from "./harness.ts";
+import {
+  assertNothingPrivate,
+  emailCallers,
+  harness,
+  instance,
+} from "./harness.ts";
 import {
   account,
   event,
@@ -33,6 +41,82 @@ import {
 const iso = (at: number) => new Date(at).toISOString();
 const hour = 3_600_000;
 const day = 24 * hour;
+
+test("usage by account gives email only to the app caller", async (context) => {
+  const rows = [event(1, now - hour)];
+  const seeded = historyHarness(context, { rows });
+  const synced = await seeded.run(call(historySync, {}));
+  assert.ok(synced._tag === "Success");
+  const range = { from: iso(now - day), to: iso(now) };
+  await Promise.all(
+    emailCallers.map(async ({ caller, seesEmail }) => {
+      const { run } = historyHarness(context, {
+        caller,
+        path: seeded.path,
+        rows,
+      });
+      const result = await run(call(usageAccounts, range));
+      assert.ok(result._tag === "Success");
+      const display = result.success.groups[0]?.accountDisplay;
+      assert.ok(display);
+      assert.equal(display.label, "claude-bbbbbb");
+      assert.equal("email" in display, seesEmail);
+      if (seesEmail) {
+        assert.equal(display.email, "active@example.com");
+      } else {
+        assertNothingPrivate(JSON.stringify(result.success));
+      }
+    })
+  );
+});
+
+test("startup, history reads and sync leave SQLite untouched without a history route", async (context) => {
+  const folder = mkdtempSync(path.join(tmpdir(), "gateway-no-history-"));
+  context.onTestFinished(() => {
+    rmSync(folder, { recursive: true, force: true });
+  });
+  const historyFile = path.join(folder, "data", "history.sqlite");
+  const range = { from: iso(now - day), to: iso(now) };
+  const historyReads = Effect.all([
+    Effect.result(call(historyStatus, {})),
+    Effect.result(call(usageOverview, range)),
+    Effect.result(call(usageSeries, range)),
+    Effect.result(call(usageForecast, range)),
+    Effect.result(call(usageAccounts, range)),
+    Effect.result(call(historySync, {})),
+  ]);
+  const available = harness({}, { historyFile, startHistory: true });
+  const empty = await available.run(historyReads);
+  assert.ok(empty._tag === "Success");
+  assert.ok(empty.success.every((result) => result._tag === "Success"));
+  assert.equal(existsSync(path.dirname(historyFile)), false);
+
+  const blocked = harness(
+    {},
+    {
+      destinations: new Map(),
+      historyFile,
+      instances: [
+        {
+          ...instance,
+          history: { adminKey: "secret://TEST_HISTORY_KEY", url: managerUrl },
+        },
+      ],
+      startHistory: true,
+    }
+  );
+  const refused = await blocked.run(historyReads);
+  assert.ok(refused._tag === "Success");
+  assert.ok(
+    refused.success.every(
+      (result) =>
+        result._tag === "Failure" &&
+        result.failure._tag === "DestinationNotAllowed"
+    )
+  );
+  assert.equal(existsSync(path.dirname(historyFile)), false);
+  assert.deepEqual([...available.seen, ...blocked.seen], []);
+});
 
 test("serves exact bounds, comparable daily groups, models, incidents, costs and account emails", async (context) => {
   const midday = usageDayStart(usageDay(now, "UTC"), "UTC") + 12 * hour;

@@ -166,7 +166,12 @@ const AccountSeries = Schema.Struct({
         "no-account-recorded",
         "former",
       ]),
-      email: Schema.optionalKey(Schema.String),
+      email: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "The account email, returned only to the gateway worker, its console page and its views.",
+        })
+      ),
       label: Schema.optionalKey(Schema.String),
     })
   ),

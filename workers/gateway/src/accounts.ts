@@ -216,7 +216,6 @@ export const toAccount = (
     modelLimits,
     status: entry.status ?? "unknown",
     ...present({
-      email: emailOf(entry),
       lastError: lastErrorOf(instance, entry),
       lastRefreshAt: toUtc(entry.last_refresh),
       nextRetryAt: toUtc(entry.next_retry_after),
