@@ -165,17 +165,13 @@ export const generateIds = defineFunction({
 export const cseKeyService = defineFunction({
   ...reads,
   description:
-    "Says which key service holds the client-side encryption keys of a new or existing file in a Google Workspace account that has client-side encryption on, and the file's id (a new one is reserved when none is given). Drive also issues a token for that key service; the token is a credential, so this worker never returns it, and uploading encrypted bytes is not possible yet.",
+    "Says which key service holds the client-side encryption keys of a file in a Google Workspace account that has client-side encryption on. Drive also issues a token for that key service; the token is a credential, so connect withholds it from the answer before it leaves connect, and this worker never sees or returns it. Uploading encrypted bytes is not possible yet.",
   error: Failure,
   id: "google-drive::files::cse-key-service",
   input: Schema.Struct({
     account,
-    file_id: Schema.optionalKey(
-      Id.annotate({ description: "An existing file; a new one unless given." })
-    ),
-    parent_id: Schema.optionalKey(
-      Id.annotate({ description: "The folder a new file goes in." })
-    ),
+    // Required: without a file Google reserves a new id, which would make this read a write.
+    file_id: Id.annotate({ description: "The file." }),
   }),
   output: Schema.Struct({
     file_id: Schema.String,

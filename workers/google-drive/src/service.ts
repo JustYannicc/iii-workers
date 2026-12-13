@@ -15,5 +15,8 @@ export const service = defineService(
       "https://www.googleapis.com/auth/drive",
       "https://www.googleapis.com/auth/drive.apps.readonly",
     ],
+    // A client-side encryption token is a credential for the key service: connect blanks it in
+    // the answer, so it never leaves connect.
+    withhold: [{ fields: ["jwt"], path: "/drive/v3/files/generateCseToken" }],
   })
 );

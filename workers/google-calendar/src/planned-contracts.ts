@@ -188,7 +188,14 @@ export const secretAddress = defineFunction({
   ...refusing("Reads a calendar's secret iCal address (Integrate calendar)."),
   id: "google-calendar::calendars::secret-address",
   input: Schema.Struct({ account, calendar_id: calendarId }),
-  output: Schema.Struct({ secret_ical_url: Schema.String }),
+  output: Schema.Struct({
+    secret_ical_url: Schema.String.annotate({
+      description:
+        "Opens every event of the calendar to anyone holding it, without signing in.",
+    }),
+  }),
+  returnsCredential:
+    "A person adding their own calendar to another app: the address opens all its events without signing in.",
 });
 
 export const printCalendar = defineFunction({

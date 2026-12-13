@@ -66,6 +66,9 @@ export const DEFAULT_DENY: readonly string[] = [
   // what clears its records (`::poll::reset`), which drops what was due.
   "*::poll",
   "*::poll::*",
+  // A worker's durable-workflow sweep (iii-effect-workflow): it fires due clocks and replays
+  // stopped runs on the cron tick. Only the tick and the worker's own clocks call it.
+  "*::workflow::sweep",
   // Act as any connected account, or change where its tokens go.
   "connect::request",
   "connect::services::register",
@@ -117,6 +120,9 @@ export const DEFAULT_DENY: readonly string[] = [
   // A Workspace user's backup verification codes: each signs the user in once, in place of a
   // second step. An administrator hands them to a user who is locked out; an agent never sees them.
   "google-admin::verification-codes::list",
+  // A calendar's secret iCal address: anyone holding it reads every event without signing in. The
+  // person adds it to another app themselves.
+  "google-calendar::calendars::secret-address",
   "audiobook-feed::feeds::revoke",
   // Act on a website as any signed-in account, sign accounts in or forget them: agents use a
   // service worker's own functions, never the session behind them.

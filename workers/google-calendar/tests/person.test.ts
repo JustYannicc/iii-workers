@@ -437,7 +437,6 @@ test("watching for changes refuses until a public address takes Google's notices
     google(() => ({}))
   );
   const channel = {
-    address: "https://hooks.example.com/google-calendar",
     channel_id: "6f1c0c1e-1d2a-4e9b-9a1f-0c2d3e4f5a6b",
     expires_at: "2026-12-16T00:00:00Z",
     token: "account=work",
@@ -465,7 +464,6 @@ test("watching for changes refuses until a public address takes Google's notices
     assert.ok(result.failure.route.includes("tunnel::acquire"));
   }
   const wrong = await Promise.all([
-    run(call(watchEvents, { address: "http://hooks.example.com/x" })),
     run(call(stopChannel, { channel_id: "c1", resource_id: "" })),
     run(call(watchAcl, { channel_id: "x".repeat(65) })),
     run(call(watchSettings, { channel_id: "has space" })),

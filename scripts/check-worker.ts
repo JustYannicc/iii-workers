@@ -102,6 +102,7 @@ import {
 } from "./worker-shape.ts";
 import type { LoadedTsconfig, Registered } from "./worker-shape.ts";
 import { uiProblems } from "./worker-ui.ts";
+import { sweepProblems, workflowSweeps } from "./workflow-sweep.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const realRoot = realpathSync(root);
@@ -505,6 +506,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   const usesChanges = sources.some((file) =>
     /from ["']iii-effect-adapters\/changes["']/u.test(file.text)
   );
+  const sweeps = workflowSweeps(name, sources);
   // Its own events, raised only through raise().
   const ownEvents = named
     .filter(
@@ -530,6 +532,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       : []),
     // consolePage serves a ui/ page through it.
     ...(existsSync(path.join(dir, "ui")) ? [uiContentId(name)] : []),
+    ...sweeps,
     ...builtIds(path.join(dir, "src"), name),
   ].filter((id) => !registered.some((fn) => fn.id === id));
   const known = [...registered, ...[...new Set(hooks)].map(hook)];
@@ -611,6 +614,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...kitProblems(name, sources),
     ...standInImports(dir),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),
+    ...sweepProblems(sweeps, read("iii-permissions.yaml")),
     ...credentialProblems({
       allowed,
       contracts: answers,

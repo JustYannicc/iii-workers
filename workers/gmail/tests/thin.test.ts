@@ -34,6 +34,7 @@ import {
   updateSendAs,
   updateVacation,
 } from "../src/contracts.ts";
+import { service } from "../src/service.ts";
 import { b64, gmail, ok, refused } from "./harness.ts";
 
 const ME = "/gmail/v1/users/me";
@@ -207,6 +208,10 @@ test("client-side encryption key pairs: uploaded, turned on by :enable, oblitera
   const read = await run(call(getCseKeyPair, { keyPairId: "k1" }));
   assert.ok(read._tag === "Success");
   assert.doesNotMatch(JSON.stringify(read.success), /kaclsData|wrapped/u);
+  // Before that, connect blanks it in every answer about key pairs: it never leaves connect.
+  assert.deepEqual(service.service.api.withhold, [
+    { fields: ["kaclsData"], path: "/gmail/v1/users/*/settings/cse/keypairs" },
+  ]);
   await run(call(enableCseKeyPair, { keyPairId: "k1" }));
   const gone = await run(call(obliterateCseKeyPair, { keyPairId: "k1" }));
   assert.deepEqual(
