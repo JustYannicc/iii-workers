@@ -190,14 +190,14 @@ export const claim = Effect.fn("connect.claim")(function* claim(id: string) {
   // while that one is still taking the id. Only a handler run outside any invocation, as tests do,
   // registers without a name, and owns nothing.
   if (invocation !== undefined && caller === undefined) {
-    yield* new ServiceRejected({
+    return yield* new ServiceRejected({
       reason: `${id} was registered by a connection with no worker name; a service is registered by its worker`,
     });
   }
   const owner = yield* ownerOf(id);
   if (Option.isSome(owner)) {
     if (owner.value !== caller) {
-      yield* new ServiceRejected({
+      return yield* new ServiceRejected({
         reason: `${id} belongs to the worker ${owner.value}. ${pin}`,
       });
     }
@@ -212,12 +212,12 @@ export const claim = Effect.fn("connect.claim")(function* claim(id: string) {
   // An id with accounts goes only to the worker named exactly like it: a shorter name that begins
   // it (google for google-contacts) must not take it first.
   if (withAccounts && caller !== id) {
-    yield* new ServiceRejected({
+    return yield* new ServiceRejected({
       reason: `${id} has accounts and no owner yet: only a worker named exactly ${id} may take it. ${pin}`,
     });
   }
   if (described && !namedFor(caller, id)) {
-    yield* new ServiceRejected({
+    return yield* new ServiceRejected({
       reason: `${id} has no owner yet: only a worker named ${id}, or one whose name and a dash begin it, may take it. ${pin}`,
     });
   }
@@ -229,7 +229,7 @@ export const claim = Effect.fn("connect.claim")(function* claim(id: string) {
   if (!(yield* owners.create(id, { service: id, worker: caller }))) {
     const first = yield* owners.get(id);
     if (Option.isNone(first) || first.value.worker !== caller) {
-      yield* new ServiceRejected({
+      return yield* new ServiceRejected({
         reason: `${id} belongs to the worker ${Option.match(first, {
           onNone: () => "that registered it first",
           onSome: (stored) => stored.worker,

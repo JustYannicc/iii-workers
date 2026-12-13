@@ -31,7 +31,7 @@ const follow = (bucket: string) =>
         onExportUploaded,
         { id: `chat-history-chatgpt-uploads-${bucket}` }
       );
-      yield* Effect.never;
+      return yield* Effect.never;
     })
   ).pipe(
     // The storage worker refuses the observer while it is not up, or before the bucket exists:

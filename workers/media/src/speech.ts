@@ -67,7 +67,7 @@ const fetchAudio = (session: Session) =>
       seconds: 15,
     });
     if (!got.ok) {
-      yield* new Trouble({
+      return yield* new Trouble({
         message:
           "Its audio was not downloaded: it is larger than 2 GB, or the site gave none.",
         reason: "too_large",

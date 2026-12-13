@@ -338,7 +338,7 @@ Findings that were there at adoption are counted per file in `lint-counts.json`:
 
 | Preset (8.3.2) | Here | Fixed | Counted | Where a rule meets a convention |
 | --- | --- | --- | --- | --- |
-| `core` | on, as before | — | — | — |
+| `core` | on, but one rule | — | — | `typescript/consistent-return` is **off**: Effect's `missingReturnYieldStar` asks for `return yield* Effect.fail(…)` in a generator that otherwise returns nothing, which the rule reports. It takes no option that exempts generators and an override selects files only, so it is off everywhere, and `noImplicitReturns` in `tsconfig.base.json` and the page configs reports a function that misses a return. |
 | `anti-slop` (bundled) | on, 17 of its 18 rules | — | 2,789 in 13 rules | Its rules ask what Effect Schema already asks: parse at the boundary, name the type, no `unknown`, `typeof` or `Reflect` outside a type guard, a `SAFETY:` comment on every type assertion (agrees with comments that say why). `no-conditional-empty-object-spread` (624) meets our `...(x === undefined ? {} : { x })` idiom for `exactOptionalPropertyTypes`: the rule wins, build the object in statements. `require-readable-spacing` is **off**: layout is oxfmt's, and its autofix would reflow nearly every file. |
 | `gdp` (`@gdp-ts/core` 0.1.0) | on | — | 150 (`no-type-assertion`) | No type assertion except `as const` outside `proofs/`; the same 150 sites anti-slop wants a `SAFETY:` comment on. The one proof so far is `person-approval`'s `PersonApproved`, minted in `packages/person-approval/src/proofs/`. |
 | `react` (built in) | on for `**/ui/**/*.{ts,tsx}` and `packages/iii-effect-ui/src/**/*.{ts,tsx}` | — | 24 in 10 rules (with `jsx-a11y`) | gateway's page only. |

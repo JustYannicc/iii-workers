@@ -63,7 +63,7 @@ const mustBeOwner = Effect.fn("zoho-people.mustBeOwner")(function* mustBeOwner(
 ) {
   const owner = yield* ownerAt(account);
   if (Option.isNone(owner) || owner.value !== account.identity.id) {
-    yield* new WebSignInRequired({
+    return yield* new WebSignInRequired({
       reason: `iii's browser worker is not signed in to Zoho at ${siteOf(account)} as ${account.identity.name}.`,
     });
   }

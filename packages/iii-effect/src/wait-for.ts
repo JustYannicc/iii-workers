@@ -44,7 +44,7 @@ export const waitFor = (
           options.seen === undefined
             ? ""
             : `; saw ${inspect(options.seen(), { depth: 4 })}`;
-        yield* Effect.die(
+        return yield* Effect.die(
           new Error(`waited ${Duration.format(limit)} for ${what}${seen}`)
         );
       }

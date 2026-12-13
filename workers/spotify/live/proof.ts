@@ -109,7 +109,7 @@ const preflight = Effect.gen(function* preflight() {
     w.name === "connect" || w.name === "spotify" ? [w.name] : []
   );
   if (busy.length > 0) {
-    yield* Effect.fail(
+    return yield* Effect.fail(
       `already on the engine: ${busy.join(", ")}; not running beside it`
     );
   }
@@ -118,7 +118,7 @@ const preflight = Effect.gen(function* preflight() {
     entry.includes("spotify")
   );
   if (kept.length > 0) {
-    yield* Effect.fail(
+    return yield* Effect.fail(
       `connect already keeps Spotify records (${kept.join(", ")}); not overwriting them`
     );
   }

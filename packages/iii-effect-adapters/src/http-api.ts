@@ -157,7 +157,7 @@ const serveRoutes = <E, R>(
       .filter((route) => !isRoutable(route))
       .map((route) => `${route.method} ${route.path}`);
     if (unroutable.length > 0) {
-      yield* Effect.die(
+      return yield* Effect.die(
         new Error(
           `the http worker routes one method and :name segments only: ${unroutable.join(", ")}`
         )
@@ -303,7 +303,7 @@ export const serveHttpApi = <
     Effect.gen(function* serveApi() {
       const routes = httpApiRoutes(api, options);
       if (new Set(routes.map((route) => route.id)).size < routes.length) {
-        yield* Effect.die(
+        return yield* Effect.die(
           new Error(`two endpoints of ${api.identifier} map to one function id`)
         );
       }

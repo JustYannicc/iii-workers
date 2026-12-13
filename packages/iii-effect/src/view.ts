@@ -215,7 +215,7 @@ export const checkViewFiles = (views: ReadonlyMap<string, ViewOptions>) =>
       read._tag === "Success" ? [read.success.message] : []
     );
     if (missing.length > 0) {
-      yield* Effect.die(
+      return yield* Effect.die(
         new Error(
           `views declared on this worker's functions: ${missing.join("; ")}`
         )

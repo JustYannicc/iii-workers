@@ -226,7 +226,7 @@ const known = (dir: string, head: string | undefined, revision: string) =>
       head !== undefined &&
       (yield* isAncestor(dir, revision, head));
     if (!inHistory) {
-      yield* new RevisionNotFound({ revision });
+      return yield* new RevisionNotFound({ revision });
     }
   });
 

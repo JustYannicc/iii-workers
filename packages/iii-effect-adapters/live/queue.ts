@@ -117,7 +117,7 @@ const main = Effect.gen(function* liveQueue() {
           deliveries.set(message.n, (deliveries.get(message.n) ?? 0) + 1);
         }
         if (message.run === run && message.fail) {
-          yield* new Refused({ n: message.n });
+          return yield* new Refused({ n: message.n });
         }
       })
     ),

@@ -114,12 +114,12 @@ export const requireKeyDestination = (
   Effect.gen(function* checkDestination() {
     const allowed = (yield* AllowedDestinations).get(instance)?.[kind];
     if (allowed === undefined || !matchesOrigin(url, allowed.origin)) {
-      yield* new DestinationNotAllowed({
+      return yield* new DestinationNotAllowed({
         instance,
         field: kind === "management" ? "url" : "history.url",
       });
     } else if (!allowed.secrets.some((name) => ref === `secret://${name}`)) {
-      yield* new DestinationNotAllowed({
+      return yield* new DestinationNotAllowed({
         instance,
         field: kind === "management" ? "managementKey" : "history.adminKey",
       });

@@ -282,7 +282,7 @@ export function serve(
         worker.name
       );
       if (disagreeing.length > 0) {
-        yield* Effect.die(new Error(disagreeing.join("; ")));
+        return yield* Effect.die(new Error(disagreeing.join("; ")));
       }
       const reader =
         views.size === 0 ? undefined : yield* viewReading(worker.name, views);

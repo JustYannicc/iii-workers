@@ -133,7 +133,7 @@ const until = (fake: FakeEngine, what: string, done: () => boolean) =>
   Effect.gen(function* stepping() {
     for (let count = 0; !done(); count += 1) {
       if (count > 10_000) {
-        yield* Effect.die(new Error(`never happened: ${what}`));
+        return yield* Effect.die(new Error(`never happened: ${what}`));
       }
       yield* step(fake);
     }
