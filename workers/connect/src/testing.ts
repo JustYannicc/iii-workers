@@ -60,14 +60,14 @@ const filledIn = (
   | { readonly ok: true; readonly sent: Sent }
   | { readonly ok: false; readonly reason: string } => {
   const { params, ...rest } = input;
+  if (params === undefined) {
+    return { ok: true, sent: rest };
+  }
   if (hasSideBySide(input.path)) {
     return {
       ok: false,
       reason: `${input.path} puts two placeholders side by side: put the literal part in the template (/tasks/{task}/close), never in a param`,
     };
-  }
-  if (params === undefined) {
-    return { ok: true, sent: rest };
   }
   const filled = fillPath(input.path, params);
   return filled.ok

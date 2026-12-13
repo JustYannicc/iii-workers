@@ -465,6 +465,11 @@ const cases: readonly (readonly [
     ["GET /api/v4/projects/team%2Fengine/wikis/Q3%20plan%2Bdraft@x"],
   ],
   [
+    "reading a REST path with brackets and a bar, which go out encoded",
+    call(apiGet, { path: "/api/v4/projects/42/wikis/a[1]|b" }),
+    ["GET /api/v4/projects/42/wikis/a%5B1%5D%7Cb"],
+  ],
+  [
     "sending a request to a REST path",
     call(api, { method: "DELETE", path: "/api/v4/projects/42/wikis/a%2Fb" }),
     ["DELETE /api/v4/projects/42/wikis/a%2Fb"],

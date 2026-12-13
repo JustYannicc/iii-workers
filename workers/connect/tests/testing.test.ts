@@ -186,6 +186,13 @@ test("two placeholders side by side are refused, though connect would send them"
   assert.deepEqual(sent.map(wentTo), ["POST /v1/notes/{title}{suffix}"]);
 });
 
+test("a plain path without params is sent as given, braces and all, as connect sends it", async () => {
+  const { run, sent } = withConnect(functions, { body: {}, status: 200 });
+  const result = await run(call(read, { path: "/v1/notes/{a}{b}" }));
+  assert.ok(result._tag === "Success", String(result));
+  assert.deepEqual(sent.map(wentTo), ["GET /v1/notes/{a}{b}"]);
+});
+
 test("wentTo gives the method, the filled-in path and the query sorted by name", () => {
   const requests: readonly Sent[] = [
     { method: "GET", path: "/v1/notes/a%2Fb", service: "notes" },
