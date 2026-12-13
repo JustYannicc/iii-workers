@@ -1,9 +1,9 @@
 // Following plays on the person's server into the watch history, in place of a scrobbler: every
-// poll_seconds (and at once when the server's webhook calls), what plays now is recorded with its
-// position, what the server's history says was finished is recorded as finished, and each play
-// that starts, pauses, resumes or stops is raised as plex::on-play. The watching layer merges a
-// play reported both ways into one.
-import { Duration, Effect, Layer, Schedule } from "effect";
+// poll_seconds while a server account is connected (poll.ts), and at once when the server's
+// webhook calls, what plays now is recorded with its position, what the server's history says was
+// finished is recorded as finished, and each play that starts, pauses, resumes or stops is raised
+// as plex::on-play. The watching layer merges a play reported both ways into one.
+import { Effect } from "effect";
 import { call, EvlogLogger, implement, raise as raiseEvent } from "iii-effect";
 import type { Play } from "watching/backend";
 import { record } from "watching/contracts";
@@ -249,27 +249,6 @@ export const makeFollower = () => {
 
   return { checkLive, webhookLive };
 };
-
-/** Looks every poll_seconds for as long as the worker runs; 0 waits for the setting to change. */
-export const polling = Layer.effectDiscard(
-  Effect.forkScoped(
-    Effect.gen(function* poll() {
-      const { poll_seconds } = yield* settings.get;
-      if (poll_seconds > 0) {
-        yield* call(checkPlays, {}, { timeout: "5 minutes" }).pipe(
-          Effect.catch(({ message }) =>
-            Effect.logWarning(
-              `the Plex server could not be checked: ${message}`
-            )
-          )
-        );
-      }
-      yield* Effect.sleep(
-        Duration.seconds(poll_seconds > 0 ? poll_seconds : 60)
-      );
-    }).pipe(Effect.repeat(Schedule.forever))
-  )
-);
 
 export const onPlayLive = implement(onPlay, (event) =>
   Effect.gen(function* onPlayHandler() {

@@ -8,7 +8,7 @@ description: >-
 
 This worker reaches the person's own Plex Media Server, at an address of their own, and their Plex account at plex.tv, where the watchlist lives. It acts as the account the person linked through `connect`; it holds no token itself.
 
-It is a backend of the `watching` layer, so On Deck, the watchlist, playlists, what was added, progress, watched state and the server's history are reached through `watching::…` with `service: "plex"`. What only Plex has is here: what plays now, libraries, items and search. It also follows plays on the server (every `poll_seconds`, and at once when the server's webhook calls) and records them in the watch history, raising `plex::on-play` for each start, pause and stop.
+It is a backend of the `watching` layer, so On Deck, the watchlist, playlists, what was added, progress, watched state and the server's history are reached through `watching::…` with `service: "plex"`. What only Plex has is here: what plays now, libraries, items and search. It also follows plays on the server (every `poll_seconds` while a Plex server account is connected, and at once when the server's webhook calls) and records them in the watch history, raising `plex::on-play` for each start, pause and stop.
 
 ## When to Use
 

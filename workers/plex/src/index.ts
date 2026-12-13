@@ -6,10 +6,11 @@ import { HttpRequest, routeObserverId } from "iii-effect-adapters/http-api";
 
 import manifest from "../package.json" with { type: "json" };
 import { WEBHOOK_PATH, webhook } from "./contracts.ts";
-import { makeFollower, onPlayLive, polling } from "./follow.ts";
+import { makeFollower, onPlayLive } from "./follow.ts";
 import { functionsLive } from "./functions.ts";
 import { libraryLive } from "./library.ts";
 import { playbackLive } from "./playback.ts";
+import { makePolling } from "./poll.ts";
 import { account, server } from "./service.ts";
 import { settings } from "./settings.ts";
 import { watchingLive } from "./watching.ts";
@@ -22,6 +23,7 @@ const worker = layer({
 });
 
 const { checkLive, webhookLive } = makeFollower();
+const { accountChangedLive, polling } = makePolling();
 
 // POST /plex/webhook on iii's http worker reaches plex::webhook, under a stable observer id.
 const route = Layer.effectDiscard(
@@ -53,7 +55,8 @@ runMain(
         ...watchingLive,
         checkLive,
         webhookLive,
-        onPlayLive
+        onPlayLive,
+        accountChangedLive
       )
     ),
     Layer.provideMerge(Layer.mergeAll(server.registered, account.registered)),
