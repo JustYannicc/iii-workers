@@ -4,6 +4,7 @@ import { Effect, Option, Predicate, Redacted, Stream } from "effect";
 import {
   FetchHttpClient,
   HttpClient,
+  HttpClientError,
   HttpClientRequest,
   UrlParams,
 } from "effect/http";
@@ -18,7 +19,7 @@ import {
 } from "./contracts.ts";
 import type { Service, Withheld } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
-import { fillPath, withTemplate } from "./path-template.ts";
+import { fillPath } from "./path-template.ts";
 import { settings } from "./settings.ts";
 
 export interface ApiRequest {
@@ -547,6 +548,12 @@ const withBody = (
   );
 };
 
+/** What kind of failure it was, as Effect names it: `TransportError`, `TimeoutError`. */
+const kindOf = (failure: { readonly _tag: string }): string =>
+  HttpClientError.isHttpClientError(failure)
+    ? failure.reason._tag
+    : failure._tag;
+
 const EVERY_NAME = [/^/u];
 const HTTP_PORT = 80;
 const HTTPS_PORT = 443;
@@ -620,10 +627,15 @@ export const send = Effect.fn("connect.send")(function* send(
   // Withheld fields are matched on the path as given, or, for a template, on the URL it made.
   const sentPath = request.params === undefined ? request.path : url.pathname;
   // A failure names the URL it was sent to: a templated request's names its template instead.
-  const shown = (message: string) =>
+  // A failure's message names the URL it was sent to, a redirect's included: for a templated
+  // request only the service, the template and the kind of failure are said, never a value.
+  const shown = (failure: {
+    readonly _tag: string;
+    readonly message: string;
+  }) =>
     request.params === undefined
-      ? message
-      : withTemplate(message, url.pathname, request.path, request.params);
+      ? failure.message
+      : `${service.name} did not answer ${request.method} ${request.path}: ${kindOf(failure)}`;
   const exchanged = Effect.gen(function* exchange() {
     const { at, carried, response } = yield* follow(
       client,
@@ -682,7 +694,7 @@ export const send = Effect.fn("connect.send")(function* send(
       (failure) =>
         Effect.fail(
           new ServiceUnavailable({
-            reason: shown(failure.message),
+            reason: shown(failure),
             service: service.id,
           })
         )

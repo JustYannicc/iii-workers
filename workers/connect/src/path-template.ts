@@ -91,37 +91,3 @@ export const fillPath = (
     ),
   };
 };
-
-/** What stands in for a param's value where the template cannot: in an error a service echoed. */
-export const REDACTED = "REDACTED";
-
-// A value this short is hardly anything of a person's, and blanking it would mangle the message.
-const SHORTEST_BLANKED = 3;
-
-/**
- * A message that may hold the filled-in path, with the template in its place and any param's value
- * that is left, as it is or encoded, blanked: a transport error names the URL it was sent to.
- */
-export const withTemplate = (
-  message: string,
-  filled: string,
-  template: string,
-  params: Readonly<Record<string, string>>
-): string => {
-  // The filled-in path goes out first, then what is left of any value; the template goes in last,
-  // so a value that happens to spell part of it does not blank the template.
-  const parts = filled === "" ? [message] : message.split(filled);
-  const values = Object.values(params)
-    .flatMap((value) => [value, encodeURIComponent(value)])
-    .filter((value) => value.length >= SHORTEST_BLANKED)
-    // The longest first, so a value inside another is not blanked out of it first.
-    .toSorted((a, b) => b.length - a.length);
-  const blank = (part: string) => {
-    let text = part;
-    for (const value of values) {
-      text = text.replaceAll(value, REDACTED);
-    }
-    return text;
-  };
-  return parts.map(blank).join(template);
-};

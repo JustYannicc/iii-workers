@@ -10,7 +10,7 @@ import { FetchHttpClient } from "effect/http";
 import { send } from "../src/api.ts";
 import type { ApiRequest } from "../src/api.ts";
 import { suites } from "../src/kit.ts";
-import { fillPath, withTemplate } from "../src/path-template.ts";
+import { fillPath } from "../src/path-template.ts";
 import { defaults, settings } from "../src/settings.ts";
 
 const ADDRESS = "someone@example.com";
@@ -135,6 +135,7 @@ await test("a templated request that fails keeps the value out of its failure an
   assert.ok(Exit.isFailure(sent.exit));
   const failure = String(sent.exit.cause);
   assert.ok(failure.includes("ServiceUnavailable"), failure);
+  assert.ok(failure.includes(`Gmail did not answer GET ${TEMPLATE}`), failure);
   assert.equal(failure.includes("someone"), false, failure);
   assert.equal(failure.includes(ENCODED), false, failure);
   assert.equal(holds(sent.traced, "someone"), false, sent.traced.join("\n"));
@@ -205,16 +206,4 @@ await test("fillPath encodes {name} as one segment and {name*} segment by segmen
   }
   assert.equal(fillPath("/a/{1x}", { "1x": "y" }).ok, false);
   assert.equal(fillPath("/a/{+x}", { x: "y" }).ok, false);
-});
-
-await test("withTemplate puts the template where the filled-in path was and blanks any value left", () => {
-  assert.equal(
-    withTemplate(
-      `TransportError: fetch failed (GET https://example.com${FILLED}) after ${ADDRESS}`,
-      FILLED,
-      TEMPLATE,
-      { email: ADDRESS }
-    ),
-    `TransportError: fetch failed (GET https://example.com${TEMPLATE}) after REDACTED`
-  );
 });
