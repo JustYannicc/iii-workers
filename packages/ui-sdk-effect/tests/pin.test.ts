@@ -4,6 +4,7 @@
 // the commit is checked when the pin moves: the script fetches the commit and writes it again,
 // and `git diff pin.json` is empty unless the commit is another.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -17,6 +18,17 @@ import {
 } from "../scripts/vendored.ts";
 
 const pin = readPin();
+
+// What git tracks of upstream/: a pinned file on disk that a .gitignore hides (a `build/` folder)
+// would pass every check above here and be missing from a checkout.
+const tracked = new Set(
+  execFileSync("git", ["ls-files", "-z", "--", "."], {
+    cwd: upstreamDir,
+    encoding: "utf-8",
+  })
+    .split("\0")
+    .filter((file) => file !== "")
+);
 
 await test("the pin names a full commit sha", () => {
   assert.match(pin.commit, /^[0-9a-f]{40}$/u);
@@ -42,4 +54,9 @@ await test("every pinned file is under one of the copied paths", () => {
       !PATHS.some((wanted) => file === wanted || file.startsWith(`${wanted}/`))
   );
   assert.deepEqual(outside, []);
+});
+
+await test("every pinned file is committed, none hidden by a .gitignore", () => {
+  const untracked = Object.keys(pin.files).filter((file) => !tracked.has(file));
+  assert.deepEqual(untracked, []);
 });

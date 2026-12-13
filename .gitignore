@@ -1,6 +1,8 @@
 node_modules/
 dist/
 build/
+# ui-sdk's build scripts, part of what packages/ui-sdk-effect pins.
+!packages/ui-sdk-effect/upstream/scripts/build/
 *.tar.gz
 .env
 .env.*
