@@ -5,14 +5,15 @@ import { EvlogLogger, implement } from "iii-effect";
 import { getFile, listFiles, NotText, readFile } from "./contracts.ts";
 import {
   ask,
+  below,
   DETAIL_FIELDS,
   detailed,
   DriveFile,
   DriveFileDetails,
   FILE_FIELDS,
+  fileAt,
   listPage,
   ORDERS,
-  path,
   shaped,
   SHORTCUT,
 } from "./drive.ts";
@@ -90,7 +91,7 @@ const metadata = (account: string | undefined, id: string) =>
     .send({
       account,
       method: "GET",
-      path: path(id),
+      ...fileAt(id),
       query: { fields: FILE_FIELDS, supportsAllDrives: true },
     })
     .pipe(service.as(DriveFile));
@@ -99,7 +100,7 @@ export const getFileLive = implement(getFile, ({ account, id }) =>
   ask(DriveFileDetails, {
     account,
     method: "GET",
-    path: path(id),
+    ...fileAt(id),
     query: { fields: DETAIL_FIELDS, supportsAllDrives: true },
   }).pipe(Effect.map(detailed))
 );
@@ -139,11 +140,11 @@ export const readFileLive = implement(readFile, (input) =>
       method: "GET",
       ...(exported === undefined
         ? {
-            path: path(file.id),
+            ...fileAt(file.id),
             query: { alt: "media", supportsAllDrives: true },
           }
         : {
-            path: `${path(file.id)}/export`,
+            ...below(fileAt(file.id), "/export"),
             query: { mimeType: exported.mime },
           }),
     });

@@ -48,9 +48,11 @@ const withMembers = (group: ContactGroup): GroupWithMembers => ({
   members: group.memberResourceNames ?? [],
 });
 
-/** The path of a group by resource name (contactGroups/<id>), the id passed through encoding. */
-const groupPath = (resourceName: string, suffix = "") =>
-  `/v1/contactGroups/${encodeURIComponent(resourceName.slice("contactGroups/".length))}${suffix}`;
+/** A group by resource name (contactGroups/<id>): its id in params, and a method of it in `suffix`. */
+const groupAt = (resourceName: string, suffix = "") => ({
+  params: { group: resourceName.slice("contactGroups/".length) },
+  path: `/v1/contactGroups/{group}${suffix}`,
+});
 
 const readGroup = (
   account: string | undefined,
@@ -61,7 +63,7 @@ const readGroup = (
     .send({
       account,
       method: "GET",
-      path: groupPath(resourceName),
+      ...groupAt(resourceName),
       query: { groupFields: GROUP_FIELDS, maxMembers: members },
     })
     .pipe(service.as(ContactGroup));
@@ -188,7 +190,7 @@ export const updateGroupLive = implement(updateGroup, (input) =>
           updateGroupFields: "name",
         },
         method: "PUT",
-        path: groupPath(input.resource_name),
+        ...groupAt(input.resource_name),
       })
       .pipe(service.as(ContactGroup));
     return groupOf(group);
@@ -201,7 +203,7 @@ export const deleteGroupLive = implement(deleteGroup, (input) =>
     yield* service.send({
       account: input.account,
       method: "DELETE",
-      path: groupPath(input.resource_name),
+      ...groupAt(input.resource_name),
       query: { deleteContacts: input.delete_contacts ?? false },
     });
     log.set({
@@ -225,7 +227,7 @@ export const modifyMembersLive = implement(modifyMembers, (input) =>
         account: input.account,
         body: { resourceNamesToAdd: add, resourceNamesToRemove: remove },
         method: "POST",
-        path: groupPath(input.group, "/members:modify"),
+        ...groupAt(input.group, "/members:modify"),
       })
       .pipe(
         service.as(

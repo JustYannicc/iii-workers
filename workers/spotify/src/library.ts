@@ -32,7 +32,11 @@ import {
   uriOf,
 } from "./shapes.ts";
 
-const playlist = (id: string) => `/v1/playlists/${encodeURIComponent(id)}`;
+/** A playlist, by its id. */
+const playlist = (id: string) => ({
+  params: { id },
+  path: "/v1/playlists/{id}",
+});
 
 // Spotify's search answers with null in place of a playlist it will not show; those are skipped.
 const SearchAnswer = Schema.Struct({
@@ -109,7 +113,7 @@ export const listPlaylistsLive = implement(
 
 export const getPlaylistLive = implement(getPlaylist, ({ account, id }) =>
   service
-    .send({ account, method: "GET", path: playlist(id) })
+    .send({ account, method: "GET", ...playlist(id) })
     .pipe(service.as(PlaylistAnswer), Effect.map(playlistOf))
 );
 
@@ -152,7 +156,8 @@ export const listPlaylistItemsLive = implement(
         .send({
           account,
           method: "GET",
-          path: `${playlist(id)}/items`,
+          params: { id },
+          path: "/v1/playlists/{id}/items",
           query: { additional_types: TRACKS_AND_EPISODES, limit, offset },
         })
         .pipe(service.as(PlaylistItemPage));
@@ -179,7 +184,8 @@ const change = (
         account,
         body: given(body),
         method,
-        path: `${playlist(id)}/items`,
+        params: { id },
+        path: "/v1/playlists/{id}/items",
       })
       .pipe(service.as(Snapshot));
     log.set({ spotify: { playlist: id, snapshot: changed.snapshot_id } });

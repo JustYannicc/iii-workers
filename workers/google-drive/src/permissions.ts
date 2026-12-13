@@ -14,7 +14,7 @@ import {
   resolveAccessProposal,
   updatePermission,
 } from "./contracts.ts";
-import { ask, at, note } from "./drive.ts";
+import { ask, at, below, note } from "./drive.ts";
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions#Permission
 const FIELDS =
@@ -63,7 +63,7 @@ export const listPermissionsLive = implement(listPermissions, (input) =>
     {
       account: input.account,
       method: "GET",
-      path: at("files", input.file_id, "permissions"),
+      ...at("files/{file_id}/permissions", { file_id: input.file_id }),
       query: {
         fields: `nextPageToken,permissions(${FIELDS})`,
         pageSize: input.limit,
@@ -92,7 +92,10 @@ export const getPermissionLive = implement(getPermission, (input) =>
   ask(GooglePermission, {
     account: input.account,
     method: "GET",
-    path: at("files", input.file_id, "permissions", input.id),
+    ...at("files/{file_id}/permissions/{id}", {
+      file_id: input.file_id,
+      id: input.id,
+    }),
     query: { fields: FIELDS, supportsAllDrives: true },
   }).pipe(
     Effect.tap((found) => noted(input.file_id, found)),
@@ -113,7 +116,7 @@ export const createPermissionLive = implement(createPermission, (input) =>
       type: input.type,
     }),
     method: "POST",
-    path: at("files", input.file_id, "permissions"),
+    ...at("files/{file_id}/permissions", { file_id: input.file_id }),
     query: {
       emailMessage: input.message,
       fields: FIELDS,
@@ -133,7 +136,10 @@ export const updatePermissionLive = implement(updatePermission, (input) =>
     account: input.account,
     body: given({ expirationTime: input.expires_at, role: input.role }),
     method: "PATCH",
-    path: at("files", input.file_id, "permissions", input.id),
+    ...at("files/{file_id}/permissions/{id}", {
+      file_id: input.file_id,
+      id: input.id,
+    }),
     query: {
       fields: FIELDS,
       removeExpiration: input.remove_expiration,
@@ -151,7 +157,10 @@ export const deletePermissionLive = implement(deletePermission, (input) =>
   ask(Schema.Unknown, {
     account: input.account,
     method: "DELETE",
-    path: at("files", input.file_id, "permissions", input.id),
+    ...at("files/{file_id}/permissions/{id}", {
+      file_id: input.file_id,
+      id: input.id,
+    }),
     query: { supportsAllDrives: true },
   }).pipe(
     Effect.tap(() =>
@@ -204,7 +213,7 @@ export const listAccessProposalsLive = implement(listAccessProposals, (input) =>
     {
       account: input.account,
       method: "GET",
-      path: at("files", input.file_id, "accessproposals"),
+      ...at("files/{file_id}/accessproposals", { file_id: input.file_id }),
       query: { pageSize: input.limit, pageToken: input.page_token },
     }
   ).pipe(
@@ -228,7 +237,10 @@ export const getAccessProposalLive = implement(getAccessProposal, (input) =>
   ask(GoogleProposal, {
     account: input.account,
     method: "GET",
-    path: at("files", input.file_id, "accessproposals", input.id),
+    ...at("files/{file_id}/accessproposals/{id}", {
+      file_id: input.file_id,
+      id: input.id,
+    }),
   }).pipe(
     Effect.tap(() =>
       note({ proposal: { file_id: input.file_id, id: input.id } })
@@ -250,7 +262,13 @@ export const resolveAccessProposalLive = implement(
         view: input.view,
       }),
       method: "POST",
-      path: `${at("files", input.file_id, "accessproposals", input.id)}:resolve`,
+      ...below(
+        at("files/{file_id}/accessproposals/{id}", {
+          file_id: input.file_id,
+          id: input.id,
+        }),
+        ":resolve"
+      ),
     }).pipe(
       Effect.tap(() =>
         note({

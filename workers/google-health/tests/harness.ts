@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 
 import { listAccounts, request } from "connect/contracts";
 import type { Account } from "connect/contracts";
-import { withConnect } from "connect/testing";
+import { asSent, withConnect } from "connect/testing";
 import type { Answer, ConnectFailure, Sent } from "connect/testing";
 import { Clock, Context, Effect, Layer } from "effect";
 import type { Schema } from "effect";
@@ -208,15 +208,18 @@ export const watched = (
 ) => {
   const events: WideEvent[] = [];
   const connect = serve(
-    implement(request, (sent: Sent) =>
-      Effect.sync(() => ({
-        account: sent.account ?? "personal",
-        content_type: "application/json",
-        headers: {},
-        labels: [],
-        ...(answer?.(sent) ??
-          answerHealth(data, sent) ?? { body: {}, status: 404 }),
-      }))
+    implement(request, (asked: Sent) =>
+      Effect.sync(() => {
+        const sent = asSent(asked);
+        return {
+          account: sent.account ?? "personal",
+          content_type: "application/json",
+          headers: {},
+          labels: [],
+          ...(answer?.(sent) ??
+            answerHealth(data, sent) ?? { body: {}, status: 404 }),
+        };
+      })
     )
   );
   const layer = Layer.mergeAll(tunedWith(tuned, accounts), connect).pipe(

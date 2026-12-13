@@ -2,11 +2,7 @@
   "asvz": "ids",
   "audible": "ids",
   "firecrawl": "ids",
-  "google-contacts": "ids",
-  "google-docs": "ids",
-  "google-drive": "ids",
   "google-forms": "ids",
-  "google-health": "ids",
   "google-maps": "ids",
   "google-meet": "ids",
   "google-photos": "ids",
@@ -14,8 +10,6 @@
   "messages-beeper": "ids",
   "migros": "ids",
   "miro": "ids",
-  "plex": "ids",
-  "spotify": "ids",
   "todoist": "ids",
   "zoho-people": "ids"
 }

@@ -18,7 +18,7 @@ import {
   updatePhoto,
 } from "./contracts.ts";
 import type { ContactFields } from "./contracts.ts";
-import { personPath } from "./people.ts";
+import { personAt } from "./people.ts";
 import {
   DETAIL_FIELDS,
   detailsOf,
@@ -63,7 +63,7 @@ const prepare = (account: string | undefined, change: Change) =>
     const answer = yield* service.send({
       account,
       method: "GET",
-      path: personPath(change.resource_name),
+      ...personAt(change.resource_name),
       query: {
         personFields: DETAIL_FIELDS,
         sources: "READ_SOURCE_TYPE_CONTACT",
@@ -142,7 +142,7 @@ export const updatePersonLive = implement(updatePerson, (input) =>
         account: input.account,
         body: person,
         method: "PATCH",
-        path: personPath(input.resource_name, ":updateContact"),
+        ...personAt(input.resource_name, ":updateContact"),
         query: {
           personFields: DETAIL_FIELDS,
           updatePersonFields: mask.join(","),
@@ -228,7 +228,7 @@ export const deletePersonLive = implement(deletePerson, (input) =>
     yield* service.send({
       account: input.account,
       method: "DELETE",
-      path: personPath(input.resource_name, ":deleteContact"),
+      ...personAt(input.resource_name, ":deleteContact"),
     });
     log.set({ people: { deleted: input.resource_name } });
     return { deleted: input.resource_name };
@@ -259,7 +259,7 @@ export const updatePhotoLive = implement(updatePhoto, (input) =>
         account: input.account,
         body: { personFields: DETAIL_FIELDS, photoBytes: input.photo },
         method: "PATCH",
-        path: personPath(input.resource_name, ":updateContactPhoto"),
+        ...personAt(input.resource_name, ":updateContactPhoto"),
       })
       .pipe(service.as(PhotoAnswer));
     log.set({
@@ -279,7 +279,7 @@ export const deletePhotoLive = implement(deletePhoto, (input) =>
       .send({
         account: input.account,
         method: "DELETE",
-        path: personPath(input.resource_name, ":deleteContactPhoto"),
+        ...personAt(input.resource_name, ":deleteContactPhoto"),
         query: { personFields: DETAIL_FIELDS },
       })
       .pipe(service.as(PhotoAnswer));

@@ -39,7 +39,7 @@ export const getAboutLive = implement(getAbout, ({ account }) =>
   ask(About, {
     account,
     method: "GET",
-    path: at("about"),
+    ...at("about"),
     query: { fields: "user,storageQuota,maxUploadSize,canCreateDrives" },
   }).pipe(
     Effect.tap((about) =>
@@ -99,7 +99,7 @@ export const listAppsLive = implement(listApps, (input) =>
     {
       account: input.account,
       method: "GET",
-      path: at("apps"),
+      ...at("apps"),
       query: {
         appFilterExtensions: input.extensions?.join(","),
         appFilterMimeTypes: input.mime_types?.join(","),
@@ -119,7 +119,7 @@ export const getAppLive = implement(getApp, (input) =>
   ask(GoogleApp, {
     account: input.account,
     method: "GET",
-    path: at("apps", input.id),
+    ...at("apps/{id}", { id: input.id }),
   }).pipe(
     Effect.tap(() => note({ app: { id: input.id } })),
     Effect.map(app)
@@ -131,7 +131,7 @@ export const startChangesLive = implement(startChanges, (input) =>
   ask(Schema.Struct({ startPageToken: Schema.String }), {
     account: input.account,
     method: "GET",
-    path: at("changes", "startPageToken"),
+    ...at("changes/startPageToken"),
     query: { driveId: input.drive_id, supportsAllDrives: true },
   }).pipe(
     Effect.tap(() => note({ changes: { drive_id: input.drive_id ?? null } })),
@@ -160,7 +160,7 @@ export const listChangesLive = implement(listChanges, (input) =>
     {
       account: input.account,
       method: "GET",
-      path: at("changes"),
+      ...at("changes"),
       query: {
         driveId: input.drive_id,
         fields: `nextPageToken,newStartPageToken,changes(changeType,time,removed,fileId,driveId,file(${FIELDS}))`,
@@ -212,7 +212,7 @@ export const getOperationLive = implement(getOperation, (input) =>
   ask(Operation, {
     account: input.account,
     method: "GET",
-    path: at("operations", input.name),
+    ...at("operations/{name}", { name: input.name }),
   }).pipe(
     Effect.tap((found) =>
       note({ operation: { done: found.done ?? false, name: found.name } })

@@ -17,6 +17,7 @@ import {
   updateReply,
 } from "./contracts.ts";
 import { ask, at, note, person, User } from "./drive.ts";
+import type { At } from "./drive.ts";
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/replies#Reply
 const REPLY_FIELDS =
@@ -76,14 +77,20 @@ const comment = (found: typeof GoogleComment.Type) => ({
   resolved: found.resolved ?? false,
 });
 
-const comments = (fileId: string, ...rest: readonly string[]) =>
-  at("files", fileId, "comments", ...rest);
+const comments = (fileId: string, id?: string) =>
+  at(
+    id === undefined
+      ? "files/{fileId}/comments"
+      : "files/{fileId}/comments/{id}",
+    { fileId, id }
+  );
 
 const oneComment = (
   input: { readonly account?: string; readonly file_id: string },
   request: {
     method: "GET" | "POST" | "PATCH";
     path: string;
+    params?: At["params"];
     body?: unknown;
     query?: Readonly<Record<string, string | boolean | undefined>>;
   }
@@ -115,7 +122,7 @@ export const listCommentsLive = implement(listComments, (input) =>
     {
       account: input.account,
       method: "GET",
-      path: comments(input.file_id),
+      ...comments(input.file_id),
       query: {
         fields: `nextPageToken,comments(${COMMENT_FIELDS})`,
         includeDeleted: input.include_deleted,
@@ -141,7 +148,7 @@ export const listCommentsLive = implement(listComments, (input) =>
 export const getCommentLive = implement(getComment, (input) =>
   oneComment(input, {
     method: "GET",
-    path: comments(input.file_id, input.id),
+    ...comments(input.file_id, input.id),
     query: { includeDeleted: input.include_deleted },
   })
 );
@@ -157,7 +164,7 @@ export const createCommentLive = implement(createComment, (input) =>
           : { mimeType: "text/plain", value: input.quoted },
     }),
     method: "POST",
-    path: comments(input.file_id),
+    ...comments(input.file_id),
   })
 );
 
@@ -166,7 +173,7 @@ export const updateCommentLive = implement(updateComment, (input) =>
   oneComment(input, {
     body: { content: input.content },
     method: "PATCH",
-    path: comments(input.file_id, input.id),
+    ...comments(input.file_id, input.id),
   })
 );
 
@@ -175,7 +182,7 @@ export const deleteCommentLive = implement(deleteComment, (input) =>
   ask(Schema.Unknown, {
     account: input.account,
     method: "DELETE",
-    path: comments(input.file_id, input.id),
+    ...comments(input.file_id, input.id),
   }).pipe(
     Effect.tap(() =>
       note({ comment: { deleted: true, file_id: input.file_id, id: input.id } })
@@ -186,8 +193,14 @@ export const deleteCommentLive = implement(deleteComment, (input) =>
 
 const replies = (
   input: { readonly file_id: string; readonly comment_id: string },
-  ...rest: readonly string[]
-) => comments(input.file_id, input.comment_id, "replies", ...rest);
+  id?: string
+) =>
+  at(
+    id === undefined
+      ? "files/{fileId}/comments/{commentId}/replies"
+      : "files/{fileId}/comments/{commentId}/replies/{id}",
+    { commentId: input.comment_id, fileId: input.file_id, id }
+  );
 
 const oneReply = (
   input: {
@@ -198,6 +211,7 @@ const oneReply = (
   request: {
     method: "GET" | "POST" | "PATCH";
     path: string;
+    params?: At["params"];
     body?: unknown;
     query?: Readonly<Record<string, string | boolean | undefined>>;
   }
@@ -230,7 +244,7 @@ export const listRepliesLive = implement(listReplies, (input) =>
     {
       account: input.account,
       method: "GET",
-      path: replies(input),
+      ...replies(input),
       query: {
         fields: `nextPageToken,replies(${REPLY_FIELDS})`,
         includeDeleted: input.include_deleted,
@@ -259,7 +273,7 @@ export const listRepliesLive = implement(listReplies, (input) =>
 export const getReplyLive = implement(getReply, (input) =>
   oneReply(input, {
     method: "GET",
-    path: replies(input, input.id),
+    ...replies(input, input.id),
     query: { includeDeleted: input.include_deleted },
   })
 );
@@ -269,7 +283,7 @@ export const createReplyLive = implement(createReply, (input) =>
   oneReply(input, {
     body: given({ action: input.action, content: input.content }),
     method: "POST",
-    path: replies(input),
+    ...replies(input),
   })
 );
 
@@ -278,7 +292,7 @@ export const updateReplyLive = implement(updateReply, (input) =>
   oneReply(input, {
     body: { content: input.content },
     method: "PATCH",
-    path: replies(input, input.id),
+    ...replies(input, input.id),
   })
 );
 
@@ -287,7 +301,7 @@ export const deleteReplyLive = implement(deleteReply, (input) =>
   ask(Schema.Unknown, {
     account: input.account,
     method: "DELETE",
-    path: replies(input, input.id),
+    ...replies(input, input.id),
   }).pipe(
     Effect.tap(() =>
       note({

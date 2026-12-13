@@ -6,7 +6,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { changedSince } from "./changes.ts";
 import { mergePeople } from "./contracts/fix.ts";
-import { personPath } from "./people.ts";
+import { personAt } from "./people.ts";
 import { DETAIL_FIELDS, detailsOf, GooglePerson } from "./person.ts";
 import { service } from "./service.ts";
 
@@ -155,7 +155,7 @@ const readContact = (account: string | undefined, name: string) =>
     .send({
       account,
       method: "GET",
-      path: personPath(name),
+      ...personAt(name),
       query: {
         personFields: MERGE_FIELDS,
         sources: "READ_SOURCE_TYPE_CONTACT",
@@ -189,7 +189,7 @@ export const mergePeopleLive = implement(mergePeople, (input) =>
               account: input.account,
               body: { ...kept, ...fields },
               method: "PATCH",
-              path: personPath(keep, ":updateContact"),
+              ...personAt(keep, ":updateContact"),
               query: {
                 personFields: DETAIL_FIELDS,
                 updatePersonFields: mask.join(","),

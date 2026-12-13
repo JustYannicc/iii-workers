@@ -5,11 +5,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { asSent } from "connect/testing";
 import { call } from "iii-effect";
 
 import { PROFILE, SETTINGS } from "../live/opt-in-shapes.ts";
 import { deletePoints, editPoint, setSettings } from "../src/contracts.ts";
-import { pointsPath } from "../src/google.ts";
+import { pointsAt } from "../src/google.ts";
 import { logRequest } from "../src/logs.ts";
 import { writeScopeOf } from "../src/routes.ts";
 import { standIn } from "./harness.ts";
@@ -154,7 +155,14 @@ await test("each log's request has its type's path, write-only scope and shape",
     },
   ];
   for (const each of cases) {
-    assert.equal(pointsPath(each.built.type), each.path);
+    assert.equal(
+      asSent({
+        method: "POST",
+        service: "google-health",
+        ...pointsAt(each.built.type),
+      }).path,
+      each.path
+    );
     assert.equal(writeScopeOf(each.built.type), `${SCOPE}.${each.scope}`);
     assert.deepEqual(each.built.body, {
       dataSource: { recordingMethod: "MANUAL" },

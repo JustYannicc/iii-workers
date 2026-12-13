@@ -94,7 +94,8 @@ export const listLibraryItemsLive = implement(
         .send({
           ...who(account),
           method: "GET",
-          path: `/library/sections/${library}/all`,
+          params: { library },
+          path: `/library/sections/{library}/all`,
           query: {
             "X-Plex-Container-Size": size,
             "X-Plex-Container-Start": start,
@@ -124,7 +125,8 @@ export const getItemLive = implement(getItem, ({ account, id }) =>
       .send({
         ...who(account),
         method: "GET",
-        path: `/library/metadata/${id}`,
+        params: { id },
+        path: `/library/metadata/{id}`,
         query: { includeGuids: 1 },
       })
       .pipe(server.as(Page));
@@ -135,7 +137,8 @@ export const getItemLive = implement(getItem, ({ account, id }) =>
           .send({
             ...who(account),
             method: "GET",
-            path: `/library/metadata/${id}/children`,
+            params: { id },
+            path: `/library/metadata/{id}/children`,
           })
           .pipe(server.as(Page))
       : undefined;

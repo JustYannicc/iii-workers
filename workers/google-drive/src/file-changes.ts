@@ -51,7 +51,7 @@ export const createFileLive = implement(createFile, (input) =>
           : { targetId: input.target_id },
     }),
     method: "POST",
-    path: at("files"),
+    ...at("files"),
     query: ALL_DRIVES,
   }).pipe(
     Effect.tap((file) => note({ file: { id: file.id, type: input.type } })),
@@ -86,7 +86,7 @@ export const updateFileLive = implement(updateFile, (input) =>
       writersCanShare: input.editors_can_share,
     }),
     method: "PATCH",
-    path: at("files", input.id),
+    ...at("files/{id}", { id: input.id }),
     query: {
       ...ALL_DRIVES,
       addParents: input.add_parents?.join(","),
@@ -119,7 +119,7 @@ export const copyFileLive = implement(copyFile, (input) =>
       parents: input.parent_id === undefined ? undefined : [input.parent_id],
     }),
     method: "POST",
-    path: at("files", input.id, "copy"),
+    ...at("files/{id}/copy", { id: input.id }),
     query: ALL_DRIVES,
   }).pipe(
     Effect.tap((copy) => note({ file: { copy_id: copy.id, id: input.id } })),
@@ -132,7 +132,7 @@ export const deleteFileLive = implement(deleteFile, ({ account, id }) =>
   ask(Schema.Unknown, {
     account,
     method: "DELETE",
-    path: at("files", id),
+    ...at("files/{id}", { id }),
     query: { supportsAllDrives: true },
   }).pipe(
     Effect.tap(() => note({ file: { deleted: true, id } })),
@@ -145,7 +145,7 @@ export const emptyTrashLive = implement(emptyTrash, (input) =>
   ask(Schema.Unknown, {
     account: input.account,
     method: "DELETE",
-    path: at("files", "trash"),
+    ...at("files/trash"),
     query: { driveId: input.drive_id },
   }).pipe(
     Effect.tap(() => note({ trash: { drive_id: input.drive_id ?? null } })),
@@ -158,7 +158,7 @@ export const generateIdsLive = implement(generateIds, (input) =>
   ask(Schema.Struct({ ids: Schema.Array(Schema.String) }), {
     account: input.account,
     method: "GET",
-    path: at("files", "generateIds"),
+    ...at("files/generateIds"),
     query: { count: input.count ?? 10, space: "drive" },
   }).pipe(Effect.tap(({ ids }) => note({ ids: { count: ids.length } })))
 );
@@ -175,7 +175,7 @@ export const cseTokenLive = implement(cseToken, (input) =>
   ask(CseToken, {
     account: input.account,
     method: "GET",
-    path: at("files", "generateCseToken"),
+    ...at("files/generateCseToken"),
     query: { fileId: input.file_id, parent: input.parent_id },
   }).pipe(
     // The token is a credential for the key service: only the file's id goes on the event.
@@ -238,7 +238,7 @@ export const listLabelsLive = implement(listLabels, (input) =>
     {
       account: input.account,
       method: "GET",
-      path: at("files", input.file_id, "listLabels"),
+      ...at("files/{file_id}/listLabels", { file_id: input.file_id }),
       query: { maxResults: input.limit, pageToken: input.page_token },
     }
   ).pipe(
@@ -282,7 +282,7 @@ export const modifyLabelsLive = implement(modifyLabels, (input) =>
         ),
       },
       method: "POST",
-      path: at("files", input.file_id, "modifyLabels"),
+      ...at("files/{file_id}/modifyLabels", { file_id: input.file_id }),
     }
   ).pipe(
     Effect.tap(() =>

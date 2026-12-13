@@ -18,7 +18,7 @@ import type { HealthData } from "../live/fake-api.ts";
 import { ecg, mindfulness, mood, tcx } from "../live/opt-in-shapes.ts";
 import { heartRate, sleep, steps, walk, weight } from "../live/shapes.ts";
 import * as contracts from "../src/contracts.ts";
-import { pointsPath } from "../src/google.ts";
+import { pointsAt } from "../src/google.ts";
 import { logRequest } from "../src/logs.ts";
 import { asJson, bodyOf } from "../src/points.ts";
 import { versionOf, writeScopeOf } from "../src/routes.ts";
@@ -202,7 +202,7 @@ const built = [
     start: "2026-12-10T08:00:00+01:00",
   }),
 ].map(({ body, type }) => ({
-  request: { body, method: "POST" as const, path: pointsPath(type) },
+  request: { body, method: "POST" as const, ...pointsAt(type) },
   scopes: [writeScopeOf(type) ?? `no scope logs ${type}`],
 }));
 

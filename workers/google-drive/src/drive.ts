@@ -22,9 +22,27 @@ export const note = (fields: Readonly<Record<string, unknown>>) =>
     log.set(fields);
   });
 
-/** A path under Drive's API, each part passed through encodeURIComponent. */
-export const at = (...parts: readonly string[]) =>
-  `/drive/v3/${parts.map((part) => encodeURIComponent(part)).join("/")}`;
+/** Where a request goes: a path template under Drive's API, and the values connect fills it in with. */
+export interface At {
+  readonly path: string;
+  readonly params?: Readonly<Record<string, string | undefined>> | undefined;
+}
+
+/** A path under Drive's API: `template` with `{name}` where each value of `params` goes. */
+export const at = (
+  template: string,
+  params?: Readonly<Record<string, string | undefined>>
+): At => ({ params, path: `/drive/v3/${template}` });
+
+/** What lies below `above`: `rest` a template, its values in `params`. */
+export const below = (
+  above: At,
+  rest: string,
+  params: Readonly<Record<string, string | undefined>> = {}
+): At => ({
+  params: { ...above.params, ...params },
+  path: `${above.path}${rest}`,
+});
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/User
 export const User = Schema.Struct({
@@ -124,7 +142,8 @@ export const detailed = (file: typeof DriveFileDetails.Type): FileDetails => ({
   viewers_can_copy: !(file.copyRequiresWriterPermission ?? false),
 });
 
-export const path = (id: string) => `/drive/v3/files/${encodeURIComponent(id)}`;
+/** A file, by its id. */
+export const fileAt = (id: string): At => at("files/{id}", { id });
 
 /** A value for Drive's search language, in single quotes, with ' and \ escaped. */
 export const quoted = (value: string) =>

@@ -122,9 +122,11 @@ export const searchPeopleLive = implement(searchPeople, (input) =>
   })
 );
 
-/** The path of a person by resource name (people/<id>), with the id passed through encoding. */
-export const personPath = (resourceName: string, suffix = "") =>
-  `/v1/people/${encodeURIComponent(resourceName.slice("people/".length))}${suffix}`;
+/** A person by resource name (people/<id>): its id in params, and a method of it in `suffix`. */
+export const personAt = (resourceName: string, suffix = "") => ({
+  params: { person: resourceName.slice("people/".length) },
+  path: `/v1/people/{person}${suffix}`,
+});
 
 /** A directory person's name is people/ and digits; a saved contact's is people/c and an id. */
 const isDirectoryPerson = (resourceName: string) =>
@@ -140,16 +142,16 @@ export const readPerson = (
   fields: string = DETAIL_FIELDS
 ) => {
   const query = { personFields: fields };
-  const path = personPath(resourceName);
+  const person = personAt(resourceName);
   return isDirectoryPerson(resourceName)
     ? directoryAccount(account).pipe(
         Effect.flatMap((chosen) =>
-          directory.send({ account: chosen, method: "GET", path, query })
+          directory.send({ account: chosen, method: "GET", ...person, query })
         ),
         directory.as(GooglePerson)
       )
     : service
-        .send({ account, method: "GET", path, query })
+        .send({ account, method: "GET", ...person, query })
         .pipe(service.as(GooglePerson));
 };
 

@@ -82,6 +82,9 @@ export const ask = Effect.fn("google-health.send")(function* ask(
   if (input.query !== undefined) {
     sent.query = queryOf(input.query);
   }
+  if (input.params !== undefined) {
+    sent.params = queryOf(input.params);
+  }
   const response = yield* call(request, sent).pipe(
     Effect.catchTags({
       // Connect is not running or did not answer in time: the sign-in is untouched.
@@ -154,8 +157,10 @@ const familyOf = (family: Family | undefined) =>
   family === undefined ? undefined : `users/me/dataSourceFamilies/${family}`;
 
 /** A data type's points, under the API version that has the type. */
-export const pointsPath = (type: string, method = "") =>
-  `/${versionOf(type)}/users/me/dataTypes/${encodeURIComponent(type)}/dataPoints${method}`;
+export const pointsAt = (type: string, method = "") => ({
+  params: { type },
+  path: `/${versionOf(type)}/users/me/dataTypes/{type}/dataPoints${method}`,
+});
 
 /**
  * One page of a data type's points, newest first, or of its reconciled stream, through the service
@@ -174,10 +179,7 @@ export const listPoints = (input: {
     {
       account: input.account,
       method: "GET",
-      path: pointsPath(
-        input.type,
-        input.reconcile === true ? ":reconcile" : ""
-      ),
+      ...pointsAt(input.type, input.reconcile === true ? ":reconcile" : ""),
       query: {
         dataSourceFamily: familyOf(input.family),
         filter: input.filter,
@@ -251,7 +253,7 @@ export const rollUp = (input: {
       account: input.account,
       body: rollUpBody(input),
       method: "POST",
-      path: pointsPath(input.type, ":dailyRollUp"),
+      ...pointsAt(input.type, ":dailyRollUp"),
     },
     readerOf(input.type)
   ).pipe(

@@ -132,10 +132,13 @@ export const listItemsLive = implement(
         }
         const machine = yield* machineId(account);
         const playlist = PLAYLIST.exec(list)?.groups?.id;
-        const onDeck = list === ON_DECK ? "/library/onDeck" : undefined;
-        const path =
-          playlist === undefined ? onDeck : `/playlists/${playlist}/items`;
-        if (path === undefined) {
+        const onDeck =
+          list === ON_DECK ? { path: "/library/onDeck" } : undefined;
+        const where =
+          playlist === undefined
+            ? onDeck
+            : { params: { playlist }, path: "/playlists/{playlist}/items" };
+        if (where === undefined) {
           return yield* new ServiceFailed({
             code: "not_found",
             reason: `Plex has no list ${list}.`,
@@ -146,7 +149,7 @@ export const listItemsLive = implement(
           .send({
             ...who(account),
             method: "GET",
-            path,
+            ...where,
             query: { ...paging(start, size), includeGuids: 1 },
           })
           .pipe(server.as(Page));
@@ -177,7 +180,8 @@ const discoverId = (account: string | undefined, itemId: string) =>
       .send({
         ...who(account),
         method: "GET",
-        path: `/library/metadata/${itemId}`,
+        params: { itemId },
+        path: `/library/metadata/{itemId}`,
       })
       .pipe(server.as(Page));
     const guid = metadataOf(page)[0]?.guid ?? "";
@@ -243,7 +247,8 @@ const change = (direction: "add" | "remove") =>
             yield* server.send({
               ...who(account),
               method: "PUT",
-              path: `/playlists/${playlist}/items`,
+              params: { playlist },
+              path: `/playlists/{playlist}/items`,
               query: {
                 uri: `server://${machine}/${LIBRARY}/library/metadata/${id}`,
               },
@@ -254,7 +259,8 @@ const change = (direction: "add" | "remove") =>
             .send({
               ...who(account),
               method: "GET",
-              path: `/playlists/${playlist}/items`,
+              params: { playlist },
+              path: `/playlists/{playlist}/items`,
             })
             .pipe(server.as(Page));
           const entries = metadataOf(items).filter(
@@ -264,7 +270,8 @@ const change = (direction: "add" | "remove") =>
             yield* server.send({
               ...who(account),
               method: "DELETE",
-              path: `/playlists/${playlist}/items/${entry.playlistItemID}`,
+              params: { playlist, playlistItemID: entry.playlistItemID },
+              path: `/playlists/{playlist}/items/{playlistItemID}`,
             });
           }
           yield* note({ removed: entries.length });

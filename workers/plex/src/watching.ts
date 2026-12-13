@@ -84,7 +84,8 @@ export const progressLive = implement(
               .send({
                 ...who(account),
                 method: "GET",
-                path: `/library/metadata/${id}`,
+                params: { id },
+                path: `/library/metadata/{id}`,
               })
               .pipe(server.as(Page));
             const metadata: Metadata | undefined = metadataOf(page)[0];
