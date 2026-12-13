@@ -114,6 +114,9 @@ export const DEFAULT_DENY: readonly string[] = [
   "messages::backends::deliver",
   // A feed token opens a person's books: it is minted for that person, shown to them once.
   "audiobook-feed::feeds::mint",
+  // A Workspace user's backup verification codes: each signs the user in once, in place of a
+  // second step. An administrator hands them to a user who is locked out; an agent never sees them.
+  "google-admin::verification-codes::list",
   "audiobook-feed::feeds::revoke",
   // Act on a website as any signed-in account, sign accounts in or forget them: agents use a
   // service worker's own functions, never the session behind them.

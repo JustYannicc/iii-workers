@@ -1,8 +1,7 @@
 # Agent permissions for the google-slides worker. First match wins.
 #
-# The reading functions change nothing, but what they read is a person's presentations, and a
-# thumbnail link shows a slide to anyone holding it. Until a rule decides what an agent may read
-# unattended, none is listed here. Every other function changes a deck in the person's name. So
+# The reading functions change nothing, but what they read is a person's presentations. Until a
+# rule decides what an agent may read unattended, none is listed here. Every other function changes a deck in the person's name. So
 # each call needs approval.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration

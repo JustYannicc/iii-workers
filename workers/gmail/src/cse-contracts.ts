@@ -34,14 +34,32 @@ export const CseIdentity = Schema.Struct({
   emailAddress: Schema.String,
 });
 
-const PrivateKeyMetadata = Schema.Struct({
-  hardwareKeyMetadata: opt(Schema.Struct({ description: opt(Schema.String) })),
+const hardwareKeyMetadata = opt(
+  Schema.Struct({ description: opt(Schema.String) })
+);
+
+// What is uploaded: kaclsData is the private key as the key service wrapped it.
+const PrivateKeyMetadataIn = Schema.Struct({
+  hardwareKeyMetadata,
   kaclsKeyMetadata: opt(
     Schema.Struct({
-      kaclsData: opt(Schema.String),
+      kaclsData: opt(
+        Schema.String.annotate({
+          description:
+            "The private key as the key access control list service wrapped it.",
+        })
+      ),
       kaclsUri: opt(Schema.String),
     })
   ),
+  privateKeyMetadataId: opt(Schema.String),
+});
+
+// What is answered: the wrapped private key is key material, so no answer carries it. Decoding
+// with this schema drops Google's kaclsData before anything else sees it.
+const PrivateKeyMetadata = Schema.Struct({
+  hardwareKeyMetadata,
+  kaclsKeyMetadata: opt(Schema.Struct({ kaclsUri: opt(Schema.String) })),
   privateKeyMetadataId: opt(Schema.String),
 });
 
@@ -148,7 +166,7 @@ export const createCseKeyPair = defineFunction({
     pkcs7: Schema.String.annotate({
       description: "The public certificate chain, PKCS#7 in PEM.",
     }),
-    privateKeyMetadata: Schema.Array(PrivateKeyMetadata),
+    privateKeyMetadata: Schema.Array(PrivateKeyMetadataIn),
   }),
   output: CseKeyPair,
 });

@@ -6,7 +6,7 @@ import { implement } from "iii-effect";
 import {
   copyFile,
   createFile,
-  cseToken,
+  cseKeyService,
   deleteFile,
   emptyTrash,
   generateIds,
@@ -171,18 +171,18 @@ const CseToken = Schema.Struct({
   jwt: Schema.String,
 });
 
-export const cseTokenLive = implement(cseToken, (input) =>
+export const cseKeyServiceLive = implement(cseKeyService, (input) =>
   ask(CseToken, {
     account: input.account,
     method: "GET",
     ...at("files/generateCseToken"),
     query: { fileId: input.file_id, parent: input.parent_id },
   }).pipe(
-    // The token is a credential for the key service: only the file's id goes on the event.
+    // The token is a credential for the key service: it goes nowhere, neither on the event nor in
+    // the answer. A caller that needs it would be an encrypted upload, which uses it in here.
     Effect.tap((token) => note({ file: { id: token.fileId } })),
     Effect.map((token) => ({
       file_id: token.fileId,
-      jwt: token.jwt,
       kacls_id: token.currentKaclsId ?? null,
       kacls_name: token.currentKaclsName ?? null,
     }))

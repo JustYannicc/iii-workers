@@ -15,7 +15,7 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 - A person asks what a deck says: `google-slides::presentations::read` for every slide's text and notes.
 - A deck is to be changed: `google-slides::presentations::get` first for the slide and element ids, layouts and positions, then the function for the change.
 - A placeholder text is to be filled across a deck, such as `{{customer}}`: `google-slides::text::replace`.
-- A person wants to see a slide: `google-slides::pages::thumbnail` and give them the link.
+- A person wants to see a slide: `google-slides::pages::thumbnail`, and show them the PNG it answers.
 - A change none of the functions make, such as a shape's fill or a paragraph's alignment: `google-slides::presentations::batch-update` with Google's own requests.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries. If the reason says Slides is not turned on, the link turns it on.
 
@@ -24,7 +24,6 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 - It acts in one account at a time: a presentation id belongs to one account.
 - A long deck is described up to a set number of slides (50 unless changed); `slides_truncated` says so, and `google-slides::pages::get` reads the rest one at a time.
 - Images come from a public https address, PNG, JPEG or GIF under 50 MB. A private Drive file or uploaded bytes waits for another route (`google-slides::images::upload`).
-- A thumbnail is a link, valid 30 minutes, that shows the slide to anyone holding it. Give it only to the person who asked.
 - To read a deck as one plain text, `google-drive::files::read` also works. Renaming, copying, the bin, sharing and downloads go through the `google-drive` worker; comments and version history still fail with `NeedsAnotherRoute`.
 - A 400 `ServiceRefused` after a read-then-change (`google-slides::notes::update`, `google-slides::objects::transform`) means someone changed the deck in between: call again.
 - A function fails with `NeedsAnotherRoute`: that cannot be done yet; its reason names the route planned for it. Tell the person, and that they can do it in Google Slides for now.
@@ -35,7 +34,7 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 - `google-slides::presentations::get` — the deck's title, size, layouts and each slide's elements with kind, position, size and the start of their text.
 - `google-slides::presentations::read` — every slide's text in order, with the object id of each shape or table cell, and its speaker notes.
 - `google-slides::pages::get` — one slide, layout or master, described the same way.
-- `google-slides::pages::thumbnail` — a link to a PNG of a slide.
+- `google-slides::pages::thumbnail` — a PNG of a slide, as base64.
 - `google-slides::presentations::create` — a new deck with one slide.
 - `google-slides::presentations::rename`, `google-slides::presentations::copy`, `google-slides::presentations::trash`, `google-slides::presentations::share`, `google-slides::presentations::export` — the deck as a file in Drive, through the `google-drive` worker: title, copy, bin, sharing, and downloading as PowerPoint, PDF or text.
 - `google-slides::presentations::batch-update` — Google's own batchUpdate requests, for what the other functions do not do.

@@ -57,7 +57,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-slides::presentations::get` | Title, page size, layouts, and each slide's elements: kind, position and size in points, the start of their text |
 | `google-slides::presentations::read` | Every slide's text in order with object ids, table cells, and speaker notes |
 | `google-slides::pages::get` | One slide, layout or master, described as above |
-| `google-slides::pages::thumbnail` | A link to a PNG of a slide, valid 30 minutes |
+| `google-slides::pages::thumbnail` | A PNG of a slide, as base64 |
 | `google-slides::presentations::create` | A new presentation with one slide |
 | `google-slides::presentations::batch-update` | Google's own batchUpdate requests, for anything the functions below do not do |
 | `google-slides::slides::create` | Adds a slide, on a predefined layout or one of the deck's |
@@ -139,11 +139,11 @@ Everything a person can do in Google Slides has a function here. Where Google's 
 
 All are planned; none is built. Presenting a deck is the only thing left out: a slideshow plays on a person's own screen, and there is nothing beyond the slides and their thumbnails for an agent to do or show.
 
-Other limits: a presentation id belongs to one account, so each function acts in the one named; and `google-slides::pages::thumbnail` answers Google's link to the image, which lives on another origin than the Slides API, where connect sends no credential.
+Other limits: a presentation id belongs to one account, so each function acts in the one named; and `google-slides::pages::thumbnail` fetches the image from Google's image host itself and answers its bytes: Google's link to it opens the slide, as the account that asked, for anyone holding it for 30 minutes, so the link leaves the worker nowhere. That host is not the Slides API's, and it needs no credential, so the fetch does not go through connect.
 
 ## Permissions
 
-Every function needs approval: the reading ones show what is in a person's decks (and a thumbnail link lets anyone holding it see the slide), and the rest change them in the person's name. The worker's own on-config-change function re-reads the settings when the configuration worker reports a change; agents may not call it.
+Every function needs approval: the reading ones show what is in a person's decks, and the rest change them in the person's name. The worker's own on-config-change function re-reads the settings when the configuration worker reports a change; agents may not call it.
 
 ## Files
 

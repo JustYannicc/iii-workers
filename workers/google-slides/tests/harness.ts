@@ -11,9 +11,29 @@ import type { IIIWorker } from "iii-effect";
 import fake from "../live/fake.ts";
 import { functions } from "../src/functions.ts";
 import { DEFAULTS, settings } from "../src/settings.ts";
+import { ImageHost } from "../src/thumbnail.ts";
 
-const served = (limits: Partial<Record<keyof typeof DEFAULTS, number>>) =>
-  functions.pipe(Layer.provide(settings.of({ ...DEFAULTS, ...limits })));
+/** Google's image host as a test plays it: every link it is asked for, and these bytes. */
+export const imageHost = (bytes: Uint8Array) => {
+  const fetched: string[] = [];
+  const host = Layer.succeed(ImageHost)((url) =>
+    Effect.sync(() => {
+      fetched.push(url.href);
+      return new Uint8Array(bytes).buffer;
+    })
+  );
+  return { fetched, host };
+};
+
+const served = (
+  limits: Partial<Record<keyof typeof DEFAULTS, number>>,
+  images: Layer.Layer<never> = Layer.empty
+) =>
+  functions.pipe(
+    Layer.provide(
+      Layer.mergeAll(settings.of({ ...DEFAULTS, ...limits }), images)
+    )
+  );
 
 /** Google as the fake plays it, for the account named (each test names its own, for a fresh deck). */
 export const google = (sent: Sent): Answer =>
@@ -25,8 +45,9 @@ export const google = (sent: Sent): Answer =>
 /** The functions against a fixed answer or a function of the request. */
 export const slides = (
   answer: Answer | ((sent: Sent) => Answer) = google,
-  limits: Partial<Record<keyof typeof DEFAULTS, number>> = {}
-) => withConnect(served(limits), answer);
+  limits: Partial<Record<keyof typeof DEFAULTS, number>> = {},
+  images: Layer.Layer<never> = Layer.empty
+) => withConnect(served(limits, images), answer);
 
 /** As `slides`, and every wide event the calls wrote. */
 export const watched = (answer: (sent: Sent) => Answer = google) => {

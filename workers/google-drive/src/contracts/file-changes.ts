@@ -162,12 +162,12 @@ export const generateIds = defineFunction({
   output: Schema.Struct({ ids: Schema.Array(Schema.String) }),
 });
 
-export const cseToken = defineFunction({
+export const cseKeyService = defineFunction({
   ...reads,
   description:
-    "Gets a token for client-side encryption of a new or existing file in a Google Workspace account that has it turned on, for the encryption key service. Uploading the encrypted bytes is not possible yet.",
+    "Says which key service holds the client-side encryption keys of a new or existing file in a Google Workspace account that has client-side encryption on, and the file's id (a new one is reserved when none is given). Drive also issues a token for that key service; the token is a credential, so this worker never returns it, and uploading encrypted bytes is not possible yet.",
   error: Failure,
-  id: "google-drive::files::cse-token",
+  id: "google-drive::files::cse-key-service",
   input: Schema.Struct({
     account,
     file_id: Schema.optionalKey(
@@ -179,7 +179,6 @@ export const cseToken = defineFunction({
   }),
   output: Schema.Struct({
     file_id: Schema.String,
-    jwt: Schema.String,
     kacls_id: Schema.NullOr(Schema.String),
     kacls_name: Schema.NullOr(Schema.String),
   }),

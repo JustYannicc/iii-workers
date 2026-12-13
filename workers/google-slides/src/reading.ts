@@ -22,6 +22,7 @@ import {
 import { Page, Thumbnail } from "./google.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
+import { imageAt } from "./thumbnail.ts";
 
 export const getPresentationLive = implement(
   getPresentation,
@@ -170,9 +171,12 @@ export const getThumbnailLive = implement(
           },
         })
         .pipe(service.as(Thumbnail));
+      const base64 = yield* imageAt(thumbnail.contentUrl);
+      log.set({ "google-slides": { thumbnail_bytes: base64.length } });
       return {
-        content_url: thumbnail.contentUrl,
+        base64,
         height: thumbnail.height,
+        mime_type: "image/png" as const,
         width: thumbnail.width,
       };
     })

@@ -128,7 +128,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-admin::asps::list` | reads | Lists a user's app-specific passwords (not the passwords themselves). |
 | `google-admin::verification-codes::generate` | writes | Makes a new set of backup verification codes for a user; the old ones stop working. |
 | `google-admin::verification-codes::invalidate` | writes | Makes every backup verification code of a user stop working. |
-| `google-admin::verification-codes::list` | reads | Lists a user's unused backup verification codes: each signs them in once in place of a second step. |
+| `google-admin::verification-codes::list` | reads | Lists a user's unused backup verification codes: each signs them in once in place of a second step. The codes are credentials: this is for an administrator handing them to a user who is locked out, never for an agent, and agent-guard denies it to agents. |
 | `google-admin::two-step-verification::turn-off` | writes | Turns off two-step verification for a user, such as one who lost their phone. |
 | `google-admin::customer::get` | reads | Reads the Workspace account the account administers: its id, primary domain, contact details and address. |
 | `google-admin::customer::update` | writes | Changes the Workspace account's secondary contact address, language, phone number or postal address. Fields left out stay as they are. |
