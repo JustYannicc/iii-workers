@@ -76,7 +76,7 @@ export type Page = typeof Page.Type;
 
 export const search = defineFunction({
   description:
-    "Searches the web with Exa, by meaning rather than keywords, and returns the matching pages, each with the passages that answer the query, its text, or neither (contents). Use it to find pages; to read a page whose address you already have, use reader::read.",
+    "Searches the web with Exa, by meaning rather than keywords, and returns the matching pages, each with the passages that answer the query, its text, or neither (contents). Use it to find pages; to read a page whose address you already have, use web::fetch with format markdown (the reader's skill says when reader::read reads it instead).",
   error: Failure,
   id: "exa::web::search",
   input: Schema.Struct({
@@ -189,7 +189,7 @@ export const Missed = Schema.Struct({
 
 export const readPages = defineFunction({
   description:
-    "Deprecated: a second way to read a link; read one with web::fetch, and for the text of what a search found, ask the search for it. The text of up to 100 pages at once from Exa's stored copy of the web. Nothing fetches the sites themselves, so it reads pages that block automated visitors, at the age Exa last saw them; a page Exa never stored is listed as missed. To read a page as it is now, use reader::read.",
+    "Deprecated: a second way to read a link; read one with web::fetch, and for the text of what a search found, ask the search for it. The text of up to 100 pages at once from Exa's stored copy of the web. Nothing fetches the sites themselves, so it reads pages that block automated visitors, at the age Exa last saw them; a page Exa never stored is listed as missed. To read a page as it is now, use web::fetch with format markdown, or reader::read as the reader's skill says.",
   error: Failure,
   id: "exa::pages::read",
   input: Schema.Struct({
