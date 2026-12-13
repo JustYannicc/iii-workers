@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { request as connectRequest } from "connect/contracts";
+import { asSent } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
 import { call, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -20,6 +22,23 @@ import { tables } from "../src/tables.ts";
 class Refused extends Schema.TaggedError<Refused>()("Refused", {}) {}
 
 const sent: unknown[] = [];
+
+/** What connect sends for the request the sender was asked `at`: its template filled in. */
+const filled = (at: number) =>
+  asSent(
+    Schema.decodeUnknownSync(connectRequest.input)({
+      ...Schema.decodeUnknownSync(
+        Schema.Struct({
+          method: Schema.String,
+          params: Schema.optionalKey(
+            Schema.Record(Schema.String, Schema.String)
+          ),
+          path: Schema.String,
+        })
+      )(sent[at]),
+      service: "jira",
+    })
+  ).path;
 // What the fake Atlassian answers next; `{ ok: true }` unless a test sets it.
 let next: unknown = { ok: true };
 const at = () =>
@@ -84,12 +103,22 @@ await test("a call fills the path, repeats list queries and sends the body as do
     })
   );
   assert.equal(result._tag, "Success");
-  // A list Jira documents as repeated goes as the name repeated, in the path's own query.
+  // A list Jira documents as repeated goes as the name repeated, in the path's own query; the
+  // path parameter and each repeated value go in params, for connect to fill in.
   assert.deepEqual(sent[0], {
     method: "GET",
-    path: "/ex/jira/cloud-1/rest/api/3/issue/PROJ%201?fields=summary&fields=status",
+    params: {
+      fields_0: "summary",
+      fields_1: "status",
+      issueIdOrKey: "PROJ 1",
+    },
+    path: "/ex/jira/cloud-1/rest/api/3/issue/{issueIdOrKey}?fields={fields_0}&fields={fields_1}",
     query: { expand: "names" },
   });
+  assert.equal(
+    filled(0),
+    "/ex/jira/cloud-1/rest/api/3/issue/PROJ%201?fields=summary&fields=status"
+  );
   const editIssue = byName(tables.jira, "edit-issue");
   assert.equal(editIssue.spec.readOnly, undefined);
   await run(
@@ -102,8 +131,10 @@ await test("a call fills the path, repeats list queries and sends the body as do
   assert.deepEqual(sent[1], {
     body: { fields: { summary: "New" } },
     method: "PUT",
-    path: "/ex/jira/cloud-1/rest/api/3/issue/PROJ-1",
+    params: { issueIdOrKey: "PROJ-1" },
+    path: "/ex/jira/cloud-1/rest/api/3/issue/{issueIdOrKey}",
   });
+  assert.equal(filled(1), "/ex/jira/cloud-1/rest/api/3/issue/PROJ-1");
 });
 
 await test("a POST that only reads, such as a JQL search, is readOnly", () => {

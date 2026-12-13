@@ -8,7 +8,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { addAttachments, downloadAttachment } from "./contracts/attachments.ts";
 import { service } from "./service.ts";
-import { LOG, siteOf } from "./site.ts";
+import { below, LOG, siteOf } from "./site.ts";
 
 const Uploaded = Schema.Struct({
   temporaryAttachments: Schema.Array(
@@ -30,13 +30,14 @@ export const addAttachmentsLive = implement(addAttachments, (input) =>
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { request: input.key });
     const { serviceDeskId } = yield* at
-      .send({ method: "GET", path: at.request(input.key) })
+      .send({ method: "GET", ...at.request(input.key) })
       .pipe(service.as(Schema.Struct({ serviceDeskId: Schema.String })));
     const uploaded = yield* at
       .send({
         bytes: multipart(input.files),
         method: "POST",
-        path: `${at.api}/servicedesk/${encodeURIComponent(serviceDeskId)}/attachTemporaryFile`,
+        params: { serviceDeskId },
+        path: `${at.api}/servicedesk/{serviceDeskId}/attachTemporaryFile`,
       })
       .pipe(service.as(Uploaded));
     const attached = yield* at
@@ -51,7 +52,7 @@ export const addAttachmentsLive = implement(addAttachments, (input) =>
           ),
         },
         method: "POST",
-        path: `${at.request(input.key)}/attachment`,
+        ...below(at.request(input.key), "/attachment"),
       })
       .pipe(service.as(Attached));
     const names = (attached.attachments?.values ?? []).map((each, index) => ({
@@ -73,7 +74,13 @@ export const downloadAttachmentLive = implement(downloadAttachment, (input) =>
     });
     const file = yield* at.download({
       method: "GET",
-      path: `${at.request(input.key)}/attachment/${encodeURIComponent(input.attachment_id)}${input.thumbnail === true ? "/thumbnail" : ""}`,
+      ...below(
+        at.request(input.key),
+        input.thumbnail === true
+          ? "/attachment/{attachment_id}/thumbnail"
+          : "/attachment/{attachment_id}",
+        { attachment_id: input.attachment_id }
+      ),
     });
     log.set({ [LOG]: { bytes: Math.floor((file.base64.length * 3) / 4) } });
     return { base64: file.base64, content_type: file.content_type };

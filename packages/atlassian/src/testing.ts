@@ -1,5 +1,6 @@
 import { AccountNotFound, listAccounts, request } from "connect/contracts";
 import type { defineService } from "connect/service";
+import { asSent } from "connect/testing";
 // Testing a product's worker without an engine, connect or Atlassian (`atlassian/testing`): its
 // functions on a test worker, with stand-ins for connect::request (answered by the product's
 // fake, its withheld fields replaced as connect replaces them) and connect::accounts::list that
@@ -62,8 +63,10 @@ export const productTestWorker = (options: {
   const connectAnswers = { down: false };
   const isDefault = options.noDefault !== true;
   const connect = serve(
-    implement(request, (input) =>
+    implement(request, (asked) =>
       Effect.gen(function* answerRequest() {
+        // As connect sends it: a templated path filled in from its params.
+        const input = asSent(asked);
         sent.push(input);
         // As connect: a name it does not know, or no name and no default, is AccountNotFound.
         const account = input.account ?? (isDefault ? "work" : undefined);

@@ -1,7 +1,6 @@
 {
   "asvz": "ids",
   "audible": "ids",
-  "confluence": "words",
   "firecrawl": "ids",
   "google-contacts": "ids",
   "google-docs": "ids",
@@ -12,8 +11,6 @@
   "google-meet": "ids",
   "google-photos": "ids",
   "google-slides": "ids",
-  "jira": "words",
-  "jira-service-management": "words",
   "messages-beeper": "ids",
   "migros": "ids",
   "miro": "ids",

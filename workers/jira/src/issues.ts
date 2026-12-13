@@ -20,7 +20,7 @@ import type { Issue, IssueSummary } from "./contracts.ts";
 import { isId, personOf, User } from "./jira-shapes.ts";
 import { textToAdf } from "./rich-text.ts";
 import { service } from "./service.ts";
-import { pageOf, siteOf } from "./site.ts";
+import { below, pageOf, siteOf } from "./site.ts";
 
 const LIST_FIELDS = [
   "summary",
@@ -167,7 +167,7 @@ export const getIssueLive = implement(getIssue, (input) =>
     const raw = yield* at
       .send({
         method: "GET",
-        path: at.issue(input.key),
+        ...at.issue(input.key),
         query: { fields: [...ISSUE_FIELDS, ...(input.fields ?? [])].join(",") },
       })
       .pipe(service.as(RawIssue));
@@ -250,7 +250,7 @@ export const updateIssueLive = implement(updateIssue, (input) =>
     yield* at.send({
       body: { fields },
       method: "PUT",
-      path: at.issue(input.key),
+      ...at.issue(input.key),
     });
     return { key: input.key };
   })
@@ -261,7 +261,7 @@ export const deleteIssueLive = implement(deleteIssue, (input) =>
     const at = yield* siteOf(input, { issue: input.key });
     yield* at.send({
       method: "DELETE",
-      path: at.issue(input.key),
+      ...at.issue(input.key),
       query: { deleteSubtasks: input.delete_subtasks ?? false },
     });
     return { key: input.key };
@@ -282,7 +282,7 @@ const transitionsOf = (
   at: Effect.Success<ReturnType<typeof siteOf>>,
   key: string
 ) =>
-  at.send({ method: "GET", path: `${at.issue(key)}/transitions` }).pipe(
+  at.send({ method: "GET", ...below(at.issue(key), "/transitions") }).pipe(
     service.as(Transitions),
     Effect.map(({ transitions }) =>
       transitions.map((each) => ({
@@ -328,7 +328,7 @@ export const transitionIssueLive = implement(transitionIssue, (input) =>
             : { comment: [{ add: { body: textToAdf(input.comment) } }] },
       }),
       method: "POST",
-      path: `${at.issue(input.key)}/transitions`,
+      ...below(at.issue(input.key), "/transitions"),
     });
     return { key: input.key, transition };
   })

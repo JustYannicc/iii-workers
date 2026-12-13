@@ -5,7 +5,7 @@ import { implement } from "iii-effect";
 import { answerApproval, listApprovals } from "./contracts/requests.ts";
 import { service } from "./service.ts";
 import { pageOfItems } from "./shapes.ts";
-import { siteOf } from "./site.ts";
+import { below, siteOf } from "./site.ts";
 
 const RawApproval = Schema.Struct({
   canAnswerApproval: Schema.optionalKey(Schema.Boolean),
@@ -24,7 +24,7 @@ export const listApprovalsLive = implement(listApprovals, (input) =>
   Effect.gen(function* listApprovalsHandler() {
     const at = yield* siteOf(input, { request: input.key });
     const page = yield* at
-      .send({ method: "GET", path: `${at.request(input.key)}/approval` })
+      .send({ method: "GET", ...below(at.request(input.key), "/approval") })
       .pipe(service.as(pageOfItems(RawApproval)));
     return { approvals: page.values.map(approvalOf) };
   })
@@ -40,7 +40,9 @@ export const answerApprovalLive = implement(answerApproval, (input) =>
       .send({
         body: { decision: input.decision },
         method: "POST",
-        path: `${at.request(input.key)}/approval/${encodeURIComponent(input.approval_id)}`,
+        ...below(at.request(input.key), "/approval/{approval_id}", {
+          approval_id: input.approval_id,
+        }),
       })
       .pipe(service.as(RawApproval));
     return approvalOf(answered);

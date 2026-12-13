@@ -131,7 +131,13 @@ export const valuesInPaths = (files: readonly SourceFile[]): string[] => {
   const found: string[] = [...flow.unparsed];
   const judge = (request: NodePath, file: string) => {
     const read = flow.property(request, ["path"], file);
-    if (read === "absent" || read.fixed) {
+    if (read === "absent") {
+      found.push(
+        `${file}:${lineOf(request)}: a request's path cannot be read (it comes from something outside the worker, or a spread the check does not follow)`
+      );
+      return;
+    }
+    if (read.fixed) {
       return;
     }
     const text = read.at.toString().replaceAll(/\s+/gu, " ");

@@ -56,7 +56,8 @@ export const uploadAttachmentLive = implement(uploadAttachment, (input) =>
           ...(input.comment === undefined ? {} : { comment: input.comment }),
         }),
         method: "PUT",
-        path: `${at.v1}/content/${encodeURIComponent(input.id)}/child/attachment`,
+        params: { id: input.id },
+        path: `${at.v1}/content/{id}/child/attachment`,
       })
       .pipe(service.as(Uploaded));
     const [first] = answer.results;
@@ -85,7 +86,8 @@ export const downloadAttachmentLive = implement(downloadAttachment, (input) =>
     const details = yield* at
       .send({
         method: "GET",
-        path: `${at.v2}/attachments/${encodeURIComponent(id)}`,
+        params: { id },
+        path: `${at.v2}/attachments/{id}`,
         ...(input.version === undefined
           ? {}
           : { query: { version: input.version } }),
@@ -101,7 +103,8 @@ export const downloadAttachmentLive = implement(downloadAttachment, (input) =>
     }
     const file = yield* at.download({
       method: "GET",
-      path: `${at.v1}/content/${encodeURIComponent(container)}/child/attachment/${encodeURIComponent(details.id)}/download`,
+      params: { container, id: details.id },
+      path: `${at.v1}/content/{container}/child/attachment/{id}/download`,
       ...(input.version === undefined
         ? {}
         : { query: { version: input.version } }),

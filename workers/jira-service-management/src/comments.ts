@@ -6,7 +6,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { createComment, listComments } from "./contracts/requests.ts";
 import { service } from "./service.ts";
 import { nextOf, pageOfItems, personOf, User, When } from "./shapes.ts";
-import { LOG, pageOf, siteOf } from "./site.ts";
+import { below, LOG, pageOf, siteOf } from "./site.ts";
 
 const RawComment = Schema.Struct({
   author: Schema.optionalKey(User),
@@ -30,7 +30,7 @@ export const listCommentsLive = implement(listComments, (input) =>
     const page = yield* at
       .send({
         method: "GET",
-        path: `${at.request(input.key)}/comment`,
+        ...below(at.request(input.key), "/comment"),
         query: {
           internal: input.public_only === true ? false : undefined,
           limit: yield* pageOf(input.limit),
@@ -51,7 +51,7 @@ export const createCommentLive = implement(createComment, (input) =>
       .send({
         body: { body: input.text, public: input.public ?? true },
         method: "POST",
-        path: `${at.request(input.key)}/comment`,
+        ...below(at.request(input.key), "/comment"),
       })
       .pipe(service.as(RawComment));
     log.set({ [LOG]: { comment: created.id } });

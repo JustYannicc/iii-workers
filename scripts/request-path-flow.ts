@@ -428,7 +428,7 @@ export class Flow {
         ? this.madeByFactory(fn, file)
         : [{ binding: direct, file }];
     if (names === undefined) {
-      return this.handedTo(fn, file);
+      return this.handedTo(fn, file) ?? this.methodCalls(fn, file);
     }
     const references = names.flatMap(({ binding, file: where }) => [
       ...binding.referencePaths.map((reference) => ({
@@ -492,6 +492,119 @@ export class Flow {
         ? [{ file: found.file, path: parent }]
         : [];
     });
+  }
+
+  /**
+   * Where a method of an object a factory returns is called (`const at = yield* siteOf(input);
+   * at.send(…)`): each call of it on a const the factory's call is assigned to, and on a parameter
+   * of the worker's own function that const is handed to whole.
+   */
+  private methodCalls(
+    fn: NodePath,
+    file: string
+  ): { path: NodePath; file: string }[] | undefined {
+    const property = fn.parentPath;
+    if (
+      property?.node.type !== "ObjectProperty" ||
+      property.node.value !== fn.node
+    ) {
+      return undefined;
+    }
+    const method = keyName(property.node.key);
+    const object = property.parentPath;
+    const factory = object?.findParent((each) => isFunction(each.node));
+    if (
+      method === undefined ||
+      object === null ||
+      factory === null ||
+      factory === undefined ||
+      !returnsIn(factory).some((returned) => returned.node === object.node)
+    ) {
+      return undefined;
+    }
+    const holders = (this.callsOf(factory, file) ?? []).flatMap((call) => {
+      let holder = call.path.parentPath;
+      while (
+        holder?.node.type === "YieldExpression" ||
+        holder?.node.type === "AwaitExpression"
+      ) {
+        holder = holder.parentPath;
+      }
+      if (
+        holder?.node.type !== "VariableDeclarator" ||
+        holder.node.id.type !== "Identifier"
+      ) {
+        return [];
+      }
+      const binding = holder.scope.getBinding(holder.node.id.name);
+      return binding === undefined ? [] : [{ binding, file: call.file }];
+    });
+    return this.methodCallsOn(holders, method, new Set());
+  }
+
+  /** The calls of `method` on what each binding holds, following it into the worker's functions. */
+  private methodCallsOn(
+    holders: readonly { binding: Binding; file: string }[],
+    method: string,
+    seen: Set<Binding>
+  ): { path: NodePath; file: string }[] {
+    return holders.flatMap(({ binding, file }) => {
+      if (seen.has(binding)) {
+        return [];
+      }
+      seen.add(binding);
+      return binding.referencePaths.flatMap((reference) => {
+        const parent = reference.parentPath;
+        const grand = parent?.parentPath;
+        if (
+          parent?.node.type === "MemberExpression" &&
+          parent.node.object === reference.node &&
+          memberKey(parent) === method &&
+          grand?.node.type === "CallExpression" &&
+          grand.node.callee === parent.node
+        ) {
+          return [{ file, path: grand }];
+        }
+        return this.methodCallsOn(this.handedOn(reference, file), method, seen);
+      });
+    });
+  }
+
+  /** The parameter a reference is handed to whole, as an argument of one of the worker's functions. */
+  private handedOn(
+    reference: NodePath,
+    file: string
+  ): { binding: Binding; file: string }[] {
+    const call = reference.parentPath;
+    if (
+      call?.node.type !== "CallExpression" ||
+      call.node.callee === reference.node
+    ) {
+      return [];
+    }
+    const index = children(call, "arguments").findIndex(
+      (arg) => arg.node === reference.node
+    );
+    const callee = child(call, "callee");
+    const binding =
+      callee?.node.type === "Identifier"
+        ? callee.scope.getBinding(callee.node.name)
+        : undefined;
+    const found =
+      binding === undefined ? undefined : this.resolve(file, binding);
+    const receiver =
+      found === undefined ? undefined : functionOf(found.binding);
+    const param =
+      receiver === undefined ? undefined : children(receiver, "params")[index];
+    if (
+      param?.node.type !== "Identifier" ||
+      receiver === undefined ||
+      found === undefined
+    ) {
+      return [];
+    }
+    const handed = receiver.scope.getBinding(param.node.name);
+    return handed === undefined ? [] : [{ binding: handed, file: found.file }];
   }
 
   /**
@@ -582,6 +695,16 @@ export class Flow {
     if (method !== undefined && TRANSPARENT_METHODS.has(method)) {
       return this.text(receiver, file, env, depth);
     }
+    const reads = this.methodReturns(call, callee, file, env, depth);
+    if (reads !== undefined) {
+      for (const { env: inner, file: at, returned } of reads) {
+        const verdict = this.text(returned, at, inner, depth);
+        if (!verdict.fixed) {
+          return verdict;
+        }
+      }
+      return FIXED;
+    }
     if (method === "join" && receiver.node.type === "ArrayExpression") {
       return this.all(
         [...children(receiver, "elements"), ...args],
@@ -601,6 +724,9 @@ export class Flow {
     depth: number
   ): { returned: NodePath; file: string; env: Env }[] | undefined {
     const callee = child(call, "callee");
+    if (callee?.node.type === "MemberExpression") {
+      return this.methodReturns(call, callee, file, env, depth);
+    }
     if (callee?.node.type !== "Identifier") {
       return this.calledParam(call, callee, file, env, depth);
     }
@@ -628,24 +754,51 @@ export class Flow {
     }));
   }
 
-  /** A call of a function the worker was handed as a parameter: each function it is handed. */
-  private calledParam(
+  /**
+   * What a call of a method returns, when the object is one a factory of the worker's returns
+   * (`at.issue(key)` on `const at = yield* siteOf(input)`): the method's returns, its parameters
+   * bound to the call's arguments.
+   */
+  private methodReturns(
     call: NodePath,
-    callee: NodePath | undefined,
+    callee: NodePath,
     file: string,
     env: Env,
     depth: number
   ): { returned: NodePath; file: string; env: Env }[] | undefined {
-    if (callee?.node.type !== "Identifier") {
+    const method = memberKey(callee);
+    const holder = child(callee, "object");
+    const makers =
+      holder === undefined
+        ? undefined
+        : this.madeFrom(holder, file, env, depth + 1);
+    if (method === undefined || makers === undefined) {
       return undefined;
     }
-    const binding = callee.scope.getBinding(callee.node.name);
-    if (binding?.kind !== "param") {
+    const objects = makers.flatMap(
+      ({ call: made, file: where }) =>
+        this.returnsOf(made, where, EMPTY, depth + 1) ?? []
+    );
+    const methods = objects.flatMap(({ file: at, returned }) =>
+      returned.node.type === "ObjectExpression"
+        ? children(returned, "properties").flatMap((entry) => {
+            const value =
+              entry.node.type === "ObjectProperty" &&
+              !entry.node.computed &&
+              keyName(entry.node.key) === method
+                ? child(entry, "value")
+                : undefined;
+            return value !== undefined && isFunction(value.node)
+              ? [{ fn: value, file: at }]
+              : [];
+          })
+        : []
+    );
+    if (methods.length === 0) {
       return undefined;
     }
-    const handed = this.handed(binding, file, env, depth);
-    return handed?.flatMap(({ fn, file: at }) => {
-      const bound = new Map<Binding, { arg: NodePath; env: Env }>();
+    return methods.flatMap(({ fn, file: at }) => {
+      const bound = new Map(env.bound);
       for (const [index, param] of children(fn, "params").entries()) {
         const arg = children(call, "arguments")[index];
         for (const name of Object.keys(param.getBindingIdentifiers())) {
@@ -663,31 +816,138 @@ export class Flow {
     });
   }
 
-  /** The functions a parameter that is called is handed, written inline at each call. */
+  /**
+   * The factory calls an object comes from: the call a const is assigned (`yield* siteOf(input)`),
+   * followed through a parameter it is handed in as to every call of that function.
+   */
+  private madeFrom(
+    holder: NodePath,
+    file: string,
+    env: Env,
+    depth: number
+  ): { call: NodePath; file: string }[] | undefined {
+    if (depth > MOST_DEPTH || holder.node.type !== "Identifier") {
+      return undefined;
+    }
+    const binding = holder.scope.getBinding(holder.node.name);
+    const found =
+      binding === undefined ? undefined : this.resolve(file, binding);
+    if (found === undefined) {
+      return undefined;
+    }
+    if (found.binding.kind === "param") {
+      const bound = env.bound.get(found.binding);
+      if (bound !== undefined) {
+        return this.madeFrom(bound.arg, found.file, bound.env, depth + 1);
+      }
+      const fn = found.binding.scope.path;
+      const index = children(fn, "params").findIndex(
+        (param) => param.node === found.binding.identifier
+      );
+      const calls = this.callsOf(fn, found.file);
+      if (index === -1 || calls === undefined || calls.length === 0) {
+        return undefined;
+      }
+      const made = calls.map((call) => {
+        const arg = children(call.path, "arguments")[index];
+        return arg === undefined
+          ? undefined
+          : this.madeFrom(arg, call.file, EMPTY, depth + 1);
+      });
+      return made.every((each) => each !== undefined) ? made.flat() : undefined;
+    }
+    const declared = found.binding.path;
+    const init =
+      declared.node.type === "VariableDeclarator"
+        ? child(declared, "init")
+        : undefined;
+    const call = init === undefined ? undefined : (unwrapped(init) ?? init);
+    return call?.node.type === "CallExpression"
+      ? [{ call, file: found.file }]
+      : undefined;
+  }
+
+  /** A call of a function the worker was handed as a parameter: each function it is handed. */
+  private calledParam(
+    call: NodePath,
+    callee: NodePath | undefined,
+    file: string,
+    env: Env,
+    depth: number
+  ): { returned: NodePath; file: string; env: Env }[] | undefined {
+    if (callee?.node.type !== "Identifier") {
+      return undefined;
+    }
+    const binding = callee.scope.getBinding(callee.node.name);
+    if (binding?.kind !== "param") {
+      return undefined;
+    }
+    const handed = this.handed(binding, file, env, depth);
+    return handed?.flatMap(({ env: made, fn, file: at }) => {
+      const bound = new Map(made.bound);
+      for (const [index, param] of children(fn, "params").entries()) {
+        const arg = children(call, "arguments")[index];
+        for (const name of Object.keys(param.getBindingIdentifiers())) {
+          const paramBinding = fn.scope.getBinding(name);
+          if (paramBinding !== undefined && arg !== undefined) {
+            bound.set(paramBinding, { arg, env });
+          }
+        }
+      }
+      return returnsIn(fn).map((returned) => ({
+        env: { bound },
+        file: at,
+        returned,
+      }));
+    });
+  }
+
+  /**
+   * The functions a parameter that is called is handed: written inline at each call, or made by a
+   * call of a factory of the worker's (`thin(spec, get("imap"), …)`), its arguments kept bound.
+   */
   private handed(
     binding: Binding,
     file: string,
     env: Env,
     depth: number
-  ): { fn: NodePath; file: string }[] | undefined {
+  ): { fn: NodePath; file: string; env: Env }[] | undefined {
     const bound = env.bound.get(binding);
     const fn = binding.scope.path;
     const index = children(fn, "params").findIndex((param) =>
       contains(param.node, binding.identifier)
     );
     const args = bound
-      ? [{ arg: bound.arg, file }]
+      ? [{ arg: bound.arg, env: bound.env, file }]
       : (this.callsOf(fn, file) ?? []).flatMap((call) => {
           const arg = children(call.path, "arguments")[index];
-          return arg === undefined ? [] : [{ arg, file: call.file }];
+          return arg === undefined
+            ? []
+            : [{ arg, env: EMPTY, file: call.file }];
         });
     if (depth > MOST_DEPTH || args.length === 0) {
       return undefined;
     }
-    const fns = args.flatMap(({ arg, file: at }) =>
-      isFunction(arg.node) ? [{ file: at, fn: arg }] : []
-    );
-    return fns.length === args.length ? fns : undefined;
+    const fns = args.map(({ arg, env: at, file: where }) => {
+      if (isFunction(arg.node)) {
+        return [{ env: at, file: where, fn: arg }];
+      }
+      const made =
+        arg.node.type === "CallExpression"
+          ? this.returnsOf(arg, where, at, depth + 1)
+          : undefined;
+      const returned = made?.filter(({ returned: each }) =>
+        isFunction(each.node)
+      );
+      return returned === undefined || returned.length === 0
+        ? undefined
+        : returned.map(({ env: inner, file: place, returned: each }) => ({
+            env: inner,
+            file: place,
+            fn: each,
+          }));
+    });
+    return fns.every((each) => each !== undefined) ? fns.flat() : undefined;
   }
 
   /** Whether the property at `keys` of what `expression` makes holds only what the worker wrote. */

@@ -113,24 +113,33 @@ export const multipart = (
   };
 };
 
-/** The request an operation's call becomes: its path filled, its query and its body. */
+/** A path parameter's name as a placeholder takes it: letters, digits and `_`. */
+const placeholderOf = (name: string) => {
+  const plain = name.replaceAll(/\W/gu, "_");
+  return /^\d/u.test(plain) ? `_${plain}` : plain;
+};
+
+/**
+ * The request an operation's call becomes: its path a template of the operation's own, its path
+ * parameters and the values of a repeated query in `params` for connect to fill in, so none of
+ * them reaches a span; the site's cloud id is `{cloudId}`, which the site's `send` fills; its query
+ * and its body.
+ */
 export const requestOf = (
   table: OperationTable,
   operation: Operation,
   given: Readonly<Record<string, unknown>>,
   root: string
 ): Omit<ServiceCall, "account"> => {
-  // The site's cloud id, for a path that names it (the Operations API's).
-  const cloudId = decodeURIComponent(root.split("/").at(-1) ?? "");
   let path = `${table.root === "api" ? "" : root}${operation.path}`;
+  const params: Record<string, string> = {};
   for (const param of operation.params) {
     if (param.in === "site") {
-      path = path.replace(`{${param.name}}`, encodeURIComponent(cloudId));
+      path = path.replace(`{${param.name}}`, "{cloudId}");
     } else if (param.in === "path") {
-      path = path.replace(
-        `{${param.name}}`,
-        encodeURIComponent(String(given[param.name]))
-      );
+      const name = placeholderOf(param.name);
+      path = path.replace(`{${param.name}}`, `{${name}}`);
+      params[name] = String(given[param.name]);
     }
   }
   const query = Object.fromEntries(
@@ -148,8 +157,11 @@ export const requestOf = (
     .flatMap((param) => {
       const values = given[param.name];
       return (Array.isArray(values) ? values : []).map(
-        (each: unknown) =>
-          `${encodeURIComponent(param.name)}=${encodeURIComponent(queryValue(each) ?? "")}`
+        (each: unknown, index) => {
+          const name = `${placeholderOf(param.name)}_${index}`;
+          params[name] = queryValue(each) ?? "";
+          return `${encodeURIComponent(param.name)}={${name}}`;
+        }
       );
     });
   if (repeats.length > 0) {
@@ -157,6 +169,7 @@ export const requestOf = (
   }
   return {
     method: operation.method,
+    params: Object.keys(params).length === 0 ? undefined : params,
     path,
     ...(Object.keys(query).length === 0 ? {} : { query }),
     ...(operation.body === "json" && given.body !== undefined

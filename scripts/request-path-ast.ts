@@ -51,6 +51,13 @@ export const unwrapped = (at: NodePath): NodePath | undefined => {
   ) {
     return child(at, "expression");
   }
+  // `yield* f(…)` in a generator Effect.gen runs is what `f(…)` hands back; `await` likewise.
+  if (
+    (node.type === "YieldExpression" && node.delegate) ||
+    node.type === "AwaitExpression"
+  ) {
+    return child(at, "argument");
+  }
   if (node.type === "SequenceExpression") {
     return children(at, "expressions").at(-1);
   }

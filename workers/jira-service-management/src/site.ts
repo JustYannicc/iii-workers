@@ -9,6 +9,30 @@ import { EvlogLogger } from "iii-effect";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
+/** Where a request goes: a path template, and the values connect fills it in with. */
+export interface Where {
+  readonly path: string;
+  readonly params?:
+    | Readonly<Record<string, string | number | undefined>>
+    | undefined;
+}
+
+/** What lies below `above`: `rest` a template, its values in `params`. */
+export const below = (
+  above: Where,
+  rest: string,
+  params: NonNullable<Where["params"]> = {}
+): Where => ({
+  params: { ...above.params, ...params },
+  path: `${above.path}${rest}`,
+});
+
+/** The request with the site's cloud id among its params, when its path names the site. */
+const onSite = <R extends Where>(request: R, cloudId: string): R =>
+  request.path.includes("{cloudId}")
+    ? { ...request, params: { ...request.params, cloudId } }
+    : request;
+
 /** The default_site setting, or undefined when it is empty. */
 export const preferredSite = settings.get.pipe(
   Effect.map(({ default_site }) =>
@@ -39,17 +63,20 @@ export const siteOf = Effect.fn("jira-service-management.siteOf")(
       yield* preferredSite
     );
     log.set({ [LOG]: { site: chosen.id } });
-    const root = `/ex/jira/${encodeURIComponent(chosen.id)}`;
+    const root = "/ex/jira/{cloudId}";
     const api = `${root}/rest/servicedeskapi`;
     return {
       api,
       root,
-      request: (key: string) => `${api}/request/${encodeURIComponent(key)}`,
+      request: (key: string): Where => ({
+        params: { key },
+        path: `${api}/request/{key}`,
+      }),
       send: (request: Omit<ServiceCall, "account">) =>
-        service.send({ ...request, account }),
+        service.send({ ...onSite(request, chosen.id), account }),
       /** A file as it is: its bytes as base64 and its type. */
       download: (request: Omit<ServiceCall, "account">) =>
-        service.download({ ...request, account }),
+        service.download({ ...onSite(request, chosen.id), account }),
     };
   }
 );

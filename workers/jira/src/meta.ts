@@ -14,7 +14,8 @@ import {
 } from "./contracts.ts";
 import { isId, nameOf, User } from "./jira-shapes.ts";
 import { service } from "./service.ts";
-import { pageOf, preferredSite, siteOf } from "./site.ts";
+import { below, pageOf, preferredSite, siteOf } from "./site.ts";
+import type { Where } from "./site.ts";
 
 export const listSitesLive = implement(listSites, ({ account }) =>
   Effect.gen(function* listSitesHandler() {
@@ -76,7 +77,7 @@ const PAGE = 200;
 const MOST_PAGES = 10;
 
 /** Every page of a create-metadata list, whichever name Jira gives the list. */
-const allOf = <A>(at: At, path: string, item: Schema.Codec<A, unknown>) =>
+const allOf = <A>(at: At, where: Where, item: Schema.Codec<A, unknown>) =>
   Effect.gen(function* allPages() {
     const page = Schema.Struct({
       // Jira's documents name the lists issueTypes and fields; some sites answer values.
@@ -90,7 +91,7 @@ const allOf = <A>(at: At, path: string, item: Schema.Codec<A, unknown>) =>
       const got = yield* at
         .send({
           method: "GET",
-          path,
+          ...where,
           query: { maxResults: PAGE, startAt: all.length },
         })
         .pipe(service.as(page));
@@ -110,8 +111,10 @@ const RawIssueType = Schema.Struct({
   subtask: Schema.optionalKey(Schema.Boolean),
 });
 
-const createMetaOf = (at: At, project: string) =>
-  `${at.api}/issue/createmeta/${encodeURIComponent(project)}/issuetypes`;
+const createMetaOf = (at: At, project: string): Where => ({
+  params: { project },
+  path: `${at.api}/issue/createmeta/{project}/issuetypes`,
+});
 
 const issueTypesOf = (at: At, project: string) =>
   allOf(at, createMetaOf(at, project), RawIssueType).pipe(
@@ -187,7 +190,7 @@ export const listCreateFieldsLive = implement(listCreateFields, (input) =>
     }
     const found = yield* allOf(
       at,
-      `${createMetaOf(at, input.project)}/${encodeURIComponent(typeId)}`,
+      below(createMetaOf(at, input.project), "/{typeId}", { typeId }),
       RawField
     );
     const fields = found.map((field) => ({

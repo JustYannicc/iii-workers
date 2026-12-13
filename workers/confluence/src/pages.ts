@@ -231,7 +231,7 @@ export const deletePageLive = implement(deletePage, (input) =>
     const at = yield* siteOf(input, { page: input.id });
     yield* at.send({
       method: "DELETE",
-      path: contentPath(at, "pages", input.id),
+      ...contentPath(at, "pages", input.id),
     });
     return { id: input.id };
   })

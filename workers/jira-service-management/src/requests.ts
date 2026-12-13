@@ -15,7 +15,7 @@ import {
 import type { CustomerRequest } from "./contracts/requests.ts";
 import { service } from "./service.ts";
 import { nextOf, pageOfItems, personOf, User, When } from "./shapes.ts";
-import { LOG, pageOf, siteOf } from "./site.ts";
+import { below, LOG, pageOf, siteOf } from "./site.ts";
 
 const RawRequest = Schema.Struct({
   _links: Schema.optionalKey(
@@ -97,7 +97,7 @@ export const getRequestLive = implement(getRequest, (input) =>
   Effect.gen(function* getRequestHandler() {
     const at = yield* siteOf(input, { request: input.key });
     const raw = yield* at
-      .send({ method: "GET", path: at.request(input.key) })
+      .send({ method: "GET", ...at.request(input.key) })
       .pipe(service.as(RawRequest));
     return requestOf(raw);
   })
@@ -137,7 +137,7 @@ export const listTransitionsLive = implement(listTransitions, (input) =>
   Effect.gen(function* listTransitionsHandler() {
     const at = yield* siteOf(input, { request: input.key });
     const page = yield* at
-      .send({ method: "GET", path: `${at.request(input.key)}/transition` })
+      .send({ method: "GET", ...below(at.request(input.key), "/transition") })
       .pipe(
         service.as(
           pageOfItems(Schema.Struct({ id: Schema.String, name: Schema.String }))
@@ -160,7 +160,7 @@ export const transitionRequestLive = implement(transitionRequest, (input) =>
         id: input.transition_id,
       }),
       method: "POST",
-      path: `${at.request(input.key)}/transition`,
+      ...below(at.request(input.key), "/transition"),
     });
     return { key: input.key };
   })

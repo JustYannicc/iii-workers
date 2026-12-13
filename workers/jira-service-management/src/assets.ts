@@ -48,7 +48,8 @@ export const searchAssetsLive = implement(searchAssets, (input) =>
       .send({
         body: { qlQuery: input.aql },
         method: "POST",
-        path: `${at.root}/jsm/assets/workspace/${encodeURIComponent(workspace.workspaceId)}/v1/object/aql`,
+        params: { workspaceId: workspace.workspaceId },
+        path: `${at.root}/jsm/assets/workspace/{workspaceId}/v1/object/aql`,
         query: {
           includeAttributes: false,
           maxResults: yield* pageOf(input.limit),

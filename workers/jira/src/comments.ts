@@ -13,7 +13,7 @@ import type { Comment } from "./contracts.ts";
 import { personOf, User } from "./jira-shapes.ts";
 import { textToAdf } from "./rich-text.ts";
 import { service } from "./service.ts";
-import { pageOf, siteOf } from "./site.ts";
+import { below, pageOf, siteOf } from "./site.ts";
 
 const RawComment = Schema.Struct({
   author: Schema.optionalKey(User),
@@ -39,7 +39,7 @@ export const listCommentsLive = implement(listComments, (input) =>
     const page = yield* at
       .send({
         method: "GET",
-        path: `${at.issue(input.key)}/comment`,
+        ...below(at.issue(input.key), "/comment"),
         query: {
           maxResults: yield* pageOf(input.limit),
           orderBy: "-created",
@@ -72,7 +72,7 @@ export const createCommentLive = implement(createComment, (input) =>
       .send({
         body: { body: textToAdf(input.text) },
         method: "POST",
-        path: `${at.issue(input.key)}/comment`,
+        ...below(at.issue(input.key), "/comment"),
       })
       .pipe(service.as(RawComment));
     log.set({ jira: { comment: created.id } });
@@ -87,7 +87,7 @@ export const updateCommentLive = implement(updateComment, (input) =>
       .send({
         body: { body: textToAdf(input.text) },
         method: "PUT",
-        path: `${at.issue(input.key)}/comment/${encodeURIComponent(input.id)}`,
+        ...below(at.issue(input.key), "/comment/{id}", { id: input.id }),
       })
       .pipe(service.as(RawComment));
     return commentOf(changed);
@@ -99,7 +99,7 @@ export const deleteCommentLive = implement(deleteComment, (input) =>
     const at = yield* siteOf(input, { comment: input.id, issue: input.key });
     yield* at.send({
       method: "DELETE",
-      path: `${at.issue(input.key)}/comment/${encodeURIComponent(input.id)}`,
+      ...below(at.issue(input.key), "/comment/{id}", { id: input.id }),
     });
     return { id: input.id };
   })

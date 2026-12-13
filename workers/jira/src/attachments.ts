@@ -6,6 +6,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { downloadAttachment } from "./contracts.ts";
 import { service } from "./service.ts";
 import { siteOf } from "./site.ts";
+import type { Where } from "./site.ts";
 
 const Details = Schema.Struct({
   filename: Schema.String,
@@ -17,15 +18,18 @@ export const downloadAttachmentLive = implement(downloadAttachment, (input) =>
   Effect.gen(function* downloadAttachmentHandler() {
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { attachment: input.id });
-    const path = `${at.api}/attachment`;
-    const id = encodeURIComponent(input.id);
+    const attachment: Where = {
+      params: { id: input.id },
+      path: `${at.api}/attachment/{id}`,
+    };
     const details = yield* at
-      .send({ method: "GET", path: `${path}/${id}` })
+      .send({ method: "GET", ...attachment })
       .pipe(service.as(Details));
     // redirect=false: Jira answers the bytes itself rather than sending to its media store.
     const file = yield* at.download({
       method: "GET",
-      path: `${path}/content/${id}`,
+      params: { id: input.id },
+      path: `${at.api}/attachment/content/{id}`,
       query: { redirect: false },
     });
     const size = Buffer.byteLength(file.base64, "base64");
