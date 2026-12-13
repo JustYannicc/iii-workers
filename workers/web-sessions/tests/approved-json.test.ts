@@ -3,13 +3,13 @@
 // stand-in shop. No approval, no request; what the body holds must be what the person approved;
 // web-sessions sends only the request the approval was built for.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Schema } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { NeedsPersonApproval, requirePersonApproval } from "person-approval";
 import { engineInfo, GateStandIn } from "person-approval/testing";
+import { afterAll, test } from "vitest";
 
 import type { ApprovedJson } from "../src/approved-json.ts";
 import { json, register, signIn } from "../src/contracts.ts";
@@ -120,14 +120,14 @@ const endedAs = async (build: (n: typeof Note.Type) => ApprovedJson) => {
   return { ended: answer.success.ended, sent: count };
 };
 
-await test("a person's allow gives the send a proof, and the json write it builds is sent once", async () => {
+test("a person's allow gives the send a proof, and the json write it builds is sent once", async () => {
   assert.deepEqual(await endedAs((n) => requestFor(n)), {
     ended: "ok",
     sent: 1,
   });
 });
 
-await test("without the person's allow there is no proof, and nothing is sent", async () => {
+test("without the person's allow there is no proof, and nothing is sent", async () => {
   const { answer, sent: count } = await sendAs(
     new GateStandIn(),
     (n) => requestFor(n),
@@ -140,7 +140,7 @@ await test("without the person's allow there is no proof, and nothing is sent", 
   );
 });
 
-await test("a body that holds anything but what the person approved where it is bound is refused, and nothing is sent", async () => {
+test("a body that holds anything but what the person approved where it is bound is refused, and nothing is sent", async () => {
   const results = {
     // The place bound holds another recipient than the approved one.
     otherBody: await endedAs((n) =>
@@ -165,7 +165,7 @@ await test("a body that holds anything but what the person approved where it is 
   });
 });
 
-await test("web-sessions sends only the request an approval was built for, and an approval set by hand is refused", async () => {
+test("web-sessions sends only the request an approval was built for, and an approval set by hand is refused", async () => {
   const { answer, sent: count } = await sendAs(
     new GateStandIn(),
     (n) => requestFor(n),
@@ -205,7 +205,7 @@ await test("web-sessions sends only the request an approval was built for, and a
   );
 });
 
-await test("an approved json write is sent once: the same intent again is refused, and nothing more is sent", async () => {
+test("an approved json write is sent once: the same intent again is refused, and nothing more is sent", async () => {
   const gate = new GateStandIn();
   gate.allow(sendNote, note, "s_1");
   const twice = implement(sendNote, (n) =>
@@ -248,4 +248,7 @@ await test("an approved json write is sent once: the same intent again is refuse
   });
 });
 
-await site.close();
+// After every test: Vitest runs top-level code while it collects the tests, before any runs.
+afterAll(async () => {
+  await site.close();
+});

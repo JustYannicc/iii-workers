@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Schema } from "effect";
 import { call, memoryState } from "iii-effect";
+import { test } from "vitest";
 
 import { BALANCE_SCOPE } from "../src/balance-store.ts";
 import { balanceExplain, balanceRun } from "../src/contracts.ts";
@@ -17,7 +17,7 @@ const inBalanceScope = Schema.is(
 const secondIndex = "bbbbbb2222222222";
 const tick = () => call(balanceRun, { trigger: ["manual"] });
 
-await test("a private proxy error body never reaches the balancing failure or wide event", async () => {
+test("a private proxy error body never reaches the balancing failure or wide event", async () => {
   const stub = harness({
     "auth-files": {
       status: 500,
@@ -35,7 +35,7 @@ await test("a private proxy error body never reaches the balancing failure or wi
   assert.match(JSON.stringify(events), /HTTP 500/u);
 });
 
-await test("a state read failure keeps its private text out of the balancing failure and wide event", async () => {
+test("a state read failure keeps its private text out of the balancing failure and wide event", async () => {
   const state = memoryState();
   const stub = harness(
     { "auth-files": { body: list() } },
@@ -59,7 +59,7 @@ await test("a state read failure keeps its private text out of the balancing fai
   assert.match(JSON.stringify(events), /state_failed/u);
 });
 
-await test("each successful run replaces its vendor results, including with an empty snapshot", async () => {
+test("each successful run replaces its vendor results, including with an empty snapshot", async () => {
   const state = memoryState();
   state("state::set", {
     scope: BALANCE_SCOPE,
@@ -119,10 +119,10 @@ const checkRuleFailure = async (code: string, expected: RegExp) => {
   noFileName(JSON.stringify(await stub.eventsOf(balanceRun.id)));
 };
 
-await test("replacement rule errors report an allow-listed code without private text", async () => {
+test("replacement rule errors report an allow-listed code without private text", async () => {
   await checkRuleFailure("TIMEOUT", /ask rule: TIMEOUT$/u);
 });
 
-await test("replacement rule errors discard codes outside the allowlist", async () => {
+test("replacement rule errors discard codes outside the allowlist", async () => {
   await checkRuleFailure("member@example.com", /ask rule: rule_failed$/u);
 });

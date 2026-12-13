@@ -5,11 +5,11 @@
 // proved in stand-in.test.ts, whose engine names the harness as caller and linkedin as the
 // worker it serves, which the kit's engines, one name each, do not.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Layer } from "effect";
 import { call, serve } from "iii-effect";
 import { engineInfo, GateStandIn } from "person-approval/testing";
+import { test } from "vitest";
 import { withWebSessions } from "web-sessions/testing";
 
 import { addSkill, previewAddSkill } from "../src/contracts.ts";
@@ -38,7 +38,7 @@ const linkedinFunctions = Layer.mergeAll(
 
 const ADD = { audience: PROFILE_AUDIENCE, name: "TypeScript" } as const;
 
-await test("on web-sessions' test kit, a skill's preview types it, reads it live right before Save, and saves nothing; a save outside the harness sends nothing", async () => {
+test("on web-sessions' test kit, a skill's preview types it, reads it live right before Save, and saves nothing; a save outside the harness sends nothing", async () => {
   const { pages, profile } = scriptedSkillPages();
   const h = await withWebSessions(linkedin, pages, {
     functions: linkedinFunctions,

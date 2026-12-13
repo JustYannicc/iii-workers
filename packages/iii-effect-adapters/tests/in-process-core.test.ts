@@ -3,7 +3,6 @@
 // its invocations and nobody else; `Random`, `Graph` and `ExecutionPlan` run in a handler as they
 // do anywhere.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   Context,
@@ -23,6 +22,7 @@ import {
 import type { WideEvent } from "evlog";
 import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import { until } from "./support/wait.ts";
 
@@ -61,7 +61,7 @@ const open = defineFunction({
   output: Schema.Struct({ opened: Schema.Boolean }),
 });
 
-await test("Ref, SubscriptionRef and Deferred in the worker's layer are shared by its invocations", async () => {
+test("Ref, SubscriptionRef and Deferred in the worker's layer are shared by its invocations", async () => {
   const seen: number[] = [];
   const shared = Layer.effect(
     Shared,
@@ -137,7 +137,7 @@ const three = Effect.all([
   Random.nextIntBetween(0, 1_000_000),
 ]);
 
-await test("Random in a handler is the process's: a seed given in the handler repeats, a seed given to the worker runs on across invocations", async () => {
+test("Random in a handler is the process's: a seed given in the handler repeats, a seed given to the worker runs on across invocations", async () => {
   const handler = implement(draw, ({ seeded }) =>
     Effect.gen(function* drawing() {
       const numbers = yield* seeded ? Random.withSeed(three, "replay") : three;
@@ -186,7 +186,7 @@ class Endpoint extends Context.Service<Endpoint, { readonly url: string }>()(
   "in-process/Endpoint"
 ) {}
 
-await test("Graph, ExecutionPlan and Match run inside a handler, and its attempts show on the wide event only as logged", async () => {
+test("Graph, ExecutionPlan and Match run inside a handler, and its attempts show on the wide event only as logged", async () => {
   const events: WideEvent[] = [];
   const attempts: string[] = [];
   const fetchVia = Effect.gen(function* fetching() {

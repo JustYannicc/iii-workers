@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { usageReader } from "../src/usage.ts";
 
@@ -13,7 +14,7 @@ const feedAll = (streamed: boolean, text: string, pieces = 1) => {
   return reader.done();
 };
 
-await test("Anthropic stream: input and cache from message_start, output from the last message_delta, across split pieces", () => {
+test("Anthropic stream: input and cache from message_start, output from the last message_delta, across split pieces", () => {
   const stream = [
     'event: message_start\ndata: {"type":"message_start","message":{"model":"claude-haiku-5-5","usage":{"input_tokens":40,"cache_creation_input_tokens":5,"cache_read_input_tokens":9,"output_tokens":1}}}\n\n',
     'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"the model said usage"}}\n\n',
@@ -28,7 +29,7 @@ await test("Anthropic stream: input and cache from message_start, output from th
   });
 });
 
-await test("Responses stream: model and usage from response.completed", () => {
+test("Responses stream: model and usage from response.completed", () => {
   const stream = [
     'event: response.created\ndata: {"type":"response.created","response":{"model":"gpt-6-luna","usage":null}}\n\n',
     'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"hi"}\n\n',
@@ -42,7 +43,7 @@ await test("Responses stream: model and usage from response.completed", () => {
   });
 });
 
-await test("whole JSON answers: Chat Completions and Anthropic", () => {
+test("whole JSON answers: Chat Completions and Anthropic", () => {
   assert.deepEqual(
     feedAll(
       false,
@@ -60,7 +61,7 @@ await test("whole JSON answers: Chat Completions and Anthropic", () => {
   );
 });
 
-await test("an answer with no usage, or that is not JSON, gives nothing and does not throw", () => {
+test("an answer with no usage, or that is not JSON, gives nothing and does not throw", () => {
   assert.deepEqual(feedAll(false, "<html>bad gateway</html>"), {});
   assert.deepEqual(feedAll(true, "data: [DONE]\n\n"), {});
 });

@@ -5,12 +5,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test } from "node:test";
 
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Cause, Effect, Exit, Layer, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { call, defineFunction, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import * as Sql from "../src/sql-client.ts";
 import { databaseInMemory } from "./support/database.ts";
@@ -38,7 +38,7 @@ const tallyLive = implement(tally, ({ name }) =>
   }).pipe(Effect.orDie)
 );
 
-await test("a served function keeps its data in a SQLite file through SqliteClient", async () => {
+test("a served function keeps its data in a SQLite file through SqliteClient", async () => {
   const filename = path.join(folder, "tally.db");
   // The client is built once with the worker, as a layer, and shared by every invocation.
   const client = SqliteClient.layer({ filename });
@@ -103,7 +103,7 @@ const partial = Effect.gen(function* partial() {
   return { committed: Exit.isSuccess(outcome), rows: rows.map(({ n }) => n) };
 });
 
-await test('savepoints: SqliteClient rolls back only the failed inner level, nested: "join" rolls back everything', async () => {
+test('savepoints: SqliteClient rolls back only the failed inner level, nested: "join" rolls back everything', async () => {
   const direct = await Effect.runPromise(
     partial.pipe(
       Effect.provide(
@@ -125,7 +125,7 @@ await test('savepoints: SqliteClient rolls back only the failed inner level, nes
   assert.deepEqual(joined, { committed: false, rows: [] });
 });
 
-await test("statement.stream dies in SqliteClient 4.2.1: it has no cursor either", async () => {
+test("statement.stream dies in SqliteClient 4.2.1: it has no cursor either", async () => {
   const exit = await Effect.runPromiseExit(
     Effect.gen(function* streamed() {
       const sql = yield* SqlClient.SqlClient;

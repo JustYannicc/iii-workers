@@ -1,11 +1,11 @@
 // iii functions as effect/ai tools, driven by a scripted model on a worker with no engine:
 // the model asks for a tool, the toolkit calls the function, the model answers from the result.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Predicate, Schema, Stream } from "effect";
 import { LanguageModel, Tool } from "effect/ai";
 import { defineFunction, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import { ungated } from "../src/tool-gate.ts";
 import {
@@ -98,7 +98,7 @@ const run = async <A, E>(
   effect: Effect.Effect<A, E, Layer.Success<typeof worker>>
 ) => await Effect.runPromise(effect.pipe(Effect.provide(worker)));
 
-await test("function ids map to the tool names iii's providers use", async () => {
+test("function ids map to the tool names iii's providers use", async () => {
   const names = await Effect.runPromise(
     Effect.all([
       toolName("weather::forecast"),
@@ -115,7 +115,7 @@ await test("function ids map to the tool names iii's providers use", async () =>
   ]);
 });
 
-await test("ids with no round-trippable, provider-legal name fail with ToolNameInvalid", async () => {
+test("ids with no round-trippable, provider-legal name fail with ToolNameInvalid", async () => {
   const invalid = {
     // `a_::b` and `a::_b` both encode to `a___b`, which reads back as the second only.
     collides: toolName("a_::b"),
@@ -138,7 +138,7 @@ await test("ids with no round-trippable, provider-legal name fail with ToolNameI
   assert.equal(await Effect.runPromise(toolName("a::_b")), "a___b");
 });
 
-await test("a contract's tool shows its description and input schema to the model", async () => {
+test("a contract's tool shows its description and input schema to the model", async () => {
   const tool = await Effect.runPromise(toolFromContract(forecast));
   assert.equal(tool.name, "weather__forecast");
   assert.equal(tool.failureMode, "return");
@@ -153,7 +153,7 @@ await test("a contract's tool shows its description and input schema to the mode
   });
 });
 
-await test("a contract tool: call, result, answer", async () => {
+test("a contract tool: call, result, answer", async () => {
   const shown: Seen[] = [];
   const outcome = await run(
     Effect.flatMap(toolkitFromContracts(forecast), (kit) =>
@@ -174,7 +174,7 @@ await test("a contract tool: call, result, answer", async () => {
   assert.equal(shown[0]?.name, "weather__forecast");
 });
 
-await test("a typed failure goes back to the model as a failed tool result", async () => {
+test("a typed failure goes back to the model as a failed tool result", async () => {
   const outcome = await run(
     Effect.flatMap(toolkitFromContracts(forecast), (kit) =>
       converse(kit, { city: "Atlantis" })
@@ -186,7 +186,7 @@ await test("a typed failure goes back to the model as a failed tool result", asy
   });
 });
 
-await test("bad parameters from the model are a failed tool result, not a crash", async () => {
+test("bad parameters from the model are a failed tool result, not a crash", async () => {
   const outcome = await run(
     Effect.flatMap(toolkitFromContracts(forecast), (kit) =>
       converse(kit, { town: 42 })
@@ -197,7 +197,7 @@ await test("bad parameters from the model are a failed tool result, not a crash"
   assert.match(JSON.stringify(result?.result), /ToolParameterValidationError/u);
 });
 
-await test("a call that fails outside the contract is a CallFailed tool result", async () => {
+test("a call that fails outside the contract is a CallFailed tool result", async () => {
   const missing = defineFunction({
     description: "Nobody serves this.",
     id: "nobody::home",
@@ -218,7 +218,7 @@ await test("a call that fails outside the contract is a CallFailed tool result",
   });
 });
 
-await test("a crash reaches the model as CallFailed's fields only: no stack, no host path", async () => {
+test("a crash reaches the model as CallFailed's fields only: no stack, no host path", async () => {
   const crash = defineFunction({
     description: "Always crashes.",
     id: "crash::now",
@@ -251,7 +251,7 @@ await test("a crash reaches the model as CallFailed's fields only: no stack, no 
   assert.doesNotMatch(text, /\bat .+:\d+:\d+/u);
 });
 
-await test("engine tools take their schema from engine::functions::info and call the function", async () => {
+test("engine tools take their schema from engine::functions::info and call the function", async () => {
   const shown: Seen[] = [];
   const outcome = await run(
     Effect.flatMap(toolkitFromEngine(["kv::get", "kv::flag"]), (kit) =>
@@ -284,7 +284,7 @@ await test("engine tools take their schema from engine::functions::info and call
   );
 });
 
-await test("engine tools leave validation to the callee, whose refusal reaches the model", async () => {
+test("engine tools leave validation to the callee, whose refusal reaches the model", async () => {
   const outcome = await run(
     Effect.flatMap(toolkitFromEngine(["kv::get"]), (kit) =>
       converse(kit, { scope: "s" })
@@ -300,7 +300,7 @@ await test("engine tools leave validation to the callee, whose refusal reaches t
   assert.match(JSON.stringify(result?.result), /invalid input for kv::get/u);
 });
 
-await test("a function the engine does not describe fails the toolkit with FunctionUnavailable", async () => {
+test("a function the engine does not describe fails the toolkit with FunctionUnavailable", async () => {
   const error = await run(
     Effect.flip(toolkitFromEngine(["kv::get", "nobody::home"]))
   );
@@ -313,7 +313,7 @@ await test("a function the engine does not describe fails the toolkit with Funct
   );
 });
 
-await test("a typed failure through an engine tool reaches the model as undecodable, never raw", async () => {
+test("a typed failure through an engine tool reaches the model as undecodable, never raw", async () => {
   const outcome = await run(
     Effect.flatMap(toolkitFromEngine(["weather::forecast"]), (kit) =>
       converse(kit, { city: "Atlantis" })
@@ -329,7 +329,7 @@ await test("a typed failure through an engine tool reaches the model as undecoda
   assert.match(JSON.stringify(result?.result), /failed with NoForecast/u);
 });
 
-await test("a model that names a function outside its toolkit is refused, and the function does not run", async () => {
+test("a model that names a function outside its toolkit is refused, and the function does not run", async () => {
   // The model asks for kv::get, which this worker serves but the toolkit does not hold.
   const outside = Layer.effect(
     LanguageModel.LanguageModel,

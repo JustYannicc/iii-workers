@@ -2,7 +2,6 @@
 // `router::complete`, and how it reads the answer, the frames of a stream and the failures.
 import assert from "node:assert/strict";
 import { Writable } from "node:stream";
-import { test } from "node:test";
 
 import { Deferred, Effect, Fiber, Layer, Schema, Stream, Tracer } from "effect";
 import {
@@ -15,6 +14,7 @@ import {
 } from "effect/ai";
 import { CallFailed } from "iii-effect";
 import { InputStream, OutputStream } from "iii-sdk";
+import { test } from "vitest";
 
 import * as IiiLanguageModel from "../src/language-model.ts";
 import { embeddingLayer, transcriptionLayer } from "../src/media-models.ts";
@@ -144,7 +144,7 @@ const Lookup = Tool.make("weather__forecast", {
   success: Schema.Struct({ celsius: Schema.Int }),
 });
 
-await test("a prompt reaches router::complete as the router's messages, its options included", async () => {
+test("a prompt reaches router::complete as the router's messages, its options included", async () => {
   const sent: Record<string, unknown>[] = [];
   const response = await run(
     LanguageModel.generateText({
@@ -218,7 +218,7 @@ await test("a prompt reaches router::complete as the router's messages, its opti
   assert.equal(typeof turn?.request_id, "string");
 });
 
-await test("the answer's calls, text, usage and cost come back as response parts", async () => {
+test("the answer's calls, text, usage and cost come back as response parts", async () => {
   const sent: Record<string, unknown>[] = [];
   const response = await run(
     LanguageModel.generateText({
@@ -263,7 +263,7 @@ await test("the answer's calls, text, usage and cost come back as response parts
   });
 });
 
-await test("a generation is a GenAI span naming the model and provider that answered", async () => {
+test("a generation is a GenAI span naming the model and provider that answered", async () => {
   const spans: Tracer.NativeSpan[] = [];
   const tracer = Tracer.make({
     span(options) {
@@ -288,7 +288,7 @@ await test("a generation is a GenAI span naming the model and provider that answ
   assert.equal(generation?.attributes.get("gen_ai.provider.name"), "p");
 });
 
-await test("withConversation sends one session_id for every turn of a conversation, over the layer's", async () => {
+test("withConversation sends one session_id for every turn of a conversation, over the layer's", async () => {
   const sent: Record<string, unknown>[] = [];
   await run(
     Effect.all([
@@ -312,7 +312,7 @@ await test("withConversation sends one session_id for every turn of a conversati
 
 const Capital = Schema.Struct({ city: Schema.String });
 
-await test("an object on a model the router constrains goes as response_format", async () => {
+test("an object on a model the router constrains goes as response_format", async () => {
   const sent: Record<string, unknown>[] = [];
   const response = await run(
     LanguageModel.generateObject({
@@ -336,7 +336,7 @@ await test("an object on a model the router constrains goes as response_format",
   assert.equal(sent[0]?.system_prompt, undefined);
 });
 
-await test("an object on a model it cannot constrain is asked for in the prompt, and a fence is taken off", async () => {
+test("an object on a model it cannot constrain is asked for in the prompt, and a fence is taken off", async () => {
   const sent: Record<string, unknown>[] = [];
   const response = await run(
     LanguageModel.generateObject({
@@ -360,7 +360,7 @@ await test("an object on a model it cannot constrain is asked for in the prompt,
   );
 });
 
-await test("a forced tool fails on a stock router and is sent to a router that takes tool_choice", async () => {
+test("a forced tool fails on a stock router and is sent to a router that takes tool_choice", async () => {
   const forced = LanguageModel.generateText({
     prompt: "Weather?",
     toolChoice: { tool: "weather__forecast" },
@@ -421,7 +421,7 @@ const reasonOf = async (router: Router) => {
   return failure.reason;
 };
 
-await test("the router's failures become AiError reasons a caller can retry on", async () => {
+test("the router's failures become AiError reasons a caller can retry on", async () => {
   const limited = await reasonOf({
     answer: message([], {
       error_kind: "rate_limited",
@@ -470,7 +470,7 @@ await test("the router's failures become AiError reasons a caller can retry on",
   assert.equal(noRouter.isRetryable, false);
 });
 
-await test("a refused or filtered answer finishes with content-filter", async () => {
+test("a refused or filtered answer finishes with content-filter", async () => {
   const filtered = await Promise.all(
     ["refusal", "content_filter"].map(
       async (native) =>
@@ -496,7 +496,7 @@ await test("a refused or filtered answer finishes with content-filter", async ()
 /** What every provider takes as a call id: Anthropic's pattern, within OpenAI's 40 characters. */
 const PROVIDER_ID = /^[a-zA-Z0-9_-]{1,40}$/u;
 
-await test("calls of one function with no id or an empty one keep their own ids, sent back as given", async () => {
+test("calls of one function with no id or an empty one keep their own ids, sent back as given", async () => {
   const seen: string[] = [];
   const sent: Record<string, unknown>[] = [];
   const kit = Toolkit.make(Lookup);
@@ -557,7 +557,7 @@ const partial = (content: unknown[]) => ({
   timestamp: 0,
 });
 
-await test("a stream's frames become text, reasoning and tool-call parts, then the finish", async () => {
+test("a stream's frames become text, reasoning and tool-call parts, then the finish", async () => {
   const frames = [
     { partial: partial([]), type: "start" },
     { type: "ping" },
@@ -653,7 +653,7 @@ const callBlock = (id: string | undefined, city: string) => ({
   type: "function_call",
 });
 
-await test("streamed calls with no id or an empty one keep their own ids and arguments", async () => {
+test("streamed calls with no id or an empty one keep their own ids and arguments", async () => {
   const frames = [
     { partial: partial([callBlock("", "")]), type: "functioncall_start" },
     {
@@ -690,7 +690,7 @@ await test("streamed calls with no id or an empty one keep their own ids and arg
   );
 });
 
-await test("embeddings and transcription go through router::embed and router::transcribe", async () => {
+test("embeddings and transcription go through router::embed and router::transcribe", async () => {
   const sent: Record<string, unknown>[] = [];
   const vectors = await Effect.runPromise(
     Effect.gen(function* both() {
@@ -731,7 +731,7 @@ await test("embeddings and transcription go through router::embed and router::tr
   });
 });
 
-await test("a reader that stops early cancels the pipe and aborts the router's turn, once", async () => {
+test("a reader that stops early cancels the pipe and aborts the router's turn, once", async () => {
   const called: string[] = [];
   let cancelled = 0;
   // The router writes the start of an answer, then would go on writing: the pipe's messages
@@ -815,7 +815,7 @@ await test("a reader that stops early cancels the pipe and aborts the router's t
   assert.equal(called.filter((id) => id === "router::abort").length, 1);
 });
 
-await test("a router that refuses a turn ends the stream with its reason, and the turn is aborted", async () => {
+test("a router that refuses a turn ends the stream with its reason, and the turn is aborted", async () => {
   const called: string[] = [];
   // A pipe whose read end yields nothing until it is cancelled: the router
   // refuses before it writes a frame.
@@ -894,7 +894,7 @@ await test("a router that refuses a turn ends the stream with its reason, and th
   assert.equal(called.filter((id) => id === "router::abort").length, 1);
 });
 
-await test("a streamed redacted thinking block keeps its payload for the next turn", async () => {
+test("a streamed redacted thinking block keeps its payload for the next turn", async () => {
   const toParts = IiiLanguageModel.streamParts("r3");
   const [end] = await Effect.runPromise(
     toParts(
@@ -910,7 +910,7 @@ await test("a streamed redacted thinking block keeps its payload for the next tu
   });
 });
 
-await test("signed and redacted thinking go back with the next turn, with the provider that wrote them", async () => {
+test("signed and redacted thinking go back with the next turn, with the provider that wrote them", async () => {
   const sent: Record<string, unknown>[] = [];
   await run(
     Effect.gen(function* twoTurns() {
@@ -942,7 +942,7 @@ await test("signed and redacted thinking go back with the next turn, with the pr
   });
 });
 
-await test("an interrupted generateText aborts the router's turn", async () => {
+test("an interrupted generateText aborts the router's turn", async () => {
   const called: string[] = [];
   const started = Deferred.makeUnsafe<boolean>();
   const hanging = testWorker({
@@ -981,7 +981,7 @@ await test("an interrupted generateText aborts the router's turn", async () => {
   assert.ok(called.includes("router::abort"), called.join(", "));
 });
 
-await test("a capability lookup that fails is asked again next time, and a good one is kept", async () => {
+test("a capability lookup that fails is asked again next time, and a good one is kept", async () => {
   const lookups: string[] = [];
   let infoFails = 1;
   const worker = testWorker({
@@ -1038,7 +1038,7 @@ await test("a capability lookup that fails is asked again next time, and a good 
   );
 });
 
-await test("a turn the worker stops waiting for is aborted at the router", async () => {
+test("a turn the worker stops waiting for is aborted at the router", async () => {
   const called: string[] = [];
   const worker = testWorker({
     intercept: (made, proceed) => {

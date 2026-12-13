@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Schema } from "effect";
+import { test } from "vitest";
 
 import {
   historyStatus,
@@ -21,7 +21,7 @@ import { summaryRange } from "../ui/src/pool/summary-range.ts";
 const bounds = summaryRange({ kind: "days", days: 90 }, fixtureNow);
 const range = { from: bounds.from, to: bounds.to };
 
-void test("the preview answers all history contracts and accounts add up to the recorded totals", async () => {
+test("the preview answers all history contracts and accounts add up to the recorded totals", async () => {
   const api = fixtureApi();
   const overview = Schema.decodeUnknownSync(usageOverview.output)(
     await api.usageOverview(range)
@@ -63,7 +63,7 @@ void test("the preview answers all history contracts and accounts add up to the 
   assert.equal(forecast.forecasts.series[0]?.requests.status, "available");
 });
 
-void test("capacity retains the readings and refusals behind each lab's verdict", async () => {
+test("capacity retains the readings and refusals behind each lab's verdict", async () => {
   const fixture = fixtureApi();
   const state = summarize(
     bounds,
@@ -94,7 +94,7 @@ void test("capacity retains the readings and refusals behind each lab's verdict"
   );
 });
 
-void test("a management or drilldown identity uses email before the account's label", () => {
+test("a management or drilldown identity uses email before the account's label", () => {
   assert.equal(
     accountName({ email: "member@example.com", label: "fixture-tag" }),
     "member@example.com"
@@ -106,7 +106,7 @@ void test("a management or drilldown identity uses email before the account's la
   assert.equal(accountName({ label: "fixture-tag" }), "fixture-tag");
 });
 
-void test("the Models capacity table warns at 3% left with four of five accounts cooling down and no forecast", () => {
+test("the Models capacity table warns at 3% left with four of five accounts cooling down and no forecast", () => {
   const [account] = fixtureAccounts;
   assert.ok(account);
   const retryAt = "2026-11-30T07:00:00.000Z";
@@ -150,7 +150,7 @@ void test("the Models capacity table warns at 3% left with four of five accounts
   });
 });
 
-void test("a failed forecast beside healthy readings shows the readings, not a failed limit read", () => {
+test("a failed forecast beside healthy readings shows the readings, not a failed limit read", () => {
   const [account] = fixtureAccounts;
   assert.ok(account);
   const accounts = Array.from({ length: 3 }, (_, i) => ({

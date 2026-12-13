@@ -3,13 +3,13 @@
 // write run on the stand-in shop. No approval, no proof, no write; a copy of a proof is no proof;
 // the page shows only what the person approved.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Schema } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { NeedsPersonApproval, requirePersonApproval } from "person-approval";
 import { engineInfo, GateStandIn } from "person-approval/testing";
+import { afterAll, test } from "vitest";
 
 import { approvedIntent } from "../src/approval.ts";
 import { register, signIn } from "../src/contracts.ts";
@@ -167,7 +167,7 @@ const spendAs = async <A, E>(
   );
 };
 
-await test("a person's allow gives the spend a proof, and the write it builds goes up to the bank", async () => {
+test("a person's allow gives the spend a proof, and the write it builds goes up to the bank", async () => {
   const gate = new GateStandIn();
   gate.allow(placeOrder, cart, "s_1");
   const { answer, clicked } = await spendAs(
@@ -182,7 +182,7 @@ await test("a person's allow gives the spend a proof, and the write it builds go
   );
 });
 
-await test("without the person's allow there is no proof, and nothing is clicked", async () => {
+test("without the person's allow there is no proof, and nothing is clicked", async () => {
   const gate = new GateStandIn();
   const { answer, clicked } = await spendAs(
     gate,
@@ -193,7 +193,7 @@ await test("without the person's allow there is no proof, and nothing is clicked
   assert.equal(clicked, 0);
 });
 
-await test("a copy of a proof is no proof: the write is refused and nothing is clicked", async () => {
+test("a copy of a proof is no proof: the write is refused and nothing is clicked", async () => {
   const gate = new GateStandIn();
   gate.allow(placeWithCopy, cart, "s_1");
   const { answer, clicked } = await spendAs(
@@ -207,7 +207,7 @@ await test("a copy of a proof is no proof: the write is refused and nothing is c
   );
 });
 
-await test("the page must show only what the person approved: a fact from elsewhere is refused", async () => {
+test("the page must show only what the person approved: a fact from elsewhere is refused", async () => {
   const result = await Effect.runPromise(
     Effect.result(
       approvedIntent(
@@ -233,4 +233,7 @@ await test("the page must show only what the person approved: a fact from elsewh
   assert.equal(result.failure._tag, "NotAllowed");
 });
 
-await site.close();
+// After every test: Vitest runs top-level code while it collects the tests, before any runs.
+afterAll(async () => {
+  await site.close();
+});

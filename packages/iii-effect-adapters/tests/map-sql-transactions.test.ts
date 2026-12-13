@@ -1,13 +1,13 @@
 // What Effect's transaction and query helpers do on the `database` worker's SqlClient, against the
 // node:sqlite stand-in: `afterCommit`, nested levels, `.stream`, and `sql.reactive`.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Deferred, Effect, Fiber, Layer, Ref, Schema, Stream } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { SqlClient } from "effect/sql";
 import { call, defineFunction, implement, observe, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import * as Sql from "../src/sql-client.ts";
 import { databaseInMemory } from "./support/database.ts";
@@ -31,7 +31,7 @@ const count = Effect.gen(function* countRows() {
   return row?.n ?? -1;
 });
 
-await test("afterCommit runs once the worker committed, outside the transaction, and not after a rollback", async () => {
+test("afterCommit runs once the worker committed, outside the transaction, and not after a rollback", async () => {
   const { calls, run } = setup();
   const out = await run(
     Effect.gen(function* afterCommit() {
@@ -72,7 +72,7 @@ await test("afterCommit runs once the worker committed, outside the transaction,
   assert.deepEqual(out.seen, [{ at: 4, rows: 1 }]);
 });
 
-await test('with nested: "join", an inner level\'s afterCommit waits for the outer commit, and a failed inner level drops every callback', async () => {
+test('with nested: "join", an inner level\'s afterCommit waits for the outer commit, and a failed inner level drops every callback', async () => {
   const { run } = setup({ nested: "join" });
   const out = await run(
     Effect.gen(function* joined() {
@@ -111,7 +111,7 @@ await test('with nested: "join", an inner level\'s afterCommit waits for the out
   assert.match(out.failed, /joined inner transaction failed/u);
 });
 
-await test("statement.stream is one database::query whose whole result streams from memory, capped by maxRows", async () => {
+test("statement.stream is one database::query whose whole result streams from memory, capped by maxRows", async () => {
   const { calls, run } = setup({ maxRows: 50 });
   const out = await run(
     Effect.gen(function* streamed() {
@@ -160,7 +160,7 @@ await test("statement.stream is one database::query whose whole result streams f
   ]);
 });
 
-await test("sql.reactive runs again after a mutation's transaction commits, not before", async () => {
+test("sql.reactive runs again after a mutation's transaction commits, not before", async () => {
   const { run } = setup();
   const out = await run(
     Effect.gen(function* reactive() {
@@ -202,7 +202,7 @@ const rowsChanged = defineFunction({
   output: Schema.Struct({}),
 });
 
-await test("an observer of database::on-row-changed that calls Reactivity.invalidate reruns sql.reactive", async () => {
+test("an observer of database::on-row-changed that calls Reactivity.invalidate reruns sql.reactive", async () => {
   const database = databaseInMemory();
   const observed: unknown[] = [];
   // The client and the observer's target share one Reactivity, so `Sql.make` instead of `layer`.

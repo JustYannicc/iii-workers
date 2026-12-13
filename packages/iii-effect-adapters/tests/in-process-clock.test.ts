@@ -1,12 +1,12 @@
 // TestClock with a served worker: time a handler spends sleeping or retrying passes when the test
 // moves the clock, and what does not follow the test clock.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Exit, Fiber, Layer, Schedule, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call, CallFailed, defineFunction, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import { testWorker } from "./support/test-worker.ts";
 import { until } from "./support/wait.ts";
@@ -46,7 +46,7 @@ const onTestClock = async <A, E>(
     )
   );
 
-await test("a served handler that sleeps an hour finishes when TestClock.adjust reaches the hour", async () => {
+test("a served handler that sleeps an hour finishes when TestClock.adjust reaches the hour", async () => {
   const worker = serve(
     implement(nap, () => Effect.as(Effect.sleep("1 hour"), { slept: true }))
   ).pipe(Layer.provideMerge(testWorker()));
@@ -64,7 +64,7 @@ await test("a served handler that sleeps an hour finishes when TestClock.adjust 
   assert.deepEqual(result, { slept: true });
 });
 
-await test("a Schedule-driven retry inside a handler advances on TestClock", async () => {
+test("a Schedule-driven retry inside a handler advances on TestClock", async () => {
   let attempts = 0;
   const worker = serve(
     implement(retried, () =>
@@ -101,7 +101,7 @@ await test("a Schedule-driven retry inside a handler advances on TestClock", asy
   assert.deepEqual(result, { attempts: 3 });
 });
 
-await test("on testLayer a call's timeout follows TestClock (on an engine the SDK's own timer does)", async () => {
+test("on testLayer a call's timeout follows TestClock (on an engine the SDK's own timer does)", async () => {
   const worker = serve(
     implement(nap, () => Effect.as(Effect.sleep("1 hour"), { slept: true }))
   ).pipe(Layer.provideMerge(testWorker()));

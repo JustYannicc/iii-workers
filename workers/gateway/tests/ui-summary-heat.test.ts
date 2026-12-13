@@ -1,10 +1,11 @@
 /* oxlint-disable no-nested-ternary -- the fixture gives three distinct heatmap readings. */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { busiestQuietest, heatPeriod } from "../ui/src/pool/summary-heat.ts";
 
-void test("the period says last 8 weeks only for the producer's 8-week window", () => {
+test("the period says last 8 weeks only for the producer's 8-week window", () => {
   // Midnight on 3 Oct to 28 Nov 14:00 UTC.
   assert.equal(
     heatPeriod({
@@ -31,7 +32,7 @@ const grid =
   (day: number, hour: number) =>
     value(day, hour);
 
-void test("busiest and quietest name the blocks the cells support", () => {
+test("busiest and quietest name the blocks the cells support", () => {
   const read = grid((day, hour) => {
     if (hour < 6) {
       return 1;
@@ -50,7 +51,7 @@ void test("busiest and quietest name the blocks the cells support", () => {
   );
 });
 
-void test("a quiet set covering only weekdays says weekday", () => {
+test("a quiet set covering only weekdays says weekday", () => {
   const read = grid((day, hour) =>
     hour < 6 && day < 5 ? 0 : day === 6 && hour >= 18 ? 80 : 30
   );
@@ -60,7 +61,7 @@ void test("a quiet set covering only weekdays says weekday", () => {
   );
 });
 
-void test("an even week or an empty map makes no claim", () => {
+test("an even week or an empty map makes no claim", () => {
   assert.equal(
     busiestQuietest(grid(() => 50)),
     "Use is about even across the week."

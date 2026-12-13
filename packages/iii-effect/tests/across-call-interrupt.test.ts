@@ -3,7 +3,6 @@
 // wide event says what it did. Checked in memory and through the SDK client, where the call
 // crosses as JSON.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   Cause,
@@ -16,6 +15,7 @@ import {
   Scope,
 } from "effect";
 import type { WideEvent } from "evlog";
+import { test } from "vitest";
 
 import {
   CallFailed,
@@ -110,8 +110,7 @@ const ways = {
 
 for (const [where, make] of workers) {
   for (const [how, giveUp] of Object.entries(ways)) {
-    // oxlint-disable-next-line no-await-in-loop -- node:test runs top-level tests one after another
-    await test(`${where}: a caller that gives up by ${how} gets its own exit; the callee runs to its end`, async () => {
+    test(`${where}: a caller that gives up by ${how} gets its own exit; the callee runs to its end`, async () => {
       const seen = probe();
       const worker = make();
       const program = Effect.gen(function* giveUpOnCall() {
@@ -149,7 +148,7 @@ for (const [where, make] of workers) {
   }
 }
 
-await test("in memory: a call's own timeout fails it with CallFailed TIMEOUT; the callee runs to its end", async () => {
+test("in memory: a call's own timeout fails it with CallFailed TIMEOUT; the callee runs to its end", async () => {
   const seen = probe();
   const worker = inMemory();
   const program = Effect.gen(function* callTimeout() {

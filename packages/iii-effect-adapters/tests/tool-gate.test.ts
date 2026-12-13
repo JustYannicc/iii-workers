@@ -1,10 +1,10 @@
 // The pre-call gate against stand-in hooks on a worker with no engine: which observers it asks, in
 // which order, with what, and what their answers do to a model's tool call.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
 import { CallFailed, defineFunction, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   functionsMatch,
@@ -78,7 +78,7 @@ const chain = async (
     )
   );
 
-await test("hooks run in ascending priority, ties by target, and the first deny ends the chain", async () => {
+test("hooks run in ascending priority, ties by target, and the first deny ends the chain", async () => {
   const asked: { target: string; payload: unknown }[] = [];
   const verdict = await chain(
     [
@@ -117,7 +117,7 @@ await test("hooks run in ascending priority, ties by target, and the first deny 
   );
 });
 
-await test("only hooks whose functions and sessions globs select the call are asked", async () => {
+test("only hooks whose functions and sessions globs select the call are asked", async () => {
   const asked: { target: string; payload: unknown }[] = [];
   await chain(
     [
@@ -136,7 +136,7 @@ await test("only hooks whose functions and sessions globs select the call are as
   ]);
 });
 
-await test("a hook's rewrite reaches the next hook and the call; a hold refuses", async () => {
+test("a hook's rewrite reaches the next hook and the call; a hold refuses", async () => {
   const asked: { target: string; payload: unknown }[] = [];
   const verdict = await chain(
     [
@@ -170,7 +170,7 @@ await test("a hook's rewrite reaches the next hook and the call; a hold refuses"
   });
 });
 
-await test("with no hook observing, every call is allowed; hooks that cannot be read deny", async () => {
+test("with no hook observing, every call is allowed; hooks that cannot be read deny", async () => {
   assert.deepEqual(await chain([]), {
     arguments: toolCall.arguments,
     decision: "allow",
@@ -197,7 +197,7 @@ await test("with no hook observing, every call is allowed; hooks that cannot be 
   });
 });
 
-await test("a hook that fails denies unless it observes fail_open", async () => {
+test("a hook that fails denies unless it observes fail_open", async () => {
   const broken = new CallFailed({
     code: "TIMEOUT",
     functionId: "x::slow",
@@ -211,7 +211,7 @@ await test("a hook that fails denies unless it observes fail_open", async () => 
   assert.equal(open.decision, "allow");
 });
 
-await test("approval-gate's hook is asked through its dry run, which writes no hold", async () => {
+test("approval-gate's hook is asked through its dry run, which writes no hold", async () => {
   const asked: { target: string; payload: unknown }[] = [];
   const verdict = await chain(
     [
@@ -240,7 +240,7 @@ await test("approval-gate's hook is asked through its dry run, which writes no h
   });
 });
 
-await test("a target that lists input paths gets those and the envelope only", () => {
+test("a target that lists input paths gets those and the envelope only", () => {
   const input = {
     call: {
       arguments: { secret: "x" },
@@ -264,7 +264,7 @@ await test("a target that lists input paths gets those and the envelope only", (
   assert.equal(project(input, undefined), input);
 });
 
-await test("globs read as the harness reads them", () => {
+test("globs read as the harness reads them", () => {
   assert.equal(globsMatch(["secrets::*"], "secrets::resolve"), true);
   assert.equal(globsMatch(["*"], "a::b::c"), true);
   assert.equal(globsMatch(["{state,secrets}::*"], "state::get"), true);
@@ -286,7 +286,7 @@ const forecast = defineFunction({
   output: Schema.Struct({ celsius: Schema.Int, city: Schema.String }),
 });
 
-await test("a toolkit under preCallHooks: a denied call never runs, a rewritten one runs rewritten", async () => {
+test("a toolkit under preCallHooks: a denied call never runs, a rewritten one runs rewritten", async () => {
   let ran: string[] = [];
   const live = implement(forecast, ({ city }) =>
     Effect.sync(() => {
@@ -350,7 +350,7 @@ await test("a toolkit under preCallHooks: a denied call never runs, a rewritten 
   });
 });
 
-await test("functions entries read as the harness reads them: qualifiers, globbed or empty, and sandbox aliases", () => {
+test("functions entries read as the harness reads them: qualifiers, globbed or empty, and sandbox aliases", () => {
   assert.equal(
     functionsMatch(["*/weather::*"], "box", "weather::forecast"),
     true
@@ -396,7 +396,7 @@ await test("functions entries read as the harness reads them: qualifiers, globbe
   assert.equal(functionsMatch([], "default", "anything"), true);
 });
 
-await test("an ordinary hook's `verdict` is not its decision, and a malformed deny still denies", async () => {
+test("an ordinary hook's `verdict` is not its decision, and a malformed deny still denies", async () => {
   const stray = await chain([
     {
       answer: { decision: "deny", reason: "no", verdict: "pass" },
@@ -418,7 +418,7 @@ await test("an ordinary hook's `verdict` is not its decision, and a malformed de
   });
 });
 
-await test("ties run in byte order of the target, as the harness sorts them", async () => {
+test("ties run in byte order of the target, as the harness sorts them", async () => {
   const asked: { target: string; payload: unknown }[] = [];
   await chain(
     [{ target: "a::b" }, { target: "_x::y" }, { target: "A::c" }],
@@ -430,7 +430,7 @@ await test("ties run in byte order of the target, as the harness sorts them", as
   );
 });
 
-await test("the chain uses the namespace the worker runs in", async () => {
+test("the chain uses the namespace the worker runs in", async () => {
   const previous = process.env.III_NAMESPACE;
   process.env.III_NAMESPACE = "box";
   try {
@@ -462,7 +462,7 @@ await test("the chain uses the namespace the worker runs in", async () => {
   }
 });
 
-await test("a call of an engine or configuration builtin is judged in default, as the SDK routes it", async () => {
+test("a call of an engine or configuration builtin is judged in default, as the SDK routes it", async () => {
   const previous = process.env.III_NAMESPACE;
   process.env.III_NAMESPACE = "box";
   try {
@@ -507,7 +507,7 @@ await test("a call of an engine or configuration builtin is judged in default, a
   }
 });
 
-await test("an observer whose args the harness would refuse is skipped, as the harness skips it", async () => {
+test("an observer whose args the harness would refuse is skipped, as the harness skips it", async () => {
   const asked: { target: string; payload: unknown }[] = [];
   await chain(
     [

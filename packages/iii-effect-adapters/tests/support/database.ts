@@ -119,7 +119,7 @@ const write = (conn: DatabaseSync, sql: string, params: readonly unknown[]) => {
   };
 };
 
-// Removed on exit: node:test runs a top-level `after` before the awaited tests finish.
+// Removed when the test file's process exits, after every test of it.
 const folder = mkdtempSync(path.join(tmpdir(), "sql-client-"));
 process.once("exit", () => {
   rmSync(folder, { force: true, recursive: true });

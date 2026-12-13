@@ -4,12 +4,12 @@
 // when it arrives after that, so the race is decided by the order of events, never by time: the
 // clock is a TestClock the test moves.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Duration, Effect, Fiber, Layer, Schema, Stream } from "effect";
 import type { Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { InvocationError } from "iii-sdk";
+import { test } from "vitest";
 
 import {
   GateNotices,
@@ -225,15 +225,15 @@ const unnamedOf = (gated: boolean) =>
     return unnamed;
   });
 
-await test("without the gate, every fresh connection's first call reaches the fake engine unnamed", async () => {
+test("without the gate, every fresh connection's first call reaches the fake engine unnamed", async () => {
   assert.equal(await onTestClock(unnamedOf(false)), CONNECTIONS);
 });
 
-await test("with the gate, no fresh connection's first call arrives unnamed", async () => {
+test("with the gate, no fresh connection's first call arrives unnamed", async () => {
   assert.equal(await onTestClock(unnamedOf(true)), 0);
 });
 
-await test("after a reconnect, calls wait for the name again: those made during the outage and right after", async () => {
+test("after a reconnect, calls wait for the name again: those made during the outage and right after", async () => {
   const outcomes: Outcome[] = [];
   const fake = fakeEngine();
   await onTestClock(
@@ -266,7 +266,7 @@ await test("after a reconnect, calls wait for the name again: those made during 
   assert.deepEqual(outcomes, [true, true, true, true]);
 });
 
-await test("a connection lost while the gate waits for its name: the wait starts over on the next one, within the bound", async () => {
+test("a connection lost while the gate waits for its name: the wait starts over on the next one, within the bound", async () => {
   const fake = fakeEngine();
   const outcomes: Outcome[] = [];
   const stepped = await onTestClock(
@@ -286,7 +286,7 @@ await test("a connection lost while the gate waits for its name: the wait starts
   assert.ok(stepped < 100, `answered after ${stepped} steps of 5 ms`);
 });
 
-await test("a named answer for the old connection that lands after a reconnect does not open the new one", async () => {
+test("a named answer for the old connection that lands after a reconnect does not open the new one", async () => {
   const fake = fakeEngine("by-hand");
   const outcomes: Outcome[] = [];
   await onTestClock(
@@ -311,7 +311,7 @@ await test("a named answer for the old connection that lands after a reconnect d
   assert.deepEqual(outcomes, [true]);
 });
 
-await test("many calls waiting at once share one poll", async () => {
+test("many calls waiting at once share one poll", async () => {
   const fake = fakeEngine();
   const outcomes: Outcome[] = [];
   await onTestClock(
@@ -333,7 +333,7 @@ await test("many calls waiting at once share one poll", async () => {
   assert.ok(outcomes.every((outcome) => outcome === true));
 });
 
-await test("a list that fails for a passing reason is asked again, and the gate stays on", async () => {
+test("a list that fails for a passing reason is asked again, and the gate stays on", async () => {
   const fake = fakeEngine("fails-once");
   const outcomes: Outcome[] = [];
   const codes: NameGateCode[] = [];
@@ -352,7 +352,7 @@ await test("a list that fails for a passing reason is asked again, and the gate 
   assert.deepEqual(codes, []);
 });
 
-await test("a call whose timeout runs out while held fails with TIMEOUT and is never sent", async () => {
+test("a call whose timeout runs out while held fails with TIMEOUT and is never sent", async () => {
   const fake = fakeEngine();
   const outcomes: Outcome[] = [];
   await onTestClock(
@@ -370,7 +370,7 @@ await test("a call whose timeout runs out while held fails with TIMEOUT and is n
   assert.equal(fake.engine.now, 100);
 });
 
-await test("the time a call was held is taken off the timeout it carries", async () => {
+test("the time a call was held is taken off the timeout it carries", async () => {
   const fake = fakeEngine();
   const outcomes: Outcome[] = [];
   await onTestClock(
@@ -390,7 +390,7 @@ await test("the time a call was held is taken off the timeout it carries", async
   assert.equal(sent.timeoutMs, 1000 - sent.at);
 });
 
-await test("an invocation the engine sends is answered while outbound calls wait for the name", async () => {
+test("an invocation the engine sends is answered while outbound calls wait for the name", async () => {
   const fake = fakeEngine();
   const handled = await onTestClock(
     Effect.gen(function* incoming() {
@@ -416,7 +416,7 @@ await test("an invocation the engine sends is answered while outbound calls wait
   assert.deepEqual(handled, { n: 1 });
 });
 
-await test("when the name never shows, the call goes after the bound, with one notice", async () => {
+test("when the name never shows, the call goes after the bound, with one notice", async () => {
   const fake = fakeEngine();
   const outcomes: Outcome[] = [];
   const codes: NameGateCode[] = [];
@@ -432,7 +432,7 @@ await test("when the name never shows, the call goes after the bound, with one n
   assert.deepEqual(codes, ["unlisted"]);
 });
 
-await test("a refused list lets that connection's calls go at once; the next connection asks again", async () => {
+test("a refused list lets that connection's calls go at once; the next connection asks again", async () => {
   const fake = fakeEngine("refuses");
   const outcomes: Outcome[] = [];
   const codes: NameGateCode[] = [];
@@ -453,7 +453,7 @@ await test("a refused list lets that connection's calls go at once; the next con
   assert.deepEqual(codes, ["refused", "refused"]);
 });
 
-await test("an SDK without a connection count: nothing is held, and the gate says so once", async () => {
+test("an SDK without a connection count: nothing is held, and the gate says so once", async () => {
   const fake = fakeEngine();
   const { connectionEpoch: _dropped, ...withoutCount } = fake.client;
   const outcomes: Outcome[] = [];
@@ -479,7 +479,7 @@ await test("an SDK without a connection count: nothing is held, and the gate say
   assert.deepEqual(codes, ["unavailable"]);
 });
 
-await test("start is bounded: an engine that never takes the connection, or never answers the list", async () => {
+test("start is bounded: an engine that never takes the connection, or never answers the list", async () => {
   const away = fakeEngine();
   away.engine.state = "connecting";
   const slow = fakeEngine("hangs");
@@ -503,7 +503,7 @@ await test("start is bounded: an engine that never takes the connection, or neve
   assert.equal(unanswered, false);
 });
 
-await test("with no call waiting, the gate stops polling through an outage, and the next call starts it", async () => {
+test("with no call waiting, the gate stops polling through an outage, and the next call starts it", async () => {
   const fake = fakeEngine();
   const outcomes: Outcome[] = [];
   await onTestClock(
@@ -531,7 +531,7 @@ await test("with no call waiting, the gate stops polling through an outage, and 
   assert.deepEqual(outcomes, ["TIMEOUT", true]);
 });
 
-await test("on an open connection the name wait runs to its bound, whether or not a call still waits", async () => {
+test("on an open connection the name wait runs to its bound, whether or not a call still waits", async () => {
   const fake = fakeEngine();
   const outcomes: Outcome[] = [];
   const notices: { readonly code: NameGateCode; readonly at: number }[] = [];
@@ -561,7 +561,7 @@ await test("on an open connection the name wait runs to its bound, whether or no
   assert.equal(fake.engine.probes, 1, "only the call after the bound is sent");
 });
 
-await test("the drain's reconnect count is the SDK's count of socket opens, less the first", () => {
+test("the drain's reconnect count is the SDK's count of socket opens, less the first", () => {
   const fake = fakeEngine();
   const reconnects = reconnectsOf(fake.client, () => -1);
   assert.equal(reconnects(), 0);
@@ -573,7 +573,7 @@ await test("the drain's reconnect count is the SDK's count of socket opens, less
   assert.equal(reconnectsOf(withoutCount, () => 7)(), 7);
 });
 
-await test("a worker without telemetry writes the gate's notice as one line", async () => {
+test("a worker without telemetry writes the gate's notice as one line", async () => {
   const fake = fakeEngine("refuses");
   const lines: string[] = [];
   await onTestClock(

@@ -1,11 +1,11 @@
 // SqlEventJournal on the `database` worker's SqlClient, against the node:sqlite stand-in: the
 // journal's tables, its entries in order with their bytes, and a second client reading them.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
 import { EventJournal, SqlEventJournal } from "effect/eventlog";
 import { SqlClient } from "effect/sql";
+import { test } from "vitest";
 
 import * as Sql from "../src/sql-client.ts";
 import { databaseInMemory } from "./support/database.ts";
@@ -24,7 +24,7 @@ const journalOn = (
     Layer.provideMerge(testWorker())
   );
 
-await test("SqlEventJournal writes entries whose ids and payloads read back as bytes, in order, from a second client", async () => {
+test("SqlEventJournal writes entries whose ids and payloads read back as bytes, in order, from a second client", async () => {
   const database = databaseInMemory();
   const written = await Effect.runPromise(
     Effect.gen(function* write() {
@@ -123,7 +123,7 @@ const writeInside = async (options: Sql.Options) =>
     }).pipe(Effect.provide(journalOn(databaseInMemory(), options)))
   );
 
-await test('a journal write inside withTransaction needs nested: "join"', async () => {
+test('a journal write inside withTransaction needs nested: "join"', async () => {
   const refused = await writeInside({});
   assert.equal(refused._tag, "Failure");
   const joined = await writeInside({ nested: "join" });

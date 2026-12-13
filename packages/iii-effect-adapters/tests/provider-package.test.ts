@@ -8,13 +8,13 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
-import { test } from "node:test";
 
 import { OpenAiClient, OpenAiLanguageModel } from "@effect/ai-openai-compat";
 import { ConfigProvider, Effect, Exit, Layer, Schema } from "effect";
 import { LanguageModel } from "effect/ai";
 import { FetchHttpClient } from "effect/http";
 import { call, defineFunction, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import * as FrontDoor from "../src/front-door.ts";
 import { testWorker } from "./support/test-worker.ts";
@@ -125,7 +125,7 @@ const summariseLive = implement(summarise, ({ text }) =>
   )
 );
 
-await test("a provider package reaches the front door in the worker's environment with its client key, whatever a setting says, and logs no key", async () => {
+test("a provider package reaches the front door in the worker's environment with its client key, whatever a setting says, and logs no key", async () => {
   const door = await standIn();
   // What a setting would offer: another address. The worker's settings reach Effect's `Config`
   // through a provider like this one; the front door does not read it.
@@ -177,7 +177,7 @@ await test("a provider package reaches the front door in the worker's environmen
   }
 });
 
-await test("the key goes only over https, or plain http to this machine, and never to an address with credentials", async () => {
+test("the key goes only over https, or plain http to this machine, and never to an address with credentials", async () => {
   const cases = [
     ["https://models.example.org/v1", true],
     ["http://127.0.0.1:8080/v1", true],
@@ -196,7 +196,7 @@ await test("the key goes only over https, or plain http to this machine, and nev
   assert.deepEqual(verdicts, cases);
 });
 
-await test("with no front door in the environment, or a key that is not a reference, nothing is resolved or sent", async () => {
+test("with no front door in the environment, or a key that is not a reference, nothing is resolved or sent", async () => {
   const asked: string[] = [];
   const worker = testWorker({
     intercept: (made, proceed) => {

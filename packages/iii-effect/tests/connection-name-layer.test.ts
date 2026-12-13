@@ -2,10 +2,10 @@
 // for the name at start, reads what it needs of the SDK client, holds a call made after a
 // reconnect until the engine lists the name again, and tells the engine's logs when it gives up.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Fiber, Layer, Option } from "effect";
 import { registerWorker } from "iii-sdk";
+import { test } from "vitest";
 
 import { sdkInternalsOf } from "../src/connection-name.ts";
 import { layer, waitFor } from "../src/index.ts";
@@ -36,7 +36,7 @@ const withStandIn = async <A>(
   }
 };
 
-await test("layer() is built only once the engine lists the worker under its name", async () => {
+test("layer() is built only once the engine lists the worker under its name", async () => {
   await withStandIn({}, (engine) =>
     Effect.scoped(
       Layer.build(workerLayer(engine.url)).pipe(
@@ -50,7 +50,7 @@ await test("layer() is built only once the engine lists the worker under its nam
   );
 });
 
-await test("the SDK client keeps the connection count and worker id the gate reads", async () => {
+test("the SDK client keeps the connection count and worker id the gate reads", async () => {
   await withStandIn({}, (engine) =>
     Effect.gen(function* readInternals() {
       const client = registerWorker(engine.url, { workerName: "reader" });
@@ -71,7 +71,7 @@ await test("the SDK client keeps the connection count and worker id the gate rea
   );
 });
 
-await test("after a reconnect, a call waits until the engine lists the name again", async () => {
+test("after a reconnect, a call waits until the engine lists the name again", async () => {
   await withStandIn({ withholdName: true }, (engine) =>
     Effect.scoped(
       Effect.gen(function* reconnect() {
@@ -116,7 +116,7 @@ await test("after a reconnect, a call waits until the engine lists the name agai
   );
 });
 
-await test("a refused list is a wide event in the engine's logs, coded iii.name_gate", async () => {
+test("a refused list is a wide event in the engine's logs, coded iii.name_gate", async () => {
   await withStandIn({ refuseList: true }, (engine) =>
     Effect.scoped(
       Layer.build(workerLayer(engine.url)).pipe(

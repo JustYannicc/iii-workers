@@ -2,13 +2,13 @@
 // changes() for a worker with several accounts and several events: a record per key, one key's
 // failure holding no other, each change raised on the event its route names, the poll's own codes.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call, defineFunction, memoryState } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { stateGet } from "iii-effect/state";
+import { test } from "vitest";
 
 import { changes, PollFailed } from "../src/changes.ts";
 import { testWorker } from "./support/test-worker.ts";
@@ -112,7 +112,7 @@ const setup = (observed: ReadonlySet<string>) => {
   return { raised, run, service, spec };
 };
 
-await test("each key keeps its own record, and one key failing holds no other", async () => {
+test("each key keeps its own record, and one key failing holds no other", async () => {
   const { raised, run, service, spec } = setup(new Set([onUpload.id]));
   const result = await run(
     Effect.gen(function* keyed() {
@@ -170,7 +170,7 @@ await test("each key keeps its own record, and one key failing holds no other", 
   ]);
 });
 
-await test("a poll fails only when every key failed, so the clock backs off", async () => {
+test("a poll fails only when every key failed, so the clock backs off", async () => {
   const { run, service, spec } = setup(new Set([onUpload.id]));
   service.refusing.add("work");
   service.refusing.add("home");
@@ -179,7 +179,7 @@ await test("a poll fails only when every key failed, so the clock backs off", as
   assert.equal(failure.reason, "work is signed out; home is signed out");
 });
 
-await test("each change goes out on the event its route names, polled while any of them is observed", async () => {
+test("each change goes out on the event its route names, polled while any of them is observed", async () => {
   // Only the live event is observed: the look still runs, and raises on both.
   const { raised, run, service, spec } = setup(new Set([onLive.id]));
   const looked = await run(
@@ -197,7 +197,7 @@ await test("each change goes out on the event its route names, polled while any 
   ]);
 });
 
-await test("the poll's own codes are said beside the helper's", async () => {
+test("the poll's own codes are said beside the helper's", async () => {
   const { run, service, spec } = setup(new Set([onUpload.id]));
   const looked = await run(
     Effect.gen(function* said() {

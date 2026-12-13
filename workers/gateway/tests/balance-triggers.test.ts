@@ -1,11 +1,11 @@
 // When the shares are worked out: nudges that come together are one run, and each run sets one
 // timer for the next reset. A stand-in run records what started it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Deferred, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import { setEnabled } from "../src/accounts-contract.ts";
 import { BalanceFailed, balanceRun } from "../src/balance-contract.ts";
@@ -87,7 +87,7 @@ const world = (
   return { runs, waitForRun, within };
 };
 
-await test("a burst of turns is one run, after the run at start", async () => {
+test("a burst of turns is one run, after the run at start", async () => {
   const { runs, waitForRun, within } = world();
   await within(
     Effect.gen(function* burst() {
@@ -103,7 +103,7 @@ await test("a burst of turns is one run, after the run at start", async () => {
   assert.deepEqual(runs, [["start"], ["turn", "account-change"]]);
 });
 
-await test("each run sets one timer for the next reset, which runs again then", async () => {
+test("each run sets one timer for the next reset, which runs again then", async () => {
   const resetAt = 160;
   const { runs, waitForRun, within } = world((count) =>
     count === 1 ? new Date(resetAt).toISOString() : undefined
@@ -118,7 +118,7 @@ await test("each run sets one timer for the next reset, which runs again then", 
   assert.deepEqual(runs, [["start"], ["reset"]]);
 });
 
-await test("staggered nudges during the coalesce window do not leave an empty run behind", async () => {
+test("staggered nudges during the coalesce window do not leave an empty run behind", async () => {
   const { runs, waitForRun, within } = world();
   await within(
     Effect.gen(function* stagger() {
@@ -134,7 +134,7 @@ await test("staggered nudges during the coalesce window do not leave an empty ru
   assert.deepEqual(runs, [["start"], ["turn", "account-change"]]);
 });
 
-await test("a stale request during a run queues nothing, but a new turn queues one more run", async () => {
+test("a stale request during a run queues nothing, but a new turn queues one more run", async () => {
   const finished = Deferred.makeUnsafe<undefined>();
   const { runs, waitForRun, within } = world(undefined, (count) =>
     count === 2 ? Deferred.await(finished) : Effect.void
@@ -155,7 +155,7 @@ await test("a stale request during a run queues nothing, but a new turn queues o
   assert.deepEqual(runs, [["start"], ["account-change"], ["turn"]]);
 });
 
-await test("proxy read failures back off exponentially, cap the wait and reset after success", async () => {
+test("proxy read failures back off exponentially, cap the wait and reset after success", async () => {
   const { runs, waitForRun, within } = world(undefined, (count) =>
     count <= 9 || count === 11
       ? Effect.fail(
@@ -199,7 +199,7 @@ await test("proxy read failures back off exponentially, cap the wait and reset a
   assert.deepEqual(runs.at(-1), ["turn", "account-change"]);
 });
 
-await test("disabling an account nudges the selected instance", async () => {
+test("disabling an account nudges the selected instance", async () => {
   const nudges: [string, TriggerKind][] = [];
   const stub = harness(
     {

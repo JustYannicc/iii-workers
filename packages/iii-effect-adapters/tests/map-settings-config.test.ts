@@ -1,7 +1,6 @@
 // Effect's `Config` and `ConfigProvider` across the board, read through the settings view: which
 // readers and provider combinators see the worker's settings, and which miss them.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   Config,
@@ -21,6 +20,7 @@ import {
   SecretRef,
   serve,
 } from "iii-effect";
+import { test } from "vitest";
 
 import * as ConfigView from "../src/config.ts";
 import { testWorker } from "./support/test-worker.ts";
@@ -115,7 +115,7 @@ const failure = async <A, E>(
 
 const fromEnv = ConfigProvider.fromEnv({ env });
 
-await test("ConfigProvider.fromEnv behind the view: declared keys from the settings, the rest from the environment", async () => {
+test("ConfigProvider.fromEnv behind the view: declared keys from the settings, the rest from the environment", async () => {
   const seen = await read(
     Effect.all({
       declared: Config.Int("holdMinutes"),
@@ -126,7 +126,7 @@ await test("ConfigProvider.fromEnv behind the view: declared keys from the setti
   assert.deepEqual(seen, { declared: 20, undeclared: 7 });
 });
 
-await test("ConfigProvider.constantCase on the environment side: an undeclared camelCase key reads its CONSTANT_CASE variable", async () => {
+test("ConfigProvider.constantCase on the environment side: an undeclared camelCase key reads its CONSTANT_CASE variable", async () => {
   const seen = await read(
     Effect.all({
       declared: Config.Int("holdMinutes"),
@@ -138,7 +138,7 @@ await test("ConfigProvider.constantCase on the environment side: an undeclared c
   assert.deepEqual(seen, { declared: 20, undeclared: 7 });
 });
 
-await test("ConfigProvider.constantCase over the whole provider: the view is asked for HOLD_MINUTES and misses the setting", async () => {
+test("ConfigProvider.constantCase over the whole provider: the view is asked for HOLD_MINUTES and misses the setting", async () => {
   const whole = Layer.effect(
     ConfigProvider.ConfigProvider,
     Effect.map(
@@ -153,7 +153,7 @@ await test("ConfigProvider.constantCase over the whole provider: the view is ask
   assert.equal(seen, 99, "the environment's HOLD_MINUTES, not the setting 20");
 });
 
-await test("ConfigProvider.nested on the environment side works; over the whole provider it hides every setting", async () => {
+test("ConfigProvider.nested on the environment side works; over the whole provider it hides every setting", async () => {
   const envSide = await read(
     Effect.all({
       declared: Config.Int("holdMinutes"),
@@ -179,7 +179,7 @@ await test("ConfigProvider.nested on the environment side works; over the whole 
   assert.deepEqual(hidden, Option.none());
 });
 
-await test("ConfigProvider.orElse and fromUnknown behind the view: a chain of fallbacks answers only undeclared keys", async () => {
+test("ConfigProvider.orElse and fromUnknown behind the view: a chain of fallbacks answers only undeclared keys", async () => {
   const chain = ConfigProvider.fromUnknown({
     holdMinutes: 1,
     region: "from-json",
@@ -195,7 +195,7 @@ await test("ConfigProvider.orElse and fromUnknown behind the view: a chain of fa
   assert.deepEqual(seen, { declared: 20, json: "from-json", lastResort: 7 });
 });
 
-await test("Config.schema with a Schema.Struct reads a nested setting whole, a SecretRef leaf resolved", async () => {
+test("Config.schema with a Schema.Struct reads a nested setting whole, a SecretRef leaf resolved", async () => {
   const limits = await read(
     Config.schema(
       Schema.Struct({
@@ -210,7 +210,7 @@ await test("Config.schema with a Schema.Struct reads a nested setting whole, a S
   assert.equal(Redacted.value(limits.token), PLAINTEXT);
 });
 
-await test("Config.Redacted: a SecretRef field resolves, a plain field is wrapped as written", async () => {
+test("Config.Redacted: a SecretRef field resolves, a plain field is wrapped as written", async () => {
   const seen = await read(
     Effect.all({
       key: Config.Redacted("apiKey"),
@@ -222,7 +222,7 @@ await test("Config.Redacted: a SecretRef field resolves, a plain field is wrappe
   assert.equal(Redacted.value(seen.mode), "fast");
 });
 
-await test("Config.withDefault never applies to a declared key; it does to an undeclared one", async () => {
+test("Config.withDefault never applies to a declared key; it does to an undeclared one", async () => {
   const seen = await read(
     Effect.all({
       declared: Config.Int("holdMinutes").pipe(Config.withDefault(1)),
@@ -233,7 +233,7 @@ await test("Config.withDefault never applies to a declared key; it does to an un
   assert.deepEqual(seen, { declared: 20, undeclared: 3 });
 });
 
-await test("Config.Duration reads a duration setting stored as text, not one stored as a number of milliseconds", async () => {
+test("Config.Duration reads a duration setting stored as text, not one stored as a number of milliseconds", async () => {
   const seen = await read(
     Effect.all({
       fromString: Config.Duration("retryEvery"),
@@ -251,7 +251,7 @@ await test("Config.Duration reads a duration setting stored as text, not one sto
 
 // Schema.Duration's JSON form is a tagged union with a `{ _tag: "Infinity" }` member: a word, not
 // the non-finite number the Schema.Number check looks for.
-await test("defineSettings accepts Schema.Duration, whose Infinity is a tag and not a number", () => {
+test("defineSettings accepts Schema.Duration, whose Infinity is a tag and not a number", () => {
   defineSettings({
     description: "A Duration field.",
     schema: Schema.Struct({
@@ -260,7 +260,7 @@ await test("defineSettings accepts Schema.Duration, whose Infinity is a tag and 
   });
 });
 
-await test("Config.Array, Config.Record, Config.Boolean, Config.Literals and Config.all read arrays, records and scalars", async () => {
+test("Config.Array, Config.Record, Config.Boolean, Config.Literals and Config.all read arrays, records and scalars", async () => {
   const seen = await read(
     Config.all({
       enabled: Config.Boolean("enabled"),

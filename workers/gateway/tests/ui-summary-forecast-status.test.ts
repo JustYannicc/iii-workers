@@ -1,6 +1,7 @@
 /* oxlint-disable consistent-function-scoping, no-nested-ternary -- keep the forecast case and its history fixtures together. */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import type { UsageForecast, UsageMiss } from "../src/history-contract.ts";
 import {
@@ -63,7 +64,7 @@ const available = (
   daily: [],
 });
 
-void test("the miss sentence reads the last 2 held-out weeks in order", () => {
+test("the miss sentence reads the last 2 held-out weeks in order", () => {
   assert.equal(
     missSentence([
       miss("2026-11-02", 100, 50),
@@ -82,7 +83,7 @@ void test("the miss sentence reads the last 2 held-out weeks in order", () => {
   );
 });
 
-void test("a week under a tenth of its prediction is near empty, never a huge percentage", () => {
+test("a week under a tenth of its prediction is near empty, never a huge percentage", () => {
   // 9 against 100 would read "off by 1011%"; 10 against 100 is still a percentage (900%).
   assert.equal(
     missSentence([miss("2026-11-09", 100, 9), miss("2026-11-16", 100, 80)]),
@@ -98,7 +99,7 @@ void test("a week under a tenth of its prediction is near empty, never a huge pe
   );
 });
 
-void test("the chip speaks the mock's words for every state", () => {
+test("the chip speaks the mock's words for every state", () => {
   assert.deepEqual(confidenceChip(available([], "Medium")), {
     label: "Medium confidence",
     tone: "ok",
@@ -127,7 +128,7 @@ void test("the chip speaks the mock's words for every state", () => {
   assert.equal(confidenceChip(undefined), null);
 });
 
-void test("learning says how many more full weeks its own gaps need", () => {
+test("learning says how many more full weeks its own gaps need", () => {
   const learning = (week: string) =>
     ({
       status: "unavailable",
@@ -156,7 +157,7 @@ void test("learning says how many more full weeks its own gaps need", () => {
   );
 });
 
-void test("the row sentence adds the total's scope only on All labs", () => {
+test("the row sentence adds the total's scope only on All labs", () => {
   const forecast = available([
     miss("2026-11-09", 100, 120),
     miss("2026-11-16", 100, 78),
@@ -185,7 +186,7 @@ void test("the row sentence adds the total's scope only on All labs", () => {
   );
 });
 
-void test("a projection leaves out what the producer withheld", () => {
+test("a projection leaves out what the producer withheld", () => {
   const forecast = available([]);
   assert.deepEqual(projectionLines(forecast.thisWeek, "cost"), {
     value: "~$13.0k",
@@ -280,12 +281,12 @@ void test("a projection leaves out what the producer withheld", () => {
   );
 });
 
-void test("a week span names its month once", () => {
+test("a week span names its month once", () => {
   assert.equal(weekSpan("2026-11-23", "2026-11-30", "en-GB"), "23–29 Nov");
   assert.equal(weekSpan("2026-11-30", "2026-12-07", "en-GB"), "30 Nov – 6 Dec");
 });
 
-void test("week bars start at the first back-tested week and leave skipped weeks empty", () => {
+test("week bars start at the first back-tested week and leave skipped weeks empty", () => {
   const { bars, max } = weekBars(
     available([
       miss("2026-10-26", 10, 12),
@@ -302,7 +303,7 @@ void test("week bars start at the first back-tested week and leave skipped weeks
   assert.equal(max, 15_800);
 });
 
-void test("the method footnote states the producer's rules and what it left out", () => {
+test("the method footnote states the producer's rules and what it left out", () => {
   const forecast = {
     ...available([]),
     coverage: { basis: "known-subset" as const, excludedRequests: 1 },

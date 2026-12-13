@@ -5,7 +5,6 @@
 // exactly that call (approval-gate with receipts standing in), save only when the form shows
 // exactly what the person approved right before Save, and stop at LinkedIn's security check.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
 import {
@@ -18,6 +17,7 @@ import {
 import type { FunctionSpec, IIIWorker } from "iii-effect";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 import type { Mode } from "person-approval/testing";
+import { afterAll, test } from "vitest";
 import { register, run, signIn } from "web-sessions/contracts";
 
 // oxlint-disable-next-line import/no-relative-packages -- the kit's own functions, run here as on an engine
@@ -277,7 +277,7 @@ const ok = <A>(
   return result.success;
 };
 
-await test("reads the stand-in's profile, its lists and their ids, through LinkedIn's own pages", async () => {
+test("reads the stand-in's profile, its lists and their ids, through LinkedIn's own pages", async () => {
   const e = engine();
   await e.connected();
   const profile = ok(await e.go(call(getProfile, {})));
@@ -301,7 +301,7 @@ await test("reads the stand-in's profile, its lists and their ids, through Linke
   assert.equal(e.browser.opened.open, 0, "every tab was closed");
 });
 
-await test("sets the headline and the about section on the stand-in's forms, holding Save to the text typed", async () => {
+test("sets the headline and the about section on the stand-in's forms, holding Save to the text typed", async () => {
   const e = engine();
   await e.connected();
   const seen = ok(
@@ -343,7 +343,7 @@ await test("sets the headline and the about section on the stand-in's forms, hol
   ]);
 });
 
-await test("adds, edits and removes a role, ticking 'currently working' only as needed, and switching off the share LinkedIn's form starts with", async () => {
+test("adds, edits and removes a role, ticking 'currently working' only as needed, and switching off the share LinkedIn's form starts with", async () => {
   const e = engine();
   await e.connected();
   const seen = ok(
@@ -437,7 +437,7 @@ await test("adds, edits and removes a role, ticking 'currently working' only as 
   assert.equal(site.profile.roles.has("12"), true, "only that role went");
 });
 
-await test("adds a school shared with the network as asked, edits and removes it; adds and removes a skill", async () => {
+test("adds a school shared with the network as asked, edits and removes it; adds and removes a skill", async () => {
   const e = engine();
   await e.connected();
   const seen = ok(
@@ -517,7 +517,7 @@ await test("adds a school shared with the network as asked, edits and removes it
   assert.equal(site.profile.skills.has(seen.skill), false);
 });
 
-await test("the share switch LinkedIn's form starts with on is read live: its markup still says on once it is switched off", async () => {
+test("the share switch LinkedIn's form starts with on is read live: its markup still says on once it is switched off", async () => {
   const e = engine();
   await e.connected();
   const read = ok(
@@ -567,7 +567,7 @@ await test("the share switch LinkedIn's form starts with on is read live: its ma
   assert.deepEqual(read.results.share, { attr: "", now: "false" });
 });
 
-await test("turns open to work on for recruiters only, its choice read as who sees it; turning it off is refused before anything opens", async () => {
+test("turns open to work on for recruiters only, its choice read as who sees it; turning it off is refused before anything opens", async () => {
   const e = engine();
   await e.connected();
   const on = ok(
@@ -613,7 +613,7 @@ await test("turns open to work on for recruiters only, its choice read as who se
   assert.notEqual(site.profile.open, null);
 });
 
-await test("features a link and a post, and removes a featured item", async () => {
+test("features a link and a post, and removes a featured item", async () => {
   const e = engine();
   await e.connected();
   const post = ok(
@@ -663,7 +663,7 @@ await test("features a link and a post, and removes a featured item", async () =
   assert.equal(site.profile.featured.has("3"), false);
 });
 
-await test("an allowed save meets a form that changed since the preview: NotAsAgreed, and nothing is removed", async () => {
+test("an allowed save meets a form that changed since the preview: NotAsAgreed, and nothing is removed", async () => {
   const e = engine();
   await e.connected();
   const input = { ...SEEN, id: "12", title: "Engineer" };
@@ -695,7 +695,7 @@ await test("an allowed save meets a form that changed since the preview: NotAsAg
   assert.equal(savesOf(e.runs).length, 1);
 });
 
-await test("a preview whose form shows another entry than the one named is NotAsAgreed before the person is asked", async () => {
+test("a preview whose form shows another entry than the one named is NotAsAgreed before the person is asked", async () => {
   const e = engine();
   await e.connected();
   const result = await e.go(
@@ -706,7 +706,7 @@ await test("a preview whose form shows another entry than the one named is NotAs
   assert.equal(site.profile.roles.has("12"), true);
 });
 
-await test("an allow for one headline never saves another", async () => {
+test("an allow for one headline never saves another", async () => {
   const e = engine();
   await e.connected();
   const before = site.profile.headline;
@@ -730,7 +730,7 @@ await test("an allow for one headline never saves another", async () => {
   assert.equal(site.profile.headline, before);
 });
 
-await test("Save acted and LinkedIn's form stayed open: the headline is read back and saved, an edit that cannot be read back is MaybeDone", async () => {
+test("Save acted and LinkedIn's form stayed open: the headline is read back and saved, an edit that cannot be read back is MaybeDone", async () => {
   const e = engine();
   await e.connected();
   const outcome = ok(
@@ -846,8 +846,7 @@ const UNALLOWED: readonly {
 ];
 
 for (const { mode, options, reason, what } of UNALLOWED) {
-  // oxlint-disable-next-line no-await-in-loop -- the cases share the stand-in's profile, one at a time
-  await test(`a save is refused with NeedsPersonApproval, and nothing is saved: ${what}`, async () => {
+  test(`a save is refused with NeedsPersonApproval, and nothing is saved: ${what}`, async () => {
     gate.clear();
     const e = engine();
     await e.connected();
@@ -876,7 +875,7 @@ for (const { mode, options, reason, what } of UNALLOWED) {
   });
 }
 
-await test("a form's hidden CSRF token and the page's CSRF meta tag read [withheld]; the worker needs neither, and saves still post the token", async () => {
+test("a form's hidden CSRF token and the page's CSRF meta tag read [withheld]; the worker needs neither, and saves still post the token", async () => {
   const e = engine();
   await e.connected();
   const read = ok(
@@ -926,7 +925,7 @@ const tagOf = (
     ? `${result.failure._tag}: ${result.failure.message}`
     : result._tag;
 
-await test("only the linkedin worker may act on LinkedIn in web-sessions", async () => {
+test("only the linkedin worker may act on LinkedIn in web-sessions", async () => {
   const shared = sharedState();
   const own = engine({ shared });
   const other = engine({ name: "another-worker", shared });
@@ -977,7 +976,7 @@ await test("only the linkedin worker may act on LinkedIn in web-sessions", async
   );
 });
 
-await test("LinkedIn's security check stops the run with NeedsPerson before anything is changed", async () => {
+test("LinkedIn's security check stops the run with NeedsPerson before anything is changed", async () => {
   const e = engine();
   await e.connected();
   const before = site.profile.headline;
@@ -1005,7 +1004,7 @@ await test("LinkedIn's security check stops the run with NeedsPerson before anyt
   assert.equal(site.profile.headline, before);
 });
 
-await test("LinkedIn's captcha is NeedsPerson captcha", async () => {
+test("LinkedIn's captcha is NeedsPerson captcha", async () => {
   const e = engine();
   await e.connected();
   const result = await e.go(
@@ -1027,4 +1026,7 @@ await test("LinkedIn's captcha is NeedsPerson captcha", async () => {
   );
 });
 
-await site.close();
+// After every test: Vitest runs top-level code while it collects the tests, before any runs.
+afterAll(async () => {
+  await site.close();
+});

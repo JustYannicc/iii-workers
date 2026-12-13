@@ -1,6 +1,7 @@
 // Taking this host's paths out of text: only real paths under known roots, once.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { cleanPaths, patternsFor } from "../src/host-paths.ts";
 
@@ -87,23 +88,23 @@ const cases: [string, string, typeof unix][] = [
   ],
 ];
 
-await test("only real paths under the worker's directory, the home directory or a dependency change", () => {
+test("only real paths under the worker's directory, the home directory or a dependency change", () => {
   for (const [input, expected, roots] of cases) {
     assert.equal(cleanPaths(input, roots), expected, input);
   }
 });
 
-await test("cleaning twice changes nothing", () => {
+test("cleaning twice changes nothing", () => {
   for (const [input, , roots] of cases) {
     const once = cleanPaths(input, roots);
     assert.equal(cleanPaths(once, roots), once, input);
   }
 });
 
-await test("a root too short to be specific is ignored", () => {
+test("a root too short to be specific is ignored", () => {
   assert.equal(cleanPaths("a/b /c/d", { cwd: "/", home: "/root" }), "a/b /c/d");
 });
 
-await test("the patterns for a pair of roots are compiled once, not for every string", () => {
+test("the patterns for a pair of roots are compiled once, not for every string", () => {
   assert.equal(patternsFor(unix), patternsFor({ ...unix }));
 });

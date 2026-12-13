@@ -442,7 +442,6 @@
   },
   "anti-slop/no-reflect-apply": {
     "packages/iii-effect-adapters/live/map-stream-backpressure.ts": 1,
-    "packages/iii-effect-adapters/tests/in-process-console.test.ts": 2,
     "workers/migros/stand-in/serve.ts": 1,
     "workers/zoho-people/live/hosts.ts": 3
   },
@@ -501,7 +500,6 @@
     "packages/iii-effect-adapters/src/stream.ts": 2,
     "packages/iii-effect-adapters/src/tool-gate.ts": 1,
     "packages/iii-effect-adapters/tests/in-process-codecs.test.ts": 1,
-    "packages/iii-effect-adapters/tests/in-process-console.test.ts": 2,
     "packages/iii-effect-adapters/tests/in-process-network.test.ts": 4,
     "packages/iii-effect-adapters/tests/key-value-store.test.ts": 1,
     "packages/iii-effect-adapters/tests/language-model.test.ts": 1,
@@ -797,7 +795,7 @@
     "packages/iii-effect-adapters/src/stream.ts": 1,
     "packages/iii-effect-adapters/src/tool-gate.ts": 3,
     "packages/iii-effect-adapters/src/tools.ts": 5,
-    "packages/iii-effect-adapters/tests/in-process-console.test.ts": 2,
+    "packages/iii-effect-adapters/tests/in-process-console.test.ts": 1,
     "packages/iii-effect-adapters/tests/lock.test.ts": 3,
     "packages/iii-effect-adapters/tests/schedule.test.ts": 1,
     "packages/iii-effect-adapters/tests/support/database.ts": 1,

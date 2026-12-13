@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
 import {
@@ -9,6 +8,7 @@ import {
   uiContent,
   UiAssetMissing,
 } from "iii-effect";
+import { test } from "vitest";
 
 import {
   AccountNotFound,
@@ -27,7 +27,7 @@ import { accountList, claudeSpent } from "./fixtures.ts";
 import { harness } from "./harness.ts";
 
 const SPENT = claudeSpent.auth_index;
-await test("turning an account off sends its file name and index to the proxy, and names it by label everywhere else", async () => {
+test("turning an account off sends its file name and index to the proxy, and names it by label everywhere else", async () => {
   const { eventsOf, run, seen } = harness({
     "auth-files": { body: accountList },
     "auth-files/status": { body: { status: "ok" } },
@@ -49,7 +49,7 @@ await test("turning an account off sends its file name and index to the proxy, a
   noFileNameOrCode(JSON.stringify(event));
 });
 
-await test("a refused write names the account by label and hides the host's paths, in the failure and the event", async () => {
+test("a refused write names the account by label and hides the host's paths, in the failure and the event", async () => {
   const { eventsOf, run } = harness({
     "auth-files": { body: accountList },
     "auth-files/status": {
@@ -72,7 +72,7 @@ await test("a refused write names the account by label and hides the host's path
   assert.ok(JSON.stringify(event).includes("claude-aaaaaa"));
 });
 
-await test("scrubbing keeps the words and replaces paths, the file name and one-time codes", () => {
+test("scrubbing keeps the words and replaces paths, the file name and one-time codes", () => {
   const account = { file: "claude-spent.json", label: "claude-aaaaaa" };
   assert.equal(
     scrubReason(
@@ -108,7 +108,7 @@ await test("scrubbing keeps the words and replaces paths, the file name and one-
   );
 });
 
-await test("removing an account deletes it by name, never all of them", async () => {
+test("removing an account deletes it by name, never all of them", async () => {
   const { run, seen } = harness({
     "auth-files": { body: accountList },
   });
@@ -121,7 +121,7 @@ await test("removing an account deletes it by name, never all of them", async ()
   assert.equal(remove?.url.searchParams.has("all"), false);
 });
 
-await test("an account the proxy does not list fails before anything is written", async () => {
+test("an account the proxy does not list fails before anything is written", async () => {
   const { run, seen } = harness({ "auth-files": { body: accountList } });
   const result = await run(
     call(setEnabled, { enabled: true, index: "ffffff0000000000" })
@@ -132,7 +132,7 @@ await test("an account the proxy does not list fails before anything is written"
   assert.ok(seen.every(({ method }) => method === "GET"));
 });
 
-await test("an account listed without a file name is not found, and no DELETE is sent", async () => {
+test("an account listed without a file name is not found, and no DELETE is sent", async () => {
   const { run, seen } = harness({
     "auth-files": {
       body: { ...accountList, files: [{ ...claudeSpent, name: "" }] },
@@ -148,7 +148,7 @@ await test("an account listed without a file name is not found, and no DELETE is
   );
 });
 
-await test("the console asset function serves only its two assets", async () => {
+test("the console asset function serves only its two assets", async () => {
   const layer = consolePage(new URL("../ui/dist/", import.meta.url)).pipe(
     Layer.provideMerge(testLayer({ name: "gateway" }))
   );
@@ -163,7 +163,7 @@ await test("the console asset function serves only its two assets", async () => 
   assert.equal(result.failure.path, "gateway/other.js");
 });
 
-await test("an account's last error leaves the worker without the host's paths or its file name", async () => {
+test("an account's last error leaves the worker without the host's paths or its file name", async () => {
   const { run } = harness({
     "auth-files": {
       body: {

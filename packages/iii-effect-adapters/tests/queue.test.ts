@@ -1,11 +1,11 @@
 // The work queue without an engine: stand-ins for the queue worker's functions record what the
 // adapter sends, and the consumer is called the way the queue worker delivers a message.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
+import { test } from "vitest";
 
 import { define, defineQueue } from "../src/queue.ts";
 import { loseAnswer } from "./support/lost-answer.ts";
@@ -86,7 +86,7 @@ const run = async <A, E>(
   return { result, sent };
 };
 
-await test("enqueue encodes the message and stores it for the consumer function", async () => {
+test("enqueue encodes the message and stores it for the consumer function", async () => {
   const { result, sent } = await run(
     Layer.empty,
     orders.enqueue({ at: new Date("2026-12-04T10:00:00Z"), n: 7 })
@@ -103,7 +103,7 @@ await test("enqueue encodes the message and stores it for the consumer function"
 
 // The queue worker stores the message, then its answer is lost: the caller is told TIMEOUT and
 // gets no receipt, nothing sends it again, and the queue holds it once.
-await test("an enqueue or define whose answer was lost fails with TIMEOUT, sent once, and stays applied", async () => {
+test("an enqueue or define whose answer was lost fails with TIMEOUT, sent once, and stays applied", async () => {
   const enqueued = loseAnswer("engine::queue::enqueue");
   const lost = await run(
     Layer.empty,
@@ -125,7 +125,7 @@ await test("an enqueue or define whose answer was lost fails with TIMEOUT, sent 
   assert.equal(unanswered.sent.define.length, 1);
 });
 
-await test("consume defines the queue with its config and hands the handler a decoded message", async () => {
+test("consume defines the queue with its config and hands the handler a decoded message", async () => {
   const handled: (typeof Order.Type)[] = [];
   const consumer = orders.consume((order) =>
     Effect.sync(() => {
@@ -155,7 +155,7 @@ await test("consume defines the queue with its config and hands the handler a de
   });
 });
 
-await test("a failing handler fails the delivery, so the queue retries it", async () => {
+test("a failing handler fails the delivery, so the queue retries it", async () => {
   const consumer = orders.consume((order) => new Rejected({ n: order.n }));
   const { result } = await run(
     consumer,
@@ -166,7 +166,7 @@ await test("a failing handler fails the delivery, so the queue retries it", asyn
   assert.equal(result.failure.n, 3);
 });
 
-await test("a queue for an existing contract delivers that contract's input", async () => {
+test("a queue for an existing contract delivers that contract's input", async () => {
   const contract = defineFunction({
     description: "Ships.",
     id: "test-ship::run",

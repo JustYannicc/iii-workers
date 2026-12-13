@@ -2,7 +2,6 @@
 // serveHttpApi without an engine: each endpoint function is called with the payload the http
 // worker sends (as `engine::functions::info http::on-request` describes it on iii 0.27.1).
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   Cause,
@@ -26,6 +25,7 @@ import {
 import { call, defineFunction } from "iii-effect";
 import type { TestLayerOptions } from "iii-effect";
 import { InputStream, OutputStream } from "iii-sdk";
+import { test } from "vitest";
 
 import {
   httpApiRoutes,
@@ -130,7 +130,7 @@ const json = { "content-type": "application/json" };
 const format = (input: Schema.Top) =>
   JSON.stringify(Schema.toJsonSchemaDocument(input).schema);
 
-await test("a GET with a path parameter answers the handler's JSON", async () => {
+test("a GET with a path parameter answers the handler's JSON", async () => {
   const answer = await run(
     call(
       endpoint("shop::items-get-item"),
@@ -142,7 +142,7 @@ await test("a GET with a path parameter answers the handler's JSON", async () =>
   assert.ok(answer?.headers.includes("content-type: application/json"));
 });
 
-await test("a POST body arrives as the exact bytes and is decoded by the endpoint's schema", async () => {
+test("a POST body arrives as the exact bytes and is decoded by the endpoint's schema", async () => {
   const bytes = JSON.stringify({ name: "tea", quantity: 2 });
   const answer = await run(
     call(
@@ -158,7 +158,7 @@ await test("a POST body arrives as the exact bytes and is decoded by the endpoin
   assert.deepEqual(JSON.parse(answer?.body ?? ""), { id: "new", name: "tea" });
 });
 
-await test("a bad body is the API's own 400, as a successful invocation", async () => {
+test("a bad body is the API's own 400, as a successful invocation", async () => {
   const answer = await run(
     call(
       endpoint("shop::items-create"),
@@ -171,7 +171,7 @@ await test("a bad body is the API's own 400, as a successful invocation", async 
   assert.equal(answer?.status_code, 400);
 });
 
-await test("a typed error answers with the status its schema declares", async () => {
+test("a typed error answers with the status its schema declares", async () => {
   const answer = await run(
     call(
       endpoint("shop::items-get-item"),
@@ -185,7 +185,7 @@ await test("a typed error answers with the status its schema declares", async ()
   });
 });
 
-await test("a defect fails the invocation", async () => {
+test("a defect fails the invocation", async () => {
   const failure = await run(
     Effect.flip(call(endpoint("shop::items-crash"), request("GET", "/crash")))
   );
@@ -193,7 +193,7 @@ await test("a defect fails the invocation", async () => {
   assert.match(failure.message, /boom/u);
 });
 
-await test("an SSE answer is streamed to the response channel", async () => {
+test("an SSE answer is streamed to the response channel", async () => {
   const chunks: Uint8Array[] = [];
   const response = OutputStream.to(
     new WritableStream<Uint8Array>({
@@ -210,7 +210,7 @@ await test("an SSE answer is streamed to the response channel", async () => {
   assert.match(text, /data: 1\n\n.*data: 2\n\n.*data: 3\n\n/su);
 });
 
-await test("each endpoint is one http::on-request observer, its method and :name path, under a stable id", async () => {
+test("each endpoint is one http::on-request observer, its method and :name path, under a stable id", async () => {
   const seen: Observer[] = [];
   await Effect.runPromise(Effect.provide(Effect.void, served(seen)));
   assert.deepEqual(seen, [
@@ -261,7 +261,7 @@ const collect = () => {
   return { bytes: () => Buffer.concat(chunks), response };
 };
 
-await test("text in a charset other than UTF-8 goes back byte for byte, through the response stream", async () => {
+test("text in a charset other than UTF-8 goes back byte for byte, through the response stream", async () => {
   const latin1 = Uint8Array.from([0x63, 0x61, 0x66, 0xe9]);
   const { bytes, response } = collect();
   const answer = await Effect.runPromise(
@@ -276,7 +276,7 @@ await test("text in a charset other than UTF-8 goes back byte for byte, through 
   assert.deepEqual(new Uint8Array(bytes()), latin1);
 });
 
-await test("a buffered answer keeps every Set-Cookie", async () => {
+test("a buffered answer keeps every Set-Cookie", async () => {
   const answer = await Effect.runPromise(
     reply(
       HttpServerResponse.text("ok").pipe(
@@ -294,7 +294,7 @@ await test("a buffered answer keeps every Set-Cookie", async () => {
 
 // The http worker takes a segment that starts with `:` as a parameter and every other segment
 // literally, so `/v1/user-:id` would never match a request.
-await test("a path the http worker cannot route stops the layer when it is built", async () => {
+test("a path the http worker cannot route stops the layer when it is built", async () => {
   for (const path of ["/files/*", "/users/user-:id"] as const) {
     const Wild = HttpApi.make("wild").add(
       HttpApiGroup.make("files").add(
@@ -320,7 +320,7 @@ await test("a path the http worker cannot route stops the layer when it is built
   }
 });
 
-await test("request_format of a recursive payload ends", () => {
+test("request_format of a recursive payload ends", () => {
   interface Node {
     readonly children: readonly Node[];
     readonly name: string;
@@ -341,7 +341,7 @@ await test("request_format of a recursive payload ends", () => {
   assert.match(format(plant?.input ?? HttpRequest), /"body":\{.*"children"/u);
 });
 
-await test("function ids are <prefix>::<group>-<endpoint> and request_format documents the endpoint", () => {
+test("function ids are <prefix>::<group>-<endpoint> and request_format documents the endpoint", () => {
   const routes = httpApiRoutes(Api, { prefix: "shop" });
   assert.deepEqual(
     routes.map((route) => route.id),
@@ -364,7 +364,7 @@ await test("function ids are <prefix>::<group>-<endpoint> and request_format doc
   assert.match(createFormat, /"required":\["name","quantity"\]/u);
 });
 
-await test("the app's server span sits under the invocation's span, whatever traceparent the request carried", async () => {
+test("the app's server span sits under the invocation's span, whatever traceparent the request carried", async () => {
   const CLIENT_TRACE = "0af7651916cd43dd8448eb211c80319c";
   const route = {
     description: "Where the request's span sits.",

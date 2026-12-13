@@ -1,6 +1,7 @@
 // The words of "Where new conversations go", from made-up results of gateway::balance::explain.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import {
   proxyWeightText,
@@ -25,7 +26,7 @@ const account = (fields: Partial<BalanceAccount>): BalanceAccount => ({
   ...fields,
 });
 
-await test("each account's reason reads in plain words", () => {
+test("each account's reason reads in plain words", () => {
   assert.equal(
     reasonText(account({ left: 0.2, resetsAt: in_(1) }), false, NOW, when),
     "20% left, resets in 1h: most of the new conversations"
@@ -67,7 +68,7 @@ await test("each account's reason reads in plain words", () => {
   );
 });
 
-await test("the account list's current weight takes precedence over the last balance run", () => {
+test("the account list's current weight takes precedence over the last balance run", () => {
   const last = account({ proxyWeight: 86 });
   assert.equal(proxyWeightText(last, { weight: 12 }), "weight 12");
   assert.equal(proxyWeightText(last, {}), "weight 1");
@@ -85,7 +86,7 @@ const vendor = (fields: Partial<BalanceVendor>): BalanceVendor => ({
   ...fields,
 });
 
-await test("when and why it was worked out", () => {
+test("when and why it was worked out", () => {
   assert.equal(
     workedOutText(vendor({}), NOW, when),
     "Worked out 5 min ago, after a turn"

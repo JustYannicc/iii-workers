@@ -3,7 +3,6 @@
 // HttpApi and router middleware, a websocket upgrade, and repeated query keys and headers. Each
 // endpoint function is called with the payload the http worker sends.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { NodeServices } from "@effect/platform-node";
 import { Context, Effect, Exit, Layer, Redacted, Schema, Stream } from "effect";
@@ -24,6 +23,7 @@ import {
 } from "effect/http-api";
 import { call, defineFunction } from "iii-effect";
 import { InputStream } from "iii-sdk";
+import { test } from "vitest";
 
 import {
   HttpReply,
@@ -127,7 +127,7 @@ const uploads = serveHttpApi(Uploads, { prefix: "uploads" }).pipe(
   Layer.provide(UploadsLive)
 );
 
-await test("a streamed multipart body (asMultipartStream) reaches the handler part by part, with nothing added", async () => {
+test("a streamed multipart body (asMultipartStream) reaches the handler part by part, with nothing added", async () => {
   const answer = await Effect.runPromise(
     call(endpoint("uploads::files-streamed"), formRequest("/streamed")).pipe(
       Effect.provide(uploads.pipe(Layer.provideMerge(testWorker())))
@@ -140,7 +140,7 @@ await test("a streamed multipart body (asMultipartStream) reaches the handler pa
   ]);
 });
 
-await test("a buffered multipart body (asMultipart) needs a FileSystem in the layer: without one the invocation fails", async () => {
+test("a buffered multipart body (asMultipart) needs a FileSystem in the layer: without one the invocation fails", async () => {
   const exit = await Effect.runPromiseExit(
     call(endpoint("uploads::files-buffered"), formRequest("/buffered")).pipe(
       Effect.provide(uploads.pipe(Layer.provideMerge(testWorker())))
@@ -218,7 +218,7 @@ const whoami = async (authorization: string | undefined) =>
     )
   );
 
-await test("an HttpApiMiddleware security middleware runs inside the invocation: its refusal is an answer, its service reaches the handler", async () => {
+test("an HttpApiMiddleware security middleware runs inside the invocation: its refusal is an answer, its service reaches the handler", async () => {
   const refused = await whoami(undefined);
   assert.equal(refused?.status_code, 401);
   assert.match(refused?.body ?? "", /Unauthorized/u);
@@ -227,7 +227,7 @@ await test("an HttpApiMiddleware security middleware runs inside the invocation:
   assert.equal(JSON.parse(allowed?.body ?? ""), "ana");
 });
 
-await test("HttpRouter middleware, a route's own and a global one, shapes the answer served through the http worker", async () => {
+test("HttpRouter middleware, a route's own and a global one, shapes the answer served through the http worker", async () => {
   const RouteMiddleware = HttpRouter.middleware((httpEffect) =>
     httpEffect.pipe(
       Effect.map(HttpServerResponse.setHeader("x-route", "route"))
@@ -274,7 +274,7 @@ const echoRoute = (id: string, path: string) => ({
   path,
 });
 
-await test("a websocket upgrade cannot happen: the request the adapter builds fails `upgrade`, which the app answers with 400", async () => {
+test("a websocket upgrade cannot happen: the request the adapter builds fails `upgrade`, which the app answers with 400", async () => {
   const app = HttpRouter.add(
     "GET",
     "/socket",
@@ -301,7 +301,7 @@ await test("a websocket upgrade cannot happen: the request the adapter builds fa
   assert.equal(answer?.status_code, 400);
 });
 
-await test("repeated query keys and headers, when the payload carries them as lists, reach the app repeated", async () => {
+test("repeated query keys and headers, when the payload carries them as lists, reach the app repeated", async () => {
   const app = HttpRouter.add(
     "GET",
     "/echo",

@@ -1,11 +1,11 @@
 // An account's change is raised once; when the raise is refused or fails, the call's wide event
 // says why instead of the change being lost without a word.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { saveAccount } from "../src/records.ts";
@@ -18,7 +18,7 @@ const save = defineFunction({
   output: Schema.Struct({}),
 });
 
-await test("an on-changed that cannot be raised leaves its reason on the call's wide event", async () => {
+test("an on-changed that cannot be raised leaves its reason on the call's wide event", async () => {
   const events: WideEvent[] = [];
   // No on-changed is served on this worker, so the raise fails as a refused one would.
   const worker = serve(

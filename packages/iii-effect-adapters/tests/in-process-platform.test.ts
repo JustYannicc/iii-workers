@@ -2,7 +2,6 @@
 // `testLayer`: what they do, and what is left once an invocation or the worker ends.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { test } from "node:test";
 
 import { NodeServices } from "@effect/platform-node";
 import {
@@ -24,6 +23,7 @@ import {
   implement,
   serve,
 } from "iii-effect";
+import { test } from "vitest";
 
 import { alive, eventOf, runServed } from "./support/in-process-served.ts";
 import { untilAsync } from "./support/wait.ts";
@@ -76,7 +76,7 @@ const fileRoundTripLive = implement(fileRoundTrip, ({ text }) =>
   }).pipe(Effect.orDie)
 );
 
-await test("FileSystem and Path read, write, glob and watch a temporary directory in a handler, removed when the invocation ends", async () => {
+test("FileSystem and Path read, write, glob and watch a temporary directory in a handler, removed when the invocation ends", async () => {
   const { events, exit } = await runServed(
     serve(fileRoundTripLive).pipe(Layer.provide(NodeServices.layer)),
     call(fileRoundTrip, { text: "hello" })
@@ -114,7 +114,7 @@ const linesLive = implement(lines, ({ count }) =>
   }).pipe(Effect.orDie)
 );
 
-await test("ChildProcessSpawner streams a child's stdout inside a handler", async () => {
+test("ChildProcessSpawner streams a child's stdout inside a handler", async () => {
   const { exit } = await runServed(
     serve(linesLive).pipe(Layer.provide(NodeServices.layer)),
     call(lines, { count: 3 })
@@ -157,7 +157,7 @@ const spawnWorker = (
   release: Deferred.Deferred<undefined>
 ) => serve(spawnLive(pid, release)).pipe(Layer.provide(NodeServices.layer));
 
-await test("a child spawned in a handler is killed when its invocation returns", async () => {
+test("a child spawned in a handler is killed when its invocation returns", async () => {
   const pid = Deferred.makeUnsafe<number>();
   const release = Deferred.makeUnsafe<undefined>();
   const { exit } = await runServed(
@@ -169,7 +169,7 @@ await test("a child spawned in a handler is killed when its invocation returns",
   assert.equal(alive(exit.value.pid), false);
 });
 
-await test("a child of a running invocation is killed when the worker stops", async () => {
+test("a child of a running invocation is killed when the worker stops", async () => {
   const pid = Deferred.makeUnsafe<number>();
   const release = Deferred.makeUnsafe<undefined>();
   const { events, exit } = await runServed(
@@ -187,7 +187,7 @@ await test("a child of a running invocation is killed when the worker stops", as
   assert.equal(eventOf(events, spawnIn.id).outcome, "interrupted");
 });
 
-await test("a caller that gives up does not stop the invocation or its child (testLayer)", async () => {
+test("a caller that gives up does not stop the invocation or its child (testLayer)", async () => {
   const pid = Deferred.makeUnsafe<number>();
   const release = Deferred.makeUnsafe<undefined>();
   let child = 0;
@@ -213,7 +213,7 @@ await test("a caller that gives up does not stop the invocation or its child (te
   );
 });
 
-await test("a child spawned in a worker-level layer is killed when the layer closes", async () => {
+test("a child spawned in a worker-level layer is killed when the layer closes", async () => {
   let child = 0;
   const holder = Layer.effectDiscard(
     Effect.gen(function* spawnForWorker() {

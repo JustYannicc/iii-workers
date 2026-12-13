@@ -1,7 +1,6 @@
 // Schedule, Effect.retry and Effect.sleep in a served worker, with no engine: a retry policy lives
 // and dies with its invocation, and neither a Schedule nor a sleep outlives the worker's process.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Exit, Fiber, Layer, Schedule, Schema, Scope } from "effect";
 import type { Context } from "effect";
@@ -16,6 +15,7 @@ import {
   serve,
 } from "iii-effect";
 import type { IIIWorker, MemoryState } from "iii-effect";
+import { test } from "vitest";
 
 import { advanceUntil, testWorker } from "./support/test-worker.ts";
 import { until } from "./support/wait.ts";
@@ -65,7 +65,7 @@ const start = <A>(layer: Layer.Layer<A>) =>
     return { context, scope };
   });
 
-await test("a retry inside an invocation ends with it: the caller gets the typed failure, and the next call starts again", async () => {
+test("a retry inside an invocation ends with it: the caller gets the typed failure, and the next call starts again", async () => {
   const attempts: number[] = [];
   const events: WideEvent[] = [];
   let attempt = 0;
@@ -130,7 +130,7 @@ await test("a retry inside an invocation ends with it: the caller gets the typed
   );
 });
 
-await test("a repeated Schedule cut off by a stop starts from its first step in the next process, and nothing was saved", async () => {
+test("a repeated Schedule cut off by a stop starts from its first step in the next process, and nothing was saved", async () => {
   const runs: { process: number; at: number }[] = [];
   const state = memoryState();
   const sent: string[] = [];
@@ -194,7 +194,7 @@ await test("a repeated Schedule cut off by a stop starts from its first step in 
   );
 });
 
-await test("an Effect.sleep in a handler dies with its worker: the caller is told, and the next worker never wakes it", async () => {
+test("an Effect.sleep in a handler dies with its worker: the caller is told, and the next worker never wakes it", async () => {
   const woke: number[] = [];
   const state = memoryState();
   const sent: string[] = [];

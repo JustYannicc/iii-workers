@@ -1,9 +1,9 @@
 // The reading and writing functions on a test worker with connect standing in: what they ask
 // connect to send, and what they make of Audible's answers. No engine, no Audible.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   addPlusTitle,
@@ -31,7 +31,7 @@ import {
 } from "../src/contracts.ts";
 import { product, spendingWhenRules, standIn } from "./fixtures.ts";
 
-await test("the library comes back as books with their progress, the summary as plain text", async () => {
+test("the library comes back as books with their progress, the summary as plain text", async () => {
   const { run, sent } = standIn({
     body: {
       items: [
@@ -88,7 +88,7 @@ await test("the library comes back as books with their progress, the summary as 
   );
 });
 
-await test("positions leave out a book never opened", async () => {
+test("positions leave out a book never opened", async () => {
   const { run, sent } = standIn({
     body: {
       asin_last_position_heard_annots: [
@@ -120,7 +120,7 @@ await test("positions leave out a book never opened", async () => {
   ]);
 });
 
-await test("a search sends the words, the sort and the page, and gives each title's price and credit", async () => {
+test("a search sends the words, the sort and the page, and gives each title's price and credit", async () => {
   const { run, sent } = standIn({
     body: {
       products: [
@@ -158,14 +158,14 @@ await test("a search sends the words, the sort and the page, and gives each titl
   assert.equal(result.success.products[0]?.in_plus_catalog, true);
 });
 
-await test("a search with nothing to search for is refused before anything is sent", async () => {
+test("a search with nothing to search for is refused before anything is sent", async () => {
   const { run, sent } = standIn({ body: {}, status: 200 });
   const result = await run(call(searchCatalog, { page: 1 }));
   assert.equal(result._tag, "Failure");
   assert.equal(sent.length, 0);
 });
 
-await test("a title says whether the person owns it: the library's 404 means no", async () => {
+test("a title says whether the person owns it: the library's 404 means no", async () => {
   const { run } = standIn((sent) =>
     sent.path.startsWith("/1.0/library/")
       ? { body: { message: "Not found" }, status: 404 }
@@ -177,7 +177,7 @@ await test("a title says whether the person owns it: the library's 404 means no"
   assert.equal(result.success.price?.on_sale, true);
 });
 
-await test("the wishlist counts pages from 0 at Audible and from 1 here", async () => {
+test("the wishlist counts pages from 0 at Audible and from 1 here", async () => {
   const { run, sent } = standIn({
     body: { products: [product("B000000005")], total_results: 1 },
     status: 200,
@@ -188,7 +188,7 @@ await test("the wishlist counts pages from 0 at Audible and from 1 here", async 
   assert.equal(result.success.items[0]?.asin, "B000000005");
 });
 
-await test("adding and removing a wishlist title are safe to repeat", async () => {
+test("adding and removing a wishlist title are safe to repeat", async () => {
   const added = standIn({
     body: { message: "Item already exists in the wishlist" },
     status: 400,
@@ -212,7 +212,7 @@ await test("adding and removing a wishlist title are safe to repeat", async () =
   );
 });
 
-await test("the account says its store and membership, and no credit balance it cannot know", async () => {
+test("the account says its store and membership, and no credit balance it cannot know", async () => {
   const { run, sent } = standIn({
     body: {
       account: {
@@ -243,7 +243,7 @@ await test("the account says its store and membership, and no credit balance it 
   });
 });
 
-await test("orders keep pre-orders apart, in either way Audible marks them", async () => {
+test("orders keep pre-orders apart, in either way Audible marks them", async () => {
   const { run } = standIn({
     body: {
       orders: [
@@ -276,7 +276,7 @@ await test("orders keep pre-orders apart, in either way Audible marks them", asy
   );
 });
 
-await test("bookmarks refuse, naming the route that will serve them, and send nothing", async () => {
+test("bookmarks refuse, naming the route that will serve them, and send nothing", async () => {
   const { run, sent } = standIn({ body: {}, status: 200 });
   const marks = await run(call(listBookmarks, { asin: "B000000001" }));
   assert.ok(marks._tag === "Failure" && marks.failure instanceof NotOffered);
@@ -284,7 +284,7 @@ await test("bookmarks refuse, naming the route that will serve them, and send no
   assert.equal(sent.length, 0);
 });
 
-await test("setting a position and collections refuse, naming their route, and send nothing", async () => {
+test("setting a position and collections refuse, naming their route, and send nothing", async () => {
   const { run, sent } = standIn(
     { body: {}, status: 200 },
     spendingWhenRules("continue")
@@ -305,7 +305,7 @@ await test("setting a position and collections refuse, naming their route, and s
   assert.equal(sent.length, 0);
 });
 
-await test("marking finished, rating and Plus titles refuse, naming their route, and send nothing", async () => {
+test("marking finished, rating and Plus titles refuse, naming their route, and send nothing", async () => {
   const { run, sent } = standIn(
     { body: {}, status: 200 },
     spendingWhenRules("continue")
@@ -324,7 +324,7 @@ await test("marking finished, rating and Plus titles refuse, naming their route,
   assert.equal(sent.length, 0);
 });
 
-await test("creating and emptying collections and statistics refuse, naming their route, and send nothing", async () => {
+test("creating and emptying collections and statistics refuse, naming their route, and send nothing", async () => {
   const { run, sent } = standIn({ body: {}, status: 200 });
   const results = [
     await run(call(createCollection, { name: "To read" })),

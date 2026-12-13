@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
+import { test, vi } from "vitest";
 
 import { Recording } from "../src/handlers.ts";
 import type { Counts } from "../src/intake.ts";
@@ -131,7 +131,7 @@ const started = (
     }
   });
 
-await test("the recorder thread starts with the settings, reports its counts, and is stopped at the end", async () => {
+test("the recorder thread starts with the settings, reports its counts, and is stopped at the end", async () => {
   const threads = fakeThreads({ stops: true });
   const seen = await Effect.runPromise(
     Effect.gen(function* running() {
@@ -170,9 +170,11 @@ await test("the recorder thread starts with the settings, reports its counts, an
   assert.equal(life?.terminated, false);
 });
 
-await test("a recorder that ends by itself is started again, and its old counts are not shown", async (t) => {
-  t.mock.method(console, "error", () => {
-    // The restart is said on stderr.
+test("a recorder that ends by itself is started again, and its old counts are not shown", async (t) => {
+  // The restart is said on stderr; watched, not replaced.
+  const said = vi.spyOn(console, "error");
+  t.onTestFinished(() => {
+    said.mockRestore();
   });
   const threads = fakeThreads({ stops: true });
   const counts = await Effect.runPromise(
@@ -206,9 +208,11 @@ await test("a recorder that ends by itself is started again, and its old counts 
   assert.equal(threads.started[1]?.told.at(-1)?.type, "stop");
 });
 
-await test("an error in the thread does not end the worker", async (t) => {
-  const said = t.mock.method(console, "error", () => {
-    // Quiet.
+test("an error in the thread does not end the worker", async (t) => {
+  // Watched, not replaced: the error still reaches stderr.
+  const said = vi.spyOn(console, "error");
+  t.onTestFinished(() => {
+    said.mockRestore();
   });
   const threads = fakeThreads({ stops: true });
   await Effect.runPromise(
@@ -219,5 +223,5 @@ await test("an error in the thread does not end the worker", async (t) => {
       yield* pause(5);
     }).pipe(Effect.provide(layerOf(threads.start)))
   );
-  assert.match(String(said.mock.calls[0]?.arguments[0]), /out of memory/u);
+  assert.match(String(said.mock.calls[0]?.[0]), /out of memory/u);
 });

@@ -3,13 +3,14 @@
 // with payloads on, where the helpers patch it.
 import "../src/private.ts";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { greetThroughLayer } from "./engine-stand-in.ts";
 
 const original = globalThis.fetch;
 
-await test("with payloads off, the running layer leaves fetch unpatched", async () => {
+test("with payloads off, the running layer leaves fetch unpatched", async () => {
   const { answer } = await greetThroughLayer(() =>
     globalThis.fetch === original ? "unpatched" : "patched"
   );

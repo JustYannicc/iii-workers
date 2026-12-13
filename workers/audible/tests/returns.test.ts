@@ -3,12 +3,12 @@
 // of exactly its facts, spends that approval once, and confirms only while the pages show exactly
 // the purchase and refund the person approved.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { getAccount, request } from "connect/contracts";
 import { Effect, Layer } from "effect";
 import { call, implement, serve } from "iii-effect";
 import { engineInfo } from "person-approval/testing";
+import { test } from "vitest";
 import { withWebSessions } from "web-sessions/testing";
 import type { SiteRequest } from "web-sessions/testing";
 
@@ -179,7 +179,7 @@ const previewed = async (page = audible()) => {
   return { h, input: shown.success, page };
 };
 
-await test("the credit balance is read off the account's credits page", async () => {
+test("the credit balance is read off the account's credits page", async () => {
   const page = audible();
   const h = await engine(page);
   const result = await h.run(call(getCredits, {}), asAgent);
@@ -192,7 +192,7 @@ await test("the credit balance is read off the account's credits page", async ()
   await h.close();
 });
 
-await test("a preview opens the form and reads the purchase and refund, and returns nothing", async () => {
+test("a preview opens the form and reads the purchase and refund, and returns nothing", async () => {
   const { h, input, page } = await previewed();
   assert.deepEqual(input, {
     account: ACCOUNT,
@@ -206,7 +206,7 @@ await test("a preview opens the form and reads the purchase and refund, and retu
   await h.close();
 });
 
-await test("a return no person approved clicks nothing", async () => {
+test("a return no person approved clicks nothing", async () => {
   const { h, input, page } = await previewed();
   const asked = h.seen.length;
   const result = await h.run(call(returnBook, input, fromSession), asAgent);
@@ -216,7 +216,7 @@ await test("a return no person approved clicks nothing", async () => {
   await h.close();
 });
 
-await test("a return the person approved goes through once", async () => {
+test("a return the person approved goes through once", async () => {
   const { h, input, page } = await previewed();
   gate.allow(returnBook, input, "s_1");
   const first = await h.run(call(returnBook, input, fromSession), asAgent);
@@ -236,7 +236,7 @@ await test("a return the person approved goes through once", async () => {
   await h.close();
 });
 
-await test("a hold, a standing allow or mode full returns nothing: only a person's allow leaves a receipt", async () => {
+test("a hold, a standing allow or mode full returns nothing: only a person's allow leaves a receipt", async () => {
   const { h, input, page } = await previewed();
   for (const mode of ["hold", "allow_rule", "grant", "full"] as const) {
     gate.decide(mode, "s_1", returnBook.id, input);
@@ -247,7 +247,7 @@ await test("a hold, a standing allow or mode full returns nothing: only a person
   await h.close();
 });
 
-await test("a refund that moved between the preview and the return clicks nothing", async () => {
+test("a refund that moved between the preview and the return clicks nothing", async () => {
   const { h, input, page } = await previewed();
   gate.allow(returnBook, input, "s_1");
   page.amount = "2";
@@ -260,7 +260,7 @@ await test("a refund that moved between the preview and the return clicks nothin
   await h.close();
 });
 
-await test("an account the person did not approve is refused before anything is clicked", async () => {
+test("an account the person did not approve is refused before anything is clicked", async () => {
   const { h, input, page } = await previewed();
   gate.allow(returnBook, input, "s_1");
   const other = { ...input, account: "work" };
@@ -270,7 +270,7 @@ await test("an account the person did not approve is refused before anything is 
   await h.close();
 });
 
-await test("a title the person did not see is refused before anything is clicked", async () => {
+test("a title the person did not see is refused before anything is clicked", async () => {
   const { h, input, page } = await previewed();
   const named = { ...input, title: "The Loud Harbour" };
   gate.allow(returnBook, named, "s_1");
@@ -283,7 +283,7 @@ await test("a title the person did not see is refused before anything is clicked
   await h.close();
 });
 
-await test("a second refund amount that reads differently is PageChanged", async () => {
+test("a second refund amount that reads differently is PageChanged", async () => {
   gate.clear();
   const page: Audible = { ...audible(), otherAmount: "9" };
   const h = await engine(page);
@@ -299,7 +299,7 @@ await test("a second refund amount that reads differently is PageChanged", async
   await h.close();
 });
 
-await test("an unreadable confirmation with the book gone from the library is a return", async () => {
+test("an unreadable confirmation with the book gone from the library is a return", async () => {
   const { h, input, page } = await previewed();
   page.confirmation = null;
   gate.allow(returnBook, input, "s_1");
@@ -310,7 +310,7 @@ await test("an unreadable confirmation with the book gone from the library is a 
   await h.close();
 });
 
-await test("an unreadable confirmation with the book still in the library stays MaybeDone", async () => {
+test("an unreadable confirmation with the book still in the library stays MaybeDone", async () => {
   const { h, input, page } = await previewed();
   page.confirmation = null;
   page.removes = false;
@@ -324,7 +324,7 @@ await test("an unreadable confirmation with the book still in the library stays 
   await h.close();
 });
 
-await test("a confirmation naming another refund than the approved one is reported", async () => {
+test("a confirmation naming another refund than the approved one is reported", async () => {
   const { h, input, page } = await previewed();
   page.confirmation = "The Quiet Harbour was returned. EUR 9.95 was refunded.";
   gate.allow(returnBook, input, "s_1");
@@ -334,7 +334,7 @@ await test("a confirmation naming another refund than the approved one is report
   await h.close();
 });
 
-await test("what the person reads names the title and ASIN, the account, what leaves and what comes back", async () => {
+test("what the person reads names the title and ASIN, the account, what leaves and what comes back", async () => {
   const h = await engine(audible());
   const result = await h.run(
     call(describeReturn, {
@@ -357,7 +357,7 @@ await test("what the person reads names the title and ASIN, the account, what le
   await h.close();
 });
 
-await test("a store not served on the web is UnknownSite, and nothing runs", async () => {
+test("a store not served on the web is UnknownSite, and nothing runs", async () => {
   const { run } = standIn(
     { body: {}, status: 200 },
     Layer.empty,

@@ -2,9 +2,9 @@
 // The decision is on the address a value resolves to, so every way of writing "every interface"
 // and every LAN or tailnet address is beyond loopback.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
+import { test } from "vitest";
 
 import { isLoopback, listenAt } from "../src/listen.ts";
 import { listeningOf, restartDelay } from "../src/server.ts";
@@ -21,7 +21,7 @@ const decideAll = async (values: readonly string[], beyondAllowed: boolean) =>
     values.map(async (value) => await decide(value, 27_701, beyondAllowed))
   );
 
-await test("unset, the server listens on loopback at the account's port", async () => {
+test("unset, the server listens on loopback at the account's port", async () => {
   assert.deepEqual(await decide("", 27_701, false), {
     _tag: "Listen",
     beyondLoopback: false,
@@ -30,7 +30,7 @@ await test("unset, the server listens on loopback at the account's port", async 
   });
 });
 
-await test("a port below 1024 stays stopped, whether the account's or named", async () => {
+test("a port below 1024 stays stopped, whether the account's or named", async () => {
   const cases = [
     ["", 443],
     ["127.0.0.1:443", 27_701],
@@ -46,7 +46,7 @@ await test("a port below 1024 stays stopped, whether the account's or named", as
   }
 });
 
-await test("a value that is not HOST:PORT stays stopped", async () => {
+test("a value that is not HOST:PORT stays stopped", async () => {
   const values = [
     "localhost",
     "127.0.0.1",
@@ -101,7 +101,7 @@ const BEYOND = [
   "8.8.8.8:27701",
 ];
 
-await test("loopback, written any way, listens without the second word", async () => {
+test("loopback, written any way, listens without the second word", async () => {
   const decided = await decideAll(LOOPBACK, false);
   for (const [index, value] of LOOPBACK.entries()) {
     const one = decided[index];
@@ -110,7 +110,7 @@ await test("loopback, written any way, listens without the second word", async (
   }
 });
 
-await test("beyond loopback stays stopped unless ANKI_SERVE_BEYOND_LOOPBACK=1", async () => {
+test("beyond loopback stays stopped unless ANKI_SERVE_BEYOND_LOOPBACK=1", async () => {
   const refused = await decideAll(BEYOND, false);
   const allowed = await decideAll(BEYOND, true);
   for (const [index, value] of BEYOND.entries()) {
@@ -125,7 +125,7 @@ await test("beyond loopback stays stopped unless ANKI_SERVE_BEYOND_LOOPBACK=1", 
   }
 });
 
-await test("only an address is loopback: names and nonsense are not", () => {
+test("only an address is loopback: names and nonsense are not", () => {
   for (const address of [
     "localhost",
     "",
@@ -136,7 +136,7 @@ await test("only an address is loopback: names and nonsense are not", () => {
   }
 });
 
-await test("the server's startup line says where it listens, coloured or not", () => {
+test("the server's startup line says where it listens, coloured or not", () => {
   assert.equal(
     listeningOf(
       "\u001B[2m2026-12-12T05:19:25Z\u001B[0m \u001B[32m INFO\u001B[0m listening \u001B[3maddr\u001B[0m\u001B[2m=\u001B[0m127.0.0.1:27999\n"
@@ -147,14 +147,14 @@ await test("the server's startup line says where it listens, coloured or not", (
   assert.equal(listeningOf("INFO sync starting"), undefined);
 });
 
-await test("a server that keeps stopping waits longer each time, an hour at most", () => {
+test("a server that keeps stopping waits longer each time, an hour at most", () => {
   assert.deepEqual(
     [1, 2, 3, 4, 7, 8, 20].map((stops) => restartDelay(stops) / 60_000),
     [1, 2, 4, 8, 60, 60, 60]
   );
 });
 
-await test("a host that resolves to nothing here stays stopped", async () => {
+test("a host that resolves to nothing here stays stopped", async () => {
   // RFC 6761 keeps .invalid from ever resolving.
   const nowhere = ["no-such-host", "invalid"].join(".");
   const decided = await decide(`${nowhere}:27701`, 27_701, true);

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { readLimits } from "../src/limits.ts";
 
-await test("Claude: utilization is a fraction, reset is Unix seconds, per-model windows are kept", () => {
+test("Claude: utilization is a fraction, reset is Unix seconds, per-model windows are kept", () => {
   const limits = readLimits(
     "claude",
     {
@@ -51,7 +52,7 @@ await test("Claude: utilization is a fraction, reset is Unix seconds, per-model 
   );
 });
 
-await test("Codex: used percent, window minutes, absolute reset over relative", () => {
+test("Codex: used percent, window minutes, absolute reset over relative", () => {
   const limits = readLimits(
     "codex",
     {
@@ -85,7 +86,7 @@ await test("Codex: used percent, window minutes, absolute reset over relative", 
   assert.equal(limits.signals["x-codex-plan-type"], "plus");
 });
 
-await test("no observation: no windows, no time; a relative reset without a time is left out", () => {
+test("no observation: no windows, no time; a relative reset without a time is left out", () => {
   assert.deepEqual(readLimits("codex", {}, undefined), {
     signals: {},
     windows: [],
@@ -98,7 +99,7 @@ await test("no observation: no windows, no time; a relative reset without a time
   assert.deepEqual(limits.windows, [{ name: "primary" }]);
 });
 
-await test("other vendors keep their signals and have no windows", () => {
+test("other vendors keep their signals and have no windows", () => {
   const limits = readLimits(
     "xai",
     { "Retry-After": "30" },
@@ -108,7 +109,7 @@ await test("other vendors keep their signals and have no windows", () => {
   assert.deepEqual(limits.signals, { "Retry-After": "30" });
 });
 
-await test("Codex with one window: primary is the week, a secondary of 0 minutes is no window", () => {
+test("Codex with one window: primary is the week, a secondary of 0 minutes is no window", () => {
   const limits = readLimits(
     "codex",
     {

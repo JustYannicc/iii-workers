@@ -2,11 +2,11 @@
 // once and land later, ends that fall in an outage happen once it is back, and a new process
 // finishes what its predecessor left.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Fiber, Layer, PubSub, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
+import { test } from "vitest";
 
 import { defineSession, memoryState } from "../src/index.ts";
 import type { MemoryState } from "../src/index.ts";
@@ -29,7 +29,7 @@ const slow = defineSession({ idle: "30 minutes", name: "chat" });
 const count = (calls: readonly string[], id: string) =>
   calls.filter((made) => made === id).length;
 
-await test("a touch returns at once while the store is away; its writes land once it is back", async () => {
+test("a touch returns at once while the store is away; its writes land once it is back", async () => {
   const state = memoryState();
   const events: WideEvent[] = [];
   const board = switchboard();
@@ -73,7 +73,7 @@ await test("a touch returns at once while the store is away; its writes land onc
   assert.deepEqual(storedKeys(state), []);
 });
 
-await test("an idle end that falls while the store is away happens once it is back", async () => {
+test("an idle end that falls while the store is away happens once it is back", async () => {
   const state = memoryState();
   const events: WideEvent[] = [];
   const board = switchboard();
@@ -118,7 +118,7 @@ const record = (key: string, extra: Record<string, unknown>) => ({
   ...extra,
 });
 
-await test("a new process finishes what its predecessor left: closes once, open sessions resumed", async () => {
+test("a new process finishes what its predecessor left: closes once, open sessions resumed", async () => {
   const state = memoryState();
   leave(state, "open", record("open", { phase: "open" }));
   // Older versions: no phase at all, a claim, a gone marker.
@@ -172,7 +172,7 @@ await test("a new process finishes what its predecessor left: closes once, open 
   assert.deepEqual(storedKeys(state), ["junk"]);
 });
 
-await test("a process that starts while the store is away loads it once it is back", async () => {
+test("a process that starts while the store is away loads it once it is back", async () => {
   const state = memoryState();
   leave(state, "c1", record("c1", { phase: "open" }));
   const events: WideEvent[] = [];
@@ -194,7 +194,7 @@ await test("a process that starts while the store is away loads it once it is ba
   assert.deepEqual(storedKeys(state), []);
 });
 
-await test("a reconnect lists the store again and reads only records it does not know", async () => {
+test("a reconnect lists the store again and reads only records it does not know", async () => {
   const state = memoryState();
   const events: WideEvent[] = [];
   const board = switchboard();

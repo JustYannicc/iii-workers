@@ -2,7 +2,6 @@
 // Persistence expiry is the reader's job, caches and circuit breakers stay in their process, and a
 // change across two state keys is two steps another worker can see between.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   Cache,
@@ -27,6 +26,7 @@ import {
 } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { stateGet, stateKeys, stateSwap } from "iii-effect/state";
+import { test } from "vitest";
 
 import { layer as keyValueStore } from "../src/key-value-store.ts";
 import { testWorker } from "./support/test-worker.ts";
@@ -60,7 +60,7 @@ const raw = (state: MemoryState, key: string) =>
     Effect.provide(testWorker({ state }))
   );
 
-await test("Persistence's timeToLive is checked by the reader: state keeps the entry until someone reads it after it expired", async () => {
+test("Persistence's timeToLive is checked by the reader: state keeps the entry until someone reads it after it expired", async () => {
   const state = memoryState();
   const sent: string[] = [];
   const outcome = await Effect.runPromise(
@@ -105,7 +105,7 @@ await test("Persistence's timeToLive is checked by the reader: state keeps the e
   assert.deepEqual(outcome.left.keys, ["rates:rate/USDCHF"]);
 });
 
-await test("a Persistence entry with a timeToLive of zero is never written", async () => {
+test("a Persistence entry with a timeToLive of zero is never written", async () => {
   const state = memoryState();
   const sent: string[] = [];
   await Effect.runPromise(
@@ -164,7 +164,7 @@ const ratesLayer = Layer.effect(
   })
 );
 
-await test("Cache, cachedWithTTL and RcMap are shared by a worker's invocations and by nobody else", async () => {
+test("Cache, cachedWithTTL and RcMap are shared by a worker's invocations and by nobody else", async () => {
   const state = memoryState();
   const sent: string[] = [];
   const worker = (kind: "cached" | "memo" | "pooled") =>
@@ -207,7 +207,7 @@ await test("Cache, cachedWithTTL and RcMap are shared by a worker's invocations 
   );
 });
 
-await test("cachedWithTTL in a worker looks up again once its time is up", async () => {
+test("cachedWithTTL in a worker looks up again once its time is up", async () => {
   const lookups = await Effect.runPromise(
     Effect.gen(function* expiring() {
       const { memo } = yield* Effect.service(Rates);
@@ -232,7 +232,7 @@ const breaker = (store: Layer.Layer<CircuitBreaker.CircuitBreakerStore>) =>
 const breakerIn = (context: Context.Context<CircuitBreaker.CircuitBreaker>) =>
   Effect.provideContext(Effect.service(CircuitBreaker.CircuitBreaker), context);
 
-await test("a circuit breaker on Effect's memory store trips in one worker and stays closed in another", async () => {
+test("a circuit breaker on Effect's memory store trips in one worker and stays closed in another", async () => {
   const failing = Effect.fail("payments down");
   const states = await Effect.runPromise(
     Effect.gen(function* twoWorkers() {
@@ -268,7 +268,7 @@ await test("a circuit breaker on Effect's memory store trips in one worker and s
   });
 });
 
-await test("a transfer across two state keys is two steps: a reader between them sees the amount in neither", async () => {
+test("a transfer across two state keys is two steps: a reader between them sees the amount in neither", async () => {
   const state = memoryState();
   const seenBetween: unknown[] = [];
   const read = (key: string) =>
@@ -314,7 +314,7 @@ await test("a transfer across two state keys is two steps: a reader between them
   assert.deepEqual(seenBetween, [[70, 0]]);
 });
 
-await test("the same transfer between two TxRefs in one process is never seen half done", async () => {
+test("the same transfer between two TxRefs in one process is never seen half done", async () => {
   const seen = await Effect.runPromise(
     Effect.gen(function* inMemory() {
       const alice = yield* TxRef.make(100);

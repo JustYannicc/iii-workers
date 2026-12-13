@@ -2,7 +2,6 @@
 // through Chat to the in-memory adapter, a webhook route of SlackChat.layerWebhook's shape behind
 // serveHttpRouter, an AtomRegistry shared by invocations, and a page rendered to HTML on the server.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { NodeCrypto } from "@effect/platform-node";
 import { Effect, Layer, Result, Schema } from "effect";
@@ -21,6 +20,7 @@ import { Head } from "effect/ui";
 import { Html, HtmlServer } from "effect/ui/html";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import { InputStream } from "iii-sdk";
+import { test } from "vitest";
 
 import { HttpReply, HttpRequest, serveHttpRouter } from "../src/http-api.ts";
 import { testWorker } from "./support/test-worker.ts";
@@ -42,7 +42,7 @@ const postLive = implement(post, ({ text, thread }) =>
   })
 );
 
-await test("effect/chat: a served handler posts through Chat to the in-memory adapter", async () => {
+test("effect/chat: a served handler posts through Chat to the in-memory adapter", async () => {
   const { id, messages } = await Effect.runPromise(
     Effect.gen(function* postAndRead() {
       const fake = yield* ChatTest.ChatTest;
@@ -113,7 +113,7 @@ const route = defineFunction({
   output: HttpReply,
 });
 
-await test("effect/chat: a webhook of SlackChat.layerWebhook's shape mounts behind serveHttpRouter", async () => {
+test("effect/chat: a webhook of SlackChat.layerWebhook's shape mounts behind serveHttpRouter", async () => {
   const received: string[] = [];
   const chatHandler = ChatHandler.layer((event) =>
     Effect.sync(() => {
@@ -194,7 +194,7 @@ const bumpLive = implement(bump, () =>
   })
 );
 
-await test("effect/reactivity: an AtomRegistry in the worker's layer is shared by invocations", async () => {
+test("effect/reactivity: an AtomRegistry in the worker's layer is shared by invocations", async () => {
   const seen: number[] = [];
   const answers = await Effect.runPromise(
     Effect.gen(function* bumpThrice() {
@@ -254,7 +254,7 @@ const renderLive = implement(render, ({ title }) =>
   }))
 );
 
-await test("effect/ui: HtmlServer.renderToHtml renders a component inside a handler", async () => {
+test("effect/ui: HtmlServer.renderToHtml renders a component inside a handler", async () => {
   const page = await Effect.runPromise(
     call(render, { title: "Orders <today>" }).pipe(
       Effect.provide(serve(renderLive).pipe(Layer.provideMerge(testWorker())))

@@ -1,6 +1,7 @@
 // The sign-in flow the page walks a person through, as plain state.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { sampleList } from "../ui/fixtures/sample.ts";
 import {
@@ -30,7 +31,7 @@ const STARTED = {
   url: "https://example.com/oauth/authorize",
 };
 
-await test("start, paste the address, finish, and the proxy says ok", () => {
+test("start, paste the address, finish, and the proxy says ok", () => {
   const open = walk(
     { provider: "claude", type: "start" },
     { started: STARTED, type: "started" },
@@ -52,7 +53,7 @@ await test("start, paste the address, finish, and the proxy says ok", () => {
   );
 });
 
-await test("while the proxy says wait, the page asks again every few seconds, then stops", () => {
+test("while the proxy says wait, the page asks again every few seconds, then stops", () => {
   let flow = walk(
     { provider: "codex", type: "start" },
     { started: { ...STARTED, provider: "codex" }, type: "started" },
@@ -83,7 +84,7 @@ await test("while the proxy says wait, the page asks again every few seconds, th
   assert.equal(pendingState(failed), null);
 });
 
-await test("a refused call keeps the flow where it was, with the message beside the action", () => {
+test("a refused call keeps the flow where it was, with the message beside the action", () => {
   const open = walk(
     { provider: "claude", type: "start" },
     { started: STARTED, type: "started" },
@@ -110,7 +111,7 @@ await test("a refused call keeps the flow where it was, with the message beside 
   });
 });
 
-await test("closing drops the flow, and an answer that arrives after closing changes nothing", () => {
+test("closing drops the flow, and an answer that arrives after closing changes nothing", () => {
   const closed = walk({ provider: "claude", type: "start" }, { type: "close" });
   assert.equal(signInStep(closed, { started: STARTED, type: "started" }), idle);
   assert.equal(
@@ -119,7 +120,7 @@ await test("closing drops the flow, and an answer that arrives after closing cha
   );
 });
 
-await test("a pasted address is checked before it is sent", () => {
+test("a pasted address is checked before it is sent", () => {
   assert.equal(
     addressProblem("http://localhost:54545/callback?code=abc&state=st-1"),
     null
@@ -136,7 +137,7 @@ await test("a pasted address is checked before it is sent", () => {
   );
 });
 
-await test("a device-flow start waits on its own, showing the code, with nothing to paste", () => {
+test("a device-flow start waits on its own, showing the code, with nothing to paste", () => {
   const flow = walk(
     { provider: "xai", type: "start" },
     {
@@ -162,7 +163,7 @@ await test("a device-flow start waits on its own, showing the code, with nothing
   });
 });
 
-await test("failures are announced urgently, progress politely, repeated checks not at all", () => {
+test("failures are announced urgently, progress politely, repeated checks not at all", () => {
   assert.equal(signInAnnouncement(idle, name), null);
   assert.deepEqual(
     signInAnnouncement(
@@ -185,7 +186,7 @@ await test("failures are announced urgently, progress politely, repeated checks 
   assert.equal(signInAnnouncement(waiting, name), null);
 });
 
-await test("an open redirect flow checks the status too: the proxy may take the browser's callback itself", () => {
+test("an open redirect flow checks the status too: the proxy may take the browser's callback itself", () => {
   const open = walk(
     { provider: "claude", type: "start" },
     { started: STARTED, type: "started" }
@@ -235,7 +236,7 @@ await test("an open redirect flow checks the status too: the proxy may take the 
   assert.equal(nextCheckIn(tired), null);
 });
 
-await test("after a sign-in the page says the account is listed only when a new one is", () => {
+test("after a sign-in the page says the account is listed only when a new one is", () => {
   const [work] = sampleList.accounts;
   assert.ok(work);
   const before = new Set(sampleList.accounts.map((account) => account.index));

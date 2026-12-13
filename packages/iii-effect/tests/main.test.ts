@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import path from "node:path";
-import { test } from "node:test";
 
 import { Cause, Effect, Exit, Fiber, Layer, PubSub, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { test } from "vitest";
 
 import { watchConnection } from "../src/connection.ts";
 import { WorkerStopped } from "../src/failures.ts";
@@ -30,7 +30,7 @@ const runProcess = async (mode: string, signal?: NodeJS.Signals) => {
   return { code: child.exitCode, stderr };
 };
 
-await test("a worker the engine refused fails its layer with WorkerStopped", async () => {
+test("a worker the engine refused fails its layer with WorkerStopped", async () => {
   const sdk = fakeSdk({
     fatal: () =>
       Object.assign(new Error("taken"), { code: "WORKER_NAMESPACE_CONFLICT" }),
@@ -44,7 +44,7 @@ await test("a worker the engine refused fails its layer with WorkerStopped", asy
   assert.equal(error.message, "taken");
 });
 
-await test("a refusal code the SDK does not know says what to do about it", async () => {
+test("a refusal code the SDK does not know says what to do about it", async () => {
   const sdk = fakeSdk({
     fatal: () =>
       Object.assign(new Error("new rule"), { code: "SOMETHING_NEW" }),
@@ -59,7 +59,7 @@ await test("a refusal code the SDK does not know says what to do about it", asyn
   assert.match(error.message, /does not know; upgrade iii-sdk/u);
 });
 
-await test("each return of a lost connection is reported once; the first connection is not", async () => {
+test("each return of a lost connection is reported once; the first connection is not", async () => {
   let state = "connecting";
   const sdk = fakeSdk({ connection: () => state });
   const seen = await Effect.runPromise(
@@ -89,7 +89,7 @@ await test("each return of a lost connection is reported once; the first connect
   assert.equal(seen, 2);
 });
 
-await test("runMain exits 1 when the engine refuses the worker", async () => {
+test("runMain exits 1 when the engine refuses the worker", async () => {
   const { code, stderr } = await runProcess("refused");
   assert.equal(code, 1);
   assert.match(
@@ -98,12 +98,12 @@ await test("runMain exits 1 when the engine refuses the worker", async () => {
   );
 });
 
-await test("runMain closes the worker and exits 0 on SIGTERM", async () => {
+test("runMain closes the worker and exits 0 on SIGTERM", async () => {
   const { code } = await runProcess("serve", "SIGTERM");
   assert.equal(code, 0);
 });
 
-await test("runMain closes the worker and exits 0 on SIGINT", async () => {
+test("runMain closes the worker and exits 0 on SIGINT", async () => {
   const { code } = await runProcess("serve", "SIGINT");
   assert.equal(code, 0);
 });

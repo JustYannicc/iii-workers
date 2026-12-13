@@ -1,7 +1,6 @@
 // Metrics against a hand-written OpenTelemetry meter provider installed globally: it records the
 // instruments made and runs the batch callbacks on demand, as the SDK's reader does at an export.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
 
 import { createNoopMeter, metrics } from "@opentelemetry/api";
 import type {
@@ -13,6 +12,7 @@ import type {
 import { Effect, Fiber, Layer, Logger, Metric } from "effect";
 import { TestClock } from "effect/testing";
 import { testLayer } from "iii-effect";
+import { afterEach, test } from "vitest";
 
 import * as Metrics from "../src/metrics.ts";
 
@@ -134,7 +134,7 @@ const counter = (
   attributes: Attributes = {}
 ): Point => ({ attributes, kind: "counter", name, value });
 
-await test("each metric kind arrives as its documented instruments", async () => {
+test("each metric kind arrives as its documented instruments", async () => {
   const fake = install();
   const points = await run(
     Effect.gen(function* updateEachKind() {
@@ -186,7 +186,7 @@ await test("each metric kind arrives as its documented instruments", async () =>
   ]);
 });
 
-await test("a histogram whose boundaries stop short of Infinity still gets its +Inf bucket", async () => {
+test("a histogram whose boundaries stop short of Infinity still gets its +Inf bucket", async () => {
   const fake = install();
   const points = await run(
     Effect.gen(function* rawBoundaries() {
@@ -211,7 +211,7 @@ await test("a histogram whose boundaries stop short of Infinity still gets its +
   );
 });
 
-await test("a name another kind already took is skipped, with one warning", async () => {
+test("a name another kind already took is skipped, with one warning", async () => {
   const fake = install();
   const warnings: unknown[] = [];
   const capture = Logger.layer([
@@ -251,7 +251,7 @@ await test("a name another kind already took is skipped, with one warning", asyn
   assert.match(String(warnings[0]), /dual/u);
 });
 
-await test("a metric first used after the layer is built is picked up", async () => {
+test("a metric first used after the layer is built is picked up", async () => {
   const fake = install();
   const [before, after] = await run(
     Effect.gen(function* lateMetric() {
@@ -268,7 +268,7 @@ await test("a metric first used after the layer is built is picked up", async ()
   ]);
 });
 
-await test("every series and every check reuse one instrument per name", async () => {
+test("every series and every check reuse one instrument per name", async () => {
   const fake = install();
   const points = await run(
     Effect.gen(function* manySeries() {
@@ -294,7 +294,7 @@ await test("every series and every check reuse one instrument per name", async (
   );
 });
 
-await test("closing reports the last values at the next export, then lets go", async () => {
+test("closing reports the last values at the next export, then lets go", async () => {
   const fake = install();
   await run(
     Effect.gen(function* updateThenClose() {
@@ -315,7 +315,7 @@ await test("closing reports the last values at the next export, then lets go", a
   assert.deepEqual(await fake.collect(), []);
 });
 
-await test("Effect's fiber metrics arrive when enabled", async () => {
+test("Effect's fiber metrics arrive when enabled", async () => {
   const fake = install();
   const points = await run(
     Effect.gen(function* forkOne() {
@@ -329,7 +329,7 @@ await test("Effect's fiber metrics arrive when enabled", async () => {
   assert.ok((started?.value ?? 0) >= 1);
 });
 
-await test("with OpenTelemetry off the layer does nothing and metrics still work", async () => {
+test("with OpenTelemetry off the layer does nothing and metrics still work", async () => {
   metrics.disable();
   const value = await run(
     Effect.gen(function* withoutTelemetry() {

@@ -3,7 +3,6 @@ import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
-import { test } from "node:test";
 
 import { ingestAdd, ingestBegin, ingestFinish } from "chat-history/contracts";
 import type { Incoming } from "chat-history/contracts";
@@ -11,6 +10,7 @@ import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { afterAll, test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import {
@@ -157,7 +157,7 @@ const run = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) => {
   return { events, result };
 };
 
-await test("imports the newest export in the bucket, in batches, into chat-history", async () => {
+test("imports the newest export in the bucket, in batches, into chat-history", async () => {
   objects.clear();
   put("chatgpt/older.zip", exportZip([]), "2026-11-01T00:00:00Z");
   put("chatgpt/newer.zip", exportZip(), "2026-12-01T00:00:00Z");
@@ -186,7 +186,7 @@ await test("imports the newest export in the bucket, in batches, into chat-histo
   ]);
 });
 
-await test("forget-exports deletes every export the bucket holds under the prefix, and nothing else", async () => {
+test("forget-exports deletes every export the bucket holds under the prefix, and nothing else", async () => {
   objects.clear();
   put("chatgpt/a.zip", exportZip());
   put("chatgpt/conversations-001.json", Buffer.from("[]"));
@@ -197,7 +197,7 @@ await test("forget-exports deletes every export the bucket holds under the prefi
   assert.deepEqual([...objects.keys()], ["elsewhere/other.zip"]);
 });
 
-await test("says why it cannot import: nothing in the bucket, an empty export, one it cannot read", async () => {
+test("says why it cannot import: nothing in the bucket, an empty export, one it cannot read", async () => {
   objects.clear();
   const none = await run(call(importExport, {}));
   assert.ok(none.result._tag === "Failure");
@@ -215,7 +215,7 @@ await test("says why it cannot import: nothing in the bucket, an empty export, o
   assert.match(missing.result.failure.message, /no such export/u);
 });
 
-await test("a lone part of a split export, or one with unreadable entries, removes nothing", async () => {
+test("a lone part of a split export, or one with unreadable entries, removes nothing", async () => {
   objects.clear();
   const [one] = conversations();
   put("chatgpt/conversations-001.json", Buffer.from(JSON.stringify([one])));
@@ -231,7 +231,7 @@ await test("a lone part of a split export, or one with unreadable entries, remov
   assert.ok(objects.has("chatgpt/odd.zip"));
 });
 
-await test("an upload under the prefix is imported; anything else is left alone", async () => {
+test("an upload under the prefix is imported; anything else is left alone", async () => {
   objects.clear();
   put("chatgpt/new.zip", exportZip());
   handed = [];
@@ -254,7 +254,7 @@ await test("an upload under the prefix is imported; anything else is left alone"
   }
 });
 
-await test("describes itself: an export, what waits, and why it cannot act in ChatGPT", async () => {
+test("describes itself: an export, what waits, and why it cannot act in ChatGPT", async () => {
   objects.clear();
   put("chatgpt/a.zip", exportZip(), "2026-10-01T00:00:00Z");
   put("chatgpt/b.zip", exportZip(), "2026-11-01T00:00:00Z");
@@ -273,7 +273,7 @@ await test("describes itself: an export, what waits, and why it cannot act in Ch
   );
 });
 
-await test("a later file failing closes the import with what came in, removing nothing; a bad zip opens none", async () => {
+test("a later file failing closes the import with what came in, removing nothing; a bad zip opens none", async () => {
   objects.clear();
   const [one] = conversations();
   const file = path.join(dataDir(), "split.zip");
@@ -301,4 +301,7 @@ await test("a later file failing closes the import with what came in, removing n
   assert.equal(begun, 0);
 });
 
-listener.close();
+// After every test: Vitest runs top-level code while it collects the tests, before any runs.
+afterAll(() => {
+  listener.close();
+});

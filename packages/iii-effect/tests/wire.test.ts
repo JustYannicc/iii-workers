@@ -1,9 +1,9 @@
 /* oxlint-disable max-classes-per-file -- two versions of one tagged error, one line each. */
 // The failure wire format on its own: what a handler's failure becomes, and what a caller makes of it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Cause, Effect, Exit, Schema } from "effect";
+import { test } from "vitest";
 
 import { defineFunction, registration } from "../src/contract.ts";
 import { CallFailed } from "../src/failures.ts";
@@ -40,7 +40,7 @@ const failureOf = <E>(effect: Effect.Effect<never, E>) => {
   return error.value;
 };
 
-await test("derives request_format and response_format from the schemas", () => {
+test("derives request_format and response_format from the schemas", () => {
   assert.deepEqual(registration(greet), {
     description: "Greets the given name.",
     request_format: {
@@ -59,7 +59,7 @@ await test("derives request_format and response_format from the schemas", () => 
   });
 });
 
-await test("an empty struct is registered as an object, which iii's tools read as typed", () => {
+test("an empty struct is registered as an object, which iii's tools read as typed", () => {
   const ping = defineFunction({
     description: "Answers.",
     id: "test::ping",
@@ -71,7 +71,7 @@ await test("an empty struct is registered as an object, which iii's tools read a
   assert.deepEqual(form.response_format, { type: "object" });
 });
 
-await test("an annotated empty struct keeps its annotations and becomes an object", () => {
+test("an annotated empty struct keeps its annotations and becomes an object", () => {
   const ping = defineFunction({
     description: "Answers.",
     id: "test::ping",
@@ -84,7 +84,7 @@ await test("an annotated empty struct keeps its annotations and becomes an objec
   });
 });
 
-await test("a private contract is registered private, and only then", () => {
+test("a private contract is registered private, and only then", () => {
   const event = defineFunction({
     description: "Raised when someone was greeted.",
     id: "test::on-greeted",
@@ -96,7 +96,7 @@ await test("a private contract is registered private, and only then", () => {
   assert.equal("private" in registration(greet), false);
 });
 
-await test("a typed failure reaches the caller as the same typed failure, without a stack", () => {
+test("a typed failure reaches the caller as the same typed failure, without a stack", () => {
   const thrown = wireError(greet, Cause.fail(new NameTooLong({ max: 40 })));
   assert.equal(thrown.stack, undefined);
   const failure = failureOf(callFailure(greet, received(thrown)));
@@ -104,7 +104,7 @@ await test("a typed failure reaches the caller as the same typed failure, withou
   assert.equal(failure.max, 40);
 });
 
-await test("invalid input reaches the caller as CallFailed with code invalid_input", () => {
+test("invalid input reaches the caller as CallFailed with code invalid_input", () => {
   const thrown = wireError(
     greet,
     Cause.fail(
@@ -118,7 +118,7 @@ await test("invalid input reaches the caller as CallFailed with code invalid_inp
   assert.equal(failure.message, "invalid input for test::greet: bad");
 });
 
-await test("an interruption reaches the caller as CallFailed with code interrupted", () => {
+test("an interruption reaches the caller as CallFailed with code interrupted", () => {
   const thrown = wireError(greet, Cause.interrupt());
   assert.equal(thrown.stack, undefined);
   const failure = failureOf(callFailure(greet, received(thrown)));
@@ -126,10 +126,15 @@ await test("an interruption reaches the caller as CallFailed with code interrupt
   assert.equal(failure.code, "interrupted");
 });
 
-await test("a defect keeps its stack, without this host's directories", () => {
+test("a defect keeps its stack, without this host's directories", () => {
   const thrown = wireError(greet, Cause.die(new Error("boom")));
   assert.equal(thrown.message, "boom");
-  assert.match(String(thrown.stack), /\(tests\/wire\.test\.ts:\d+:\d+\)/u);
+  // The frame names this file from the package folder: `at f (tests/…)`, or `at tests/…` for an
+  // anonymous function, as Vitest's frames have it.
+  assert.match(
+    String(thrown.stack),
+    /(?:at |\()tests\/wire\.test\.ts:\d+:\d+/u
+  );
   assert.ok(!String(thrown.stack).includes(process.cwd()));
   assert.doesNotMatch(String(thrown.stack), /\/Users\/|\/home\//u);
   const failure = failureOf(callFailure(greet, received(thrown)));
@@ -138,7 +143,7 @@ await test("a defect keeps its stack, without this host's directories", () => {
   assert.equal(failure.message, "boom");
 });
 
-await test("an engine error keeps its code", () => {
+test("an engine error keeps its code", () => {
   const timeout = new CallFailed({
     code: "TIMEOUT",
     functionId: greet.id,
@@ -148,7 +153,7 @@ await test("an engine error keeps its code", () => {
   assert.equal(failure, timeout);
 });
 
-await test("version skew: a typed failure this contract cannot decode is never passed on as one", () => {
+test("version skew: a typed failure this contract cannot decode is never passed on as one", () => {
   // The callee's new contract added a field; the caller still has the old one.
   class Renamed extends Schema.TaggedError<Renamed>()("NameTooLong", {
     limit: Schema.Int,
@@ -184,7 +189,7 @@ const c = defineFunction({
   id: "test::c",
 });
 
-await test("three hops: D's typed failure passed on raw by C is not C's typed failure", () => {
+test("three hops: D's typed failure passed on raw by C is not C's typed failure", () => {
   const fromD = wireError(d, Cause.fail(new NameTooLong({ max: 1 })));
   const failure = failureOf(callFailure(c, passedOnBy(c.id, fromD)));
   assert.ok(failure instanceof CallFailed);
@@ -197,7 +202,7 @@ await test("three hops: D's typed failure passed on raw by C is not C's typed fa
   );
 });
 
-await test("three hops: D's invalid input and interruption are named as D's, not C's", () => {
+test("three hops: D's invalid input and interruption are named as D's, not C's", () => {
   for (const [cause, code] of [
     [Cause.fail(new InvalidInput({ message: "bad" })), "invalid_input"],
     [Cause.interrupt(), "interrupted"],
@@ -211,7 +216,7 @@ await test("three hops: D's invalid input and interruption are named as D's, not
   }
 });
 
-await test("three hops: a failure C declares and passes on arrives typed, as C's", () => {
+test("three hops: a failure C declares and passes on arrives typed, as C's", () => {
   // C decoded D's failure under D's contract and failed with it, declared in its own.
   const atC = failureOf(
     callFailure(
@@ -238,7 +243,7 @@ await test("three hops: a failure C declares and passes on arrives typed, as C's
   assert.equal(passed.functionId, d.id);
 });
 
-await test("a defect whose message is a valid envelope of the called function is still a defect", () => {
+test("a defect whose message is a valid envelope of the called function is still a defect", () => {
   const forged = JSON.stringify({
     "iii-effect": 1,
     origin: greet.id,
@@ -252,7 +257,7 @@ await test("a defect whose message is a valid envelope of the called function is
   assert.equal(failure.origin, undefined);
 });
 
-await test("an envelope in a format this caller does not know is not decoded", () => {
+test("an envelope in a format this caller does not know is not decoded", () => {
   const future = new Error(
     JSON.stringify({
       "iii-effect": 2,
@@ -265,7 +270,7 @@ await test("an envelope in a format this caller does not know is not decoded", (
   assert.equal(failure.code, "undecodable_failure");
 });
 
-await test("a defect's URL, dates and fractions reach the caller intact; host paths do not", () => {
+test("a defect's URL, dates and fractions reach the caller intact; host paths do not", () => {
   const message = `fetch https://api.example.com/v1/users failed on 12/04/2026 after 3/4 and/or all retries, reading ${process.cwd()}/config/a b.json`;
   const thrown = wireError(greet, Cause.die(new Error(message)));
   assert.equal(
@@ -274,7 +279,7 @@ await test("a defect's URL, dates and fractions reach the caller intact; host pa
   );
 });
 
-await test("a defect that cannot be printed still fails the call as itself", () => {
+test("a defect that cannot be printed still fails the call as itself", () => {
   const throwing = {
     toString() {
       throw new Error("no");

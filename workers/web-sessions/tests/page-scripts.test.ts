@@ -2,9 +2,9 @@
 // The scripts that run in a tab, run on a DOM: what a read gives back of a page, from the script
 // itself rather than the test browser's copy of it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { parseHTML } from "linkedom";
+import { test } from "vitest";
 
 import { read } from "../src/page-scripts.ts";
 
@@ -27,7 +27,7 @@ const runOn = async (html: string, script: string): Promise<unknown> => {
   return await run(document);
 };
 
-await test("a read of a whole head or body carries no script, style, hidden or password input", async () => {
+test("a read of a whole head or body carries no script, style, hidden or password input", async () => {
   const value = await runOn(
     page,
     read(undefined, { body: { css: "body" }, head: { css: "head" } })
@@ -52,7 +52,7 @@ await test("a read of a whole head or body carries no script, style, hidden or p
   assert.match((value as { body: string }).body, /Ada/u);
 });
 
-await test("a read aimed at a script, an SVG script included, gets it withheld", async () => {
+test("a read aimed at a script, an SVG script included, gets it withheld", async () => {
   const value = await runOn(
     page,
     read(undefined, {

@@ -3,7 +3,6 @@
 // The server they call is an HttpApi on a port of the test's own.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { test } from "node:test";
 
 import { NodeHttpServer } from "@effect/platform-node";
 import { Effect, Layer, Schema } from "effect";
@@ -22,6 +21,7 @@ import {
   HttpApiGroup,
 } from "effect/http-api";
 import { call, defineFunction, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import { testWorker } from "./support/test-worker.ts";
 
@@ -85,7 +85,7 @@ const probeLive = implement(probe, ({ url }) =>
   }).pipe(Effect.orDie)
 );
 
-await test("HttpClient and HttpApiClient through FetchHttpClient carry the invocation's trace to the service they call", async () => {
+test("HttpClient and HttpApiClient through FetchHttpClient carry the invocation's trace to the service they call", async () => {
   const program = Effect.gen(function* caller() {
     const url = yield* HttpServer.addressFormattedWith(Effect.succeed);
     const own = yield* Effect.orDie(Effect.currentSpan);

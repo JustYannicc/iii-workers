@@ -2,11 +2,11 @@
 // asked for (and so the account brought into being) only on a sign-in's first save, and the one
 // move of the sessions web-sessions kept under its own name.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Option } from "effect";
 import { implement, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import {
   AccountNotFound,
@@ -80,7 +80,7 @@ const run = async <A, E>(
     )
   );
 
-await test("a sign-in's first save brings the place into being; later reads and saves use it by name", async () => {
+test("a sign-in's first save brings the place into being; later reads and saves use it by name", async () => {
   const vault = new Map<string, string>();
   const { asked, layer } = engine(vault);
   const result = await run(
@@ -118,7 +118,7 @@ await test("a sign-in's first save brings the place into being; later reads and 
   assert.deepEqual(asked, ["shop/personal", "shop/personal", "shop/personal"]);
 });
 
-await test("a sign-in's first save, and a forget, delete a session left from before Connect kept them", async () => {
+test("a sign-in's first save, and a forget, delete a session left from before Connect kept them", async () => {
   const vault = new Map<string, string>([
     ["web-sessions.shop.personal", JSON.stringify(session)],
   ]);
@@ -144,7 +144,7 @@ await test("a sign-in's first save, and a forget, delete a session left from bef
   assert.ok(!vault.has("web-sessions.shop.personal"), "gone on forget");
 });
 
-await test("a place Connect names otherwise than reads find it by saves nothing", async () => {
+test("a place Connect names otherwise than reads find it by saves nothing", async () => {
   const vault = new Map<string, string>();
   const elsewhere = serve(
     implement(webSession, () =>
@@ -169,7 +169,7 @@ await test("a place Connect names otherwise than reads find it by saves nothing"
   assert.equal(vault.size, 0);
 });
 
-await test("an account removed in Connect stays removed: a late save fails, a forget asks nothing", async () => {
+test("an account removed in Connect stays removed: a late save fails, a forget asks nothing", async () => {
   const vault = new Map<string, string>();
   const { asked, layer } = engine(vault);
   const result = await run(
@@ -196,7 +196,7 @@ await test("an account removed in Connect stays removed: a late save fails, a fo
   assert.ok(!vault.has("connect.web.shop.personal"), "not brought back");
 });
 
-await test("a site Connect keeps no web accounts for: the sign-in's save fails, saving nothing", async () => {
+test("a site Connect keeps no web accounts for: the sign-in's save fails, saving nothing", async () => {
   const vault = new Map<string, string>();
   const { layer } = engine(vault);
   const result = await run(
@@ -214,7 +214,7 @@ await test("a site Connect keeps no web accounts for: the sign-in's save fails, 
   assert.equal(vault.size, 0);
 });
 
-await test("an account Connect does not keep: the sign-in's save fails with how to add it, saving nothing", async () => {
+test("an account Connect does not keep: the sign-in's save fails with how to add it, saving nothing", async () => {
   const vault = new Map<string, string>();
   const { layer } = engine(vault);
   const result = await run(
@@ -232,7 +232,7 @@ await test("an account Connect does not keep: the sign-in's save fails with how 
   assert.equal(vault.size, 0);
 });
 
-await test("a visitor's session stays in web-sessions' own store", async () => {
+test("a visitor's session stays in web-sessions' own store", async () => {
   const vault = new Map<string, string>();
   const { asked, layer } = engine(vault);
   const result = await run(
@@ -249,7 +249,7 @@ await test("a visitor's session stays in web-sessions' own store", async () => {
   assert.equal(asked.length, 0);
 });
 
-await test("the move puts each kept session into Connect's and deletes its own copy then, or when Connect keeps no such account", async () => {
+test("the move puts each kept session into Connect's and deletes its own copy then, or when Connect keeps no such account", async () => {
   const vault = new Map<string, string>([
     ["web-sessions.shop.personal", JSON.stringify(session)],
     ["web-sessions.shop.work", JSON.stringify(session)],

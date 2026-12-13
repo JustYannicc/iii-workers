@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { WideEvent } from "evlog";
+import { test } from "vitest";
 
 import { engineDrain, toEngineLog } from "../src/event-record.ts";
 import { MAX_EVENT_BYTES, prepareEvent } from "../src/event-safe.ts";
@@ -32,7 +32,7 @@ const record = (raw: WideEvent) => {
 const bodyOf = (raw: WideEvent): unknown =>
   JSON.parse(record(raw).payload.message);
 
-await test("a wide event becomes an engine::log call in its own trace, its key fields as data", () => {
+test("a wide event becomes an engine::log call in its own trace, its key fields as data", () => {
   const log = record(event);
   assert.equal(log.functionId, "engine::log::info");
   assert.equal(log.payload.message, JSON.stringify(event));
@@ -50,13 +50,13 @@ await test("a wide event becomes an engine::log call in its own trace, its key f
   });
 });
 
-await test("an event without a valid trace id is still recorded, naming no trace", () => {
+test("an event without a valid trace id is still recorded, naming no trace", () => {
   const log = record({ ...event, traceId: "nope" });
   assert.equal(log.payload.trace_id, undefined);
   assert.equal(log.payload.span_id, undefined);
 });
 
-await test("all-zero ids, as Effect gives with OpenTelemetry off, name no trace", () => {
+test("all-zero ids, as Effect gives with OpenTelemetry off, name no trace", () => {
   const log = record({
     ...event,
     spanId: "0000000000000000",
@@ -66,13 +66,13 @@ await test("all-zero ids, as Effect gives with OpenTelemetry off, name no trace"
   assert.equal(log.payload.span_id, undefined);
 });
 
-await test("a fatal event goes to engine::log::error and keeps fatal in its data", () => {
+test("a fatal event goes to engine::log::error and keeps fatal in its data", () => {
   const log = record({ ...event, level: "fatal" });
   assert.equal(log.functionId, "engine::log::error");
   assert.equal(log.payload.data.level, "fatal");
 });
 
-await test("the drain sends each event as one engine::log call without waiting for an answer", () => {
+test("the drain sends each event as one engine::log call without waiting for an answer", () => {
   const calls: unknown[] = [];
   const drain = engineDrain({
     connected: () => true,
@@ -119,7 +119,7 @@ const droppedOf = (call: { payload: unknown } | undefined) => {
   return isRecord(data) ? data["iii.dropped"] : undefined;
 };
 
-await test("while the connection is down the drain hands over at most its limit, then counts what it drops", () => {
+test("while the connection is down the drain hands over at most its limit, then counts what it drops", () => {
   const { emit, link, sent } = overLink(3);
   link.up = false;
   emit(5);
@@ -135,7 +135,7 @@ await test("while the connection is down the drain hands over at most its limit,
   assert.equal(droppedOf(sent[4]), undefined);
 });
 
-await test("drops from back-to-back outages add up on the next event, next to the event's own iii fields", () => {
+test("drops from back-to-back outages add up on the next event, next to the event's own iii fields", () => {
   const { emit, link, sent } = overLink(2);
   link.up = false;
   emit(3);
@@ -150,7 +150,7 @@ await test("drops from back-to-back outages add up on the next event, next to th
   assert.equal(data["iii.function"], "greeter::greet");
 });
 
-await test("a link that drops and comes back with no event in between starts the next outage afresh", () => {
+test("a link that drops and comes back with no event in between starts the next outage afresh", () => {
   const { emit, link, sent } = overLink(2);
   link.up = false;
   emit(2);
@@ -160,7 +160,7 @@ await test("a link that drops and comes back with no event in between starts the
   assert.ok(sent.every((call) => droppedOf(call) === undefined));
 });
 
-await test("each outage gets the whole limit again", () => {
+test("each outage gets the whole limit again", () => {
   const { emit, link, sent } = overLink(2);
   link.up = false;
   emit(2);
@@ -172,7 +172,7 @@ await test("each outage gets the whole limit again", () => {
   assert.ok(sent.every((call) => droppedOf(call) === undefined));
 });
 
-await test("an event JSON cannot hold becomes an engine::log call anyway", () => {
+test("an event JSON cannot hold becomes an engine::log call anyway", () => {
   const cycle: Record<string, unknown> = {};
   cycle.self = cycle;
   assert.deepEqual(
@@ -191,7 +191,7 @@ await test("an event JSON cannot hold becomes an engine::log call anyway", () =>
   );
 });
 
-await test("the same object in two places is copied twice, not cut as a cycle", () => {
+test("the same object in two places is copied twice, not cut as a cycle", () => {
   const shared = { id: 7 };
   assert.deepEqual(
     at(bodyOf({ ...event, a: shared, b: { again: shared } }), "b.again"),
@@ -201,7 +201,7 @@ await test("the same object in two places is copied twice, not cut as a cycle", 
   );
 });
 
-await test("a getter that throws is read as [Unreadable]", () => {
+test("a getter that throws is read as [Unreadable]", () => {
   const odd = {
     fine: 1,
     get broken() {
@@ -214,7 +214,7 @@ await test("a getter that throws is read as [Unreadable]", () => {
   });
 });
 
-await test("an oversized event keeps its core fields and names what it dropped", () => {
+test("an oversized event keeps its core fields and names what it dropped", () => {
   const log = record({ ...event, blob: "x".repeat(MAX_EVENT_BYTES) });
   assert.ok(log.payload.message.length < MAX_EVENT_BYTES);
   const body: unknown = JSON.parse(log.payload.message);
@@ -222,7 +222,7 @@ await test("an oversized event keeps its core fields and names what it dropped",
   assert.deepEqual(at(body, "truncated.dropped"), ["greeting", "tags", "blob"]);
 });
 
-await test("a huge core field is capped too", () => {
+test("a huge core field is capped too", () => {
   const huge = "y".repeat(2 * 1024 * 1024);
   const log = record({ ...event, error: { message: huge, name: "Error" } });
   assert.ok(Buffer.byteLength(log.payload.message) <= MAX_EVENT_BYTES);
@@ -238,7 +238,7 @@ await test("a huge core field is capped too", () => {
   assert.equal(at(JSON.parse(many.payload.message), "traceId"), event.traceId);
 });
 
-await test("an event's error loses this host's paths, message, stack and cause, and nothing else does", () => {
+test("an event's error loses this host's paths, message, stack and cause, and nothing else does", () => {
   const cwd = process.cwd();
   const body = bodyOf({
     ...event,

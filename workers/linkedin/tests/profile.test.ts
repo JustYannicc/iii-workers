@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "node:test";
 
 import { Effect, Option, Schema } from "effect";
 import { call, waitFor } from "iii-effect";
 import type { FunctionSpec, IIIWorker } from "iii-effect";
 import { describeId } from "person-approval/contract";
+import { test } from "vitest";
 import { acts } from "web-sessions/contracts";
 import type { Step } from "web-sessions/site";
 import {
@@ -197,7 +197,7 @@ const pagesShow =
       ),
     });
 
-await test("reads the profile: its address once, then the top and every list in one run", async () => {
+test("reads the profile: its address once, then the top and every list in one run", async () => {
   const h = harness(
     pagesShow({
       education: [
@@ -288,7 +288,7 @@ const blankTop = {
   titles: null,
 };
 
-await test("reads only the lists asked for, the top from /in/me/, and learns the address once", async () => {
+test("reads only the lists asked for, the top from /in/me/, and learns the address once", async () => {
   const h = harness(pagesShow({ skills: [], top: blankTop }));
   const both = success(
     await h.go(
@@ -313,7 +313,7 @@ await test("reads only the lists asked for, the top from /in/me/, and learns the
   ]);
 });
 
-await test("with the address known, the top and the lists are one run", async () => {
+test("with the address known, the top and the lists are one run", async () => {
   const pages = pagesShow({
     me: { link: PROFILE_LINK },
     skills: [],
@@ -346,7 +346,7 @@ const ROLE = {
 
 const HEADLINE_CSS = 'textarea[id*="profileEditFormElement"][id$="-headline"]';
 
-await test("sets the headline in two calls with the same input: its preview, which saves nothing and asks no approval, then the save on the person's allow of exactly that call, once", async () => {
+test("sets the headline in two calls with the same input: its preview, which saves nothing and asks no approval, then the save on the person's allow of exactly that call, once", async () => {
   const h = harness(undefined, { save_wait_ms: 9000 });
   const sentence = `Set the LinkedIn headline to "Staff Engineer at Acme"${SEEN}`;
   const input = {
@@ -441,7 +441,7 @@ await test("sets the headline in two calls with the same input: its preview, whi
   assert.equal(JSON.stringify(own).includes("Staff Engineer"), false);
 });
 
-await test("a preview whose form reads otherwise than the call is NotAsAgreed, before the person is asked", async () => {
+test("a preview whose form reads otherwise than the call is NotAsAgreed, before the person is asked", async () => {
   const h = harness(
     (input, plain) =>
       atPreview(input, { headline: "Staff Engineer" }) ?? plain(input)
@@ -458,7 +458,7 @@ await test("a preview whose form reads otherwise than the call is NotAsAgreed, b
   assert.deepEqual(h.gate.asked, []);
 });
 
-await test("an allow for one change never saves another", async () => {
+test("an allow for one change never saves another", async () => {
   const h = harness();
   success(await h.go(call(previewSetHeadline, { audience, headline: "x" })));
   h.gate.allow(setHeadline, { audience, headline: "x" }, SESSION);
@@ -482,8 +482,7 @@ await test("an allow for one change never saves another", async () => {
 
 // Every way approval-gate lets a call through without a person's allow of it: none leaves a receipt.
 for (const mode of ["hold", "allow_rule", "grant", "full"] as const) {
-  // oxlint-disable-next-line no-await-in-loop -- each case reads its own stand-in's runs, one at a time.
-  await test(`a save the gate let through by ${mode} has no allow, and is refused with nothing sent`, async () => {
+  test(`a save the gate let through by ${mode} has no allow, and is refused with nothing sent`, async () => {
     const h = harness();
     const again = { audience, headline: "x" };
     success(await h.go(call(previewSetHeadline, again)));
@@ -497,7 +496,7 @@ for (const mode of ["hold", "allow_rule", "grant", "full"] as const) {
   });
 }
 
-await test("a save called by another worker is refused, even with the harness's session stamp and the person's allow", async () => {
+test("a save called by another worker is refused, even with the harness's session stamp and the person's allow", async () => {
   const h = harness(undefined, { caller: "another-worker" });
   const input = { audience, headline: "x" };
   success(await h.go(call(previewSetHeadline, input)));
@@ -511,7 +510,7 @@ await test("a save called by another worker is refused, even with the harness's 
   assert.equal(h.gate.size, 1, "the allow is still there");
 });
 
-await test("an About longer than approval-gate's card shows is refused, and nothing is sent", async () => {
+test("an About longer than approval-gate's card shows is refused, and nothing is sent", async () => {
   const h = harness();
   const input = { about: "x".repeat(257), audience };
   const first = success(await h.go(call(previewSetAbout, input)));
@@ -525,7 +524,7 @@ await test("an About longer than approval-gate's card shows is refused, and noth
   assert.equal(h.runs.length, sent);
 });
 
-await test("the describe functions say in one line what a held call would do and who sees it, from its input alone", async () => {
+test("the describe functions say in one line what a held call would do and who sees it, from its input alone", async () => {
   const h = harness();
   const lines = success(
     await h.go(
@@ -571,7 +570,7 @@ await test("the describe functions say in one line what a held call would do and
   assert.equal(h.runs.length, 0, "describing opens no page");
 });
 
-await test("sets the about section", async () => {
+test("sets the about section", async () => {
   const h = harness();
   const out = success(
     await h.go(
@@ -588,7 +587,7 @@ await test("sets the about section", async () => {
   heldWrite(write, "about");
 });
 
-await test("adds a role: reads whether the form ticks 'currently working', unticks it for an end date, and reads back what it typed and chose", async () => {
+test("adds a role: reads whether the form ticks 'currently working', unticks it for an end date, and reads back what it typed and chose", async () => {
   const h = harness(formShows({ [EXPERIENCE.current]: "" }));
   const out = success(
     await h.go(
@@ -646,7 +645,7 @@ await test("adds a role: reads whether the form ticks 'currently working', untic
   assert.equal(preview.published?.content.includes("share"), false);
 });
 
-await test("adds a current role without touching a box that is already ticked", async () => {
+test("adds a current role without touching a box that is already ticked", async () => {
   const h = harness(formShows({ [EXPERIENCE.current]: "" }));
   success(await h.go(call(previewAddExperience, ROLE)));
   const write = only(writes(h.runs)[0]);
@@ -659,7 +658,7 @@ await test("adds a current role without touching a box that is already ticked", 
 /** Whether a run clicks the share switch. */
 const clicksShare = (r: RunInput) => r.steps.some((s) => clicks(s, SHARE));
 
-await test("adding a role or a school sets LinkedIn's share switch as the call says, off unless asked, reads it live right before Save, and the sentence says which", async () => {
+test("adding a role or a school sets LinkedIn's share switch as the call says, off unless asked, reads it live right before Save, and the sentence says which", async () => {
   // LinkedIn's form starts with the switch on.
   const on = harness(formShows({ [EXPERIENCE.current]: "", [SHARE]: "" }));
   const quiet = success(await on.go(call(previewAddExperience, ROLE)));
@@ -732,7 +731,7 @@ await test("adding a role or a school sets LinkedIn's share switch as the call s
   assert.deepEqual(turnedBack.gate.asked, []);
 });
 
-await test("an add saves on the person's allow of exactly that call, with the share switch as asked among what approvedWrite holds the form to", async () => {
+test("an add saves on the person's allow of exactly that call, with the share switch as asked among what approvedWrite holds the form to", async () => {
   const h = harness();
   const first = success(await h.go(call(previewAddExperience, ROLE)));
   h.gate.allow(addExperience, ROLE, SESSION);
@@ -763,7 +762,7 @@ await test("an add saves on the person's allow of exactly that call, with the sh
   assert.equal(h.runs.length, sent);
 });
 
-await test("edits a role: names it as its form shows it and changes only the fields given", async () => {
+test("edits a role: names it as its form shows it and changes only the fields given", async () => {
   const h = harness(
     formShows({ [EXPERIENCE.company]: "Acme", [EXPERIENCE.title]: "Engineer" })
   );
@@ -794,7 +793,7 @@ await test("edits a role: names it as its form shows it and changes only the fie
   assert.equal(preview.published?.audience, undefined, "stated, not read");
 });
 
-await test("an edit that names nothing the form reads back as given is refused before anything runs", async () => {
+test("an edit that names nothing the form reads back as given is refused before anything runs", async () => {
   const h = harness();
   const results = await Promise.all([
     h.go(call(previewEditExperience, { audience, id: "12" })),
@@ -826,7 +825,7 @@ await test("an edit that names nothing the form reads back as given is refused b
   );
 });
 
-await test("who sees it is one of the arguments the person approves: a save or preview without it is refused by its contract", () => {
+test("who sees it is one of the arguments the person approves: a save or preview without it is refused by its contract", () => {
   for (const fn of [setHeadline, previewSetHeadline]) {
     assert.ok(
       Option.isNone(Schema.decodeUnknownOption(fn.input)({ headline: "x" })),
@@ -844,7 +843,7 @@ await test("who sees it is one of the arguments the person approves: a save or p
   }
 });
 
-await test("removes a role named as the person knows it, through Delete and LinkedIn's confirmation, whose button is the commit", async () => {
+test("removes a role named as the person knows it, through Delete and LinkedIn's confirmation, whose button is the commit", async () => {
   const h = harness(formShows({ [EXPERIENCE.title]: "Engineer" }));
   const out = success(
     await h.go(
@@ -864,7 +863,7 @@ await test("removes a role named as the person knows it, through Delete and Link
   heldWrite(write, "a removal");
 });
 
-await test("a removal whose form names another entry is NotAsAgreed at the preview, and nothing is asked", async () => {
+test("a removal whose form names another entry is NotAsAgreed at the preview, and nothing is asked", async () => {
   const h = harness(formShows({ [EXPERIENCE.title]: "Intern" }));
   const got = failure(
     await h.go(
@@ -876,7 +875,7 @@ await test("a removal whose form names another entry is NotAsAgreed at the previ
   assert.deepEqual(h.gate.asked, []);
 });
 
-await test("education: add, edit and remove", async () => {
+test("education: add, edit and remove", async () => {
   const h = harness(formShows({ [EDUCATION.school]: "Example University" }));
   const added = success(
     await h.go(
@@ -927,7 +926,7 @@ await test("education: add, edit and remove", async () => {
   ]);
 });
 
-await test("skills: add takes LinkedIn's suggestion only when it reads as given; remove names the skill", async () => {
+test("skills: add takes LinkedIn's suggestion only when it reads as given; remove names the skill", async () => {
   const h = harness(formShows({ [SKILL.name]: "Effect" }));
   const added = success(
     await h.go(call(previewAddSkill, { audience, name: "TypeScript" }))
@@ -965,7 +964,7 @@ await test("skills: add takes LinkedIn's suggestion only when it reads as given;
   assert.equal(got.found, 'skill: "TypeScript (programming language)"');
 });
 
-await test("open to work: on with its visibility, read live as who sees it, and roles; off refused naming its route before anything; on without a visibility refused", async () => {
+test("open to work: on with its visibility, read live as who sees it, and roles; off refused naming its route before anything; on without a visibility refused", async () => {
   const h = harness();
   const on = success(
     await h.go(
@@ -1010,7 +1009,7 @@ await test("open to work: on with its visibility, read live as who sees it, and 
   assert.equal(h.runs.length, before);
 });
 
-await test("featured: a link, a post, removing one, and an upload refused naming its route", async () => {
+test("featured: a link, a post, removing one, and an upload refused naming its route", async () => {
   const h = harness(
     formShows({
       [FEATURED.title]: "My talk",
@@ -1180,7 +1179,7 @@ const SENT = {
   [SKILL.name]: "Effect",
 };
 
-await test("every change fills its form, reads it right before the one step that commits, is refused without the allow, and saves the same steps on the person's allow of exactly that call", async () => {
+test("every change fills its form, reads it right before the one step that commits, is refused without the allow, and saves the same steps on the person's allow of exactly that call", async () => {
   // Each change on its own stand-in.
   await Promise.all(
     EVERY.map(async ({ allow, preview, save }) => {
@@ -1210,7 +1209,7 @@ await test("every change fills its form, reads it right before the one step that
   );
 });
 
-await test("every change's save made outside the agent harness's session is refused, with the person's allow there, and nothing is sent", async () => {
+test("every change's save made outside the agent harness's session is refused, with the person's allow there, and nothing is sent", async () => {
   await Promise.all(
     EVERY.map(async ({ allow, preview, save }) => {
       const h = harness(formShows(SENT));
@@ -1261,7 +1260,7 @@ const afterSave =
     return plain(input);
   };
 
-await test("a save whose run fails after Save acted reads the profile back: saved when it shows the change, else MaybeDone, never run again", async () => {
+test("a save whose run fails after Save acted reads the profile back: saved when it shows the change, else MaybeDone, never run again", async () => {
   const input = { audience, headline: "Staff Engineer" } as const;
   const shows = harness(afterSave("Staff Engineer"));
   success(await shows.go(call(previewSetHeadline, input)));
@@ -1298,7 +1297,7 @@ await test("a save whose run fails after Save acted reads the profile back: save
   assert.equal(e.runs.at(-1)?.intent !== "read", true, "nothing read after it");
 });
 
-await test("each web-sessions failure comes back typed and is not retried", async () => {
+test("each web-sessions failure comes back typed and is not retried", async () => {
   const cases = [
     new NeedsPerson({
       account: "personal",
@@ -1324,7 +1323,7 @@ await test("each web-sessions failure comes back typed and is not retried", asyn
   );
 });
 
-await test("a checkpoint while learning the address is NeedsPerson at once, with what to do", async () => {
+test("a checkpoint while learning the address is NeedsPerson at once, with what to do", async () => {
   const h = harness(() =>
     Effect.fail(
       new NeedsPerson({
@@ -1343,7 +1342,7 @@ await test("a checkpoint while learning the address is NeedsPerson at once, with
   assert.equal(h.runs.length, 1);
 });
 
-await test("PageChanged comes back and the profile's address is learned again on the next call", async () => {
+test("PageChanged comes back and the profile's address is learned again on the next call", async () => {
   let fail = true;
   const h = harness((input, plain) => {
     if (input.intent !== "read" && fail) {
@@ -1373,7 +1372,7 @@ await test("PageChanged comes back and the profile's address is learned again on
   );
 });
 
-await test("an address that is not a profile is UnexpectedPage, and nothing is written", async () => {
+test("an address that is not a profile is UnexpectedPage, and nothing is written", async () => {
   const h = harness((input) =>
     Effect.succeed({
       account: "personal",
@@ -1387,7 +1386,7 @@ await test("an address that is not a profile is UnexpectedPage, and nothing is w
   assert.equal(writes(h.runs).length, 0);
 });
 
-await test("registers LinkedIn with web-sessions at the pace in the settings, with its trouble pages", async () => {
+test("registers LinkedIn with web-sessions at the pace in the settings, with its trouble pages", async () => {
   const h = harness(undefined, { pace_ms: 8000 });
   success(
     await h.go(waitFor("LinkedIn registered", () => h.registrations.length > 0))
@@ -1401,7 +1400,7 @@ await test("registers LinkedIn with web-sessions at the pace in the settings, wi
   assert.ok((site?.trouble?.captcha ?? []).length > 0);
 });
 
-await test("every change is a send that asks first, its preview only reads; only reading, previewing, describing and what reaches nobody are open to agents", async () => {
+test("every change is a send that asks first, its preview only reads; only reading, previewing, describing and what reaches nobody are open to agents", async () => {
   const PAIRS = [
     [previewSetHeadline, setHeadline],
     [previewSetAbout, setAbout],

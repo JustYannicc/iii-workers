@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call, memoryState } from "iii-effect";
+import { test } from "vitest";
 
 import type { AccountShare } from "../src/balance-contract.ts";
 import { balanceExplain, balanceRun } from "../src/contracts.ts";
 import { list, noFileName } from "./balance-fixtures.ts";
 import { harness } from "./harness.ts";
 
-await test("watching works the shares out and keeps them, and writes nothing", async () => {
+test("watching works the shares out and keeps them, and writes nothing", async () => {
   const state = memoryState();
   const { eventsOf, run, seen } = harness(
     { "auth-files": { body: list([3]) } },
@@ -76,7 +76,7 @@ const firstIndex = "aaaaaa1111111111";
 const secondIndex = "bbbbbb2222222222";
 const tick = () => call(balanceRun, { trigger: ["manual"] });
 
-await test("a replacement rule's proposed weight uses the gateway account label in the wide event", async () => {
+test("a replacement rule's proposed weight uses the gateway account label in the wide event", async () => {
   const stub = harness(
     { "auth-files": { body: list([3]) } },
     {
@@ -104,7 +104,7 @@ await test("a replacement rule's proposed weight uses the gateway account label 
   );
 });
 
-await test("watch rejects replacement weights outside the range, below the floor or for another vendor", async () => {
+test("watch rejects replacement weights outside the range, below the floor or for another vendor", async () => {
   const files = list().files.map((entry) =>
     entry.auth_index === secondIndex ? { ...entry, provider: "codex" } : entry
   );
@@ -139,7 +139,7 @@ await test("watch rejects replacement weights outside the range, below the floor
   await invalid(share(firstIndex, -1), /integer weights from 0 to 100/u);
 });
 
-await test("off skips the rule for a vendor", async () => {
+test("off skips the rule for a vendor", async () => {
   const stub = harness(
     { "auth-files": { body: list() } },
     {
@@ -156,7 +156,7 @@ await test("off skips the rule for a vendor", async () => {
   assert.deepEqual(explained.success.vendors[0]?.accounts, []);
 });
 
-await test("an eligible vendor must have a full share even when the rule marks every account unusable", async () => {
+test("an eligible vendor must have a full share even when the rule marks every account unusable", async () => {
   const stub = harness(
     { "auth-files": { body: list() } },
     {
@@ -179,7 +179,7 @@ await test("an eligible vendor must have a full share even when the rule marks e
   assert.deepEqual(result.success.vendors, []);
 });
 
-await test("a disabled account must have zero share even when the rule marks it usable", async () => {
+test("a disabled account must have zero share even when the rule marks it usable", async () => {
   const files = list().files.map((entry) => ({ ...entry, disabled: true }));
   const stub = harness(
     { "auth-files": { body: { files } } },
@@ -206,7 +206,7 @@ await test("a disabled account must have zero share even when the rule marks it 
   assert.deepEqual(result.success.vendors, []);
 });
 
-await test("watch rejects a whole rule result with missing accounts or invalid shares", async () => {
+test("watch rejects a whole rule result with missing accounts or invalid shares", async () => {
   const cases = [
     { accounts: [share(firstIndex, 100)], issue: /every account/u },
     { accounts: [], issue: /every account/u },

@@ -2,7 +2,6 @@
 // nothing; a later one raises one event per change. Connect stands in for Audible, iii's state is
 // the test layer's, and the events are served by handlers that record what they were raised with.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { getAccount, request as connectRequest } from "connect/contracts";
 import { withConnect } from "connect/testing";
@@ -17,6 +16,7 @@ import {
   testLayer,
 } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
+import { test } from "vitest";
 
 import {
   onPreorderArrived,
@@ -120,7 +120,7 @@ const recording = serve(
   )
 );
 
-await test("a first check raises nothing; later checks raise purchases, arrivals and sales", async () => {
+test("a first check raises nothing; later checks raise purchases, arrivals and sales", async () => {
   const state: Account = {
     library: ["B000000001"],
     preorders: ["B000000002"],
@@ -289,7 +289,7 @@ const unchanged = () => {
   // Audible answers as it did at the check before.
 };
 
-await test("a raise that times out or is refused stays due, the check goes on, and it is raised at a later check", async () => {
+test("a raise that times out or is refused stays due, the check goes on, and it is raised at a later check", async () => {
   raised.length = 0;
   const state: Account = {
     library: ["B000000001"],
@@ -334,7 +334,7 @@ await test("a raise that times out or is refused stays due, the check goes on, a
   assert.deepEqual(said(events, "gave_up"), [null, null, null, null, null]);
 });
 
-await test("a raise that times out every time is tried eventAttempts times, given up once, and holds nothing after it", async () => {
+test("a raise that times out every time is tried eventAttempts times, given up once, and holds nothing after it", async () => {
   raised.length = 0;
   const state: Account = {
     library: ["B000000001"],
@@ -388,7 +388,7 @@ await test("a raise that times out every time is tried eventAttempts times, give
   ]);
 });
 
-await test("a refused raise stays due past eventAttempts and goes out once the engine answers, a sale with the price it dropped from", async () => {
+test("a refused raise stays due past eventAttempts and goes out once the engine answers, a sale with the price it dropped from", async () => {
   raised.length = 0;
   const state: Account = {
     library: ["B000000001"],

@@ -2,13 +2,13 @@
 // may wait for it, a configuration worker that is away is asked less and less often, and a
 // refusal is said and never retried for ever.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Duration, Effect, Layer, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import { InvocationError } from "iii-sdk";
+import { test } from "vitest";
 
 import {
   defineFunction,
@@ -118,7 +118,7 @@ const stored = (value: unknown) => ({
   }),
 });
 
-await test("every invocation says it ran on the defaults until the stored settings were read", async () => {
+test("every invocation says it ran on the defaults until the stored settings were read", async () => {
   let reachable = false;
   const { call, events, layer } = harness({
     builtins: {
@@ -160,7 +160,7 @@ await test("every invocation says it ran on the defaults until the stored settin
   );
 });
 
-await test("a worker that waits serves nothing until the settings were read", async () => {
+test("a worker that waits serves nothing until the settings were read", async () => {
   const { call, events, layer } = harness({
     builtins: stored({ limit: 3 }),
     settings: patient,
@@ -177,7 +177,7 @@ await test("a worker that waits serves nothing until the settings were read", as
   assert.equal(at(pings(events)[0], "settings.defaults"), undefined);
 });
 
-await test("a worker that waits starts on the defaults once the deadline passed", async () => {
+test("a worker that waits starts on the defaults once the deadline passed", async () => {
   const { call, events, layer } = harness({
     builtins: {
       "configuration::ensure": () => {
@@ -203,7 +203,7 @@ await test("a worker that waits starts on the defaults once the deadline passed"
   assert.equal(at(pings(events)[0], "settings.defaults"), true);
 });
 
-await test("an away configuration worker is asked less and less often", async () => {
+test("an away configuration worker is asked less and less often", async () => {
   let reads = 0;
   const { layer } = harness({
     builtins: {
@@ -230,7 +230,7 @@ await test("an away configuration worker is asked less and less often", async ()
   assert.ok(reads > 5 && reads < 20, `${reads} reads`);
 });
 
-await test("error codes are refusals in any case", () => {
+test("error codes are refusals in any case", () => {
   assert.equal(
     classify("e", { code: "invalid_input", message: "" })._tag,
     "SettingsRejected"
@@ -245,7 +245,7 @@ await test("error codes are refusals in any case", () => {
   );
 });
 
-await test("a refused ensure and a refused observer are said, not retried, and the entry is still read", async () => {
+test("a refused ensure and a refused observer are said, not retried, and the entry is still read", async () => {
   let observers = 0;
   const { call, events, layer } = harness({
     builtins: {
@@ -288,7 +288,7 @@ await test("a refused ensure and a refused observer are said, not retried, and t
   );
 });
 
-await test("an observer that failed leaves no handle behind", async () => {
+test("an observer that failed leaves no handle behind", async () => {
   let attempts = 0;
   let disposed = 0;
   const { layer } = harness({

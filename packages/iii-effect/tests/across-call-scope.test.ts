@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import path from "node:path";
-import { test } from "node:test";
 
 import {
   Cause,
@@ -20,6 +19,7 @@ import {
   Scope,
 } from "effect";
 import type { WideEvent } from "evlog";
+import { test } from "vitest";
 
 import {
   CallFailed,
@@ -121,7 +121,7 @@ const closeMidCall = async (synchronously: boolean) => {
   return { events, order, result };
 };
 
-await test("a worker closed mid-call: the handler's finalizer runs, slow or not, before the layers under serve close", async () => {
+test("a worker closed mid-call: the handler's finalizer runs, slow or not, before the layers under serve close", async () => {
   const { events, order, result } = await closeMidCall(false);
   assert.deepEqual(order, ["handler interrupted", "layer"]);
   assert.ok(result?._tag === "Failure" && result.failure instanceof CallFailed);
@@ -129,13 +129,13 @@ await test("a worker closed mid-call: the handler's finalizer runs, slow or not,
   assert.equal(events[0]?.outcome, "interrupted");
 });
 
-await test("a worker closed from a handler's first synchronous run still interrupts that invocation", async () => {
+test("a worker closed from a handler's first synchronous run still interrupts that invocation", async () => {
   const { order, result } = await closeMidCall(true);
   assert.deepEqual(order, ["handler interrupted", "layer"]);
   assert.ok(result?._tag === "Failure" && result.failure instanceof CallFailed);
 });
 
-await test("fibers a handler forks: forkChild and forkScoped end with the invocation; forkDetach outlives it and the worker's close, in the same trace, its logs on no event", async () => {
+test("fibers a handler forks: forkChild and forkScoped end with the invocation; forkDetach outlives it and the worker's close, in the same trace, its logs on no event", async () => {
   const forked: Fiber.Fiber<unknown, unknown>[] = [];
   const detachedGo = Deferred.makeUnsafe<undefined>();
   const detachedDone = Deferred.makeUnsafe<string>();
@@ -207,7 +207,7 @@ const stopMidCall = async (mode: "finish" | "cut") => {
   };
 };
 
-await test("runMain, SIGTERM mid-call within the grace: the call finishes, then its finalizer, the caller's answer, the layers", async () => {
+test("runMain, SIGTERM mid-call within the grace: the call finishes, then its finalizer, the caller's answer, the layers", async () => {
   const { code, lines } = await stopMidCall("finish");
   assert.equal(code, 0);
   assert.deepEqual(lines, [
@@ -217,7 +217,7 @@ await test("runMain, SIGTERM mid-call within the grace: the call finishes, then 
   ]);
 });
 
-await test("runMain, SIGTERM mid-call past the grace: the handler is interrupted, its finalizer runs, the caller gets CallFailed interrupted", async () => {
+test("runMain, SIGTERM mid-call past the grace: the handler is interrupted, its finalizer runs, the caller gets CallFailed interrupted", async () => {
   const { code, lines } = await stopMidCall("cut");
   assert.equal(code, 0);
   assert.deepEqual(lines, [

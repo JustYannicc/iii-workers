@@ -10,7 +10,6 @@ import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
 
 import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import type { WideEvent } from "evlog";
@@ -24,6 +23,7 @@ import {
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { CallFailed } from "iii-effect/contract";
+import { test } from "vitest";
 
 import manifest from "../../package.json" with { type: "json" };
 import { activityLive } from "../../src/activity.ts";
@@ -247,7 +247,7 @@ const ok = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>): Promise<A> => {
 
 let computer: Awaited<ReturnType<typeof device>>;
 
-await test("before its first sync the worker writes nothing", async () => {
+test("before its first sync the worker writes nothing", async () => {
   const result = await run(
     call(notesAdd, {
       deck: "Default",
@@ -260,7 +260,7 @@ await test("before its first sync the worker writes nothing", async () => {
   );
 });
 
-await test("a new worker and a new server: the first sync makes the worker the server's", async () => {
+test("a new worker and a new server: the first sync makes the worker the server's", async () => {
   // The tick starts the sync server. Both sides are empty, so Anki would sync nothing and mark
   // nothing; the worker takes the server's empty copy, which loses nothing and lets it write.
   await ok(call(tick, {}));
@@ -278,7 +278,7 @@ await test("a new worker and a new server: the first sync makes the worker the s
   assert.equal(empty.total, 0);
 });
 
-await test("the sync server says it listens on loopback at the account's port, nowhere else", async () => {
+test("the sync server says it listens on loopback at the account's port, nowhere else", async () => {
   // From the server's own startup line, so a server bound to every interface fails here even
   // though syncing through 127.0.0.1 would still work.
   let ticked = await ok(call(tick, {}));
@@ -298,7 +298,7 @@ await test("the sync server says it listens on loopback at the account's port, n
   assert.match(readFileSync(pidfileOf(workerFolder), "utf-8"), /^\d+\n$/u);
 });
 
-await test("a computer with reviews uploads to the worker's new sync server", async () => {
+test("a computer with reviews uploads to the worker's new sync server", async () => {
   // The computer has years of reviews; the server holds nothing yet.
   computer = await device();
   await computer.must("configure", { folder: computerFolder });
@@ -333,7 +333,7 @@ await test("a computer with reviews uploads to the worker's new sync server", as
   await computer.must("sync.full-upload", { dry_run: false });
 });
 
-await test("every function the worker serves is an operation of the bridge", async () => {
+test("every function the worker serves is an operation of the bridge", async () => {
   const known = Schema.decodeUnknownSync(Schema.Array(Schema.String))(
     await computer.must("operations")
   );
@@ -355,7 +355,7 @@ await test("every function the worker serves is an operation of the bridge", asy
   }
 });
 
-await test("its next sync takes the computer's collection, review history included", async () => {
+test("its next sync takes the computer's collection, review history included", async () => {
   const synced = await ok(call(sync, {}));
   assert.equal(synced.full_sync, "download");
   const found = await ok(call(notesFind, { query: "deck:Default" }));
@@ -367,7 +367,7 @@ await test("its next sync takes the computer's collection, review history includ
   assert.equal(status.server, "no_changes");
 });
 
-await test("a card an agent adds reaches the computer at its next sync", async () => {
+test("a card an agent adds reaches the computer at its next sync", async () => {
   await ok(call(decksCreate, { name: "Spanish::Verbs" }));
   const note = await ok(
     call(notesAdd, {
@@ -390,7 +390,7 @@ await test("a card an agent adds reaches the computer at its next sync", async (
   assert.ok(events.some((event) => event.action === "anki::on-synced"));
 });
 
-await test("a duplicate is refused, an edit made meanwhile is not overwritten", async () => {
+test("a duplicate is refused, an edit made meanwhile is not overwritten", async () => {
   const duplicate = await run(
     call(notesAdd, {
       deck: "Default",
@@ -443,7 +443,7 @@ await test("a duplicate is refused, an edit made meanwhile is not overwritten", 
   assert.equal(again.notes[0]?.fields.Back, "hi");
 });
 
-await test("bulk writes are dry runs unless told otherwise", async () => {
+test("bulk writes are dry runs unless told otherwise", async () => {
   const dry = await ok(
     call(tagsAdd, { query: "deck:Default", tags: ["checked"] })
   );
@@ -488,7 +488,7 @@ await test("bulk writes are dry runs unless told otherwise", async () => {
   assert.equal(await counted('say "hi"'), 0);
 });
 
-await test("studying here: next card, answer, and the deck finished event", async () => {
+test("studying here: next card, answer, and the deck finished event", async () => {
   await ok(call(decksCreate, { name: "Quick" }));
   await ok(call(tick, {}));
   await ok(
@@ -541,7 +541,7 @@ await test("studying here: next card, answer, and the deck finished event", asyn
   assert.equal(synced.full_sync, null);
 });
 
-await test("a raise the engine times out or refuses fails no tick and no sync", async () => {
+test("a raise the engine times out or refuses fails no tick and no sync", async () => {
   await ok(call(decksCreate, { name: "Unheard" }));
   // A check sees the deck empty first, so the next one sees it come due.
   await ok(call(tick, {}));
@@ -588,7 +588,7 @@ await test("a raise the engine times out or refuses fails no tick and no sync", 
   );
 });
 
-await test("a buried learning card and a filtered deck read without failing", async () => {
+test("a buried learning card and a filtered deck read without failing", async () => {
   // A learning card: due at a time later today, or, when its step crosses the collection's day
   // rollover, on a day (Anki's day-learning). Burying keeps that due as it was, whichever it is.
   const learning = await ok(call(cardsFind, { query: "front:hola" }));
@@ -610,7 +610,7 @@ await test("a buried learning card and a filtered deck read without failing", as
   await ok(call(decksDelete, { deck: "Cram", dry_run: false }));
 });
 
-await test("a change that would force a full sync is undone and refused", async () => {
+test("a change that would force a full sync is undone and refused", async () => {
   const refused = await run(
     call(noteTypesEdit, { add_fields: ["Extra"], note_type: "Basic" })
   );
@@ -622,7 +622,7 @@ await test("a change that would force a full sync is undone and refused", async 
   assert.equal(synced.full_sync, null);
 });
 
-await test("export and a dry-run import leave the collection as it was", async () => {
+test("export and a dry-run import leave the collection as it was", async () => {
   const exported = await ok(call(exportDeck, { deck: "Spanish" }));
   assert.equal(exported.notes, 1);
   const cardsBefore = await ok(call(cardsFind, { query: "deck:*" }));
@@ -643,7 +643,7 @@ await test("export and a dry-run import leave the collection as it was", async (
   assert.ok(big._tag === "Failure" && big.failure instanceof TooLarge);
 });
 
-await test("backups exist, have a copy in the storage bucket, and are never restored over the devices", async () => {
+test("backups exist, have a copy in the storage bucket, and are never restored over the devices", async () => {
   // A copy this folder never held (from a machine before this one) stays in the bucket.
   objects.set("files/anki/backups/backup-from-before.colpkg", 1);
   await ok(call(tick, {}));
@@ -663,7 +663,7 @@ await test("backups exist, have a copy in the storage bucket, and are never rest
   );
 });
 
-await test("when the computer forces a full sync, nothing here is overwritten without a person", async () => {
+test("when the computer forces a full sync, nothing here is overwritten without a person", async () => {
   // Something here the server lacks.
   await ok(
     call(notesAdd, {
@@ -713,14 +713,14 @@ await test("when the computer forces a full sync, nothing here is overwritten wi
   computer = await device();
 });
 
-await test("wide events carry counts, never a card's text", () => {
+test("wide events carry counts, never a card's text", () => {
   const text = JSON.stringify(events);
   for (const word of ["comer", "to eat", "zorro", "perro", PASSWORD]) {
     assert.ok(!text.includes(word), `${word} on a wide event`);
   }
 });
 
-await test("stops cleanly", async () => {
+test("stops cleanly", async () => {
   signed.close();
   await computer.close();
   await runtime.dispose();

@@ -1,11 +1,11 @@
 // `web-sessions/testing` as a service worker's tests use it: a small shop with a cart, a checkout
 // that previews the order and a button that places it, driven through the kit alone.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Schema } from "effect";
 import { call, CurrentInvocation, implement, serve } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
+import { test } from "vitest";
 import { defineSite } from "web-sessions/site";
 import { withWebSessions } from "web-sessions/testing";
 import type { Pages } from "web-sessions/testing";
@@ -98,7 +98,7 @@ const spend = (o: Order, steps = placeOrder) =>
     }
   ).pipe(Effect.flatMap((intent) => shop.run({ intent, steps })));
 
-await test("a read run returns what the page shows", async () => {
+test("a read run returns what the page shows", async () => {
   const { pages } = shopPages();
   const h = await withWebSessions(shop, pages);
   const result = await h.run(
@@ -128,7 +128,7 @@ await test("a read run returns what the page shows", async () => {
   assert.equal(h.tabs.open, 0, "the tab was closed");
 });
 
-await test("a write run without approval stops at the preview and returns what it read, with no digest", async () => {
+test("a write run without approval stops at the preview and returns what it read, with no digest", async () => {
   const { orders, pages } = shopPages();
   const h = await withWebSessions(shop, pages);
   const result = await h.run(
@@ -146,7 +146,7 @@ await test("a write run without approval stops at the preview and returns what i
   assert.deepEqual(orders, [], "nothing after the preview ran");
 });
 
-await test("a total the page changes on its own after the preview read it stops the order at the click", async () => {
+test("a total the page changes on its own after the preview read it stops the order at the click", async () => {
   const { orders, pages } = shopPages();
   const h = await withWebSessions(shop, pages, {
     // The page's own script moves the price right after the preview read it.
@@ -163,7 +163,7 @@ await test("a total the page changes on its own after the preview read it stops 
   assert.deepEqual(orders, [], "nothing was ordered");
 });
 
-await test("a page opened as the commit (a confirmation link) is the write: it never opens without the approval, nor in a read", async () => {
+test("a page opened as the commit (a confirmation link) is the write: it never opens without the approval, nor in a read", async () => {
   const { pages } = shopPages();
   const h = await withWebSessions(shop, pages);
   const confirm = [
@@ -202,7 +202,7 @@ await test("a page opened as the commit (a confirmation link) is the write: it n
   assert.equal(h.seen.filter((r) => r.path === "/done").length, 1);
 });
 
-await test("an approved write runs once: the same approval again is refused before anything is ordered", async () => {
+test("an approved write runs once: the same approval again is refused before anything is ordered", async () => {
   const { orders, pages } = shopPages();
   const h = await withWebSessions(shop, pages);
   const facts = { currency: "CHF", items: "2 items", total: "4.80" };
@@ -232,7 +232,7 @@ await test("an approved write runs once: the same approval again is refused befo
   assert.equal(orders.length, 1, "ordered once");
 });
 
-await test("the spend function with the facts the page shows places the order", async () => {
+test("the spend function with the facts the page shows places the order", async () => {
   const { orders, pages } = shopPages();
   const h = await withWebSessions(shop, pages);
   const result = await h.run(spend({ items: "2 items", total: "4.80" }));
@@ -246,7 +246,7 @@ await test("the spend function with the facts the page shows places the order", 
   );
 });
 
-await test("other facts than the page shows are NotAsAgreed, other steps than the approval was built for are refused, and nothing is clicked", async () => {
+test("other facts than the page shows are NotAsAgreed, other steps than the approval was built for are refused, and nothing is clicked", async () => {
   const { orders, pages } = shopPages();
   const h = await withWebSessions(shop, pages);
   const otherWords = await h.run(
@@ -269,7 +269,7 @@ await test("other facts than the page shows are NotAsAgreed, other steps than th
   assert.ok(!h.seen.some((r) => r.method === "POST"));
 });
 
-await test("a page whose markup changed is PageChanged, naming the step", async () => {
+test("a page whose markup changed is PageChanged, naming the step", async () => {
   const { markup, pages } = shopPages();
   const h = await withWebSessions(shop, pages);
   markup.changed = true;
@@ -282,7 +282,7 @@ await test("a page whose markup changed is PageChanged, naming the step", async 
   assert.equal(result.success.step, 2);
 });
 
-await test("a worker that does not own the site is refused before anything is sent", async () => {
+test("a worker that does not own the site is refused before anything is sent", async () => {
   const { pages } = shopPages();
   const h = await withWebSessions(shop, pages);
   const result = await h.run(
@@ -298,7 +298,7 @@ await test("a worker that does not own the site is refused before anything is se
   assert.equal(h.tabs.count, 0);
 });
 
-await test("a preview reads the option a choose step picked", async () => {
+test("a preview reads the option a choose step picked", async () => {
   const delivery = defineSite({
     endpoints: [],
     id: "delivery",
@@ -348,7 +348,7 @@ const readCart = defineFunction({
   readOnly: true,
 });
 
-await test("a call that comes from the harness reaches the service's function as the harness, and web-sessions as the service", async () => {
+test("a call that comes from the harness reaches the service's function as the harness, and web-sessions as the service", async () => {
   const { pages } = shopPages();
   const h = await withWebSessions(shop, pages, {
     functions: serve(
@@ -375,7 +375,7 @@ await test("a call that comes from the harness reaches the service's function as
   );
 });
 
-await test("a click on a box's label turns the box over, as in a browser", async () => {
+test("a click on a box's label turns the box over, as in a browser", async () => {
   const h = await withWebSessions(shop, {
     "/cart": `<p class="account">Ada</p>
       <form method="post" action="/done">

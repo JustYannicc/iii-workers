@@ -1,8 +1,8 @@
 /* oxlint-disable max-classes-per-file -- the test needs declared and undeclared errors and a service. */
 // Type-level checks: `pnpm typecheck` fails when one of these compiles differently.
-import { test } from "node:test";
 
 import { Context, Effect, Layer, Schema } from "effect";
+import { test } from "vitest";
 
 import { defineFunction, implement, serve, testLayer } from "../src/index.ts";
 
@@ -68,4 +68,4 @@ export const complete: Layer.Layer<never> = served.pipe(
 // @effect-diagnostics-next-line missingLayerContext:off -- the missing Clock is the test; @ts-expect-error does not cover Effect's diagnostics (Effect-TS/tsgo#1101)
 export const incomplete: Layer.Layer<never> = served;
 
-await test("type-level checks compile as expected", () => {});
+test("type-level checks compile as expected", () => {});

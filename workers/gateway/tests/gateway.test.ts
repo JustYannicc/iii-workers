@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   accountsList,
@@ -22,7 +22,7 @@ import {
 } from "./fixtures.ts";
 import { assertNothingPrivate, harness } from "./harness.ts";
 
-await test("reports the instance: version, statistics, routing, accounts by vendor", async () => {
+test("reports the instance: version, statistics, routing, accounts by vendor", async () => {
   const { run, seen } = harness({
     "auth-files": { body: accountList, headers: versionHeaders },
     "routing/strategy": {
@@ -49,7 +49,7 @@ await test("reports the instance: version, statistics, routing, accounts by vend
   assert.ok(seen.every(({ method }) => method === "GET"));
 });
 
-await test("reads usage per account with 10-minute buckets dated from the list's time", async () => {
+test("reads usage per account with 10-minute buckets dated from the list's time", async () => {
   const { run } = harness({ "auth-files": { body: accountList } });
   const result = await run(call(usageRead, {}));
   assert.ok(result._tag === "Success");
@@ -75,7 +75,7 @@ await test("reads usage per account with 10-minute buckets dated from the list's
   assertNothingPrivate(JSON.stringify(result.success));
 });
 
-await test("lists models across accounts, asking for each account's by its id", async () => {
+test("lists models across accounts, asking for each account's by its id", async () => {
   const { resolved, run, seen } = harness({
     "auth-files": { body: { files: [claudeActive, apiKey] } },
     "auth-files/models": {
@@ -114,7 +114,7 @@ await test("lists models across accounts, asking for each account's by its id", 
   );
 });
 
-await test("a refused key is not sent again: the second read fails without a request", async () => {
+test("a refused key is not sent again: the second read fails without a request", async () => {
   const { eventsOf, run, seen } = harness({
     "auth-files": { body: { error: "invalid management key" }, status: 401 },
   });
@@ -139,7 +139,7 @@ await test("a refused key is not sent again: the second read fails without a req
   );
 });
 
-await test("a key not yet accepted goes out once, however many calls arrive together", async () => {
+test("a key not yet accepted goes out once, however many calls arrive together", async () => {
   const refused = { body: { error: "invalid management key" }, status: 401 };
   const { run, seen } = harness({
     "auth-files": refused,
@@ -164,7 +164,7 @@ await test("a key not yet accepted goes out once, however many calls arrive toge
   assert.equal(seen.length, 1);
 });
 
-await test("an unknown instance names the configured ones", async () => {
+test("an unknown instance names the configured ones", async () => {
   const { run, seen } = harness({});
   const result = await run(call(accountsList, { instance: "other" }));
   assert.ok(
@@ -174,7 +174,7 @@ await test("an unknown instance names the configured ones", async () => {
   assert.equal(seen.length, 0);
 });
 
-await test("no instance configured fails with UnknownInstance", async () => {
+test("no instance configured fails with UnknownInstance", async () => {
   const { run } = harness({}, { instances: [] });
   const result = await run(call(status, {}));
   assert.ok(
@@ -183,7 +183,7 @@ await test("no instance configured fails with UnknownInstance", async () => {
   assert.match(result.failure.message, /No instance is configured/u);
 });
 
-await test("a broken connection is InstanceUnreachable, a strange answer UnexpectedAnswer", async () => {
+test("a broken connection is InstanceUnreachable, a strange answer UnexpectedAnswer", async () => {
   const down = harness({ "auth-files": "unreachable" });
   const unreachable = await down.run(call(accountsList, {}));
   assert.ok(

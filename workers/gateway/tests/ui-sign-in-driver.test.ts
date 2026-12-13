@@ -1,6 +1,7 @@
 // The calls behind the sign-in panel, against a stand-in gateway whose answers the test releases.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { signInDriver } from "../ui/src/sign-in-driver.ts";
 import type { SignInCalls } from "../ui/src/sign-in-driver.ts";
@@ -66,7 +67,7 @@ const REDIRECT_START = {
   url: "https://example.com/authorize",
 };
 
-await test("a start abandoned while it is still starting is cancelled on the proxy once it answers", async () => {
+test("a start abandoned while it is still starting is cancelled on the proxy once it answers", async () => {
   const run = setup();
   const starting = run.driver.start("claude");
   assert.equal(run.flow().phase, "starting");
@@ -78,7 +79,7 @@ await test("a start abandoned while it is still starting is cancelled on the pro
   assert.deepEqual(run.cancelled, ["st-1"]);
 });
 
-await test("a second start drops the first one's late answer and cancels its session", async () => {
+test("a second start drops the first one's late answer and cancels its session", async () => {
   const run = setup();
   const first = run.driver.start("claude");
   const second = run.driver.start("codex");
@@ -95,7 +96,7 @@ await test("a second start drops the first one's late answer and cancels its ses
   assert.deepEqual(run.cancelled, ["st-1"]);
 });
 
-await test("closing an open sign-in cancels it, and a redirect flow finishes with the pasted address", async () => {
+test("closing an open sign-in cancels it, and a redirect flow finishes with the pasted address", async () => {
   const run = setup();
   const starting = run.driver.start("claude");
   run.starts[0]?.resolve(REDIRECT_START);
@@ -108,7 +109,7 @@ await test("closing an open sign-in cancels it, and a redirect flow finishes wit
   assert.deepEqual(run.cancelled, ["st-1"]);
 });
 
-await test("a device flow waits on the status, and ok tells the page to re-read", async () => {
+test("a device flow waits on the status, and ok tells the page to re-read", async () => {
   const run = setup();
   const starting = run.driver.start("xai");
   run.starts[0]?.resolve({
@@ -134,7 +135,7 @@ await test("a device flow waits on the status, and ok tells the page to re-read"
   assert.deepEqual(run.cancelled, []);
 });
 
-await test("a status answer that arrives after the panel closed changes nothing", async () => {
+test("a status answer that arrives after the panel closed changes nothing", async () => {
   const run = setup();
   const starting = run.driver.start("xai");
   run.starts[0]?.resolve({
@@ -153,7 +154,7 @@ await test("a status answer that arrives after the panel closed changes nothing"
   assert.deepEqual(run.cancelled, ["st-d"]);
 });
 
-await test("an open redirect flow notices when the proxy finished the sign-in on its own", async () => {
+test("an open redirect flow notices when the proxy finished the sign-in on its own", async () => {
   const run = setup();
   const starting = run.driver.start("claude");
   run.starts[0]?.resolve(REDIRECT_START);
@@ -167,7 +168,7 @@ await test("an open redirect flow notices when the proxy finished the sign-in on
   assert.deepEqual(run.finished, []);
 });
 
-await test("a failed status read while open changes nothing the person sees", async () => {
+test("a failed status read while open changes nothing the person sees", async () => {
   const run = setup();
   const starting = run.driver.start("claude");
   run.starts[0]?.resolve(REDIRECT_START);

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Tracer } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
+import { test } from "vitest";
 
 import {
   everyQueryValueRedacted,
@@ -63,7 +63,7 @@ const unreachable = async (): Promise<Response> => {
   throw new TypeError("fetch failed");
 };
 
-await test("without redaction, a plain query value reaches the client span", async () => {
+test("without redaction, a plain query value reaches the client span", async () => {
   const sent = await send(Layer.empty, answered);
   assert.ok(
     sent.attributes.some((attribute) => attribute.includes("secret-words")),
@@ -71,7 +71,7 @@ await test("without redaction, a plain query value reaches the client span", asy
   );
 });
 
-await test("with every query value redacted, ?q=secret-words leaves no secret-words on the span", async () => {
+test("with every query value redacted, ?q=secret-words leaves no secret-words on the span", async () => {
   const sent = await send(everyQueryValueRedacted, answered);
   const text = sent.attributes.join("\n");
   assert.ok(text.includes("url.full="), text);
@@ -80,7 +80,7 @@ await test("with every query value redacted, ?q=secret-words leaves no secret-wo
   assert.ok(text.includes("/v1/search"), text);
 });
 
-await test("a request that fails keeps the query value out of its error too", async () => {
+test("a request that fails keeps the query value out of its error too", async () => {
   const sent = await send(everyQueryValueRedacted, unreachable);
   assert.ok(sent.failure !== undefined, "the request failed");
   assert.equal(sent.failure.includes("secret-words"), false, sent.failure);
@@ -91,7 +91,7 @@ await test("a request that fails keeps the query value out of its error too", as
   );
 });
 
-await test("queryRedaction redacts in a process with payloads off, and leaves the default otherwise", async () => {
+test("queryRedaction redacts in a process with payloads off, and leaves the default otherwise", async () => {
   const before = process.env.III_DISABLE_TRACE_PAYLOADS;
   try {
     process.env.III_DISABLE_TRACE_PAYLOADS = "1";

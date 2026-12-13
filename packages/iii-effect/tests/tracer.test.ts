@@ -3,12 +3,12 @@
 // expected failure's tag and message without a stack, a defect's stack without host paths.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { test } from "node:test";
 
 import * as OtelTracer from "@effect/opentelemetry/OtelTracer";
 import { TraceFlags, trace } from "@opentelemetry/api";
 import type { Span, Tracer as OtelTracerApi } from "@opentelemetry/api";
 import { Cause, Effect, Exit, Layer, Option, Schema } from "effect";
+import { test } from "vitest";
 
 import {
   call,
@@ -119,7 +119,7 @@ const run = async (name: string) => {
   return spans;
 };
 
-await test("an expected failure is recorded on every span with its tag and message, without a stack", async () => {
+test("an expected failure is recorded on every span with its tag and message, without a stack", async () => {
   const spans = await run("Ada");
   const own = spans.find((span) => span.name === "handler's own span");
   assert.ok(own !== undefined);
@@ -136,7 +136,7 @@ await test("an expected failure is recorded on every span with its tag and messa
   }
 });
 
-await test("a defect is recorded with its stack, without this host's paths", async () => {
+test("a defect is recorded with its stack, without this host's paths", async () => {
   const spans = await run("boom");
   const own = spans.find((span) => span.name === "handler's own span");
   const [recorded] = own?.exceptions ?? [];
@@ -159,7 +159,7 @@ const recorded = (exit: Exit.Exit<unknown, unknown>) => {
   return failure.value;
 };
 
-await test("an expected failure's own message loses this host's paths; a plain string keeps its words", () => {
+test("an expected failure's own message loses this host's paths; a plain string keeps its words", () => {
   const lost = recorded(
     Exit.fail(new Lost({ message: `no file at ${process.cwd()}/data/x.json` }))
   );

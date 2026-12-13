@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import type {
   UsageForecast,
@@ -123,7 +124,7 @@ const forecast = (
 
 const fromOctober = "2026-10-01T00:00:00.000Z";
 
-void test("the month card reads the all-labs cost forecast's month", () => {
+test("the month card reads the all-labs cost forecast's month", () => {
   const card = monthCard(
     summary({ from: fromOctober, forecast: forecast(50_000, 20_000) })
   );
@@ -137,7 +138,7 @@ void test("the month card reads the all-labs cost forecast's month", () => {
   assert.equal(card.kind === "forecast" && card.progress, 0.4);
 });
 
-void test("the month before is quoted only when the range covers all of it", () => {
+test("the month before is quoted only when the range covers all of it", () => {
   const buckets = [
     bucket("2026-10-01", "100"),
     bucket("2026-10-31", "50"),
@@ -161,7 +162,7 @@ void test("the month before is quoted only when the range covers all of it", () 
   );
 });
 
-void test("an unpriced request or an unproven day makes the month a lower bound", () => {
+test("an unpriced request or an unproven day makes the month a lower bound", () => {
   assert.equal(
     previousMonth(
       summary({ from: fromOctober, buckets: [bucket("2026-10-03", "9", 8)] }),
@@ -182,7 +183,7 @@ void test("an unpriced request or an unproven day makes the month a lower bound"
   );
 });
 
-void test("without a forecast the card keeps its title and says why", () => {
+test("without a forecast the card keeps its title and says why", () => {
   const card = monthCard(
     summary({
       from: fromOctober,

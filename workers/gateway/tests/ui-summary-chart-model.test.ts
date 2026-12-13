@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import type {
   UsageForecast,
@@ -89,7 +90,7 @@ const summary = (
   },
 });
 
-void test("the axis rounds up to a step the mock uses and draws five lines from zero", () => {
+test("the axis rounds up to a step the mock uses and draws five lines from zero", () => {
   assert.deepEqual(axisTicks(5800), [0, 1500, 3000, 4500, 6000]);
   assert.deepEqual(axisTicks(3104), [0, 800, 1600, 2400, 3200]);
   assert.deepEqual(axisTicks(0), [0, 0.25, 0.5, 0.75, 1]);
@@ -99,7 +100,7 @@ void test("the axis rounds up to a step the mock uses and draws five lines from 
   );
 });
 
-void test("the tiles and axis use the mock's short figures", () => {
+test("the tiles and axis use the mock's short figures", () => {
   assert.equal(formatShort("cost", 70_012), "$70.0k");
   assert.equal(formatShort("cost", 778.4), "$778");
   assert.equal(formatShort("cost", 12.4), "$12.40");
@@ -111,7 +112,7 @@ void test("the tiles and axis use the mock's short figures", () => {
   assert.equal(formatShort("tokens", null), "—");
 });
 
-void test("the forecast follows the last drawn day and is a week past 7 days, two weeks past longer", () => {
+test("the forecast follows the last drawn day and is a week past 7 days, two weeks past longer", () => {
   const ahead = Array.from(
     { length: 20 },
     (_, index) => `2026-11-${String(index + 10).padStart(2, "0")}`
@@ -147,7 +148,7 @@ void test("the forecast follows the last drawn day and is a week past 7 days, tw
   assert.deepEqual(chartForecast(summary(undefined), "cost", week), []);
 });
 
-void test("the forecast's legend names why there is none, in the mock's words", () => {
+test("the forecast's legend names why there is none, in the mock's words", () => {
   assert.equal(
     forecastNote(summary(available([])), "cost", true),
     "Forecast, 80% range"
@@ -168,7 +169,7 @@ void test("the forecast's legend names why there is none, in the mock's words", 
   );
 });
 
-void test("the forecast legend uses the cards' unavailable wording when history exists", () => {
+test("the forecast legend uses the cards' unavailable wording when history exists", () => {
   const learning: UsageForecast = {
     status: "unavailable",
     timezone: "UTC",
@@ -186,7 +187,7 @@ void test("the forecast legend uses the cards' unavailable wording when history 
   );
 });
 
-void test("ran-dry marks are the two heaviest refusal days drawn, oldest first, with real counts", () => {
+test("ran-dry marks are the two heaviest refusal days drawn, oldest first, with real counts", () => {
   const daily = [
     {
       provider: "codex",
@@ -217,7 +218,7 @@ void test("ran-dry marks are the two heaviest refusal days drawn, oldest first, 
   ]);
 });
 
-void test("the busiest weekday averages only days with a value, and a tie goes to the earlier day", () => {
+test("the busiest weekday averages only days with a value, and a tie goes to the earlier day", () => {
   // 23.11.2026 is a Monday.
   const days = [
     day("2026-11-23", 10),
@@ -231,7 +232,7 @@ void test("the busiest weekday averages only days with a value, and a tie goes t
   assert.equal(busiestWeekday([day("2026-11-23", 0)]), null);
 });
 
-void test("fresh tokens are the counted tokens not read from cache", () => {
+test("fresh tokens are the counted tokens not read from cache", () => {
   const zero = count(0);
   const share = cacheShare([
     {

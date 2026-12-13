@@ -2,11 +2,11 @@
 // write was applied, calls applied late, refusals, values JSON cannot hold, a full queue, and a
 // stop in the middle of a close. Each session still comes out once, with exact totals.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Exit, Fiber, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
+import { test } from "vitest";
 
 import { defineSession, memoryState } from "../src/index.ts";
 import { MAX_QUEUED } from "../src/session-keeper.ts";
@@ -44,7 +44,7 @@ const byKey = (events: readonly WideEvent[]) =>
     sessionsIn(events).map((event) => [String(at(event, "session.key")), event])
   );
 
-await test("a write whose answer was lost is applied once: totals and touch counts stay exact", async () => {
+test("a write whose answer was lost is applied once: totals and touch counts stay exact", async () => {
   const state = memoryState();
   const events: WideEvent[] = [];
   const board = switchboard();
@@ -73,7 +73,7 @@ await test("a write whose answer was lost is applied once: totals and touch coun
   assert.deepEqual(storedKeys(state), []);
 });
 
-await test("running totals stay exact under concurrent touches, lost answers and writes applied late", async () => {
+test("running totals stay exact under concurrent touches, lost answers and writes applied late", async () => {
   const state = memoryState();
   const events: WideEvent[] = [];
   const board = switchboard();
@@ -123,7 +123,7 @@ await test("running totals stay exact under concurrent touches, lost answers and
   assert.deepEqual(storedKeys(state), []);
 });
 
-await test("a close whose answer was lost emits one event and no continuation", async () => {
+test("a close whose answer was lost emits one event and no continuation", async () => {
   const state = memoryState();
   const events: WideEvent[] = [];
   const board = switchboard();
@@ -147,7 +147,7 @@ await test("a close whose answer was lost emits one event and no continuation", 
   assert.deepEqual(storedKeys(state), []);
 });
 
-await test("fields JSON cannot hold are dropped at the touch and never block the key", async () => {
+test("fields JSON cannot hold are dropped at the touch and never block the key", async () => {
   const state = memoryState();
   const events: WideEvent[] = [];
   await Effect.runPromise(
@@ -176,7 +176,7 @@ await test("fields JSON cannot hold are dropped at the touch and never block the
   assert.deepEqual(storedKeys(state), []);
 });
 
-await test("a write the store refuses is dropped and reported, and the key goes on", async () => {
+test("a write the store refuses is dropped and reported, and the key goes on", async () => {
   const state = memoryState();
   const events: WideEvent[] = [];
   const board = switchboard();
@@ -212,7 +212,7 @@ await test("a write the store refuses is dropped and reported, and the key goes 
   assert.deepEqual(storedKeys(state), []);
 });
 
-await test("past the queue bound a touch is refused and says so; the rest land", async () => {
+test("past the queue bound a touch is refused and says so; the rest land", async () => {
   const state = memoryState();
   const events: WideEvent[] = [];
   const board = switchboard();
@@ -243,7 +243,7 @@ await test("past the queue bound a touch is refused and says so; the rest land",
   assert.equal(at(session, "session.touches"), MAX_QUEUED + 1);
 });
 
-await test("a delete whose answer was lost is never applied over the next session", async () => {
+test("a delete whose answer was lost is never applied over the next session", async () => {
   const slow = defineSession({ idle: "30 minutes", name: "chat" });
   const state = memoryState();
   const events: WideEvent[] = [];
@@ -290,7 +290,7 @@ await test("a delete whose answer was lost is never applied over the next sessio
   assert.deepEqual(storedKeys(state), []);
 });
 
-await test("a delete that never lands leaves the session emitted once; the next one replaces it", async () => {
+test("a delete that never lands leaves the session emitted once; the next one replaces it", async () => {
   const slow = defineSession({ idle: "30 minutes", name: "chat" });
   const state = memoryState();
   const events: WideEvent[] = [];
@@ -324,7 +324,7 @@ await test("a delete that never lands leaves the session emitted once; the next 
   assert.deepEqual(storedKeys(state), []);
 });
 
-await test("a stop in the middle of a close neither loses nor repeats the session", async () => {
+test("a stop in the middle of a close neither loses nor repeats the session", async () => {
   const state = memoryState();
   const events: WideEvent[] = [];
   const board = switchboard();

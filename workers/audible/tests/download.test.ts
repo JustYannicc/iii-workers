@@ -5,10 +5,10 @@ import assert from "node:assert/strict";
 import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { afterAll, test } from "vitest";
 
 import { encryptInPlace } from "../src/aaxc.ts";
 import { DownloadFailed, downloadBook } from "../src/contracts.ts";
@@ -89,7 +89,7 @@ const worker = (
   device: typeof DEVICE | null = DEVICE
 ) => standIn(answer, storageAndDevice(server.url, objects, device));
 
-await test("a book becomes a decrypted M4B in storage with its cover and chapters", async () => {
+test("a book becomes a decrypted M4B in storage with its cover and chapters", async () => {
   objects.clear();
   const { run, sent } = worker(audible());
   const result = await run(
@@ -137,14 +137,14 @@ await test("a book becomes a decrypted M4B in storage with its cover and chapter
   assert.equal(body.consumption_type, "Download");
 });
 
-await test("a copy already in storage comes back without asking Audible again", async () => {
+test("a copy already in storage comes back without asking Audible again", async () => {
   const { run, sent } = worker(audible());
   const result = await run(call(downloadBook, { asin: ASIN }));
   assert.ok(result._tag === "Success" && result.success.status === "done");
   assert.equal(sent.length, 0);
 });
 
-await test("a copy whose audio was deleted since is made again, not answered from its description", async () => {
+test("a copy whose audio was deleted since is made again, not answered from its description", async () => {
   objects.delete(`media/audible/${ASIN}/book.m4b`);
   const { run, sent } = worker(audible());
   const result = await run(
@@ -155,7 +155,7 @@ await test("a copy whose audio was deleted since is made again, not answered fro
   assert.ok(objects.has(`media/audible/${ASIN}/book.m4b`));
 });
 
-await test("a licence Audible denies fails with not_licensed and its reason", async () => {
+test("a licence Audible denies fails with not_licensed and its reason", async () => {
   objects.clear();
   const { run } = worker(
     audible(() =>
@@ -175,7 +175,7 @@ await test("a licence Audible denies fails with not_licensed and its reason", as
   assert.match(result.failure.message, /CustomerThrottled/u);
 });
 
-await test("a failed copy is remembered: asking again answers the failure without asking Audible", async () => {
+test("a failed copy is remembered: asking again answers the failure without asking Audible", async () => {
   const { run, sent } = worker(audible());
   const result = await run(call(downloadBook, { asin: ASIN }));
   assert.ok(
@@ -185,7 +185,7 @@ await test("a failed copy is remembered: asking again answers the failure withou
   assert.equal(sent.length, 0);
 });
 
-await test("a Widevine-only title fails with not_licensed, saying why", async () => {
+test("a Widevine-only title fails with not_licensed, saying why", async () => {
   objects.clear();
   const { run } = worker(audible(() => licence({ drm_type: "Widevine" })));
   const result = await run(call(downloadBook, { asin: ASIN, fresh: true }));
@@ -196,7 +196,7 @@ await test("a Widevine-only title fails with not_licensed, saying why", async ()
   assert.match(result.failure.message, /Widevine/u);
 });
 
-await test("without connect's device facts the copy fails with no_device and stores nothing", async () => {
+test("without connect's device facts the copy fails with no_device and stores nothing", async () => {
   objects.clear();
   const { run } = worker(audible(), null);
   const result = await run(call(downloadBook, { asin: ASIN, fresh: true }));
@@ -207,7 +207,7 @@ await test("without connect's device facts the copy fails with no_device and sto
   assert.equal(objects.size, 0);
 });
 
-await test("a book not in the library fails with not_owned", async () => {
+test("a book not in the library fails with not_owned", async () => {
   objects.clear();
   const { run } = worker((sent) =>
     sent.path.startsWith("/1.0/library/")
@@ -221,7 +221,7 @@ await test("a book not in the library fails with not_owned", async () => {
   assert.equal(result.failure.reason, "not_owned");
 });
 
-await test("a copy that takes longer than the wait answers working, and the same call again joins it", async () => {
+test("a copy that takes longer than the wait answers working, and the same call again joins it", async () => {
   objects.clear();
   const { run, sent } = worker(audible());
   // Both calls on one worker, as on an engine: the copy outlives the first call, not the worker.
@@ -245,5 +245,8 @@ await test("a copy that takes longer than the wait answers working, and the same
   );
 });
 
-await server.close();
-await rm(folder, { force: true, recursive: true });
+// After every test: Vitest runs top-level code while it collects the tests, before any runs.
+afterAll(async () => {
+  await server.close();
+  await rm(folder, { force: true, recursive: true });
+});

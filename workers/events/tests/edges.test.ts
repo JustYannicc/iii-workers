@@ -2,7 +2,8 @@
 // differently, a millisecond refilled after its oldest events went, and letters whose case does
 // not fold the way ASCII's does.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { factsOf } from "../src/facts.ts";
 import { holdsAll } from "../src/match.ts";
@@ -18,7 +19,7 @@ const marked = (body: string, nanos?: number) => ({
   ...(nanos === undefined ? {} : { timestamp_unix_nano: nanos }),
 });
 
-await test("a time no id can hold is not believed: the event is stored as arriving now", (t) => {
+test("a time no id can hold is not believed: the event is stored as arriving now", (t) => {
   for (const body of [
     '{"timestamp":"1500-01-01T00:00:00Z"}',
     '{"timestamp":"0001-01-01T00:00:00Z"}',
@@ -39,10 +40,10 @@ await test("a time no id can hold is not believed: the event is stored as arrivi
   // And whatever arrives, the store stays readable.
   const store = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
-  t.after(store.close);
+  t.onTestFinished(store.close);
   const oddest = wideEventOf(
     marked('{"timestamp":"1500-01-01T00:00:00Z","a":1}'),
     RULES
@@ -58,16 +59,16 @@ await test("a time no id can hold is not believed: the event is stored as arrivi
 const odd = (n: number) =>
   incoming({ msg: ["\uD800", "\uDBFF"], n, "\uD800key": "v" }, NOON - n);
 
-await test("half a character pair in a name or a value is stored as SQLite gives it back", (t) => {
+test("half a character pair in a name or a value is stored as SQLite gives it back", (t) => {
   const file = temporaryFile((remove) => {
-    t.after(remove);
+    t.onTestFinished(remove);
   });
   const first = openStore(file);
   assert.deepEqual(first.writer.insert([odd(1)]), { duplicates: 0, stored: 1 });
   first.close();
   // After a restart the field is found again, not inserted a second time.
   const second = openStore(file);
-  t.after(second.close);
+  t.onTestFinished(second.close);
   assert.deepEqual(second.writer.insert([odd(2), odd(3)]), {
     duplicates: 0,
     stored: 2,
@@ -91,13 +92,13 @@ await test("half a character pair in a name or a value is stored as SQLite gives
   );
 });
 
-await test("a millisecond refilled after its oldest events were removed takes new ones without a clash", (t) => {
+test("a millisecond refilled after its oldest events were removed takes new ones without a clash", (t) => {
   const store = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
-  t.after(store.close);
+  t.onTestFinished(store.close);
   // 1025 events of one millisecond: the last spills into the next.
   store.writer.insert(
     Array.from({ length: 1025 }, (_, n) => incoming({ n }, NOON))
@@ -118,13 +119,13 @@ await test("a millisecond refilled after its oldest events were removed takes ne
   );
 });
 
-await test("no text check before parsing rejects an event the match accepts", (t) => {
+test("no text check before parsing rejects an event the match accepts", (t) => {
   const store = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
-  t.after(store.close);
+  t.onTestFinished(store.close);
   const long = `${"x".repeat(255)}😀 and the rest of a long value`;
   const values = [
     "Kelvin",

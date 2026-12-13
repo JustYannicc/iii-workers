@@ -1,6 +1,7 @@
 // The balancing rule, as data: no proxy, no engine.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import type { RuleAccountFacts } from "../src/balance-contract.ts";
 import { planSize, ruleWindow, shares } from "../src/balance-rule.ts";
@@ -51,7 +52,7 @@ const weights = (
   settings: Partial<RuleParameters> = {}
 ) => rule(accounts, settings).accounts.map((each) => each.weight);
 
-await test("the worked example: 20% left in an hour against 80% left in a day, then in six days", () => {
+test("the worked example: 20% left in an hour against 80% left in a day, then in six days", () => {
   const a = account("a", 20, HOUR);
   assert.deepEqual(weights([a, account("b", 80, 24 * HOUR)]), [86, 14]);
   assert.deepEqual(weights([a, account("b", 80, 6 * 24 * HOUR)]), [97, 3]);
@@ -63,13 +64,13 @@ await test("the worked example: 20% left in an hour against 80% left in a day, t
   );
 });
 
-await test("every usable account keeps a weight of at least 1, because 0 means never to the proxy", () => {
+test("every usable account keeps a weight of at least 1, because 0 means never to the proxy", () => {
   const result = rule([account("a", 20, HOUR), account("b", 1, 6 * 24 * HOUR)]);
   assert.equal(result.accounts[1]?.weight, 1);
   assert.equal(result.accounts[1]?.usable, true);
 });
 
-await test("an invalid reading shares the vendor evenly, or gives that account the average", () => {
+test("an invalid reading shares the vendor evenly, or gives that account the average", () => {
   const unread = account("c", 50, HOUR, { limits: { windows: [] } });
   const passed = account("d", 50, -HOUR);
   for (const odd of [unread, passed]) {
@@ -102,7 +103,7 @@ await test("an invalid reading shares the vendor evenly, or gives that account t
   );
 });
 
-await test("used up, refused, cooling down, off and unavailable accounts get no share, and say until when", () => {
+test("used up, refused, cooling down, off and unavailable accounts get no share, and say until when", () => {
   const spent = account("spent", 0, 9 * HOUR);
   const refused = account("refused", 40, 24 * HOUR, {
     limits: {
@@ -154,7 +155,7 @@ await test("used up, refused, cooling down, off and unavailable accounts get no 
   assert.equal(after[0]?.accounts[1]?.reason, "no-reading");
 });
 
-await test("a reserve keeps the last of an account back", () => {
+test("a reserve keeps the last of an account back", () => {
   const result = rule([account("a", 4, HOUR), account("b", 60, 24 * HOUR)], {
     reservePercent: 5,
   });
@@ -167,7 +168,7 @@ await test("a reserve keeps the last of an account back", () => {
   );
 });
 
-await test("pins fix a share or skip an account, whatever its reading says", () => {
+test("pins fix a share or skip an account, whatever its reading says", () => {
   const result = rule(
     [
       account("a", 20, HOUR),
@@ -188,7 +189,7 @@ await test("pins fix a share or skip an account, whatever its reading says", () 
   );
 });
 
-await test("when only pinned accounts can serve, their shares cover all traffic", () => {
+test("when only pinned accounts can serve, their shares cover all traffic", () => {
   const accounts = [account("a", 20, HOUR), account("b", 80, HOUR)];
   assert.deepEqual(weights(accounts, { pins: { a: 10, b: 30 } }), [25, 75]);
   const { accounts: pinned } = rule(accounts, { pins: { a: 10, b: 30 } });
@@ -206,7 +207,7 @@ await test("when only pinned accounts can serve, their shares cover all traffic"
   );
 });
 
-await test("plan size, when on, weighs what is left by the plan's multiple", () => {
+test("plan size, when on, weighs what is left by the plan's multiple", () => {
   assert.equal(planSize("default_claude_max_20x"), 20);
   assert.equal(planSize("pro"), 1);
   const big = account("big", 50, HOUR, { plan: "default_claude_max_20x" });
@@ -215,7 +216,7 @@ await test("plan size, when on, weighs what is left by the plan's multiple", () 
   assert.deepEqual(weights([big, small], { planSize: true }), [95, 5]);
 });
 
-await test("the window is the longest by its minutes, and a model's window never counts", () => {
+test("the window is the longest by its minutes, and a model's window never counts", () => {
   const codex: RuleAccountFacts = {
     ...account("x", 0, HOUR),
     kind: "codex",

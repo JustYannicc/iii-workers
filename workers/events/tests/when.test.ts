@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { cursorOf, markOf, readCursor } from "../src/cursor.ts";
 import { selected } from "../src/shape.ts";
 import { iso, parseWhen } from "../src/when.ts";
 import { NOON } from "./harness.ts";
 
-await test("a time is an ISO 8601 moment or date, or a span back from now", () => {
+test("a time is an ISO 8601 moment or date, or a span back from now", () => {
   assert.equal(parseWhen("2026-12-03T00:00:00Z", NOON), Date.UTC(2026, 11, 3));
   assert.equal(parseWhen("2026-12-03", NOON), Date.UTC(2026, 11, 3));
   // Without a zone a time is UTC, whatever zone the worker's machine is in.
@@ -43,7 +44,7 @@ await test("a time is an ISO 8601 moment or date, or a span back from now", () =
   assert.equal(iso(NOON), "2026-12-04T12:00:00.000Z");
 });
 
-await test("a cursor continues the search it came from and no other", () => {
+test("a cursor continues the search it came from and no other", () => {
   const asked = {
     from: "24h",
     where: [{ equals: "failure", field: "outcome" }],
@@ -70,7 +71,7 @@ await test("a cursor continues the search it came from and no other", () => {
   }
 });
 
-await test("select keeps the named fields where they sit and nothing else", () => {
+test("select keeps the named fields where they sit and nothing else", () => {
   const event = {
     error: { message: "declined", name: "Declined" },
     order: { id: 7, lines: [{ sku: "a" }] },

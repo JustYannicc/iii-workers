@@ -6,11 +6,11 @@
 // egress: the refusals (refusals.test.ts), turning Open to work off, featuring an upload, and the
 // describe functions.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { ConfigProvider, Effect, Layer } from "effect";
 import { call } from "iii-effect";
 import type { FunctionSpec, IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import {
   addEducation,
@@ -57,7 +57,7 @@ const routeWith = async (env: Record<string, string>) =>
     )
   );
 
-await test("the route is the one the worker's environment names; the engine's own address only on LINKEDIN_ALLOW_ENGINE_ADDRESS=1", async () => {
+test("the route is the one the worker's environment names; the engine's own address only on LINKEDIN_ALLOW_ENGINE_ADDRESS=1", async () => {
   const named = await routeWith({ LINKEDIN_EGRESS_ROUTE: " home " });
   assert.ok(named._tag === "Success", JSON.stringify(named));
   assert.equal(named.success, "home");
@@ -66,7 +66,7 @@ await test("the route is the one the worker's environment names; the engine's ow
   assert.equal(engine.success, null);
 });
 
-await test("unset, empty, not a route's name, or an allow other than 1: ExitNodeRequired naming the variable", async () => {
+test("unset, empty, not a route's name, or an allow other than 1: ExitNodeRequired naming the variable", async () => {
   const results = await Promise.all(
     [
       {},
@@ -178,7 +178,7 @@ const EVERY = [
   }),
 ];
 
-await test("with no route named and the engine's address not allowed, every function that opens a page fails with ExitNodeRequired and sends nothing; a save the person allowed spends the allow first", async () => {
+test("with no route named and the engine's address not allowed, every function that opens a page fails with ExitNodeRequired and sends nothing; a save the person allowed spends the allow first", async () => {
   await Promise.all(
     EVERY.map(async (fn) => {
       const h = harness(undefined, { engineAddress: false });
@@ -203,7 +203,7 @@ await test("with no route named and the engine's address not allowed, every func
   );
 });
 
-await test("with a route named, every run of every function that opens a page requires it", async () => {
+test("with a route named, every run of every function that opens a page requires it", async () => {
   await Promise.all(
     EVERY.map(async (fn) => {
       const h = harness(undefined, { egress: "home", engineAddress: false });
@@ -222,7 +222,7 @@ await test("with a route named, every run of every function that opens a page re
   );
 });
 
-await test("with the engine's own address allowed and no route named, runs leave by web-sessions' default and require none", async () => {
+test("with the engine's own address allowed and no route named, runs leave by web-sessions' default and require none", async () => {
   await Promise.all(
     EVERY.map(async (fn) => {
       const h = harness(undefined, { engineAddress: true });

@@ -2,7 +2,6 @@
 // Change events without an engine: a stand-in service with a numbered change log, polled through
 // the poll function as the loop would call it, and the loop itself on TestClock.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Clock, Deferred, Effect, Fiber, Layer, Option, Schema } from "effect";
 import { flow } from "effect/Function";
@@ -10,6 +9,7 @@ import { TestClock } from "effect/testing";
 import { CallFailed, call, defineFunction, memoryState } from "iii-effect";
 import type { IIIWorker, MemoryState } from "iii-effect";
 import { stateGet, stateTake } from "iii-effect/state";
+import { test } from "vitest";
 
 import { changes, PollFailed } from "../src/changes.ts";
 import type { Poll, RestartReason } from "../src/changes.ts";
@@ -272,7 +272,7 @@ const setup = (
 
 const poll = (spec: ReturnType<typeof setup>["spec"]) => call(spec, {});
 
-await test("nothing is polled while nobody observes the event", async () => {
+test("nothing is polled while nobody observes the event", async () => {
   const { run, spec, upstream } = setup({ observed: false });
   const result = await run(poll(spec));
   assert.deepEqual(result, {
@@ -283,7 +283,7 @@ await test("nothing is polled while nobody observes the event", async () => {
   assert.equal(upstream.polls, 0);
 });
 
-await test("the first poll starts from now: what happened before is not emitted", async () => {
+test("the first poll starts from now: what happened before is not emitted", async () => {
   const state = memoryState();
   const { emitted, run, spec, upstream } = setup({ state });
   upstream.add({ id: "a", kind: "created" });
@@ -303,7 +303,7 @@ await test("the first poll starts from now: what happened before is not emitted"
   assert.deepEqual(emitted, []);
 });
 
-await test("a first poll that pages says more, so the next page is read at once", async () => {
+test("a first poll that pages says more, so the next page is read at once", async () => {
   const { run, spec, upstream } = setup();
   upstream.moreNext();
   const first = await run(poll(spec));
@@ -315,7 +315,7 @@ await test("a first poll that pages says more, so the next page is read at once"
   });
 });
 
-await test("later polls emit each change once, in the service's order, and move the cursor", async () => {
+test("later polls emit each change once, in the service's order, and move the cursor", async () => {
   const { emitted, run, spec, upstream } = setup();
   const result = await run(
     Effect.gen(function* twoPolls() {
@@ -334,7 +334,7 @@ await test("later polls emit each change once, in the service's order, and move 
   );
 });
 
-await test("a raise that fails leaves that change due and the look goes on; the next look raises only it", async () => {
+test("a raise that fails leaves that change due and the look goes on; the next look raises only it", async () => {
   let failing = true;
   const { emitted, run, spec, upstream } = setup({
     failEmit: (change) => failing && change.id === "b",
@@ -368,7 +368,7 @@ await test("a raise that fails leaves that change due and the look goes on; the 
   );
 });
 
-await test("a raise that timed out counts: after `attempts` looks it gives up, saying gave_up", async () => {
+test("a raise that timed out counts: after `attempts` looks it gives up, saying gave_up", async () => {
   const state = memoryState();
   const { emitted, run, spec, upstream } = setup({
     attempts: 2,
@@ -402,7 +402,7 @@ await test("a raise that timed out counts: after `attempts` looks it gives up, s
   );
 });
 
-await test("giving up is final: reported once with its id, never raised again across a restart, and newer changes go out", async () => {
+test("giving up is final: reported once with its id, never raised again across a restart, and newer changes go out", async () => {
   const state = memoryState();
   let refusing = true;
   const { emitted, run, spec, tried, upstream } = setup({
@@ -444,7 +444,7 @@ await test("giving up is final: reported once with its id, never raised again ac
   );
 });
 
-await test("giving up is reported by the look that gives up, even when its record lands and its answer is lost", async () => {
+test("giving up is reported by the look that gives up, even when its record lands and its answer is lost", async () => {
   let losing = false;
   const state = memoryState();
   const { run, spec, upstream } = setup({
@@ -482,7 +482,7 @@ await test("giving up is reported by the look that gives up, even when its recor
   assert.deepEqual(result.after, { emitted: 0, more: false });
 });
 
-await test("the bound is per event, not per copy: attempts on one copy, a restart, then another copy gives up once at the bound", async () => {
+test("the bound is per event, not per copy: attempts on one copy, a restart, then another copy gives up once at the bound", async () => {
   const state = memoryState();
   const { run, spec, tried, upstream } = setup({
     attempts: 3,
@@ -509,7 +509,7 @@ await test("the bound is per event, not per copy: attempts on one copy, a restar
   );
 });
 
-await test("two copies taking turns never raise one event more often than the bound", async () => {
+test("two copies taking turns never raise one event more often than the bound", async () => {
   const state = memoryState();
   const { run, spec, tried, upstream } = setup({
     attempts: 3,
@@ -532,7 +532,7 @@ await test("two copies taking turns never raise one event more often than the bo
   );
 });
 
-await test("a raise the engine refused never landed: it stays due at every look, past `attempts`, and goes out once the engine answers", async () => {
+test("a raise the engine refused never landed: it stays due at every look, past `attempts`, and goes out once the engine answers", async () => {
   let refusing = true;
   const { emitted, run, spec, upstream } = setup({
     attempts: 2,
@@ -570,7 +570,7 @@ await test("a raise the engine refused never landed: it stays due at every look,
   );
 });
 
-await test("a full due list holds the look: the cursor stays, due_full at every look, then each change once", async () => {
+test("a full due list holds the look: the cursor stays, due_full at every look, then each change once", async () => {
   let refusing = true;
   const state = memoryState();
   const { emitted, run, spec, tried, upstream } = setup({
@@ -618,7 +618,7 @@ await test("a full due list holds the look: the cursor stays, due_full at every 
   );
 });
 
-await test("raised but never recorded: raised again on `attempts` looks, then gave_up", async () => {
+test("raised but never recorded: raised again on `attempts` looks, then gave_up", async () => {
   let stateDown = false;
   const { emitted, run, spec, upstream } = setup({
     attempts: 2,
@@ -655,7 +655,7 @@ await test("raised but never recorded: raised again on `attempts` looks, then ga
   );
 });
 
-await test("an unreadable record stops every look until a person clears it; nothing is raised or re-baselined", async () => {
+test("an unreadable record stops every look until a person clears it; nothing is raised or re-baselined", async () => {
   const state = memoryState();
   const { emitted, reset, run, spec, upstream } = setup({ state });
   const result = await run(
@@ -696,7 +696,7 @@ await test("an unreadable record stops every look until a person clears it; noth
   );
 });
 
-await test("a due list missing beside a cursor reads as unreadable, never as empty", async () => {
+test("a due list missing beside a cursor reads as unreadable, never as empty", async () => {
   const state = memoryState();
   const { emitted, run, spec, upstream } = setup({ state });
   const looks = await run(
@@ -720,7 +720,7 @@ await test("a due list missing beside a cursor reads as unreadable, never as emp
   assert.deepEqual(emitted, []);
 });
 
-await test("every write of the due list carries a version above the last, the emptying writes included", async () => {
+test("every write of the due list carries a version above the last, the emptying writes included", async () => {
   const { dueWrites, run, spec, upstream } = setup({
     failEmit: ({ id }) => id === "b",
     failCode: () => "FORBIDDEN",
@@ -749,7 +749,7 @@ await test("every write of the due list carries a version above the last, the em
   );
 });
 
-await test("a look makes at most raisesPerLook raises and leaves the rest due, unclaimed", async () => {
+test("a look makes at most raisesPerLook raises and leaves the rest due, unclaimed", async () => {
   const { emitted, run, spec, tried, upstream } = setup({ raisesPerLook: 3 });
   const looks = await run(
     Effect.gen(function* bounded() {
@@ -776,7 +776,7 @@ await test("a look makes at most raisesPerLook raises and leaves the rest due, u
   );
 });
 
-await test("a look stopped at its first raise, three times: the changes never raised are not given up", async () => {
+test("a look stopped at its first raise, three times: the changes never raised are not given up", async () => {
   let stopping = true;
   const { emitted, run, spec, upstream } = setup({
     attempts: 3,
@@ -809,7 +809,7 @@ await test("a look stopped at its first raise, three times: the changes never ra
   );
 });
 
-await test("a claim whose answer is lost, three times, costs one change its tries and no other", async () => {
+test("a claim whose answer is lost, three times, costs one change its tries and no other", async () => {
   let losing = 0;
   const { emitted, run, spec, upstream } = setup({
     attempts: 3,
@@ -849,7 +849,7 @@ await test("a claim whose answer is lost, three times, costs one change its trie
   );
 });
 
-await test("a held look whose due list cannot be written says not_recorded", async () => {
+test("a held look whose due list cannot be written says not_recorded", async () => {
   // b's raise times out once; the write that holds the look after it fails.
   let holding = false;
   let timingOut = true;
@@ -882,7 +882,7 @@ await test("a held look whose due list cannot be written says not_recorded", asy
   );
 });
 
-await test("a crash between moving the cursor and emptying the due list loses nothing and raises nothing unclaimed", async () => {
+test("a crash between moving the cursor and emptying the due list loses nothing and raises nothing unclaimed", async () => {
   let crashing = false;
   const { emitted, run, spec, tried, upstream } = setup({
     // The cursor's write lands; the due list's emptying after it does not.
@@ -913,7 +913,7 @@ await test("a crash between moving the cursor and emptying the due list loses no
   );
 });
 
-await test("a crash after a raise was taken, before it was kept as raised, raises it again under a new claim", async () => {
+test("a crash after a raise was taken, before it was kept as raised, raises it again under a new claim", async () => {
   let crashing = true;
   const { emitted, run, spec, tried, upstream } = setup({
     attempts: 3,
@@ -939,7 +939,7 @@ await test("a crash after a raise was taken, before it was kept as raised, raise
   );
 });
 
-await test("a worker that looks regardless looks with nobody observing", async () => {
+test("a worker that looks regardless looks with nobody observing", async () => {
   const { emitted, run, spec, upstream } = setup({
     observed: false,
     whileObserved: false,
@@ -959,7 +959,7 @@ await test("a worker that looks regardless looks with nobody observing", async (
   );
 });
 
-await test("a poll that starts again from now raises nothing and says why", async () => {
+test("a poll that starts again from now raises nothing and says why", async () => {
   const { emitted, run, spec, upstream } = setup();
   const result = await run(
     Effect.gen(function* restarted() {
@@ -985,7 +985,7 @@ await test("a poll that starts again from now raises nothing and says why", asyn
   );
 });
 
-await test("a restart whose cursor write fails does not stall the key for good", async () => {
+test("a restart whose cursor write fails does not stall the key for good", async () => {
   let crashing = false;
   const { emitted, run, spec, upstream } = setup({
     failRecord: ({ counting, emptying }) => crashing && !counting && !emptying,
@@ -1018,7 +1018,7 @@ await test("a restart whose cursor write fails does not stall the key for good",
   );
 });
 
-await test("a refused poll fails with the service's reason and keeps the cursor", async () => {
+test("a refused poll fails with the service's reason and keeps the cursor", async () => {
   const state = memoryState();
   const { run, spec, upstream } = setup({ state });
   const result = await run(
@@ -1041,7 +1041,7 @@ await test("a refused poll fails with the service's reason and keeps the cursor"
   assert.equal(cursorIn(result.stored), "0");
 });
 
-await test("the loop polls once a tick while observed, and backs off as long as the service asks", async () => {
+test("the loop polls once a tick while observed, and backs off as long as the service asks", async () => {
   const { emitted, run, upstream, watching } = setup();
   const polls = (n: number) =>
     advanceUntil(`${n} polls`, () => upstream.polls >= n, "1 second");
@@ -1076,7 +1076,7 @@ await test("the loop polls once a tick while observed, and backs off as long as 
   );
 });
 
-await test("a poll called while another runs is skipped, saying so", async () => {
+test("a poll called while another runs is skipped, saying so", async () => {
   const result = await Effect.runPromise(
     Effect.gen(function* overlapping() {
       const entered = yield* Deferred.make<boolean>();

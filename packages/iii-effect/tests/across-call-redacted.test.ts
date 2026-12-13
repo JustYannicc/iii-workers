@@ -4,10 +4,10 @@
 // `<redacted>` or `{}`. The SDK records each payload and failure on its span unless a key name
 // says secret, and a `Redacted` field's name need not.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { redactAndTruncate } from "@iii-dev/helpers/observability";
 import { Effect, Layer, Redacted, Schema } from "effect";
+import { test } from "vitest";
 
 import {
   CallFailed,
@@ -82,14 +82,14 @@ const secrets = (next: string) => ({
   next,
 });
 
-await test("a Schema.Redacted field travels as its plaintext, and the callee gets a Redacted", async () => {
+test("a Schema.Redacted field travels as its plaintext, and the callee gets a Redacted", async () => {
   const { result, sent } = await run(call(unlock, secrets("succeed")));
   assert.ok(result._tag === "Success");
   assert.equal(result.success.length, PLAIN.length);
   assert.deepEqual(sent[0], { password: PLAIN, pin: PLAIN, next: "succeed" });
 });
 
-await test("the SDK's span record of that payload hides the field named password, not the one named pin", () => {
+test("the SDK's span record of that payload hides the field named password, not the one named pin", () => {
   // What the SDK records as `iii.invocation.input` on the callee's `execute` span.
   const { json } = redactAndTruncate({
     password: PLAIN,
@@ -99,7 +99,7 @@ await test("the SDK's span record of that payload hides the field named password
   assert.equal(json, `{"password":"[REDACTED]","pin":"${PLAIN}","next":"x"}`);
 });
 
-await test("disallowJsonEncode: the call fails before anything is sent", async () => {
+test("disallowJsonEncode: the call fails before anything is sent", async () => {
   const { result, sent } = await run(
     call(sealed, { pin: Redacted.make(PLAIN), next: "succeed" })
   );
@@ -109,7 +109,7 @@ await test("disallowJsonEncode: the call fails before anything is sent", async (
   assert.equal(sent.length, 0);
 });
 
-await test("a declared failure's Redacted crosses as plaintext in the envelope; the wide event shows <redacted>", async () => {
+test("a declared failure's Redacted crosses as plaintext in the envelope; the wide event shows <redacted>", async () => {
   const worker = wireWorker();
   const thrown = await Effect.runPromise(
     Effect.promise(async () => {
@@ -136,7 +136,7 @@ await test("a declared failure's Redacted crosses as plaintext in the envelope; 
   assert.ok(Redacted.isRedacted(result.failure.pin));
 });
 
-await test("a defect of a Redacted, or of a message built from one, reads <redacted>", async () => {
+test("a defect of a Redacted, or of a message built from one, reads <redacted>", async () => {
   for (const next of ["die", "die-with-text"]) {
     // oxlint-disable-next-line no-await-in-loop -- one call at a time, each with its own worker
     const { events, result } = await run(call(unlock, secrets(next)));
@@ -149,7 +149,7 @@ await test("a defect of a Redacted, or of a message built from one, reads <redac
   }
 });
 
-await test("a Redacted set on the wide event or logged leaves no plaintext on the event", async () => {
+test("a Redacted set on the wide event or logged leaves no plaintext on the event", async () => {
   const { events } = await run(call(unlock, secrets("succeed")));
   const event = JSON.stringify(events[0]);
   assert.ok(!event.includes(PLAIN));

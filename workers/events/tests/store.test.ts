@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { idAt } from "../src/db.ts";
 import { factsOf } from "../src/facts.ts";
@@ -71,13 +72,13 @@ const QUERIES: Record<string, readonly Condition[]> = {
   ],
 };
 
-await test("every search finds exactly the events a check of each event finds, newest first", (t) => {
+test("every search finds exactly the events a check of each event finds, newest first", (t) => {
   const store = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
-  t.after(store.close);
+  t.onTestFinished(store.close);
   const events = shopEvents(1200);
   store.writer.insert(events);
   for (const [name, conditions] of Object.entries(QUERIES)) {
@@ -108,13 +109,13 @@ await test("every search finds exactly the events a check of each event finds, n
   }
 });
 
-await test("a time window bounds the search; a cursor continues it without gaps or repeats", (t) => {
+test("a time window bounds the search; a cursor continues it without gaps or repeats", (t) => {
   const store = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
-  t.after(store.close);
+  t.onTestFinished(store.close);
   const events = shopEvents(600);
   store.writer.insert(events);
   const conditions: Condition[] = [
@@ -142,13 +143,13 @@ await test("a time window bounds the search; a cursor continues it without gaps 
   assert.ok(rounds > 5);
 });
 
-await test("a search out of time returns what it has and where to go on", (t) => {
+test("a search out of time returns what it has and where to go on", (t) => {
   const store = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
-  t.after(store.close);
+  t.onTestFinished(store.close);
   store.writer.insert(shopEvents(600));
   const conditions: Condition[] = [{ kind: "contains", text: "ref=3" }];
   const whole = store.searchAll({ conditions, limit: 1000 });
@@ -167,9 +168,9 @@ await test("a search out of time returns what it has and where to go on", (t) =>
   );
 });
 
-await test("an event stored twice is stored once, also across restarts and within one millisecond", (t) => {
+test("an event stored twice is stored once, also across restarts and within one millisecond", (t) => {
   const file = temporaryFile((remove) => {
-    t.after(remove);
+    t.onTestFinished(remove);
   });
   const first = openStore(file);
   const same = Array.from({ length: 30 }, (_, index) =>
@@ -179,7 +180,7 @@ await test("an event stored twice is stored once, also across restarts and withi
   assert.deepEqual(first.writer.insert(same), { duplicates: 30, stored: 0 });
   first.close();
   const second = openStore(file);
-  t.after(second.close);
+  t.onTestFinished(second.close);
   assert.deepEqual(second.writer.insert(same), { duplicates: 30, stored: 0 });
   assert.equal(second.writer.span().events, 30);
   // Thirty events of one millisecond keep the order they arrived in.
@@ -191,13 +192,13 @@ await test("an event stored twice is stored once, also across restarts and withi
   );
 });
 
-await test("more events in one millisecond than it holds spill into the next, none lost", (t) => {
+test("more events in one millisecond than it holds spill into the next, none lost", (t) => {
   const store = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
-  t.after(store.close);
+  t.onTestFinished(store.close);
   const burst = Array.from({ length: 1500 }, (_, index) =>
     incoming({ n: index }, NOON)
   );
@@ -210,13 +211,13 @@ await test("more events in one millisecond than it holds spill into the next, no
   );
 });
 
-await test("removing the oldest takes their facts and counts with them", (t) => {
+test("removing the oldest takes their facts and counts with them", (t) => {
   const store = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
-  t.after(store.close);
+  t.onTestFinished(store.close);
   const events = shopEvents(400);
   store.writer.insert(events);
   const before = store.writer.used();
@@ -256,13 +257,13 @@ await test("removing the oldest takes their facts and counts with them", (t) => 
   );
 });
 
-await test("fields are listed most used first with their commonest values; an id is marked as having many", (t) => {
+test("fields are listed most used first with their commonest values; an id is marked as having many", (t) => {
   const store = openStore(
     temporaryFile((remove) => {
-      t.after(remove);
+      t.onTestFinished(remove);
     })
   );
-  t.after(store.close);
+  t.onTestFinished(store.close);
   store.writer.insert(shopEvents(MAX_COUNTED_VALUES * 3));
   const all = overviewOf(store.db, { limit: 100, matching: "", values: 2 });
   assert.equal(all.more, false);
@@ -293,9 +294,9 @@ await test("fields are listed most used first with their commonest values; an id
   assert.equal(some.fields[0]?.values, undefined);
 });
 
-await test("a store of another version is refused, not rewritten", (t) => {
+test("a store of another version is refused, not rewritten", (t) => {
   const file = temporaryFile((remove) => {
-    t.after(remove);
+    t.onTestFinished(remove);
   });
   const store = openStore(file);
   store.db.close();

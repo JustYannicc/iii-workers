@@ -4,7 +4,6 @@
 // layer; what it would deliver to the subscriber is every call of the event. The service is a
 // stand-in with a numbered change log. Time is TestClock's, moved until what is asserted holds.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Deferred, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -16,6 +15,7 @@ import {
   waitFor,
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import { changes } from "../src/changes.ts";
 import {
@@ -130,7 +130,7 @@ const world = () => {
 
 const step = "1 second";
 
-await test("every change reaches a subscriber that knows only the event, across restarts of either side and of the engine, and calls lost in one", async () => {
+test("every change reaches a subscriber that knows only the event, across restarts of either side and of the engine, and calls lost in one", async () => {
   const at = world();
   const got = (id: string) => () => at.received.includes(id);
 
@@ -197,7 +197,7 @@ await test("every change reaches a subscriber that knows only the event, across 
   assert.deepEqual(at.received, ["a", "b", "c", "d", "e", "f"]);
 });
 
-await test("two copies never look at once: the second, trying while the first looks, skips; one change is raised once under one id", async () => {
+test("two copies never look at once: the second, trying while the first looks, skips; one change is raised once under one id", async () => {
   const state = memoryState();
   const slot = { key: onChanged.id, scope: "changes" };
   // The service: change x lands between the two copies' looks. A cursor is the log's length and
@@ -287,7 +287,7 @@ await test("two copies never look at once: the second, trying while the first lo
   );
 });
 
-await test("with the lease run out and two copies looking at once, a change is still tried exactly `attempts` times", async () => {
+test("with the lease run out and two copies looking at once, a change is still tried exactly `attempts` times", async () => {
   const state = memoryState();
   const attempts = 3;
   const looking = { key: onChanged.id, scope: "changes-looking" };
@@ -388,7 +388,7 @@ await test("with the lease run out and two copies looking at once, a change is s
   );
 });
 
-await test("a copy that read the due list, stalled, and claims after another copy gave up and moved on, conflicts: tried exactly `attempts` times, nothing raised after gave_up", async () => {
+test("a copy that read the due list, stalled, and claims after another copy gave up and moved on, conflicts: tried exactly `attempts` times, nothing raised after gave_up", async () => {
   const state = memoryState();
   const attempts = 3;
   const looking = { key: onChanged.id, scope: "changes-looking" };
@@ -596,10 +596,10 @@ const holdsTheBound = (result: Awaited<ReturnType<typeof staleCopy>>) => {
   assert.equal(result.last.emitted, 0);
 };
 
-await test("a copy stalled after reading its due list while another gave the change up raises nothing: tried exactly attempts times, gave_up once", async () => {
+test("a copy stalled after reading its due list while another gave the change up raises nothing: tried exactly attempts times, gave_up once", async () => {
   holdsTheBound(await staleCopy("due list"));
 });
 
-await test("a copy stalled after reading its cursor while another gave the change up raises nothing: tried exactly attempts times, gave_up once", async () => {
+test("a copy stalled after reading its cursor while another gave the change up raises nothing: tried exactly attempts times, gave_up once", async () => {
   holdsTheBound(await staleCopy("cursor"));
 });

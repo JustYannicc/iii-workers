@@ -2,11 +2,11 @@
 // under the site's own id, and where the site lives: LinkedIn, or for a proof a stand-in on this
 // machine, never another public host.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { registerService } from "connect/contracts";
 import { Deferred, Effect, Layer } from "effect";
 import { implement, serve, testLayer } from "iii-effect";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { web } from "../src/service.ts";
@@ -14,7 +14,7 @@ import { describeLinkedIn, originFrom } from "../src/site.ts";
 
 type Registered = typeof registerService.input.Type;
 
-await test("the worker registers LinkedIn with Connect as the web_session service of the site's own id", async () => {
+test("the worker registers LinkedIn with Connect as the web_session service of the site's own id", async () => {
   const described = await Effect.runPromise(
     Effect.gen(function* registering() {
       const seen = yield* Deferred.make<Registered>();
@@ -42,7 +42,7 @@ await test("the worker registers LinkedIn with Connect as the web_session servic
   assert.equal(described.api.base_url, "https://www.linkedin.com");
 });
 
-await test("LINKEDIN_SITE_ORIGIN moves the site only to a loopback stand-in", () => {
+test("LINKEDIN_SITE_ORIGIN moves the site only to a loopback stand-in", () => {
   assert.deepEqual(originFrom(undefined), {
     ignored: undefined,
     origin: "https://www.linkedin.com",

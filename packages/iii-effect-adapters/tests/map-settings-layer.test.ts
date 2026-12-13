@@ -2,7 +2,6 @@
 // settings layer and stand-ins for the configuration worker: it keeps the value it was built with,
 // and a `LayerRef` refreshed from `settings.changes` rebuilds it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   Config,
@@ -22,6 +21,7 @@ import {
   implement,
   serve,
 } from "iii-effect";
+import { test } from "vitest";
 
 import * as ConfigView from "../src/config.ts";
 import { testWorker } from "./support/test-worker.ts";
@@ -80,7 +80,7 @@ const worker = ConfigView.layer(settings).pipe(
   Layer.provideMerge(testWorker())
 );
 
-await test("a layer built from Config keeps its first value; a LayerRef refreshed on settings.changes follows the setting", async () => {
+test("a layer built from Config keeps its first value; a LayerRef refreshed on settings.changes follows the setting", async () => {
   const exit = await Effect.runPromiseExit(
     Effect.scoped(
       Effect.gen(function* buildOnceAndRefresh() {
