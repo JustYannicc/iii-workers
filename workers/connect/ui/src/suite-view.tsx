@@ -6,10 +6,69 @@ import { ExternalLink, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { SubmitEvent } from "react";
 
+import { AppNeeded, KeyForm } from "./give.tsx";
+import type { AppInput, KeyInput, SecretField } from "./give.tsx";
 import { tidyName } from "./suites.ts";
 import type { AccountRow, Action, SuiteRow } from "./suites.ts";
 
 export type Start = (suite: SuiteRow, action: Action) => void;
+
+/** What the page does with what a suite still needs, given on the page. */
+export interface Give {
+  readonly field: SecretField;
+  readonly saveApp: (suite: SuiteRow, app: AppInput) => void;
+  readonly linkKey: (suite: SuiteRow, key: KeyInput) => void;
+}
+
+/** The first account of a suite: what to do next, in one sentence, and the way to do it. */
+const NoAccount = ({
+  suite,
+  give,
+  onStart,
+}: {
+  suite: SuiteRow;
+  give: Give;
+  onStart: Start;
+}) => {
+  if (suite.needsApp !== undefined) {
+    return null;
+  }
+  if (suite.keyHere !== undefined) {
+    return (
+      <div className="connect-ui-account connect-ui-account-none-key">
+        <span className="connect-ui-quiet">
+          No key linked yet. Give a {suite.name} API key to connect it.
+        </span>
+        <KeyForm
+          field={give.field}
+          onLink={(key) => {
+            give.linkKey(suite, key);
+          }}
+          suite={suite}
+        />
+      </div>
+    );
+  }
+  return (
+    <div className="connect-ui-account connect-ui-account-none">
+      <span className="connect-ui-quiet">
+        {suite.takes === "key"
+          ? "No key linked yet. Connect opens the form that takes it."
+          : "No account connected yet. Connect one so your workers can act as it."}
+      </span>
+      <Button
+        onClick={() => {
+          onStart(suite, suite.connect);
+        }}
+        size="sm"
+        variant="primary"
+      >
+        <NewTab />
+        Connect {suite.name}
+      </Button>
+    </div>
+  );
+};
 
 const NewTab = () => <ExternalLink aria-hidden="true" size={16} />;
 
@@ -182,12 +241,14 @@ export const SuiteView = ({
   suite,
   waiting,
   problem,
+  give,
   onStart,
   onStopWaiting,
 }: {
   suite: SuiteRow;
   waiting: boolean;
   problem: string | null;
+  give: Give;
   onStart: Start;
   onStopWaiting: (suite: SuiteRow) => void;
 }) => {
@@ -202,26 +263,20 @@ export const SuiteView = ({
         {servicesText !== suite.name && (
           <span className="connect-ui-quiet">{servicesText}</span>
         )}
+        {suite.needsApp !== undefined && (
+          <Badge variant="warn">Needs an app</Badge>
+        )}
       </div>
       <Card>
+        <AppNeeded
+          field={give.field}
+          onSave={(app) => {
+            give.saveApp(suite, app);
+          }}
+          suite={suite}
+        />
         {suite.accounts.length === 0 ? (
-          <div className="connect-ui-account connect-ui-account-none">
-            <span className="connect-ui-quiet">
-              {suite.takes === "key"
-                ? "No key linked yet."
-                : "No account connected yet."}
-            </span>
-            <Button
-              onClick={() => {
-                onStart(suite, suite.connect);
-              }}
-              size="sm"
-              variant="primary"
-            >
-              <NewTab />
-              Connect {suite.name}
-            </Button>
-          </div>
+          <NoAccount give={give} onStart={onStart} suite={suite} />
         ) : (
           <ul className="connect-ui-account-list">
             {suite.accounts.map((row) => (

@@ -8,13 +8,15 @@ import * as Effect from "effect/Effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 
-import { UnknownService } from "../src/contracts.ts";
+import { ServiceRejected, UnknownService } from "../src/contracts.ts";
 import type { AccountEvent } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
 import type { Opener, SignInTab } from "../ui/src/sign-in-tab.ts";
 import {
   announcement,
+  linkKeyHere,
   problems,
+  saveApp,
   snapshot,
   shown,
   startSignIn,
@@ -30,6 +32,8 @@ const CHANGES = [
   "connect::accounts::rename",
   "connect::services::register",
   "connect::services::remove",
+  "connect::clients::set",
+  "connect::accounts::link",
 ];
 
 type Answer = (functionId: string, payload: unknown) => unknown;
@@ -44,6 +48,9 @@ const connect =
       }
       case "connect::accounts::list": {
         return { accounts: sample.accounts };
+      }
+      case "connect::clients::list": {
+        return { clients: sample.clients };
       }
       case "connect::accounts::sign-in": {
         return signIn === undefined
@@ -122,6 +129,7 @@ await test("the page reads both lists through connect's contracts, watching what
   assert.deepEqual(data, sample);
   assert.deepEqual(console.calls.map((each) => each.functionId).toSorted(), [
     "connect::accounts::list",
+    "connect::clients::list",
     "connect::services::list",
   ]);
   // One observer per function whose calls change the lists, for both of them.
@@ -291,4 +299,102 @@ await test("a console that refuses to observe still shows the lists", async () =
   await Effect.runPromise(AtomRegistry.getResult(registry, snapshot));
   assert.deepEqual(registry.get(shown).data, sample);
   assert.equal(console.observers.length, 0);
+});
+
+/** Connect as the page writes to it: what it was asked, and the answer or refusal. */
+const writes = (answer: Answer) => {
+  const asked: { functionId: string; payload: unknown }[] = [];
+  const console = fakeConsole((functionId, payload) => {
+    if (
+      functionId === "connect::clients::set" ||
+      functionId === "connect::accounts::link"
+    ) {
+      asked.push({ functionId, payload });
+      return answer(functionId, payload);
+    }
+    return connect()(functionId, payload);
+  });
+  return { asked, console };
+};
+
+await test("an app given on the page goes to connect with the secret's reference only, and is said out loud", async () => {
+  const { asked, console } = writes(() => ({
+    client_id: "zd-app",
+    name: "Zendesk",
+    redirect_uri: `${BASE}/connect/callback`,
+    services: ["zendesk"],
+    state: "set",
+    suite: "zendesk",
+  }));
+  const registry = console.registry();
+  registry.set(problems, { zendesk: "an earlier failure" });
+  registry.set(saveApp, {
+    clientId: "zd-app",
+    secret: "secret://ZENDESK_CLIENT_SECRET",
+    site: "acme",
+    suite: suite("zendesk"),
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, saveApp, { suspendOnWaiting: true })
+  );
+  assert.deepEqual(asked, [
+    {
+      functionId: "connect::clients::set",
+      payload: {
+        client_id: "zd-app",
+        client_secret: "secret://ZENDESK_CLIENT_SECRET",
+        service: "zendesk",
+        site: "acme",
+      },
+    },
+  ]);
+  assert.deepEqual(registry.get(problems), {});
+  assert.equal(
+    registry.get(announcement)?.text,
+    "Zendesk has its app. Connect an account now."
+  );
+});
+
+await test("an app connect refuses keeps its sentence for the suite", async () => {
+  const refusal = new ServiceRejected({
+    reason:
+      "Zendesk's apps belong to one site: give the site this one was registered at",
+  });
+  const { console } = writes(() => {
+    throw typedFailure("connect::clients::set", {
+      _tag: "ServiceRejected",
+      reason: refusal.reason,
+    });
+  });
+  const registry = console.registry();
+  registry.set(saveApp, { clientId: "zd-app", suite: suite("zendesk") });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, saveApp, { suspendOnWaiting: true })
+  );
+  assert.deepEqual(registry.get(problems), { zendesk: refusal.message });
+});
+
+await test("a key given on the page links the account by the key's reference", async () => {
+  const { asked, console } = writes(() => sample.accounts[0]);
+  const registry = console.registry();
+  registry.set(linkKeyHere, {
+    account: "main",
+    secret: "secret://NOTES_MAIN_KEY",
+    service: "notes",
+    suite: suite("notes"),
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, linkKeyHere, { suspendOnWaiting: true })
+  );
+  assert.deepEqual(asked, [
+    {
+      functionId: "connect::accounts::link",
+      payload: {
+        account: "main",
+        secret: "secret://NOTES_MAIN_KEY",
+        service: "notes",
+      },
+    },
+  ]);
+  assert.equal(registry.get(announcement)?.text, "Notes (main) is connected.");
 });

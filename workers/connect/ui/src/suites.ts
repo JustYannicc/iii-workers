@@ -1,10 +1,12 @@
 // What the page shows, as plain data: the services connect offers now, grouped by the sign-in they
-// share (a suite), each with its accounts, their state, and the one action each offers. Only a
+// share (a suite), each with its accounts, their state, the one action each offers, and what the
+// suite still needs before anyone can connect it (an OAuth app the instance has not been given). Only a
 // service connect lists is shown, and connect lists only those whose worker is connected, so an
 // account of a suite no running worker serves is not here either.
 import type {
   Account,
   listAccounts,
+  listClients,
   listServices,
   signIn,
 } from "../../src/contracts.ts";
@@ -18,10 +20,15 @@ export type ServiceEntry =
 /** What connect::accounts::sign-in takes. */
 export type SignInInput = typeof signIn.input.Type;
 
-/** What the page shows: the services a person can connect now, and every account. */
+/** One sign-in's OAuth app, as connect::clients::list says. */
+export type ClientEntry = (typeof listClients.output.Type)["clients"][number];
+
+/** What the page shows: the services a person can connect now, every account, and the apps. */
 export interface Snapshot {
   readonly services: (typeof listServices.output.Type)["services"];
   readonly accounts: (typeof listAccounts.output.Type)["accounts"];
+  /** Which sign-ins need an OAuth app the instance has not been given yet. */
+  readonly clients: (typeof listClients.output.Type)["clients"];
   /** Why connect's pages cannot trust who is asking now, when they cannot (connect::services::list). */
   readonly warning?: (typeof listServices.output.Type)["warning"];
 }
@@ -70,7 +77,17 @@ export interface SuiteRow {
   readonly connect: Action;
   /** Whether another account can be named here (a sign-in that asks the console nothing more). */
   readonly canName: boolean;
+  /**
+   * The OAuth app nobody can sign in without, while the instance has none: where the app sends
+   * people back, to register at the service, and the site it belongs to when apps are per site.
+   */
+  readonly needsApp?: { readonly redirect: string; readonly site?: string };
+  /** A key service whose key can be given here: no site to ask for. */
+  readonly keyHere?: { readonly service: string };
 }
+
+/** A writable copy of a read-only shape, filled one field at a time. */
+export type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 /** A service the console can start a sign-in for by itself: no key to pick, no site to ask for. */
 const startsHere = (service: ServiceEntry) =>
@@ -123,9 +140,15 @@ const accountRow = (
 /** The suites to show, by name, each with its accounts: the default first, then by name. */
 export const suitesOf = (
   services: readonly ServiceEntry[],
-  accounts: readonly Account[]
+  accounts: readonly Account[],
+  clients: readonly ClientEntry[] = []
 ): readonly SuiteRow[] => {
   const bySuite = Map.groupBy(services, (service) => service.suite);
+  const needed = new Map(
+    clients.flatMap((client) =>
+      client.state === "needed" ? [[client.suite, client.redirect_uri]] : []
+    )
+  );
   return [...bySuite.entries()]
     .map(([id, members]): SuiteRow | undefined => {
       const sorted = members.toSorted((a, b) => a.name.localeCompare(b.name));
@@ -133,7 +156,7 @@ export const suitesOf = (
       if (first === undefined) {
         return undefined;
       }
-      return {
+      const row: Mutable<SuiteRow> = {
         accounts: accounts
           .filter((account) => account.service === id)
           .toSorted(
@@ -152,6 +175,17 @@ export const suitesOf = (
         })),
         takes: first.takes,
       };
+      const redirect = needed.get(id);
+      if (redirect !== undefined) {
+        row.needsApp =
+          first.site === undefined
+            ? { redirect }
+            : { redirect, site: first.site };
+      }
+      if (first.takes === "key" && first.site === undefined) {
+        row.keyHere = { service: first.id };
+      }
+      return row;
     })
     .filter((suite): suite is SuiteRow => suite !== undefined)
     .toSorted((a, b) => a.name.localeCompare(b.name));
@@ -165,3 +199,14 @@ export const tidyName = (given: string): string =>
     .replaceAll(/[^a-z0-9]+/gu, "-")
     .replaceAll(/^-+|-+$/gu, "")
     .slice(0, 32);
+
+/**
+ * The name a secret given on the page is kept under in iii's secrets worker, as the console's
+ * secrets field takes it (an environment variable's name): GOOGLE_CLIENT_SECRET, NOTES_MAIN_KEY.
+ */
+export const secretName = (...parts: readonly string[]): string =>
+  parts
+    .join("_")
+    .toUpperCase()
+    .replaceAll(/[^A-Z0-9]+/gu, "_")
+    .replaceAll(/^_+|_+$/gu, "");

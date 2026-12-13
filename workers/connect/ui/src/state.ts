@@ -16,17 +16,20 @@ import type { CallOptions, IIIWorker } from "iii-effect/client";
 
 import {
   accountChanged,
+  linkKey,
   listAccounts,
+  listClients,
   listServices,
   registerService,
   removeService,
   renameAccount,
+  setClient,
   setDefaultAccount,
   signIn,
 } from "../../src/contracts.ts";
 import { openSignIn } from "./sign-in-tab.ts";
 import type { Opener, SignInLinks } from "./sign-in-tab.ts";
-import type { Action, Snapshot, SuiteRow } from "./suites.ts";
+import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import { accountOf, noWaits, waits } from "./waiting.ts";
 import type { WaitAction, WaitState } from "./waiting.ts";
 
@@ -42,6 +45,8 @@ export const CHANGES = [
   renameAccount,
   registerService,
   removeService,
+  setClient,
+  linkKey,
 ] as const;
 
 // The list reads ask the engine which workers run and read state; none waits on anything outside
@@ -51,7 +56,7 @@ const READ_TIMEOUT = "20 seconds";
 const READ: CallOptions = { timeout: READ_TIMEOUT };
 
 /**
- * Both lists, read together whenever one of CHANGES runs: one set of observers for the page, and
+ * The lists, read together whenever one of CHANGES runs: one set of observers for the page, and
  * never a fresh list beside a stale one.
  */
 export const snapshot = consoleRuntime.atom((get) => {
@@ -59,13 +64,15 @@ export const snapshot = consoleRuntime.atom((get) => {
   return Effect.all(
     {
       accounts: call(listAccounts, {}, READ),
+      clients: call(listClients, {}, READ),
       services: call(listServices, {}, READ),
     },
-    { concurrency: 2 }
+    { concurrency: 3 }
   ).pipe(
-    Effect.map(({ accounts, services }): Snapshot => {
+    Effect.map(({ accounts, clients, services }): Snapshot => {
       const shown: Snapshot = {
         accounts: accounts.accounts,
+        clients: clients.clients,
         services: services.services,
       };
       return services.warning === undefined
@@ -249,5 +256,94 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         )
       );
     }),
+  { concurrent: true }
+);
+
+// Setting an app or linking a key reads state only; neither waits on anything outside the engine.
+const WRITE_TIMEOUT = "20 seconds";
+
+/**
+ * Runs one of the page's writes for a suite: its earlier problem cleared, why it failed kept for
+ * the suite, and what it did said out loud. The page reads again when it lands (CHANGES).
+ */
+const forSuite = <A, E, R>(
+  suite: SuiteRow,
+  write: Effect.Effect<A, E, R>,
+  done: string
+) =>
+  Effect.gen(function* written() {
+    const registry = yield* AtomRegistry;
+    const { [suite.id]: had, ...rest } = registry.get(problems);
+    if (had !== undefined) {
+      registry.set(problems, rest);
+    }
+    yield* write.pipe(
+      Effect.match({
+        onFailure: (failure) => {
+          registry.set(problems, {
+            ...registry.get(problems),
+            [suite.id]: errorMessage(failure),
+          });
+        },
+        onSuccess: () => {
+          registry.set(
+            announcement,
+            nextAnnouncement(registry.get(announcement), done)
+          );
+        },
+      })
+    );
+  });
+
+/**
+ * The OAuth app a suite needs, given on the page. The secret comes only as the reference the
+ * console's secrets field made (`secret://NAME`): the value went from that field to iii's secrets
+ * worker and never reaches the page's calls, connect's answers or its logs.
+ */
+export interface AppGiven {
+  readonly suite: SuiteRow;
+  readonly clientId: string;
+  readonly secret?: string;
+  readonly site?: string;
+}
+
+/** Gives connect a suite's OAuth app (connect::clients::set). */
+export const saveApp = consoleRuntime.fn<AppGiven>()(
+  ({ clientId, secret, site, suite }) => {
+    const app: Mutable<typeof setClient.input.Type> = {
+      client_id: clientId,
+      service: suite.id,
+    };
+    if (secret !== undefined) {
+      app.client_secret = secret;
+    }
+    if (site !== undefined) {
+      app.site = site;
+    }
+    return forSuite(
+      suite,
+      call(setClient, app, { timeout: WRITE_TIMEOUT }),
+      `${suite.name} has its app. Connect an account now.`
+    );
+  },
+  { concurrent: true }
+);
+
+/** A key service's key, given on the page: as a reference the console's secrets field made. */
+export interface KeyGiven {
+  readonly suite: SuiteRow;
+  readonly service: string;
+  readonly account: string;
+  readonly secret: string;
+}
+
+/** Connects an account of a key service by its key's reference (connect::accounts::link). */
+export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
+  ({ account, secret, service, suite }) =>
+    forSuite(
+      suite,
+      call(linkKey, { account, secret, service }, { timeout: WRITE_TIMEOUT }),
+      `${suite.name} (${account}) is connected.`
+    ),
   { concurrent: true }
 );
