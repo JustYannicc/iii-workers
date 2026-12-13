@@ -56,6 +56,7 @@ Layers and tools beside iii's own workers.
 | [messages](workers/messages) | One door to a person's own chats on every network, with each network a backend behind it. |
 | [migros](workers/migros) | Migros's online shop as functions, from catalogue and the usual items through cart, slots and checkout behind approval to orders and Cumulus. |
 | [nebula](workers/nebula) | Nebula behind the watching layer, where every function that reads or changes something in Nebula refuses with NotOffered and names the web sessions route it needs. |
+| [notify](workers/notify) | Tells the person something on a chat they already read, with a title, a body, how urgent it is, a link and actions. |
 | [obsidian](workers/obsidian) | An Obsidian vault as a Git repository the engine holds, with search, links, tags, writes, history and device sync. |
 | [reader](workers/reader) | Reads a link and returns what it says as text - pages, PDFs, office files, video and audio, posts on X. |
 | [rules](workers/rules) | Rules a person can read, answering continue, deny or hold for a call about to run, as the policy of approval-gate for agents and of the guard for everyone else. |
