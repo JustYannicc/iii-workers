@@ -30,6 +30,7 @@ import { onLogs } from "./redact.ts";
 import { settings } from "./settings.ts";
 import { Storage } from "./storage.ts";
 import type { Trouble } from "./trouble.ts";
+import { withoutToolWords } from "./warnings.ts";
 import {
   captionsWork,
   detailsWork,
@@ -227,6 +228,15 @@ export const captionsLive = implement(captions, (input) =>
   })
 );
 
+/**
+ * A transcript as this worker answers it: a warning a worker from before put a tool's words in,
+ * kept for up to a year, says it in this worker's words.
+ */
+const inOwnWords = <A extends { readonly status: string }>(answered: A): A =>
+  "warnings" in answered && Array.isArray(answered.warnings)
+    ? { ...answered, warnings: answered.warnings.map(withoutToolWords) }
+    : answered;
+
 export const transcriptLive = implement(transcript, (input) =>
   Effect.gen(function* transcriptHandler() {
     const current = yield* settings.get;
@@ -271,38 +281,42 @@ export const transcriptLive = implement(transcript, (input) =>
         input.strict === true
           ? jobId(transcript.id, "file", subject, language, "strict")
           : jobId(transcript.id, "file", subject, language);
-      return yield* answer({
-        fn: transcript.id,
-        id,
-        input,
-        // A stored file can be replaced under the same key: its words are not kept.
-        keepHours: 0,
-        shelf: "text",
-        schema: TranscriptDone,
-        subject,
-        work: fileTranscriptWork(id, file, language).pipe(
-          Effect.map(({ words }) => ({ ...words, details: null }))
-        ),
-      });
+      return inOwnWords(
+        yield* answer({
+          fn: transcript.id,
+          id,
+          input,
+          // A stored file can be replaced under the same key: its words are not kept.
+          keepHours: 0,
+          shelf: "text",
+          schema: TranscriptDone,
+          subject,
+          work: fileTranscriptWork(id, file, language).pipe(
+            Effect.map(({ words }) => ({ ...words, details: null }))
+          ),
+        })
+      );
     }
     const url = yield* linkOf(link ?? "");
     // A strict read is its own job: it must not join, or be answered from, one that followed a
     // link where a strict one would not, or ran on a network that was not held.
     const strict = input.strict === true;
-    return yield* answer({
-      fn: transcript.id,
-      id: strict
-        ? jobId(transcript.id, subjectOf(url), language, "strict")
-        : jobId(transcript.id, subjectOf(url), language),
-      input,
-      keepHours: current.keepTextHours,
-      shelf: "text",
-      schema: TranscriptDone,
-      subject: link ?? url.href,
-      work: transcriptWork(url, language, input.strict === true).pipe(
-        Effect.map(({ found, words }) => ({ ...words, details: found }))
-      ),
-    });
+    return inOwnWords(
+      yield* answer({
+        fn: transcript.id,
+        id: strict
+          ? jobId(transcript.id, subjectOf(url), language, "strict")
+          : jobId(transcript.id, subjectOf(url), language),
+        input,
+        keepHours: current.keepTextHours,
+        shelf: "text",
+        schema: TranscriptDone,
+        subject: link ?? url.href,
+        work: transcriptWork(url, language, input.strict === true).pipe(
+          Effect.map(({ found, words }) => ({ ...words, details: found }))
+        ),
+      })
+    );
   })
 );
 

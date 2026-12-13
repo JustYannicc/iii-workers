@@ -2,6 +2,7 @@
 // with the part of the text that was asked for, or with what the reader is doing.
 import { Deferred, Duration, Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { withoutToolWords } from "media/warnings";
 
 import { read, ReadFailed } from "./contracts.ts";
 import type { Done, Working } from "./contracts.ts";
@@ -20,18 +21,6 @@ import { KIND_OF_WAY, limitOf, readLink } from "./ways.ts";
 // A read that ended this recently is fresh enough for a caller that asks for a fresh one: a
 // caller polling with `fresh: true` must not restart the read it is waiting for.
 const FRESH = Duration.minutes(1);
-
-// A media worker from before it kept yt-dlp's words out of this warning put them in brackets, and
-// both it and the reader keep a transcript for up to a year: the brackets are left out wherever a
-// read is answered, kept or new.
-const CAPTIONS_UNFETCHED =
-  /^(?<said>.*It lists captions, and they could not be fetched) \(.*\)\.(?<rest>.*)$/su;
-
-/** A warning as the reader says it: without what a tool once put in brackets. */
-const ownWords = (warning: string): string => {
-  const groups = CAPTIONS_UNFETCHED.exec(warning)?.groups;
-  return groups === undefined ? warning : `${groups.said}.${groups.rest}`;
-};
 
 const done = (
   kept: Kept,
@@ -70,7 +59,8 @@ const done = (
     title: reading.title,
     total_chars: whole.length,
     url: reading.url,
-    warnings: reading.warnings.map(ownWords),
+    // A transcript kept from before may carry a tool's words in a warning: left out, kept or new.
+    warnings: reading.warnings.map(withoutToolWords),
   };
   // The addresses the link led through, where the reader followed them.
   if (reading.redirects === undefined) {

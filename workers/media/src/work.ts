@@ -20,6 +20,7 @@ import { DOWNLOADS, Storage } from "./storage.ts";
 import { Tools } from "./tools.ts";
 import type { Session } from "./tools.ts";
 import { Trouble } from "./trouble.ts";
+import { trackCode } from "./warnings.ts";
 
 type Found = Record<string, unknown>;
 
@@ -316,15 +317,16 @@ export const transcriptWork = (
           (lines) => `${lines.length} caption lines, track ${chosen.code}`
         );
         const written = chosen.origin === "written";
+        // The site names its tracks: only a language code is said in a note or a warning.
+        const code = trackCode(chosen.code);
+        const codeSaid = code === null ? "" : ` (${code})`;
         return {
           language: written
             ? chosen.code
             : (tracks.spoken ?? chosen.code.replace(/-orig$/u, "")),
           model: null,
           notes: written
-            ? [
-                `The transcript is the captions written for it (${chosen.code}).`,
-              ]
+            ? [`The transcript is the captions written for it${codeSaid}.`]
             : [],
           segments,
           source: written ? "captions" : "automatic_captions",
@@ -332,7 +334,7 @@ export const transcriptWork = (
           warnings: written
             ? []
             : [
-                `The transcript is the site's automatic captions (${chosen.code}): names and rare words may be wrong.`,
+                `The transcript is the site's automatic captions${codeSaid}: names and rare words may be wrong.`,
               ],
         } satisfies Words;
       });
