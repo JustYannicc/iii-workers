@@ -41,14 +41,16 @@ Entry `luma` in iii's configuration worker. Change it with `configuration::set`;
 For cancelling events, adding guests, and watching a hosted calendar or a single event. Luma gives API keys to calendars on Luma Plus: on the calendar's page, **Settings → Developer → API Keys**. Put the key in the engine's secret store with `connect` as its reader, then link it on connect's page or:
 
 ```sh
-iii call connect::accounts::link service=luma account=my-calendar secret=secret://LUMA_MY_CALENDAR
+iii call connect::accounts::link service=luma-api account=my-calendar secret=secret://LUMA_MY_CALENDAR
 ```
 
 A key belongs to one calendar, and the account is named after it; a second calendar is a second account. An organization's key, which has no calendar of its own, is not taken.
 
+The API key's connect service is `luma-api`. It was `luma` before the signed-in site took that id (connect names a site's service after the site, which is this worker's name); a key linked as `luma` before is linked again as `luma-api`.
+
 ### Sign in on luma.com
 
-For the guest's side and check-in, the person signs in on luma.com once, on Connect's page, through web-sessions: a private tab opens in iii's Browser app, they enter the code Luma emails them (or use Google or Apple), and press Continue. web-sessions keeps the session; this worker never sees it. When the session lapses, a call fails with `NeedsPerson` and its `fix` says how to sign in again.
+For the guest's side and check-in, the person signs in on luma.com once, on Connect's page under the service `luma`, through web-sessions: a private tab opens in iii's Browser app, they enter the code Luma emails them (or use Google or Apple), and press Continue. web-sessions keeps the session; this worker never sees it. When the session lapses, a call fails with `NeedsPerson` and its `fix` says how to sign in again.
 
 ### Connect the person's feed
 

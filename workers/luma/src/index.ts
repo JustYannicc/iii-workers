@@ -9,7 +9,7 @@ import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 import manifest from "../package.json" with { type: "json" };
 import { functions } from "./functions.ts";
 import { SCOPE } from "./record.ts";
-import { feed, service } from "./service.ts";
+import { feed, service, web } from "./service.ts";
 import { settings } from "./settings.ts";
 import { ignoredOrigin, luma } from "./site.ts";
 
@@ -20,8 +20,8 @@ const worker = layer({
   version: manifest.version,
 });
 
-// The functions on their settings and the watcher's records, and the two descriptions connect
-// needs (the calendar's key, the person's feed), registered at start.
+// The functions on their settings and the watcher's records, and the three descriptions connect
+// needs (the calendar's key, the person's feed, the signed-in site), registered at start.
 runMain(
   Layer.mergeAll(
     functions.pipe(
@@ -29,6 +29,7 @@ runMain(
     ),
     service.registered,
     feed.registered,
+    web.registered,
     luma.registered,
     Layer.effectDiscard(
       ignoredOrigin === undefined
