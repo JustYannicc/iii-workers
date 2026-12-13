@@ -11,15 +11,16 @@ import path from "node:path";
 import { SCRATCH_BUCKET, composeFile } from "./engine-files.ts";
 import {
   addWorkers,
-  bin,
   cleanEnv,
   composePath,
   composeStatus,
   dir,
+  iiiBin,
   iiiVersion,
   minorOf,
   ours,
   pinnedIii,
+  prepareIii,
   stopProject,
 } from "./engine-iii.ts";
 import { freePort, offLoopback, poll, portFree } from "./engine-process.ts";
@@ -95,7 +96,7 @@ const launch = async (
   writeFileSync(composePath, composeFile(port, httpPort));
   storeLoopback(dir, httpPort);
   const log = openSync(logFile, "w");
-  const child = spawn(bin, ["--no-update-check", "compose", "--up"], {
+  const child = spawn(iiiBin(), ["--no-update-check", "compose", "--up"], {
     cwd: dir,
     detached: true,
     env: cleanEnv,
@@ -217,14 +218,18 @@ const status = () => {
 const run = async (args: readonly string[]) => {
   const command =
     args[0] === undefined || args[0] === "--with" ? "start" : args[0];
-  if (command === "status") {
-    status();
-    return;
-  }
-  if (command !== "start" && command !== "stop") {
+  if (command !== "start" && command !== "stop" && command !== "status") {
     throw new Error(
       "usage: pnpm engine [start] [--with <stock-worker>]... | status | stop"
     );
+  }
+  const downloaded = await prepareIii();
+  if (downloaded !== undefined) {
+    say(downloaded);
+  }
+  if (command === "status") {
+    status();
+    return;
   }
   const workers = args.flatMap((arg, index) => {
     if (arg !== "--with") {

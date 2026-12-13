@@ -1,45 +1,70 @@
-// What `pnpm engine` asks the iii binary: its version, the processes of this worktree's compose
+// What `pnpm engine` asks the iii binary (engine-binary.ts says which one): its version, the processes of this worktree's compose
 // project (`iii ps`), stopping them (`iii kill --compose`), whether they are ready
 // (`compose::status`), and adding stock workers (`compose::add`). Failures are thrown as Errors
 // whose message says what to do.
 import { execFileSync } from "node:child_process";
-import { readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 
+import { PINNED_III, readReleases, resolveIii } from "./engine-binary.ts";
 import { composeState, poll, projectProcesses } from "./engine-process.ts";
 import { engineDir, repoRoot } from "./scratch-engine.ts";
 import { isRecord, text } from "./worker-shape.ts";
 
 export const dir = engineDir(repoRoot);
 export const composePath = path.join(dir, "worker-compose.yaml");
-export const bin = process.env.III_BIN ?? "iii";
 // Compose prefers III_URL over the compose file's engine; it must only ever see its own.
 const { III_URL: _ignored, ...withoutUrl } = process.env;
 export const cleanEnv = withoutUrl;
 
-const rootPackage: unknown = JSON.parse(
-  readFileSync(path.join(repoRoot, "package.json"), "utf-8")
-);
-const sdk = text(
-  isRecord(rootPackage) && isRecord(rootPackage.devDependencies)
-    ? rootPackage.devDependencies["iii-sdk"]
-    : undefined
-);
+const sdk = PINNED_III;
 export const minorOf = (version: string): string =>
   version.split(".").slice(0, 2).join(".");
 
+let bin = "";
+let named = false;
+
+/** The binary `prepareIii` chose. */
+export const iiiBin = (): string => {
+  if (bin === "") {
+    throw new Error("prepareIii() runs before iii does.");
+  }
+  return bin;
+};
+
+/**
+ * Chooses the binary every later call runs: III_BIN when set, else the verified copy of the
+ * pinned release in the user's cache, downloaded first when it is not there. Says so when it
+ * downloaded, or undefined.
+ */
+export const prepareIii = async (): Promise<string | undefined> => {
+  const { bin: chosen, from } = await resolveIii(sdk, readReleases(), {
+    arch: process.arch,
+    env: process.env,
+    home: homedir(),
+    platform: process.platform,
+  });
+  bin = chosen;
+  named = from === "III_BIN";
+  return from === "download"
+    ? `Downloaded iii ${sdk} from iii's GitHub releases into ${path.dirname(bin)}; its SHA-256 is the one in scripts/iii-release.json.`
+    : undefined;
+};
+
 /** Runs iii and returns its stdout; its stderr is shown, or dropped when `quiet`. */
 const iii = (args: readonly string[], quiet = false) =>
-  execFileSync(bin, ["--no-update-check", ...args], {
+  execFileSync(iiiBin(), ["--no-update-check", ...args], {
     cwd: repoRoot,
     encoding: "utf-8",
     env: cleanEnv,
     stdio: ["ignore", "pipe", quiet ? "ignore" : "inherit"],
   });
 
-const installHint = () =>
-  `Install it: curl -fsSL https://iii.dev/registry/install/iii/${sdk}.sh | sh\n` +
-  "(or put it anywhere and set III_BIN to its path).";
+const fixHint = () =>
+  named
+    ? `Point III_BIN at an iii ${minorOf(sdk)}.x binary, or unset it and \`pnpm engine\` downloads the verified iii ${sdk}.`
+    : `Set III_BIN to an iii ${minorOf(sdk)}.x binary that runs here.`;
 
 /** The installed iii's version, whatever it is. */
 export const iiiVersion = (): string => {
@@ -49,7 +74,7 @@ export const iiiVersion = (): string => {
       .replace(/^iii\s+/u, "");
   } catch {
     throw new Error(
-      `iii ${sdk} is not installed (no \`${bin}\` found). ${installHint()}`
+      `\`${bin}\` did not run as iii${named ? " (it is what III_BIN names)" : ""}. ${fixHint()}`
     );
   }
 };
@@ -59,7 +84,7 @@ export const pinnedIii = (): string => {
   const version = iiiVersion();
   if (minorOf(version) !== minorOf(sdk)) {
     throw new Error(
-      `iii ${version} is installed; this repository pins iii-sdk ${sdk}, which runs against iii ${minorOf(sdk)}.x. ${installHint()}`
+      `\`${bin}\` is iii ${version}; this repository pins iii-sdk ${sdk}, which runs against iii ${minorOf(sdk)}.x. ${fixHint()}`
     );
   }
   return version;

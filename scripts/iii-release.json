@@ -1,0 +1,27 @@
+{
+  "0.27.1": {
+    "tag": "iii/v0.27.1",
+    "platforms": {
+      "darwin-arm64": {
+        "asset": "iii-aarch64-apple-darwin.tar.gz",
+        "sha256": "9c8f38824cb8db5c63ff2db1b26fdff2435c4ac96121958ad1f8894b16de5613",
+        "binarySha256": "9fc44cbdd05264b857cf8ba281c31bbbeacd05d1ef7037159820ab6134f21eae"
+      },
+      "darwin-x64": {
+        "asset": "iii-x86_64-apple-darwin.tar.gz",
+        "sha256": "fe15b5510fcbd0611799c9b727afd95d93c5e21b859b35d52bcb07db7d6bee36",
+        "binarySha256": "9836fef62f3ed723dcdceb40721129ec7044ddb7b8f679839030ce30462b5ba4"
+      },
+      "linux-arm64": {
+        "asset": "iii-aarch64-unknown-linux-gnu.tar.gz",
+        "sha256": "6dd175b8fba817d4b791f9f2bc6268b54b9c158f100c996a9bc4981af5a092ad",
+        "binarySha256": "6b98018c9f8e83ffb548d0021cbb29304f9d7adf24c88a74605f0b2352eaf516"
+      },
+      "linux-x64": {
+        "asset": "iii-x86_64-unknown-linux-gnu.tar.gz",
+        "sha256": "367b80be42f07d682e9ac247b6671de565e81969133ff23fc107f2512a4207ac",
+        "binarySha256": "767db84fd90d6167ae257c8f80566b685c5182693b009ecb65a60ac1bb83f110"
+      }
+    }
+  }
+}
