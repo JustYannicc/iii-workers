@@ -1,84 +1,226 @@
-// Audible's website through web-sessions: the credit balance, and returning a book. A return clicks
-// nothing before the person's approval of exactly its words, spends that approval once, and goes
-// on only while the page still shows the purchase they approved.
+// Audible's website through web-sessions' own handlers, with Audible's pages scripted: the credit
+// balance, and returning a book. A return clicks nothing anyone sees before the person's approval
+// of exactly its facts, spends that approval once, and confirms only while the pages show exactly
+// the purchase and refund the person approved.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { call } from "iii-effect";
+import { getAccount, request } from "connect/contracts";
+import { Effect, Layer } from "effect";
+import { call, implement, serve } from "iii-effect";
+import { engineInfo } from "person-approval/testing";
+import { withWebSessions } from "web-sessions/testing";
+import type { SiteRequest } from "web-sessions/testing";
 
 import {
   describeReturn,
   getCredits,
+  MaybeDone,
   NotAsAgreed,
   PageChanged,
   previewReturn,
   returnBook,
-  UnexpectedAnswer,
   UnknownSite,
 } from "../src/contracts.ts";
-import { fromSession, gate, refusedForApproval, standIn } from "./fixtures.ts";
-import { acting, webStandIn } from "./web.ts";
-import type { Page } from "./web.ts";
-
-// The account is in Audible's German store (the fixtures' site): served on the web here, with UK.
-process.env.AUDIBLE_WEB_STORES = "de,uk";
+import {
+  describeReturnLive,
+  getCreditsLive,
+  previewReturnLive,
+  returnBookLive,
+} from "../src/returns.ts";
+import { settings } from "../src/settings.ts";
+import { websiteOf } from "../src/web.ts";
+import {
+  defaults,
+  fromSession,
+  gate,
+  product,
+  refusedForApproval,
+  standIn,
+} from "./fixtures.ts";
 
 const ASIN = "B0EXAMPLE1";
-const page = (): Page => ({
+const ACCOUNT = "personal";
+
+/** What the scripted Audible pages show, and what they were asked to do. */
+interface Audible {
+  title: string;
+  paid: string;
+  amount: string;
+  currency: string;
+  balance: string;
+  /** A second refund amount on the form, such as a leftover hidden one. */
+  otherAmount?: string;
+  /** What the page says once the return is confirmed; null when the page breaks there. */
+  confirmation?: string | null;
+  /** Whether a confirmed return takes the book out of the library at once. */
+  removes: boolean;
+  /** Whether the book is in the library, as Audible's API answers. */
+  owned: boolean;
+  readonly returned: string[];
+}
+
+const audible = (): Audible => ({
+  amount: "1",
   balance: "3 credits",
+  currency: "Credit",
+  owned: true,
   paid: "1 Credit",
+  removes: true,
+  returned: [],
   title: "The Quiet Harbour",
 });
 
-const connected = (web: ReturnType<typeof webStandIn>) =>
-  standIn({ body: {}, status: 200 }, web.layer);
+const signedIn = '<a href="/signout">Sign out</a>';
 
-await test("the credit balance is read off the account's credits page, as a read", async () => {
-  const web = webStandIn(page());
-  const result = await connected(web).run(call(getCredits, {}));
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { credits: 3, marketplace: "de" });
-  assert.equal(web.runs[0]?.intent, "read");
-  assert.equal(web.runs[0]?.site, "audible");
-  assert.deepEqual(acting(web.runs[0]?.steps ?? []), []);
-});
-
-await test("a preview reads the purchase and clicks nothing", async () => {
-  const web = webStandIn(page());
-  const result = await connected(web).run(
-    call(previewReturn, { asin: ASIN, reason: "accidental" })
-  );
-  assert.ok(result._tag === "Success");
-  assert.equal(web.runs[0]?.intent, "read", "the purchase is read first");
-  assert.equal(result.success.title, "The Quiet Harbour");
-  assert.equal(result.success.paid, "1 Credit");
-  assert.match(result.success.preview, /^[0-9a-f]{64}$/u);
-  assert.deepEqual(web.clicked, [false]);
-});
-
-/** A fresh gate and website, and a return previewed on it: the input the person would approve. */
-const previewed = async (shown = page()) => {
-  gate.clear();
-  const web = webStandIn(shown);
-  const answer = await connected(web).run(
-    call(previewReturn, { asin: ASIN, reason: "accidental" })
-  );
-  assert.ok(answer._tag === "Success");
-  return { input: answer.success, run: connected(web).run, shown, web };
+/** What the page says once a return is confirmed. */
+const confirmationOf = (page: Audible) => {
+  if (page.confirmation === null) {
+    return `${signedIn}<p>Something went wrong.</p>`;
+  }
+  const words =
+    page.confirmation ??
+    `${page.title} was returned. ${page.amount} ${page.currency} is back on your account.`;
+  return `${signedIn}<p class="return-confirmation">${words}</p>`;
 };
 
-await test("a return no person approved clicks nothing", async () => {
-  const { input, run, web } = await previewed();
-  const result = await run(call(returnBook, input, fromSession));
-  assert.ok(refusedForApproval(result, "not_allowed"));
-  assert.equal(web.runs.length, 2, "only the preview's two runs");
+/** Audible's pages as the steps in src/web.ts read them. */
+const pagesOf = (page: Audible) => ({
+  "/account/credits": () =>
+    `${signedIn}<p>You have <span class="credits-balance">${page.balance}</span>.</p>`,
+  "/account/overview": signedIn,
+  "/account/purchase-history": () =>
+    `${signedIn}<div class="purchase-history-row" data-asin="${ASIN}">
+      <span class="purchase-title">${page.title}</span>
+      <span class="purchase-price">${page.paid}</span>
+      <form method="post" action="/account/return-form">
+        <input type="hidden" name="asin" value="${ASIN}">
+        <button class="return-title">Return this title</button>
+      </form></div>`,
+  "POST /account/return": (sent: SiteRequest) => {
+    page.returned.push(sent.form.reason ?? "");
+    page.owned = !page.removes;
+    return confirmationOf(page);
+  },
+  "POST /account/return-form": () =>
+    `${signedIn}<form method="post" action="/account/return">
+      <select id="return-reason" name="reason">
+        <option>Accidental purchase</option><option>Other</option>
+      </select>
+      <p class="return-refund"><span class="amount">${page.amount}</span> <span class="currency">${page.currency}</span></p>
+      ${page.otherAmount === undefined ? "" : `<p class="return-refund" hidden><span class="amount">${page.otherAmount}</span></p>`}
+      <button id="confirm-return">Confirm return</button>
+    </form>`,
 });
 
-await test("a return the person approved runs once, with the preview's digest, steps and words", async () => {
-  const { input, run, web } = await previewed();
+/** Connect standing in: the account, and Audible's library for it. */
+const connectFor = (page: Audible) =>
+  serve(
+    implement(getAccount, (input) =>
+      Effect.succeed({
+        account: input.account ?? ACCOUNT,
+        connected_at: "2026-01-01T00:00:00.000Z",
+        default: input.account === undefined,
+        identity: { id: "1", name: "someone@example.com" },
+        labels: [],
+        scopes: [],
+        service: input.service,
+        services: [input.service],
+        sign_in_url: "http://127.0.0.1:3111/connect",
+        status: "connected" as const,
+      })
+    ),
+    implement(request, (input) =>
+      Effect.sync(() => ({
+        account: input.account ?? ACCOUNT,
+        body: page.owned ? { item: product(ASIN) } : {},
+        content_type: "application/json",
+        headers: {},
+        labels: [],
+        status: page.owned ? 200 : 404,
+      }))
+    )
+  );
+
+/**
+ * The worker's website functions beside web-sessions' own, the gate stand-in and Connect's. The
+ * test's calls come as the agent harness releasing a held call (`asAgent`); what the worker's
+ * functions call in turn comes from the worker, the site's owner.
+ */
+const engine = async (page: Audible) =>
+  await withWebSessions(Effect.runSync(websiteOf("us")), pagesOf(page), {
+    accounts: [ACCOUNT],
+    functions: Layer.mergeAll(
+      serve(
+        previewReturnLive,
+        returnBookLive,
+        describeReturnLive,
+        getCreditsLive,
+        gate.consume,
+        engineInfo(true)
+      ),
+      connectFor(page)
+    ).pipe(Layer.provide(settings.of(defaults))),
+    worker: "audible",
+  });
+
+/** How the test calls: as the agent harness releasing a held call. */
+const asAgent = { caller: "harness" };
+
+/** A fresh gate and Audible, and a return previewed on them: what the person would approve. */
+const previewed = async (page = audible()) => {
+  gate.clear();
+  const h = await engine(page);
+  const shown = await h.run(
+    call(previewReturn, { asin: ASIN, reason: "accidental" }),
+    asAgent
+  );
+  assert.ok(shown._tag === "Success", JSON.stringify(shown));
+  return { h, input: shown.success, page };
+};
+
+await test("the credit balance is read off the account's credits page", async () => {
+  const page = audible();
+  const h = await engine(page);
+  const result = await h.run(call(getCredits, {}), asAgent);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, { credits: 3, marketplace: "us" });
+  page.balance = "You have no credits";
+  const none = await h.run(call(getCredits, {}), asAgent);
+  assert.ok(none._tag === "Success");
+  assert.equal(none.success.credits, 0);
+  await h.close();
+});
+
+await test("a preview opens the form and reads the purchase and refund, and returns nothing", async () => {
+  const { h, input, page } = await previewed();
+  assert.deepEqual(input, {
+    account: ACCOUNT,
+    asin: ASIN,
+    paid: "1 Credit",
+    reason: "accidental",
+    refund: { amount: "1", currency: "Credit" },
+    title: "The Quiet Harbour",
+  });
+  assert.deepEqual(page.returned, []);
+  await h.close();
+});
+
+await test("a return no person approved clicks nothing", async () => {
+  const { h, input, page } = await previewed();
+  const asked = h.seen.length;
+  const result = await h.run(call(returnBook, input, fromSession), asAgent);
+  assert.ok(refusedForApproval(result, "not_allowed"));
+  assert.equal(h.seen.length, asked, "no page was asked for");
+  assert.deepEqual(page.returned, []);
+  await h.close();
+});
+
+await test("a return the person approved goes through once", async () => {
+  const { h, input, page } = await previewed();
   gate.allow(returnBook, input, "s_1");
-  const first = await run(call(returnBook, input, fromSession));
-  assert.ok(first._tag === "Success");
+  const first = await h.run(call(returnBook, input, fromSession), asAgent);
+  assert.ok(first._tag === "Success", JSON.stringify(first));
   assert.deepEqual(first.success, {
     amount_confirmed: true,
     asin: ASIN,
@@ -87,130 +229,142 @@ await test("a return the person approved runs once, with the preview's digest, s
     returned: true,
     title: "The Quiet Harbour",
   });
-  const [, previewing, sent] = web.runs;
-  assert.ok(previewing !== undefined && previewing.intent !== "read");
-  assert.ok(sent !== undefined && sent.intent !== "read");
-  assert.deepEqual(sent.intent.approved, { purchase: input.preview });
-  // web-sessions binds the digest to the steps and the words: the return repeats both exactly.
-  assert.deepEqual(sent.steps, previewing.steps);
-  assert.equal(sent.intent.write, previewing.intent.write);
-  assert.equal(
-    sent.intent.write,
-    'Return "The Quiet Harbour" (B0EXAMPLE1) to Audible from the default account: it leaves the library, and 1 Credit comes back (reason: Accidental purchase)'
-  );
-  assert.ok(
-    sent.steps.some(
-      (step) => step.do === "choose" && step.option === "Accidental purchase"
-    )
-  );
-  const again = await run(call(returnBook, input, fromSession));
+  assert.deepEqual(page.returned, ["Accidental purchase"]);
+  const again = await h.run(call(returnBook, input, fromSession), asAgent);
   assert.ok(refusedForApproval(again, "allow_used"));
-  assert.deepEqual(web.clicked, [false, true]);
-});
-
-await test("an approval for one title does not return another the page shows", async () => {
-  const { input, run, web } = await previewed();
-  // The caller names another title than the preview read; the person approved those words.
-  const named = { ...input, title: "The Loud Harbour" };
-  gate.allow(returnBook, named, "s_1");
-  const result = await run(call(returnBook, named, fromSession));
-  assert.ok(result._tag === "Failure" && result.failure instanceof NotAsAgreed);
-  assert.deepEqual(web.clicked, [false, false]);
-});
-
-await test("a page that changed after the approval clicks nothing", async () => {
-  const { input, run, shown, web } = await previewed();
-  gate.allow(returnBook, input, "s_1");
-  shown.paid = "EUR 24.95";
-  const result = await run(call(returnBook, input, fromSession));
-  assert.ok(result._tag === "Failure" && result.failure instanceof NotAsAgreed);
-  assert.deepEqual(web.clicked, [false, false]);
+  assert.equal(page.returned.length, 1);
+  await h.close();
 });
 
 await test("a hold, a standing allow or mode full returns nothing: only a person's allow leaves a receipt", async () => {
-  const { input, run, web } = await previewed();
+  const { h, input, page } = await previewed();
   for (const mode of ["hold", "allow_rule", "grant", "full"] as const) {
     gate.decide(mode, "s_1", returnBook.id, input);
   }
-  const result = await run(call(returnBook, input, fromSession));
+  const result = await h.run(call(returnBook, input, fromSession), asAgent);
   assert.ok(refusedForApproval(result, "not_allowed"));
-  assert.equal(web.runs.length, 2);
+  assert.deepEqual(page.returned, []);
+  await h.close();
 });
 
-await test("what the person reads names the title, the account, what comes back and why", async () => {
-  const result = await connected(webStandIn(page())).run(
+await test("a refund that moved between the preview and the return clicks nothing", async () => {
+  const { h, input, page } = await previewed();
+  gate.allow(returnBook, input, "s_1");
+  page.amount = "2";
+  const result = await h.run(call(returnBook, input, fromSession), asAgent);
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotAsAgreed,
+    JSON.stringify(result)
+  );
+  assert.deepEqual(page.returned, []);
+  await h.close();
+});
+
+await test("an account the person did not approve is refused before anything is clicked", async () => {
+  const { h, input, page } = await previewed();
+  gate.allow(returnBook, input, "s_1");
+  const other = { ...input, account: "work" };
+  const result = await h.run(call(returnBook, other, fromSession), asAgent);
+  assert.ok(refusedForApproval(result, "arguments_changed"));
+  assert.deepEqual(page.returned, []);
+  await h.close();
+});
+
+await test("a title the person did not see is refused before anything is clicked", async () => {
+  const { h, input, page } = await previewed();
+  const named = { ...input, title: "The Loud Harbour" };
+  gate.allow(returnBook, named, "s_1");
+  const result = await h.run(call(returnBook, named, fromSession), asAgent);
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotAsAgreed,
+    JSON.stringify(result)
+  );
+  assert.deepEqual(page.returned, []);
+  await h.close();
+});
+
+await test("a second refund amount that reads differently is PageChanged", async () => {
+  gate.clear();
+  const page: Audible = { ...audible(), otherAmount: "9" };
+  const h = await engine(page);
+  const result = await h.run(
+    call(previewReturn, { asin: ASIN, reason: "accidental" }),
+    asAgent
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof PageChanged,
+    JSON.stringify(result)
+  );
+  assert.deepEqual(page.returned, []);
+  await h.close();
+});
+
+await test("an unreadable confirmation with the book gone from the library is a return", async () => {
+  const { h, input, page } = await previewed();
+  page.confirmation = null;
+  gate.allow(returnBook, input, "s_1");
+  const result = await h.run(call(returnBook, input, fromSession), asAgent);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.confirmation, "");
+  assert.equal(result.success.amount_confirmed, false);
+  await h.close();
+});
+
+await test("an unreadable confirmation with the book still in the library stays MaybeDone", async () => {
+  const { h, input, page } = await previewed();
+  page.confirmation = null;
+  page.removes = false;
+  gate.allow(returnBook, input, "s_1");
+  const result = await h.run(call(returnBook, input, fromSession), asAgent);
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof MaybeDone,
+    JSON.stringify(result)
+  );
+  assert.equal(page.returned.length, 1, "the confirm click went once");
+  await h.close();
+});
+
+await test("a confirmation naming another refund than the approved one is reported", async () => {
+  const { h, input, page } = await previewed();
+  page.confirmation = "The Quiet Harbour was returned. EUR 9.95 was refunded.";
+  gate.allow(returnBook, input, "s_1");
+  const result = await h.run(call(returnBook, input, fromSession), asAgent);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.amount_confirmed, false);
+  await h.close();
+});
+
+await test("what the person reads names the title and ASIN, the account, what leaves and what comes back", async () => {
+  const h = await engine(audible());
+  const result = await h.run(
     call(describeReturn, {
       arguments: {
-        account: "personal",
+        account: ACCOUNT,
         asin: ASIN,
         paid: "1 Credit",
-        preview: "0".repeat(64),
-        reason: "narration",
+        reason: "accidental",
+        refund: { amount: "1", currency: "Credit" },
         title: "The Quiet Harbour",
       },
-    })
+    }),
+    asAgent
   );
   assert.ok(result._tag === "Success");
   assert.equal(
     result.success.summary,
-    'Return "The Quiet Harbour" (B0EXAMPLE1) to Audible from account personal: it leaves the library, and 1 Credit comes back (reason: Did not like the narration)'
+    'Return "The Quiet Harbour" (B0EXAMPLE1) to Audible from account personal: it leaves the library, and 1 Credit comes back (paid: 1 Credit; reason: Accidental purchase)'
   );
+  await h.close();
 });
 
 await test("a store not served on the web is UnknownSite, and nothing runs", async () => {
-  const web = webStandIn(page());
   const { run } = standIn(
     { body: {}, status: 200 },
-    web.layer,
+    Layer.empty,
     {},
     "api.audible.fr"
   );
   const result = await run(call(getCredits, {}));
   assert.ok(result._tag === "Failure" && result.failure instanceof UnknownSite);
-  assert.equal(result.failure.site, "audible-fr");
-  assert.equal(web.runs.length, 0);
-});
-
-/** An approved return on a page that lacks `missing`. */
-const approvedOn = async (shown: Page) => {
-  const ready = await previewed(shown);
-  gate.allow(returnBook, ready.input, "s_1");
-  return ready;
-};
-
-await test("a selector missing before the confirm click is PageChanged, and nothing is clicked", async () => {
-  const shown = page();
-  const { input, run, web } = await approvedOn(shown);
-  shown.missing = ".return-title";
-  const result = await run(call(returnBook, input, fromSession));
-  assert.ok(result._tag === "Failure" && result.failure instanceof PageChanged);
-  assert.deepEqual(web.clicked, [false, false]);
-});
-
-await test("a selector missing after the confirm click says the return may have gone through", async () => {
-  const shown = page();
-  const { input, run, web } = await approvedOn(shown);
-  shown.missing = ".return-confirmation";
-  const result = await run(call(returnBook, input, fromSession));
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof UnexpectedAnswer
-  );
-  assert.match(result.failure.message, /may have gone through/u);
-  assert.deepEqual(web.clicked, [false, true]);
-});
-
-await test("a confirmation naming another amount than the approved one is reported", async () => {
-  const shown = page();
-  const { input, run } = await approvedOn(shown);
-  shown.confirmation = "The Quiet Harbour was returned. EUR 9.95 was refunded.";
-  const result = await run(call(returnBook, input, fromSession));
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success.amount_confirmed, false);
-});
-
-await test("an account with no credits left reads zero", async () => {
-  const web = webStandIn({ ...page(), balance: "You have no credits" });
-  const result = await connected(web).run(call(getCredits, {}));
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success.credits, 0);
+  assert.equal(result.failure.site, "audible (fr)");
 });

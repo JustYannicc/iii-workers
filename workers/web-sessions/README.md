@@ -260,7 +260,6 @@ const place = implement(placeContract, (order) =>
 
 Before writes took person-approval's proof, a write marked no commit: it ran up to its first acting step, and its second run passed the preview's digests back as `intent: { approved, write }`. That path stays, as `intent: { legacy: true, write }` and `{ approved, legacy: true, proof, write }`, only for the services that used it, until each moves to `approvedWrite`:
 
-- audible
 - linkedin
 - luma
 

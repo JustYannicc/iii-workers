@@ -8,6 +8,7 @@ import { Effect, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 
 import { DownloadFailed } from "./contracts.ts";
+import { service } from "./service.ts";
 import type { Device } from "./voucher.ts";
 
 export const accountDevice = defineFunction({
@@ -28,7 +29,7 @@ export const accountDevice = defineFunction({
 export const deviceOf = (asin: string, account: string | undefined) =>
   call(accountDevice, {
     ...(account === undefined ? {} : { account }),
-    service: "audible",
+    service: service.id,
   }).pipe(
     Effect.map((device): Device => device),
     Effect.mapError(

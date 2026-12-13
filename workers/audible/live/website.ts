@@ -1,13 +1,14 @@
 // A stand-in for Audible's website, for a proof on a throwaway engine: an HTTP server on loopback
-// with a sign-in form, the account overview, the credits page and the purchase history with a
-// return form, marked up the way `src/web.ts` reads them. Every value is made up; nothing here
-// reaches Audible or Amazon.
+// with a sign-in form, the account overview, the credits page and the purchase history, whose
+// Return button opens a return form, marked up the way `src/web.ts` reads them. Every value is
+// made up; nothing here reaches Audible or Amazon.
 //
 //   node live/website.ts [port]     (4711 when left out)
 //
 // Then run the worker with AUDIBLE_WEB_URL=http://127.0.0.1:<port>, and web-sessions with
 // WEB_SESSIONS_ALLOW_LOOPBACK=1. GET /__state says what was returned and which sessions it
-// handed out, for the proof to check.
+// handed out, for the proof to check; POST /__refund?amount=<n> makes the return form show
+// another refund from then on (no amount: the purchase's own again).
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -19,13 +20,25 @@ import { REASONS as WORDED } from "../src/contracts.ts";
 export const USER = "listener@example.com";
 export const PASSWORD = "a stand-in password, not anyone's";
 
-/** The purchases in the stand-in's history. */
+/** The purchases in the stand-in's history, with what a return of each gives back. */
 export const PURCHASES = [
-  { asin: "B0EXAMPLE1", paid: "1 Credit", title: "The Quiet Harbour" },
-  { asin: "B0EXAMPLE2", paid: "$14.95", title: "Lanterns Over Fenwick" },
+  {
+    asin: "B0EXAMPLE1",
+    paid: "1 Credit",
+    refund: { amount: "1", currency: "Credit" },
+    title: "The Quiet Harbour",
+  },
+  {
+    asin: "B0EXAMPLE2",
+    paid: "$14.95",
+    refund: { amount: "14.95", currency: "USD" },
+    title: "Lanterns Over Fenwick",
+  },
 ] as const;
 
 export const CREDITS = 3;
+
+type Purchase = (typeof PURCHASES)[number];
 
 /** The return form's reasons, worded as the worker words them. */
 const REASONS: readonly string[] = Object.values(WORDED);
@@ -36,7 +49,9 @@ const SESSION_COOKIE = "stand-in-session";
 const BASE = "http://127.0.0.1";
 
 const sessions = new Set<string>();
-const returned: { asin: string; reason: string }[] = [];
+const returned: { asin: string; reason: string; refund: string }[] = [];
+/** A refund amount the proof set, shown on every return form instead of the purchase's own. */
+let refundShown: string | undefined;
 
 const escape = (value: string) =>
   value
@@ -83,35 +98,45 @@ const signInForm = (failed: boolean) =>
 
 const isReturned = (asin: string) => returned.some((r) => r.asin === asin);
 
-const row = ({ asin, paid, title }: (typeof PURCHASES)[number]) =>
-  `<li class="purchase-history-row" data-asin="${asin}">
+const refundOf = (bought: Purchase) => ({
+  amount: refundShown ?? bought.refund.amount,
+  currency: bought.refund.currency,
+});
+
+/** One purchase's row: its title, what was paid, and a Return button that opens the form. */
+const row = ({ asin, paid, title }: Purchase) =>
+  `<div class="purchase-history-row" data-asin="${asin}">
     <span class="purchase-title">${escape(title)}</span>
     <span class="purchase-price">${escape(paid)}</span>
-    ${isReturned(asin) ? '<span class="returned">Returned</span>' : '<button class="return-title" type="button">Return this title</button>'}
-  </li>`;
-
-// Clicking Return opens the form below the row: the reason and the confirm button appear only
-// then, as on a page that opens a dialog.
-const opener = `<script>
-for (const button of document.querySelectorAll(".return-title")) {
-  button.addEventListener("click", () => {
-    const asin = button.closest(".purchase-history-row").dataset.asin;
-    const form = document.createElement("form");
-    form.method = "post";
-    form.action = "/account/purchase-history";
-    form.innerHTML = '<input type="hidden" name="asin" value="' + asin + '">' +
-      '<select id="return-reason" name="reason">' +
-      ${JSON.stringify(REASONS.map((r) => `<option>${r}</option>`).join(""))} +
-      '</select><button id="confirm-return" type="submit">Return</button>';
-    button.after(form);
-  });
-}
-</script>`;
+    ${
+      isReturned(asin)
+        ? '<span class="returned">Returned</span>'
+        : `<form method="post" action="/account/return-form">
+        <input type="hidden" name="asin" value="${asin}">
+        <button class="return-title" type="submit">Return this title</button>
+      </form>`
+    }
+  </div>`;
 
 const history = (confirmation: string | undefined) =>
   `${header}<h1>Purchase history</h1>
   ${confirmation === undefined ? "" : `<p class="return-confirmation">${escape(confirmation)}</p>`}
-  <ul>${PURCHASES.map(row).join("")}</ul>${opener}`;
+  ${PURCHASES.map(row).join("")}`;
+
+/** The return form: the reason, what comes back, and the button that returns the book. */
+const returnForm = (bought: Purchase) => {
+  const refund = refundOf(bought);
+  return `${header}<h1>Return ${escape(bought.title)}</h1>
+  <form method="post" action="/account/return">
+    <input type="hidden" name="asin" value="${bought.asin}">
+    <label for="return-reason">Why are you returning it?</label>
+    <select id="return-reason" name="reason">
+      ${REASONS.map((reason) => `<option>${escape(reason)}</option>`).join("")}
+    </select>
+    <p class="return-refund">You get back <span class="amount">${escape(refund.amount)}</span> <span class="currency">${escape(refund.currency)}</span></p>
+    <button id="confirm-return" type="submit">Confirm return</button>
+  </form>`;
+};
 
 type Handler = (
   req: IncomingMessage,
@@ -127,6 +152,12 @@ const signedInOnly =
     }
     redirect(res, "/signin");
   };
+
+/** The purchase a form names that can still be returned. */
+const returnable = (form: URLSearchParams) => {
+  const asin = form.get("asin") ?? "";
+  return isReturned(asin) ? undefined : PURCHASES.find((p) => p.asin === asin);
+};
 
 const routes = new Map<string, Handler>(
   Object.entries({
@@ -163,28 +194,43 @@ const routes = new Map<string, Handler>(
       sessions.delete(sessionOf(req) ?? "");
       redirect(res, "/signin");
     },
-    "POST /account/purchase-history": signedInOnly(async (req, res) => {
+    "POST /__refund": (req, res) => {
+      const amount = new URL(req.url ?? "/", BASE).searchParams.get("amount");
+      refundShown = amount === null || amount === "" ? undefined : amount;
+      res
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ refund: refundShown ?? null }));
+    },
+    "POST /account/return": signedInOnly(async (req, res) => {
       const form = new URLSearchParams(await text(req));
-      const asin = form.get("asin") ?? "";
       const reason = form.get("reason") ?? "";
-      const bought = PURCHASES.find((p) => p.asin === asin);
-      if (
-        bought === undefined ||
-        isReturned(asin) ||
-        !REASONS.includes(reason)
-      ) {
+      const bought = returnable(form);
+      if (bought === undefined || !REASONS.includes(reason)) {
         res.writeHead(400).end("Cannot return that");
         return;
       }
-      returned.push({ asin, reason });
-      process.stdout.write(`returned ${asin} (${reason})\n`);
+      const refund = refundOf(bought);
+      returned.push({
+        asin: bought.asin,
+        reason,
+        refund: `${refund.amount} ${refund.currency}`,
+      });
+      process.stdout.write(`returned ${bought.asin} (${reason})\n`);
       html(
         res,
         "Purchase history",
         history(
-          `${bought.title} was returned. ${bought.paid} is back on your account.`
+          `${bought.title} was returned. ${refund.amount} ${refund.currency} is back on your account.`
         )
       );
+    }),
+    "POST /account/return-form": signedInOnly(async (req, res) => {
+      const bought = returnable(new URLSearchParams(await text(req)));
+      if (bought === undefined) {
+        res.writeHead(400).end("Cannot return that");
+        return;
+      }
+      html(res, "Return a title", returnForm(bought));
     }),
     "POST /signin": async (req, res) => {
       const form = new URLSearchParams(await text(req));

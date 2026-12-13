@@ -73,7 +73,9 @@ export const service = defineService({
     name: "x-amz-access-token",
     type: "api_key",
   },
-  id: "audible",
+  // Not `audible`: Connect keeps the web accounts of the site `audible` (src/web.ts) under a
+  // service of that id, and a suite is all web sessions or none.
+  id: "audible-app",
   name: "Audible",
   ...(standIn === undefined ? { site: STORE_SITE } : {}),
 });

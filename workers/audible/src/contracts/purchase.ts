@@ -16,6 +16,7 @@ import { account, Asin, Failure, Money } from "./shapes.ts";
 
 export { NeedsPersonApproval } from "person-approval/contract";
 export {
+  MaybeDone,
   NeedsPerson,
   NotAsAgreed,
   PageChanged,
@@ -105,35 +106,48 @@ export const REASONS: Readonly<Record<Reason, string>> = {
   other: "Other",
 };
 
-const Digest = Schema.String.check(
-  Schema.isPattern(/^[0-9a-f]{64}$/u)
-).annotate({
-  description: "The preview's digest, as audible::returns::preview gave it.",
-});
-
-/** Audible's own words for one purchase, as its purchase history shows them. */
+/** Audible's own words for one purchase and its return, as its pages show them. */
 const Shown = {
   paid: Schema.NonEmptyString.annotate({
     description:
-      "What was paid, as Audible's purchase history says it (such as 1 Credit), and so what comes back.",
+      "What was paid, as Audible's purchase history says it (such as 1 Credit).",
+  }),
+  refund: Schema.Struct({
+    amount: Schema.NonEmptyString.annotate({
+      description:
+        "What comes back, as Audible's return form says it, such as 1.",
+    }),
+    currency: Schema.NonEmptyString.annotate({
+      description: "Its unit, as the form says it, such as Credit or EUR.",
+    }),
+  }).annotate({
+    description: "What comes back, as Audible's return form shows it.",
   }),
   title: Schema.NonEmptyString.annotate({
     description: "The title as Audible's purchase history says it.",
   }),
 };
 
+/** The account a return acts for, by name: what the preview used, which the person approves. */
+const Named = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/u)
+).annotate({
+  description:
+    "The Audible account, by its name in Connect, as audible::returns::preview answered it.",
+});
+
 /** The failures of a call that goes through Audible's website. */
 const Web = Schema.Union([Failure, WebFailure]);
 
 export const previewReturn = defineFunction({
   description:
-    "Reads what returning a book would give back, from Audible's purchase history on its website, as the account: the title and what was paid, and the preview's digest, for the reason given. Changes nothing. Then call audible::book::return with exactly these (the same reason). Fails with NeedsPerson when the account's web session needs its person (show its fix), PageChanged when the purchase is not on the page or Audible's page changed, UnknownSite when the store is not served on the web.",
+    "Reads what returning a book would give back, from Audible's website as the account, for the reason given: the title and what was paid from the purchase history, and the refund the return form shows. Opens the form and chooses the reason, which nobody else sees, and stops before the confirm click: nothing is returned. Then call audible::book::return with exactly these. Fails with NeedsPerson when the account's web session needs its person (show its fix), PageChanged when the purchase is not on the page or Audible's page changed, UnknownSite when the store is not served on the web.",
   error: Web,
   id: "audible::returns::preview",
   input: Schema.Struct({ account, asin: Asin, reason: Reason }),
   output: Schema.Struct({
+    account: Named,
     asin: Asin,
-    preview: Digest,
     reason: Reason,
     ...Shown,
   }),
@@ -143,13 +157,12 @@ export const previewReturn = defineFunction({
 export const returnBook = defineFunction({
   approvalDescribe: describeId({ id: "audible::book::return" }),
   description:
-    "Returns a book the person bought, for the credit or money it cost, on Audible's website: the book leaves their library, and Audible takes back a title bought with a credit within a year. Read audible::returns::preview first, with the reason, and pass its title, paid, reason and preview exactly. It returns only after the person allowed this very call in approval-gate, once (NeedsPersonApproval otherwise; nothing was returned), and only while Audible's page still shows exactly that purchase (NotAsAgreed otherwise: preview again and ask again). PageChanged: Audible's page did not look as expected before the confirm click, so nothing was returned. UnexpectedAnswer: the return was confirmed but its answer could not be read, so it may have gone through; check audible::library::get. NeedsPerson: show its fix; never retry.",
+    "Returns a book the person bought, for the credit or money it cost, on Audible's website: the book leaves their library, and Audible takes back a title bought with a credit within a year. Read audible::returns::preview first, with the reason, and pass its account, title, paid, refund and reason exactly. It returns only after the person allowed this very call in approval-gate, once (NeedsPersonApproval otherwise; nothing was returned), and only while Audible's pages show exactly that purchase and refund right before the confirm click (NotAsAgreed otherwise: preview again and ask again). PageChanged: Audible's page did not look as expected before the confirm click, so nothing was returned. MaybeDone: the return was confirmed but did not finish as expected, and the book is still in the library; check audible::library::get later, never ask again as if nothing happened. NeedsPerson: show its fix; never retry.",
   error: Schema.Union([Web, NeedsPersonApproval]),
   id: "audible::book::return",
   input: Schema.Struct({
-    account,
+    account: Named,
     asin: Asin,
-    preview: Digest,
     reason: Reason,
     ...Shown,
   }),
@@ -157,11 +170,12 @@ export const returnBook = defineFunction({
   output: Schema.Struct({
     amount_confirmed: Schema.Boolean.annotate({
       description:
-        "Whether Audible's confirmation names the amount the person approved. False: tell the person what the confirmation says instead.",
+        "Whether Audible's confirmation names the refund the person approved. False: tell the person what the confirmation says instead.",
     }),
     asin: Asin,
     confirmation: Schema.String.annotate({
-      description: "What Audible's page said once the return went through.",
+      description:
+        "What Audible's page said once the return went through; empty when its page could not be read and the library showed the book gone.",
     }),
     returned: Schema.Literal(true),
     title: Schema.String,

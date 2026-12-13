@@ -57,6 +57,11 @@ export interface Options {
   readonly functions?: Layer.Layer<never, never, IIIWorker>;
   /** web-sessions' settings, over its defaults. */
   readonly settings?: Partial<Settings>;
+  /**
+   * Sites pinned to a worker of another name, by site id, as `WEB_SESSIONS_SITE_OWNERS` pins them
+   * on an engine: for a service worker serving several sites, or named otherwise than its site.
+   */
+  readonly owners?: Readonly<Record<string, string>>;
 }
 
 const defaults: Settings = {
@@ -156,8 +161,11 @@ export const withWebSessions = async (
         browser.layer,
         sessions,
         Layer.succeed(Pace, Pace.of({ turn: () => Effect.void })),
-        // Owned by its id, as on an engine nobody pinned a site on; managed by connect.
-        Layer.succeed(Operator)({ managers: ["connect"], owners: {} }),
+        // Owned by its id unless pinned, as on an engine; managed by connect.
+        Layer.succeed(Operator)({
+          managers: ["connect"],
+          owners: options.owners ?? {},
+        }),
         // The site is served on this machine.
         Layer.succeed(LoopbackAllowed)(true),
         settings.of({ ...defaults, ...options.settings })
@@ -169,8 +177,9 @@ export const withWebSessions = async (
     string,
     ManagedRuntime.ManagedRuntime<IIIWorker, never>
   >();
-  const engineAs = (name: string) => {
-    const kept = engines.get(name);
+  const engineAs = (name: string, caller: string) => {
+    const key = `${name} ${caller}`;
+    const kept = engines.get(key);
     if (kept !== undefined) {
       return kept;
     }
@@ -178,7 +187,7 @@ export const withWebSessions = async (
       Layer.mergeAll(functions, options.functions ?? Layer.empty).pipe(
         Layer.provideMerge(
           testLayer({
-            caller: { worker: name },
+            caller: { worker: caller },
             intercept: fakeSecrets(vault),
             name,
             state,
@@ -186,13 +195,23 @@ export const withWebSessions = async (
         )
       )
     );
-    engines.set(name, made);
+    engines.set(key, made);
     return made;
   };
+  /**
+   * Runs `effect` as the service worker (`worker`, or another one). A call it makes comes from
+   * `caller`, the worker by default: `{ caller: "harness" }` is an agent's call through the
+   * harness, while what the called function calls in turn still comes from the worker.
+   */
   const run = async <A, E>(
     effect: Effect.Effect<A, E, IIIWorker>,
-    as: { readonly worker?: string } = {}
-  ) => await engineAs(as.worker ?? worker).runPromise(Effect.result(effect));
+    as: { readonly worker?: string; readonly caller?: string } = {}
+  ) => {
+    const name = as.worker ?? worker;
+    return await engineAs(name, as.caller ?? name).runPromise(
+      Effect.result(effect)
+    );
+  };
   const close = async () => {
     await Promise.all(
       [...engines.values()].map(async (e) => {
@@ -263,7 +282,8 @@ export const withWebSessions = async (
   return {
     /**
      * Runs an effect, such as one of the kit's calls or a call of the service's own function, as
-     * the service worker (or as `{ worker }`) and gives its result.
+     * the service worker (or as `{ worker }`) and gives its result; `{ caller: "harness" }` makes
+     * the effect's own calls come as an agent's through the harness.
      */
     run,
     /** Every request the site received, in order: page loads, submitted forms, JSON calls. */

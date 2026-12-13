@@ -206,3 +206,43 @@ await test("a worker that does not own the site is refused before anything is se
   assert.deepEqual(h.seen, []);
   assert.equal(h.tabs.count, 0);
 });
+
+await test("a preview reads the option a choose step picked", async () => {
+  const delivery = defineSite({
+    endpoints: [],
+    id: "delivery",
+    name: "Delivery",
+    origins: ["https://delivery.example.com"],
+    pages: ["/pick"],
+    signed_in: { css: ".account", path: "/pick" },
+  });
+  const h = await withWebSessions(delivery, {
+    "/pick": `<p class="account">Ada</p><form method="post" action="/send">
+      <select id="speed" name="speed"><option value="slow">Slow</option><option value="fast">Fast</option></select>
+      <button>Send</button></form>`,
+  });
+  const result = await h.run(
+    delivery.run({
+      intent: { write: "Send it fast" },
+      steps: [
+        { do: "go", path: "/pick" },
+        {
+          do: "choose",
+          option: "Fast",
+          prepares: true,
+          target: { css: "#speed" },
+        },
+        {
+          as: "pick",
+          do: "preview",
+          fields: { speed: { css: "#speed", prop: "value" } },
+        },
+        { commits: true, do: "click", target: { text: "Send" } },
+      ],
+    })
+  );
+  await h.close();
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.stopped, "preview");
+  assert.deepEqual(result.success.results.pick, { speed: "fast" });
+});

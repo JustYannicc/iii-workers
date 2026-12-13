@@ -1,172 +1,74 @@
 // The proof of what goes through Audible's website, on a real engine. Running against III_URL:
-// the stock state, secrets and browser workers, connect, web-sessions and this worker, and both
-// stand-ins on loopback (`live/website.ts`, `live/stand-in.ts`). The worker runs with
+// the stock state, secrets, http, cron and browser workers, connect, web-sessions and this worker,
+// and both stand-ins on loopback (`live/website.ts`, `live/stand-in.ts`). The worker runs with
 // AUDIBLE_WEB_URL and AUDIBLE_API_URL pointing at them; web-sessions with
-// WEB_SESSIONS_ALLOW_LOOPBACK=1 and WEB_SESSIONS_MANAGERS=connect,audible-web-proof (this proof
-// passes a vault login, as Connect would).
+// WEB_SESSIONS_ALLOW_LOOPBACK=1 and
+// WEB_SESSIONS_MANAGERS=connect,audible-web-proof (this proof passes a vault login, as Connect
+// would). The site is `audible`, the worker's own name, so neither web-sessions nor Connect
+// needs a pin for it.
 //
 //   AUDIBLE_WEB_URL=http://127.0.0.1:4711 AUDIBLE_API_URL=http://localhost:4710 \
 //   AUDIBLE_PROOF_TOKEN=<what the API stand-in expects> AUDIBLE_WORKER_LOG=<the worker's log> \
-//   III_URL=ws://127.0.0.1:<port> node live/prove-web.ts
+//   III_HTTP_URL=<the http worker's address> III_URL=ws://127.0.0.1:<port> node live/prove-web.ts
 //
-// It signs the stand-in account in, reads the credits, previews a return, and asks to return and
-// to buy without a person's approval, both of which must be refused with nothing changed. Last, it
-// checks that the worker's log holds no session cookie, token or password. Every value is the
-// stand-ins' own; nothing reaches a real account.
+// It adds the account in connect as a person would (connect's own page, then a sign-in from the
+// vault), reads the credits, previews a return, and asks to return it: from a worker, and from the
+// harness with no gate, with a gate but no allow, with an allow but a refund that moved, and with
+// an allow for exactly the previewed return, twice. The gate is `live/gate.ts`, a process of its
+// own named approval-gate. Last, it checks that the worker's log holds no session cookie, token or
+// password. Every value is the stand-ins' own; nothing reaches a real account.
+import type { ChildProcess } from "node:child_process";
+import { fork } from "node:child_process";
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-import { linkKey } from "connect/contracts";
 import { Effect, Schema } from "effect";
-import { call, defineFunction, layer } from "iii-effect";
+import { call, layer } from "iii-effect";
 import type { CallOptions } from "iii-effect";
-import { listAccounts, signIn } from "web-sessions/contracts";
 
+import { getCredits, previewReturn, returnBook } from "../src/contracts.ts";
 import {
-  buyBook,
-  getCredits,
-  previewReturn,
-  returnBook,
-} from "../src/contracts.ts";
-import { CREDITS, PASSWORD, PURCHASES, USER } from "./website.ts";
+  ACCOUNT,
+  connectAccount,
+  env,
+  functionInfo,
+  outcome,
+  SITE,
+  until,
+  verdict,
+  web,
+  websiteState,
+} from "./prove-steps.ts";
+import { CREDITS, PASSWORD, PURCHASES } from "./website.ts";
 
-const env = (name: string) => {
-  const value = process.env[name];
-  if (value === undefined || value === "") {
-    throw new Error(`${name} is not set`);
-  }
-  return value;
-};
-
-const web = env("AUDIBLE_WEB_URL");
-const api = env("AUDIBLE_API_URL");
 const token = env("AUDIBLE_PROOF_TOKEN");
 const workerLog = env("AUDIBLE_WORKER_LOG");
-const ACCOUNT = "personal";
 const [book] = PURCHASES;
-/** A title the API stand-in sells and the account does not own. */
-const TO_BUY = { asin: "B0PROOF004", title: "A Stand-in To Buy" };
 const long: CallOptions = { timeout: "180 seconds" };
-
-const setSecret = defineFunction({
-  description: "Store a secret.",
-  id: "secrets::set",
-  input: Schema.Struct({
-    consumers: Schema.Array(Schema.String),
-    name: Schema.String,
-    value: Schema.String,
-  }),
-  output: Schema.Struct({}),
-});
-
-const State = Schema.Struct({
-  returned: Schema.Array(
-    Schema.Struct({ asin: Schema.String, reason: Schema.String })
-  ),
-  sessions: Schema.Array(Schema.String),
-});
-const websiteState = Effect.promise(async () => {
-  const answer = await fetch(`${web}/__state`);
-  return Schema.decodeUnknownSync(State)(await answer.json());
-});
-
-const Library = Schema.Struct({
-  items: Schema.Array(Schema.Struct({ asin: Schema.String })),
-});
-const owned = Effect.promise(async () => {
-  const answer = await fetch(`${api}/1.0/library`, {
-    headers: { "x-amz-access-token": token },
-  });
-  const { items } = Schema.decodeUnknownSync(Library)(await answer.json());
-  return items.map((item) => item.asin);
-});
-
-let failures = 0;
-const verdict = (label: string, ok: boolean, detail: string) => {
-  if (!ok) {
-    failures += 1;
-  }
-  console.log(`── ${ok ? "PASS" : "FAIL"} ${label}\n${detail}`);
+const SESSION = "proof-session";
+const fromHarness: CallOptions = {
+  ...long,
+  metadata: { __harness_session: SESSION },
 };
 
-const Failed = Schema.Record(Schema.String, Schema.Unknown);
+type Shown = typeof previewReturn.output.Type;
+type ReturnInput = typeof returnBook.input.Type;
 
-/** A call's outcome as plain JSON: its result, or its failure with the failure's fields. */
-const outcome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.result,
-    Effect.map((r) =>
-      r._tag === "Success"
-        ? { ok: true as const, value: r.success }
-        : {
-            failure: Schema.decodeUnknownSync(Failed)(r.failure),
-            ok: false as const,
-          }
-    )
-  );
+const previewAgain = (shown: Shown) =>
+  call(
+    previewReturn,
+    { account: ACCOUNT, asin: shown.asin, reason: shown.reason },
+    long
+  ).pipe(Effect.map((again): ReturnInput => ({ ...again, account: ACCOUNT })));
 
-const waitConnected = Effect.gen(function* waiting() {
-  let mine: (typeof listAccounts.output.Type)["accounts"][number] | undefined;
-  for (let i = 0; i < 120; i += 1) {
-    const { accounts } = yield* call(listAccounts, { site: "audible" });
-    mine = accounts.find((a) => a.account === ACCOUNT);
-    if (mine !== undefined && mine.state !== "signing_in") {
-      break;
-    }
-    yield* Effect.sleep("500 millis");
-  }
-  return mine;
-});
-
-/** As the manager that signs accounts in. */
+/** As an account manager: connect the account, read the credits, preview the return. */
 const asManager = Effect.gen(function* manager() {
-  yield* call(setSecret, {
-    consumers: ["connect"],
-    name: "AUDIBLE_STANDIN_TOKEN",
-    value: token,
-  });
-  const linked = yield* outcome(
-    call(linkKey, {
-      account: ACCOUNT,
-      secret: "secret://AUDIBLE_STANDIN_TOKEN",
-      service: "audible",
-    })
-  );
-  verdict(
-    "connect links the API stand-in's account",
-    linked.ok,
-    JSON.stringify(linked, null, 1)
-  );
-
-  for (const [name, value] of [
-    ["AUDIBLE_STANDIN_USER", USER],
-    ["AUDIBLE_STANDIN_PW", PASSWORD],
-  ] as const) {
-    yield* call(setSecret, { consumers: ["web-sessions"], name, value });
-  }
-  const started = yield* outcome(
-    call(
-      signIn,
-      {
-        account: ACCOUNT,
-        login: {
-          password: "secret://AUDIBLE_STANDIN_PW",
-          username: "secret://AUDIBLE_STANDIN_USER",
-        },
-        site: "audible",
-      },
-      long
-    )
-  );
-  const account = yield* waitConnected;
-  verdict(
-    "the stand-in account signs in from the vault",
-    account?.state === "connected",
-    JSON.stringify({ account, started }, null, 1)
-  );
+  yield* connectAccount(token, long);
 
   const credits = yield* outcome(call(getCredits, { account: ACCOUNT }, long));
   verdict(
-    "audible::credits::get reads the balance",
+    "(c) audible::credits::get reads the balance",
     credits.ok && credits.value.credits === CREDITS,
     JSON.stringify(credits, null, 1)
   );
@@ -179,80 +81,146 @@ const asManager = Effect.gen(function* manager() {
     )
   );
   const shown = preview.ok ? preview.value : undefined;
-  const afterPreview = yield* websiteState;
+  const after = yield* websiteState;
   verdict(
-    "audible::returns::preview reads title, paid and a digest, and returns nothing",
+    "(d) audible::returns::preview reads title, paid and the refund, and returns nothing",
     shown?.title === book.title &&
       shown.paid === book.paid &&
-      /^[0-9a-f]{64}$/u.test(shown.preview) &&
-      afterPreview.returned.length === 0,
-    JSON.stringify({ preview, returned: afterPreview.returned }, null, 1)
+      shown.refund.amount === book.refund.amount &&
+      shown.refund.currency === book.refund.currency &&
+      after.returned.length === 0,
+    JSON.stringify({ preview, returned: after.returned }, null, 1)
+  );
+  if (shown === undefined) {
+    return shown;
+  }
+
+  // A worker's call carries no session of the harness: refused before any gate is asked.
+  const plain = yield* outcome(
+    call(returnBook, { ...shown, account: ACCOUNT }, long)
+  );
+  const afterPlain = yield* websiteState;
+  verdict(
+    "(e) audible::book::return from a worker, no approval",
+    !plain.ok &&
+      plain.failure._tag === "NeedsPersonApproval" &&
+      afterPlain.returned.length === 0,
+    JSON.stringify({ plain, returned: afterPlain.returned }, null, 1)
   );
   return shown;
 });
 
-const returnInput = (shown: typeof previewReturn.output.Type) =>
-  ({
-    account: ACCOUNT,
-    asin: shown.asin,
-    paid: shown.paid,
-    preview: shown.preview,
-    reason: shown.reason,
-    title: shown.title,
-  }) as const;
-
-const buyInput = {
-  account: ACCOUNT,
-  asin: TO_BUY.asin,
-  pay: { credits: 1, with: "credit" },
-  title: TO_BUY.title,
-} as const;
-
-const refused = (
-  label: string,
-  result:
-    | { readonly ok: true }
-    | { readonly ok: false; readonly failure: typeof Failed.Type }
-) => {
-  verdict(
-    label,
-    !result.ok && result.failure._tag === "NeedsPersonApproval",
-    JSON.stringify(result, null, 1)
+/** The gate stand-in, in a process of its own, once the engine lists its consume. */
+const startGate = Effect.gen(function* starting() {
+  const child = fork(fileURLToPath(new URL("gate.ts", import.meta.url)), {
+    env: process.env,
+    stdio: ["ignore", "ignore", "inherit", "ipc"],
+  });
+  yield* Effect.addFinalizer(() => Effect.sync(() => child.kill()));
+  const listed = yield* until(
+    call(functionInfo, { function_ids: ["approval::receipt::consume"] }).pipe(
+      Effect.map(({ functions }) =>
+        functions.find((f) => f.error === undefined)
+      )
+    ),
+    120
   );
-};
+  if (listed === undefined) {
+    return yield* Effect.die(new Error("the gate stand-in did not register"));
+  }
+  return child;
+});
 
-/** Without an approval, from a worker: refused before the gate is asked. */
-const unapproved = (shown: typeof previewReturn.output.Type) =>
-  Effect.gen(function* plain() {
-    refused(
-      "audible::book::return from a worker, no approval",
-      yield* outcome(call(returnBook, returnInput(shown), long))
-    );
-    refused(
-      "audible::book::buy from a worker, no approval",
-      yield* outcome(call(buyBook, buyInput, long))
-    );
+const Receipts = Schema.Struct({
+  asked: Schema.Finite,
+  receipts: Schema.Finite,
+});
+
+/** The person allows exactly this call of audible::book::return, from the proof's session. */
+const allow = (gate: ChildProcess, input: ReturnInput) =>
+  Effect.promise(async () => {
+    const answered = once(gate, "message");
+    gate.send({
+      allow: Schema.encodeSync(returnBook.json.input)(input),
+      session: SESSION,
+    });
+    const answers: readonly unknown[] = await answered;
+    return Schema.decodeUnknownSync(Receipts)(answers[0]);
   });
 
+/** Makes the website's return form show another refund; empty shows the purchase's own again. */
+const setRefund = (amount: string) =>
+  Effect.promise(
+    async () =>
+      await fetch(`${web}/__refund?amount=${amount}`, { method: "POST" })
+  );
+
 /**
- * As the agent harness releasing a held call of a session, which is what a person's approval
- * would come through: the engine names the caller, so this proof connects as `harness`. With no
- * gate keeping receipts on this engine, nothing is approved. The first call on a fresh connection
- * can arrive without the caller's name; person-approval refuses it too (`caller_unnamed`).
+ * As the agent harness releasing a held call of a session, which is what a person's approval comes
+ * through: the engine names the caller, so this part connects as `harness`. Its first call asks
+ * the engine something, so the return calls after it carry the connection's name.
  */
-const viaHarness = (shown: typeof previewReturn.output.Type) =>
+const viaHarness = (shown: Shown) =>
   Effect.gen(function* harness() {
-    const session: CallOptions = {
-      ...long,
-      metadata: { __harness_session: "proof-session" },
-    };
-    refused(
-      "audible::book::return through the harness, no gate receipt",
-      yield* outcome(call(returnBook, returnInput(shown), session))
+    const input: ReturnInput = { ...shown, account: ACCOUNT };
+    yield* call(functionInfo, { function_ids: [returnBook.id] });
+
+    const noGate = yield* outcome(call(returnBook, input, fromHarness));
+    verdict(
+      "(e) audible::book::return through the harness, no gate on the engine",
+      !noGate.ok && noGate.failure._tag === "NeedsPersonApproval",
+      JSON.stringify(noGate, null, 1)
     );
-    refused(
-      "audible::book::buy through the harness, no gate receipt",
-      yield* outcome(call(buyBook, buyInput, session))
+
+    const gate = yield* startGate;
+    const held = yield* outcome(call(returnBook, input, fromHarness));
+    const afterHeld = yield* websiteState;
+    verdict(
+      "(e) audible::book::return through the harness, a gate with receipts, no allow",
+      !held.ok &&
+        held.failure._tag === "NeedsPersonApproval" &&
+        afterHeld.returned.length === 0,
+      JSON.stringify({ held, returned: afterHeld.returned }, null, 1)
+    );
+
+    // The person allows the previewed return; then the form shows another refund.
+    const allowedMoved = yield* allow(gate, input);
+    yield* setRefund("2");
+    const moved = yield* outcome(call(returnBook, input, fromHarness));
+    yield* setRefund("");
+    const afterMoved = yield* websiteState;
+    verdict(
+      "(g) an allowed return whose refund moved after the preview is NotAsAgreed, nothing returned",
+      !moved.ok &&
+        moved.failure._tag === "NotAsAgreed" &&
+        afterMoved.returned.length === 0,
+      JSON.stringify(
+        { gate: allowedMoved, moved, returned: afterMoved.returned },
+        null,
+        1
+      )
+    );
+
+    // Previewed again, the person allows exactly that return: it goes through once.
+    const again = yield* previewAgain(shown);
+    const allowed = yield* allow(gate, again);
+    const first = yield* outcome(call(returnBook, again, fromHarness));
+    const afterFirst = yield* websiteState;
+    const second = yield* outcome(call(returnBook, again, fromHarness));
+    const afterSecond = yield* websiteState;
+    verdict(
+      "(f) with the person's allow the return goes through, exactly once",
+      first.ok &&
+        first.value.amount_confirmed &&
+        afterFirst.returned.length === 1 &&
+        !second.ok &&
+        second.failure._tag === "NeedsPersonApproval" &&
+        afterSecond.returned.length === 1,
+      JSON.stringify(
+        { first, gate: allowed, returned: afterSecond.returned, second },
+        null,
+        1
+      )
     );
   });
 
@@ -266,53 +234,32 @@ const shown = await Effect.runPromise(
     Effect.orDie
   )
 );
-if (shown === undefined) {
-  console.log("── no preview, so no return to ask for");
-  process.exit(1);
+if (shown !== undefined) {
+  await Effect.runPromise(
+    viaHarness(shown).pipe(
+      Effect.provide(worker("harness")),
+      Effect.scoped,
+      Effect.orDie
+    )
+  );
 }
-const ownedBefore = await Effect.runPromise(owned);
-await Effect.runPromise(
-  unapproved(shown).pipe(
-    Effect.provide(worker("audible-web-proof")),
-    Effect.scoped,
-    Effect.orDie
-  )
-);
-await Effect.runPromise(
-  viaHarness(shown).pipe(
-    Effect.provide(worker("harness")),
-    Effect.scoped,
-    Effect.orDie
-  )
-);
-
-const end = await Effect.runPromise(websiteState);
-const ownedAfter = await Effect.runPromise(owned);
-verdict(
-  "nothing was returned on the website stand-in",
-  end.returned.length === 0,
-  JSON.stringify({ returned: end.returned }, null, 1)
-);
-verdict(
-  "nothing was ordered at the API stand-in",
-  !ownedAfter.includes(TO_BUY.asin) && ownedAfter.length === ownedBefore.length,
-  JSON.stringify(
-    { library_after: ownedAfter, library_before: ownedBefore },
-    null,
-    1
-  )
-);
 
 // The worker's log: no session cookie, API token or password, by value.
+const end = await Effect.runPromise(websiteState);
 const log = readFileSync(workerLog, "utf-8");
-const secrets = [...end.sessions, token, PASSWORD];
-const leaked = secrets.filter((value) => log.includes(value));
+const leaked = [...end.sessions, token, PASSWORD].filter((value) =>
+  log.includes(value)
+);
 verdict(
-  "the audible worker's log holds no session cookie, token or password",
-  leaked.length === 0,
+  "(h) the audible worker's log holds no session cookie, token or password",
+  leaked.length === 0 && end.sessions.length > 0,
   JSON.stringify(
     {
-      checked: { log_bytes: log.length, sessions: end.sessions.length },
+      checked: {
+        log_bytes: log.length,
+        sessions: end.sessions.length,
+        site: SITE,
+      },
       leaked: leaked.length,
     },
     null,
@@ -320,5 +267,6 @@ verdict(
   )
 );
 
-console.log(failures === 0 ? "ALL PASS" : `${failures} FAILED`);
-process.exit(failures === 0 ? 0 : 1);
+const failed = verdict.failures();
+console.log(failed === 0 ? "ALL PASS" : `${failed} FAILED`);
+process.exit(failed === 0 ? 0 : 1);
