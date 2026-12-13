@@ -12,13 +12,16 @@
 //    ending in `path`, counts as side by side too, since that is a template the worker made
 //    elsewhere (`${task(id).path}{suffix}`). What else a template is made of at run time is not
 //    seen; the stand-in of `connect/testing` refuses the same templates, so a test sending one fails.
-// 2. A worker that depends on connect and has such a path with a placeholder has a test that
-//    asserts a path connect's stand-in recorded: a file under `tests/` importing `connect/testing`
-//    with an `assert` call whose arguments name `sent` and either `wentTo` or `.path`
-//    (`assert.deepEqual(sent.map(wentTo), [...])`). It judges the test's text, not what it covers.
+// 2. A worker that depends on connect and has such a path with a placeholder, outside a request it
+//    hands web-sessions (request-paths.ts finds those), has a test that asserts a path connect's
+//    stand-in recorded: its `tests/` import `connect/testing` (in any file, a shared helper
+//    included) and hold an `assert` call whose arguments name `sent` and either `wentTo` or
+//    `.path` (`assert.deepEqual(sent.map(wentTo), [...])`). It judges the tests' text, not what
+//    they cover.
 import type { Node, TemplateLiteral } from "@babel/types";
 
 import { closing } from "./expression.ts";
+import { siteRequests } from "./request-paths.ts";
 import { nodesWithin, parseFile, UnparsedError } from "./source-tree.ts";
 import type { SourceFile } from "./trace-payloads.ts";
 
@@ -206,8 +209,10 @@ const pathTexts = (files: readonly SourceFile[]) => {
           (node.type === "BinaryExpression" && node.operator === "+")
       )
       .map((node) => ({
+        end: node.end ?? 0,
         line: node.loc?.start.line ?? 0,
         path: file.path,
+        start: node.start ?? 0,
         texts: texts
           .of(unit, node)
           .filter((text) => text.startsWith("/") || text.startsWith(PATH_READ)),
@@ -237,20 +242,26 @@ export const sideBySide = (files: readonly SourceFile[]): string[] => {
   return [...found.values()];
 };
 
-/** Whether the worker's source has a path template with a placeholder. */
-export const hasTemplatedPath = (files: readonly SourceFile[]): boolean =>
-  pathTexts(files).some(({ texts }) =>
-    texts.some((text) => text.startsWith("/") && PLACEHOLDER.test(text))
+/**
+ * Whether the worker hands connect a path template with a placeholder: one written anywhere in its
+ * source but inside a request it hands web-sessions, which has stand-ins of its own.
+ */
+export const hasTemplatedPath = (files: readonly SourceFile[]): boolean => {
+  const toSites = siteRequests(files);
+  return pathTexts(files).some(
+    ({ end, path, start, texts }) =>
+      !toSites.some(
+        (site) => site.file === path && site.start <= start && end <= site.end
+      ) && texts.some((text) => text.startsWith("/") && PLACEHOLDER.test(text))
   );
+};
 
 const STAND_IN = /from\s+["']connect\/testing["']/u;
 
-/** Whether one of the tests asserts a path connect's stand-in recorded. */
+/** Whether the tests use connect's stand-in (in any of their files) and one asserts a path it recorded. */
 export const assertsSentPath = (tests: readonly SourceFile[]): boolean =>
+  tests.some((file) => STAND_IN.test(file.text)) &&
   tests.some((file) => {
-    if (!STAND_IN.test(file.text)) {
-      return false;
-    }
     for (const match of file.text.matchAll(/\bassert(?:\.\w+)?\s*\(/gu)) {
       const open = match.index + match[0].length - 1;
       const close = closing(file.text, open);
