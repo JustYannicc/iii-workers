@@ -3,6 +3,7 @@
 // so what is compared is what is sent: each bound place in the body must hold an approved
 // argument, the terms (the total paid, to whom it goes, or what it publishes) must be among them,
 // and web-sessions sends only the request the approval was built for.
+import { fillPath } from "connect/path-template";
 import { Effect, Option, Schema } from "effect";
 import type { ApprovalSpec, PersonApproved } from "person-approval";
 
@@ -45,8 +46,9 @@ type Preview = Extract<Step, { readonly do: "preview" }>;
 /** What a service worker's spend or send function knows when it builds a json write. */
 export interface ApprovedJson extends ApprovedRequest {
   /**
-   * The values of the path's `{name}` placeholders (`/lessons/{lesson}/enrollment`), each filled
-   * in as one path segment, percent-encoded. Every placeholder needs one and every one fills one.
+   * The values of the path's placeholders (`/lessons/{lesson}/enrollment`), filled in as
+   * `connect::request` fills a template: `{name}` one encoded segment, `{name*}` several, `{+name}`
+   * a path given whole after a fixed prefix. Every placeholder needs one and every one fills one.
    */
   readonly params?: Readonly<Record<string, string>>;
   /**
@@ -109,34 +111,6 @@ const heldAt = (input: ApprovedJson, key: string): Schema.Json | undefined => {
   return at(input.body, key);
 };
 
-/** A path placeholder, `{name}`. */
-const PLACEHOLDER = /\{(?<name>[^{}]+)\}/gu;
-
-/** The path with each `{name}` filled in from `params`, or why it cannot be. */
-const filledPath = (
-  input: ApprovedJson
-): { path: string } | { why: string } => {
-  const names = [...input.path.matchAll(PLACEHOLDER)].map(
-    (m) => m.groups?.name ?? ""
-  );
-  const params = input.params ?? {};
-  const missing = names.find(
-    (name) => params[name] === undefined || params[name] === ""
-  );
-  if (missing !== undefined) {
-    return { why: `the path's {${missing}} has no value in params` };
-  }
-  const unused = Object.keys(params).find((name) => !names.includes(name));
-  if (unused !== undefined) {
-    return { why: `params.${unused} fills no {${unused}} in the path` };
-  }
-  return {
-    path: input.path.replaceAll(PLACEHOLDER, (_, name: string) =>
-      encodeURIComponent(params[name] ?? "")
-    ),
-  };
-};
-
 /**
  * The json write for `site.json`, or NotAllowed: when the proof was not issued here, the contract
  * is not a spend, send or physical act, a bound place holds something the person did not approve
@@ -158,9 +132,10 @@ export const approvedJsonOf = (
         "a json write binds at least one place in its body, path or query to what the person approved"
       );
     }
-    const filled = filledPath(input);
-    if ("why" in filled) {
-      return yield* refuse(filled.why);
+    // Filled as connect::request fills a template: {name}, {name*}, {+name}.
+    const filled = fillPath(input.path, input.params ?? {});
+    if (!filled.ok) {
+      return yield* refuse(filled.reason);
     }
     for (const [pointer, value] of bound) {
       if (factsIn(value).some((fact) => !approvedFacts.has(fact))) {
