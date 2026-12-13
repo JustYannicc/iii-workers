@@ -41,31 +41,6 @@ export const {
 } = backend;
 export const remove = backend.delete;
 
-// What approval-gate shows the person for a held write that sends, from the layer's line.
-export const {
-  describeAdmins,
-  describeBlock,
-  describeCall,
-  describeCreate,
-  describeDelete,
-  describeEdit,
-  describeForward,
-  describeLeave,
-  describeLocation,
-  describeMarkRead,
-  describeMembers,
-  describePin,
-  describePoll,
-  describeProfile,
-  describeReact,
-  describeReport,
-  describeSend,
-  describeStart,
-  describeStory,
-  describeTyping,
-  describeUpdate,
-} = backend;
-
 const ChatId = Schema.String.annotate({
   description: "The chat, as messages::chats::list gave it (beeper:…).",
 });

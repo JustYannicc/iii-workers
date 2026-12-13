@@ -1,13 +1,11 @@
 // Accounts, chats, people and Beeper's reminders, through Beeper Desktop's API. Every function
-// the hub calls answers only the hub (`fromHub`); a write others see asks the person's approval
-// before that, and does its work in a function of its own below both. The reminders are the
-// person's own.
+// the hub calls answers only the hub (`fromHub`), which asked the person for a write others see;
+// a write does its work in a function of its own below that. The reminders are the person's own.
 import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { Refused } from "messages/backend";
 import { fromHub } from "messages/hub-only";
-import { requirePersonApproval } from "person-approval";
 
 import {
   account,
@@ -92,8 +90,8 @@ export const chatLive = implement(c.chat, (input) =>
   })
 );
 
-/** Opens a direct chat, unguarded: only after `requirePersonApproval` and `fromHub`, with a first message if given. */
-export const startChat = (input: In<typeof start>) =>
+/** Opens a direct chat, unguarded: only after `fromHub`, with a first message if given. */
+const startChat = (input: In<typeof start>) =>
   Effect.gen(function* starting() {
     const { person: who } = input;
     if (Object.values(who).every((value) => value === undefined)) {
@@ -107,13 +105,14 @@ export const startChat = (input: In<typeof start>) =>
         body: given({
           accountID: input.account,
           messageText: input.text,
-          user: {
+          // Only what the call gave: a field left out is not a JSON value connect can send.
+          user: given({
             email: who.email,
-            id: who.id,
             fullName: who.name,
+            id: who.id,
             phoneNumber: who.phone,
             username: who.username,
-          },
+          }),
         }),
         method: "POST",
         path: "/v1/chats/start",
@@ -132,14 +131,13 @@ export const startChat = (input: In<typeof start>) =>
 
 export const startLive = implement(start, (input) =>
   Effect.gen(function* startingApproved() {
-    yield* requirePersonApproval(start);
     yield* fromHub("beeper");
     return yield* startChat(input);
   })
 );
 
-/** Creates a group, unguarded: only after `requirePersonApproval` and `fromHub`. */
-export const createGroup = (input: In<typeof create>) =>
+/** Creates a group, unguarded: only after `fromHub`. */
+const createGroup = (input: In<typeof create>) =>
   Effect.gen(function* creating() {
     const created = yield* json(
       {
@@ -164,7 +162,6 @@ export const createGroup = (input: In<typeof create>) =>
 
 export const createLive = implement(create, (input) =>
   Effect.gen(function* creatingApproved() {
-    yield* requirePersonApproval(create);
     yield* fromHub("beeper");
     return yield* createGroup(input);
   })
@@ -172,8 +169,8 @@ export const createLive = implement(create, (input) =>
 
 // Each PATCHes Beeper's chat: update what the others see (a group's name, description,
 // disappearing timer), arrange where the chat sits for the owner alone.
-/** Changes what the others in a chat see, unguarded: only after `requirePersonApproval` and `fromHub`. */
-export const updateChat = (input: In<typeof update>) =>
+/** Changes what the others in a chat see, unguarded: only after `fromHub`. */
+const updateChat = (input: In<typeof update>) =>
   done({
     body: given({
       description: input.description,
@@ -186,7 +183,6 @@ export const updateChat = (input: In<typeof update>) =>
 
 export const updateLive = implement(update, (input) =>
   Effect.gen(function* updating() {
-    yield* requirePersonApproval(update);
     yield* fromHub("beeper");
     return yield* updateChat(input);
   })
@@ -208,8 +204,8 @@ export const arrangeLive = implement(c.arrange, (input) =>
   })
 );
 
-/** Marks a chat read, up to a message when given, unguarded: only after `requirePersonApproval` and `fromHub`. */
-export const markChatRead = (input: In<typeof markRead>) =>
+/** Marks a chat read, up to a message when given, unguarded: only after `fromHub`. */
+const markChatRead = (input: In<typeof markRead>) =>
   done({
     body: input.message === undefined ? {} : { messageID: input.message },
     method: "POST",
@@ -218,7 +214,6 @@ export const markChatRead = (input: In<typeof markRead>) =>
 
 export const markReadLive = implement(markRead, (input) =>
   Effect.gen(function* markingRead() {
-    yield* requirePersonApproval(markRead);
     yield* fromHub("beeper");
     return yield* markChatRead(input);
   })

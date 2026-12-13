@@ -1,6 +1,4 @@
 // Every function the backend serves.
-import { backendDescriptions } from "messages/backend-descriptions";
-
 import {
   accountsLive,
   arrangeLive,
@@ -43,8 +41,8 @@ import {
 } from "./refusals.ts";
 
 // Every function the hub calls answers only the hub (`yield* fromHub("beeper")`), where every rule
-// a write passes is checked; a write others see asks the person's approval before that. Reminders
-// are Beeper's own, called by the person; the look is this worker's own timer.
+// a write passes is checked, the person's approval of a write others see included (`approvedBy`).
+// Reminders are Beeper's own, called by the person; the look is this worker's own timer.
 export const functions = [
   accountsLive,
   chatsLive,
@@ -80,5 +78,4 @@ export const functions = [
   remindLive,
   unremindLive,
   lookLive,
-  ...backendDescriptions("beeper"),
 ] as const;

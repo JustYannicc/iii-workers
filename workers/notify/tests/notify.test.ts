@@ -5,18 +5,17 @@ import { Effect, Layer } from "effect";
 import { call, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { NoOwnChat, notesSend } from "messages/contracts";
-import { NeedsPersonApproval } from "person-approval/contract";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 
 import manifest from "../package.json" with { type: "json" };
-import { describeNotify, NowhereToTell, notify } from "../src/contracts.ts";
-import { describeNotifyLive, notifyLive } from "../src/send.ts";
+import { NowhereToTell, notify } from "../src/contracts.ts";
+import { notifyLive } from "../src/send.ts";
 
 // notify on a test worker, with messages::notes::send and approval-gate standing in. Calls come
-// from the agent harness, in session s_1, unless a test says otherwise.
+// from another worker, unattended: no session, nobody's allow, so a call that asked the gate
+// would be refused.
 const sent: string[] = [];
 const gate = new GateStandIn();
-const fromSession = { metadata: { __harness_session: "s_1" } };
 
 /** What messages::notes::send answers: delivered, or no own chat that holds only the person. */
 type OwnChat = "alone" | "none";
@@ -26,9 +25,9 @@ const run = async <A, E>(
   own: OwnChat = "alone"
 ) => {
   sent.length = 0;
+  gate.clear();
   const worker = serve(
     notifyLive,
-    describeNotifyLive,
     gate.consume,
     engineInfo(true),
     implement(notesSend, ({ text }) => {
@@ -44,7 +43,7 @@ const run = async <A, E>(
     })
   ).pipe(
     Layer.provideMerge(
-      testLayer({ caller: { worker: "harness" }, name: manifest.name })
+      testLayer({ caller: { worker: "automation" }, name: manifest.name })
     )
   );
   return await Effect.runPromise(
@@ -63,20 +62,9 @@ const urgent = {
   urgency: "urgent" as const,
 };
 
-await test("without the person's approval nothing is sent", async () => {
-  gate.clear();
-  const result = await run(call(notify, urgent, fromSession));
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof NeedsPersonApproval
-  );
-  assert.deepEqual(sent, []);
-});
-
-await test("on the person's approval it tells them in their own chat: title, body, link and each action, urgent marked", async () => {
-  gate.clear();
-  gate.allow(notify, urgent, "s_1");
-  const result = await run(call(notify, urgent, fromSession));
-  assert.ok(result._tag === "Success");
+await test("unattended, it tells the person in their own chat without asking anyone: title, body, link and each action, urgent marked", async () => {
+  const result = await run(call(notify, urgent));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(result.success, {
     chat: "beeper:!self:beeper.com",
     message: "m1",
@@ -90,24 +78,15 @@ await test("on the person's approval it tells them in their own chat: title, bod
       "→ Decline: https://example.com/d",
     ].join("\n"),
   ]);
+  assert.deepEqual(gate.asked, []);
 });
 
 await test("with no own chat that holds only the person, nothing is delivered", async () => {
-  gate.clear();
-  const plain = { body: "x", title: "x" };
-  gate.allow(notify, plain, "s_1");
-  const result = await run(call(notify, plain, fromSession), "none");
+  const result = await run(call(notify, { body: "x", title: "x" }), "none");
   assert.ok(
-    result._tag === "Failure" && result.failure instanceof NowhereToTell
+    result._tag === "Failure" && result.failure instanceof NowhereToTell,
+    JSON.stringify(result)
   );
+  assert.match(result.failure.reason, /holds only the person/u);
   assert.deepEqual(sent, []);
-});
-
-await test("the person approving reads how urgent it is, its title and its body", async () => {
-  const result = await run(call(describeNotify, { arguments: urgent }));
-  assert.ok(result._tag === "Success");
-  assert.equal(
-    result.success.summary,
-    'Tell the person, in their own chat, marked urgent: "Approval waiting": A payment of 20 francs waits for you.'
-  );
 });

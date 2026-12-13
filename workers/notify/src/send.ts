@@ -1,13 +1,12 @@
 // notify::send: the notification as a plain text in the person's own chat, through
 // messages::notes::send, which picks the chat (the first named in MESSAGES_OWN_CHATS, in the
-// messages hub's environment, that holds nobody but the account when it is sent). It asks the
-// person first, before it calls messages.
+// messages hub's environment, that holds nobody but the account when it is sent). It reaches only
+// the person, so it asks nobody first.
 import { Effect } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 import { notesSend } from "messages/contracts";
-import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { describeNotify, NowhereToTell, notify } from "./contracts.ts";
+import { NowhereToTell, notify } from "./contracts.ts";
 
 const MARK = { low: "", normal: "", urgent: "‼️ " } as const;
 
@@ -31,18 +30,10 @@ export const notifyLive = implement(notify, (input) =>
         urgency: input.urgency ?? "normal",
       },
     });
-    yield* requirePersonApproval(notify);
     return yield* call(notesSend, { text: textOf(input) }).pipe(
       Effect.catchTag("NoOwnChat", (failure) =>
         Effect.fail(new NowhereToTell({ reason: failure.reason }))
       )
     );
   })
-);
-
-/** What the person approving a notification reads: how urgent, its title and its body. */
-export const describeNotifyLive = implementDescription(
-  describeNotify,
-  (input: typeof notify.input.Type) =>
-    `Tell the person, in their own chat${input.urgency === "urgent" ? ", marked urgent" : ""}: "${input.title}": ${input.body}`
 );

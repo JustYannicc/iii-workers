@@ -7,7 +7,6 @@
   "exports": {
     "./contracts": "./src/contracts.ts",
     "./backend": "./src/backend.ts",
-    "./backend-descriptions": "./src/backend-descriptions.ts",
     "./hub-only": "./src/hub-only.ts",
     "./own-chat": "./src/own-chat.ts"
   },

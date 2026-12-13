@@ -1,6 +1,6 @@
 # notify
 
-One way to tell the person something, whatever calls it: an approval waiting, an alert, an enrolment that opened. `notify::send` takes a title, a body, how urgent it is, a link that opens the thing and choices, and delivers it as a message in a chat named as the person's own that they already read (Message yourself on WhatsApp, Note to Self on Signal, Saved Messages on Telegram), through `messages::notes::send` of [`messages`](https://github.com/JustYannicc/iii-workers/tree/main/workers/messages). It asks the person for exactly that call first, as `messages::notes::send` does.
+One way to tell the person something, whatever calls it: an approval waiting, an alert, an enrolment that opened. `notify::send` takes a title, a body, how urgent it is, a link that opens the thing and choices, and delivers it as a message in a chat named as the person's own that they already read (Message yourself on WhatsApp, Note to Self on Signal, Saved Messages on Telegram), through `messages::notes::send` of [`messages`](https://github.com/JustYannicc/iii-workers/tree/main/workers/messages). It reaches nobody but the person, so it needs no approval: a worker, a schedule or an agent may call it unattended.
 
 ## Install
 
@@ -29,7 +29,7 @@ No settings of its own. `messages::notes::send` delivers to the first chat named
 
 ## How it stays the person's
 
-`notify::send` is marked `sends` (`person-approval`): its handler asks the person for exactly that call before it calls `messages`, with a describe line saying how urgent it is, its title and its body. `messages::notes::send` picks the chat, takes no chat argument, and checks at the moment it sends that the chat holds nobody but the account; with no such chat it is refused (`NowhereToTell`), and nothing is sent. Because both ask the person first, a worker, a schedule or an alert cannot tell the person through it unattended; it becomes `sends_to_person`, with no approval, when the check takes `messages`' own chat as the person themselves.
+`notify::send` is marked `sends_to_person` (`person-approval`): it reaches nobody but the person, so it asks nobody first. It takes no chat and no recipient; its handler calls `messages::notes::send`, itself `sends_to_person`, through that function's contract, and `messages` picks the chat: the first named in `MESSAGES_OWN_CHATS` that holds nobody but the account, checked alone at the moment it sends. With no such chat the send is refused (`NowhereToTell`), and nothing is sent. A chat that gained a member is never one it sends to, whoever calls.
 
 ## Functions
 
@@ -39,4 +39,4 @@ No settings of its own. `messages::notes::send` delivers to the first chat named
 
 ## Permissions
 
-`notify::send` is not offered to agents in `iii-permissions.yaml`: it asks the person first, so an agent's call waits for them in approval-gate. Its describe function is offered; it changes nothing.
+`notify::send` is offered to agents in `iii-permissions.yaml`: it reaches only the person, in their own chat checked at the send, and keeps the pace of `messages`' other sends, so an agent may tell the person something without asking.

@@ -3,7 +3,6 @@
 // registers them, the failures it may answer with, and how the hub is handed events.
 // `pnpm --filter messages contract` writes it to backend-contract.json; a test keeps the two equal.
 import { Schema } from "effect";
-import { NeedsPersonApproval } from "person-approval/contract";
 
 import { jsonFormat } from "../../../packages/iii-effect/src/contract.ts";
 import { backendContracts } from "./backend.ts";
@@ -15,6 +14,8 @@ const PLACEHOLDER = "{backend}";
 export const contractDocument = () => {
   const functions = Object.values(backendContracts(PLACEHOLDER))
     .map((spec) => ({
+      // The hub function that asks the person for a write others see; null for the rest.
+      approved_by: "approvedBy" in spec ? spec.approvedBy : null,
       description: spec.description,
       id: spec.id,
       metadata: { internal: true },
@@ -32,7 +33,7 @@ export const contractDocument = () => {
       `An answer means the engine took messages::on-message. A failure with landed "no" never reached anyone: hand it over again at the next look without counting the attempt. Any other failure may have landed: count it, and after a number of attempts the backend's README names, give the event up and report it as gave_up. Keep what was handed over, and each event's attempts, in iii's state, so a restart neither loses nor repeats it; events are delivered at least once, never exactly once.`,
       "Other people's messages are private: a backend keeps message text and names out of its logs and traces.",
       "A backend answers only the messages hub: it refuses a call whose calling worker, as the engine names it, is not the hub, since every rule a write passes is the hub's.",
-      "A write others see (every function that is not read_only, but chats::arrange and chats::mark-unread) is a send in the person's name: before anything else it spends the person's approval of exactly that call through approval::receipt::consume, as person-approval's requirePersonApproval does, and answers NeedsPersonApproval when there is none; its <id>::describe answers approval-gate one line naming what it does and the account, chat and message the call names. Only the agent harness's own calls carry a person's approval, and the hub is not the harness, so today every such write refuses every call.",
+      "A write others see (every function that is not read_only, but chats::arrange and chats::mark-unread) is a send in the person's name, approved at its hub function, the same operation under messages::: the hub asks the person for exactly that call and spends the approval before it calls the backend, so the backend asks nobody again; approved_by names that hub function, and is null on every other function. The hub's messages::notes::send calls the backend's send too, without an approval, to the person's own chat, which the hub checks holds nobody but the account at that send. What keeps it safe is that nobody but the hub reaches it: it refuses every other caller before anything else, as above, and is not offered to agents.",
     ],
     deliver: {
       description: deliver.description,
@@ -41,9 +42,7 @@ export const contractDocument = () => {
       request_format: jsonFormat(deliver.input),
       response_format: jsonFormat(deliver.output),
     },
-    failure_format: jsonFormat(
-      Schema.Union([BackendFailure, NeedsPersonApproval])
-    ),
+    failure_format: jsonFormat(BackendFailure),
     functions,
   };
 };

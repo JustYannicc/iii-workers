@@ -1,12 +1,11 @@
 // A chat's messages through Beeper Desktop's API: history, search, sending, editing, deleting,
-// reacting, and the bytes of attachments. Each answers only the hub (`fromHub`); a write others see
-// asks the person's approval before that, and does its work in a function of its own below both.
+// reacting, and the bytes of attachments. Each answers only the hub (`fromHub`), which asked the
+// person for a write others see; a write does its work in a function of its own below that.
 import { given } from "connect/service";
 import { Effect, Option, Schema } from "effect";
 import { implement } from "iii-effect";
 import { Refused } from "messages/backend";
 import { fromHub } from "messages/hub-only";
-import { requirePersonApproval } from "person-approval";
 
 import type { Capabilities } from "./beeper.ts";
 import {
@@ -133,8 +132,8 @@ const allows = (
       : undefined;
   });
 
-/** Sends a message, unguarded: only after `requirePersonApproval` and `fromHub`: a file goes up first. */
-export const sendMessage = (input: In<typeof send>) =>
+/** Sends a message, unguarded: only after `fromHub`: a file goes up first. */
+const sendMessage = (input: In<typeof send>) =>
   Effect.gen(function* sending() {
     if (input.text === undefined && input.attachment === undefined) {
       return yield* new Refused({
@@ -198,14 +197,13 @@ export const sendMessage = (input: In<typeof send>) =>
 
 export const sendLive = implement(send, (input) =>
   Effect.gen(function* sendingApproved() {
-    yield* requirePersonApproval(send);
     yield* fromHub("beeper");
     return yield* sendMessage(input);
   })
 );
 
-/** Edits a message, unguarded: only after `requirePersonApproval` and `fromHub`, where the chat's network allows it. */
-export const editMessage = (input: In<typeof edit>) =>
+/** Edits a message, unguarded: only after `fromHub`, where the chat's network allows it. */
+const editMessage = (input: In<typeof edit>) =>
   Effect.gen(function* editing() {
     yield* allows(input.chat, "edit", "edit");
     return yield* done({
@@ -217,14 +215,13 @@ export const editMessage = (input: In<typeof edit>) =>
 
 export const editLive = implement(edit, (input) =>
   Effect.gen(function* editingApproved() {
-    yield* requirePersonApproval(edit);
     yield* fromHub("beeper");
     return yield* editMessage(input);
   })
 );
 
-/** Deletes a message, unguarded: only after `requirePersonApproval` and `fromHub`: for everyone unless told otherwise. */
-export const deleteMessage = (input: In<typeof remove>) =>
+/** Deletes a message, unguarded: only after `fromHub`: for everyone unless told otherwise. */
+const deleteMessage = (input: In<typeof remove>) =>
   Effect.gen(function* deleting() {
     yield* allows(input.chat, "delete", "delete");
     return yield* done({
@@ -236,14 +233,13 @@ export const deleteMessage = (input: In<typeof remove>) =>
 
 export const deleteLive = implement(remove, (input) =>
   Effect.gen(function* deletingApproved() {
-    yield* requirePersonApproval(remove);
     yield* fromHub("beeper");
     return yield* deleteMessage(input);
   })
 );
 
-/** Reacts to a message, or takes the reaction away by its key, unguarded: only after `requirePersonApproval` and `fromHub`. */
-export const reactToMessage = (input: In<typeof react>) =>
+/** Reacts to a message, or takes the reaction away by its key, unguarded: only after `fromHub`. */
+const reactToMessage = (input: In<typeof react>) =>
   Effect.gen(function* reacting() {
     yield* allows(input.chat, "reaction", "react");
     return yield* input.remove === true
@@ -260,7 +256,6 @@ export const reactToMessage = (input: In<typeof react>) =>
 
 export const reactLive = implement(react, (input) =>
   Effect.gen(function* reactingApproved() {
-    yield* requirePersonApproval(react);
     yield* fromHub("beeper");
     return yield* reactToMessage(input);
   })
