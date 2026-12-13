@@ -17,7 +17,7 @@ Reach for it when you need to find something on the web. When you already have a
 - You need to stay within some sites, or keep some out: `include_domains`, `exclude_domains`.
 - A person asks a factual question and wants a short answer with sources: `exa::web::answer`.
 - A research question needs many sources read and summed up: `exa::web::search` with `type` `deep-lite`, which returns a `synthesis` beside the pages.
-- You have many result addresses and want their text in one call, or the site would not give the page to the engine: `reader::read` failed with reason `refused`, or, where `reader::read` cannot be called, `web::fetch` answered with a sign-in, bot check or consent wall, or an HTTP 401, 403 or 429: `exa::pages::read`, from Exa's stored copy.
+- You have many result addresses and want their text in one call, or the site will not give the engine its page through `web::fetch` or `reader::read` (a refusal, a sign-in, bot check or consent page, an HTTP 401, 403 or 429): `exa::pages::read`, from Exa's stored copy.
 - A function fails with `AccountNotFound` or `SignInRequired`: both carry a `sign_in_url`. Give that link to the person; a new key in the secret store is the only fix.
 
 ## Boundaries
@@ -32,4 +32,4 @@ Reach for it when you need to find something on the web. When you already have a
 
 - `exa::web::search` — find pages by meaning, with their most relevant passages or text, and a synthesis for deep searches.
 - `exa::web::answer` — a short answer to a question from a web search, with the pages it drew on.
-- `exa::pages::read` — deprecated, a second way to read a link; the text of up to 100 pages from Exa's stored copy of the web, without fetching the sites, and which ones Exa has no copy of.
+- `exa::pages::read` — not the way to read one link (that is `web::fetch`), but for many at once or a site that will not give the engine its page: the text of up to 100 pages from Exa's stored copy of the web, without fetching the sites, and which ones Exa has no copy of.
