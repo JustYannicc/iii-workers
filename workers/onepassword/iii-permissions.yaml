@@ -1,0 +1,16 @@
+# Agent permissions for the onepassword worker. First match wins.
+#
+# An agent may ask whether the worker can reach its vault: the answer names no item and no value.
+# The backend functions are for the secrets worker alone; they refuse every other caller anyway.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!onepassword::on-config-change"
+  - "!onepassword::secrets::put"
+  - "!onepassword::secrets::get"
+  - "!onepassword::secrets::delete"
+  - onepassword::status
