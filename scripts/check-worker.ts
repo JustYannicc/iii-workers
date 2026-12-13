@@ -36,6 +36,7 @@ import {
 import { onBehalfProblems, unmarkedWrites } from "./on-behalf.ts";
 import type { ActsFor } from "./on-behalf.ts";
 import { RAISE_PENDING } from "./raise-pending.ts";
+import { PARAMS_PATHS, requestPathProblems } from "./request-paths.ts";
 import { importsOf as importsIn } from "./source-tree.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
 import { tracePayloadProblems } from "./trace-payloads.ts";
@@ -410,6 +411,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ),
     ...baselineProblems(unmarkedWrites(acts), listedIn(baseline, folder)),
     ...tracePayloadProblems(sources),
+    ...(PARAMS_PATHS.has(name) ? requestPathProblems(sources) : []),
     ...jsonWriteProblems(name, acts, sources),
     ...legacyProblems(name, sources),
     ...standInImports(dir),

@@ -116,7 +116,8 @@ export const unblockSenderLive = implement(
           service.send({
             account,
             method: "DELETE",
-            path: `${FILTERS}/${encodeURIComponent(each.id)}`,
+            params: { id: each.id },
+            path: `${FILTERS}/{id}`,
           })
         )
       );
@@ -159,7 +160,8 @@ export const unsubscribeLive = implement(
         .send({
           account,
           method: "GET",
-          path: `${ME}/messages/${encodeURIComponent(message_id)}`,
+          params: { message_id },
+          path: `${ME}/messages/{message_id}`,
           query: { format: "metadata" },
         })
         .pipe(service.as(Message));

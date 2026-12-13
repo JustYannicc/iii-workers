@@ -342,3 +342,30 @@ await test("a withhold path is path segments or * alone, never a dot segment", (
     assert.equal(takes(refused), false, refused);
   }
 });
+
+await test("connect::request with a template and params sends the filled-in path to the service", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* templated() {
+      yield* connect(provider, "main");
+      return yield* requestLive.handler({
+        method: "GET",
+        params: { email: "someone@example.com" },
+        path: "/api/sendAs/{email}",
+        service: "tasks",
+      });
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.status, 200);
+  assert.deepEqual(exit.value.body, {
+    body: null,
+    method: "GET",
+    path: "/api/sendAs/someone%40example.com",
+    query: {},
+  });
+  assert.ok(
+    provider.apiCalls.includes("GET /api/sendAs/someone%40example.com")
+  );
+});

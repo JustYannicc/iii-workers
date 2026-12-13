@@ -63,7 +63,8 @@ const place = (verb: "import" | "insert") => (input: Placing) =>
           json: (encoded) => ({ ...labels, raw: encoded }),
           metadata: labels,
           method: "POST",
-          path: `${ME}/messages/${verb}`,
+          params: { verb },
+          path: `${ME}/messages/{verb}`,
           query: {
             internalDateSource: input.internal_date_source,
             neverMarkSpam: input.never_mark_spam,

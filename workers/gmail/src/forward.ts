@@ -21,7 +21,8 @@ export const forwardOf = (account: string | undefined, id: string) =>
       .send({
         account,
         method: "GET",
-        path: `${ME}/messages/${encodeURIComponent(id)}`,
+        params: { id },
+        path: `${ME}/messages/{id}`,
         query: { format: "full" },
       })
       .pipe(service.as(Message));

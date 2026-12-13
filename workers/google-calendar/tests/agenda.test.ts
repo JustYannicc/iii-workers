@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { request } from "connect/contracts";
+import { asSent } from "connect/testing";
 import type { Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
@@ -375,7 +376,7 @@ await test("the wide event counts what was read and names no title, guest or cal
     implement(request, (sent: Sent) =>
       Effect.sync(() => ({
         account: sent.account ?? "work",
-        ...calendarApi(sent),
+        ...calendarApi(asSent(sent)),
       }))
     )
   );

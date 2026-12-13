@@ -891,9 +891,15 @@ export const request = defineFunction({
       })
     ),
     method: Schema.Literals(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+    params: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.String).annotate({
+        description:
+          "The values of path's placeholders, by name: {name} is filled with the value encoded, {+name} with it as it is, slashes and all. Each placeholder needs its param and each param its placeholder. What connect records of the request names the template, not the values: put a person's words (an address, a calendar id, a file's name) here, never in path itself.",
+      })
+    ),
     path: Schema.String.annotate({
       description:
-        "A path under the service's base_url, such as /api/v1/tasks.",
+        "A path under the service's base_url, such as /api/v1/tasks; with params, a template of one, such as /api/v1/projects/{project}/tasks.",
     }),
     query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     service: ServiceId,

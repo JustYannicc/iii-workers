@@ -9,7 +9,14 @@ import { EvlogLogger, implement } from "iii-effect";
 import { BadTimes } from "./common.ts";
 import { PRIMARY, read } from "./events.ts";
 import { GoogleCalendar } from "./google-resources.ts";
-import { EventList, eventsPath, GoogleEvent, shaped, V3 } from "./google.ts";
+import {
+  EventList,
+  eventsAt,
+  GoogleEvent,
+  shaped,
+  under,
+  V3,
+} from "./google.ts";
 import { writeIcs } from "./ics-write.ts";
 import { readIcs } from "./ics.ts";
 import {
@@ -74,7 +81,7 @@ export const duplicateEventLive = implement(duplicateEvent, (input) =>
           visibility: original.visibility,
         }),
         method: "POST",
-        path: eventsPath(target),
+        ...eventsAt(target),
         query: {
           conferenceDataVersion: meet ? 1 : undefined,
           eventLabelVersion:
@@ -143,7 +150,7 @@ export const importIcsLive = implement(importIcs, (input) =>
               summary: event.summary,
             }),
             method: "POST",
-            path: `${eventsPath(calendarId)}/import`,
+            ...under(eventsAt(calendarId), "import"),
           })
           .pipe(
             service.as(GoogleEvent),
@@ -188,7 +195,8 @@ export const exportCalendarLive = implement(exportCalendar, (input) =>
       .send({
         account: input.account,
         method: "GET",
-        path: `${V3}/calendars/${encodeURIComponent(calendarId)}`,
+        params: { calendarId },
+        path: `${V3}/calendars/{calendarId}`,
       })
       .pipe(service.as(GoogleCalendar));
     const events: GoogleEvent[] = [];
@@ -199,7 +207,7 @@ export const exportCalendarLive = implement(exportCalendar, (input) =>
         .send({
           account: input.account,
           method: "GET",
-          path: eventsPath(calendarId),
+          ...eventsAt(calendarId),
           query: {
             maxResults: PAGE,
             pageToken,

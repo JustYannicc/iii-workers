@@ -8,8 +8,9 @@ import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
 
 import { statusOf, urlOf, withheldAt, withhold } from "./api.ts";
-import { getAccount, request } from "./contracts.ts";
+import { getAccount, request, RequestRefused } from "./contracts.ts";
 import type { Account, RequestFailure, Service } from "./contracts.ts";
+import { fillPath } from "./path-template.ts";
 import { whyNot } from "./services.ts";
 import { atSite } from "./sites.ts";
 
@@ -27,7 +28,7 @@ export interface Answer {
 /** A failure connect itself would answer with, such as a SignInRequired or an AnswerTooLarge. */
 export type ConnectFailure = typeof RequestFailure.Type;
 
-/** One request a function asked connect to send. */
+/** One request a function asked connect to send, its path filled in from a template and params. */
 export type Sent = typeof request.input.Type;
 
 /** The in-memory engine's own options: who calls from the test, what each call meets, its wide events. */
@@ -42,6 +43,35 @@ export interface StandInOptions extends Pick<
   /** What the account looks like to connect::accounts::get, such as its site or status. */
   readonly account?: Partial<Account>;
 }
+
+/** The request with its path filled in as connect fills it, or why connect would refuse it. */
+const filledIn = (
+  input: typeof request.input.Type
+):
+  | { readonly ok: true; readonly sent: Sent }
+  | { readonly ok: false; readonly reason: string } => {
+  const { params, ...rest } = input;
+  if (params === undefined) {
+    return { ok: true, sent: rest };
+  }
+  const filled = fillPath(input.path, params);
+  return filled.ok
+    ? { ok: true, sent: { ...rest, path: filled.path } }
+    : filled;
+};
+
+/**
+ * A request as connect sends it: its path filled in from the template and params, which it no
+ * longer carries. For a stand-in of connect::request written by hand; it throws where connect
+ * would refuse the template, so the test fails as the call would.
+ */
+export const asSent = (input: typeof request.input.Type): Sent => {
+  const filled = filledIn(input);
+  if (!filled.ok) {
+    throw new Error(`connect would refuse this request: ${filled.reason}`);
+  }
+  return filled.sent;
+};
 
 const isFailure = (reply: Answer | ConnectFailure): reply is ConnectFailure =>
   reply instanceof Error;
@@ -72,11 +102,18 @@ export const withConnect = (
   const connect = serve(
     implement(request, (input) =>
       Effect.gen(function* standIn() {
-        sent.push(input);
+        // A templated path is filled in as connect fills it, and refused where connect would
+        // refuse it; what was sent is recorded, and answered, with the path filled in.
         if (at !== undefined) {
           yield* urlOf(at, input);
         }
-        const reply = typeof answer === "function" ? answer(input) : answer;
+        const filled = filledIn(input);
+        if (!filled.ok) {
+          return yield* new RequestRefused({ reason: filled.reason });
+        }
+        const one = filled.sent;
+        sent.push(one);
+        const reply = typeof answer === "function" ? answer(one) : answer;
         if (isFailure(reply)) {
           return yield* Effect.fail(reply);
         }
@@ -85,7 +122,7 @@ export const withConnect = (
           body:
             at === undefined
               ? reply.body
-              : withhold(reply.body, withheldAt(at.api.withhold, input.path)),
+              : withhold(reply.body, withheldAt(at.api.withhold, one.path)),
           content_type: reply.content_type ?? null,
           headers: reply.headers ?? {},
           labels,

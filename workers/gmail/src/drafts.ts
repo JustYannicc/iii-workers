@@ -21,7 +21,7 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { messageRequest } from "./upload.ts";
 
-const draftPath = (id: string) => `${ME}/drafts/${encodeURIComponent(id)}`;
+const DRAFT = `${ME}/drafts/{id}`;
 
 /** Gmail's 404 for a draft is the draft being gone; every other refusal stays what it is. */
 const gone =
@@ -52,7 +52,8 @@ export const listDraftsLive = implement(listDrafts, (input) =>
           .send({
             account: input.account,
             method: "GET",
-            path: draftPath(each.id),
+            params: { id: each.id },
+            path: DRAFT,
             query: { format: "metadata" },
           })
           .pipe(
@@ -112,7 +113,8 @@ export const draftThere = (account: string | undefined, id: string) =>
     .send({
       account,
       method: "GET",
-      path: draftPath(id),
+      params: { id },
+      path: DRAFT,
       query: { format: "minimal" },
     })
     .pipe(Effect.mapError(gone(id)), Effect.asVoid);
@@ -136,7 +138,8 @@ export const deleteDraftLive = implement(deleteDraft, ({ account, id }) =>
     .send({
       account,
       method: "DELETE",
-      path: draftPath(id),
+      params: { id },
+      path: DRAFT,
     })
     .pipe(
       Effect.mapError(gone(id)),
@@ -158,7 +161,8 @@ export const updateDraftLive = implement(updateDraft, ({ id, ...input }) =>
           json: (raw) => ({ id, message: { raw, ...thread } }),
           metadata: { id, message: thread },
           method: "PUT",
-          path: draftPath(id),
+          params: { id },
+          path: DRAFT,
           raw: message.raw,
         })
       )
@@ -179,7 +183,8 @@ export const getDraftLive = implement(getDraft, ({ account, id }) =>
       .send({
         account,
         method: "GET",
-        path: draftPath(id),
+        params: { id },
+        path: DRAFT,
         query: { format: "full" },
       })
       .pipe(Effect.mapError(gone(id)), service.as(Draft));

@@ -45,6 +45,7 @@ const textOf = (base64: string) =>
 const MOST_REASON = 300;
 
 type Query = Readonly<Record<string, string | number | boolean | undefined>>;
+type Params = Readonly<Record<string, string | number | undefined>>;
 
 /** Query parameters as strings, without the ones left out. */
 export const queryOf = (query: Query): Record<string, string> =>
@@ -92,8 +93,14 @@ export interface ServiceCall {
   /** The account to act as; the default account when left out. */
   readonly account?: string | undefined;
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  /** A path under the service's base_url, with every id in it passed through encodeURIComponent. */
+  /**
+   * A path under the service's base_url. With `params`, a template of one: `{name}` is filled
+   * with the value encoded, `{+name}` with it as it is, slashes and all. Connect records the
+   * template, so a person's words in a path stay off traces: every value goes through `params`.
+   */
   readonly path: string;
+  /** The values of the template's placeholders, by name; one left undefined is left out. */
+  readonly params?: Params | undefined;
   readonly query?: Query | undefined;
   /** Sent as JSON. Not with `bytes`: connect refuses a request with both. */
   readonly body?: unknown;
@@ -122,7 +129,7 @@ export const defineService = (service: Service) => {
     answer: "json" | "base64"
   ) {
     const log = yield* EvlogLogger;
-    const response = yield* call(request, {
+    const sent = {
       ...(input.account === undefined ? {} : { account: input.account }),
       ...(answer === "json" ? {} : { answer }),
       ...(input.accept === undefined ? {} : { accept: input.accept }),
@@ -137,7 +144,14 @@ export const defineService = (service: Service) => {
       path: input.path,
       ...(input.query === undefined ? {} : { query: queryOf(input.query) }),
       service: service.id,
-    }).pipe(
+    };
+    // A plain path goes as it always has, with no params key at all.
+    const response = yield* call(
+      request,
+      input.params === undefined
+        ? sent
+        : { ...sent, params: queryOf(input.params) }
+    ).pipe(
       Effect.catchTags({
         // Connect is not running, or did not answer in time: nothing a caller can fix, and the
         // sign-in is untouched.

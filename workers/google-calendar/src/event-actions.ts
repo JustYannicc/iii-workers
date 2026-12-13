@@ -12,7 +12,7 @@ import {
   respond,
 } from "./event-action-contracts.ts";
 import { PRIMARY, read } from "./events.ts";
-import { eventsPath, GoogleEvent, selfOf, shaped } from "./google.ts";
+import { eventsAt, GoogleEvent, selfOf, shaped, under } from "./google.ts";
 import { service } from "./service.ts";
 
 export const respondLive = implement(respond, (input) =>
@@ -48,7 +48,7 @@ export const respondLive = implement(respond, (input) =>
           attendeesOmitted: true,
         },
         method: "PATCH",
-        path: eventsPath(calendarId, input.id),
+        ...eventsAt(calendarId, input.id),
         query: { sendUpdates: input.send_updates },
       })
       .pipe(service.as(GoogleEvent));
@@ -64,7 +64,7 @@ export const deleteEventLive = implement(deleteEvent, (input) =>
     yield* service.send({
       account: input.account,
       method: "DELETE",
-      path: eventsPath(input.calendar_id ?? PRIMARY, input.id),
+      ...eventsAt(input.calendar_id ?? PRIMARY, input.id),
       query: { sendUpdates: input.send_updates },
     });
     return { deleted: input.id };
@@ -79,7 +79,7 @@ export const moveEventLive = implement(moveEvent, (input) =>
       .send({
         account: input.account,
         method: "POST",
-        path: `${eventsPath(input.calendar_id ?? PRIMARY, input.id)}/move`,
+        ...under(eventsAt(input.calendar_id ?? PRIMARY, input.id), "move"),
         query: {
           destination: input.destination,
           sendUpdates: input.send_updates,
@@ -98,7 +98,7 @@ export const quickAddLive = implement(quickAdd, (input) =>
       .send({
         account: input.account,
         method: "POST",
-        path: `${eventsPath(calendarId)}/quickAdd`,
+        ...under(eventsAt(calendarId), "quickAdd"),
         query: { sendUpdates: input.send_updates, text: input.text },
       })
       .pipe(service.as(GoogleEvent));

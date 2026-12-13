@@ -15,11 +15,14 @@ import {
 import type { CalendarInfo, WorkingHours } from "./calendar-shapes.ts";
 import { PRIMARY } from "./events.ts";
 import { GoogleCalendar } from "./google-resources.ts";
-import { V3 } from "./google.ts";
+import { under, V3 } from "./google.ts";
+import type { At } from "./google.ts";
 import { service } from "./service.ts";
 
-const calendarPath = (id: string) =>
-  `${V3}/calendars/${encodeURIComponent(id)}`;
+const calendarAt = (id: string): At => ({
+  params: { id },
+  path: `${V3}/calendars/{id}`,
+});
 
 const DAYS = new Set([
   "monday",
@@ -127,7 +130,7 @@ export const getCalendarLive = implement(getCalendar, (input) =>
     .send({
       account: input.account,
       method: "GET",
-      path: calendarPath(input.calendar_id ?? PRIMARY),
+      ...calendarAt(input.calendar_id ?? PRIMARY),
     })
     .pipe(service.as(GoogleCalendar), Effect.map(infoOf))
 );
@@ -154,7 +157,7 @@ export const updateCalendarLive = implement(updateCalendar, (input) =>
         account: input.account,
         body: aboutOf(input),
         method: "PATCH",
-        path: calendarPath(input.calendar_id),
+        ...calendarAt(input.calendar_id),
       })
     ),
     service.as(GoogleCalendar),
@@ -168,7 +171,7 @@ export const deleteCalendarLive = implement(deleteCalendar, (input) =>
       service.send({
         account: input.account,
         method: "DELETE",
-        path: calendarPath(input.calendar_id),
+        ...calendarAt(input.calendar_id),
       })
     ),
     Effect.as({ calendar_id: input.calendar_id })
@@ -181,7 +184,7 @@ export const clearCalendarLive = implement(clearCalendar, (input) =>
       service.send({
         account: input.account,
         method: "POST",
-        path: `${calendarPath(PRIMARY)}/clear`,
+        ...under(calendarAt(PRIMARY), "clear"),
       })
     ),
     Effect.as({ calendar_id: PRIMARY })
@@ -194,7 +197,7 @@ export const transferCalendarLive = implement(transferCalendar, (input) =>
       service.send({
         account: input.account,
         method: "POST",
-        path: `${calendarPath(input.calendar_id)}/transferOwnership`,
+        ...under(calendarAt(input.calendar_id), "transferOwnership"),
         // Google takes this only from a Workspace administrator, and only with useAdminAccess.
         query: { newDataOwner: input.new_owner, useAdminAccess: true },
       })

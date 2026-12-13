@@ -17,7 +17,7 @@ import {
   updateCseIdentity,
 } from "./cse-contracts.ts";
 import { ME } from "./google.ts";
-import { asIs, pathOf, thin } from "./thin.ts";
+import { asIs, thin } from "./thin.ts";
 
 const IDENTITIES = `${ME}/settings/cse/identities`;
 const KEYPAIRS = `${ME}/settings/cse/keypairs`;
@@ -38,7 +38,8 @@ const action = (verb: string) =>
     verb === "enable" ? enableCseKeyPair : disableCseKeyPair,
     ({ keyPairId }) => ({
       method: "POST",
-      path: `${KEYPAIRS}/${pathOf(keyPairId)}:${verb}`,
+      params: { keyPairId, verb },
+      path: `${KEYPAIRS}/{keyPairId}:{verb}`,
     }),
     CseKeyPair,
     asIs
@@ -58,7 +59,8 @@ export const cseFunctions = [
     getCseIdentity,
     ({ emailAddress }) => ({
       method: "GET",
-      path: `${IDENTITIES}/${pathOf(emailAddress)}`,
+      params: { emailAddress },
+      path: `${IDENTITIES}/{emailAddress}`,
     }),
     CseIdentity,
     asIs
@@ -74,7 +76,8 @@ export const cseFunctions = [
     ({ account: _, ...body }) => ({
       body,
       method: "PATCH",
-      path: `${IDENTITIES}/${pathOf(body.emailAddress)}`,
+      params: { emailAddress: body.emailAddress },
+      path: `${IDENTITIES}/{emailAddress}`,
     }),
     CseIdentity,
     asIs
@@ -83,7 +86,8 @@ export const cseFunctions = [
     deleteCseIdentity,
     ({ emailAddress }) => ({
       method: "DELETE",
-      path: `${IDENTITIES}/${pathOf(emailAddress)}`,
+      params: { emailAddress },
+      path: `${IDENTITIES}/{emailAddress}`,
     }),
     Schema.Unknown,
     (_, { emailAddress }) => ({ emailAddress })
@@ -101,7 +105,8 @@ export const cseFunctions = [
     getCseKeyPair,
     ({ keyPairId }) => ({
       method: "GET",
-      path: `${KEYPAIRS}/${pathOf(keyPairId)}`,
+      params: { keyPairId },
+      path: `${KEYPAIRS}/{keyPairId}`,
     }),
     CseKeyPair,
     asIs
@@ -118,7 +123,8 @@ export const cseFunctions = [
     obliterateCseKeyPair,
     ({ keyPairId }) => ({
       method: "POST",
-      path: `${KEYPAIRS}/${pathOf(keyPairId)}:obliterate`,
+      params: { keyPairId },
+      path: `${KEYPAIRS}/{keyPairId}:obliterate`,
     }),
     Schema.Unknown,
     (_, { keyPairId }) => ({ keyPairId })

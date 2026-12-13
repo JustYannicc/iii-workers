@@ -13,10 +13,13 @@ import {
 import { PRIMARY } from "./events.ts";
 import { CalendarEntry, entryOf } from "./google-resources.ts";
 import { V3 } from "./google.ts";
+import type { At } from "./google.ts";
 import { service } from "./service.ts";
 
-const entryPath = (id: string) =>
-  `${V3}/users/me/calendarList/${encodeURIComponent(id)}`;
+const entryAt = (id: string): At => ({
+  params: { id },
+  path: `${V3}/users/me/calendarList/{id}`,
+});
 
 const logged = (what: string) =>
   Effect.gen(function* log() {
@@ -61,7 +64,7 @@ export const getListEntryLive = implement(getListEntry, (input) =>
     .send({
       account: input.account,
       method: "GET",
-      path: entryPath(input.calendar_id ?? PRIMARY),
+      ...entryAt(input.calendar_id ?? PRIMARY),
     })
     .pipe(service.as(CalendarEntry), Effect.map(entryOf))
 );
@@ -90,7 +93,7 @@ export const updateListEntryLive = implement(updateListEntry, (input) =>
         account: input.account,
         body: lookOf(input),
         method: "PATCH",
-        path: entryPath(input.calendar_id),
+        ...entryAt(input.calendar_id),
         query: { colorRgbFormat: rgb(input) },
       })
     ),
@@ -105,7 +108,7 @@ export const removeListEntryLive = implement(removeListEntry, (input) =>
       service.send({
         account: input.account,
         method: "DELETE",
-        path: entryPath(input.calendar_id),
+        ...entryAt(input.calendar_id),
       })
     ),
     Effect.as({ calendar_id: input.calendar_id })

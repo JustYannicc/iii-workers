@@ -20,9 +20,6 @@ export const KeyInPath = Schema.String.check(
   Schema.isPattern(/^(?!\.{1,2}$)[^\s/\\?#%]+$/u)
 ).annotate({ description: "An id, as Gmail gave it." });
 
-/** The path of an address or id, escaped. */
-export const pathOf = (address: string) => encodeURIComponent(address);
-
 /**
  * Implement `spec` as one request; Gmail's answer is decoded with `answer` (Google's shape) and
  * shaped by `shape`, or passed on as it is.

@@ -22,22 +22,24 @@ import {
   updateVacation,
   Vacation,
 } from "./preference-contracts.ts";
-import { asIs, pathOf, thin } from "./thin.ts";
+import { asIs, thin } from "./thin.ts";
 
 const SETTINGS = `${ME}/settings`;
 
-const get = (path: string) => () => ({
+const get = (setting: string) => () => ({
   method: "GET" as const,
-  path: `${SETTINGS}/${path}`,
+  params: { setting },
+  path: `${SETTINGS}/{setting}`,
 });
 
 // Every field but the account goes to Gmail, which replaces the setting with it.
 const put =
-  (path: string) =>
+  (setting: string) =>
   ({ account: _, ...body }: { readonly account?: string | undefined }) => ({
     body,
     method: "PUT" as const,
-    path: `${SETTINGS}/${path}`,
+    params: { setting },
+    path: `${SETTINGS}/{setting}`,
   });
 
 export const preferenceFunctions = [
@@ -62,7 +64,8 @@ export const preferenceFunctions = [
     getForwardingAddress,
     ({ forwardingEmail }) => ({
       method: "GET",
-      path: `${SETTINGS}/forwardingAddresses/${pathOf(forwardingEmail)}`,
+      params: { forwardingEmail },
+      path: `${SETTINGS}/forwardingAddresses/{forwardingEmail}`,
     }),
     ForwardingAddress,
     asIs

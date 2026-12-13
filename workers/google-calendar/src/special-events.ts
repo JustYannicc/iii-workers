@@ -7,7 +7,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { BadTimes } from "./common.ts";
 import { PRIMARY } from "./events.ts";
-import { eventsPath, GoogleEvent, shaped } from "./google.ts";
+import { eventsAt, GoogleEvent, shaped } from "./google.ts";
 import { service } from "./service.ts";
 import {
   createBirthday,
@@ -64,7 +64,7 @@ const create = (
           start: times.start,
         }),
         method: "POST",
-        path: eventsPath(PRIMARY),
+        ...eventsAt(PRIMARY),
       })
       .pipe(service.as(GoogleEvent));
     log.set({ created: { event_id: event.id, event_type: kind } });
@@ -136,7 +136,7 @@ export const createBirthdayLive = implement(createBirthday, (input) =>
           visibility: "private",
         }),
         method: "POST",
-        path: eventsPath(calendarId),
+        ...eventsAt(calendarId),
       })
       .pipe(service.as(GoogleEvent));
     log.set({ created: { event_id: event.id, event_type: "birthday" } });

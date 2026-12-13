@@ -114,7 +114,8 @@ export const deleteFilterLive = implement(deleteFilter, ({ account, id }) =>
     .send({
       account,
       method: "DELETE",
-      path: `${PATH}/${encodeURIComponent(id)}`,
+      params: { id },
+      path: `${PATH}/{id}`,
     })
     .pipe(Effect.as({ id }))
 );
