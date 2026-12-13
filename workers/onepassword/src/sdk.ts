@@ -1,14 +1,14 @@
 // The store over 1Password's JavaScript SDK, signed in with a service account token from the
 // worker's environment, or from a file the environment names. Each secret is one Password item:
 // its title is the secret's name, its value the item's built-in concealed `password` field.
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 
 import { createClient, ItemCategory, ItemFieldType } from "@1password/sdk";
 import type { Client, ItemField } from "@1password/sdk";
 import { Config, Effect, Layer, Option, Redacted } from "effect";
 
 import { OnePassword, StoreFailed, storeOver } from "./store.ts";
-import type { Port } from "./store.ts";
+import type { Port, TokenState } from "./store.ts";
 
 /** The field that holds the value: a Password item's own. */
 const FIELD = "password";
@@ -58,28 +58,44 @@ export const portOver = (client: SdkClient): Port => ({
   },
 });
 
+/** The token, or why there is none. */
+export type TokenRead =
+  | { readonly token: string }
+  | { readonly problem: "token_missing" | "token_file_exposed" };
+
 /**
  * The token, read now: `OP_SERVICE_ACCOUNT_TOKEN`, else the first line of the file
- * `OP_SERVICE_ACCOUNT_TOKEN_FILE` names. Undefined when neither holds one. Read each time it is
- * needed, so a file put there after the worker started, or replaced, is used without a restart.
+ * `OP_SERVICE_ACCOUNT_TOKEN_FILE` names. That file is used only while no other user may read it
+ * (no group or other bits, where the platform has them). Read each time it is needed, so a file
+ * put there after the worker started, or replaced, is used without a restart.
  */
 export const tokenFrom =
   (given: Option.Option<Redacted.Redacted>, file: Option.Option<string>) =>
-  (): string | undefined => {
+  (): TokenRead => {
     const fromEnv = given.pipe(
       Option.map((token) => Redacted.value(token).trim()),
       Option.filter((token) => token !== ""),
       Option.getOrUndefined
     );
-    if (fromEnv !== undefined || Option.isNone(file)) {
-      return fromEnv;
+    if (fromEnv !== undefined) {
+      return { token: fromEnv };
+    }
+    if (Option.isNone(file)) {
+      return { problem: "token_missing" };
     }
     try {
+      // The low six bits of a mode are the group's and others' rights.
+      if (
+        process.platform !== "win32" &&
+        statSync(file.value).mode % 0o100 !== 0
+      ) {
+        return { problem: "token_file_exposed" };
+      }
       const [line = ""] = readFileSync(file.value, "utf-8").split(/\r?\n/u);
       const token = line.trim();
-      return token === "" ? undefined : token;
+      return token === "" ? { problem: "token_missing" } : { token };
     } catch {
-      return undefined;
+      return { problem: "token_missing" };
     }
   };
 
@@ -102,23 +118,34 @@ export const layer = (version: string) =>
         Effect.map(Option.filter((path) => path.trim() !== "")),
         Effect.orElseSucceed(() => Option.none<string>())
       );
-      const token = tokenFrom(given, file);
+      const read = tokenFrom(given, file);
+      // The token the cached client signed in with: a different one now means sign in again.
+      let signedInWith: string | undefined;
       const connect =
         Option.isNone(given) && Option.isNone(file)
           ? undefined
           : async () => {
-              const auth = token();
-              if (auth === undefined) {
-                throw new StoreFailed({ kind: "token_missing" });
+              const now = read();
+              if ("problem" in now) {
+                throw new StoreFailed({ kind: now.problem });
               }
+              signedInWith = now.token;
               return portOver(
                 await createClient({
-                  auth,
+                  auth: now.token,
                   integrationName: "iii onepassword worker",
                   integrationVersion: version,
                 })
               );
             };
-      return storeOver(connect, () => token() !== undefined);
+      const state = (): TokenState => {
+        const now = read();
+        return "problem" in now ? now.problem : "present";
+      };
+      const stale = () => {
+        const now = read();
+        return !("token" in now) || now.token !== signedInWith;
+      };
+      return storeOver(connect, state, stale);
     })
   );

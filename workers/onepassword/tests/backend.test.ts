@@ -443,6 +443,27 @@ test("status says whether the vault in the setting is reachable, never what it h
   });
 });
 
+test("a status asked again soon is answered without asking 1Password again", async () => {
+  const { port, state } = standIn();
+  const { result } = await run(
+    Effect.gen(function* twice() {
+      const first = yield* call(status, {});
+      const callsAfterFirst = state.calls;
+      const second = yield* call(status, {});
+      return { callsAfterFirst, first, second };
+    }),
+    { port }
+  );
+  const answers = success(result);
+  assert.deepEqual(answers.first, answers.second);
+  assert.equal(answers.first.reason, "ok");
+  assert.equal(
+    state.calls,
+    answers.callsAfterFirst,
+    "the second asked nothing"
+  );
+});
+
 test("put without a vault setting stores nothing and says which setting is missing", async () => {
   const { items, port } = standIn();
   const { result } = await run(

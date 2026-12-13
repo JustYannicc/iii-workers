@@ -47,7 +47,7 @@ Entry `onepassword` in iii's configuration worker. A change applies on the next 
 | Environment | What it is |
 | --- | --- |
 | `OP_SERVICE_ACCOUNT_TOKEN` | The 1Password service account token. Never a setting, and never a secret of `secrets`, whose values this worker keeps |
-| `OP_SERVICE_ACCOUNT_TOKEN_FILE` | A file holding the token on its first line, used when `OP_SERVICE_ACCOUNT_TOKEN` is unset or blank. Read whenever the worker signs in again, so a token put there after the worker started, or a new one, is used without a restart |
+| `OP_SERVICE_ACCOUNT_TOKEN_FILE` | A file holding the token on its first line, used when `OP_SERVICE_ACCOUNT_TOKEN` is unset or blank, and only while no other user may read it (owner-only, mode 600; `status` says `token_file_exposed` otherwise). It is read again on every call, so a token put there after the worker started is used on the next call, and a replaced one makes the worker sign in again with it. A token 1Password refuses (revoked, expired) is not kept: the call fails with `BACKEND_AUTH_FAILED`, and the next one signs in again with whatever token is there by then |
 
 The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for its own process, whatever the environment says, so the SDK never copies a value into the engine's traces.
 
@@ -58,7 +58,7 @@ The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for its own process, whatever the
 | `onepassword::secrets::put` | Stores `{name, value}` as a new item, always: a rotation in `secrets` is a new item, and the old one is deleted once `secrets` has saved the switch | `{reference}` |
 | `onepassword::secrets::get` | Reads the value of the item at `reference` | `{value}` |
 | `onepassword::secrets::delete` | Deletes the item at `reference` | `{deleted}`, false when it was gone |
-| `onepassword::status` | Whether a token is set, a vault is configured, and that vault is reachable now | `{token, vault, reachable, reason}` |
+| `onepassword::status` | Whether a usable token is there, a vault is configured, and that vault is reachable. The vault's answer is reused for 15 seconds, so polling it does not cost a 1Password request each time; a changed token or `vault` setting is asked about at once | `{token, vault, reachable, reason}` |
 | `onepassword::caller-check` | Proves the `secrets` worker refuses a worker that is not one of its managers: asks `secrets::access` to share the reserved name `IIIVERIFY_CALLER_CHECK_PROBE`, which no secret has, and reports the answer. A `secrets` with caller checks refuses; a `secrets` without this check answers `SECRET_NOT_FOUND`. Nothing is written either way, and nothing is tried while that name exists | `{refused, code}` |
 
 The first three are the `secrets` worker's backend contract (see its README, "Worker backends"). They are registered `observable: false` and hidden from the engine's default listing. A failure is the reply `{"error": {"code", "message"}}`, with a fixed message that never quotes a value or what 1Password said:
@@ -74,7 +74,7 @@ The first three are the `secrets` worker's backend contract (see its README, "Wo
 | `VAULT_NOT_SET`, `VAULT_NOT_FOUND`, `VAULT_AMBIGUOUS` | The `vault` setting is empty, names no vault the service account sees, or names more than one (set its id) |
 | `PERMISSION_DENIED`, `RATE_LIMITED`, `ONEPASSWORD_UNAVAILABLE` | The service account may not do this, has hit 1Password's rate limit, or 1Password failed otherwise |
 
-`status` gives the same causes as `reason`: `ok`, `token_missing`, `vault_not_set`, `auth_failed`, `vault_not_found`, `vault_ambiguous`, `permission_denied`, `rate_limited` or `unreachable`. It names no item and no value, and anyone may call it.
+`status` gives the same causes as `reason`: `ok`, `token_missing`, `token_file_exposed`, `vault_not_set`, `auth_failed`, `vault_not_found`, `vault_ambiguous`, `permission_denied`, `rate_limited` or `unreachable`. It names no item and no value, and anyone may call it.
 
 ## Items
 

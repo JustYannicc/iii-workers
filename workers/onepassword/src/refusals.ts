@@ -34,9 +34,13 @@ export const PROBLEMS = {
     "SECRET_NOT_FOUND",
     "No item of this worker's is at that reference.",
   ],
+  token_file_exposed: [
+    "BACKEND_AUTH_FAILED",
+    "The file OP_SERVICE_ACCOUNT_TOKEN_FILE names can be read by other users, so its token is not used; make it owner-only (chmod 600).",
+  ],
   token_missing: [
     "BACKEND_AUTH_FAILED",
-    "OP_SERVICE_ACCOUNT_TOKEN is not set in the onepassword worker's environment.",
+    "No service account token: OP_SERVICE_ACCOUNT_TOKEN is unset and the file OP_SERVICE_ACCOUNT_TOKEN_FILE names holds none.",
   ],
   unreachable: [
     "ONEPASSWORD_UNAVAILABLE",
@@ -74,6 +78,7 @@ const BY_KIND: Readonly<Record<FailureKind, Problem>> = {
   other: "unreachable",
   permission: "permission_denied",
   rate_limited: "rate_limited",
+  token_file_exposed: "token_file_exposed",
   token_missing: "token_missing",
 };
 

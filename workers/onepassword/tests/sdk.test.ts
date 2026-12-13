@@ -1,7 +1,7 @@
 // What the port asks of 1Password's SDK, over a stand-in client: the item it creates, reads and
 // deletes; and where the service account token is read from.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -113,32 +113,46 @@ test("a deleted item is gone", async () => {
   await assert.rejects(port.read("v1", id), /resource not found/u);
 });
 
-test("the token comes from the environment, else the first line of the token file, read each time", () => {
+test("the token comes from the environment, else the first line of an owner-only token file, read each time", () => {
   const folder = mkdtempSync(path.join(tmpdir(), "onepassword-token-"));
+  const missing = { problem: "token_missing" };
   try {
     const file = path.join(folder, "token");
     const fromFile = tokenFrom(Option.none(), Option.some(file));
+    const write = (text: string) => {
+      writeFileSync(file, text, { mode: 0o600 });
+      chmodSync(file, 0o600);
+    };
     // No file yet: no token. One put there later is read without a restart.
-    assert.equal(fromFile(), undefined);
-    writeFileSync(file, "ops_first\n");
-    assert.equal(fromFile(), "ops_first");
-    writeFileSync(file, "  ops_second  \nignored\n");
-    assert.equal(fromFile(), "ops_second");
-    writeFileSync(file, "\n");
-    assert.equal(fromFile(), undefined);
+    assert.deepEqual(fromFile(), missing);
+    write("ops_first\n");
+    assert.deepEqual(fromFile(), { token: "ops_first" });
+    write("  ops_second  \nignored\n");
+    assert.deepEqual(fromFile(), { token: "ops_second" });
+    write("\n");
+    assert.deepEqual(fromFile(), missing);
     // The environment wins; a blank one does not count.
     const both = tokenFrom(
       Option.some(Redacted.make("ops_env")),
       Option.some(file)
     );
-    assert.equal(both(), "ops_env");
+    assert.deepEqual(both(), { token: "ops_env" });
     const blank = tokenFrom(
       Option.some(Redacted.make("  ")),
       Option.some(file)
     );
-    writeFileSync(file, "ops_file");
-    assert.equal(blank(), "ops_file");
-    assert.equal(tokenFrom(Option.none(), Option.none())(), undefined);
+    write("ops_file");
+    assert.deepEqual(blank(), { token: "ops_file" });
+    assert.deepEqual(tokenFrom(Option.none(), Option.none())(), missing);
+    // A file other users may read is not used, whatever it holds.
+    if (process.platform !== "win32") {
+      chmodSync(file, 0o644);
+      assert.deepEqual(fromFile(), { problem: "token_file_exposed" });
+      chmodSync(file, 0o640);
+      assert.deepEqual(fromFile(), { problem: "token_file_exposed" });
+      chmodSync(file, 0o600);
+      assert.deepEqual(fromFile(), { token: "ops_file" });
+    }
   } finally {
     rmSync(folder, { force: true, recursive: true });
   }

@@ -98,6 +98,7 @@ export const remove = defineFunction({
 export const StatusReason = Schema.Literals([
   "ok",
   "token_missing",
+  "token_file_exposed",
   "vault_not_set",
   "auth_failed",
   "vault_not_found",
@@ -118,11 +119,11 @@ export const status = defineFunction({
     }),
     reason: StatusReason.annotate({
       description:
-        "ok, or why not: token_missing, vault_not_set, auth_failed, vault_not_found, vault_ambiguous, permission_denied, rate_limited, unreachable.",
+        "ok, or why not: token_missing, token_file_exposed, vault_not_set, auth_failed, vault_not_found, vault_ambiguous, permission_denied, rate_limited, unreachable.",
     }),
     token: Schema.Boolean.annotate({
       description:
-        "OP_SERVICE_ACCOUNT_TOKEN is set in the worker's environment.",
+        "A usable token is there: OP_SERVICE_ACCOUNT_TOKEN, or the first line of an owner-only file OP_SERVICE_ACCOUNT_TOKEN_FILE names.",
     }),
     vault: Schema.Boolean.annotate({
       description: "The `vault` setting is set.",

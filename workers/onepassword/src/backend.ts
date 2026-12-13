@@ -183,6 +183,7 @@ const STATUS_REASONS: ReadonlySet<string> = new Set<Reason>([
   "auth_failed",
   "permission_denied",
   "rate_limited",
+  "token_file_exposed",
   "token_missing",
   "unreachable",
   "vault_ambiguous",
@@ -193,31 +194,55 @@ const STATUS_REASONS: ReadonlySet<string> = new Set<Reason>([
 const isStatusReason = (problem: Problem): problem is Problem & Reason =>
   STATUS_REASONS.has(problem);
 
+/**
+ * How long a status answer about the vault is reused: callers that poll it (a verify run, a page)
+ * do not each cost a 1Password request. Keyed by the token's state and the `vault` setting, so
+ * a new token or another vault is asked about at once.
+ */
+export const STATUS_CACHE_MS = 15_000;
+const recentStatus = new WeakMap<
+  object,
+  { readonly at: number; readonly key: string; readonly reason: Reason }
+>();
+
 export const statusLive = implement(status, () =>
   Effect.gen(function* check() {
     const log = yield* EvlogLogger;
     const store = yield* OnePassword;
     const { vault: wanted } = yield* settings.get;
     const vault = wanted.trim() !== "";
-    const token = store.tokenPresent();
-    const reason: Reason = token
-      ? yield* vaultNamed(wanted).pipe(
-          Effect.as("ok" as const),
-          Effect.catchTag("Refused", ({ cause, problem }) => {
-            if (cause !== undefined) {
-              log.set({ onepassword: { cause } });
-            }
-            return Effect.succeed(
-              isStatusReason(problem) ? problem : "unreachable"
-            );
-          })
-        )
-      : "token_missing";
-    log.set({ vault: { reason } });
+    const tokenState = store.token();
+    const key = `${tokenState}|${wanted.trim()}`;
+    const cached = recentStatus.get(store);
+    const fresh =
+      cached !== undefined &&
+      cached.key === key &&
+      Date.now() - cached.at < STATUS_CACHE_MS
+        ? cached.reason
+        : undefined;
+    const reason: Reason =
+      tokenState === "present"
+        ? (fresh ??
+          (yield* vaultNamed(wanted).pipe(
+            Effect.as("ok" as const),
+            Effect.catchTag("Refused", ({ cause, problem }) => {
+              if (cause !== undefined) {
+                log.set({ onepassword: { cause } });
+              }
+              return Effect.succeed(
+                isStatusReason(problem) ? problem : "unreachable"
+              );
+            })
+          )))
+        : tokenState;
+    if (tokenState === "present" && fresh === undefined) {
+      recentStatus.set(store, { at: Date.now(), key, reason });
+    }
+    log.set({ vault: { cached: fresh !== undefined, reason } });
     return {
       reachable: reason === "ok",
       reason,
-      token,
+      token: tokenState === "present",
       vault,
     };
   })
