@@ -1,9 +1,9 @@
 // What only Twitch has, against a stand-in connect: what each function asks Twitch, and what it
 // makes of the answer.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   checkSubscription,
@@ -29,7 +29,7 @@ import {
   beta,
 } from "./fixtures.ts";
 
-await test("who is live asks for the person's followed streams by their Twitch id, page by page", async () => {
+test("who is live asks for the person's followed streams by their Twitch id, page by page", async () => {
   const { run, sent } = twitch((request) => {
     if (request.query?.after === undefined) {
       // A full page carries a cursor; the next one says who else is live.
@@ -74,7 +74,7 @@ await test("who is live asks for the person's followed streams by their Twitch i
   });
 });
 
-await test("a channel's videos come with their length in seconds and a thumbnail that loads", async () => {
+test("a channel's videos come with their length in seconds and a thumbnail that loads", async () => {
   const { run, sent } = twitch(() =>
     ok({
       // A full page: its cursor leads on.
@@ -103,14 +103,14 @@ await test("a channel's videos come with their length in seconds and a thumbnail
   );
 });
 
-await test("a channel id that is not digits never reaches Twitch", async () => {
+test("a channel id that is not digits never reaches Twitch", async () => {
   const { run, sent } = twitch(() => ok({ data: [] }));
   const result = await run(call(listVideos, { channel_id: "11&user_id=12" }));
   assert.ok(result._tag === "Failure");
   assert.equal(sent.length, 0);
 });
 
-await test("search finds channels, live or not, and says which are live", async () => {
+test("search finds channels, live or not, and says which are live", async () => {
   const { run, sent } = twitch(() =>
     ok({
       data: [
@@ -157,7 +157,7 @@ await test("search finds channels, live or not, and says which are live", async 
   });
 });
 
-await test("a paid subscription is yes with its tier, no on 404, and unknown on 403", async () => {
+test("a paid subscription is yes with its tier, no on 404, and unknown on 403", async () => {
   const answers = new Map([
     [
       "11",
@@ -203,7 +203,7 @@ await test("a paid subscription is yes with its tier, no on 404, and unknown on 
   });
 });
 
-await test("Twitch's other refusals reach the caller typed, with its reason", async () => {
+test("Twitch's other refusals reach the caller typed, with its reason", async () => {
   const { run } = twitch(() => refused(400, "The ID in user_id is not valid."));
   const result = await run(call(checkSubscription, { channel_id: "11" }));
   assert.ok(
@@ -215,7 +215,7 @@ await test("Twitch's other refusals reach the caller typed, with its reason", as
   );
 });
 
-await test("following refuses, naming why and the route it needs, and sends nothing", async () => {
+test("following refuses, naming why and the route it needs, and sends nothing", async () => {
   const { run, sent } = twitch(() => ok({}));
   const result = await run(
     call(setFollowing, {
@@ -230,7 +230,7 @@ await test("following refuses, naming why and the route it needs, and sends noth
   assert.equal(sent.length, 0);
 });
 
-await test("without the subscriptions scope, a paid check asks the person to sign in again and asks Twitch nothing", async () => {
+test("without the subscriptions scope, a paid check asks the person to sign in again and asks Twitch nothing", async () => {
   // Twitch would answer 401, and connect would take the whole sign-in for ended.
   const { run, sent } = twitch(() => ok({ data: [] }), {
     scopes: ["user:read:follows"],
@@ -242,7 +242,7 @@ await test("without the subscriptions scope, a paid check asks the person to sig
   assert.equal(sent.length, 0);
 });
 
-await test("without the follows scope, who is live asks for a new sign-in and sends nothing", async () => {
+test("without the follows scope, who is live asks for a new sign-in and sends nothing", async () => {
   const { run, sent } = twitch(() => ok({ data: [] }), {
     scopes: ["user:read:subscriptions"],
   });
@@ -253,7 +253,7 @@ await test("without the follows scope, who is live asks for a new sign-in and se
   assert.equal(sent.length, 0);
 });
 
-await test("a call naming no account sends as the account connect resolved, whose id it carries", async () => {
+test("a call naming no account sends as the account connect resolved, whose id it carries", async () => {
   const { run, sent } = twitch(() => ok({ data: [] }));
   const result = await run(call(followedStreams, {}));
   assert.ok(result._tag === "Success");
@@ -264,7 +264,7 @@ await test("a call naming no account sends as the account connect resolved, whos
   );
 });
 
-await test("the description asks connect for Twitch's Client-Id header on every request, and connect takes it", async () => {
+test("the description asks connect for Twitch's Client-Id header on every request, and connect takes it", async () => {
   // withConnect refuses a description connect would not register.
   assert.equal(twitchService.api.client_id_header, "Client-Id");
   const { run } = twitch(() => ok({ data: [] }));
@@ -272,7 +272,7 @@ await test("the description asks connect for Twitch's Client-Id header on every 
   assert.ok(result._tag === "Success");
 });
 
-await test("a channel's schedule comes soonest first with what is called off, and none for a channel that keeps none", async () => {
+test("a channel's schedule comes soonest first with what is called off, and none for a channel that keeps none", async () => {
   const { run, sent } = twitch((request) =>
     request.query?.broadcaster_id === "11"
       ? ok({
@@ -342,7 +342,7 @@ await test("a channel's schedule comes soonest first with what is called off, an
   assert.equal(sent[0]?.path, "/helix/schedule");
 });
 
-await test("the top categories come most watched first, with box art that loads", async () => {
+test("the top categories come most watched first, with box art that loads", async () => {
   const { run, sent } = twitch(() =>
     ok({
       data: [

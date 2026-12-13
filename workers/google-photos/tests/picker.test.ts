@@ -2,10 +2,10 @@
 // what they make of the Picker's answers, in the shapes Google documents. No engine, no connect,
 // no Google.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   createSession,
@@ -37,7 +37,7 @@ const waiting = {
   pollingConfig: { pollInterval: "5s", timeoutIn: "1799.5s" },
 };
 
-await test("starting a session asks for at most the items given and answers the link to pick in", async () => {
+test("starting a session asks for at most the items given and answers the link to pick in", async () => {
   const { run, sent } = withConnect(functions, { body: waiting, status: 200 });
   const result = await run(
     call(createSession, { account: "personal", max_items: 3 })
@@ -62,7 +62,7 @@ await test("starting a session asks for at most the items given and answers the 
   });
 });
 
-await test("a picked session has no polling advice", async () => {
+test("a picked session has no polling advice", async () => {
   const { run, sent } = withConnect(functions, {
     body: {
       expireTime: "2026-12-08T10:30:00Z",
@@ -79,7 +79,7 @@ await test("a picked session has no polling advice", async () => {
   assert.equal(result.success.poll_every_seconds, null);
 });
 
-await test("listing what was picked names the session and keeps the fields a caller needs", async () => {
+test("listing what was picked names the session and keeps the fields a caller needs", async () => {
   const { run, sent } = withConnect(functions, {
     body: {
       mediaItems: [
@@ -134,7 +134,7 @@ await test("listing what was picked names the session and keeps the fields a cal
   });
 });
 
-await test("listing before the person is done passes Google's reason on", async () => {
+test("listing before the person is done passes Google's reason on", async () => {
   const { run } = withConnect(functions, {
     body: {
       error: {
@@ -155,7 +155,7 @@ await test("listing before the person is done passes Google's reason on", async 
   );
 });
 
-await test("ending a session deletes it", async () => {
+test("ending a session deletes it", async () => {
   const { run, sent } = withConnect(functions, { body: {}, status: 200 });
   const result = await run(call(deleteSession, { id: "s1" }));
   assert.equal(sent[0]?.method, "DELETE");
@@ -164,7 +164,7 @@ await test("ending a session deletes it", async () => {
   assert.deepEqual(result.success, { id: "s1" });
 });
 
-await test("an id that is not an id never becomes part of the address", async () => {
+test("an id that is not an id never becomes part of the address", async () => {
   const { run, sent } = withConnect(functions, { body: {}, status: 200 });
   const first = await run(call(getSession, { id: "../mediaItems" }));
   const second = await run(call(listMedia, { session_id: "s1/../x" }));
@@ -172,7 +172,7 @@ await test("an id that is not an id never becomes part of the address", async ()
   assert.deepEqual(sent, []);
 });
 
-await test("Google's durations become seconds, and anything else none", () => {
+test("Google's durations become seconds, and anything else none", () => {
   assert.equal(secondsOf("5s"), 5);
   assert.equal(secondsOf("0s"), 0);
   assert.equal(secondsOf("0.25s"), 0.25);

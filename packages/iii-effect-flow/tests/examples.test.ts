@@ -3,11 +3,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
 import { call, implement, memoryState, serve } from "iii-effect";
 import type { TestLayerOptions } from "iii-effect";
+import { test } from "vitest";
 
 import * as morning from "../examples/briefing.ts";
 import * as expenses from "../examples/expenses.ts";
@@ -37,7 +37,7 @@ const engine =
   };
 const slotId = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }));
 
-await test("the README shows each example as it is", () => {
+test("the README shows each example as it is", () => {
   for (const file of ["briefing.ts", "expenses.ts"]) {
     const source = readFileSync(
       path.join(here, "..", "examples", file),
@@ -47,7 +47,7 @@ await test("the README shows each example as it is", () => {
   }
 });
 
-await test("a morning: gathered, picked, written, read aloud after a failure, delivered once", async () => {
+test("a morning: gathered, picked, written, read aloud after a failure, delivered once", async () => {
   const items = ["a", "b", "c"].map((id) => ({
     id,
     summary: `about ${id}`,
@@ -124,7 +124,7 @@ await test("a morning: gathered, picked, written, read aloud after a failure, de
   }
 });
 
-await test("the catch-up starts a missed morning, but not one too late to be any use", () => {
+test("the catch-up starts a missed morning, but not one too late to be any use", () => {
   const fire = Date.parse("2026-12-08T12:30:00Z");
   const hour = 60 * 60 * 1000;
   assert.equal(morning.due(fire + hour), "2026-12-08T12:30:00.000Z");
@@ -136,7 +136,7 @@ await test("the catch-up starts a missed morning, but not one too late to be any
   );
 });
 
-await test("an expense: paid under the limit, asked about over it, an event seen twice paid once", async () => {
+test("an expense: paid under the limit, asked about over it, an event seen twice paid once", async () => {
   const asked: { key: string; answerWith: string }[] = [];
   const paid: string[] = [];
   const others = serve(

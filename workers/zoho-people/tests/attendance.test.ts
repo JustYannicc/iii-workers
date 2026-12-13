@@ -1,8 +1,8 @@
 // Attendance against a stand-in for connect and Zoho People: what is asked, and what comes back.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   addAttendance,
@@ -15,7 +15,7 @@ import {
 } from "../src/contracts.ts";
 import { formOf, standIn, zoho } from "./stand-in.ts";
 
-await test("a day's attendance asks for the day in the organisation's format, and reads every punch", async () => {
+test("a day's attendance asks for the day in the organisation's format, and reads every punch", async () => {
   const { run, sent } = standIn(
     zoho({
       allowedToCheckIn: true,
@@ -76,7 +76,7 @@ await test("a day's attendance asks for the day in the organisation's format, an
   });
 });
 
-await test("the report names the person the account signed in as, and gives each day in order", async () => {
+test("the report names the person the account signed in as, and gives each day in order", async () => {
   const { run, sent } = standIn(
     zoho({
       "2026-03-06": {
@@ -125,7 +125,7 @@ await test("the report names the person the account signed in as, and gives each
   ]);
 });
 
-await test("entries keep their 18-digit ids exactly, and read the organisation's dates", async () => {
+test("entries keep their 18-digit ids exactly, and read the organisation's dates", async () => {
   const { run, sent } = standIn(
     zoho(
       '{"data":[{"punch_out":{"source":"Web","punch":"05/03/2026 19:00"},"punch_in":{"source":"Web","punch":"05/03/2026 18:00"},"is_break":false,"is_hourly_permission":false,"origin_day":"05/03/2026","entry_id":900000000000000015,"is_on_duty":false}],"message":"Request processed successfully.","status":"success"}'
@@ -159,7 +159,7 @@ await test("entries keep their 18-digit ids exactly, and read the organisation's
   ]);
 });
 
-await test("adding a past day sends one punch pair as a form with its own date format", async () => {
+test("adding a past day sends one punch pair as a form with its own date format", async () => {
   const { run, sent } = standIn(
     zoho({
       data: { skipped_empolyee_info: [], success_count: 1 },
@@ -186,7 +186,7 @@ await test("adding a past day sends one punch pair as a form with its own date f
   });
 });
 
-await test("a check-out before its check-in is refused before anything is sent", async () => {
+test("a check-out before its check-in is refused before anything is sent", async () => {
   const { run, sent } = standIn(zoho({}));
   const result = await run(
     call(addAttendance, {
@@ -198,7 +198,7 @@ await test("a check-out before its check-in is refused before anything is sent",
   assert.deepEqual(sent, []);
 });
 
-await test("a regularization sends the day's times as minutes, keyed by the organisation's date", async () => {
+test("a regularization sends the day's times as minutes, keyed by the organisation's date", async () => {
   const { run, sent } = standIn(
     zoho({
       message: "Success",
@@ -224,7 +224,7 @@ await test("a regularization sends the day's times as minutes, keyed by the orga
   });
 });
 
-await test("a refusal Zoho writes inside a 200 reaches the caller as ServiceRefused with its reason", async () => {
+test("a refusal Zoho writes inside a 200 reaches the caller as ServiceRefused with its reason", async () => {
   const { run } = standIn(
     zoho({
       response: {
@@ -248,7 +248,7 @@ await test("a refusal Zoho writes inside a 200 reaches the caller as ServiceRefu
   assert.match(result.failure.message, /Permission denied to add; code 7038/u);
 });
 
-await test("an invalid token answers 401, which connect renews before the worker sees it", async () => {
+test("an invalid token answers 401, which connect renews before the worker sees it", async () => {
   const { run } = standIn(
     zoho(
       {
@@ -270,7 +270,7 @@ await test("an invalid token answers 401, which connect renews before the worker
   assert.equal(result.failure.status, 401);
 });
 
-await test("an account whose organisation writes dates its own way is asked in that format, the default account too", async () => {
+test("an account whose organisation writes dates its own way is asked in that format, the default account too", async () => {
   const { run, sent } = standIn(zoho({ entries: [], status: "Absent" }), {
     dateFormats: { work: "MM/dd/yyyy" },
   });

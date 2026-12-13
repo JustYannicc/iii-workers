@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call, CallFailed } from "iii-effect";
+import { test } from "vitest";
 
 import {
   listWatches,
@@ -28,7 +28,7 @@ const raised = (
   kind: string
 ) => eventOf(world, `migros::on-${kind}`).length;
 
-await test("an order's state changes are raised once each, past orders not at all", async () => {
+test("an order's state changes are raised once each, past orders not at all", async () => {
   const result = await withShop((world) =>
     Effect.gen(function* orders() {
       yield* lookNow;
@@ -52,7 +52,7 @@ await test("an order's state changes are raised once each, past orders not at al
   assert.equal(result.success.total, 2);
 });
 
-await test("a product newly out of stock in the cart is raised once", async () => {
+test("a product newly out of stock in the cart is raised once", async () => {
   let out = 0;
   await withShop((world) =>
     Effect.gen(function* events() {
@@ -66,7 +66,7 @@ await test("a product newly out of stock in the cart is raised once", async () =
   assert.equal(out, 1);
 });
 
-await test("a watched slot that opens is raised; the watch can be listed and ended", async () => {
+test("a watched slot that opens is raised; the watch can be listed and ended", async () => {
   const result = await withShop((world) =>
     Effect.gen(function* slots() {
       for (const hour of ["08", "14", "18"]) {
@@ -95,7 +95,7 @@ await test("a watched slot that opens is raised; the watch can be listed and end
   assert.equal(ended.ended, true);
 });
 
-await test("the scheduled look skips while the last one is recent, and when the watch is off", async () => {
+test("the scheduled look skips while the last one is recent, and when the watch is off", async () => {
   const result = await withShop((world) =>
     Effect.gen(function* throttled() {
       yield* call(watchCheck, {});
@@ -165,10 +165,10 @@ const lookWithRaisesFailing = async (code: "TIMEOUT" | "FORBIDDEN") => {
   });
 };
 
-await test("a look whose event times out on the way to the engine still succeeds", async () => {
+test("a look whose event times out on the way to the engine still succeeds", async () => {
   await lookWithRaisesFailing("TIMEOUT");
 });
 
-await test("a look whose event the engine refuses still succeeds", async () => {
+test("a look whose event the engine refuses still succeeds", async () => {
   await lookWithRaisesFailing("FORBIDDEN");
 });

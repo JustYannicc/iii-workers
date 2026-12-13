@@ -2,7 +2,6 @@
 // presentation, then calls the google-drive worker's function, which stands in here and records
 // what it was asked. Google's own API is never asked.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { AnswerTooLarge, ServiceRefused } from "connect/service";
 import { withConnect } from "connect/testing";
@@ -16,6 +15,7 @@ import {
   updateFile,
 } from "google-drive/contracts";
 import { call, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   copyPresentation,
@@ -133,7 +133,7 @@ const drive = (mimeType = DETAILS.mime_type) => {
   return { changes, run, sent };
 };
 
-await test("rename, copy and trash go to Drive's update and copy with the presentation's id", async () => {
+test("rename, copy and trash go to Drive's update and copy with the presentation's id", async () => {
   const { changes, run, sent } = drive();
   const renamed = await run(
     call(renamePresentation, {
@@ -169,7 +169,7 @@ await test("rename, copy and trash go to Drive's update and copy with the presen
   assert.equal(sent.length, 0);
 });
 
-await test("sharing names Drive's role for viewer, commenter and editor", async () => {
+test("sharing names Drive's role for viewer, commenter and editor", async () => {
   const { changes, run } = drive();
   const shared = await run(
     call(sharePresentation, {
@@ -202,7 +202,7 @@ await test("sharing names Drive's role for viewer, commenter and editor", async 
   );
 });
 
-await test("export downloads PowerPoint or PDF, reads text, and refuses ODP with its route", async () => {
+test("export downloads PowerPoint or PDF, reads text, and refuses ODP with its route", async () => {
   const { changes, run } = drive();
   const pptx = await run(
     call(exportPresentation, { format: "pptx", presentation_id: "deck1" })
@@ -238,7 +238,7 @@ await test("export downloads PowerPoint or PDF, reads text, and refuses ODP with
   );
 });
 
-await test("a file that is not a Google Slides presentation is refused before anything changes", async () => {
+test("a file that is not a Google Slides presentation is refused before anything changes", async () => {
   const { changes, run } = drive(
     "application/vnd.openxmlformats-officedocument.presentationml.presentation"
   );
@@ -252,7 +252,7 @@ await test("a file that is not a Google Slides presentation is refused before an
   assert.deepEqual(changes(), []);
 });
 
-await test("google-drive not running is ServiceUnavailable, not a crash", async () => {
+test("google-drive not running is ServiceUnavailable, not a crash", async () => {
   const served = functions.pipe(Layer.provide(settings.of({ ...DEFAULTS })));
   const { run } = withConnect(served, { body: {}, status: 500 });
   const result = await run(
@@ -262,7 +262,7 @@ await test("google-drive not running is ServiceUnavailable, not a crash", async 
   assert.equal(result.failure._tag, "ServiceUnavailable");
 });
 
-await test("google-drive's own failures reach the caller as they are; a shortcut is named; long text is refused", async () => {
+test("google-drive's own failures reach the caller as they are; a shortcut is named; long text is refused", async () => {
   const stands = serve(
     implement(getFile, (input) =>
       Effect.sync(() =>

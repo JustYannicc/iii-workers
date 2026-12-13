@@ -1,8 +1,8 @@
 // Tickets and their conversation: what is asked of connect, and what comes back.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   createComment,
@@ -18,7 +18,7 @@ import {
 } from "../src/contracts.ts";
 import { ok, rawTicket, success, ticketSent, zendesk } from "./harness.ts";
 
-await test("listing tickets pages by cursor, newest change first, with the pageSize setting", async () => {
+test("listing tickets pages by cursor, newest change first, with the pageSize setting", async () => {
   const { run, sent } = zendesk(
     {
       "GET /api/v2/tickets.json": ok({
@@ -64,7 +64,7 @@ await test("listing tickets pages by cursor, newest change first, with the pageS
   assert.equal(end.next, null);
 });
 
-await test("each account's tickets link to its own subdomain", async () => {
+test("each account's tickets link to its own subdomain", async () => {
   const links = await Promise.all(
     ["acme", "globex"].map(async (site) => {
       const { run } = zendesk(
@@ -80,7 +80,7 @@ await test("each account's tickets link to its own subdomain", async () => {
   ]);
 });
 
-await test("a ticket comes back whole, with what Zendesk left out made explicit", async () => {
+test("a ticket comes back whole, with what Zendesk left out made explicit", async () => {
   const { run } = zendesk({
     "GET /api/v2/tickets/7.json": ok({
       ticket: rawTicket(7, "acme", {
@@ -98,7 +98,7 @@ await test("a ticket comes back whole, with what Zendesk left out made explicit"
   assert.equal(ticket.due_at, null);
 });
 
-await test("a ticket Zendesk does not have is a ServiceRefused with Zendesk's reason", async () => {
+test("a ticket Zendesk does not have is a ServiceRefused with Zendesk's reason", async () => {
   const { run } = zendesk({});
   const result = await run(call(getTicket, { id: 404 }));
   assert.ok(
@@ -107,7 +107,7 @@ await test("a ticket Zendesk does not have is a ServiceRefused with Zendesk's re
   assert.equal(result.failure.status, 404);
 });
 
-await test("opening a ticket sends its first comment and only the fields given", async () => {
+test("opening a ticket sends its first comment and only the fields given", async () => {
   const { run, sent } = zendesk({
     "POST /api/v2/tickets.json": ok({ ticket: rawTicket(8) }, 201),
   });
@@ -141,7 +141,7 @@ await test("opening a ticket sends its first comment and only the fields given",
   });
 });
 
-await test("changing a ticket adds and removes tags, unassigns with null, and can refuse a stale change", async () => {
+test("changing a ticket adds and removes tags, unassigns with null, and can refuse a stale change", async () => {
   const { run, sent } = zendesk({
     "PUT /api/v2/tickets/7.json": ok({ ticket: rawTicket(7) }),
   });
@@ -169,7 +169,7 @@ await test("changing a ticket adds and removes tags, unassigns with null, and ca
   });
 });
 
-await test("the conversation comes oldest first unless asked, with each comment's files", async () => {
+test("the conversation comes oldest first unless asked, with each comment's files", async () => {
   const { run, sent } = zendesk({
     "GET /api/v2/tickets/7/comments.json": ok({
       comments: [
@@ -215,7 +215,7 @@ await test("the conversation comes oldest first unless asked, with each comment'
   assert.equal(sent[1]?.query?.sort, "-created_at");
 });
 
-await test("a reply or a note is one update, with its status and files", async () => {
+test("a reply or a note is one update, with its status and files", async () => {
   const { run, sent } = zendesk({
     "PUT /api/v2/tickets/7.json": ok({ ticket: rawTicket(7) }),
   });
@@ -238,7 +238,7 @@ await test("a reply or a note is one update, with its status and files", async (
   });
 });
 
-await test("a file is read from Zendesk's file address, on the account's own subdomain", async () => {
+test("a file is read from Zendesk's file address, on the account's own subdomain", async () => {
   const { run, sent } = zendesk({
     "GET /api/v2/attachments/31.json": ok({
       attachment: {
@@ -283,7 +283,7 @@ await test("a file is read from Zendesk's file address, on the account's own sub
   assert.equal(odd.sent.length, 1);
 });
 
-await test("an upload sends the bytes as they are and gives back the token", async () => {
+test("an upload sends the bytes as they are and gives back the token", async () => {
   const { run, sent } = zendesk({
     "POST /api/v2/uploads.json": ok(
       {

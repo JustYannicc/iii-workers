@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
+import { test } from "vitest";
 
 import {
   addToCart,
@@ -35,7 +35,7 @@ const prepared = (slot = SLOT) =>
     Effect.map(({ expires: _, ...quote }) => ({ ...quote, account: ACCOUNT }))
   );
 
-await test("a quote shows lines, slot, address, the payment method's kind and the total", async () => {
+test("a quote shows lines, slot, address, the payment method's kind and the total", async () => {
   const result = await withShop(() => call(prepareCheckout, { slot: SLOT }));
   assert.ok(result._tag === "Success");
   const quote = result.success;
@@ -60,7 +60,7 @@ await test("a quote shows lines, slot, address, the payment method's kind and th
   assert.equal(JSON.stringify(quote).includes("never-read"), false);
 });
 
-await test("pickup quotes carry the pickup point and no address", async () => {
+test("pickup quotes carry the pickup point and no address", async () => {
   const result = await withShop(() => call(prepareCheckout, { slot: PICKUP }));
   assert.ok(result._tag === "Success");
   assert.equal(result.success.kind, "pickup");
@@ -68,7 +68,7 @@ await test("pickup quotes carry the pickup point and no address", async () => {
   assert.equal(result.success.slot.place, "Sampletown pickup point");
 });
 
-await test("the approval line says where the order goes, a delivery without an address included", async () => {
+test("the approval line says where the order goes, a delivery without an address included", async () => {
   const result = await withShop(() =>
     Effect.gen(function* describing() {
       const delivery = yield* prepared();
@@ -94,7 +94,7 @@ await test("the approval line says where the order goes, a delivery without an a
   assert.match(pickup ?? "", /picked up at Sampletown pickup point/u);
 });
 
-await test("placing from an agent's turn orders exactly the quote, once", async () => {
+test("placing from an agent's turn orders exactly the quote, once", async () => {
   const result = await withShop(() =>
     Effect.gen(function* checkout() {
       const quote = yield* prepared();
@@ -117,7 +117,7 @@ await test("placing from an agent's turn orders exactly the quote, once", async 
   assert.equal(again.failure.why, "used");
 });
 
-await test("a placing no person allowed is refused, held or not, and the quote stays good", async () => {
+test("a placing no person allowed is refused, held or not, and the quote stays good", async () => {
   const result = await withShop(() =>
     Effect.gen(function* unheld() {
       const quote = yield* prepared();
@@ -145,7 +145,7 @@ await test("a placing no person allowed is refused, held or not, and the quote s
   assert.equal(placed.state, "placed");
 });
 
-await test("an allow of another quote, another total or in another session approves nothing", async () => {
+test("an allow of another quote, another total or in another session approves nothing", async () => {
   const result = await withShop(() =>
     Effect.gen(function* elsewhere() {
       const quote = yield* prepared();
@@ -163,7 +163,7 @@ await test("an allow of another quote, another total or in another session appro
   );
 });
 
-await test("two placings of one approved quote: only the first places", async () => {
+test("two placings of one approved quote: only the first places", async () => {
   const result = await withShop(() =>
     Effect.gen(function* twice() {
       const quote = yield* prepared();
@@ -185,7 +185,7 @@ await test("two placings of one approved quote: only the first places", async ()
   assert.deepEqual(outcomes.toSorted(), ["NeedsPersonApproval", "placed"]);
 });
 
-await test("another saved card of the same kind refuses with Changed: payment", async () => {
+test("another saved card of the same kind refuses with Changed: payment", async () => {
   const result = await withShop(({ shop }) =>
     Effect.gen(function* otherCard() {
       shop.control.setPayment("CARD", "pm-card-1");
@@ -212,13 +212,13 @@ const changedBy = async (
     })
   );
 
-await test("a quote edited after prepare is refused: what was approved must be what was quoted", async () => {
+test("a quote edited after prepare is refused: what was approved must be what was quoted", async () => {
   const result = await changedBy((quote) => ({ ...quote, total: 1 }));
   assert.ok(result._tag === "Failure" && result.failure instanceof Changed);
   assert.deepEqual(result.failure.what, ["total"]);
 });
 
-await test("a price that moved after the quote refuses with Changed: cart and total", async () => {
+test("a price that moved after the quote refuses with Changed: cart and total", async () => {
   const result = await changedBy(
     (quote) => quote,
     (shop) => {
@@ -229,7 +229,7 @@ await test("a price that moved after the quote refuses with Changed: cart and to
   assert.deepEqual(result.failure.what, ["cart", "total"]);
 });
 
-await test("a slot taken after the quote refuses with Changed: slot", async () => {
+test("a slot taken after the quote refuses with Changed: slot", async () => {
   const result = await changedBy(
     (quote) => quote,
     (shop) => {
@@ -240,7 +240,7 @@ await test("a slot taken after the quote refuses with Changed: slot", async () =
   assert.deepEqual(result.failure.what, ["slot"]);
 });
 
-await test("another payment method after the quote refuses with Changed: payment", async () => {
+test("another payment method after the quote refuses with Changed: payment", async () => {
   const result = await changedBy(
     (quote) => quote,
     (shop) => {
@@ -251,7 +251,7 @@ await test("another payment method after the quote refuses with Changed: payment
   assert.deepEqual(result.failure.what, ["payment"]);
 });
 
-await test("a product added to the cart after the quote refuses with Changed: cart and total", async () => {
+test("a product added to the cart after the quote refuses with Changed: cart and total", async () => {
   const result = await withShop(() =>
     Effect.gen(function* added() {
       const quote = yield* prepared();
@@ -263,7 +263,7 @@ await test("a product added to the cart after the quote refuses with Changed: ca
   assert.deepEqual(result.failure.what, ["cart", "total"]);
 });
 
-await test("an expired quote is gone", async () => {
+test("an expired quote is gone", async () => {
   // A quote that ran out a minute before it was even used.
   const result = await withShop(
     () =>
@@ -277,7 +277,7 @@ await test("an expired quote is gone", async () => {
   assert.equal(result.failure.why, "expired");
 });
 
-await test("a quote another worker rewrote in the state worker is refused, never placed", async () => {
+test("a quote another worker rewrote in the state worker is refused, never placed", async () => {
   const result = await withShop(() =>
     Effect.gen(function* tampered() {
       const quote = yield* prepared();
@@ -297,7 +297,7 @@ await test("a quote another worker rewrote in the state worker is refused, never
   assert.equal(result.failure.why, "unknown");
 });
 
-await test("a payment the shop wants confirmed is NeedsPerson, not a hang", async () => {
+test("a payment the shop wants confirmed is NeedsPerson, not a hang", async () => {
   const result = await withShop(({ shop }) =>
     Effect.gen(function* confirm() {
       const quote = yield* prepared();
@@ -309,7 +309,7 @@ await test("a payment the shop wants confirmed is NeedsPerson, not a hang", asyn
   assert.equal(result.failure.why, "payment_confirmation");
 });
 
-await test("a slot that is not free cannot be quoted", async () => {
+test("a slot that is not free cannot be quoted", async () => {
   const result = await withShop(({ shop }) =>
     Effect.sync(() => {
       shop.control.fillSlot(SLOT);

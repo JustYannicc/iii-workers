@@ -2,11 +2,11 @@
 // and its planned route, and sends nothing.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { Predicate } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   listLicenses,
@@ -22,8 +22,7 @@ const ROUTE =
   /^(?:Google's .+ API \(.+, scope .+\)|iii's browser worker on admin\.google\.com|the Directory API's v1\.1beta1 )/u;
 
 for (const { contract, input } of plannedCases) {
-  // oxlint-disable-next-line no-await-in-loop -- node:test runs top-level tests one after another
-  await test(`${contract.id} takes its full input and refuses with its planned route`, async () => {
+  test(`${contract.id} takes its full input and refuses with its planned route`, async () => {
     const { run, sent } = withConnect(served, { body: {}, status: 200 });
     const result = await run(
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- each case pairs a contract with its own input, which the table's type cannot say
@@ -43,7 +42,7 @@ for (const { contract, input } of plannedCases) {
   });
 }
 
-await test("nineteen console capabilities are planned, each under its own name, each with a case", () => {
+test("nineteen console capabilities are planned, each under its own name, each with a case", () => {
   const ids = plannedContracts.map((contract) => contract.id);
   assert.equal(new Set(ids).size, 19);
   assert.deepEqual(
@@ -52,7 +51,7 @@ await test("nineteen console capabilities are planned, each under its own name, 
   );
 });
 
-await test("a refusing function's input schema refuses what its route could not use", async () => {
+test("a refusing function's input schema refuses what its route could not use", async () => {
   const { run, sent } = withConnect(served, { body: {}, status: 200 });
   const result = await run(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the missing product_id is the point
@@ -92,7 +91,7 @@ await test("a refusing function's input schema refuses what its route could not 
   assert.deepEqual(sent, []);
 });
 
-await test("the README's table of planned functions says what the code does", () => {
+test("the README's table of planned functions says what the code does", () => {
   const readme = readFileSync(
     new URL("../README.md", import.meta.url),
     "utf-8"

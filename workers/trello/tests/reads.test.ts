@@ -2,10 +2,10 @@
 // they make of the answer. No engine, no connect, no Trello. The answers are shaped like the ones
 // in Trello's REST reference.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call, serve } from "iii-effect";
+import { test } from "vitest";
 
 import { getMemberLive, listBoardsLive, listListsLive } from "../src/boards.ts";
 import { getCardLive, listCardsLive } from "../src/cards.ts";
@@ -34,7 +34,7 @@ const keptCard = {
   labels: [{ color: "green", id: "5abbe4b7ddc1b351ef961430", name: "" }],
 };
 
-await test("who the account is: the connected member, and only the fields the contract keeps", async () => {
+test("who the account is: the connected member, and only the fields the contract keeps", async () => {
   const { run, sent } = withConnect(functions, {
     body: {
       fullName: "Ada Lovelace",
@@ -64,7 +64,7 @@ await test("who the account is: the connected member, and only the fields the co
   });
 });
 
-await test("boards are the account's open ones unless asked otherwise", async () => {
+test("boards are the account's open ones unless asked otherwise", async () => {
   const board = {
     closed: false,
     dateLastActivity: null,
@@ -88,7 +88,7 @@ await test("boards are the account's open ones unless asked otherwise", async ()
   assert.equal(sent[1]?.query?.filter, "starred");
 });
 
-await test("a board's lists come from the board", async () => {
+test("a board's lists come from the board", async () => {
   const { run, sent } = withConnect(functions, {
     body: [
       { closed: false, id: LIST_ID, idBoard: BOARD_ID, name: "To do", pos: 1 },
@@ -108,7 +108,7 @@ await test("a board's lists come from the board", async () => {
   assert.equal(result.success.lists[0]?.name, "To do");
 });
 
-await test("cards come from a board, by filter, or from a list", async () => {
+test("cards come from a board, by filter, or from a list", async () => {
   const { run, sent } = withConnect(functions, { body: [CARD], status: 200 });
   const ofBoard = await run(call(listCards, { board_id: BOARD_ID }));
   await run(call(listCards, { board_id: BOARD_ID, filter: "closed" }));
@@ -125,7 +125,7 @@ await test("cards come from a board, by filter, or from a list", async () => {
   assert.deepEqual(ofBoard.success, { cards: [keptCard] });
 });
 
-await test("cards of neither or both a board and a list are refused before anything is sent", async () => {
+test("cards of neither or both a board and a list are refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions, { body: [], status: 200 });
   const neither = await run(call(listCards, {}));
   const both = await run(
@@ -140,7 +140,7 @@ await test("cards of neither or both a board and a list are refused before anyth
   assert.deepEqual(sent, []);
 });
 
-await test("a card by its short link, and an id that is not one never reaches the address", async () => {
+test("a card by its short link, and an id that is not one never reaches the address", async () => {
   const { run, sent } = withConnect(functions, { body: CARD, status: 200 });
   const result = await run(call(getCard, { id: "AbCd1234" }));
   assert.ok(result._tag === "Success");
@@ -150,7 +150,7 @@ await test("a card by its short link, and an id that is not one never reaches th
   assert.equal(sent.length, 1);
 });
 
-await test("Trello's refusal, in plain text as Trello sends it, reaches the caller with its reason", async () => {
+test("Trello's refusal, in plain text as Trello sends it, reaches the caller with its reason", async () => {
   const { run } = withConnect(functions, {
     body: "The requested resource was not found.",
     status: 404,
@@ -165,7 +165,7 @@ await test("Trello's refusal, in plain text as Trello sends it, reaches the call
   );
 });
 
-await test("a label without a name, as Trello may send it, still reads as a card", async () => {
+test("a label without a name, as Trello may send it, still reads as a card", async () => {
   const unnamed = {
     ...CARD,
     labels: [{ color: null, id: "5abbe4b7ddc1b351ef961431", name: null }],
@@ -176,7 +176,7 @@ await test("a label without a name, as Trello may send it, still reads as a card
   assert.equal(result.success.labels[0]?.name, null);
 });
 
-await test("another member by username goes into the address as given", async () => {
+test("another member by username goes into the address as given", async () => {
   const { run, sent } = withConnect(functions, {
     body: {
       fullName: "Bo",
@@ -190,7 +190,7 @@ await test("another member by username goes into the address as given", async ()
   assert.equal(sent[0]?.path, "/1/members/bo_1");
 });
 
-await test("an answer that is not a card is an unexpected answer, not a card", async () => {
+test("an answer that is not a card is an unexpected answer, not a card", async () => {
   const { run } = withConnect(functions, {
     body: { id: "x" },
     status: 200,

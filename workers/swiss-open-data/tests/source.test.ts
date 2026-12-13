@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { AnswerCache } from "../src/answer-cache.ts";
 import { holidays, SourceRefused, UnexpectedAnswer } from "../src/contracts.ts";
 import { userAgentOf } from "../src/source.ts";
 import { failure, run, success } from "./stand-in.ts";
 
-await test("kept answers stay under their byte limit, least recently used first, and expire", () => {
+test("kept answers stay under their byte limit, least recently used first, and expire", () => {
   const cache = new AnswerCache();
   // Each entry counts its text and key at two bytes a character: "a" + 10 characters is 22.
   cache.set("a", "0123456789", 1000, 50);
@@ -27,7 +27,7 @@ await test("kept answers stay under their byte limit, least recently used first,
   assert.equal(cache.get("d", 0), undefined);
 });
 
-await test("the User-Agent says what the software is, and the contact only when one is set", () => {
+test("the User-Agent says what the software is, and the contact only when one is set", () => {
   assert.equal(
     userAgentOf("iii-swiss-open-data/0.1", ""),
     "iii-swiss-open-data/0.1"
@@ -38,7 +38,7 @@ await test("the User-Agent says what the software is, and the contact only when 
   );
 });
 
-await test("every request goes out through web::fetch with the client's name and contact", async () => {
+test("every request goes out through web::fetch with the client's name and contact", async () => {
   const { result, sent } = await run(
     call(holidays, { from: "2026-12-01", to: "2026-12-31" }),
     () => ({ json: [] }),
@@ -52,7 +52,7 @@ await test("every request goes out through web::fetch with the client's name and
   );
 });
 
-await test("the same question asked at once by several callers goes out once", async () => {
+test("the same question asked at once by several callers goes out once", async () => {
   const ask = call(holidays, { from: "2026-12-01", to: "2026-12-31" });
   const { result, sent } = await run(
     Effect.all([ask, ask, ask], { concurrency: "unbounded" }),
@@ -62,7 +62,7 @@ await test("the same question asked at once by several callers goes out once", a
   assert.equal(sent.length, 1);
 });
 
-await test("web::fetch's own refusals and failures say whose they are", async () => {
+test("web::fetch's own refusals and failures say whose they are", async () => {
   const blocked = await run(call(holidays, {}), () => ({
     webError: "blocked_host",
   }));
@@ -86,7 +86,7 @@ await test("web::fetch's own refusals and failures say whose they are", async ()
   );
 });
 
-await test("an answer web::fetch cuts at its own limit names that limit", async () => {
+test("an answer web::fetch cuts at its own limit names that limit", async () => {
   const { result } = await run(
     call(holidays, {}),
     () => ({

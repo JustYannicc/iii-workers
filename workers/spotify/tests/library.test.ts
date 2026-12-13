@@ -1,11 +1,11 @@
 // The catalog and playlist functions with a stand-in for connect: what they ask connect to send,
 // and what they make of Spotify's answers. No engine, no connect, no Spotify.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { Result } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   addPlaylistItems,
@@ -27,7 +27,7 @@ const success = <A, E>(result: Result.Result<A, E>): A => {
   return result.success;
 };
 
-await test("search asks for tracks unless told otherwise and hands back the tracks", async () => {
+test("search asks for tracks unless told otherwise and hands back the tracks", async () => {
   const { run, sent } = withConnect(functions, {
     body: { tracks: page([track("t1")]) },
     status: 200,
@@ -50,7 +50,7 @@ await test("search asks for tracks unless told otherwise and hands back the trac
   assert.ok(!("popularity" in (found.tracks?.[0] ?? {})));
 });
 
-await test("search skips the null entries Spotify puts among playlists", async () => {
+test("search skips the null entries Spotify puts among playlists", async () => {
   const { run, sent } = withConnect(functions, {
     body: { playlists: page([null, playlistAnswer("p1"), null]) },
     status: 200,
@@ -68,7 +68,7 @@ await test("search skips the null entries Spotify puts among playlists", async (
   );
 });
 
-await test("listing playlists gives where the next page starts and counts items under either name", async () => {
+test("listing playlists gives where the next page starts and counts items under either name", async () => {
   const { run, sent } = withConnect(functions, {
     body: page([playlistAnswer("p1"), playlistAnswer("p2", { tracks: 7 })], {
       next: "https://api.spotify.com/v1/me/playlists?offset=12",
@@ -91,7 +91,7 @@ await test("listing playlists gives where the next page starts and counts items 
   assert.equal(listed.playlists[0]?.owner.display_name, null);
 });
 
-await test("the last page of playlists has no next offset", async () => {
+test("the last page of playlists has no next offset", async () => {
   const { run } = withConnect(functions, {
     body: page([playlistAnswer("p1")]),
     status: 200,
@@ -100,7 +100,7 @@ await test("the last page of playlists has no next offset", async () => {
   assert.equal(listed.next_offset, null);
 });
 
-await test("reading a playlist reads it by id", async () => {
+test("reading a playlist reads it by id", async () => {
   const { run, sent } = withConnect(functions, {
     body: { ...playlistAnswer("p1", { items: 2 }), description: null },
     status: 200,
@@ -111,14 +111,14 @@ await test("reading a playlist reads it by id", async () => {
   assert.equal(read.description, null);
 });
 
-await test("an id that could leave the playlist's path is refused before anything is sent", async () => {
+test("an id that could leave the playlist's path is refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions, { body: {}, status: 200 });
   const result = await run(call(getPlaylist, { id: "../me" }));
   assert.equal(result._tag, "Failure");
   assert.deepEqual(sent, []);
 });
 
-await test("playlist items come from item, or from the older track, and an item Spotify lost is null", async () => {
+test("playlist items come from item, or from the older track, and an item Spotify lost is null", async () => {
   const { run, sent } = withConnect(functions, {
     body: page(
       [
@@ -144,7 +144,7 @@ await test("playlist items come from item, or from the older track, and an item 
   assert.equal(listed.next_offset, null);
 });
 
-await test("a new playlist is private unless asked otherwise", async () => {
+test("a new playlist is private unless asked otherwise", async () => {
   const { run, sent } = withConnect(functions, {
     body: playlistAnswer("new1", { items: 0 }),
     status: 201,
@@ -162,7 +162,7 @@ await test("a new playlist is private unless asked otherwise", async () => {
   assert.equal(made.id, "new1");
 });
 
-await test("removing a playlist removes it from the library", async () => {
+test("removing a playlist removes it from the library", async () => {
   const { run, sent } = withConnect(functions, { body: null, status: 200 });
   const removed = success(await run(call(removePlaylist, { id: "p1" })));
   assert.deepEqual(sent[0], {
@@ -174,7 +174,7 @@ await test("removing a playlist removes it from the library", async () => {
   assert.deepEqual(removed, { id: "p1" });
 });
 
-await test("adding items takes links or URIs and sends URIs", async () => {
+test("adding items takes links or URIs and sends URIs", async () => {
   const { run, sent } = withConnect(functions, {
     body: { snapshot_id: "snap2" },
     status: 201,
@@ -199,7 +199,7 @@ await test("adding items takes links or URIs and sends URIs", async () => {
   assert.deepEqual(changed, { snapshot_id: "snap2" });
 });
 
-await test("something that is not a Spotify URI or link is refused before anything is sent", async () => {
+test("something that is not a Spotify URI or link is refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions, { body: {}, status: 201 });
   const result = await run(
     call(addPlaylistItems, { id: "p1", uris: ["https://example.com/track/1"] })
@@ -208,7 +208,7 @@ await test("something that is not a Spotify URI or link is refused before anythi
   assert.deepEqual(sent, []);
 });
 
-await test("reordering moves a range, against the version it was planned on", async () => {
+test("reordering moves a range, against the version it was planned on", async () => {
   const { run, sent } = withConnect(functions, {
     body: { snapshot_id: "snap3" },
     status: 200,
@@ -233,7 +233,7 @@ await test("reordering moves a range, against the version it was planned on", as
   });
 });
 
-await test("replacing with an empty list empties the playlist", async () => {
+test("replacing with an empty list empties the playlist", async () => {
   const { run, sent } = withConnect(functions, {
     body: { snapshot_id: "snap4" },
     status: 200,
@@ -243,7 +243,7 @@ await test("replacing with an empty list empties the playlist", async () => {
   assert.equal(sent[0]?.method, "PUT");
 });
 
-await test("removing items sends each as an object with its URI", async () => {
+test("removing items sends each as an object with its URI", async () => {
   const { run, sent } = withConnect(functions, {
     body: { snapshot_id: "snap5" },
     status: 200,
@@ -260,7 +260,7 @@ await test("removing items sends each as an object with its URI", async () => {
   assert.deepEqual(sent[0]?.body, { items: [{ uri: "spotify:track:t1" }] });
 });
 
-await test("a playlist Spotify gives no count for has items_total null, not 0", async () => {
+test("a playlist Spotify gives no count for has items_total null, not 0", async () => {
   const { run } = withConnect(functions, {
     body: playlistAnswer("p9", {}),
     status: 200,

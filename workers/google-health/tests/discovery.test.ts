@@ -5,13 +5,13 @@
 // offered, under the version that has it; and the fakes answer in the document's shapes. What the document cannot settle (units, filters as
 // Google applies them, the TCX answer) stays unverified, as the contracts say.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { Sent } from "connect/testing";
 import { Option, Predicate, Schema } from "effect";
 import type { Effect } from "effect";
 import type { IIIWorker } from "iii-effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { answerHealth } from "../live/fake-api.ts";
 import type { HealthData } from "../live/fake-api.ts";
@@ -250,7 +250,7 @@ const holdsToTheDocument = (
   }
 };
 
-await test("every request goes to a method of its version's document, through a service whose scopes it takes", () => {
+test("every request goes to a method of its version's document, through a service whose scopes it takes", () => {
   assert.equal(v4.revision, "20261210");
   assert.equal(v4beta.revision, "20261210");
   assert.ok(sent.length > 100, `${sent.length} requests`);
@@ -259,7 +259,7 @@ await test("every request goes to a method of its version's document, through a 
   }
 });
 
-await test("every log's request goes to create of its version's document, with its type's write-only scope", () => {
+test("every log's request goes to create of its version's document, with its type's write-only scope", () => {
   assert.equal(built.length, 13);
   for (const { request, scopes } of built) {
     holdsToTheDocument(request, scopes);
@@ -270,7 +270,7 @@ await test("every log's request goes to create of its version's document, with i
   }
 });
 
-await test("every scope the services ask for is one the document has", () => {
+test("every scope the services ask for is one the document has", () => {
   const known = Object.keys(v4beta.auth.oauth2.scopes);
   const health = SERVICES.flatMap((each) => scopesOf(each.id)).filter((scope) =>
     scope.includes("googlehealth")
@@ -281,7 +281,7 @@ await test("every scope the services ask for is one the document has", () => {
   }
 });
 
-await test("every day filter names a field of its data type in a pattern the document gives", () => {
+test("every day filter names a field of its data type in a pattern the document gives", () => {
   const described =
     methodFor(v4, "GET", "/v4/users/me/dataTypes/steps/dataPoints")?.parameters
       ?.filter?.description ?? "";
@@ -308,7 +308,7 @@ await test("every day filter names a field of its data type in a pattern the doc
   }
 });
 
-await test("every data type of the documents is offered, under the version that has it", () => {
+test("every data type of the documents is offered, under the version that has it", () => {
   const inV4 = new Set(dataTypeFields(v4, "DataPoint"));
   const inBeta = dataTypeFields(v4beta, "DataPoint");
   assert.deepEqual(DATA_TYPES.map(payloadField).toSorted(), inBeta.toSorted());
@@ -356,7 +356,7 @@ const LEFT_OUT = new Set([
   "health.users.updateSettings",
 ]);
 
-await test("every method of a person's data is called, but those left out on purpose", () => {
+test("every method of a person's data is called, but those left out on purpose", () => {
   const called = new Set(
     sent.map(
       (each) => methodFor(docOf(each.path), each.method ?? "GET", each.path)?.id
@@ -373,7 +373,7 @@ await test("every method of a person's data is called, but those left out on pur
   }
 });
 
-await test("the fakes answer in the documents' shapes", () => {
+test("the fakes answer in the documents' shapes", () => {
   for (const each of sent) {
     const doc = docOf(each.path);
     const method = methodFor(doc, each.method ?? "GET", each.path);

@@ -1,10 +1,10 @@
 // What a person sees beyond values, and what Google's API does not offer, against a stand-in for
 // connect: cell details, how a spreadsheet is built, and the functions that refuse with a route.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   askGemini,
@@ -16,7 +16,7 @@ import {
 } from "../src/contracts.ts";
 import { functions, ID } from "./harness.ts";
 
-await test("a range's cells come with formulas, notes, links, formats, rules and chips; empty ones are null", async () => {
+test("a range's cells come with formulas, notes, links, formats, rules and chips; empty ones are null", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       sheets: [
@@ -122,7 +122,7 @@ const overCap = {
   status: 200,
 };
 
-await test("cells over the cap keep whole rows, and the rest stays inside the range asked for", async () => {
+test("cells over the cap keep whole rows, and the rest stays inside the range asked for", async () => {
   const { run } = withConnect(functions(2), overCap);
   const result = await run(
     call(getCells, { range: "'It''s'!A10:B20", spreadsheet_id: ID })
@@ -132,7 +132,7 @@ await test("cells over the cap keep whole rows, and the rest stays inside the ra
   assert.equal(result.success.rest_range, "'It''s'!A11:B20");
 });
 
-await test("cells of a whole tab over the cap read on from the next row to the tab's end", async () => {
+test("cells of a whole tab over the cap read on from the next row to the tab's end", async () => {
   const { run } = withConnect(functions(2), overCap);
   const result = await run(
     call(getCells, { range: "It's", spreadsheet_id: ID })
@@ -141,7 +141,7 @@ await test("cells of a whole tab over the cap read on from the next row to the t
   assert.equal(result.success.rest_range, "'It''s'!A11:B");
 });
 
-await test("a spreadsheet's structure comes back tab by tab in Google's own shapes", async () => {
+test("a spreadsheet's structure comes back tab by tab in Google's own shapes", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       properties: { autoRecalc: "ON_CHANGE", title: "Budget" },
@@ -176,7 +176,7 @@ await test("a spreadsheet's structure comes back tab by tab in Google's own shap
   assert.deepEqual(tab?.charts, []);
 });
 
-await test("what Google's API does not offer fails with NotOffered naming the route, and sends nothing", async () => {
+test("what Google's API does not offer fails with NotOffered naming the route, and sends nothing", async () => {
   const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
   const results = [
     await run(call(restoreVersion, { spreadsheet_id: ID, version_id: "12" })),
@@ -196,7 +196,7 @@ await test("what Google's API does not offer fails with NotOffered naming the ro
   assert.equal(sent.length, 0);
 });
 
-await test("a range of 200,000 rows answers under the cap instead of crashing", async () => {
+test("a range of 200,000 rows answers under the cap instead of crashing", async () => {
   const rows = 200_000;
   const cells = withConnect(functions(), {
     body: {

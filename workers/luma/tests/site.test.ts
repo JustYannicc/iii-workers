@@ -1,11 +1,12 @@
 // Where the site web-sessions drives lives: luma.com, or for a proof a stand-in on this machine,
 // never another public host.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { originFrom } from "../src/site.ts";
 
-await test("LUMA_SITE_ORIGIN moves the site only to a loopback stand-in", () => {
+test("LUMA_SITE_ORIGIN moves the site only to a loopback stand-in", () => {
   assert.deepEqual(originFrom(undefined), {
     ignored: undefined,
     origin: "https://luma.com",

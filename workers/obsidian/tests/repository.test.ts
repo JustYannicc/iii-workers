@@ -4,12 +4,12 @@ import { rmSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
-import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import {
@@ -130,7 +130,7 @@ const no = async <A, E>(
   return result.failure;
 };
 
-await test("the first call makes the folder a repository, hidden files left out", async () => {
+test("the first call makes the folder a repository, hidden files left out", async () => {
   const root = await vault({
     ".obsidian/app.json": "{}",
     "Home.md": "# Home\n",
@@ -144,7 +144,7 @@ await test("the first call makes the folder a repository, hidden files left out"
   );
 });
 
-await test("changes made in the folder by hand are kept as their own commit", async () => {
+test("changes made in the folder by hand are kept as their own commit", async () => {
   const root = await vault({ "Home.md": "one\n" });
   await ok(root, call(read, { path: "Home" }));
   await writeFile(nodePath.join(root, "Home.md"), "two\n");
@@ -160,7 +160,7 @@ await test("changes made in the folder by hand are kept as their own commit", as
   ]);
 });
 
-await test("history names who changed a note, and restore brings a deleted note back", async () => {
+test("history names who changed a note, and restore brings a deleted note back", async () => {
   const root = await vault();
   const created = await ok(
     root,
@@ -190,7 +190,7 @@ await test("history names who changed a note, and restore brings a deleted note 
   assert.deepEqual(since.changes, [{ change: "added", path: "Plan.md" }]);
 });
 
-await test("an edit on an older revision keeps changes made since; the same lines wait as a conflict", async () => {
+test("an edit on an older revision keeps changes made since; the same lines wait as a conflict", async () => {
   const root = await vault({ "Note.md": "a\nb\nc\nd\ne\n" });
   const before = await ok(root, call(read, { path: "Note" }));
   await ok(root, call(append, { path: "Note", text: "f" }));
@@ -255,7 +255,7 @@ await test("an edit on an older revision keeps changes made since; the same line
   assert.deepEqual(after.conflicts, []);
 });
 
-await test("a device pushes once per operation, pulls what changed, and reads files in parts", async () => {
+test("a device pushes once per operation, pulls what changed, and reads files in parts", async () => {
   const root = await vault({ "Home.md": "home\n" });
   const { head } = await ok(
     root,
@@ -373,7 +373,7 @@ await test("a device pushes once per operation, pulls what changed, and reads fi
   );
 });
 
-await test("a device's push on an old revision merges, or waits as a conflict; its text never reaches an event", async () => {
+test("a device's push on an old revision merges, or waits as a conflict; its text never reaches an event", async () => {
   const root = await vault({ "Note.md": "a\nb\nc\nd\ne\n" });
   const { head } = await ok(
     root,
@@ -416,7 +416,7 @@ await test("a device's push on an old revision merges, or waits as a conflict; i
   }
 });
 
-await test("after a change lands, every other device is told, a hint to pull", async () => {
+test("after a change lands, every other device is told, a hint to pull", async () => {
   const root = await vault({ "Home.md": "home\n" });
   const { head } = await ok(
     root,
@@ -462,7 +462,7 @@ await test("after a change lands, every other device is told, a hint to pull", a
   );
 });
 
-await test("a crash between moving main and the folder following never reverts the change", async () => {
+test("a crash between moving main and the folder following never reverts the change", async () => {
   const root = await vault({ "Home.md": "old\n" });
   const { head } = await ok(
     root,
@@ -489,7 +489,7 @@ await test("a crash between moving main and the folder following never reverts t
   assert.equal(gitIn(root, "show", "main:Home.md"), "new");
 });
 
-await test("a hand edit in the folder survives a device's change to another note", async () => {
+test("a hand edit in the folder survives a device's change to another note", async () => {
   const root = await vault({ "Home.md": "home\n", "Plan.md": "plan\n" });
   const { head } = await ok(
     root,
@@ -519,7 +519,7 @@ await test("a hand edit in the folder survives a device's change to another note
   assert.equal(gitIn(root, "status", "--porcelain"), "");
 });
 
-await test("a folder that already holds another Git repository is refused, never taken over", async () => {
+test("a folder that already holds another Git repository is refused, never taken over", async () => {
   const root = await vault({ "Home.md": "home\n" });
   execFileSync("git", ["-C", root, "init", "-q", "-b", "master"]);
   execFileSync("git", ["-C", root, "add", "."]);
@@ -542,7 +542,7 @@ await test("a folder that already holds another Git repository is refused, never
   assert.equal(gitIn(root, "branch", "--show-current"), "master");
 });
 
-await test("symlinks in the folder stay out of the vault", async () => {
+test("symlinks in the folder stay out of the vault", async () => {
   const root = await vault({ "Home.md": "home\n" });
   const { symlink } = await import("node:fs/promises");
   await symlink("/etc/hosts", nodePath.join(root, "Linked.md"));
@@ -550,7 +550,7 @@ await test("symlinks in the folder stay out of the vault", async () => {
   assert.equal(gitIn(root, "ls-files"), "Home.md");
 });
 
-await test("a device's push takes the vault's spelling of a path, and a device with nothing meets existing notes as conflicts", async () => {
+test("a device's push takes the vault's spelling of a path, and a device with nothing meets existing notes as conflicts", async () => {
   const root = await vault({ "Note.md": "vault\n" });
   const { head } = await ok(
     root,
@@ -605,7 +605,7 @@ await test("a device's push takes the vault's spelling of a path, and a device w
   assert.ok(twice instanceof BadPath);
 });
 
-await test("an operation that changed nothing still cannot be reused for another change", async () => {
+test("an operation that changed nothing still cannot be reused for another change", async () => {
   const root = await vault({ "Same.md": "same\n" });
   const { head } = await ok(
     root,
@@ -633,7 +633,7 @@ await test("an operation that changed nothing still cannot be reused for another
   assert.ok(reused instanceof OperationReused);
 });
 
-await test("a pull's pages all come from the head of its first page", async () => {
+test("a pull's pages all come from the head of its first page", async () => {
   const root = await vault({ "Home.md": "home\n" });
   const { head } = await ok(
     root,
@@ -673,7 +673,7 @@ await test("a pull's pages all come from the head of its first page", async () =
   );
 });
 
-await test("a conflict id is only ever a conflict's id", async () => {
+test("a conflict id is only ever a conflict's id", async () => {
   const root = await vault({ "Home.md": "home\n" });
   const { result } = await run(
     root,

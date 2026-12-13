@@ -1,11 +1,11 @@
 // What the person follows and what it put out since a moment, on connect's stand-in: the channels
 // read, the uploads kept, and the quota spent getting there.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Predicate } from "effect";
 import { call } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
+import { test } from "vitest";
 import { ServiceFailed } from "watching/backend";
 
 import { watching } from "../src/contracts.ts";
@@ -22,7 +22,7 @@ import {
   video,
 } from "./fixtures.ts";
 
-await test("subscriptions are channels, by the channel's id", async () => {
+test("subscriptions are channels, by the channel's id", async () => {
   const { run, sent } = standIn(() => ok(page([subscription("UCa", "Alpha")])));
   const result = success(
     await run(call(watching.subscriptions, { limit: 10 }))
@@ -50,7 +50,7 @@ await test("subscriptions are channels, by the channel's id", async () => {
   });
 });
 
-await test("subscriptions are paged up to the limit, each page asking only for what is still wanted", async () => {
+test("subscriptions are paged up to the limit, each page asking only for what is still wanted", async () => {
   const { run, sent } = standIn((request) => {
     const size = Number(request.query?.maxResults);
     const at = request.query?.pageToken ?? "p0";
@@ -70,7 +70,7 @@ await test("subscriptions are paged up to the limit, each page asking only for w
   assert.equal(result.next_cursor, "p0+++");
 });
 
-await test("what is new reads the most active channels' uploads and keeps what came out since, newest first", async () => {
+test("what is new reads the most active channels' uploads and keeps what came out since, newest first", async () => {
   const { run, sent } = standIn(
     (request) => {
       switch (resourceOf(request)) {
@@ -144,7 +144,7 @@ await test("what is new reads the most active channels' uploads and keeps what c
   );
 });
 
-await test("what is new across channels is newest first, each video once, cut at the limit", async () => {
+test("what is new across channels is newest first, each video once, cut at the limit", async () => {
   const uploads: Record<string, ReturnType<typeof entry>[]> = {
     UUa: [
       entry("a1", "a-mid", "2026-12-05T09:00:00Z"),
@@ -222,7 +222,7 @@ const twoChannels = (
     }
   });
 
-await test("one channel YouTube cannot read is left out; the others still answer", async () => {
+test("one channel YouTube cannot read is left out; the others still answer", async () => {
   const { run } = twoChannels((playlist) =>
     playlist === "UUa"
       ? {
@@ -240,7 +240,7 @@ await test("one channel YouTube cannot read is left out; the others still answer
   );
 });
 
-await test("a spent quota or a rate limit on one channel fails what is new as a whole", async () => {
+test("a spent quota or a rate limit on one channel fails what is new as a whole", async () => {
   const results = await Promise.all(
     ["quotaExceeded", "rateLimitExceeded"].map(async (reason) => {
       // The other channel answers well: only the quota check can fail the call.
@@ -266,7 +266,7 @@ await test("a spent quota or a rate limit on one channel fails what is new as a 
   }
 });
 
-await test("every channel failing is YouTube failing, not nothing new", async () => {
+test("every channel failing is YouTube failing, not nothing new", async () => {
   const { run } = twoChannels(() => ({
     body: { error: { code: 500, message: "Backend Error" } },
     status: 500,
@@ -278,7 +278,7 @@ await test("every channel failing is YouTube failing, not nothing new", async ()
   assert.equal(refused.code, "unavailable");
 });
 
-await test("channels with no uploads at all are nothing new, not a failure", async () => {
+test("channels with no uploads at all are nothing new, not a failure", async () => {
   const { run } = twoChannels(() => ({
     body: { error: { code: 404, message: "playlistNotFound" } },
     status: 404,
@@ -289,7 +289,7 @@ await test("channels with no uploads at all are nothing new, not a failure", asy
   assert.deepEqual(result.items, []);
 });
 
-await test("channels with no uploads and channels failing, with none answering, is YouTube failing", async () => {
+test("channels with no uploads and channels failing, with none answering, is YouTube failing", async () => {
   const { run } = twoChannels((playlist) =>
     playlist === "UUa"
       ? {
@@ -308,7 +308,7 @@ await test("channels with no uploads and channels failing, with none answering, 
   assert.equal(refused.code, "unavailable");
 });
 
-await test("what is new goes on by cursor: within the same channels, then with the next of them", async () => {
+test("what is new goes on by cursor: within the same channels, then with the next of them", async () => {
   // Two pages of one subscription each; the first channel put out two videos, the second one.
   const uploads: Record<string, ReturnType<typeof entry>[]> = {
     UUa: [
@@ -371,7 +371,7 @@ await test("what is new goes on by cursor: within the same channels, then with t
   assert.deepEqual(await pageFrom(undefined, 4), ["a-new", "a-mid", "b-new"]);
 });
 
-await test("a walk's later pages are read from state, not from YouTube again", async () => {
+test("a walk's later pages are read from state, not from YouTube again", async () => {
   const { run, sent } = twoChannels((playlist) =>
     ok(
       page(
@@ -424,7 +424,7 @@ await test("a walk's later pages are read from state, not from YouTube again", a
   assert.equal(kept, null);
 });
 
-await test("a cursor this worker did not give, or one for another moment, is refused, never started over", async () => {
+test("a cursor this worker did not give, or one for another moment, is refused, never started over", async () => {
   const { run, sent } = twoChannels(() => ok(page([])));
   const unreadable = failure(
     await run(
@@ -488,7 +488,7 @@ const channels = (tuned: Parameters<typeof standIn>[1]) =>
     }
   }, tuned);
 
-await test("a walk found past releases_cache_minutes is deleted and read again, never served", async () => {
+test("a walk found past releases_cache_minutes is deleted and read again, never served", async () => {
   const since = "2026-12-01T00:00:00Z";
   // A walk kept long ago, with a video the channels no longer show.
   const old = {

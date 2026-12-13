@@ -1,11 +1,11 @@
 // The functions on a test worker with a stand-in for connect: what they ask connect to send, and
 // what they make of the answer. No engine, no connect, no Sample Service.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call, serve } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
+import { test } from "vitest";
 
 import {
   describeOrder,
@@ -41,7 +41,7 @@ const standIn = (answer: Parameters<typeof withConnect>[1]) =>
     service: service.service,
   });
 
-await test("listing items asks connect for the account's items and keeps the contract's fields", async () => {
+test("listing items asks connect for the account's items and keeps the contract's fields", async () => {
   const { run, sent } = standIn({
     body: {
       items: [{ extra: "dropped", id: "i1", name: "First", price: 1250 }],
@@ -64,7 +64,7 @@ await test("listing items asks connect for the account's items and keeps the con
   });
 });
 
-await test("an answer the service refuses reaches the caller as a typed failure with its reason", async () => {
+test("an answer the service refuses reaches the caller as a typed failure with its reason", async () => {
   const { run } = standIn({
     body: { error: "not allowed" },
     status: 403,
@@ -82,7 +82,7 @@ await test("an answer the service refuses reaches the caller as a typed failure 
 const fromSession = { metadata: { __harness_session: "s_1" } };
 const order = { account: "work", item: "i1", quantity: 2, total: 2500 };
 
-await test("an order the person said no to sends nothing", async () => {
+test("an order the person said no to sends nothing", async () => {
   gate.clear();
   gate.decide("person_denies", "s_1", placeOrder.id, order);
   const { run, sent } = standIn({ body: { id: "o1" }, status: 201 });
@@ -95,7 +95,7 @@ await test("an order the person said no to sends nothing", async () => {
   assert.deepEqual(sent, []);
 });
 
-await test("an order for another total than the one approved sends nothing", async () => {
+test("an order for another total than the one approved sends nothing", async () => {
   gate.clear();
   gate.allow(placeOrder, order, "s_1");
   const { run, sent } = standIn({ body: { id: "o1" }, status: 201 });
@@ -110,7 +110,7 @@ await test("an order for another total than the one approved sends nothing", asy
   assert.deepEqual(sent, []);
 });
 
-await test("an order a person approved exactly is sent once", async () => {
+test("an order a person approved exactly is sent once", async () => {
   gate.clear();
   gate.allow(placeOrder, order, "s_1");
   const { run, sent } = standIn({ body: { id: "o1" }, status: 201 });
@@ -132,7 +132,7 @@ await test("an order a person approved exactly is sent once", async () => {
   });
 });
 
-await test("the person deciding reads what the order would do", async () => {
+test("the person deciding reads what the order would do", async () => {
   const { run } = standIn({ body: {}, status: 200 });
   const result = await run(call(describeOrder, { arguments: order }));
   assert.ok(result._tag === "Success");

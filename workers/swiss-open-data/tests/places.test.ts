@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   holidays,
@@ -26,7 +26,7 @@ const ADDRESS = {
   ],
 };
 
-await test("an address comes back as its parts, with its building id and municipality", async () => {
+test("an address comes back as its parts, with its building id and municipality", async () => {
   const { result, sent } = await run(
     call(searchAddresses, { query: "Bundesplatz 3 3011" }),
     () => ({
@@ -47,7 +47,7 @@ await test("an address comes back as its parts, with its building id and municip
   });
 });
 
-await test("the same question twice in a row asks the service once", async () => {
+test("the same question twice in a row asks the service once", async () => {
   const twice = Effect.all([
     call(searchAddresses, { query: "Bundesplatz 3 3011" }),
     call(searchAddresses, { query: "Bundesplatz 3 3011" }),
@@ -57,7 +57,7 @@ await test("the same question twice in a row asks the service once", async () =>
   assert.equal(sent.length, 1);
 });
 
-await test("identify asks the geoportal about a point with a tolerance in meters", async () => {
+test("identify asks the geoportal about a point with a tolerance in meters", async () => {
   const { result, sent } = await run(
     call(identify, {
       at: { latitude: 47.367, longitude: 8.54 },
@@ -86,7 +86,7 @@ await test("identify asks the geoportal about a point with a tolerance in meters
   });
 });
 
-await test("a layer id that is not one is refused before anything is sent", async () => {
+test("a layer id that is not one is refused before anything is sent", async () => {
   const { result, sent } = await run(
     call(identify, {
       at: { latitude: 47, longitude: 8 },
@@ -98,7 +98,7 @@ await test("a layer id that is not one is refused before anything is sent", asyn
   assert.equal(sent.length, 0);
 });
 
-await test("holidays of one canton, named in the language asked", async () => {
+test("holidays of one canton, named in the language asked", async () => {
   const { result, sent } = await run(
     call(holidays, {
       canton: "BE",
@@ -132,7 +132,7 @@ await test("holidays of one canton, named in the language asked", async () => {
   });
 });
 
-await test("waste collection by postcode, and NotPublished where nobody publishes it", async () => {
+test("waste collection by postcode, and NotPublished where nobody publishes it", async () => {
   const known = await run(
     call(wasteCollections, {
       from: "2026-12-11",

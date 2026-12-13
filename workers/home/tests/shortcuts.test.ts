@@ -1,10 +1,10 @@
 // The shortcuts over the layer (scenes, automations, media, vacuums, appliances) and the change
 // event backends report into.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Schema } from "effect";
 import { call, defineFunction, implement } from "iii-effect";
+import { test } from "vitest";
 
 import {
   appliances,
@@ -24,7 +24,7 @@ import {
 import { withHome } from "../src/testing.ts";
 import { changeOf, fakeBackend } from "./fake-backend.ts";
 
-await test("scenes list what they set, in layer ids", async () => {
+test("scenes list what they set, in layer ids", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live);
   const result = await run(call(listScenes, {}));
@@ -35,7 +35,7 @@ await test("scenes list what they set, in layer ids", async () => {
   ]);
 });
 
-await test("every shortcut list takes a cursor", async () => {
+test("every shortcut list takes a cursor", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live);
   const lists = [
@@ -59,7 +59,7 @@ await test("every shortcut list takes a cursor", async () => {
   );
 });
 
-await test("automations and scripts list with whether they are on", async () => {
+test("automations and scripts list with whether they are on", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live);
   const result = await run(call(listAutomations, {}));
@@ -74,7 +74,7 @@ await test("automations and scripts list with whether they are on", async () => 
   );
 });
 
-await test("players say what plays where; play goes to the player's backend", async () => {
+test("players say what plays where; play goes to the player's backend", async () => {
   const { fake, live } = fakeBackend("fake");
   const { run } = withHome(live);
   const list = await run(call(players, {}));
@@ -113,7 +113,7 @@ await test("players say what plays where; play goes to the player's backend", as
   });
 });
 
-await test("search and browse go to a backend's own media functions", async () => {
+test("search and browse go to a backend's own media functions", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live);
   const found = await run(call(search, { query: "something" }));
@@ -125,7 +125,7 @@ await test("search and browse go to a backend's own media functions", async () =
   assert.ok(browsed._tag === "Success");
 });
 
-await test("a vacuum lists its map from its device's other entities", async () => {
+test("a vacuum lists its map from its device's other entities", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live);
   const result = await run(call(listVacuums, {}));
@@ -134,7 +134,7 @@ await test("a vacuum lists its map from its device's other entities", async () =
   assert.equal(result.success.vacuums[0]?.canCleanAreas, true);
 });
 
-await test("an appliance's programme and minutes left come from its sensors' keys", async () => {
+test("an appliance's programme and minutes left come from its sensors' keys", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live);
   const result = await run(call(appliances, {}));
@@ -145,7 +145,7 @@ await test("an appliance's programme and minutes left come from its sensors' key
   assert.equal(washer?.remainingMinutes, 42);
 });
 
-await test("an action with no target needs a backend when there are several", async () => {
+test("an action with no target needs a backend when there are several", async () => {
   const one = fakeBackend("one");
   const two = fakeBackend("two");
   const { run } = withHome([...one.live, ...two.live]);
@@ -174,7 +174,7 @@ const relayLive = implement(relay, ({ changes }) =>
   call(reportChanges, { changes })
 );
 
-await test("reported changes are raised under the calling backend's ids; noise is not", async () => {
+test("reported changes are raised under the calling backend's ids; noise is not", async () => {
   const { live } = fakeBackend("fake");
   // The engine names the calling worker; here the test worker is named as the backend.
   const { raised, run } = withHome([...live, relayLive], {
@@ -201,7 +201,7 @@ await test("reported changes are raised under the calling backend's ids; noise i
   );
 });
 
-await test("a raise that fails is lost, and the wide event says how many and why", async () => {
+test("a raise that fails is lost, and the wide event says how many and why", async () => {
   const { live } = fakeBackend("fake");
   const { events, raised, run } = withHome([...live, relayLive], {
     failRaises: 1,
@@ -234,7 +234,7 @@ const strangerLive = implement(stranger, ({ changes }) =>
   call(reportChanges, { changes })
 );
 
-await test("a report from a worker that serves no backend is refused and raises nothing", async () => {
+test("a report from a worker that serves no backend is refused and raises nothing", async () => {
   const { live } = fakeBackend("fake");
   const { raised, run } = withHome([...live, strangerLive], {
     workerName: "stranger",
@@ -249,7 +249,7 @@ await test("a report from a worker that serves no backend is refused and raises 
   assert.deepEqual(raised, []);
 });
 
-await test("a worker serving the contract that HOME_BACKENDS does not name is no backend", async () => {
+test("a worker serving the contract that HOME_BACKENDS does not name is no backend", async () => {
   const { fake, live } = fakeBackend("fake");
   const { raised, run } = withHome([...live, relayLive], {
     backends: [],
@@ -287,7 +287,7 @@ await test("a worker serving the contract that HOME_BACKENDS does not name is no
   assert.deepEqual(fake.acted, []);
 });
 
-await test("a report from no worker at all is refused: a backend is who calls", async () => {
+test("a report from no worker at all is refused: a backend is who calls", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live);
   const result = await run(
@@ -298,7 +298,7 @@ await test("a report from no worker at all is refused: a backend is who calls", 
   assert.ok(result._tag === "Failure" && result.failure._tag === "Refused");
 });
 
-await test("a group joins in the backend's own ids, and only on one backend", async () => {
+test("a group joins in the backend's own ids, and only on one backend", async () => {
   const { fake, live } = fakeBackend("fake");
   const { run } = withHome(live);
   const joined = await run(

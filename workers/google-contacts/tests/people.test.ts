@@ -1,7 +1,6 @@
 // The functions on a test worker with a stand-in for connect: what they ask connect to send, and
 // what they make of Google's answers. No engine, no connect, no Google.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { request } from "connect/contracts";
 import { withConnect } from "connect/testing";
@@ -9,6 +8,7 @@ import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import {
   getPerson,
@@ -62,7 +62,7 @@ const google = (sent: Sent): Answer => {
   return { body: { error: { code: 404, message: "Not found" } }, status: 404 };
 };
 
-await test("a search warms up each source once, then asks both with the fields each allows", async () => {
+test("a search warms up each source once, then asks both with the fields each allows", async () => {
   const { run, sent } = withConnect(functions(), google);
   // One run is one worker: the warm-up memory lasts across both searches.
   const both = await run(
@@ -158,7 +158,7 @@ await test("a search warms up each source once, then asks both with the fields e
   assert.deepEqual(first.missed, []);
 });
 
-await test("two searches that start together send one warm-up per source between them", async () => {
+test("two searches that start together send one warm-up per source between them", async () => {
   const { run, sent } = withConnect(functions(), google);
   const both = await run(
     Effect.all(
@@ -177,7 +177,7 @@ await test("two searches that start together send one warm-up per source between
   );
 });
 
-await test("with no account named, every Google account with Contacts on is searched, each warmed up on its own", async () => {
+test("with no account named, every Google account with Contacts on is searched, each warmed up on its own", async () => {
   const { run, sent } = withConnect(
     functions([
       account("personal", ["google-contacts", "gmail"]),
@@ -214,7 +214,7 @@ await test("with no account named, every Google account with Contacts on is sear
   assert.ok(!sent.some((each) => each.account === "mail-only"));
 });
 
-await test("an account Google refuses is missed, and the others still answer", async () => {
+test("an account Google refuses is missed, and the others still answer", async () => {
   const { run, sent } = withConnect(
     functions([
       account("personal", ["google-contacts"]),
@@ -255,14 +255,14 @@ await test("an account Google refuses is missed, and the others still answer", a
   assert.equal(warmUps("work"), 4);
 });
 
-await test("an empty query is refused before anything is sent", async () => {
+test("an empty query is refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions(), google);
   const result = await run(call(searchPeople, { query: "" }));
   assert.ok(result._tag === "Failure");
   assert.deepEqual(sent, []);
 });
 
-await test("reading a contact asks for its details and shapes addresses, birthdays and notes", async () => {
+test("reading a contact asks for its details and shapes addresses, birthdays and notes", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       ...ada,
@@ -329,7 +329,7 @@ await test("reading a contact asks for its details and shapes addresses, birthda
   ]);
 });
 
-await test("a resource name that is not a saved contact never becomes part of the address", async () => {
+test("a resource name that is not a saved contact never becomes part of the address", async () => {
   const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
   const names = [
     "people/c../me",
@@ -350,7 +350,7 @@ await test("a resource name that is not a saved contact never becomes part of th
   assert.deepEqual(sent, []);
 });
 
-await test("listing passes the page, its size and the order, and answers the next page", async () => {
+test("listing passes the page, its size and the order, and answers the next page", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       connections: [ada],
@@ -385,7 +385,7 @@ await test("listing passes the page, its size and the order, and answers the nex
   );
 });
 
-await test("an account without contacts is an empty last page", async () => {
+test("an account without contacts is an empty last page", async () => {
   const { run } = withConnect(functions(), { body: {}, status: 200 });
   const result = await run(call(listPeople, {}));
   assert.ok(result._tag === "Success");
@@ -396,7 +396,7 @@ await test("an account without contacts is an empty last page", async () => {
   });
 });
 
-await test("Google's error message reaches the caller", async () => {
+test("Google's error message reaches the caller", async () => {
   const { run } = withConnect(functions(), {
     body: { error: { code: 404, message: "Requested entity was not found." } },
     status: 404,
@@ -411,7 +411,7 @@ await test("Google's error message reaches the caller", async () => {
   );
 });
 
-await test("wide events carry counts and ids, never the search, names, email addresses or numbers", async () => {
+test("wide events carry counts and ids, never the search, names, email addresses or numbers", async () => {
   const events: WideEvent[] = [];
   const connect = serve(
     implement(request, (sent) =>

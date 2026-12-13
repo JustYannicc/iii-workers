@@ -1,9 +1,9 @@
 // The thin functions (settings, send-as and S/MIME, client-side encryption, labels, the mailbox,
 // drafts read and replaced): what each asks Gmail, and that an id never escapes its path.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   createCseKeyPair,
@@ -37,7 +37,7 @@ import { b64, gmail, ok, refused } from "./harness.ts";
 
 const ME = "/gmail/v1/users/me";
 
-await test("a setting is read as Gmail keeps it, and changed with a PUT of the fields given", async () => {
+test("a setting is read as Gmail keeps it, and changed with a PUT of the fields given", async () => {
   const { run, sent } = gmail((request) =>
     request.method === "GET"
       ? ok({ enableAutoReply: false, responseSubject: "Away" })
@@ -62,7 +62,7 @@ await test("a setting is read as Gmail keeps it, and changed with a PUT of the f
   );
 });
 
-await test("the vacation responder takes its times as text, as Gmail does", async () => {
+test("the vacation responder takes its times as text, as Gmail does", async () => {
   const { run, sent } = gmail(() => ok({ enableAutoReply: true }));
   await run(
     call(updateVacation, {
@@ -79,7 +79,7 @@ await test("the vacation responder takes its times as text, as Gmail does", asyn
   });
 });
 
-await test("addresses and ids in a path are escaped, and . or .. never reach it", async () => {
+test("addresses and ids in a path are escaped, and . or .. never reach it", async () => {
   const { run, sent } = gmail(() =>
     ok({ forwardingEmail: "ada+x@example.com" })
   );
@@ -104,7 +104,7 @@ await test("addresses and ids in a path are escaped, and . or .. never reach it"
   assert.equal(sent.length, 1);
 });
 
-await test("send-as: listed, the account's own address changed by PATCH, an alias refused", async () => {
+test("send-as: listed, the account's own address changed by PATCH, an alias refused", async () => {
   const { run, sent } = gmail((request) => {
     if (request.method === "PATCH") {
       return ok({ sendAsEmail: "bo@example.com", signature: "<b>Bo</b>" });
@@ -144,7 +144,7 @@ await test("send-as: listed, the account's own address changed by PATCH, an alia
   assert.equal(sent.length, before + 1, "only the read, no PATCH");
 });
 
-await test("an S/MIME key goes in, and never comes back out", async () => {
+test("an S/MIME key goes in, and never comes back out", async () => {
   const { run, sent } = gmail(() =>
     ok({
       encryptedKeyPassword: "pw",
@@ -168,7 +168,7 @@ await test("an S/MIME key goes in, and never comes back out", async () => {
   assert.deepEqual(result.success, { id: "c1", isDefault: false });
 });
 
-await test("client-side encryption key pairs: uploaded, turned on by :enable, obliterated", async () => {
+test("client-side encryption key pairs: uploaded, turned on by :enable, obliterated", async () => {
   const pair = { enablementState: "enabled", keyPairId: "k1" };
   const { run, sent } = gmail((request) =>
     request.path.endsWith(":obliterate") ? ok({}) : ok(pair)
@@ -200,7 +200,7 @@ await test("client-side encryption key pairs: uploaded, turned on by :enable, ob
   assert.deepEqual(gone.success, { keyPairId: "k1" });
 });
 
-await test("a label is made, changed and deleted in Gmail's own names", async () => {
+test("a label is made, changed and deleted in Gmail's own names", async () => {
   const { run, sent } = gmail((request) =>
     request.method === "DELETE"
       ? { body: null, status: 204 }
@@ -242,7 +242,7 @@ await test("a label is made, changed and deleted in Gmail's own names", async ()
   );
 });
 
-await test("profile, history and conversations", async () => {
+test("profile, history and conversations", async () => {
   const { run, sent } = gmail((request) => {
     if (request.path.endsWith("/profile")) {
       return ok({
@@ -293,7 +293,7 @@ await test("profile, history and conversations", async () => {
   assert.ok(bad._tag === "Failure");
 });
 
-await test("import and insert put a raw message in as base64url, within the size limit", async () => {
+test("import and insert put a raw message in as base64url, within the size limit", async () => {
   const { run, sent } = gmail(() =>
     ok({ id: "m5", labelIds: ["INBOX"], threadId: "t5" })
   );
@@ -338,7 +338,7 @@ await test("import and insert put a raw message in as base64url, within the size
   assert.equal(sent.length, 3);
 });
 
-await test("watch asks Gmail to publish to a Pub/Sub topic, and stop ends it", async () => {
+test("watch asks Gmail to publish to a Pub/Sub topic, and stop ends it", async () => {
   const { run, sent } = gmail((request) =>
     request.path.endsWith("/watch")
       ? ok({ expiration: "1767225600000", historyId: "900" })
@@ -360,7 +360,7 @@ await test("watch asks Gmail to publish to a Pub/Sub topic, and stop ends it", a
   assert.equal(sent[1]?.path, `${ME}/stop`);
 });
 
-await test("a draft read as text, and replaced in place; a gone draft is DraftNotFound", async () => {
+test("a draft read as text, and replaced in place; a gone draft is DraftNotFound", async () => {
   const { run, sent } = gmail((request) => {
     if (request.path.endsWith("/drafts/gone")) {
       return refused(404, "Not Found");

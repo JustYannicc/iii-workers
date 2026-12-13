@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { getPlace, searchPlaces, ServiceRefused } from "../src/contracts.ts";
 import { SEARCH_FIELDS } from "../src/google-places.ts";
@@ -18,7 +18,7 @@ const PLACE = {
   types: ["art_gallery", "museum"],
 };
 
-await test("a search names its fields in the query, leans towards the point, and keeps the contract's fields", async () => {
+test("a search names its fields in the query, leans towards the point, and keeps the contract's fields", async () => {
   const { run, sent } = maps({
     body: { nextPageToken: "next", places: [PLACE] },
     status: 200,
@@ -71,14 +71,14 @@ await test("a search names its fields in the query, leans towards the point, and
   });
 });
 
-await test("a search that finds nothing is an empty list", async () => {
+test("a search that finds nothing is an empty list", async () => {
   const { run } = maps({ body: {}, status: 200 });
   const result = await run(call(searchPlaces, { query: "nothing here" }));
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { places: [] });
 });
 
-await test("a place's details come from its own address with the detail fields", async () => {
+test("a place's details come from its own address with the detail fields", async () => {
   const { run, sent } = maps({
     body: {
       ...PLACE,
@@ -106,14 +106,14 @@ await test("a place's details come from its own address with the detail fields",
   assert.equal(result.success.phone, "+33 1 40 20 50 50");
 });
 
-await test("a place id that could leave its path is refused before anything is sent", async () => {
+test("a place id that could leave its path is refused before anything is sent", async () => {
   const { run, sent } = maps({ body: PLACE, status: 200 });
   const result = await run(call(getPlace, { id: "../v1/other" }));
   assert.equal(result._tag, "Failure");
   assert.deepEqual(sent, []);
 });
 
-await test("Google's refusal reaches the caller with its message", async () => {
+test("Google's refusal reaches the caller with its message", async () => {
   const { run } = maps({
     body: {
       error: {
@@ -134,7 +134,7 @@ await test("Google's refusal reaches the caller with its message", async () => {
   );
 });
 
-await test("hours without openNow mean closed, and no hours at all mean unknown", async () => {
+test("hours without openNow mean closed, and no hours at all mean unknown", async () => {
   const closed = maps({
     body: { ...PLACE, currentOpeningHours: {} },
     status: 200,
@@ -148,7 +148,7 @@ await test("hours without openNow mean closed, and no hours at all mean unknown"
   assert.equal("open_now" in blank.success, false);
 });
 
-await test("searching along a route sends the route's polyline", async () => {
+test("searching along a route sends the route's polyline", async () => {
   const { run, sent } = maps({ body: {}, status: 200 });
   await run(call(searchPlaces, { along_route: "abc", query: "petrol" }));
   const body = sent[0]?.body;

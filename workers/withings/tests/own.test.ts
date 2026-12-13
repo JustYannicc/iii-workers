@@ -1,8 +1,8 @@
 // Withings' own reads on a stand-in for connect: what each asks, and what it makes of the answer.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   intraday,
@@ -29,7 +29,7 @@ import {
   workouts,
 } from "./fixtures.ts";
 
-await test("measures come back as groups with every type decoded, the layer's or not", async () => {
+test("measures come back as groups with every type decoded, the layer's or not", async () => {
   const stand = withings(ok(measures()));
   const result = await stand.run(
     call(listMeasures, {
@@ -58,7 +58,7 @@ await test("measures come back as groups with every type decoded, the layer's or
   assert.equal(result.success.more, false);
 });
 
-await test("activity days keep Withings' own numbers and where each came from", async () => {
+test("activity days keep Withings' own numbers and where each came from", async () => {
   const stand = withings(ok(activity(true, 300)));
   const result = await stand.run(
     call(listActivity, { from: "2025-12-01", to: "2025-12-10" })
@@ -76,7 +76,7 @@ await test("activity days keep Withings' own numbers and where each came from", 
   assert.deepEqual([result.success.more, result.success.offset], [true, 300]);
 });
 
-await test("nights come with every number Withings gave, and none it did not", async () => {
+test("nights come with every number Withings gave, and none it did not", async () => {
   const stand = withings(ok(summaries([night, freeNight])));
   const result = await stand.run(
     call(listSleep, { from: "2021-04-18", to: "2021-04-19" })
@@ -89,7 +89,7 @@ await test("nights come with every number Withings gave, and none it did not", a
   assert.equal(free?.data.total_sleep_time, 21_000);
 });
 
-await test("a night's series: states in order and minute-by-minute numbers", async () => {
+test("a night's series: states in order and minute-by-minute numbers", async () => {
   const stand = withings(ok(segmentsFor(NIGHT_START, NIGHT_START + 5000)));
   const result = await stand.run(
     call(sleepSeries, {
@@ -118,7 +118,7 @@ await test("a night's series: states in order and minute-by-minute numbers", asy
   assert.deepEqual(result.success.series.rr, []);
 });
 
-await test("a span over 24 hours is refused before Withings is asked", async () => {
+test("a span over 24 hours is refused before Withings is asked", async () => {
   const stand = withings(ok({}));
   const span = { end: "2026-01-02T01:00:00Z", start: "2026-01-01T00:00:00Z" };
   const series = await stand.run(call(sleepSeries, span));
@@ -134,7 +134,7 @@ await test("a span over 24 hours is refused before Withings is asked", async () 
   assert.equal(stand.sent.length, 0);
 });
 
-await test("intraday points are in time order, without the device's ids", async () => {
+test("intraday points are in time order, without the device's ids", async () => {
   const stand = withings(
     ok({
       series: {
@@ -170,7 +170,7 @@ await test("intraday points are in time order, without the device's ids", async 
   ]);
 });
 
-await test("workouts and devices read as Withings has them", async () => {
+test("workouts and devices read as Withings has them", async () => {
   const stand = withings((sent) =>
     sent.path === "/v2/user"
       ? ok({
@@ -218,7 +218,7 @@ await test("workouts and devices read as Withings has them", async () => {
   );
 });
 
-await test("a refusal in Withings' body reaches the caller with its status and words", async () => {
+test("a refusal in Withings' body reaches the caller with its status and words", async () => {
   const stand = withings(refusal(503, "Invalid params"));
   const result = await stand.run(call(listDevices, {}));
   assert.ok(

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { departures, disruptions, fare, journeys } from "../src/contracts.ts";
 import { failure, run, success } from "./stand-in.ts";
@@ -63,7 +63,7 @@ const connection = {
   transfers: 0,
 };
 
-await test("a departure board carries delays, changed platforms and occupancy", async () => {
+test("a departure board carries delays, changed platforms and occupancy", async () => {
   const { result, sent } = await run(
     call(departures, { limit: 2, modes: ["train"], station: "Bern" }),
     () => ({
@@ -109,7 +109,7 @@ await test("a departure board carries delays, changed platforms and occupancy", 
   assert.equal(first?.occupancy_second, "medium");
 });
 
-await test("a station id is sent as an id, and an unknown station is NotFound", async () => {
+test("a station id is sent as an id, and an unknown station is NotFound", async () => {
   const byId = await run(call(departures, { station: "8507000" }), () => ({
     json: { station: BERN, stationboard: [] },
   }));
@@ -120,7 +120,7 @@ await test("a station id is sent as an id, and an unknown station is NotFound", 
   assert.equal((failure(missing.result) as { _tag: string })._tag, "NotFound");
 });
 
-await test("journeys send via, time and arrive-by, and come back with every leg", async () => {
+test("journeys send via, time and arrive-by, and come back with every leg", async () => {
   const { result, sent } = await run(
     call(journeys, {
       arrive_by: true,
@@ -149,7 +149,7 @@ await test("journeys send via, time and arrive-by, and come back with every leg"
   });
 });
 
-await test("a fare prices the very connection that leaves at the given time", async () => {
+test("a fare prices the very connection that leaves at the given time", async () => {
   const { result, sent } = await run(
     call(fare, {
       departure: "2026-12-11T08:32:00+01:00",
@@ -178,7 +178,7 @@ await test("a fare prices the very connection that leaves at the given time", as
   assert.equal(priced.journey.legs[0]?.line?.name, "IC 1");
 });
 
-await test("a journey nobody can price is NotFound, not a refusal", async () => {
+test("a journey nobody can price is NotFound, not a refusal", async () => {
   const { result } = await run(
     call(fare, {
       departure: "2026-12-11T08:32:00+01:00",
@@ -195,7 +195,7 @@ await test("a journey nobody can price is NotFound, not a refusal", async () => 
   assert.equal("what" in refused ? refused.what : undefined, "fare");
 });
 
-await test("disruptions ask SBB's dataset for what is current and mentions the line", async () => {
+test("disruptions ask SBB's dataset for what is current and mentions the line", async () => {
   const { result, sent } = await run(
     call(disruptions, { query: 'S12 "x"' }),
     () => ({
@@ -226,7 +226,7 @@ await test("disruptions ask SBB's dataset for what is current and mentions the l
   );
 });
 
-await test("a busy service is SourceUnavailable, and failures are not cached", async () => {
+test("a busy service is SourceUnavailable, and failures are not cached", async () => {
   const once = call(departures, { station: "Bern" });
   const { result, sent } = await run(
     Effect.all([Effect.result(once), Effect.result(once)]),
@@ -241,7 +241,7 @@ await test("a busy service is SourceUnavailable, and failures are not cached", a
   assert.equal(sent.length, 2);
 });
 
-await test("a fare's departure must carry its offset, so it means one minute in Switzerland", async () => {
+test("a fare's departure must carry its offset, so it means one minute in Switzerland", async () => {
   const { result, sent } = await run(
     call(fare, {
       departure: "2026-12-11T08:32",

@@ -4,12 +4,12 @@
 // reached (tests/scan.test.ts scans the rest).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 import { backendContracts, OPERATIONS } from "watching/backend";
 import { listReleases } from "watching/contracts";
 import { layerNames, scanForLeaks, withWatching } from "watching/testing";
@@ -78,7 +78,7 @@ const FIXTURES = {
   series: "a-series",
 } as const;
 
-await test("serves every operation of the watching layer for dropout, and its version", () => {
+test("serves every operation of the watching layer for dropout, and its version", () => {
   assert.deepEqual(
     watchingLive.map(({ spec }) => spec.id).toSorted(),
     [...OPERATIONS, "version"]
@@ -129,7 +129,7 @@ const REFUSING = [
   [call(listProfiles, {}), refusals.profiles],
 ] as const;
 
-await test("every refusal has all its parts, and its capability reads lower-case mid-sentence", async () => {
+test("every refusal has all its parts, and its capability reads lower-case mid-sentence", async () => {
   const { failures } = await failuresOf([
     ...REFUSING.map(([each]) => each),
     call(watching.setWatched, { item_id: FIXTURES.episode, watched: true }),
@@ -149,7 +149,7 @@ await test("every refusal has all its parts, and its capability reads lower-case
   }
 });
 
-await test("the README quotes a refusal as the layer writes it", async () => {
+test("the README quotes a refusal as the layer writes it", async () => {
   const { failures } = await failuresOf([
     call(watching.listItems, { list: "my-list" }),
   ]);
@@ -164,7 +164,7 @@ await test("the README quotes a refusal as the layer writes it", async () => {
   );
 });
 
-await test("each function refuses with its own capability and reason, and the route in words", async () => {
+test("each function refuses with its own capability and reason, and the route in words", async () => {
   const { failures } = await failuresOf(REFUSING.map(([each]) => each));
   assert.deepEqual(
     failures.map((failure) => {
@@ -179,7 +179,7 @@ await test("each function refuses with its own capability and reason, and the ro
   );
 });
 
-await test("marking watched is not possible: Dropout's own app has no control for it", async () => {
+test("marking watched is not possible: Dropout's own app has no control for it", async () => {
   const { failures } = await failuresOf([
     call(watching.setWatched, { item_id: FIXTURES.episode, watched: true }),
   ]);
@@ -195,7 +195,7 @@ await test("marking watched is not possible: Dropout's own app has no control fo
   );
 });
 
-await test("no refusal names how the site is reached", async () => {
+test("no refusal names how the site is reached", async () => {
   const { failures } = await failuresOf([
     ...REFUSING.map(([each]) => each),
     call(watching.setWatched, { item_id: FIXTURES.episode, watched: true }),
@@ -208,7 +208,7 @@ await test("no refusal names how the site is reached", async () => {
   assert.deepEqual(scanForLeaks(texts, "dropout.tv", layerNames()), []);
 });
 
-await test("the contract refuses a season below 1 or a series that is not a slug, before anything is sent", async () => {
+test("the contract refuses a season below 1 or a series that is not a slug, before anything is sent", async () => {
   const { events, failures } = await failuresOf([
     call(listEpisodes, { season: 0, series: FIXTURES.series }),
     call(listEpisodes, { season: 1, series: "A Series" }),
@@ -221,7 +221,7 @@ await test("the contract refuses a season below 1 or a series that is not a slug
   assert.ok(events.every(({ dropout }) => dropout === undefined));
 });
 
-await test("each account's profile from the settings reaches the wide event", async () => {
+test("each account's profile from the settings reaches the wide event", async () => {
   const { events } = await failuresOf(
     [call(watching.lists, { account: "home" }), call(watching.lists, {})],
     { home: "Kids" }
@@ -235,7 +235,7 @@ await test("each account's profile from the settings reaches the wide event", as
   );
 });
 
-await test("the watching layer finds dropout on its own version, and reports its refusal as a problem", async () => {
+test("the watching layer finds dropout on its own version, and reports its refusal as a problem", async () => {
   const layer = withWatching(
     [...watchingLive, ...dropoutLive],
     {},

@@ -1,9 +1,9 @@
 // The rest of a member's account: the profile, a live stream, the course waitlist and the
 // health-insurer confirmation, each as the call ASVZ's app makes.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   AsvzUnavailable,
@@ -29,7 +29,7 @@ const profile = {
   phone: "+00 00 000 00 00",
 };
 
-await test("the profile is read as ASVZ keeps it", async () => {
+test("the profile is read as ASVZ keeps it", async () => {
   const { run, sent } = standIn(() => ok(profile));
   const result = await run(call(getProfile, {}));
   assert.ok(result._tag === "Success");
@@ -37,7 +37,7 @@ await test("the profile is read as ASVZ keeps it", async () => {
   assert.equal(sent[0]?.path, "/MemberPerson");
 });
 
-await test("a profile change reads the profile, changes the named fields and sends the whole back", async () => {
+test("a profile change reads the profile, changes the named fields and sends the whole back", async () => {
   const { run, sent } = standIn((request) =>
     request.method === "PUT" ? ok({ data: request.body }) : ok(profile)
   );
@@ -50,7 +50,7 @@ await test("a profile change reads the profile, changes the named fields and sen
   assert.equal(put?.path, "/MemberPerson");
 });
 
-await test("a profile change naming a field the profile does not have changes nothing", async () => {
+test("a profile change naming a field the profile does not have changes nothing", async () => {
   const { run, sent } = standIn(() => ok(profile));
   const result = await run(call(updateProfile, { changes: { nickname: "A" } }));
   assert.ok(
@@ -60,14 +60,14 @@ await test("a profile change naming a field the profile does not have changes no
   assert.ok(!sent.some((request) => request.method === "PUT"));
 });
 
-await test("the profile picture refuses and says what it needs", async () => {
+test("the profile picture refuses and says what it needs", async () => {
   const { run, sent } = standIn(() => ok({}));
   const result = await run(call(profilePicture, {}));
   assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
   assert.deepEqual(sent, []);
 });
 
-await test("a lesson's live stream says whether it is live, with what ASVZ answered", async () => {
+test("a lesson's live stream says whether it is live, with what ASVZ answered", async () => {
   const { run, sent } = standIn(() =>
     ok({
       showBeforeStartInSeconds: 600,
@@ -82,7 +82,7 @@ await test("a lesson's live stream says whether it is live, with what ASVZ answe
   assert.equal(sent[0]?.path, "/Lessons/800001/livestream");
 });
 
-await test("the course waitlist, and leaving it as the waitlist page does", async () => {
+test("the course waitlist, and leaving it as the waitlist page does", async () => {
   const { run, sent } = standIn((request) =>
     request.method === "PUT"
       ? ok({ data: { status: 93 } })
@@ -116,7 +116,7 @@ await test("the course waitlist, and leaving it as the waitlist page does", asyn
   assert.equal(put?.body, undefined);
 });
 
-await test("the health-insurer confirmation is asked for as the page does, and ASVZ's no is passed on", async () => {
+test("the health-insurer confirmation is asked for as the page does, and ASVZ's no is passed on", async () => {
   const granted = standIn(() => ok({ responseType: 1 }));
   const result = await granted.run(
     call(requestInsuranceConfirmation, {
@@ -154,7 +154,7 @@ const waiting = [
   },
 ];
 
-await test("an id that is not on the waitlist is refused, so a course registration is never cancelled", async () => {
+test("an id that is not on the waitlist is refused, so a course registration is never cancelled", async () => {
   const { run, sent } = standIn(() => ok(waiting));
   const result = await run(
     call(leaveWaitlist, { registration_id: "course-reg-123" })
@@ -165,7 +165,7 @@ await test("an id that is not on the waitlist is refused, so a course registrati
   assert.ok(!sent.some((request) => request.method === "PUT"));
 });
 
-await test("a gateway's error on a write is not ASVZ saying no: it may have happened", async () => {
+test("a gateway's error on a write is not ASVZ saying no: it may have happened", async () => {
   const gateway = { body: "bad gateway", status: 502 };
   const profileChange = standIn((request) =>
     request.method === "PUT" ? gateway : ok(profile)
@@ -192,7 +192,7 @@ await test("a gateway's error on a write is not ASVZ saying no: it may have happ
   );
 });
 
-await test("a profile change answers with what ASVZ keeps afterwards, and merges nested fields one by one", async () => {
+test("a profile change answers with what ASVZ keeps afterwards, and merges nested fields one by one", async () => {
   const withAddress = { ...profile, address: { street: "A 1", zip: "0000" } };
   let kept: unknown = withAddress;
   const { run, sent } = standIn((request) => {

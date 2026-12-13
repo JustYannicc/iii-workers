@@ -1,10 +1,10 @@
 // Comments and suggestions on a test worker with a stand-in for connect: reading them with
 // comments included, and each change as one batchUpdate request.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   acceptSuggestion,
@@ -78,7 +78,7 @@ const WITH_THREADS = {
   status: 200,
 };
 
-await test("comments are read with comments included and suggestions inline, with where each sits", async () => {
+test("comments are read with comments included and suggestions inline, with where each sits", async () => {
   const { run, sent } = withConnect(functions(), WITH_THREADS);
   const result = await run(
     call(listComments, { document_id: "doc1", status: "OPEN" })
@@ -131,7 +131,7 @@ await test("comments are read with comments included and suggestions inline, wit
   });
 });
 
-await test("suggestions are read with what they change", async () => {
+test("suggestions are read with what they change", async () => {
   const { run } = withConnect(functions(), WITH_THREADS);
   const result = await run(call(listSuggestions, { document_id: "doc1" }));
   assert.ok(result._tag === "Success");
@@ -140,7 +140,7 @@ await test("suggestions are read with what they change", async () => {
   assert.equal(result.success.suggestions[0]?.summary, "Add: tomatoes");
 });
 
-await test("a comment goes on a range and answers its id; replies resolve and assign", async () => {
+test("a comment goes on a range and answers its id; replies resolve and assign", async () => {
   const made = await once(
     createComment,
     {
@@ -188,7 +188,7 @@ await test("a comment goes on a range and answers its id; replies resolve and as
   assert.equal(silent.sent.length + both.sent.length, 0);
 });
 
-await test("posts are edited and deleted on their thread, comments deleted whole", async () => {
+test("posts are edited and deleted on their thread, comments deleted whole", async () => {
   const edited = await once(updateComment, {
     comment_id: "c1",
     content: "Fixed",
@@ -213,7 +213,7 @@ await test("posts are edited and deleted on their thread, comments deleted whole
   assert.deepEqual(whole.request, { deleteComment: { commentId: "c1" } });
 });
 
-await test("suggestions are accepted, rejected or withdrawn by id", async () => {
+test("suggestions are accepted, rejected or withdrawn by id", async () => {
   for (const [contract, kind] of [
     [acceptSuggestion, "acceptSuggestion"],
     [rejectSuggestion, "rejectSuggestion"],
@@ -228,7 +228,7 @@ await test("suggestions are accepted, rejected or withdrawn by id", async () => 
   }
 });
 
-await test("an edit made as a suggestion asks Google for SUGGEST and answers the suggestions it made", async () => {
+test("an edit made as a suggestion asks Google for SUGGEST and answers the suggestions it made", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       documentId: "doc1",
@@ -269,7 +269,7 @@ const answerWith = (comments: unknown[]) => ({
   status: 200,
 });
 
-await test("long thread lists come oldest first in pages that meet, and a thread resolved between pages skips none", async () => {
+test("long thread lists come oldest first in pages that meet, and a thread resolved between pages skips none", async () => {
   const all = Array.from({ length: 30 }, (_, n) => thread(n));
   // The threads as Google answers them, in no promised order.
   const asked = all.toReversed();
@@ -306,7 +306,7 @@ await test("long thread lists come oldest first in pages that meet, and a thread
   );
 });
 
-await test("a thread larger than an answer comes alone, with its last replies left out and said so", async () => {
+test("a thread larger than an answer comes alone, with its last replies left out and said so", async () => {
   const replies = Array.from({ length: 40 }, (_, n) =>
     post(`r${n}`, "y".repeat(100))
   );
@@ -325,7 +325,7 @@ await test("a thread larger than an answer comes alone, with its last replies le
   assert.ok(page.success.next !== null);
 });
 
-await test("an edit whose comment threads Google did not save fails, saying the edit may have happened", async () => {
+test("an edit whose comment threads Google did not save fails, saying the edit may have happened", async () => {
   const { run } = withConnect(functions(), {
     body: {
       commentUpdateState: "ALL_FAILED_UNKNOWN_REASON",
@@ -349,7 +349,7 @@ await test("an edit whose comment threads Google did not save fails, saying the 
   assert.match(result.failure.message, /ALL_FAILED_UNKNOWN_REASON/u);
 });
 
-await test("comments are limited in UTF-8 bytes as Google counts, and an assignee goes only where Google takes one", async () => {
+test("comments are limited in UTF-8 bytes as Google counts, and an assignee goes only where Google takes one", async () => {
   const long = await once(createComment, {
     content: "字".repeat(700),
     document_id: "doc1",
@@ -386,7 +386,7 @@ const startedTogether = (id: string) => ({
   status: "OPEN",
 });
 
-await test("threads started at the same moment page in one order whatever their ids' case", async () => {
+test("threads started at the same moment page in one order whatever their ids' case", async () => {
   const ids = ["_x", "a-b", "aaa", "AAB", "ab", "Zz", "zz"];
   const { run } = withConnect(
     functions({ getMaxChars: 1000 }),

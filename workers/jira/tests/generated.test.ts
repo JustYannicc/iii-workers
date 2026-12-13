@@ -1,11 +1,11 @@
 // The generated functions as this worker serves them: every operation of both documents, under
 // the site the call means and as its account, through connect, against the fake Jira.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { scopeRefusal } from "atlassian";
 import { tables } from "atlassian/tables";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { generated, PROVIDER_ONLY } from "../src/api.ts";
 import { downloadAttachment, NotOffered } from "../src/contracts.ts";
@@ -19,7 +19,7 @@ const spec = (id: string) => {
   return found.spec;
 };
 
-await test("every operation of the Jira platform and Jira Software documents is served, under its own segment", () => {
+test("every operation of the Jira platform and Jira Software documents is served, under its own segment", () => {
   const ids = generated.map((each) => each.spec.id);
   assert.equal(
     ids.length,
@@ -55,7 +55,7 @@ await test("every operation of the Jira platform and Jira Software documents is 
   }
 });
 
-await test("jira/contracts exports every generated contract by name, as scripts/contracts.ts writes them", () => {
+test("jira/contracts exports every generated contract by name, as scripts/contracts.ts writes them", () => {
   assert.deepEqual(
     Object.values(exported)
       .map((contract) => contract.id)
@@ -66,7 +66,7 @@ await test("jira/contracts exports every generated contract by name, as scripts/
   assert.equal(exported.agileGetAllSprints.id, "jira::agile::get-all-sprints");
 });
 
-await test("the scopes asked for cover every operation a person can call; the provider APIs are refused", () => {
+test("the scopes asked for cover every operation a person can call; the provider APIs are refused", () => {
   // The DevOps provider APIs (builds, deployments and the like) are for a provider app's own
   // credential, not a person's; everything else is covered by a scope set the service asks for.
   const devops =
@@ -95,7 +95,7 @@ await test("the scopes asked for cover every operation a person can call; the pr
   });
 });
 
-await test("a provider operation is refused unsent with NotOffered naming what it needs", async () => {
+test("a provider operation is refused unsent with NotOffered naming what it needs", async () => {
   const { run, sent } = worker();
   for (const [id, input, needs] of [
     [
@@ -115,7 +115,7 @@ await test("a provider operation is refused unsent with NotOffered naming what i
   assert.deepEqual(sent, []);
 });
 
-await test("a generated read goes to the site's prefix as the account", async () => {
+test("a generated read goes to the site's prefix as the account", async () => {
   const { run, sent } = worker();
   const issue = ok(
     await run(
@@ -150,7 +150,7 @@ await test("a generated read goes to the site's prefix as the account", async ()
   assert.match(JSON.stringify(sprints), /Sprint 7.*Sprint 8/u);
 });
 
-await test("a generated write sends its body, and the change is there to read", async () => {
+test("a generated write sends its body, and the change is there to read", async () => {
   const { run, sent } = worker();
   ok(
     await run(
@@ -177,7 +177,7 @@ await test("a generated write sends its body, and the change is there to read", 
   assert.equal(spec("jira::api::get-issue-watchers").readOnly, true);
 });
 
-await test("a refused generated call reaches the caller as ServiceRefused", async () => {
+test("a refused generated call reaches the caller as ServiceRefused", async () => {
   const { run } = worker();
   const result = await run(
     call(spec("jira::api::get-issue-watchers"), { issueIdOrKey: "NOPE-9" })
@@ -186,7 +186,7 @@ await test("a refused generated call reaches the caller as ServiceRefused", asyn
   assert.match(JSON.stringify(result), /ServiceRefused/u);
 });
 
-await test("an upload reaches Jira as multipart bytes, and the file downloads back", async () => {
+test("an upload reaches Jira as multipart bytes, and the file downloads back", async () => {
   const { jira, run, sent } = worker();
   const added = ok(
     await run(
@@ -232,7 +232,7 @@ await test("an upload reaches Jira as multipart bytes, and the file downloads ba
   assert.equal(downloadAttachment.readOnly, true);
 });
 
-await test("an attachment that is not there fails as Jira refuses it", async () => {
+test("an attachment that is not there fails as Jira refuses it", async () => {
   const { run } = worker();
   const result = await run(call(downloadAttachment, { id: "999" }));
   assert.equal(result._tag, "Failure");

@@ -1,9 +1,9 @@
 // Moving a video within a playlist, the reasons to report one for, and reporting one, on connect's
 // stand-in: what each sends to YouTube, or, for the held report, that nothing is sent.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   movePlaylistItem,
@@ -22,7 +22,7 @@ import {
   success,
 } from "./fixtures.ts";
 
-await test("moving a video finds its entry, then puts it at the position as YouTube (changes)", async () => {
+test("moving a video finds its entry, then puts it at the position as YouTube (changes)", async () => {
   const { checks, run, sent } = standIn((request) =>
     request.method === "GET" ? ok(page([entry("e7", "v1")])) : ok({ id: "e7" })
   );
@@ -54,7 +54,7 @@ await test("moving a video finds its entry, then puts it at the position as YouT
   });
 });
 
-await test("moving a video that is not on the playlist is a 404, and nothing is changed", async () => {
+test("moving a video that is not on the playlist is a 404, and nothing is changed", async () => {
   const { run, sent } = standIn(ok(page([])));
   const refused = failure(
     await run(
@@ -69,7 +69,7 @@ await test("moving a video that is not on the playlist is a 404, and nothing is 
   );
 });
 
-await test("the reasons to report a video come with their finer reasons", async () => {
+test("the reasons to report a video come with their finer reasons", async () => {
   const { run, sent } = standIn(
     ok(
       page([
@@ -99,7 +99,7 @@ await test("the reasons to report a video come with their finer reasons", async 
   ]);
 });
 
-await test("reporting a video refuses first: NotOffered with its route, no allow spent, nothing sent, not even the channel check", async () => {
+test("reporting a video refuses first: NotOffered with its route, no allow spent, nothing sent, not even the channel check", async () => {
   const { approvals, checks, run, sent } = standIn(noContent);
   const report = { id: "v1", reason_id: "S" };
   const fromSession = { metadata: { __harness_session: "s_1" } };

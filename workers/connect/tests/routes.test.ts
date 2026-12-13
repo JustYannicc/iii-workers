@@ -4,7 +4,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { test } from "node:test";
 
 import {
   Context,
@@ -20,6 +19,7 @@ import {
 import { call, CurrentInvocation, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { stateGet, stateList, stateSet } from "iii-effect/state";
+import { test } from "vitest";
 
 import { PublicUrl, services } from "../src/accounts.ts";
 import { authGetTokenLive } from "../src/auth-token.ts";
@@ -158,7 +158,7 @@ const answer = (offer: string, headers: Record<string, string> = SAME_ORIGIN) =>
 const allow = (account?: string) =>
   Effect.flatMap(ask(account), (page) => answer(page.offer));
 
-await test("a stock worker's secret holds the account's current token, renewed before it runs out", async () => {
+test("a stock worker's secret holds the account's current token, renewed before it runs out", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);
   provider.lifetime = 3600;
@@ -194,7 +194,7 @@ await test("a stock worker's secret holds the account's current token, renewed b
   assert.equal(world.secrets.get("CHAT_TOKEN"), second.value.token);
 });
 
-await test("the allow is a POST with a one-time token for what was shown: not a link, not a replay, not a forged header", async () => {
+test("the allow is a POST with a one-time token for what was shown: not a link, not a replay, not a forged header", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);
   const exit = await run(
@@ -281,7 +281,7 @@ await test("the allow is a POST with a one-time token for what was shown: not a 
 const proposed = (deliverTo: { worker: string; secret: string }) =>
   services.set("chat", proposing(deliverTo)).pipe(Effect.flatMap(() => ask()));
 
-await test("readers are per service, and names others read or hold are refused", async () => {
+test("readers are per service, and names others read or hold are refused", async () => {
   const world = makeWorld(ALLOWED);
   world.secrets.set("SOMEONE_ELSES", "theirs");
   const entries = {
@@ -336,7 +336,7 @@ const keyed: Service = {
   name: "Keyed",
 };
 
-await test("each name connect must not write is refused with its reason", async () => {
+test("each name connect must not write is refused with its reason", async () => {
   const world = makeWorld(ALLOWED);
   world.secrets.set("CHAT_KEY", "k-1");
   const { close, run } = open(world);
@@ -374,7 +374,7 @@ await test("each name connect must not write is refused with its reason", async 
   assert.match(exit.value.linkedKey.body, /key or an app/u);
 });
 
-await test("a name is matched whole: one a worker reads does not reserve a longer one", async () => {
+test("a name is matched whole: one a worker reads does not reserve a longer one", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);
   const exit = await run(
@@ -392,7 +392,7 @@ await test("a name is matched whole: one a worker reads does not reserve a longe
   assert.equal(exit.value.status_code, 200);
 });
 
-await test("a cross-site answer, an expired one and a second of two at once allow nothing more", async () => {
+test("a cross-site answer, an expired one and a second of two at once allow nothing more", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);
   const exit = await run(
@@ -441,7 +441,7 @@ await test("a cross-site answer, an expired one and a second of two at once allo
   );
 });
 
-await test("an entry that cannot be read stops new allows, not the deliveries already allowed", async () => {
+test("an entry that cannot be read stops new allows, not the deliveries already allowed", async () => {
   const world = makeWorld(ALLOWED);
   const entries: SettingsEntries = {};
   const { close, run } = open(world);
@@ -467,7 +467,7 @@ await test("an entry that cannot be read stops new allows, not the deliveries al
   assert.ok(now !== undefined && now !== exit.value.first, "still renewed");
 });
 
-await test("a service not listed in CONNECT_DELIVER_TO hands its credential to nobody", async () => {
+test("a service not listed in CONNECT_DELIVER_TO hands its credential to nobody", async () => {
   const world = makeWorld({ allow_logins: [OPERATOR] });
   const { close, run } = open(world);
   const exit = await run(
@@ -482,7 +482,7 @@ await test("a service not listed in CONNECT_DELIVER_TO hands its credential to n
   assert.match(exit.value.body, /CONNECT_DELIVER_TO/u);
 });
 
-await test("one secret per account with {ACCOUNT}, each allowed on its own, each taken back with its account", async () => {
+test("one secret per account with {ACCOUNT}, each allowed on its own, each taken back with its account", async () => {
   const world = makeWorld(ALLOWED);
   const perAccount = proposing({
     secret: "CHAT_{ACCOUNT}_TOKEN",
@@ -516,7 +516,7 @@ await test("one secret per account with {ACCOUNT}, each allowed on its own, each
   assert.equal(world.secrets.has("CHAT_WORK_2_TOKEN"), false);
 });
 
-await test("a delivery moved to another suite is taken back, not handed that suite's sign-in", async () => {
+test("a delivery moved to another suite is taken back, not handed that suite's sign-in", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);
   const exit = await run(
@@ -549,7 +549,7 @@ const linear: Service = {
 const named = (server: string) =>
   Schema.is(ServiceSchema)({ ...linear, auth: { server, type: "mcp" } });
 
-await test("an MCP server is named as mcp-client names its entries", () => {
+test("an MCP server is named as mcp-client names its entries", () => {
   assert.equal(named("linear-me"), true);
   assert.equal(named("a".repeat(24)), true);
   // A digit first, or a dash last, is fine to mcp-client.
@@ -615,7 +615,7 @@ const mcpClient = (seen: string[]) =>
     )
   );
 
-await test("an MCP server is connected from connect's page: mcp-client starts and finishes it", async () => {
+test("an MCP server is connected from connect's page: mcp-client starts and finishes it", async () => {
   const seen: string[] = [];
   const { close, run } = open(makeWorld());
   const query = { account: "main", service: "linear" };
@@ -751,7 +751,7 @@ const vault = (url: (service: string) => string) =>
     )
   );
 
-await test("a key can be picked from the vault on this engine only, and the page says so when it cannot", async () => {
+test("a key can be picked from the vault on this engine only, and the page says so when it cannot", async () => {
   const notes: Service = {
     api: { base_url: provider.service.api.base_url },
     auth: { in: "header", name: "x-api-key", type: "api_key" },
@@ -805,7 +805,7 @@ await test("a key can be picked from the vault on this engine only, and the page
   assert.equal(away.status_code, 502);
 });
 
-await test("a delivered secret deleted from outside is made again when the person allows it again", async () => {
+test("a delivered secret deleted from outside is made again when the person allows it again", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);
   const exit = await run(
@@ -832,7 +832,7 @@ await test("a delivered secret deleted from outside is made again when the perso
   );
 });
 
-await test("nobody but a login the operator named can even see the question", async () => {
+test("nobody but a login the operator named can even see the question", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);
   const exit = await run(
@@ -857,7 +857,7 @@ await test("nobody but a login the operator named can even see the question", as
   );
 });
 
-await test("a question is answered by the login it was asked of, and they are capped", async () => {
+test("a question is answered by the login it was asked of, and they are capped", async () => {
   const world = makeWorld({
     ...ALLOWED,
     allow_logins: [OPERATOR, "her@example.com"],
@@ -885,7 +885,7 @@ await test("a question is answered by the login it was asked of, and they are ca
   assert.equal(exit.value.kept, 3);
 });
 
-await test("an allow for another suite than the delivery made is refused", async () => {
+test("an allow for another suite than the delivery made is refused", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);
   const exit = await run(
@@ -905,7 +905,7 @@ await test("an allow for another suite than the delivery made is refused", async
   assert.ok(Option.isSome(exit.value));
 });
 
-await test("a name inside a longer setting value is someone else's reference too", async () => {
+test("a name inside a longer setting value is someone else's reference too", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);
   const exit = await run(
@@ -928,7 +928,7 @@ await test("a name inside a longer setting value is someone else's reference too
   assert.match(exit.value.body, /default-github/u);
 });
 
-await test("the readers allowed come from the environment the server definition sets, never from settings", () => {
+test("the readers allowed come from the environment the server definition sets, never from settings", () => {
   const read = operatorFromEnv({
     CONNECT_ALLOW_LOGINS: "Him@Example.com, her@example.com",
     CONNECT_DELIVER_TO: '{"slack": ["slack"]}',
@@ -963,7 +963,7 @@ const tokenFor = (worker: string | undefined, asked = "chat") => {
   return worker === undefined ? asking : asking.pipe(asCaller(worker));
 };
 
-await test("auth::get_token hands an account's token only to the worker a person allowed it to, while allowed", async () => {
+test("auth::get_token hands an account's token only to the worker a person allowed it to, while allowed", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);
   provider.lifetime = 3600;
@@ -1027,7 +1027,7 @@ await test("auth::get_token hands an account's token only to the worker a person
   }
 });
 
-await test("the pages answer only through the http worker: an agent's call with forged headers allows nothing", async () => {
+test("the pages answer only through the http worker: an agent's call with forged headers allows nothing", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);
   const exit = await run(
@@ -1056,7 +1056,7 @@ await test("the pages answer only through the http worker: an agent's call with 
   assert.equal(world.secrets.has("CHAT_TOKEN"), false);
 });
 
-await test("removing an account takes its delivery back at once, and the question shows what the sign-in may do", async () => {
+test("removing an account takes its delivery back at once, and the question shows what the sign-in may do", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);
   const exit = await run(
@@ -1149,7 +1149,7 @@ const deliveryWith = (
     )
   );
 
-await test("while iii's web worker can fetch an address the http worker answers at, no person's Allow is believed", async () => {
+test("while iii's web worker can fetch an address the http worker answers at, no person's Allow is believed", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);
   const seen: (typeof webFetch.input.Type)[] = [];
@@ -1239,7 +1239,7 @@ await test("while iii's web worker can fetch an address the http worker answers 
   assert.ok(world.secrets.has("CHAT_TOKEN"));
 });
 
-await test("with no web worker, or no delivery allowed, nothing is fetched and nothing is off", async () => {
+test("with no web worker, or no delivery allowed, nothing is fetched and nothing is off", async () => {
   const seen: (typeof webFetch.input.Type)[] = [];
   const web = webWorker(seen, () => ANSWERED);
   const first = open(makeWorld(ALLOWED));
@@ -1267,7 +1267,7 @@ await test("with no web worker, or no delivery allowed, nothing is fetched and n
   assert.deepEqual(seen, []);
 });
 
-await test("CONNECT_HTTP_ADDRESS: the default when unset, and nothing believed when it is not an address", () => {
+test("CONNECT_HTTP_ADDRESS: the default when unset, and nothing believed when it is not an address", () => {
   assert.equal(operatorFromEnv({}).httpAddress, "http://127.0.0.1:3111");
   assert.equal(
     operatorFromEnv({ CONNECT_HTTP_ADDRESS: "http://127.0.0.1:3411/x" })
@@ -1280,7 +1280,7 @@ await test("CONNECT_HTTP_ADDRESS: the default when unset, and nothing believed w
   );
 });
 
-await test("a removal connect refuses keeps the delivery; one it makes takes the delivery back", async () => {
+test("a removal connect refuses keeps the delivery; one it makes takes the delivery back", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);
   const exit = await run(
@@ -1305,7 +1305,7 @@ await test("a removal connect refuses keeps the delivery; one it makes takes the
   assert.equal(world.secrets.has("CHAT_TOKEN"), false);
 });
 
-await test("the http worker answering anywhere but loopback is reported whether or not deliveries are on", async () => {
+test("the http worker answering anywhere but loopback is reported whether or not deliveries are on", async () => {
   const lan = "http://machine.example.com:3111";
   const { close, run } = open(makeWorld({ allow_logins: [OPERATOR] }));
   const exit = await run(
@@ -1331,7 +1331,7 @@ await test("the http worker answering anywhere but loopback is reported whether 
   );
 });
 
-await test("a stranger's request starts no check, and requests at once share one", async () => {
+test("a stranger's request starts no check, and requests at once share one", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);
   let checks = 0;
@@ -1399,7 +1399,7 @@ await test("a stranger's request starts no check, and requests at once share one
   assert.equal(asked, 2);
 });
 
-await test("a check that never finishes still answers the requests waiting on it when connect stops", async () => {
+test("a check that never finishes still answers the requests waiting on it when connect stops", async () => {
   const { close, run } = open(makeWorld(ALLOWED));
   // A machine that never answers: the check runs until connect stops.
   const stuck: Machine = {
@@ -1467,7 +1467,7 @@ const answering = async (status: number, body: string) => {
   };
 };
 
-await test("only an address that gives back this connect's own marker is the http worker", async () => {
+test("only an address that gives back this connect's own marker is the http worker", async () => {
   // A TLS front's answer to plain HTTP, another service's page, and connect's marker.
   const tlsFront = await answering(
     400,
@@ -1501,7 +1501,7 @@ await test("only an address that gives back this connect's own marker is the htt
   assert.equal(MARKER_PATH, "/connect/marker");
 });
 
-await test("the marker answers through the http worker only", async () => {
+test("the marker answers through the http worker only", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* markerPages() {
@@ -1521,7 +1521,7 @@ await test("the marker answers through the http worker only", async () => {
   assert.equal(exit.value.called.status_code, 403);
 });
 
-await test("an address that gives no answer in time is not believed closed, and a front with a path is asked under it", async () => {
+test("an address that gives no answer in time is not believed closed, and a front with a path is asked under it", async () => {
   const lan = "http://machine.example.com:3111";
   const front = "https://front.example.com/iii";
   const seen: (typeof webFetch.input.Type)[] = [];
@@ -1578,7 +1578,7 @@ await test("an address that gives no answer in time is not believed closed, and 
   );
 });
 
-await test("an address that takes no connection is nothing there, unless loopback takes none either", async () => {
+test("an address that takes no connection is nothing there, unless loopback takes none either", async () => {
   const lan = "http://machine.example.com:3111";
   const own = "http://127.0.0.1:3111";
   const { close, run } = open(makeWorld({ allow_logins: [OPERATOR] }));

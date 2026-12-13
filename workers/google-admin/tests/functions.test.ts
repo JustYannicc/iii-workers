@@ -1,7 +1,8 @@
 // Every function once against a stand-in for connect, in Google's documented shapes: the request
 // it sends and the answer it makes. No engine, no connect, no Google.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import * as admin from "../src/contracts.ts";
 import { plannedContracts } from "../src/planned.ts";
@@ -14,13 +15,12 @@ import { workspace } from "./cases/workspace.ts";
 const cases = [...people, ...workspace, ...devices, ...reports];
 
 for (const each of cases) {
-  // oxlint-disable-next-line no-await-in-loop -- node:test runs top-level tests one after another
-  await test(each.contract.id, async () => {
+  test(each.contract.id, async () => {
     await check(each);
   });
 }
 
-await test("every function the worker offers has a case here, or is planned", () => {
+test("every function the worker offers has a case here, or is planned", () => {
   const offered = Object.values(admin)
     .flatMap((value) =>
       typeof value === "object" &&

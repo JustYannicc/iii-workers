@@ -1,17 +1,17 @@
 // The console page's data (ui/src/state.ts), read as an atom over an in-memory console client:
 // the items as the contract decodes them, and connect's failures as the contract's own.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import * as Effect from "effect/Effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
+import { test } from "vitest";
 
 import { SignInRequired } from "../src/contracts.ts";
 import { signInOf } from "../ui/src/sign-in.ts";
 import { items } from "../ui/src/state.ts";
 
-await test("the page reads the default account's items through the contract", async () => {
+test("the page reads the default account's items through the contract", async () => {
   const console = fakeConsole(() => ({
     items: [{ id: "1", name: "First", price: 250 }],
   }));
@@ -26,7 +26,7 @@ await test("the page reads the default account's items through the contract", as
   ]);
 });
 
-await test("an account that must sign in again arrives as SignInRequired, with its link", async () => {
+test("an account that must sign in again arrives as SignInRequired, with its link", async () => {
   const console = fakeConsole(() => {
     throw typedFailure("sample-service::items::list", {
       _tag: "SignInRequired",
@@ -53,7 +53,7 @@ const signInRequired = (url: string) =>
     sign_in_url: url,
   });
 
-await test("the page links to an https sign-in, and says why it will not open a plain http one", () => {
+test("the page links to an https sign-in, and says why it will not open a plain http one", () => {
   assert.deepEqual(
     signInOf(
       signInRequired("https://example.com/connect/x"),

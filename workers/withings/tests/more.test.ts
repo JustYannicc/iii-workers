@@ -1,11 +1,11 @@
 // Withings' reads beyond the layer's shapes (ECGs, goals), the one change it lets an app make, and
 // the functions that refuse what its public API does not give.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { NotOffered, NotPossible } from "health/backend";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   addMeasure,
@@ -28,7 +28,7 @@ import {
 } from "../src/contracts.ts";
 import { actionOf, fake, withings } from "./fixtures.ts";
 
-await test("ECGs come with their AFib result in words, and a BPM Core's blood pressure and stethoscope beside them", async () => {
+test("ECGs come with their AFib result in words, and a BPM Core's blood pressure and stethoscope beside them", async () => {
   const stand = withings(fake());
   const result = await stand.run(
     call(listHeart, { start: "2025-12-01T00:00:00Z" })
@@ -59,7 +59,7 @@ await test("ECGs come with their AFib result in words, and a BPM Core's blood pr
   assert.equal(result.success.more, false);
 });
 
-await test("one ECG's trace comes back with its rate and where the device was worn", async () => {
+test("one ECG's trace comes back with its rate and where the device was worn", async () => {
   const stand = withings(fake());
   const result = await stand.run(call(getHeart, { signal: 4001 }));
   assert.ok(result._tag === "Success", JSON.stringify(result));
@@ -73,7 +73,7 @@ await test("one ECG's trace comes back with its rate and where the device was wo
   });
 });
 
-await test("goals read as Withings keeps them, the weight decoded", async () => {
+test("goals read as Withings keeps them, the weight decoded", async () => {
   const result = await withings(fake()).run(call(getGoals, {}));
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(result.success, {
@@ -83,7 +83,7 @@ await test("goals read as Withings keeps them, the weight decoded", async () => 
   });
 });
 
-await test("answering whose a weigh-in is sends Withings' Confirmuser for that group", async () => {
+test("answering whose a weigh-in is sends Withings' Confirmuser for that group", async () => {
   const stand = withings(fake());
   const result = await stand.run(
     call(confirmMeasures, { group: 102, theirs: false })
@@ -101,7 +101,7 @@ await test("answering whose a weigh-in is sends Withings' Confirmuser for that g
   });
 });
 
-await test("what Withings shows only in its own app is refused with NotOffered, naming that app as the route, and nothing is sent", async () => {
+test("what Withings shows only in its own app is refused with NotOffered, naming that app as the route, and nothing is sent", async () => {
   const stand = withings(fake());
   const calls = [
     call(healthScore, {}).pipe(Effect.asVoid),
@@ -126,7 +126,7 @@ await test("what Withings shows only in its own app is refused with NotOffered, 
   assert.equal(stand.sent.length, 0);
 });
 
-await test("what no route reaches is refused with NotPossible, naming where a person does it instead, and nothing is sent", async () => {
+test("what no route reaches is refused with NotPossible, naming where a person does it instead, and nothing is sent", async () => {
   const stand = withings(fake());
   const calls = [
     call(programs, {}).pipe(Effect.asVoid),
@@ -151,7 +151,7 @@ await test("what no route reaches is refused with NotPossible, naming where a pe
   assert.equal(stand.sent.length, 0);
 });
 
-await test("being told of changes is refused with NotOffered, naming the health layer's changes as the route, and nothing is sent", async () => {
+test("being told of changes is refused with NotOffered, naming the health layer's changes as the route, and nothing is sent", async () => {
   const stand = withings(fake());
   const result = await stand.run(call(watchChanges, {}));
   assert.ok(
@@ -165,7 +165,7 @@ await test("being told of changes is refused with NotOffered, naming the health 
   assert.equal(stand.sent.length, 0);
 });
 
-await test("making an archive is a write of the person's own account that says why it cannot yet", () => {
+test("making an archive is a write of the person's own account that says why it cannot yet", () => {
   assert.equal(exportData.onBehalf, "nobody_else");
   assert.equal(exportData.readOnly, undefined);
   assert.ok((exportData.refuses ?? "").trim() !== "");

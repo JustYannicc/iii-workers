@@ -2,12 +2,12 @@
 // send through the google-photos-library service, and what they make of Google's answers, in the shapes
 // Google documents. No engine, no connect, no Google.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import type { Answer } from "connect/testing";
 import { Layer } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   addAlbumItems,
@@ -68,7 +68,7 @@ const item = {
   productUrl: "https://photos.google.com/lr/photo/item-1",
 };
 
-await test("making an album sends its title to the Library and answers it with numbers as numbers", async () => {
+test("making an album sends its title to the Library and answers it with numbers as numbers", async () => {
   const { run, sent } = withConnect(functions, ok(album));
   const result = await run(
     call(createAlbum, { account: "personal", title: "Garden" })
@@ -93,7 +93,7 @@ await test("making an album sends its title to the Library and answers it with n
   });
 });
 
-await test("listing albums pages through them, and an empty library is an empty list", async () => {
+test("listing albums pages through them, and an empty library is an empty list", async () => {
   const { run, sent } = withConnect(functions, ok({}));
   const result = await run(call(listAlbums, { limit: 5, page_token: "p2" }));
   assert.deepEqual(sent[0]?.query, { pageSize: "5", pageToken: "p2" });
@@ -101,7 +101,7 @@ await test("listing albums pages through them, and an empty library is an empty 
   assert.deepEqual(result.success, { albums: [], next_page_token: null });
 });
 
-await test("changing an album names only what was given in the update mask", async () => {
+test("changing an album names only what was given in the update mask", async () => {
   const { run, sent } = withConnect(functions, ok(album));
   await run(call(updateAlbum, { id: "album-1", title: "Garden 2026" }));
   assert.deepEqual(sent[0], {
@@ -113,14 +113,14 @@ await test("changing an album names only what was given in the update mask", asy
   });
 });
 
-await test("changing an album with nothing to change is refused before anything is sent", async () => {
+test("changing an album with nothing to change is refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions, ok(album));
   const result = await run(call(updateAlbum, { id: "album-1" }));
   assert.ok(result._tag === "Failure");
   assert.deepEqual(sent, []);
 });
 
-await test("a map enrichment after an item is sent as Google's journey, with a place without coordinates by name only", async () => {
+test("a map enrichment after an item is sent as Google's journey, with a place without coordinates by name only", async () => {
   const { run, sent } = withConnect(
     functions,
     ok({ enrichmentItem: { id: "enrichment-1" } })
@@ -156,7 +156,7 @@ await test("a map enrichment after an item is sent as Google's journey, with a p
   assert.deepEqual(result.success, { enrichment_id: "enrichment-1" });
 });
 
-await test("a text enrichment goes to the end unless asked for the start", async () => {
+test("a text enrichment goes to the end unless asked for the start", async () => {
   const { run, sent } = withConnect(
     functions,
     ok({ enrichmentItem: { id: "e2" } })
@@ -189,7 +189,7 @@ await test("a text enrichment goes to the end unless asked for the start", async
   );
 });
 
-await test("adding and removing items sends their ids to the album's batch methods", async () => {
+test("adding and removing items sends their ids to the album's batch methods", async () => {
   const { run, sent } = withConnect(functions, ok({}));
   const added = await run(
     call(addAlbumItems, { id: "album-1", item_ids: ["item-1", "item-2"] })
@@ -217,7 +217,7 @@ await test("adding and removing items sends their ids to the album's batch metho
   );
 });
 
-await test("an item says whether it is a photo or a video, and its size as numbers", async () => {
+test("an item says whether it is a photo or a video, and its size as numbers", async () => {
   const { run, sent } = withConnect(functions, ok(item));
   const result = await run(call(getLibraryItem, { id: "item-1" }));
   assert.equal(sent[0]?.path, "/v1/mediaItems/item-1");
@@ -235,7 +235,7 @@ await test("an item says whether it is a photo or a video, and its size as numbe
   });
 });
 
-await test("reading many items answers each, and one Google cannot find does not sink the rest", async () => {
+test("reading many items answers each, and one Google cannot find does not sink the rest", async () => {
   const { run, sent } = withConnect(functions, (request) =>
     request.path.endsWith("/gone")
       ? {
@@ -269,7 +269,7 @@ await test("reading many items answers each, and one Google cannot find does not
   );
 });
 
-await test("a search sends only the filters given, with a day range and the oldest first", async () => {
+test("a search sends only the filters given, with a day range and the oldest first", async () => {
   const { run, sent } = withConnect(functions, ok({ mediaItems: [item] }));
   const result = await run(
     call(searchLibraryItems, {
@@ -303,7 +303,7 @@ await test("a search sends only the filters given, with a day range and the olde
   assert.equal(result.success.items.length, 1);
 });
 
-await test("a search by album sends the album alone, and an album with filters is refused", async () => {
+test("a search by album sends the album alone, and an album with filters is refused", async () => {
   const { run, sent } = withConnect(functions, ok({}));
   await run(call(searchLibraryItems, { album_id: "album-1" }));
   const both = await run(
@@ -316,7 +316,7 @@ await test("a search by album sends the album alone, and an album with filters i
   assert.ok(both._tag === "Failure");
 });
 
-await test("describing an item changes only its description", async () => {
+test("describing an item changes only its description", async () => {
   const { run, sent } = withConnect(functions, ok(item));
   await run(
     call(updateLibraryItem, { description: "Tomatoes in July", id: "item-1" })
@@ -330,7 +330,7 @@ await test("describing an item changes only its description", async () => {
   });
 });
 
-await test("an id that is not an id never becomes part of the address", async () => {
+test("an id that is not an id never becomes part of the address", async () => {
   const { run, sent } = withConnect(functions, ok({}));
   const results = [
     await run(call(getLibraryItem, { id: "../albums" })),
@@ -344,7 +344,7 @@ await test("an id that is not an id never becomes part of the address", async ()
   assert.deepEqual(sent, []);
 });
 
-await test("a refused combination says what was expected", async () => {
+test("a refused combination says what was expected", async () => {
   const { run } = withConnect(functions, ok({}));
   const result = await run(
     call(searchLibraryItems, { album_id: "album-1", type: "VIDEO" })
@@ -353,14 +353,14 @@ await test("a refused combination says what was expected", async () => {
   assert.match(result.failure.message, /either album_id or filters/u);
 });
 
-await test("an empty album, whose count Google leaves out, holds 0 items", async () => {
+test("an empty album, whose count Google leaves out, holds 0 items", async () => {
   const { run } = withConnect(functions, ok({ id: "album-2", title: "New" }));
   const result = await run(call(createAlbum, { title: "New" }));
   assert.ok(result._tag === "Success");
   assert.equal(result.success.item_count, 0);
 });
 
-await test("a rate limit while reading many items fails the call instead of reading as missing", async () => {
+test("a rate limit while reading many items fails the call instead of reading as missing", async () => {
   const { run } = withConnect(functions, {
     body: { error: { code: 429, message: "Quota exceeded." } },
     status: 429,
@@ -373,7 +373,7 @@ await test("a rate limit while reading many items fails the call instead of read
   );
 });
 
-await test("ambiguous inputs are refused before anything is sent", async () => {
+test("ambiguous inputs are refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions, ok({}));
   const results = [
     await run(
@@ -401,7 +401,7 @@ await test("ambiguous inputs are refused before anything is sent", async () => {
   assert.deepEqual(sent, []);
 });
 
-await test("what is not built yet refuses with the route planned, and sends nothing", async () => {
+test("what is not built yet refuses with the route planned, and sends nothing", async () => {
   const { run, sent } = withConnect(functions, ok({}));
   const browse = await run(call(listPeople, { account: "personal" }));
   const download = await run(
@@ -439,7 +439,7 @@ await test("what is not built yet refuses with the route planned, and sends noth
   assert.deepEqual(sent, []);
 });
 
-await test("a refusing function still checks its input, as it will once built", async () => {
+test("a refusing function still checks its input, as it will once built", async () => {
   const { run } = withConnect(functions, ok({}));
   const nothing = await run(call(share, { album_id: "a1" }));
   const both = await run(
@@ -457,7 +457,7 @@ await test("a refusing function still checks its input, as it will once built", 
   assert.ok(fine._tag === "Failure" && fine.failure._tag === "NotOffered");
 });
 
-await test("Google's base URLs, which may fetch the bytes, reach no answer", async () => {
+test("Google's base URLs, which may fetch the bytes, reach no answer", async () => {
   const { run } = withConnect(functions, (request) => {
     if (request.path.startsWith("/v1/albums")) {
       return ok({ albums: [album] });
@@ -477,7 +477,7 @@ await test("Google's base URLs, which may fetch the bytes, reach no answer", asy
   }
 });
 
-await test("every write in the person's name refuses before it would ask the person, and sends nothing", async () => {
+test("every write in the person's name refuses before it would ask the person, and sends nothing", async () => {
   const { run, sent } = withConnect(functions, ok({}));
   const answers = [
     await run(
@@ -507,7 +507,7 @@ await test("every write in the person's name refuses before it would ask the per
   assert.equal(sent.length, 0);
 });
 
-await test("an approval line says what is shared, how much in ISO 4217's decimals, and every setting a call changes", async () => {
+test("an approval line says what is shared, how much in ISO 4217's decimals, and every setting a call changes", async () => {
   const { run } = withConnect(functions, ok({}));
   const prints = async (amount: number, currency: string) =>
     await run(

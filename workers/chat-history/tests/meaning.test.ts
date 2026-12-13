@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import {
   embed,
@@ -46,7 +46,7 @@ const drained = Effect.gen(function* drain() {
   return yield* call(status, {});
 });
 
-await test("meaning: off refuses mode meaning; on, an import embeds in the background and search finds by meaning", async () => {
+test("meaning: off refuses mode meaning; on, an import embeds in the background and search finds by meaning", async () => {
   const folder = dataDir();
   offer(chats());
   const off = await failure(
@@ -84,7 +84,7 @@ await test("meaning: off refuses mode meaning; on, an import embeds in the backg
   assert.ok(events.some((event) => event.action === "chat-history::embed"));
 });
 
-await test("another embedding model in the settings makes every passage again, in its space", async () => {
+test("another embedding model in the settings makes every passage again, in its space", async () => {
   const folder = dataDir();
   offer(chats());
   const before = await value(Effect.andThen(importAll, drained), {
@@ -106,7 +106,7 @@ await test("another embedding model in the settings makes every passage again, i
   assert.equal(after.meaning.embedded, before.meaning.passages);
 });
 
-await test("a router that answers in another model on its own leaves the index as it is", async () => {
+test("a router that answers in another model on its own leaves the index as it is", async () => {
   const folder = dataDir();
   offer(chats());
   const before = await value(Effect.andThen(importAll, drained), {
@@ -131,7 +131,7 @@ await test("a router that answers in another model on its own leaves the index a
   assert.ok(after.meaning.embedded > 0);
 });
 
-await test("pages of words and meaning ranked together never repeat or drop a hit", async () => {
+test("pages of words and meaning ranked together never repeat or drop a hit", async () => {
   const folder = dataDir();
   offer(chats());
   const { all, pages } = await value(
@@ -172,7 +172,7 @@ const walk = (query: string, limit: number, pages: number) =>
     }))
   );
 
-await test("words and meaning ranked together page to the deepest offset alike, whatever the page size", async () => {
+test("words and meaning ranked together page to the deepest offset alike, whatever the page size", async () => {
   const folder = dataDir();
   offer(lanterns(600));
   const { fifties, thirties } = await value(

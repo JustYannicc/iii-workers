@@ -1,10 +1,10 @@
 // What no function can do has a function that says so, and where a person does it instead; and a
 // backend takes act and reach from the layer alone.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Schema } from "effect";
 import { call, defineFunction, implement } from "iii-effect";
+import { test } from "vitest";
 
 import {
   confirmPlayed,
@@ -21,7 +21,7 @@ import { providerContracts } from "../src/contracts/provider.ts";
 import { withHome } from "../src/testing.ts";
 import { fakeBackend } from "./fake-backend.ts";
 
-await test("each thing no function can do refuses with NotPossible, why and where instead", async () => {
+test("each thing no function can do refuses with NotPossible, why and where instead", async () => {
   const { fake, live } = fakeBackend("fake");
   const { run } = withHome(live);
   const outcomes = await Promise.all([
@@ -70,7 +70,7 @@ const aroundLive = implement(around, ({ reach }) =>
     : call(direct.act, unlock).pipe(Effect.as({ ran: true }))
 );
 
-await test("a backend's act and reach refuse any caller but the layer", async () => {
+test("a backend's act and reach refuse any caller but the layer", async () => {
   const { fake, live } = fakeBackend("fake");
   const { run } = withHome([...live, aroundLive], { workerName: "stranger" });
   const [around1, around2, fromNowhere] = await Promise.all([

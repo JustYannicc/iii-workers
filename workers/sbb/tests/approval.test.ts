@@ -2,12 +2,12 @@
 // which account and how much, and without a signed-in session a call stops before the person's
 // approval is spent.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
 import { call, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import {
@@ -51,7 +51,7 @@ const purchase = {
   travellers: [],
 };
 
-await test("what spends or sends in the person's name is marked so", () => {
+test("what spends or sends in the person's name is marked so", () => {
   assert.equal(buyTicket.onBehalf, "spends");
   assert.equal(buyParking.onBehalf, "spends");
   assert.equal(easyRideCheckIn.onBehalf, "spends");
@@ -60,7 +60,7 @@ await test("what spends or sends in the person's name is marked so", () => {
   assert.equal(reportLostProperty.onBehalf, "sends");
 });
 
-await test("an approved purchase without a signed-in session stops before the approval is spent", async () => {
+test("an approved purchase without a signed-in session stops before the approval is spent", async () => {
   gate.clear();
   gate.allow(buyTicket, purchase, "s_1");
   const result = await run(
@@ -74,7 +74,7 @@ await test("an approved purchase without a signed-in session stops before the ap
   assert.equal(gate.size, 1);
 });
 
-await test("the person reads what, from which account and for how much", async () => {
+test("the person reads what, from which account and for how much", async () => {
   const bought = await run(
     call(describeTicketPurchase, { arguments: purchase })
   );

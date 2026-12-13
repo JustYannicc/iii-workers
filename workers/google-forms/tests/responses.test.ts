@@ -1,10 +1,10 @@
 // Reading a form's answers: what is asked of Google, how its answers keyed by question become a
 // list, and that the wide event never carries an answer or an address.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import { getResponse, listResponses } from "../src/contracts.ts";
 import { forms, watched } from "./harness.ts";
@@ -35,7 +35,7 @@ const RESPONSE = {
   totalScore: 2,
 };
 
-await test("one response's answers become a list by question, with text, files and grades", async () => {
+test("one response's answers become a list by question, with text, files and grades", async () => {
   const { run, sent } = forms({ body: RESPONSE, status: 200 });
   const result = await run(call(getResponse, { form_id: "f1", id: "r1" }));
   assert.equal(sent[0]?.path, "/v1/forms/f1/responses/r1");
@@ -67,7 +67,7 @@ await test("one response's answers become a list by question, with text, files a
   });
 });
 
-await test("listing asks for the answers after a time, a page at a time", async () => {
+test("listing asks for the answers after a time, a page at a time", async () => {
   const { run, sent } = forms();
   const base = { account: "r", form_id: "r-party" };
   const first = await run(call(listResponses, { ...base, limit: 1 }));
@@ -113,7 +113,7 @@ await test("listing asks for the answers after a time, a page at a time", async 
   assert.deepEqual(none.success, { next_page_token: null, responses: [] });
 });
 
-await test("a graded answer Google leaves empty is wrong and worth 0; one without a grade was not graded", async () => {
+test("a graded answer Google leaves empty is wrong and worth 0; one without a grade was not graded", async () => {
   const { run } = forms({
     body: {
       answers: {
@@ -145,7 +145,7 @@ await test("a graded answer Google leaves empty is wrong and worth 0; one withou
   );
 });
 
-await test("a time that is not UTC, or an id that would change the address, is refused before anything is sent", async () => {
+test("a time that is not UTC, or an id that would change the address, is refused before anything is sent", async () => {
   const { run, sent } = forms();
   const results = [
     await run(
@@ -162,7 +162,7 @@ await test("a time that is not UTC, or an id that would change the address, is r
 
 const isList = (event: object) => "google-forms" in event;
 
-await test("the wide event counts the answers and names the form, never what anyone answered", async () => {
+test("the wide event counts the answers and names the form, never what anyone answered", async () => {
   const { events, run } = watched(() => ({
     body: { responses: [RESPONSE] },
     status: 200,

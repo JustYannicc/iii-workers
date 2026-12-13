@@ -1,9 +1,9 @@
 // The feeds: a public calendar's through iii's web worker; the person's own through connect, which
 // adds the link's key, as the watcher reads it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { calendarEvents, check, FeedUnavailable } from "../src/contracts.ts";
 import { ics, luma, ok, text } from "./fixtures.ts";
@@ -18,7 +18,7 @@ const upcoming = ics([
   },
 ]);
 
-await test("a calendar's public feed is read through the web worker, no account involved", async () => {
+test("a calendar's public feed is read through the web worker, no account involved", async () => {
   const { fetched, run, sent } = luma(text(""), {
     web: () => ({ body: upcoming, status: 200 }),
   });
@@ -32,7 +32,7 @@ await test("a calendar's public feed is read through the web worker, no account 
   assert.equal(result.success.events[0]?.location, "Main Hall");
 });
 
-await test("a feed Luma will not give, or a web worker that is away, is FeedUnavailable", async () => {
+test("a feed Luma will not give, or a web worker that is away, is FeedUnavailable", async () => {
   const missing = luma(text(""), {
     web: () => ({ body: "nope", status: 404 }),
   });
@@ -50,7 +50,7 @@ await test("a feed Luma will not give, or a web worker that is away, is FeedUnav
   assert.ok(down._tag === "Failure" && down.failure instanceof FeedUnavailable);
 });
 
-await test("an answer that is not a calendar is FeedUnavailable, never an empty list", async () => {
+test("an answer that is not a calendar is FeedUnavailable, never an empty list", async () => {
   const { run } = luma(text(""), { web: () => ({ body: "", status: 200 }) });
   const empty = await run(call(calendarEvents, { calendar_id: "cal-Abc123" }));
   assert.ok(
@@ -58,7 +58,7 @@ await test("an answer that is not a calendar is FeedUnavailable, never an empty 
   );
 });
 
-await test("the person's feed goes through connect as luma-feed, and a page that is not a calendar is skipped", async () => {
+test("the person's feed goes through connect as luma-feed, and a page that is not a calendar is skipped", async () => {
   const { run, sent } = luma((request) =>
     request.path === "/ics/get"
       ? text("<html>Checking your browser</html>")

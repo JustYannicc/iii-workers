@@ -3,13 +3,13 @@
 // anything was sent; a signed-in request that gets no answer counts as lost. web-sessions and the
 // tailscale route are stand-ins served on the test layer.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Fiber, Layer } from "effect";
 import type { Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 import {
   json,
   NeedsPerson,
@@ -117,7 +117,7 @@ const worker = (stand: Stand) => {
   return { calls, registered, run };
 };
 
-await test("ASVZ's description carries its token only as a derived credential, and is not registered", async () => {
+test("ASVZ's description carries its token only as a derived credential, and is not registered", async () => {
   const { site } = asvzSite;
   assert.equal(site.id, "asvz");
   assert.deepEqual(
@@ -163,7 +163,7 @@ const member = (made: typeof json.input.Type): Answered => {
 const glob = (pattern: string) =>
   new RegExp(`^${pattern.replaceAll("*", "[^/]+")}$`, "u");
 
-await test("each of the twelve signed-in calls requires the exit-node route", async () => {
+test("each of the twelve signed-in calls requires the exit-node route", async () => {
   const { calls, run } = worker({ answer: member });
   const account = "personal";
   const made: Effect.Effect<unknown, unknown, IIIWorker>[] = [
@@ -199,7 +199,7 @@ await test("each of the twelve signed-in calls requires the exit-node route", as
   assert.equal(endpoints.length, 12);
 });
 
-await test("unregistered, web-sessions knows no ASVZ: a signed-in call says so, and nothing was sent", async () => {
+test("unregistered, web-sessions knows no ASVZ: a signed-in call says so, and nothing was sent", async () => {
   const { run } = worker({
     answer: () => Effect.fail(new UnknownSite({ site: "asvz" })),
   });
@@ -211,7 +211,7 @@ await test("unregistered, web-sessions knows no ASVZ: a signed-in call says so, 
   assert.match(result.failure.reason, /not registered with web-sessions/u);
 });
 
-await test("a signed-in read goes to web-sessions as the account, on the API's path", async () => {
+test("a signed-in read goes to web-sessions as the account, on the API's path", async () => {
   const { calls, run } = worker({});
   const result = await run(
     call(listEnrolments, { account: "personal", when: "coming" })
@@ -223,7 +223,7 @@ await test("a signed-in read goes to web-sessions as the account, on the API's p
   assert.equal(calls[0]?.path, "/tn-api/api/Enrollments");
 });
 
-await test("web-sessions' failures say whether anything reached ASVZ", async () => {
+test("web-sessions' failures say whether anything reached ASVZ", async () => {
   const cases = [
     [
       new NeedsPerson({
@@ -270,7 +270,7 @@ await test("web-sessions' failures say whether anything reached ASVZ", async () 
   }
 });
 
-await test("an enrolment turned away for its pace may have been ASVZ's 429: it is read back, never reported refused", async () => {
+test("an enrolment turned away for its pace may have been ASVZ's 429: it is read back, never reported refused", async () => {
   // Not enrolled before or after: ASVZ answers 404, as its app reads it.
   const { calls, run } = worker({
     answer: (made) =>
@@ -295,7 +295,7 @@ await test("an enrolment turned away for its pace may have been ASVZ's 429: it i
   );
 });
 
-await test("an enrolment web-sessions refused before sending says nothing was sent, and is not read back", async () => {
+test("an enrolment web-sessions refused before sending says nothing was sent, and is not read back", async () => {
   const { calls, run } = worker({
     answer: (made) =>
       made.method === "POST"
@@ -346,7 +346,7 @@ const silent = async <A, E>(made: Effect.Effect<A, E, IIIWorker>) => {
   );
 };
 
-await test("a signed-in request with no answer counts as lost after 45 seconds; a change says it may have happened", async () => {
+test("a signed-in request with no answer counts as lost after 45 seconds; a change says it may have happened", async () => {
   const read = await silent(call(listEnrolments, { account: "personal" }));
   assert.ok(
     read._tag === "Failure" && read.failure instanceof AsvzUnavailable,

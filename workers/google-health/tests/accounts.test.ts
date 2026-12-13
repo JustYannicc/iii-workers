@@ -2,13 +2,13 @@
 // (drainPull from health/testing): one account per answer, each named, each from its own place in
 // the cursor; an account waiting for a person passed over while others can be read.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { Sent } from "connect/testing";
 import { Effect } from "effect";
 import { PullRefused } from "health/contracts";
 import { drainPull } from "health/testing";
 import { call, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import { answerHealth, notLinked } from "../live/fake-api.ts";
 import type { HealthData } from "../live/fake-api.ts";
@@ -34,7 +34,7 @@ const byAccount =
 
 const TWO = [account("partner"), account("personal")];
 
-await test("two accounts are pulled one at a time, each answer naming its account, until both are done", async () => {
+test("two accounts are pulled one at a time, each answer naming its account, until both are done", async () => {
   const { run, sent } = standIn(
     {},
     { requestsPerPull: 250 },
@@ -88,7 +88,7 @@ await test("two accounts are pulled one at a time, each answer naming its accoun
   );
 });
 
-await test("an account waiting for a person is passed over, and the others are read", async () => {
+test("an account waiting for a person is passed over, and the others are read", async () => {
   const { run, sent } = standIn(
     {},
     { requestsPerPull: 250 },
@@ -109,7 +109,7 @@ await test("an account waiting for a person is passed over, and the others are r
   assert.ok(sent.every((each) => each.account === "personal"));
 });
 
-await test("when every account waits for a person the pull is refused with the first one's link", async () => {
+test("when every account waits for a person the pull is refused with the first one's link", async () => {
   const { run } = standIn({}, {}, undefined, [
     account("personal", { status: "needs_sign_in" }),
   ]);
@@ -121,7 +121,7 @@ await test("when every account waits for a person the pull is refused with the f
   );
 });
 
-await test("an account Google refuses is tried again next round, and the other is still read", async () => {
+test("an account Google refuses is tried again next round, and the other is still read", async () => {
   const { run } = standIn(
     {},
     { requestsPerPull: 250 },
@@ -144,7 +144,7 @@ await test("an account Google refuses is tried again next round, and the other i
   assert.equal(readCursor(drained.success.cursor)?.accounts.partner, undefined);
 });
 
-await test("an account passed over is on the wide event as its place among the ready, not its name again", async () => {
+test("an account passed over is on the wide event as its place among the ready, not its name again", async () => {
   const { events, run } = watched(mine, { requestsPerPull: 250 }, TWO, (sent) =>
     sent.account === "partner" ? notLinked : undefined
   );
@@ -164,7 +164,7 @@ await test("an account passed over is on the wide event as its place among the r
   assert.doesNotMatch(text, /"passed_over":"/u);
 });
 
-await test("with one account, Google's refusal is the pull's, with the link to set Google Health up", async () => {
+test("with one account, Google's refusal is the pull's, with the link to set Google Health up", async () => {
   const { run } = standIn({ notLinked: true });
   const result = await run(call(pull, {}));
   assert.ok(result._tag === "Failure" && result.failure instanceof PullRefused);
@@ -174,7 +174,7 @@ await test("with one account, Google's refusal is the pull's, with the link to s
   );
 });
 
-await test("with no account listed the default is asked, and the answer names the account connect used", async () => {
+test("with no account listed the default is asked, and the answer names the account connect used", async () => {
   const { run, sent } = standIn(mine, { requestsPerPull: 250 }, undefined, []);
   const result = await run(call(pull, {}));
   assert.ok(result._tag === "Success", JSON.stringify(result));

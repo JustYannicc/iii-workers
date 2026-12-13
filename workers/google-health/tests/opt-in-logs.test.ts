@@ -3,10 +3,10 @@
 // mindfulness session). Deleting, editing and changing settings refuse: this worker has not run
 // them against a real account.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { asSent } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { PROFILE, SETTINGS } from "../live/opt-in-shapes.ts";
 import { deletePoints, editPoint, setSettings } from "../src/contracts.ts";
@@ -24,7 +24,7 @@ const MOMENT = {
   startUtcOffset: "3600s",
 };
 
-await test("each log's request has its type's path, write-only scope and shape", () => {
+test("each log's request has its type's path, write-only scope and shape", () => {
   const cases = [
     {
       body: {
@@ -171,7 +171,7 @@ await test("each log's request has its type's path, write-only scope and shape",
   }
 });
 
-await test("deleting, editing and changing settings refuse, and send nothing", async () => {
+test("deleting, editing and changing settings refuse, and send nothing", async () => {
   const cases = [
     { contract: deletePoints, route: /deletes the record/u },
     { contract: editPoint, route: /edits the record/u },

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Deferred, Effect, Layer, Result } from "effect";
 import { call, implement, serve, testLayer } from "iii-effect";
+import { test } from "vitest";
+import type { TestContext } from "vitest";
 
 import {
   captions,
@@ -64,7 +64,7 @@ const until = async <T>(
   return await until(look, what, deadline);
 };
 
-await test("a YouTube video's transcript is its written captions; asking again does nothing again", async (t) => {
+test("a YouTube video's transcript is its written captions; asking again does nothing again", async (t) => {
   const world = await makeWorld(t, { program: withCaptions });
   const answer = done(await world.ask(call(transcript, { link: VIDEO })));
   assert.equal(answer.source, "captions");
@@ -92,7 +92,7 @@ await test("a YouTube video's transcript is its written captions; asking again d
   );
 });
 
-await test("captions and details are their own functions, and need no speech", async (t) => {
+test("captions and details are their own functions, and need no speech", async (t) => {
   const world = await makeWorld(t, { program: withCaptions });
   const said = done(await world.ask(call(captions, { link: VIDEO })));
   assert.equal(said.segments[0]?.text, "here we are");
@@ -128,7 +128,7 @@ const speaking = (program: string, args: readonly string[]) => {
   return program === "cat" ? ran(WHISPER) : ran();
 };
 
-await test("without captions the audio is put into words, and the answer warns so", async (t) => {
+test("without captions the audio is put into words, and the answer warns so", async (t) => {
   const world = await makeWorld(t, { program: speaking });
   const answer = done(await world.ask(call(transcript, { link: VIDEO })));
   assert.equal(answer.source, "speech");
@@ -150,7 +150,7 @@ await test("without captions the audio is put into words, and the answer warns s
   );
 });
 
-await test("a video that cannot be had fails with the site's words, or with what it is", async (t) => {
+test("a video that cannot be had fails with the site's words, or with what it is", async (t) => {
   const refused = await makeWorld(t, {
     program: () => ran("", false, "Sign in to confirm you're not a bot"),
   });
@@ -182,7 +182,7 @@ await test("a video that cannot be had fails with the site's words, or with what
   assert.equal(page.calls.sessions, 1);
 });
 
-await test("a job that takes longer than the caller waits answers working, and is joined", async (t) => {
+test("a job that takes longer than the caller waits answers working, and is joined", async (t) => {
   // yt-dlp answers only when the test lets it: no call here depends on how fast anything runs.
   const held = Effect.runSync(Deferred.make<null>());
   const world = await makeWorld(t, {
@@ -228,7 +228,7 @@ const downloading =
     return ran();
   };
 
-await test("a download lands in storage, and is answered again while it is there", async (t) => {
+test("a download lands in storage, and is answered again while it is there", async (t) => {
   const world = await makeWorld(t, {
     program: downloading("/work/download.mp4"),
   });
@@ -264,7 +264,7 @@ await test("a download lands in storage, and is answered again while it is there
   assert.equal(world.calls.sessions, 2);
 });
 
-await test("a stored file is put into words; a missing one is not_found", async (t) => {
+test("a stored file is put into words; a missing one is not_found", async (t) => {
   const stored = new Map([["media/notes/call.m4a", Buffer.from("sound")]]);
   const world = await makeWorld(t, {
     program: (program) => {
@@ -294,7 +294,7 @@ await test("a stored file is put into words; a missing one is not_found", async 
   assert.equal(missing.reason, "not_found");
 });
 
-await test("status says what is missing: the image, or the storage worker", async (t) => {
+test("status says what is missing: the image, or the storage worker", async (t) => {
   const ready = await makeWorld(t);
   const all = await ready.ask(call(status, {}));
   assert.ok(all._tag === "Success");
@@ -321,7 +321,7 @@ await test("status says what is missing: the image, or the storage worker", asyn
   );
 });
 
-await test("a download that left only a part, or a link, is not handed out", async (t) => {
+test("a download that left only a part, or a link, is not handed out", async (t) => {
   // The video part was over the limit: yt-dlp kept the audio part and named no finished file.
   const part = await makeWorld(t, { program: downloading(null) });
   const skipped = failure(
@@ -349,7 +349,7 @@ await test("a download that left only a part, or a link, is not handed out", asy
   assert.equal(linked.stored?.size, 0);
 });
 
-await test("a title of emoji is cut by characters for the file name", async (t) => {
+test("a title of emoji is cut by characters for the file name", async (t) => {
   const world = await makeWorld(t, {
     program: downloading("/work/download.mp4", {
       ...DETAILS,
@@ -363,7 +363,7 @@ await test("a title of emoji is cut by characters for the file name", async (t) 
   assert.equal(got.name.isWellFormed(), true);
 });
 
-await test("the speech model is told a language only when it knows it", async (t) => {
+test("the speech model is told a language only when it knows it", async (t) => {
   const asked = async (language: string) => {
     const world = await makeWorld(t, { program: speaking });
     done(await world.ask(call(transcript, { language, link: VIDEO })));
@@ -386,7 +386,7 @@ await test("the speech model is told a language only when it knows it", async (t
   );
 });
 
-await test("a transcript takes a link or a file in an allowed bucket, one of them", async (t) => {
+test("a transcript takes a link or a file in an allowed bucket, one of them", async (t) => {
   const world = await makeWorld(t, { program: withCaptions });
   const both = failure(
     await world.ask(
@@ -412,7 +412,7 @@ const SOMEWHERE = "http://203.0.113.7";
 // check-public: allow-next-line a loopback address, every machine's own
 const LOOPBACK_VIDEO = "http://127.0.0.1/video.mp4";
 
-await test("a link that redirects to this host or a private network is refused before any container starts", async (t) => {
+test("a link that redirects to this host or a private network is refused before any container starts", async (t) => {
   const world = await makeWorld(t, {
     allowPrivateAddresses: false,
     program: withCaptions,
@@ -425,7 +425,7 @@ await test("a link that redirects to this host or a private network is refused b
   assert.equal(world.calls.sessions, 0);
 });
 
-await test("strict refuses a redirect to this host even where the host allows private addresses", async (t) => {
+test("strict refuses a redirect to this host even where the host allows private addresses", async (t) => {
   const world = await makeWorld(t, {
     allowPrivateAddresses: true,
     program: withCaptions,
@@ -438,7 +438,7 @@ await test("strict refuses a redirect to this host even where the host allows pr
   assert.equal(world.calls.sessions, 0);
 });
 
-await test("a link to this host or a private network is refused before any container starts", async (t) => {
+test("a link to this host or a private network is refused before any container starts", async (t) => {
   const world = await makeWorld(t, {
     allowPrivateAddresses: false,
     program: withCaptions,
@@ -451,7 +451,7 @@ await test("a link to this host or a private network is refused before any conta
   assert.equal(world.calls.sessions, 0);
 });
 
-await test("strict starts no job on a container network not held to the internet, though HEAD finds no redirect", async (t) => {
+test("strict starts no job on a container network not held to the internet, though HEAD finds no redirect", async (t) => {
   // HEAD answers 200 where GET, which yt-dlp sends from the container, would redirect to this
   // host: the worker's check cannot see that, so only the container's network can stop it.
   const loose = await makeWorld(t, {
@@ -482,7 +482,7 @@ const pasta = (options: string) => [`--network=pasta:${options}`];
 
 const ETH0 = { known: true, name: "eth0" } as const;
 
-await test("a container network is held to the internet only when it says so", () => {
+test("a container network is held to the internet only when it says so", () => {
   const held = [
     ["--network=none"],
     HELD,
@@ -536,7 +536,7 @@ await test("a container network is held to the internet only when it says so", (
   assert.equal(notHeld(["--network=none"], ETH0, true), null);
 });
 
-await test("the default route's interface is read from Linux's route table", () => {
+test("the default route's interface is read from Linux's route table", () => {
   const table = [
     "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT",
     "tailscale0\t0000FE64\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0",
@@ -546,7 +546,7 @@ await test("the default route's interface is read from Linux's route table", () 
   assert.equal(defaultRouteOf(""), null);
 });
 
-await test("every hop is a HEAD request through web::fetch: the worker opens no connection to a link itself", async () => {
+test("every hop is a HEAD request through web::fetch: the worker opens no connection to a link itself", async () => {
   const asked: (typeof webHead.input.Type)[] = [];
   const web = serve(
     implement(webHead, (input) =>
@@ -577,7 +577,7 @@ await test("every hop is a HEAD request through web::fetch: the worker opens no 
   );
 });
 
-await test("a hop web refuses is refused, not handed to the tools", async () => {
+test("a hop web refuses is refused, not handed to the tools", async () => {
   const web = serve(
     implement(webHead, () =>
       Effect.succeed({ error: "blocked_host", ok: false })
@@ -602,7 +602,7 @@ const siteWith = async (t: TestContext, web: "fetches" | "absent") => {
   return answer.success.abilities.find((each) => each.ability === "site");
 };
 
-await test("status says the media tools cannot reach sites when web is missing or fetches this host", async (t) => {
+test("status says the media tools cannot reach sites when web is missing or fetches this host", async (t) => {
   const open = await siteWith(t, "fetches");
   assert.equal(open?.ready, false);
   assert.match(open?.note ?? "", /allow_loopback/u);
@@ -611,7 +611,7 @@ await test("status says the media tools cannot reach sites when web is missing o
   assert.match(missing?.note ?? "", /web::fetch/u);
 });
 
-await test("the tools get the link as given once its redirects are checked, not where a HEAD led", async (t) => {
+test("the tools get the link as given once its redirects are checked, not where a HEAD led", async (t) => {
   const world = await makeWorld(t, {
     program: withCaptions,
     redirects: { [`${SOMEWHERE}/v`]: `${SOMEWHERE}/consent` },

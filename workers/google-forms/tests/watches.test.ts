@@ -1,8 +1,8 @@
 // Watches against the fake: one per account and event type on a form, renewed for seven days, deleted.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   createWatch,
@@ -15,7 +15,7 @@ import { forms } from "./harness.ts";
 
 const TOPIC = "projects/example-project/topics/form-events";
 
-await test("a watch is made on a topic, listed, renewed and deleted", async () => {
+test("a watch is made on a topic, listed, renewed and deleted", async () => {
   const { run, sent } = forms();
   const base = { account: "w", form_id: "w-party" };
   const made = await run(
@@ -72,7 +72,7 @@ await test("a watch is made on a topic, listed, renewed and deleted", async () =
   );
 });
 
-await test("a topic that is not a full Pub/Sub name, or a watch id Google would refuse, is refused before anything is sent", async () => {
+test("a topic that is not a full Pub/Sub name, or a watch id Google would refuse, is refused before anything is sent", async () => {
   const { run, sent } = forms();
   const results = [
     await run(

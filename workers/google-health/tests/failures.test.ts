@@ -1,12 +1,12 @@
 // What a person or the health layer learns when Google Health cannot answer, and what the wide
 // events keep: counts and types, never a value, a time, a device or a user id.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { SignInRequired } from "connect/contracts";
 import { Effect, Predicate } from "effect";
 import { PullRefused } from "health/contracts";
 import { call, eventText, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import { APPLE_HEALTH, heartRate, sleep, weight } from "../live/shapes.ts";
 import {
@@ -32,7 +32,7 @@ const data = {
   },
 };
 
-await test("an account without Google Health is refused with the link to set it up", async () => {
+test("an account without Google Health is refused with the link to set it up", async () => {
   const { run } = standIn({ notLinked: true });
   const pulled = await run(call(pull, {}));
   assert.ok(pulled._tag === "Failure" && pulled.failure instanceof PullRefused);
@@ -52,7 +52,7 @@ await test("an account without Google Health is refused with the link to set it 
   );
 });
 
-await test("a sign-in that needs a person reaches the layer with connect's link", async () => {
+test("a sign-in that needs a person reaches the layer with connect's link", async () => {
   const { run } = standIn(
     data,
     {},
@@ -85,7 +85,7 @@ const limited = {
   status: 429,
 };
 
-await test("Google's rate limit before anything was read refuses the pull and says how long to wait", async () => {
+test("Google's rate limit before anything was read refuses the pull and says how long to wait", async () => {
   const { run } = standIn(data, {}, () => limited);
   const result = await run(call(pull, {}));
   assert.ok(result._tag === "Failure" && result.failure instanceof PullRefused);
@@ -96,7 +96,7 @@ await test("Google's rate limit before anything was read refuses the pull and sa
   assert.equal(asked.failure.retry_after_seconds, 30);
 });
 
-await test("Google's rate limit after some pages keeps them, and the next pull goes on from there", async () => {
+test("Google's rate limit after some pages keeps them, and the next pull goes on from there", async () => {
   // A pass reads tomorrow, today, then yesterday, a request per type and a roll-up each day:
   // the limit comes at yesterday's heart-rate variability, after its heart rate.
   const day = PULLED.length + 1;
@@ -128,7 +128,7 @@ await test("Google's rate limit after some pages keeps them, and the next pull g
   assert.ok(after.success.records.some((each) => each.type === "sleep"));
 });
 
-await test("no wide event carries a value, a time, a device or a user id", async () => {
+test("no wide event carries a value, a time, a device or a user id", async () => {
   const { events, run } = watched(data, { requestsPerPull: 100 });
   const pulled = await run(call(pull, {}));
   assert.ok(pulled._tag === "Success");
@@ -159,7 +159,7 @@ await test("no wide event carries a value, a time, a device or a user id", async
   assert.deepEqual(counted?.types, { "heart-rate": 1, sleep: 1, weight: 1 });
 });
 
-await test("points that give no record are counted by why, never named", async () => {
+test("points that give no record are counted by why, never named", async () => {
   const unreadable = {
     points: {
       "heart-rate": [

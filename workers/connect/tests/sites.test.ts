@@ -1,9 +1,9 @@
 // A service whose address is each account's own, as a Zendesk subdomain or a self-hosted GitLab
 // is. Here two stand-in services on two ports of this machine are two sites: the port is the site.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Exit } from "effect";
+import { test } from "vitest";
 
 import { findAccount, onOf, services } from "../src/accounts.ts";
 import type { OAuthService } from "../src/contracts.ts";
@@ -56,7 +56,7 @@ const signIn = (account: string, site?: string) =>
     return yield* signIns.finish(at.consent(url));
   });
 
-await test("a description with {site} needs a site description, and every address it fills in must be safe", () => {
+test("a description with {site} needs a site description, and every address it fills in must be safe", () => {
   assert.equal(whyNot(desk), undefined);
   const { site: _site, ...siteless } = desk;
   assert.match(whyNot(siteless) ?? "", /go together/u);
@@ -112,7 +112,7 @@ await test("a description with {site} needs a site description, and every addres
   }
 });
 
-await test("each account signs in at its own site and is served there", async () => {
+test("each account signs in at its own site and is served there", async () => {
   first.person = { email: "ada@example.com", id: "u-1" };
   second.person = { email: "bo@example.com", id: "u-2" };
   const { close, run } = open(makeWorld());
@@ -151,7 +151,7 @@ await test("each account signs in at its own site and is served there", async ()
   );
 });
 
-await test("the same person at two sites is two accounts", async () => {
+test("the same person at two sites is two accounts", async () => {
   first.person = { email: "ada@example.com", id: "u-1" };
   second.person = { email: "ada@example.com", id: "u-1" };
   const { close, run } = open(makeWorld());
@@ -166,7 +166,7 @@ await test("the same person at two sites is two accounts", async () => {
   assert.ok(Exit.isSuccess(exit));
 });
 
-await test("a sign-in names a site that fits, and an account keeps the one it has", async () => {
+test("a sign-in names a site that fits, and an account keeps the one it has", async () => {
   first.person = { email: "ada@example.com", id: "u-1" };
   const { close, run } = open(makeWorld());
   const exit = await run(

@@ -1,9 +1,9 @@
 // The providers the watching layer finds, on connect's stand-in: what they ask YouTube for, what
 // they make of its answers, and how they fail. No engine, no connect, no YouTube.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 import { NotOffered, NotPossible, ServiceFailed } from "watching/backend";
 
 import { watching } from "../src/contracts.ts";
@@ -20,7 +20,7 @@ import {
   success,
 } from "./fixtures.ts";
 
-await test("lists are Liked videos, Watch later, and the person's playlists across pages", async () => {
+test("lists are Liked videos, Watch later, and the person's playlists across pages", async () => {
   const { run, sent } = standIn((request) =>
     ok(
       request.query?.pageToken === undefined
@@ -61,7 +61,7 @@ await test("lists are Liked videos, Watch later, and the person's playlists acro
   assert.equal(sent[1]?.query?.pageToken, "next");
 });
 
-await test("lists page by limit, with Liked and Watch later on the first page only, and name the default account", async () => {
+test("lists page by limit, with Liked and Watch later on the first page only, and name the default account", async () => {
   const { run, sent } = standIn((request) =>
     ok(
       page(
@@ -90,7 +90,7 @@ await test("lists page by limit, with Liked and Watch later on the first page on
   assert.ok(!second.lists.some(({ id }) => id === "LL"));
 });
 
-await test("a playlist's items carry when they were added, and length from the videos' details", async () => {
+test("a playlist's items carry when they were added, and length from the videos' details", async () => {
   const { run, sent } = standIn((request) =>
     resourceOf(request) === "playlistItems"
       ? ok(
@@ -146,7 +146,7 @@ await test("a playlist's items carry when they were added, and length from the v
   assert.equal(result.entries[1]?.item.live, true);
 });
 
-await test("Liked videos are read with myRating=like", async () => {
+test("Liked videos are read with myRating=like", async () => {
   const { run, sent } = standIn(() => ok(page([video("v9")])));
   const result = success(
     await run(call(watching.listItems, { limit: 5, list: "LL" }))
@@ -160,7 +160,7 @@ await test("Liked videos are read with myRating=like", async () => {
   assert.equal(result.next_cursor, null);
 });
 
-await test("Watch later and the history are refused with the web session route, without asking YouTube", async () => {
+test("Watch later and the history are refused with the web session route, without asking YouTube", async () => {
   const { run, sent } = standIn(() => ok(page([])));
   const refusals = await Promise.all(
     ["WL", "HL"].flatMap((list) => [
@@ -190,7 +190,7 @@ await test("Watch later and the history are refused with the web session route, 
   assert.deepEqual(sent, []);
 });
 
-await test("adding to a playlist inserts an entry as YouTube (changes)", async () => {
+test("adding to a playlist inserts an entry as YouTube (changes)", async () => {
   const { run, sent } = standIn((request) =>
     request.method === "GET" ? ok(page([])) : ok({ id: "new" })
   );
@@ -226,7 +226,7 @@ await test("adding to a playlist inserts an entry as YouTube (changes)", async (
   ]);
 });
 
-await test("adding a video already on the playlist leaves it there once", async () => {
+test("adding a video already on the playlist leaves it there once", async () => {
   const { run, sent } = standIn(ok(page([entry("e1", "v1")])));
   success(await run(call(watching.addToList, { item_id: "v1", list: "PL1" })));
   assert.deepEqual(
@@ -235,7 +235,7 @@ await test("adding a video already on the playlist leaves it there once", async 
   );
 });
 
-await test("removing from a playlist removes every entry of the video", async () => {
+test("removing from a playlist removes every entry of the video", async () => {
   const { run, sent } = standIn((request) =>
     request.method === "GET"
       ? ok(page([entry("e1", "v1"), entry("e7", "v1")]))
@@ -258,7 +258,7 @@ await test("removing from a playlist removes every entry of the video", async ()
   );
 });
 
-await test("liking or taking a like back through Liked videos is NotPossible: liking is youtube::videos::rate, on the person's approval", async () => {
+test("liking or taking a like back through Liked videos is NotPossible: liking is youtube::videos::rate, on the person's approval", async () => {
   const { run, sent } = standIn(noContent);
   const refused = await Promise.all([
     run(call(watching.addToList, { item_id: "v2", list: "LL" })),
@@ -272,7 +272,7 @@ await test("liking or taking a like back through Liked videos is NotPossible: li
   assert.deepEqual(sent, []);
 });
 
-await test("removing a video that is not on the playlist is not_found, and nothing is deleted", async () => {
+test("removing a video that is not on the playlist is not_found, and nothing is deleted", async () => {
   const { run, sent } = standIn(() => ok(page([])));
   const refused = failure(
     await run(call(watching.removeFromList, { item_id: "v1", list: "PL1" }))
@@ -282,7 +282,7 @@ await test("removing a video that is not on the playlist is not_found, and nothi
   assert.equal(sent.length, 1);
 });
 
-await test("a list id that names something every object has is still just a playlist", async () => {
+test("a list id that names something every object has is still just a playlist", async () => {
   const { run, sent } = standIn(() => ok(page([])));
   const result = success(
     await run(call(watching.listItems, { list: "constructor" }))

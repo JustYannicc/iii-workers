@@ -1,8 +1,8 @@
 // What keeps a person's choices safe, and how a refused role and a production name are judged.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { SCOPE } from "../src/choices.ts";
 import {
@@ -14,7 +14,7 @@ import {
 import { namedProduction } from "../src/settings.ts";
 import { rpc, standIn } from "./stand-in.ts";
 
-await test("production words count as words of their own, camelCase included", () => {
+test("production words count as words of their own, camelCase included", () => {
   const words = ["prod", "production"];
   for (const name of [
     "shop-prod",
@@ -30,7 +30,7 @@ await test("production words count as words of their own, camelCase included", (
   }
 });
 
-await test("a refused role is the access check's answer, not its failure", async () => {
+test("a refused role is the access check's answer, not its failure", async () => {
   const { run } = standIn({ listRefused: true });
   const result = await run(
     call(checkAccess, { aws_account: "Sandbox", role: "Admin" })
@@ -40,7 +40,7 @@ await test("a refused role is the access check's answer, not its failure", async
   assert.match(result.success.text.join(" "), /AccessDenied/u);
 });
 
-await test("saved choices that do not read are refused, never overwritten", async () => {
+test("saved choices that do not read are refused, never overwritten", async () => {
   const { run, state } = standIn();
   state("state::set", {
     key: "choices/work",
@@ -62,7 +62,7 @@ await test("saved choices that do not read are refused, never overwritten", asyn
   });
 });
 
-await test("an access check lists the role's tools over a signed session and runs none", async () => {
+test("an access check lists the role's tools over a signed session and runs none", async () => {
   const { run, sent } = standIn();
   const result = await run(
     call(checkAccess, { aws_account: "Sandbox", role: "Admin" })

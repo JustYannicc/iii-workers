@@ -3,7 +3,6 @@
 // Served behind the rules' guard, a call they hold never runs; one they let through refuses even
 // with the person's exact allow, which stays unspent.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Option, Schema } from "effect";
 import type { WideEvent } from "evlog";
@@ -16,6 +15,7 @@ import {
   testLayer,
 } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import {
@@ -100,12 +100,12 @@ const attempt = async (decision: Decision) => {
   return { event, failure, gate, ran };
 };
 
-await test("following is marked as acting where others see it, and says why it refuses", () => {
+test("following is marked as acting where others see it, and says why it refuses", () => {
   assert.equal(setFollowing.onBehalf, "sends");
   assert.ok((setFollowing.refuses ?? "").trim() !== "");
 });
 
-await test("a follow the rules hold never runs", async () => {
+test("a follow the rules hold never runs", async () => {
   const { failure, gate, ran } = await attempt(HOLD);
   assert.ok(failure instanceof CallFailed);
   assert.equal(failure.code, "held");
@@ -113,7 +113,7 @@ await test("a follow the rules hold never runs", async () => {
   assert.deepEqual(ran, ["rules::decide", setFollowing.id]);
 });
 
-await test("a follow the rules let through refuses with NotOffered, and the person's allow stays unspent", async () => {
+test("a follow the rules let through refuses with NotOffered, and the person's allow stays unspent", async () => {
   const { failure, gate, ran } = await attempt(CONTINUE);
   assert.ok(failure instanceof NotOffered);
   assert.deepEqual(
@@ -133,7 +133,7 @@ await test("a follow the rules let through refuses with NotOffered, and the pers
   assert.deepEqual(ran, ["rules::decide", setFollowing.id]);
 });
 
-await test("a refused follow says on its wide event what it refused, for which account, with the podcasts setting", async () => {
+test("a refused follow says on its wide event what it refused, for which account, with the podcasts setting", async () => {
   const { event, failure } = await attempt(CONTINUE);
   assert.ok(failure instanceof NotOffered);
   assert.deepEqual(event?.nebula, {
@@ -144,7 +144,7 @@ await test("a refused follow says on its wide event what it refused, for which a
   assert.equal(event?.refused, setFollowing.refuses);
 });
 
-await test("the person approving reads what, which channel and which account", async () => {
+test("the person approving reads what, which channel and which account", async () => {
   const worker = serve(describeFollowingLive).pipe(
     Layer.provideMerge(testLayer({ name: manifest.name }))
   );

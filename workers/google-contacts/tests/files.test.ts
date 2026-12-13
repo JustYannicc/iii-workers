@@ -1,11 +1,11 @@
 // Export and import around the formats: what is read and created through the API.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Predicate } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { exportPeople, importPeople } from "../src/contracts.ts";
 import { DETAIL_FIELDS } from "../src/person.ts";
@@ -69,7 +69,7 @@ const google = (sent: Sent): Answer => {
   return { body: { connections: [ada, alan] }, status: 200 };
 };
 
-await test("exporting reads every contact in full and answers the file, only a label's contacts when asked", async () => {
+test("exporting reads every contact in full and answers the file, only a label's contacts when asked", async () => {
   const { run, sent } = withConnect(functions(), google);
   const all = await run(call(exportPeople, { format: "vcard" }));
   const friends = await run(
@@ -93,7 +93,7 @@ await test("exporting reads every contact in full and answers the file, only a l
   assert.match(friends.success.text, /Friends/u);
 });
 
-await test("importing creates each contact under a new label, in batches of 200", async () => {
+test("importing creates each contact under a new label, in batches of 200", async () => {
   const { run, sent } = withConnect(functions(), google);
   const cards = Array.from(
     { length: 201 },
@@ -136,7 +136,7 @@ await test("importing creates each contact under a new label, in batches of 200"
   assert.equal(result.success.stopped, null);
 });
 
-await test("a file with no contact in it creates nothing, not even a label", async () => {
+test("a file with no contact in it creates nothing, not even a label", async () => {
   const { run, sent } = withConnect(functions(), google);
   const result = await run(
     call(importPeople, { format: "csv", text: "First Name,Last Name\r\n" })
@@ -147,7 +147,7 @@ await test("a file with no contact in it creates nothing, not even a label", asy
   assert.equal(sent.length, 0);
 });
 
-await test("an import Google refuses part way answers what was created and where it stopped, and goes on from there", async () => {
+test("an import Google refuses part way answers what was created and where it stopped, and goes on from there", async () => {
   let refuseSecond = true;
   const { run, sent } = withConnect(functions(), (asked) => {
     if (asked.path === "/v1/people:batchCreateContacts") {

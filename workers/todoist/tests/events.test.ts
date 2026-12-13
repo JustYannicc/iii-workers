@@ -1,13 +1,13 @@
 // The task event's poll against a stand-in for connect: what it asks Todoist's sync endpoint, and
 // which changes it reports. No engine and no Todoist.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
 import { Layer, Schema } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import { PollFailed } from "iii-effect-adapters/changes";
+import { test } from "vitest";
 
 import { TaskChange } from "../src/contracts.ts";
 import { pollTasks } from "../src/events.ts";
@@ -58,7 +58,7 @@ const poll = (
   };
 };
 
-await test("the first poll asks for every task once and reports nothing: it starts from now", async () => {
+test("the first poll asks for every task once and reports nothing: it starts from now", async () => {
   const { result, sent } = poll(
     () => ({
       body: {
@@ -86,7 +86,7 @@ await test("the first poll asks for every task once and reports nothing: it star
   );
 });
 
-await test("a later poll sends the stored token and reports each task's change by id, without its content", async () => {
+test("a later poll sends the stored token and reports each task's change by id, without its content", async () => {
   const { result, sent } = poll(
     () => ({
       body: {
@@ -161,7 +161,7 @@ await test("a later poll sends the stored token and reports each task's change b
   assert.equal(tokenOf(done.success.cursor), "tok-2");
 });
 
-await test("Todoist refusing the sync fails the poll, so the loop backs off and the token stays", async () => {
+test("Todoist refusing the sync fails the poll, so the loop backs off and the token stays", async () => {
   const { result } = poll(
     () => ({ body: { error: "Too many requests" }, status: 429 }),
     cursor("tok-1"),
@@ -183,7 +183,7 @@ const fullAnswer = () => ({
   status: 200,
 });
 
-await test("a cursor of another account, or a full answer to a token, starts again from now", async () => {
+test("a cursor of another account, or a full answer to a token, starts again from now", async () => {
   const other = poll(fullAnswer, cursor("tok-1", "personal"), DEFAULTS);
   const switched = await other.result;
   assert.ok(switched._tag === "Success");
@@ -200,7 +200,7 @@ await test("a cursor of another account, or a full answer to a token, starts aga
   assert.equal(tokenOf(full.success.cursor), "tok-9");
 });
 
-await test("a task added and completed between two polls arrives once, as completed", async () => {
+test("a task added and completed between two polls arrives once, as completed", async () => {
   const { result } = poll(
     () => ({
       body: {
@@ -244,7 +244,7 @@ const oneChange = () => ({
   status: 200,
 });
 
-await test("one change has one id whichever token it came after, so two copies raise it once", async () => {
+test("one change has one id whichever token it came after, so two copies raise it once", async () => {
   const [one, two] = await Promise.all([
     poll(oneChange, cursor("tok-1"), DEFAULTS).result,
     poll(oneChange, cursor("tok-2"), DEFAULTS).result,
@@ -256,7 +256,7 @@ await test("one change has one id whichever token it came after, so two copies r
   );
 });
 
-await test("a task Todoist gives no time for is said as unreadable, not raised", async () => {
+test("a task Todoist gives no time for is said as unreadable, not raised", async () => {
   const done = await poll(
     () => ({
       body: {

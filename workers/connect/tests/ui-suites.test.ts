@@ -1,7 +1,8 @@
 // What the console page shows and what each click does, from a made-up snapshot: suites by name,
 // accounts with their state, and which clicks connect builds a link for and which open the page.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import type { AccountEvent } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
@@ -24,7 +25,7 @@ const suite = (id: string): SuiteRow => {
   return found;
 };
 
-await test("only suites of listed services show, by name, an account of none left out", () => {
+test("only suites of listed services show, by name, an account of none left out", () => {
   assert.deepEqual(
     suites.map((each) => each.name),
     ["Google", "Notes", "Todoist", "Zendesk"]
@@ -35,7 +36,7 @@ await test("only suites of listed services show, by name, an account of none lef
   );
 });
 
-await test("a suite's accounts: the default first, with their state and why one needs a person", () => {
+test("a suite's accounts: the default first, with their state and why one needs a person", () => {
   const google = suite("google");
   assert.deepEqual(
     google.accounts.map((row) => [row.account, row.isDefault, row.needsPerson]),
@@ -48,7 +49,7 @@ await test("a suite's accounts: the default first, with their state and why one 
   assert.deepEqual(google.accounts[0]?.on, ["Gmail", "Google Drive"]);
 });
 
-await test("reconnecting an account opens its own sign-in link on the published page", () => {
+test("reconnecting an account opens its own sign-in link on the published page", () => {
   assert.deepEqual(suite("todoist").accounts[0]?.again, {
     account: "main",
     kind: "page",
@@ -56,7 +57,7 @@ await test("reconnecting an account opens its own sign-in link on the published 
   });
 });
 
-await test("connecting a sign-in asks connect for the link; a key or a site goes to the page, which asks", () => {
+test("connecting a sign-in asks connect for the link; a key or a site goes to the page, which asks", () => {
   assert.deepEqual(suite("todoist").connect, {
     input: { service: "todoist" },
     kind: "sign-in",
@@ -74,7 +75,7 @@ await test("connecting a sign-in asks connect for the link; a key or a site goes
   assert.equal(suite("zendesk").canName, false);
 });
 
-await test("a service of the suite an account lacks is one click to turn on, for that account", () => {
+test("a service of the suite an account lacks is one click to turn on, for that account", () => {
   const work = suite("google").accounts.find((row) => row.account === "work");
   assert.deepEqual(work?.turnOn, [
     {
@@ -88,7 +89,7 @@ await test("a service of the suite an account lacks is one click to turn on, for
   ]);
 });
 
-await test("a key's account picks its key again on the page", () => {
+test("a key's account picks its key again on the page", () => {
   const keyed: Account = {
     account: "main",
     connected_at: "2026-02-01T00:00:00Z",
@@ -112,7 +113,7 @@ await test("a key's account picks its key again on the page", () => {
   });
 });
 
-await test("a site used through its own pages connects and reconnects like a sign-in", () => {
+test("a site used through its own pages connects and reconnects like a sign-in", () => {
   const web = suitesOf(
     [
       {
@@ -134,7 +135,7 @@ await test("a site used through its own pages connects and reconnects like a sig
   assert.equal(web[0]?.canName, true);
 });
 
-await test("a suite needs an app only while the instance has none for it; a key is given here when nothing else is asked", () => {
+test("a suite needs an app only while the instance has none for it; a key is given here when nothing else is asked", () => {
   const withApps = suitesOf(sample.services, sample.accounts, sample.clients);
   const of = (id: string) => withApps.find((each) => each.id === id);
   // Zendesk's app is per site: where to register it, and that the site is asked for.
@@ -151,7 +152,7 @@ await test("a suite needs an app only while the instance has none for it; a key 
   assert.equal(of("google")?.keyHere, undefined);
 });
 
-await test("a secret given on the page is named as the console's secrets field takes names", () => {
+test("a secret given on the page is named as the console's secrets field takes names", () => {
   assert.equal(secretName("google", "client_secret"), "GOOGLE_CLIENT_SECRET");
   assert.equal(
     secretName("google-drive", "main", "key"),
@@ -160,7 +161,7 @@ await test("a secret given on the page is named as the console's secrets field t
   assert.equal(secretName("notes", "work-2", "key"), "NOTES_WORK_2_KEY");
 });
 
-await test("a name is tidied the way connect tidies it", () => {
+test("a name is tidied the way connect tidies it", () => {
   assert.equal(tidyName("  Work Mail! "), "work-mail");
   assert.equal(tidyName("---"), "");
 });
@@ -177,7 +178,7 @@ const event = (
   status,
 });
 
-await test("a wait for an account ends with connect's word on that account, and only then", () => {
+test("a wait for an account ends with connect's word on that account, and only then", () => {
   const waiting = startWaiting([], {
     account: "work",
     name: "Google",
@@ -202,7 +203,7 @@ await test("a wait for an account ends with connect's word on that account, and 
   assert.deepEqual(stopWaiting(waiting, "google"), []);
 });
 
-await test("a wait for an account not named yet ends with one connecting, not a check finding one broken", () => {
+test("a wait for an account not named yet ends with one connecting, not a check finding one broken", () => {
   const waiting = startWaiting([], { name: "Notes", suite: "notes" });
   assert.deepEqual(
     settle(waiting, event("notes", "main", "needs_sign_in")).left,
@@ -230,7 +231,7 @@ await test("a wait for an account not named yet ends with one connecting, not a 
   ]);
 });
 
-await test("a click that names its account waits for that account", () => {
+test("a click that names its account waits for that account", () => {
   const google = suite("google");
   const work = google.accounts.find((row) => row.account === "work");
   assert.ok(work);

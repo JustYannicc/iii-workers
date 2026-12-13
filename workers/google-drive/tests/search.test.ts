@@ -1,6 +1,5 @@
 // google-drive::files::search across accounts, with connect's request and its account list standing in.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { listAccounts, request } from "connect/contracts";
 import type { Account } from "connect/contracts";
@@ -9,6 +8,7 @@ import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import { searchFiles, ServiceRefused } from "../src/contracts.ts";
 import { searchFilesLive, searchOf } from "../src/search.ts";
@@ -56,7 +56,7 @@ const byAccount =
   (sent: Sent): Answer =>
     answers[sent.account ?? ""] ?? { body: { files: [] }, status: 200 };
 
-await test("plain words find names and content; quotes and backslashes are escaped", () => {
+test("plain words find names and content; quotes and backslashes are escaped", () => {
   assert.equal(
     searchOf({ text: String.raw`Ada's C:\notes` }),
     String.raw`(name contains 'Ada\'s C:\\notes' or fullText contains 'Ada\'s C:\\notes') and trashed = false`
@@ -68,7 +68,7 @@ await test("plain words find names and content; quotes and backslashes are escap
   assert.equal(searchOf({}), "trashed = false");
 });
 
-await test("searches every account with Drive on, newest first, each file with its account", async () => {
+test("searches every account with Drive on, newest first, each file with its account", async () => {
   const { run, sent } = withConnect(
     serve(searchFilesLive, accounts(BOTH)),
     byAccount({
@@ -118,7 +118,7 @@ await test("searches every account with Drive on, newest first, each file with i
   assert.equal(result.success.incomplete, false);
 });
 
-await test("an account that fails is listed in missed and the others still answer", async () => {
+test("an account that fails is listed in missed and the others still answer", async () => {
   const { run } = withConnect(
     serve(searchFilesLive, accounts(BOTH)),
     byAccount({
@@ -138,7 +138,7 @@ await test("an account that fails is listed in missed and the others still answe
   assert.match(result.success.missed[0]?.reason ?? "", /not enabled/u);
 });
 
-await test("a named account is the only one searched, sorted by Drive when there are no words", async () => {
+test("a named account is the only one searched, sorted by Drive when there are no words", async () => {
   const { run, sent } = withConnect(
     serve(searchFilesLive, accounts(BOTH)),
     {
@@ -159,7 +159,7 @@ await test("a named account is the only one searched, sorted by Drive when there
   assert.equal(result.success.files[0]?.account, "work");
 });
 
-await test("a search Drive could not finish in some shared drive says so", async () => {
+test("a search Drive could not finish in some shared drive says so", async () => {
   const { run } = withConnect(
     serve(searchFilesLive, accounts(BOTH)),
     {
@@ -173,7 +173,7 @@ await test("a search Drive could not finish in some shared drive says so", async
   assert.equal(result.success.incomplete, true);
 });
 
-await test("when every account fails, the caller gets the failure, not an empty answer", async () => {
+test("when every account fails, the caller gets the failure, not an empty answer", async () => {
   const { run } = withConnect(
     serve(searchFilesLive, accounts(BOTH)),
     {
@@ -188,7 +188,7 @@ await test("when every account fails, the caller gets the failure, not an empty 
   );
 });
 
-await test("the wide event says how the search was asked, never with what words", async () => {
+test("the wide event says how the search was asked, never with what words", async () => {
   const events: WideEvent[] = [];
   const connect = serve(
     implement(request, (sent) =>

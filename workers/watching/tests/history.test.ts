@@ -2,10 +2,10 @@
 // move, merging what two routes report about one play, correcting, forgetting, and importing a
 // service's own history without doubling or reviving anything.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call, implement } from "iii-effect";
+import { test } from "vitest";
 
 import {
   correct,
@@ -32,7 +32,7 @@ const film: Item = {
   url: "https://app.plex.tv/desktop#!/server/s/details?key=%2Flibrary%2Fmetadata%2F101",
 };
 
-await test("a play is kept, moves on under its key, and finishes past nine tenths", async () => {
+test("a play is kept, moves on under its key, and finishes past nine tenths", async () => {
   const { raised, run } = withWatching();
   const result = await run(
     Effect.gen(function* result() {
@@ -74,7 +74,7 @@ await test("a play is kept, moves on under its key, and finishes past nine tenth
   );
 });
 
-await test("a finished report from the service's history joins the play its session already kept", async () => {
+test("a finished report from the service's history joins the play its session already kept", async () => {
   const { run } = withWatching();
   const result = await run(
     Effect.gen(function* result() {
@@ -106,7 +106,7 @@ await test("a finished report from the service's history joins the play its sess
   assert.equal(result.success.listed.events.length, 2);
 });
 
-await test("corrections stick, forgotten plays stay forgotten, and the list pages newest first", async () => {
+test("corrections stick, forgotten plays stay forgotten, and the list pages newest first", async () => {
   const { raised, run } = withWatching();
   const result = await run(
     Effect.gen(function* result() {
@@ -157,7 +157,7 @@ await test("corrections stick, forgotten plays stay forgotten, and the list page
   assert.ok(raised.some(({ change }) => change === "forgotten"));
 });
 
-await test("importing a service's history pages through it once, and leaves forgotten plays out", async () => {
+test("importing a service's history pages through it once, and leaves forgotten plays out", async () => {
   const plays: Play[] = Array.from({ length: 5 }, (_, index) => ({
     at: `2026-12-0${index + 1}T21:00:00Z`,
     finished: true,
@@ -203,7 +203,7 @@ await test("importing a service's history pages through it once, and leaves forg
   assert.equal(pages.length, 6);
 });
 
-await test("importing from a service no worker serves names the function that is missing", async () => {
+test("importing from a service no worker serves names the function that is missing", async () => {
   const { run } = withWatching();
   const result = await run(call(importHistory, { service: "gamma" }));
   assert.ok(result._tag === "Failure");
@@ -217,7 +217,7 @@ const episode = (id: string): Item => ({
   kind: "episode",
 });
 
-await test("a key reused for the next item starts a new play instead of rewriting the last", async () => {
+test("a key reused for the next item starts a new play instead of rewriting the last", async () => {
   const { run } = withWatching();
   const result = await run(
     Effect.gen(function* result() {
@@ -243,7 +243,7 @@ await test("a key reused for the next item starts a new play instead of rewritin
   );
 });
 
-await test("forgetting an accidental start does not swallow the real play that follows", async () => {
+test("forgetting an accidental start does not swallow the real play that follows", async () => {
   const { run } = withWatching();
   const result = await run(
     Effect.gen(function* result() {
@@ -285,7 +285,7 @@ await test("forgetting an accidental start does not swallow the real play that f
   assert.equal(result.success.listed.events.length, 1);
 });
 
-await test("two history entries of one item are two plays, even within the merge window", async () => {
+test("two history entries of one item are two plays, even within the merge window", async () => {
   const { run } = withWatching();
   // A history entry often comes without the item's length.
   const { duration_seconds: _length, ...short } = film;
@@ -310,7 +310,7 @@ await test("two history entries of one item are two plays, even within the merge
   assert.equal(result.success.events.length, 2);
 });
 
-await test("two viewers of one film on one server keep two plays", async () => {
+test("two viewers of one film on one server keep two plays", async () => {
   const { run } = withWatching();
   const result = await run(
     Effect.gen(function* result() {
@@ -340,7 +340,7 @@ await test("two viewers of one film on one server keep two plays", async () => {
   );
 });
 
-await test("two reports of one new play arriving together make one play", async () => {
+test("two reports of one new play arriving together make one play", async () => {
   const { run } = withWatching();
   const report = {
     at: "2026-12-11T20:10:00Z",
@@ -366,14 +366,14 @@ await test("two reports of one new play arriving together make one play", async 
   assert.equal(result.success.events.length, 1);
 });
 
-await test("a cursor that no page gave is refused as invalid input, not as a broken database", async () => {
+test("a cursor that no page gave is refused as invalid input, not as a broken database", async () => {
   const { run } = withWatching();
   const result = await run(call(listHistory, { cursor: "not-a-cursor" }));
   assert.ok(result._tag === "Failure");
   assert.equal(result.failure._tag, "CallFailed");
 });
 
-await test("a forgotten play stays forgotten when its history entry arrives after it ended", async () => {
+test("a forgotten play stays forgotten when its history entry arrives after it ended", async () => {
   const { run } = withWatching();
   const result = await run(
     Effect.gen(function* forgottenThenEnded() {
@@ -408,7 +408,7 @@ await test("a forgotten play stays forgotten when its history entry arrives afte
   assert.equal(result.success.listed.events.length, 0);
 });
 
-await test("restarting a film after finishing it is a new play, not progress on the old one", async () => {
+test("restarting a film after finishing it is a new play, not progress on the old one", async () => {
   const { run } = withWatching();
   const result = await run(
     Effect.gen(function* rewatch() {
@@ -434,7 +434,7 @@ await test("restarting a film after finishing it is a new play, not progress on 
   assert.notEqual(result.success.again.event.id, result.success.first.event.id);
 });
 
-await test("a play moved to another item still takes the reports its service sends for the first", async () => {
+test("a play moved to another item still takes the reports its service sends for the first", async () => {
   const { run } = withWatching();
   const result = await run(
     Effect.gen(function* moved() {
@@ -463,7 +463,7 @@ await test("a play moved to another item still takes the reports its service sen
   assert.equal(result.success.later.event.position_seconds, 2400);
 });
 
-await test("a history entry without the item's length keeps the length an earlier report gave", async () => {
+test("a history entry without the item's length keeps the length an earlier report gave", async () => {
   const { run } = withWatching();
   const { duration_seconds: _length, ...short } = film;
   const result = await run(
@@ -486,7 +486,7 @@ await test("a history entry without the item's length keeps the length an earlie
   assert.equal(result.success.event.item.duration_seconds, 6000);
 });
 
-await test("a play followed under one account name and imported under another stays one play", async () => {
+test("a play followed under one account name and imported under another stays one play", async () => {
   const { run } = withWatching();
   const result = await run(
     Effect.gen(function* twoNames() {
@@ -511,7 +511,7 @@ await test("a play followed under one account name and imported under another st
   assert.equal(result.success.events.length, 1);
 });
 
-await test("a forgotten play last seen long before its end still absorbs its history entry", async () => {
+test("a forgotten play last seen long before its end still absorbs its history entry", async () => {
   const { run } = withWatching();
   const result = await run(
     Effect.gen(function* missedLooks() {
@@ -537,7 +537,7 @@ await test("a forgotten play last seen long before its end still absorbs its his
   assert.equal(result.success.listed.events.length, 0);
 });
 
-await test("a play first seen in its credits joins the play its history entry already kept", async () => {
+test("a play first seen in its credits joins the play its history entry already kept", async () => {
   const { run } = withWatching();
   const result = await run(
     Effect.gen(function* lateLook() {
@@ -562,7 +562,7 @@ await test("a play first seen in its credits joins the play its history entry al
   assert.equal(result.success.events.length, 1);
 });
 
-await test("a film stopped and resumed in a new session within the hour is one play", async () => {
+test("a film stopped and resumed in a new session within the hour is one play", async () => {
   const { run } = withWatching();
   const result = await run(
     Effect.gen(function* resumed() {
@@ -595,7 +595,7 @@ await test("a film stopped and resumed in a new session within the hour is one p
   assert.equal(result.success.events[0]?.finished, true);
 });
 
-await test("a forgotten play's own history entry is not credited to an older play nearby", async () => {
+test("a forgotten play's own history entry is not credited to an older play nearby", async () => {
   const { run } = withWatching();
   const { duration_seconds: _length, ...short } = film;
   const result = await run(
@@ -635,7 +635,7 @@ await test("a forgotten play's own history entry is not credited to an older pla
   assert.equal(result.success.finished, false);
 });
 
-await test("a film resumed in its credits after it counted as finished is still one play, finished once", async () => {
+test("a film resumed in its credits after it counted as finished is still one play, finished once", async () => {
   const { raised, run } = withWatching();
   const result = await run(
     Effect.gen(function* credits() {
@@ -668,7 +668,7 @@ await test("a film resumed in its credits after it counted as finished is still 
   assert.equal(raised.filter(({ change }) => change === "finished").length, 1);
 });
 
-await test("a rewatch from part way in after a finished play is its own play", async () => {
+test("a rewatch from part way in after a finished play is its own play", async () => {
   const { run } = withWatching();
   const result = await run(
     Effect.gen(function* partwayRewatch() {
@@ -706,7 +706,7 @@ await test("a rewatch from part way in after a finished play is its own play", a
   assert.equal(result.success.events.length, 2);
 });
 
-await test("an import page that does not come in time is timed_out, and the plays read so far are kept", async () => {
+test("an import page that does not come in time is timed_out, and the plays read so far are kept", async () => {
   const slow = providerContracts("slowhist");
   const { runOnTestClock } = withWatching(
     [
@@ -730,7 +730,7 @@ await test("an import page that does not come in time is timed_out, and the play
   assert.equal(result.failure.code, "timed_out");
 });
 
-await test("an import with no account named keeps the plays under the account the service read through", async () => {
+test("an import with no account named keeps the plays under the account the service read through", async () => {
   const history = implement(providerContracts("plex").history, () =>
     Effect.succeed({
       account: "home",
@@ -757,7 +757,7 @@ await test("an import with no account named keeps the plays under the account th
   assert.equal(result.success.events[0]?.account, "home");
 });
 
-await test("two forgets of one play at once raise it forgotten once; the other finds no play", async () => {
+test("two forgets of one play at once raise it forgotten once; the other finds no play", async () => {
   const { raised, run } = withWatching();
   const result = await run(
     Effect.gen(function* twice() {
@@ -788,7 +788,7 @@ await test("two forgets of one play at once raise it forgotten once; the other f
   );
 });
 
-await test("the same correction twice at once is raised once; a correction that changes nothing is not raised", async () => {
+test("the same correction twice at once is raised once; a correction that changes nothing is not raised", async () => {
   const { raised, run } = withWatching();
   const result = await run(
     Effect.gen(function* sameTwice() {

@@ -1,10 +1,10 @@
 // Paging across services to the end: everything each service holds arrives exactly once, and a
 // service that fails part way reads on from where it stopped once it is back.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call, implement } from "iii-effect";
+import { test } from "vitest";
 
 import {
   listSubscriptions,
@@ -77,7 +77,7 @@ const readAll = async (
   return { calls, ids };
 };
 
-await test("450 from one service and 30 from another, paged to the end, arrive exactly once", async () => {
+test("450 from one service and 30 from another, paged to the end, arrive exactly once", async () => {
   const { run } = withWatching([
     ...holding("big", 450),
     ...holding("small", 30),
@@ -90,7 +90,7 @@ await test("450 from one service and 30 from another, paged to the end, arrive e
   assert.equal(calls, 9);
 });
 
-await test("a service that fails part way reads on from where it stopped, losing and repeating nothing", async () => {
+test("a service that fails part way reads on from where it stopped, losing and repeating nothing", async () => {
   let away = false;
   const { run } = withWatching([
     ...holding("big", 450, () => away),

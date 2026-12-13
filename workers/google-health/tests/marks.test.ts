@@ -5,7 +5,8 @@
 // write, and are left to approval with the route's write into storage.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
 
@@ -42,7 +43,7 @@ const allowed = async () => {
   );
 };
 
-await test("every function agents may call without approval is marked readOnly", async () => {
+test("every function agents may call without approval is marked readOnly", async () => {
   const open = await allowed();
   assert.ok(open.size > 20, "the permissions list the reads and refusals");
   for (const id of open) {
@@ -78,7 +79,7 @@ const REFUSING = {
   sends: ["community::post", "friends::send", "sharing::set"],
 } as const;
 
-await test("every refusing write and send is declared as one, not readOnly, and left to approval", async () => {
+test("every refusing write and send is declared as one, not readOnly, and left to approval", async () => {
   const open = await allowed();
   const declared = Object.entries(REFUSING).flatMap(([mark, ids]) =>
     ids.map((id) => ({ id: `google-health::${id}`, mark }))
@@ -98,7 +99,7 @@ await test("every refusing write and send is declared as one, not readOnly, and 
   }
 });
 
-await test("what is left to approval is the pull, the route, the describe lines and the refusing writes and sends", async () => {
+test("what is left to approval is the pull, the route, the describe lines and the refusing writes and sends", async () => {
   const open = await allowed();
   const left = all
     .filter((each) => !open.has(each.id))

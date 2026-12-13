@@ -1,9 +1,9 @@
 // Contact groups against a stand-in for connect answering in Google's documented shapes.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   Changed,
@@ -36,7 +36,7 @@ const starred = {
   resourceName: "contactGroups/starred",
 };
 
-await test("listing groups names system and user groups as people see them", async () => {
+test("listing groups names system and user groups as people see them", async () => {
   const { run, sent } = withConnect(functions(), {
     body: { contactGroups: [friends, starred], totalItems: 2 },
     status: 200,
@@ -68,7 +68,7 @@ await test("listing groups names system and user groups as people see them", asy
   assert.equal(result.success.total, 2);
 });
 
-await test("reading a group asks for its members, and many groups list the unknown ones as missing", async () => {
+test("reading a group asks for its members, and many groups list the unknown ones as missing", async () => {
   const { run, sent } = withConnect(functions(), (asked) =>
     asked.path === "/v1/contactGroups/a1"
       ? { body: friends, status: 200 }
@@ -103,7 +103,7 @@ await test("reading a group asks for its members, and many groups list the unkno
   ]);
 });
 
-await test("creating, renaming and deleting a group", async () => {
+test("creating, renaming and deleting a group", async () => {
   const { run, sent } = withConnect(functions(), (asked) => ({
     body:
       asked.method === "DELETE"
@@ -157,7 +157,7 @@ await test("creating, renaming and deleting a group", async () => {
   assert.deepEqual(sent[3]?.query, { deleteContacts: "true" });
 });
 
-await test("renaming with a stale etag writes nothing and fails with Changed", async () => {
+test("renaming with a stale etag writes nothing and fails with Changed", async () => {
   const { run, sent } = withConnect(functions(), {
     body: { ...friends, etag: "g2" },
     status: 200,
@@ -176,7 +176,7 @@ await test("renaming with a stale etag writes nothing and fails with Changed", a
   );
 });
 
-await test("adding and removing members reports who could not be removed or found", async () => {
+test("adding and removing members reports who could not be removed or found", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       canNotRemoveLastContactGroupResourceNames: ["people/c3"],
@@ -207,7 +207,7 @@ await test("adding and removing members reports who could not be removed or foun
   });
 });
 
-await test("group names that would leave the group's address are refused before anything is sent", async () => {
+test("group names that would leave the group's address are refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
   const results = await Promise.all([
     run(call(getGroup, { resource_name: "contactGroups/../people/me" })),

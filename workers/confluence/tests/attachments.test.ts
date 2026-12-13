@@ -2,9 +2,9 @@
 // minorEdit and the comment, a second upload of the same name as the next version, and each
 // version downloaded with its own name and bytes.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   downloadAttachment,
@@ -34,7 +34,7 @@ const fieldsOf = (sent: unknown) => {
   return fields;
 };
 
-await test("an upload sends minorEdit, true by default, and the comment as form parts", async () => {
+test("an upload sends minorEdit, true by default, and the comment as form parts", async () => {
   const { run, sent } = worker();
   const first = ok(
     await run(call(uploadAttachment, { file: file("one"), id: "1001" }))
@@ -66,7 +66,7 @@ await test("an upload sends minorEdit, true by default, and the comment as form 
   assert.equal(second.version, 2);
 });
 
-await test("a download at a version reads that version's name and bytes", async () => {
+test("a download at a version reads that version's name and bytes", async () => {
   const { run, sent, confluence } = worker();
   const uploaded = ok(
     await run(call(uploadAttachment, { file: file("one"), id: "1001" }))
@@ -97,7 +97,7 @@ await test("a download at a version reads that version's name and bytes", async 
   );
 });
 
-await test("Confluence refuses an upload that comes without X-Atlassian-Token", async () => {
+test("Confluence refuses an upload that comes without X-Atlassian-Token", async () => {
   const { run } = worker({ headers: {} });
   const refused = await run(
     call(uploadAttachment, { file: file("one"), id: "1001" })

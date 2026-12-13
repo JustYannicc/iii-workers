@@ -1,11 +1,11 @@
 // What callers of reader::read rely on, with stand-ins for the workers and tools behind it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Deferred, Effect } from "effect";
 import type { WideEvent } from "evlog";
 import { CallFailed } from "iii-effect";
+import { test } from "vitest";
 
 import { ReadFailed } from "../src/contracts.ts";
 import { onLogs } from "../src/redact.ts";
@@ -93,7 +93,7 @@ const WAIT = 300;
 
 const article = () => Effect.succeed(page(html(prose(300))));
 
-await test("a page comes back as text with its title and source", async (t) => {
+test("a page comes back as text with its title and source", async (t) => {
   const world = await makeWorld(t, { fetch: article });
   const answer = done(await world.ask({ link: "https://example.org/a" }));
   assert.equal(answer.kind, "page");
@@ -110,7 +110,7 @@ await test("a page comes back as text with its title and source", async (t) => {
   assert.equal(world.calls.render, 0);
 });
 
-await test("a finished read is kept: after a restart it is answered without reading again", async (t) => {
+test("a finished read is kept: after a restart it is answered without reading again", async (t) => {
   const first = await makeWorld(t, { fetch: article });
   done(await first.ask({ link: "https://example.org/a" }));
   assert.equal(first.kept.size, 1);
@@ -131,7 +131,7 @@ await test("a finished read is kept: after a restart it is answered without read
   );
 });
 
-await test("the read's own wide event carries its steps; the call's carries what was asked", async (t) => {
+test("the read's own wide event carries its steps; the call's carries what was asked", async (t) => {
   const world = await makeWorld(t, { fetch: article });
   done(await world.ask({ link: "https://example.org/a" }));
   const event = world.calls.events.find(
@@ -145,7 +145,7 @@ await test("the read's own wide event carries its steps; the call's carries what
   });
 });
 
-await test("two callers at once for a new link share one read", async (t) => {
+test("two callers at once for a new link share one read", async (t) => {
   const held = Effect.runSync(Deferred.make<null>());
   const world = await makeWorld(t, {
     fetch: () => Deferred.await(held).pipe(Effect.as(page(html(prose(300))))),
@@ -163,7 +163,7 @@ await test("two callers at once for a new link share one read", async (t) => {
   assert.equal(world.calls.fetched.length, 1);
 });
 
-await test("a page a plain request cannot read is opened in the browser", async (t) => {
+test("a page a plain request cannot read is opened in the browser", async (t) => {
   const world = await makeWorld(t, {
     fetch: () => Effect.succeed(page(html("<p>Loading</p>"))),
     render: (url) =>
@@ -178,7 +178,7 @@ await test("a page a plain request cannot read is opened in the browser", async 
 
 const short = () => Effect.succeed(page(html("<p>Only a few words here.</p>")));
 
-await test("a short page says so; when the browser failed it is not complete and not kept", async (t) => {
+test("a short page says so; when the browser failed it is not complete and not kept", async (t) => {
   const quiet = await makeWorld(t, {
     fetch: short,
     render: (url) =>
@@ -206,7 +206,7 @@ await test("a short page says so; when the browser failed it is not complete and
   assert.equal(broken.kept.size, 0);
 });
 
-await test("an error page is a failure by what the site answered, never an article", async (t) => {
+test("an error page is a failure by what the site answered, never an article", async (t) => {
   const reasonFor = async (status: number) => {
     const world = await makeWorld(t, {
       fetch: () => Effect.succeed(page(html(prose(300)), { status })),
@@ -222,7 +222,7 @@ await test("an error page is a failure by what the site answered, never an artic
   assert.equal(await reasonFor(502), "failed");
 });
 
-await test("a bot check is refused; an article about cookies or GDPR is an article", async (t) => {
+test("a bot check is refused; an article about cookies or GDPR is an article", async (t) => {
   const check = html("<p>Verifying you are human.</p>", "", "Just a moment...");
   const walled = await makeWorld(t, {
     fetch: () => Effect.succeed(page(check)),
@@ -248,7 +248,7 @@ await test("a bot check is refused; an article about cookies or GDPR is an artic
   assert.equal(answer.kind, "page");
 });
 
-await test("what is not a link is refused without anything being fetched", async (t) => {
+test("what is not a link is refused without anything being fetched", async (t) => {
   const world = await makeWorld(t, { fetch: article });
   assert.equal(
     failure(await world.ask({ link: "read this for me" })).reason,
@@ -257,7 +257,7 @@ await test("what is not a link is refused without anything being fetched", async
   assert.deepEqual(world.calls.fetched, []);
 });
 
-await test("an address on the reader's host is refused: given, or reached by a redirect", async (t) => {
+test("an address on the reader's host is refused: given, or reached by a redirect", async (t) => {
   const guarded = { host: { allowPrivateAddresses: false } };
   const direct = await makeWorld(t, { ...guarded, fetch: article });
   assert.equal(
@@ -293,7 +293,7 @@ await test("an address on the reader's host is refused: given, or reached by a r
   );
 });
 
-await test("redirects are followed, and the answer names where the text came from", async (t) => {
+test("redirects are followed, and the answer names where the text came from", async (t) => {
   const world = await makeWorld(t, {
     fetch: (url) =>
       url === "https://example.org/old"
@@ -305,7 +305,7 @@ await test("redirects are followed, and the answer names where the text came fro
   assert.equal(answer.link, "https://example.org/old");
 });
 
-await test("a short link is followed by asking only the shortener, then read as what it leads to", async (t) => {
+test("a short link is followed by asking only the shortener, then read as what it leads to", async (t) => {
   const world = await makeWorld(t, {
     fetch: (url) =>
       url === SHORT ? Effect.succeed(redirect(VIDEO)) : article(),
@@ -322,7 +322,7 @@ await test("a short link is followed by asking only the shortener, then read as 
 const pdf = (truncated: boolean) =>
   page("%PDF-1.5 ...", { contentType: "application/pdf", truncated });
 
-await test("a PDF is read through the pdf worker; one cut off by the download limit is too_large", async (t) => {
+test("a PDF is read through the pdf worker; one cut off by the download limit is too_large", async (t) => {
   const world = await makeWorld(t, { fetch: () => Effect.succeed(pdf(false)) });
   const answer = done(
     await world.ask({ link: "https://example.org/paper.pdf" })
@@ -338,7 +338,7 @@ await test("a PDF is read through the pdf worker; one cut off by the download li
   );
 });
 
-await test("a long text comes in parts, each from the same read", async (t) => {
+test("a long text comes in parts, each from the same read", async (t) => {
   const whole = `line one\n${"x".repeat(700)}\nline three`;
   const world = await makeWorld(t, {
     fetch: () => Effect.succeed(page(whole, { contentType: "text/plain" })),
@@ -362,7 +362,7 @@ await test("a long text comes in parts, each from the same read", async (t) => {
   assert.equal(world.calls.fetched.length, 1);
 });
 
-await test("a YouTube video is read through the media worker, with times when asked", async (t) => {
+test("a YouTube video is read through the media worker, with times when asked", async (t) => {
   const world = await makeWorld(t, {
     media: () => Effect.succeed(transcribed()),
   });
@@ -388,7 +388,7 @@ await test("a YouTube video is read through the media worker, with times when as
   assert.deepEqual(world.calls.fetched, []);
 });
 
-await test("words made from speech carry the media worker's warning", async (t) => {
+test("words made from speech carry the media worker's warning", async (t) => {
   const world = await makeWorld(t, {
     media: () =>
       Effect.succeed(
@@ -408,7 +408,7 @@ await test("words made from speech carry the media worker's warning", async (t) 
   assert.match(answer.warnings.join(" "), /no captions.*Whisper "small"/u);
 });
 
-await test("while the media worker works, the read shows its stage; then the text comes", async (t) => {
+test("while the media worker works, the read shows its stage; then the text comes", async (t) => {
   // The media worker answers working until the test lets it finish.
   const held = Effect.runSync(Deferred.make<null>());
   const world = await makeWorld(t, {
@@ -446,7 +446,7 @@ await test("while the media worker works, the read shows its stage; then the tex
   assert.equal(answer.text, "here we are");
 });
 
-await test("a video that cannot be read fails with the media worker's reason and words", async (t) => {
+test("a video that cannot be read fails with the media worker's reason and words", async (t) => {
   const refused = await makeWorld(t, {
     media: () =>
       Effect.fail(
@@ -480,7 +480,7 @@ await test("a video that cannot be read fails with the media worker's reason and
   );
 });
 
-await test("without the media worker, video fails as unavailable and pages still read", async (t) => {
+test("without the media worker, video fails as unavailable and pages still read", async (t) => {
   const world = await makeWorld(t, { fetch: article });
   const video = failure(await world.ask({ link: VIDEO }));
   assert.equal(video.reason, "unavailable");
@@ -491,7 +491,7 @@ await test("without the media worker, video fails as unavailable and pages still
   );
 });
 
-await test("a page that is only a video gives the video's words; an article with a video stays an article", async (t) => {
+test("a page that is only a video gives the video's words; an article with a video stays an article", async (t) => {
   const video = `<meta property="og:type" content="video.other">`;
   const clip = await makeWorld(t, {
     fetch: () => Effect.succeed(page(html("<p>Watch.</p>", video))),
@@ -532,7 +532,7 @@ await test("a page that is only a video gives the video's words; an article with
   );
 });
 
-await test("a read that takes longer than the caller waits answers working, and is joined", async (t) => {
+test("a read that takes longer than the caller waits answers working, and is joined", async (t) => {
   // The site answers only when the test lets it, so the read is under way for as long as the
   // test says: no call here depends on how fast anything runs.
   const held = Effect.runSync(Deferred.make<null>());
@@ -576,7 +576,7 @@ await test("a read that takes longer than the caller waits answers working, and 
   assert.equal(world.calls.fetched.length, 1);
 });
 
-await test("a link goes on wide events as its host and a hash, never its path or query", async (t) => {
+test("a link goes on wide events as its host and a hash, never its path or query", async (t) => {
   const world = await makeWorld(t, { fetch: article });
   done(
     await world.ask({ link: "https://example.org/private/doc?token=secret" })
@@ -586,7 +586,7 @@ await test("a link goes on wide events as its host and a hash, never its path or
   assert.match(events, /example\.org #[0-9a-f]{12}/u);
 });
 
-await test("a read cut by the worker stopping ends its session as stopped", async (t) => {
+test("a read cut by the worker stopping ends its session as stopped", async (t) => {
   // A site that never answers: only the stop ends this read.
   const world = await makeWorld(t, { fetch: () => Effect.never });
   const first = await world.ask({
@@ -607,7 +607,7 @@ await test("a read cut by the worker stopping ends its session as stopped", asyn
 const down = () =>
   Effect.fail(new Trouble({ message: "no route to host", reason: "failed" }));
 
-await test("a failed read is answered to those who ask again; fresh tries again", async (t) => {
+test("a failed read is answered to those who ask again; fresh tries again", async (t) => {
   const world = await makeWorld(t, { fetch: down, render: down });
   failure(await world.ask({ link: "https://example.org/down" }));
   failure(await world.ask({ link: "https://example.org/down" }));
@@ -616,7 +616,7 @@ await test("a failed read is answered to those who ask again; fresh tries again"
   assert.equal(world.calls.fetched.length, 2);
 });
 
-await test("fresh reaches the media worker once; later asks join its job", async (t) => {
+test("fresh reaches the media worker once; later asks join its job", async (t) => {
   let asks = 0;
   const world = await makeWorld(t, {
     media: () => {
@@ -641,7 +641,7 @@ await test("fresh reaches the media worker once; later asks join its job", async
   assert.equal(world.calls.mediaFresh, 1);
 });
 
-await test("a media worker that times out or restarts is asked again, not given up on", async (t) => {
+test("a media worker that times out or restarts is asked again, not given up on", async (t) => {
   let failed = 0;
   const world = await makeWorld(t, {
     intercept: (asked, proceed) => {
@@ -673,7 +673,7 @@ const cannot = () =>
     )
   );
 
-await test("a video or audio the media worker cannot read here fails unavailable, also when found by its content", async (t) => {
+test("a video or audio the media worker cannot read here fails unavailable, also when found by its content", async (t) => {
   const audio = await makeWorld(t, {
     fetch: () => Effect.succeed(page("ID3", { contentType: "audio/mpeg" })),
     media: cannot,
@@ -701,7 +701,7 @@ const filed = (readAt: string, bytes: number) => ({
   bytes,
 });
 
-await test("past keepMostMb the oldest kept reads go first", () => {
+test("past keepMostMb the oldest kept reads go first", () => {
   const files = new Map([
     ["new.json", filed("2026-12-03T00:00:00Z", 40)],
     ["old.json", filed("2026-12-01T00:00:00Z", 40)],

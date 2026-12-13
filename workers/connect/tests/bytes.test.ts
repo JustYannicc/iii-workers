@@ -2,9 +2,9 @@
 // hand on, redirects, and a credential the service echoes, against the stand-in service.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { test } from "node:test";
 
 import { Effect, Exit, Schema } from "effect";
+import { test } from "vitest";
 
 import { services } from "../src/accounts.ts";
 import { withheldAt } from "../src/api.ts";
@@ -22,7 +22,7 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
   return reason.error;
 };
 
-await test("a file comes back byte for byte, base64-encoded, with its type", async () => {
+test("a file comes back byte for byte, base64-encoded, with its type", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* download() {
@@ -42,7 +42,7 @@ await test("a file comes back byte for byte, base64-encoded, with its type", asy
   assert.deepEqual(Buffer.from(exit.value.body, "base64"), FILE);
 });
 
-await test("an answer with no body, such as a delete's 204, is an empty answer, not a failure", async () => {
+test("an answer with no body, such as a delete's 204, is an empty answer, not a failure", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* remove() {
@@ -69,7 +69,7 @@ await test("an answer with no body, such as a delete's 204, is an empty answer, 
   assert.equal(exit.value.bytes.body, "");
 });
 
-await test("bytes sent as base64 arrive as they are, with their type", async () => {
+test("bytes sent as base64 arrive as they are, with their type", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* upload() {
@@ -92,7 +92,7 @@ await test("bytes sent as base64 arrive as they are, with their type", async () 
   });
 });
 
-await test("JSON and bytes in one request are refused before anything is sent", async () => {
+test("JSON and bytes in one request are refused before anything is sent", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* both() {
@@ -117,7 +117,7 @@ await test("JSON and bytes in one request are refused before anything is sent", 
   assert.equal(exit.value.sent, 0);
 });
 
-await test("an answer larger than the setting is refused with its size", async () => {
+test("an answer larger than the setting is refused with its size", async () => {
   // About 100 bytes, less than the file.
   const { close, run } = open(makeWorld({ most_answer_megabytes: 0.0001 }));
   const exit = await run(
@@ -140,7 +140,7 @@ await test("an answer larger than the setting is refused with its size", async (
 const call = (path: string) =>
   requestLive.handler({ method: "GET", path, service: "tasks" });
 
-await test("a redirect within the service is followed with the token, one elsewhere without it", async () => {
+test("a redirect within the service is followed with the token, one elsewhere without it", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* redirects() {
@@ -160,7 +160,7 @@ await test("a redirect within the service is followed with the token, one elsewh
   assert.doesNotMatch(JSON.stringify(arrived), /access-/u);
 });
 
-await test("a token the service echoes is blanked out of the answer", async () => {
+test("a token the service echoes is blanked out of the answer", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* echoed() {
@@ -176,7 +176,7 @@ await test("a token the service echoes is blanked out of the answer", async () =
   });
 });
 
-await test("an answer that does not say its size is stopped once it passes the limit", async () => {
+test("an answer that does not say its size is stopped once it passes the limit", async () => {
   const { close, run } = open(makeWorld({ most_answer_megabytes: 0.0001 }));
   const exit = await run(
     Effect.gen(function* unannounced() {
@@ -193,7 +193,7 @@ await test("an answer that does not say its size is stopped once it passes the l
   assert.equal(failure(exit)._tag, "AnswerTooLarge");
 });
 
-await test("asking for base64 does not get around withheld fields or blanking", async () => {
+test("asking for base64 does not get around withheld fields or blanking", async () => {
   const { close, run } = open(makeWorld());
   const withholding = {
     ...provider.service,
@@ -228,7 +228,7 @@ const tokenOf = (body: unknown): unknown =>
     ? (Reflect.get(body, "token") as unknown)
     : undefined;
 
-await test("a field withheld by endpoint is removed from that endpoint's answers only", async () => {
+test("a field withheld by endpoint is removed from that endpoint's answers only", async () => {
   const { close, run } = open(makeWorld());
   const byEndpoint = {
     ...provider.service,
@@ -267,7 +267,7 @@ await test("a field withheld by endpoint is removed from that endpoint's answers
   assert.equal(tokenOf(exit.value.other.body), "permanent-key");
 });
 
-await test("withhold paths name a path and everything under it, * one segment", () => {
+test("withhold paths name a path and everything under it, * one segment", () => {
   const entries = [
     "always",
     { fields: ["value"], path: "/api/v4/projects/*/variables" },
@@ -301,7 +301,7 @@ await test("withhold paths name a path and everything under it, * one segment", 
   }
 });
 
-await test("a field withheld at an endpoint stays withheld when a redirect within the service leads there", async () => {
+test("a field withheld at an endpoint stays withheld when a redirect within the service leads there", async () => {
   const { close, run } = open(makeWorld());
   const atMe = {
     ...provider.service,
@@ -330,7 +330,7 @@ await test("a field withheld at an endpoint stays withheld when a redirect withi
 const takes = (path: string) =>
   Schema.is(Withheld)({ fields: ["value"], path });
 
-await test("a withhold path is path segments or * alone, never a dot segment", () => {
+test("a withhold path is path segments or * alone, never a dot segment", () => {
   for (const fine of [
     "/api/v4/projects/*/variables",
     "/v1/x:batchGet",
@@ -343,7 +343,7 @@ await test("a withhold path is path segments or * alone, never a dot segment", (
   }
 });
 
-await test("connect::request with a template and params sends the filled-in path to the service", async () => {
+test("connect::request with a template and params sends the filled-in path to the service", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* templated() {

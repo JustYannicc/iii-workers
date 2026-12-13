@@ -3,11 +3,11 @@
 // nothing; the person's allow of exactly that call lets them run once, after a check that the id
 // still names what the person read; and the person deciding reads which video or channel by name.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { Sent } from "connect/testing";
 import { call } from "iii-effect";
 import type { GateStandIn } from "person-approval/testing";
+import { test } from "vitest";
 
 import {
   describeRate,
@@ -84,7 +84,7 @@ const underEach = async (held: {
     })
   );
 
-await test("rating a video runs only on the person's allow of exactly that rating, after checking the video's title", async () => {
+test("rating a video runs only on the person's allow of exactly that rating, after checking the video's title", async () => {
   const outcomes = await underEach({
     allow: (gate) => {
       gate.allow(rate, rating, "s_1");
@@ -109,7 +109,7 @@ await test("rating a video runs only on the person's allow of exactly that ratin
   );
 });
 
-await test("subscribing runs only on the person's allow of exactly that subscription, after checking the channel's name", async () => {
+test("subscribing runs only on the person's allow of exactly that subscription, after checking the channel's name", async () => {
   const outcomes = await underEach({
     allow: (gate) => {
       gate.allow(subscribe, subscribing, "s_1");
@@ -134,7 +134,7 @@ await test("subscribing runs only on the person's allow of exactly that subscrip
   );
 });
 
-await test("an allow is for exactly one call: another rating is refused, and the allow is used once", async () => {
+test("an allow is for exactly one call: another rating is refused, and the allow is used once", async () => {
   const { approvals, run, sent } = standIn(named);
   approvals.allow(rate, rating, "s_1");
   const other = await run(
@@ -159,7 +159,7 @@ await test("an allow is for exactly one call: another rating is refused, and the
   );
 });
 
-await test("an approved id that names another video or channel than the person read changes nothing", async () => {
+test("an approved id that names another video or channel than the person read changes nothing", async () => {
   const { approvals, run, sent } = standIn(
     youtube({ channel: "Someone else", video: "Not mine" })
   );
@@ -183,7 +183,7 @@ await test("an approved id that names another video or channel than the person r
   );
 });
 
-await test("the person deciding reads which video or channel, by name, from which account", async () => {
+test("the person deciding reads which video or channel, by name, from which account", async () => {
   const { run } = standIn(ok({}));
   const lines = await Promise.all([
     run(call(describeRate, { arguments: { ...rating, account: "personal" } })),

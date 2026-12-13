@@ -2,7 +2,8 @@
 // link is asked for, loses its opener, goes only to a web address the browser can reach, and is
 // closed again when it cannot go anywhere.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { openSignIn, whyNotOpen } from "../ui/src/sign-in-tab.ts";
 import type { Opener, SignInLinks, SignInTab } from "../ui/src/sign-in-tab.ts";
@@ -52,7 +53,7 @@ const api = (url: string, seen: SignInInput[] = []): SignInLinks => ({
   },
 });
 
-await test("a sign-in connect links to opens in a tab cut from the console", async () => {
+test("a sign-in connect links to opens in a tab cut from the console", async () => {
   const seen: SignInInput[] = [];
   const at = browser();
   const account = await openSignIn(
@@ -70,7 +71,7 @@ await test("a sign-in connect links to opens in a tab cut from the console", asy
   );
 });
 
-await test("a page link opens without asking connect", async () => {
+test("a page link opens without asking connect", async () => {
   const seen: SignInInput[] = [];
   const at = browser();
   const account = await openSignIn(
@@ -83,7 +84,7 @@ await test("a page link opens without asking connect", async () => {
   assert.equal(at.tabs[0]?.at, `${BASE}/connect#notes`);
 });
 
-await test("a blocked tab, a link nobody can open, or a tab closed early says why and leaves no tab", async () => {
+test("a blocked tab, a link nobody can open, or a tab closed early says why and leaves no tab", async () => {
   await assert.rejects(
     openSignIn(
       { kind: "page", url: `${BASE}/connect#notes` },
@@ -131,7 +132,7 @@ await test("a blocked tab, a link nobody can open, or a tab closed early says wh
   );
 });
 
-await test("loopback links are refused only for a console on another machine", () => {
+test("loopback links are refused only for a console on another machine", () => {
   const loopback = "http://127.0.0.1:3111/connect#todoist";
   const remote = whyNotOpen(loopback, "console.example.com");
   assert.ok("why" in remote);

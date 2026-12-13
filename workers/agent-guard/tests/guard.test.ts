@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Ref, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { preCall, status } from "../src/contracts.ts";
@@ -100,7 +100,7 @@ const hookInput = (function_id: string) => {
   return input;
 };
 
-await test("denies a function on the list, with the glob that matched", async () => {
+test("denies a function on the list, with the glob that matched", async () => {
   const { result } = await run(call(preCall, hookInput("shell::exec")));
   assert.ok(result._tag === "Success");
   assert.equal(result.success.decision, "deny");
@@ -110,13 +110,13 @@ await test("denies a function on the list, with the glob that matched", async ()
   );
 });
 
-await test("lets a function off the list continue", async () => {
+test("lets a function off the list continue", async () => {
   const { result } = await run(call(preCall, hookInput("reader::read")));
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { decision: "continue" });
 });
 
-await test("denies gateway writes and page functions while allowing account reads", async () => {
+test("denies gateway writes and page functions while allowing account reads", async () => {
   const denied = [
     "gateway::accounts::remove",
     "gateway::accounts::set-enabled",
@@ -148,7 +148,7 @@ await test("denies gateway writes and page functions while allowing account read
   );
 });
 
-await test("the default list covers every known way around step A", () => {
+test("the default list covers every known way around step A", () => {
   for (const id of [
     "secrets::access",
     "secrets::resolve",
@@ -233,7 +233,7 @@ await test("the default list covers every known way around step A", () => {
   }
 });
 
-await test("globs: a bare pattern holds in every namespace, a qualified one in its own", () => {
+test("globs: a bare pattern holds in every namespace, a qualified one in its own", () => {
   assert.ok(matchesGlob("shell::*", "shell::exec", "laptop"));
   assert.ok(matchesGlob("laptop/shell::*", "shell::exec", "laptop"));
   assert.equal(matchesGlob("laptop/shell::*", "shell::exec", "default"), false);
@@ -244,7 +244,7 @@ await test("globs: a bare pattern holds in every namespace, a qualified one in i
   assert.equal(matchesGlob("a.b::*", "aXb::c", undefined), false);
 });
 
-await test("reads the list at each call: a call off the default list is denied when the list names it", async () => {
+test("reads the list at each call: a call off the default list is denied when the list names it", async () => {
   const { result } = await run(call(preCall, hookInput("reader::read")), [
     "reader::*",
   ]);
@@ -252,7 +252,7 @@ await test("reads the list at each call: a call off the default list is denied w
   assert.equal(result.success.decision, "deny");
 });
 
-await test("registers one pre-call hook for every function, fail closed, reading only the id and namespace", async () => {
+test("registers one pre-call hook for every function, fail closed, reading only the id and namespace", async () => {
   const { observers, result } = await run(call(status, {}));
   assert.ok(result._tag === "Success");
   assert.equal(result.success.hooked, true);
@@ -266,7 +266,7 @@ await test("registers one pre-call hook for every function, fail closed, reading
   assert.equal(source.args.sessions, undefined);
 });
 
-await test("status says not hooked when the engine has no active observer for the guard, or two", async () => {
+test("status says not hooked when the engine has no active observer for the guard, or two", async () => {
   const cases = [[], ["agent-guard::pre-call", "agent-guard::pre-call"]];
   const runs = await Promise.all(
     cases.map(
@@ -280,7 +280,7 @@ await test("status says not hooked when the engine has no active observer for th
   }
 });
 
-await test("the wide event names the function and decision, never the call's arguments", async () => {
+test("the wide event names the function and decision, never the call's arguments", async () => {
   const { events } = await run(call(preCall, hookInput("shell::exec")));
   const text = JSON.stringify(events);
   assert.ok(text.includes('"function":"shell::exec"'));
@@ -330,7 +330,7 @@ const TAILSCALE_READS = new Set([
   "tailscale::egress::verify",
 ]);
 
-await test("every tailscale function is either a read agents keep or denied, none both", () => {
+test("every tailscale function is either a read agents keep or denied, none both", () => {
   const all = [
     ...tailscaleFunctions.stock,
     ...tailscaleFunctions.fork,

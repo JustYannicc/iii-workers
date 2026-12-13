@@ -1,9 +1,9 @@
 // A service shaped like Slack: the person's token under authed_user in the token answer, scopes
 // asked for as user_scope, and a refused token answered with 200 and ok: false.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Exit } from "effect";
+import { test } from "vitest";
 
 import { findAccount } from "../src/accounts.ts";
 import type { OAuthService } from "../src/contracts.ts";
@@ -35,7 +35,7 @@ const chat: OAuthService = {
 const get = () =>
   requestLive.handler({ method: "GET", path: "/api/items", service: "chat" });
 
-await test("a token under authed_user signs in, and scopes go out as user_scope", async () => {
+test("a token under authed_user signs in, and scopes go out as user_scope", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* signIn() {
@@ -50,7 +50,7 @@ await test("a token under authed_user signs in, and scopes go out as user_scope"
   assert.equal(exit.value.response.status, 200);
 });
 
-await test("a refused token answered with 200 and ok: false is renewed like a 401", async () => {
+test("a refused token answered with 200 and ok: false is renewed like a 401", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* renewed() {
@@ -67,7 +67,7 @@ await test("a refused token answered with 200 and ok: false is renewed like a 40
   assert.equal(exit.value.response.status, 200);
 });
 
-await test("a renewal answered as a user token at the top is taken, with the person's refresh token", async () => {
+test("a renewal answered as a user token at the top is taken, with the person's refresh token", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* renewal() {
@@ -87,7 +87,7 @@ await test("a renewal answered as a user token at the top is taken, with the per
   assert.equal(exit.value.response.status, 200);
 });
 
-await test("a renewal refused with 200 and ok: false ends the sign-in instead of looking like an outage", async () => {
+test("a renewal refused with 200 and ok: false ends the sign-in instead of looking like an outage", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* refusedRenewal() {
@@ -103,7 +103,7 @@ await test("a renewal refused with 200 and ok: false ends the sign-in instead of
   assert.equal(exit.value.account.status, "needs_sign_in");
 });
 
-await test("a sign-in the service ended surfaces as one that needs a person", async () => {
+test("a sign-in the service ended surfaces as one that needs a person", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* ended() {

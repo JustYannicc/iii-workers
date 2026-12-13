@@ -1,8 +1,8 @@
 // A sign-in from the click to the saved account, against a real OAuth server on this machine.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Exit, Option } from "effect";
+import { test } from "vitest";
 
 import {
   accountsOf,
@@ -32,7 +32,7 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
   return reason.error;
 };
 
-await test("connects an account: registers once, saves the sign-in, makes it the default", async () => {
+test("connects an account: registers once, saves the sign-in, makes it the default", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const registered = provider.registrations;
@@ -76,7 +76,7 @@ await test("connects an account: registers once, saves the sign-in, makes it the
   assert.doesNotMatch(JSON.stringify(world.events), /@/u);
 });
 
-await test("reloading the page the service sent back shows the same result and signs in once", async () => {
+test("reloading the page the service sent back shows the same result and signs in once", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* reload() {
@@ -96,7 +96,7 @@ await test("reloading the page the service sent back shows the same result and s
   assert.deepEqual(exit, Exit.succeed({ asked: 0, same: true }));
 });
 
-await test("a link nobody started is refused", async () => {
+test("a link nobody started is refused", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* forged() {
@@ -107,7 +107,7 @@ await test("a link nobody started is refused", async () => {
   assert.equal(failure(exit).kind, "expired");
 });
 
-await test("declining at the service says so and saves nothing", async () => {
+test("declining at the service says so and saves nothing", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(
@@ -127,7 +127,7 @@ await test("declining at the service says so and saves nothing", async () => {
   assert.equal(world.secrets.size, 0);
 });
 
-await test("signing in as someone else does not take over an account", async () => {
+test("signing in as someone else does not take over an account", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(
@@ -151,7 +151,7 @@ await test("signing in as someone else does not take over an account", async () 
   assert.equal(world.secrets.get(tokenName("tasks", "main")), exit.value.saved);
 });
 
-await test("a browser still signed in as the first account cannot connect it under a second name", async () => {
+test("a browser still signed in as the first account cannot connect it under a second name", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(
@@ -168,7 +168,7 @@ await test("a browser still signed in as the first account cannot connect it und
   assert.equal(world.secrets.has(tokenName("tasks", "work")), false);
 });
 
-await test("two accounts of one service are kept apart, and the first stays the default", async () => {
+test("two accounts of one service are kept apart, and the first stays the default", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(
@@ -199,7 +199,7 @@ await test("two accounts of one service are kept apart, and the first stays the 
   );
 });
 
-await test("removing the default promotes nobody; a single account left is the obvious one", async () => {
+test("removing the default promotes nobody; a single account left is the obvious one", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* removeDefault() {
@@ -227,7 +227,7 @@ await test("removing the default promotes nobody; a single account left is the o
   assert.equal(exit.value.only, "home");
 });
 
-await test("an account that was removed stays removed when a late update arrives", async () => {
+test("an account that was removed stays removed when a late update arrives", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(
@@ -246,7 +246,7 @@ await test("an account that was removed stays removed when a late update arrives
   );
 });
 
-await test("a service is registered only with addresses a token may travel to", () => {
+test("a service is registered only with addresses a token may travel to", () => {
   const { service } = provider;
   const withAuth = (auth: Partial<typeof service.auth>) => ({
     ...service,
@@ -294,7 +294,7 @@ await test("a service is registered only with addresses a token may travel to", 
   assert.match(whyNot(nameless) ?? "", /needs identity/u);
 });
 
-await test("a token answered with 201, as Zendesk does, signs in and renews", async () => {
+test("a token answered with 201, as Zendesk does, signs in and renews", async () => {
   const { close, run } = open(makeWorld());
   provider.tokenStatus = 201;
   const exit = await run(

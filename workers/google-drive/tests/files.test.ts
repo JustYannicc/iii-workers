@@ -1,7 +1,6 @@
 // One account's files on a test worker with a stand-in for connect: what the functions ask
 // connect to send, and what they make of Drive's answers. No engine, no connect, no Google.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { request } from "connect/contracts";
 import { asSent, withConnect } from "connect/testing";
@@ -9,6 +8,7 @@ import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import {
   listFiles,
@@ -61,7 +61,7 @@ const drive =
       : { body: file, status: 200 };
   };
 
-await test("a page of files covers shared drives and is newest first", async () => {
+test("a page of files covers shared drives and is newest first", async () => {
   const { run, sent } = withConnect(
     functions(),
     {
@@ -99,7 +99,7 @@ await test("a page of files covers shared drives and is newest first", async () 
   });
 });
 
-await test("a search with a fullText term asks for no order, which Drive refuses", async () => {
+test("a search with a fullText term asks for no order, which Drive refuses", async () => {
   const { run, sent } = withConnect(
     functions(),
     {
@@ -112,7 +112,7 @@ await test("a search with a fullText term asks for no order, which Drive refuses
   assert.equal(sent[0]?.query?.orderBy, undefined);
 });
 
-await test("a Google Doc is read as Markdown", async () => {
+test("a Google Doc is read as Markdown", async () => {
   const { run, sent } = withConnect(
     functions(),
     drive({ [ID]: DOC }, { [ID]: "# Budget\n\n| Rent | 1200 |" }),
@@ -137,7 +137,7 @@ await test("a Google Doc is read as Markdown", async () => {
   });
 });
 
-await test("a Docs, Sheets or Drive link is read as the file it names", async () => {
+test("a Docs, Sheets or Drive link is read as the file it names", async () => {
   const links = [
     `https://docs.google.com/document/d/${ID}/edit?tab=t.0`,
     `https://docs.google.com/document/u/1/d/${ID}/edit`,
@@ -161,7 +161,7 @@ await test("a Docs, Sheets or Drive link is read as the file it names", async ()
   );
 });
 
-await test("a shortcut is followed to its file, and a Sheet is its first sheet as CSV", async () => {
+test("a shortcut is followed to its file, and a Sheet is its first sheet as CSV", async () => {
   const SHEET = "1SheetSheetSheetSheetSheet";
   const { run, sent } = withConnect(
     functions(),
@@ -201,7 +201,7 @@ await test("a shortcut is followed to its file, and a Sheet is its first sheet a
   assert.equal(result.success.text, "a,b\n1,2");
 });
 
-await test("a text file is downloaded as it is, from any drive", async () => {
+test("a text file is downloaded as it is, from any drive", async () => {
   const { run, sent } = withConnect(
     functions(),
     drive({ [ID]: { ...DOC, mimeType: "text/plain" } }, { [ID]: "notes" }),
@@ -216,7 +216,7 @@ await test("a text file is downloaded as it is, from any drive", async () => {
   );
 });
 
-await test("text is cut at the setting, or at what the caller asks for", async () => {
+test("text is cut at the setting, or at what the caller asks for", async () => {
   const long = "x".repeat(2500);
   const { run } = withConnect(
     functions(1000),
@@ -235,7 +235,7 @@ await test("text is cut at the setting, or at what the caller asks for", async (
   assert.equal(whole.success.truncated, false);
 });
 
-await test("a file that is not text is refused without downloading it, with where to open it", async () => {
+test("a file that is not text is refused without downloading it, with where to open it", async () => {
   const { run, sent } = withConnect(
     functions(),
     drive({ [ID]: { ...DOC, mimeType: "application/pdf" } }, {}),
@@ -249,7 +249,7 @@ await test("a file that is not text is refused without downloading it, with wher
   assert.equal(sent.length, 1);
 });
 
-await test("an id that could leave the files path, or a link elsewhere, reaches nothing", async () => {
+test("an id that could leave the files path, or a link elsewhere, reaches nothing", async () => {
   const ids = [
     "../x",
     "a/b",
@@ -269,7 +269,7 @@ await test("an id that could leave the files path, or a link elsewhere, reaches 
   );
 });
 
-await test("the wide event says which file and how much, never its name or text", async () => {
+test("the wide event says which file and how much, never its name or text", async () => {
   const events: WideEvent[] = [];
   const connect = serve(
     implement(request, (sent) =>
@@ -309,7 +309,7 @@ await test("the wide event says which file and how much, never its name or text"
   assert.doesNotMatch(written, /Budget|Rent 1200/u);
 });
 
-await test("a word in quotes is not a fullText term, so the order stays", async () => {
+test("a word in quotes is not a fullText term, so the order stays", async () => {
   const { run, sent } = withConnect(
     functions(),
     {
@@ -324,7 +324,7 @@ await test("a word in quotes is not a fullText term, so the order stays", async 
   assert.equal(sent[0]?.query?.orderBy, "modifiedTime desc");
 });
 
-await test("a folder fails with NotText that says it has no content, not that bytes are coming", async () => {
+test("a folder fails with NotText that says it has no content, not that bytes are coming", async () => {
   const { run } = withConnect(
     functions(),
     drive(
@@ -339,7 +339,7 @@ await test("a folder fails with NotText that says it has no content, not that by
   assert.doesNotMatch(result.failure.message, /binary/u);
 });
 
-await test("a shortcut whose file is gone is Drive's refusal", async () => {
+test("a shortcut whose file is gone is Drive's refusal", async () => {
   const { run } = withConnect(
     functions(),
     drive(
@@ -361,7 +361,7 @@ await test("a shortcut whose file is gone is Drive's refusal", async () => {
   assert.equal(result.failure.status, 404);
 });
 
-await test("an id from Drive that could leave the path is an unexpected answer, and is not followed", async () => {
+test("an id from Drive that could leave the path is an unexpected answer, and is not followed", async () => {
   const { run, sent } = withConnect(
     functions(),
     drive(
@@ -383,7 +383,7 @@ await test("an id from Drive that could leave the path is an unexpected answer, 
   assert.equal(sent.length, 1);
 });
 
-await test("an uploaded Markdown file says so, and a cut never splits a character", async () => {
+test("an uploaded Markdown file says so, and a cut never splits a character", async () => {
   const { run } = withConnect(
     functions(),
     drive(

@@ -1,11 +1,11 @@
 // The worker as it is served: every write to the shop refuses with NotOffered until its route is
 // confirmed, sends the shop nothing, and asks nobody, even for a spend the person allowed.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
 import type { CallOptions, FunctionSpec } from "iii-effect";
+import { test } from "vitest";
 
 import {
   activateCoupon,
@@ -51,7 +51,7 @@ const allowed = <I, O, E>(spec: FunctionSpec<I, O, E>, input: I) =>
     return asked(spec, input, fromAgent);
   });
 
-await test("every write to the shop refuses with NotOffered, sends nothing and asks nobody", async () => {
+test("every write to the shop refuses with NotOffered, sends nothing and asks nobody", async () => {
   const result = await withShop(
     ({ shop }) =>
       Effect.gen(function* writes() {

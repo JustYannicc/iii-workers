@@ -3,9 +3,9 @@
 // act on someone else stay refused on the person's exact allow, which is not spent, and say in
 // words what the person would approve.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   buyBits,
@@ -57,7 +57,7 @@ const timeout = {
   user_login: "beta",
 };
 
-await test("each refuses with NotOffered, naming its route, and sends nothing; an exact allow is not spent", async () => {
+test("each refuses with NotOffered, naming its route, and sends nothing; an exact allow is not spent", async () => {
   gate.clear();
   const { run, sent } = twitch(() => ok({}));
   gate.allow(buyBits, { bits: 100 }, "s_1");
@@ -102,7 +102,7 @@ await test("each refuses with NotOffered, naming its route, and sends nothing; a
   gate.clear();
 });
 
-await test("what the person would approve names the channel or user in words, and how much", async () => {
+test("what the person would approve names the channel or user in words, and how much", async () => {
   const { run } = twitch(() => ok({}));
   const summaries = await Promise.all(
     [

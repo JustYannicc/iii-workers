@@ -3,11 +3,11 @@
 // not turned on reaches the caller as connect's SignInRequired with its link; and what the API does
 // not offer refuses with the app as the route.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { SignInRequired } from "connect/contracts";
 import { Effect } from "effect";
 import { call, eventText, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import type { HealthData } from "../live/fake-api.ts";
 import {
@@ -58,7 +58,7 @@ const DATA: HealthData = {
   settings: SETTINGS,
 };
 
-await test("data points of an opt-in type are read through its service", async () => {
+test("data points of an opt-in type are read through its service", async () => {
   const cases = [
     { service: "google-health-mind", type: "moods", version: "v4" },
     { service: "google-health-cycle", type: "menstrual-period", version: "v4" },
@@ -86,7 +86,7 @@ await test("data points of an opt-in type are read through its service", async (
   );
 });
 
-await test("ECG readings and rhythm notifications come through the heart-rhythm service", async () => {
+test("ECG readings and rhythm notifications come through the heart-rhythm service", async () => {
   const readings = standIn(DATA);
   const listed = await readings.run(
     call(listEcg, { since: "2026-12-01T00:00:00+01:00" })
@@ -127,7 +127,7 @@ await test("ECG readings and rhythm notifications come through the heart-rhythm 
   assert.equal(status.sent[0]?.service, "google-health-heart-rhythm");
 });
 
-await test("a workout's route is its TCX export through the location service, kept in storage", async () => {
+test("a workout's route is its TCX export through the location service, kept in storage", async () => {
   const { run, sent } = standIn(DATA);
   const result = await run(call(exerciseRoute, { id: "ex-1", partial: true }));
   assert.ok(result._tag === "Success", JSON.stringify(result));
@@ -169,7 +169,7 @@ await test("a workout's route is its TCX export through the location service, ke
   }
 });
 
-await test("a route over 10 MiB fails with RouteTooLarge, and nothing is kept", async () => {
+test("a route over 10 MiB fails with RouteTooLarge, and nothing is kept", async () => {
   const before = stored.size;
   const big = `<TrainingCenterDatabase>${"<Trackpoint></Trackpoint>".repeat(420_000)}</TrainingCenterDatabase>`;
   const { run } = standIn({ ...DATA, routes: { "ex-big": big } });
@@ -184,7 +184,7 @@ await test("a route over 10 MiB fails with RouteTooLarge, and nothing is kept", 
   assert.equal(stored.size, before);
 });
 
-await test("the route's wide event has its count, never a position", async () => {
+test("the route's wide event has its count, never a position", async () => {
   const { events, run } = watched(DATA);
   await run(call(exerciseRoute, { id: "ex-1" }));
   await Effect.runPromise(
@@ -201,7 +201,7 @@ await test("the route's wide event has its count, never a position", async () =>
   }
 });
 
-await test("settings and profile are read, the profile through its own service", async () => {
+test("settings and profile are read, the profile through its own service", async () => {
   const settings = standIn(DATA);
   const read = await settings.run(call(getSettings, {}));
   assert.ok(read._tag === "Success", JSON.stringify(read));
@@ -223,7 +223,7 @@ await test("settings and profile are read, the profile through its own service",
   assert.equal(profile.sent[0]?.service, "google-health-profile");
 });
 
-await test("a service not turned on reaches the caller as SignInRequired with its link", async () => {
+test("a service not turned on reaches the caller as SignInRequired with its link", async () => {
   const link = "https://engine.example.com/connect/start?account=personal";
   const { run } = standIn(DATA, {}, (sent) =>
     sent.service === "google-health-heart-rhythm"
@@ -241,7 +241,7 @@ await test("a service not turned on reaches the caller as SignInRequired with it
   assert.equal(result.failure.sign_in_url, link);
 });
 
-await test("reading food and changing the time zone refuse with the app as the route", async () => {
+test("reading food and changing the time zone refuse with the app as the route", async () => {
   const { run, sent } = standIn(DATA);
   const food = await run(call(listFood, {}));
   assert.ok(food._tag === "Failure" && food.failure._tag === "NotOffered");

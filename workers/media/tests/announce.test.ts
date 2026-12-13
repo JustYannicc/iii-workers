@@ -1,9 +1,9 @@
 // media::on-job goes through the engine, and a raise that fails never fails the job that raised it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Logger } from "effect";
 import { CallFailed, testLayer } from "iii-effect";
+import { test } from "vitest";
 
 import { announceLive } from "../src/announce.ts";
 import { onJob } from "../src/contracts.ts";
@@ -56,14 +56,14 @@ const sendWith = async (code: string) => {
   return { sent, warned: warned.map(({ annotations }) => annotations) };
 };
 
-await test("a media::on-job that times out on the way to the engine fails no job", async () => {
+test("a media::on-job that times out on the way to the engine fails no job", async () => {
   assert.deepEqual(await sendWith("TIMEOUT"), {
     sent: ["remote"],
     warned: [{ code: "TIMEOUT", event: onJob.id }],
   });
 });
 
-await test("a media::on-job the engine refuses fails no job", async () => {
+test("a media::on-job the engine refuses fails no job", async () => {
   assert.deepEqual(await sendWith("FORBIDDEN"), {
     sent: ["remote"],
     warned: [{ code: "FORBIDDEN", event: onJob.id }],

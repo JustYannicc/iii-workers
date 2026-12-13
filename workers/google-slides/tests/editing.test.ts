@@ -2,11 +2,11 @@
 // a deck in memory and refuses what Google refuses (a field it does not know, deleting text that
 // is not there, a stale revision). Each test uses its own account, so its own deck.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import type { WideEvent } from "evlog";
 import { call, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import {
   batchUpdate,
@@ -49,7 +49,7 @@ const success = <A>(
 const isChange = (event: WideEvent) =>
   JSON.stringify(event).includes("insertText");
 
-await test("speaker notes are replaced: the old text deleted, the new inserted, at the revision read", async () => {
+test("speaker notes are replaced: the old text deleted, the new inserted, at the revision read", async () => {
   const { run, sent } = slides();
   const account = "notes-a";
   const changed = success(
@@ -96,7 +96,7 @@ await test("speaker notes are replaced: the old text deleted, the new inserted, 
   assert.equal(read.slides[0]?.notes, "Start with the demo.");
 });
 
-await test("notes that do not exist yet are only inserted, and clearing empty notes sends nothing", async () => {
+test("notes that do not exist yet are only inserted, and clearing empty notes sends nothing", async () => {
   const { run, sent } = slides();
   const account = "notes-b";
   const presentation_id = `deck-${account}`;
@@ -157,7 +157,7 @@ await test("notes that do not exist yet are only inserted, and clearing empty no
   assert.equal(batches(sent.slice(before)).length, 1);
 });
 
-await test("notes of a slide the deck does not have are ObjectNotFound, and nothing is changed", async () => {
+test("notes of a slide the deck does not have are ObjectNotFound, and nothing is changed", async () => {
   const { run, sent } = slides();
   const result = await run(
     call(updateNotes, {
@@ -173,7 +173,7 @@ await test("notes of a slide the deck does not have are ObjectNotFound, and noth
   assert.equal(batches(sent).length, 0);
 });
 
-await test("a move or scale is sent as an absolute transform worked out from the element, at the revision read", async () => {
+test("a move or scale is sent as an absolute transform worked out from the element, at the revision read", async () => {
   const { run, sent } = slides();
   const account = "move-a";
   const presentation_id = `deck-${account}`;
@@ -262,7 +262,7 @@ await test("a move or scale is sent as an absolute transform worked out from the
   );
 });
 
-await test("an element inside a group is not moved on its own: GroupedElement, and nothing is sent", async () => {
+test("an element inside a group is not moved on its own: GroupedElement, and nothing is sent", async () => {
   // A presentations.get answer with a group, as Google documents it.
   const deck = {
     presentationId: "g1deck",
@@ -294,7 +294,7 @@ await test("an element inside a group is not moved on its own: GroupedElement, a
   assert.equal(batches(sent).length, 0);
 });
 
-await test("a style with no field, or a size with one length, is refused before anything is sent", async () => {
+test("a style with no field, or a size with one length, is refused before anything is sent", async () => {
   const { run, sent } = slides();
   const style = await run(
     call(styleText, {
@@ -327,7 +327,7 @@ await test("a style with no field, or a size with one length, is refused before 
   assert.equal(sent.length, 0);
 });
 
-await test("a shape is made, filled and styled; its id comes from Google's reply", async () => {
+test("a shape is made, filled and styled; its id comes from Google's reply", async () => {
   const { run, sent } = slides();
   const account = "shape-a";
   const presentation_id = `deck-${account}`;
@@ -412,7 +412,7 @@ await test("a shape is made, filled and styled; its id comes from Google's reply
   });
 });
 
-await test("text is deleted all, from an index, or in a range, in a shape or a table cell", async () => {
+test("text is deleted all, from an index, or in a range, in a shape or a table cell", async () => {
   const { run, sent } = slides();
   const account = "text-a";
   const presentation_id = `deck-${account}`;
@@ -496,7 +496,7 @@ await test("text is deleted all, from an index, or in a range, in a shape or a t
   );
 });
 
-await test("text is replaced across the deck or on some slides, and the count comes back", async () => {
+test("text is replaced across the deck or on some slides, and the count comes back", async () => {
   const { run } = slides();
   const account = "replace-a";
   const presentation_id = `deck-${account}`;
@@ -542,7 +542,7 @@ await test("text is replaced across the deck or on some slides, and the count co
   );
 });
 
-await test("slides are made, moved, copied and deleted, and images and tables put on them", async () => {
+test("slides are made, moved, copied and deleted, and images and tables put on them", async () => {
   const { run, sent } = slides();
   const account = "deck-a";
   const presentation_id = `deck-${account}`;
@@ -648,7 +648,7 @@ await test("slides are made, moved, copied and deleted, and images and tables pu
   });
 });
 
-await test("a raw batch is passed on with its revision, and a stale revision is Google's refusal", async () => {
+test("a raw batch is passed on with its revision, and a stale revision is Google's refusal", async () => {
   const { run, sent } = slides();
   const account = "raw-a";
   const presentation_id = `deck-${account}`;
@@ -689,7 +689,7 @@ await test("a raw batch is passed on with its revision, and a stale revision is 
   assert.equal(stale.failure.status, 400);
 });
 
-await test("a new presentation answers its id, link and first slide", async () => {
+test("a new presentation answers its id, link and first slide", async () => {
   const { run, sent } = slides();
   const made = success(
     await run(
@@ -704,7 +704,7 @@ await test("a new presentation answers its id, link and first slide", async () =
   );
 });
 
-await test("a change's wide event names the kinds of request, never the text sent", async () => {
+test("a change's wide event names the kinds of request, never the text sent", async () => {
   const { events, run } = watched();
   success(
     await run(

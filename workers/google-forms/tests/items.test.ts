@@ -1,9 +1,9 @@
 // Typed changes to a form against the fake of Google Forms: what Google is sent, and what the form
 // looks like after.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   createQuestion,
@@ -21,7 +21,7 @@ const batches = (sent: readonly { path: string; body?: unknown }[]) =>
     .filter((each) => each.path.endsWith(":batchUpdate"))
     .map((each) => each.body);
 
-await test("the title and description change with a mask of what was given; settings likewise", async () => {
+test("the title and description change with a mask of what was given; settings likewise", async () => {
   const { run, sent } = forms();
   const base = { account: "i1", id: "i1-party" };
   const info = await run(
@@ -65,7 +65,7 @@ await test("the title and description change with a mask of what was given; sett
   assert.equal(nothing._tag, "Failure");
 });
 
-await test("a question goes at the end unless told, in Google's shape for its type, and answers its ids", async () => {
+test("a question goes at the end unless told, in Google's shape for its type, and answers its ids", async () => {
   const { run, sent } = forms();
   const base = { account: "i2", id: "i2-party" };
   const made = await run(
@@ -158,7 +158,7 @@ await test("a question goes at the end unless told, in Google's shape for its ty
   assert.equal(wrong._tag, "Failure");
 });
 
-await test("an item is moved or deleted by its id, at the revision its position was read at", async () => {
+test("an item is moved or deleted by its id, at the revision its position was read at", async () => {
   const { run, sent } = forms();
   const base = { account: "i3", id: "i3-party" };
   const moved = await run(

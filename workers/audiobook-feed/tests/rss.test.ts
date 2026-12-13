@@ -1,7 +1,8 @@
 // The feed's XML: what a podcast app reads. A book copied from Audible is one episode with its
 // chapters; a book brought over in parts is one episode per part, with the GUIDs the old feeds had.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import type { Book } from "../src/contracts.ts";
 import { linksFor } from "../src/routes.ts";
@@ -61,7 +62,7 @@ const links = linksFor(
   "https://localhost:8443/audiobooks/feed"
 );
 
-await test("a whole book is one episode with its chapters, escaped, never listed in a directory", () => {
+test("a whole book is one episode with its chapters, escaped, never listed in a directory", () => {
   const xml = render(
     {
       author: "Ada Author",
@@ -93,7 +94,7 @@ await test("a whole book is one episode with its chapters, escaped, never listed
   assert.equal(xml.match(/<item>/gu)?.length, 1);
 });
 
-await test("a book in parts is an episode per part, in order, with the old feeds' GUIDs", () => {
+test("a book in parts is an episode per part, in order, with the old feeds' GUIDs", () => {
   const xml = render(
     {
       author: "a",
@@ -118,7 +119,7 @@ await test("a book in parts is an episode per part, in order, with the old feeds
   );
 });
 
-await test("chapters are Podcasting 2.0 JSON, and durations read as h:mm:ss", () => {
+test("chapters are Podcasting 2.0 JSON, and durations read as h:mm:ss", () => {
   assert.deepEqual(chaptersJson(whole), {
     chapters: [
       { startTime: 0, title: "Opening" },
@@ -129,7 +130,7 @@ await test("chapters are Podcasting 2.0 JSON, and durations read as h:mm:ss", ()
   assert.equal(duration(3_725_400), "1:02:05");
 });
 
-await test("text with markup or characters XML forbids comes out as text", () => {
+test("text with markup or characters XML forbids comes out as text", () => {
   const xml = render(
     {
       author: "a",

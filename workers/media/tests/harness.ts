@@ -3,12 +3,12 @@
 import { symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { TestContext } from "node:test";
 
 import { Effect, Exit, Layer, Schema, Scope } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import type { TestContext } from "vitest";
 
 import type { JobEvent } from "../src/contracts.ts";
 import {
@@ -255,7 +255,7 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
   const stop = async () => {
     await Effect.runPromise(Scope.close(scope, Exit.void));
   };
-  test.after(stop);
+  test.onTestFinished(stop);
   /** Call a function as another worker would. */
   const ask = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
     await Effect.runPromise(

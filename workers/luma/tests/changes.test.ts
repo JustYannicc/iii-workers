@@ -1,6 +1,7 @@
 // What counts as a change between two looks, as plain data.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { eventChanges, guestChanges, sourceChanges } from "../src/changes.ts";
 import type { Seen, SeenGuest } from "../src/contracts.ts";
@@ -20,7 +21,7 @@ const seen = (over: Partial<Seen> = {}): Seen => ({
 
 const kinds = (found: readonly { kind: string }[]) => found.map((f) => f.kind);
 
-await test("a new time and place is one event.changed naming both", () => {
+test("a new time and place is one event.changed naming both", () => {
   const [change, ...rest] = eventChanges(
     seen(),
     seen({ place: "Other Hall", start_at: "2027-01-15T19:00:00.000Z" })
@@ -31,14 +32,14 @@ await test("a new time and place is one event.changed naming both", () => {
   assert.equal(change?.before?.place, "Main Hall");
 });
 
-await test("the same instant written differently is no change", () => {
+test("the same instant written differently is no change", () => {
   assert.deepEqual(
     eventChanges(seen(), seen({ start_at: "2027-01-15T18:00:00Z" })),
     []
   );
 });
 
-await test("registration opening and closing", () => {
+test("registration opening and closing", () => {
   assert.deepEqual(
     kinds(eventChanges(seen({ registration_open: false }), seen())),
     ["registration.opened"]
@@ -49,7 +50,7 @@ await test("registration opening and closing", () => {
   );
 });
 
-await test("a full event with a place again is spot.freed, unless registration is closed", () => {
+test("a full event with a place again is spot.freed, unless registration is closed", () => {
   assert.deepEqual(
     kinds(
       eventChanges(seen({ spots_remaining: 0 }), seen({ spots_remaining: 1 }))
@@ -80,7 +81,7 @@ await test("a full event with a place again is spot.freed, unless registration i
   );
 });
 
-await test("across a source: added, changed, and gone before it started is cancelled", () => {
+test("across a source: added, changed, and gone before it started is cancelled", () => {
   const now = new Date("2027-01-01T00:00:00Z");
   const gone = seen({ id: "evt-Gone" });
   const ended = seen({
@@ -108,7 +109,7 @@ await test("across a source: added, changed, and gone before it started is cance
   assert.deepEqual(Object.keys(next).toSorted(), ["evt-A", "evt-New"]);
 });
 
-await test("a read cut short by paging keeps, and does not cancel, what it did not reach", () => {
+test("a read cut short by paging keeps, and does not cancel, what it did not reach", () => {
   const now = new Date("2027-01-01T00:00:00Z");
   const late = seen({ id: "evt-Late", start_at: "2027-06-01T18:00:00Z" });
   const missing = seen({ id: "evt-Missing", start_at: "2027-01-10T18:00:00Z" });
@@ -136,7 +137,7 @@ const person = (
   status,
 });
 
-await test("guests: registering, being approved, checking in; an invitation alone is nothing", () => {
+test("guests: registering, being approved, checking in; an invitation alone is nothing", () => {
   const event = seen();
   assert.deepEqual(
     kinds(guestChanges(event, {}, { "gst-1": person("approved") })),

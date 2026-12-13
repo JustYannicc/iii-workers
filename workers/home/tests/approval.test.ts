@@ -3,10 +3,10 @@
 // person's allow of exactly that call (person-approval), and the quote is the one offered, unused
 // and showing the same words. Everything else is refused, and nothing reaches the backend.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
+import { test } from "vitest";
 
 import {
   askAction,
@@ -57,7 +57,7 @@ const refusalOf = async (run: Run, input: typeof callSensitive.input.Type) => {
     : [failure._tag];
 };
 
-await test("ask runs nothing and says, in words, what a person would allow", async () => {
+test("ask runs nothing and says, in words, what a person would allow", async () => {
   const { fake, run } = setup();
   const asked = await quoted(run);
   assert.equal(
@@ -67,7 +67,7 @@ await test("ask runs nothing and says, in words, what a person would allow", asy
   assert.equal(fake.acted.length, 0);
 });
 
-await test("a call carrying a code is refused before any quote: the backend keeps codes", async () => {
+test("a call carrying a code is refused before any quote: the backend keeps codes", async () => {
   const { fake, run } = setup();
   const keys = ["code", "CODE", "pin", "alarm_code", "door_pin", "passcode"];
   const asked = await Promise.all(
@@ -85,7 +85,7 @@ await test("a call carrying a code is refused before any quote: the backend keep
   assert.deepEqual(fake.acted, []);
 });
 
-await test("a person's allow of exactly this call runs it, once", async () => {
+test("a person's allow of exactly this call runs it, once", async () => {
   const { fake, gate, run } = setup();
   const input = await quoted(run);
   gate.allow(callSensitive, input, SESSION);
@@ -109,7 +109,7 @@ await test("a person's allow of exactly this call runs it, once", async () => {
   assert.equal(fake.acted.length, 1);
 });
 
-await test("a hold, a standing rule, a grant and full mode leave no receipt, so each is refused", async () => {
+test("a hold, a standing rule, a grant and full mode leave no receipt, so each is refused", async () => {
   const { fake, gate, run } = setup();
   const quotes = await Promise.all(
     (["hold", "allow_rule", "grant", "full"] as const).map(async (mode) => {
@@ -128,7 +128,7 @@ await test("a hold, a standing rule, a grant and full mode leave no receipt, so 
   assert.equal(fake.acted.length, 0);
 });
 
-await test("a call not made by the agent harness, from no named caller, or with no session, is refused even when allowed", async () => {
+test("a call not made by the agent harness, from no named caller, or with no session, is refused even when allowed", async () => {
   const another = setup({ worker: "another-worker" });
   const input = await quoted(another.run);
   another.gate.allow(callSensitive, input, SESSION);
@@ -160,7 +160,7 @@ await test("a call not made by the agent harness, from no named caller, or with 
   );
 });
 
-await test("an allow of other words, another quote or another session is refused", async () => {
+test("an allow of other words, another quote or another session is refused", async () => {
   const { fake, gate, run } = setup();
   const input = await quoted(run);
   const other = await quoted(run);
@@ -182,7 +182,7 @@ await test("an allow of other words, another quote or another session is refused
   assert.equal(fake.acted.length, 0);
 });
 
-await test("a message to a person needs that allow too", async () => {
+test("a message to a person needs that allow too", async () => {
   const { fake, run } = setup();
   const asked = await run(
     call(askAction, {
@@ -202,7 +202,7 @@ await test("a message to a person needs that allow too", async () => {
   assert.equal(fake.acted.length, 0);
 });
 
-await test("the person deciding reads the quote's words", async () => {
+test("the person deciding reads the quote's words", async () => {
   const { run } = setup();
   const input = await quoted(run);
   const described = await run(call(describeSensitive, { arguments: input }));
@@ -210,7 +210,7 @@ await test("the person deciding reads the quote's words", async () => {
   assert.equal(described.success.summary, input.words);
 });
 
-await test("neither the data nor the target ids reach a wide event", async () => {
+test("neither the data nor the target ids reach a wide event", async () => {
   const { events, gate, run } = setup();
   const input = await quoted(run);
   gate.allow(callSensitive, input, SESSION);

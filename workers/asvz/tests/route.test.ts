@@ -1,9 +1,9 @@
 // The egress route comes from the worker's environment, ASVZ_EGRESS_ROUTE: the machine operator's
 // choice. Unset, empty or not a route's name, nothing is sent.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { ConfigProvider, Effect, Layer } from "effect";
+import { test } from "vitest";
 
 import { ExitNodeRequired } from "../src/contracts.ts";
 import { routeName } from "../src/egress.ts";
@@ -20,13 +20,13 @@ const routeWith = async (env: Record<string, string>) =>
     )
   );
 
-await test("the route is the one the worker's environment names", async () => {
+test("the route is the one the worker's environment names", async () => {
   const named = await routeWith({ ASVZ_EGRESS_ROUTE: " home " });
   assert.ok(named._tag === "Success", JSON.stringify(named));
   assert.equal(named.success, "home");
 });
 
-await test("unset, empty or not a route's name, every call is refused with ExitNodeRequired", async () => {
+test("unset, empty or not a route's name, every call is refused with ExitNodeRequired", async () => {
   const results = await Promise.all(
     [{}, { ASVZ_EGRESS_ROUTE: "" }, { ASVZ_EGRESS_ROUTE: "Home Route" }].map(
       routeWith

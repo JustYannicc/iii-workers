@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   activateCoupon,
@@ -52,7 +52,7 @@ const placed = Effect.gen(function* place() {
   return (yield* placeApproved({ ...quote, account: ACCOUNT })).order;
 });
 
-await test("addresses and slots: delivery slots carry a fee, pickup ones a place", async () => {
+test("addresses and slots: delivery slots carry a fee, pickup ones a place", async () => {
   const result = await withShop(({ shop }) =>
     Effect.gen(function* slots() {
       shop.control.fillSlot("d-20990602-08");
@@ -87,7 +87,7 @@ await test("addresses and slots: delivery slots carry a fee, pickup ones a place
   assert.equal(pickup.slots[0]?.place, "Sampletown pickup point");
 });
 
-await test("an order reads with its lines; reorder puts them back in the cart", async () => {
+test("an order reads with its lines; reorder puts them back in the cart", async () => {
   const result = await withShop(() =>
     Effect.gen(function* past() {
       const orders = yield* call(listOrders, {});
@@ -116,7 +116,7 @@ await test("an order reads with its lines; reorder puts them back in the cart", 
   );
 });
 
-await test("an order is cancelled only once the person allows it, at its total; a delivered one is OrderLocked", async () => {
+test("an order is cancelled only once the person allows it, at its total; a delivered one is OrderLocked", async () => {
   const result = await withShop(() =>
     Effect.gen(function* cancelling() {
       const order = yield* placed;
@@ -155,7 +155,7 @@ await test("an order is cancelled only once the person allows it, at its total; 
   assert.ok(locked._tag === "Failure" && locked.failure instanceof OrderLocked);
 });
 
-await test("an order moves to the quoted slot once a person allows it; a slot taken since is Changed", async () => {
+test("an order moves to the quoted slot once a person allows it; a slot taken since is Changed", async () => {
   const result = await withShop(({ shop }) =>
     Effect.gen(function* reslotting() {
       const order = yield* placed;
@@ -193,7 +193,7 @@ await test("an order moves to the quoted slot once a person allows it; a slot ta
   assert.deepEqual(taken.failure.what, ["slot"]);
 });
 
-await test("an order's products change as quoted once a person allows it, and not otherwise", async () => {
+test("an order's products change as quoted once a person allows it, and not otherwise", async () => {
   const result = await withShop(() =>
     Effect.gen(function* editing() {
       const order = yield* placed;
@@ -237,7 +237,7 @@ await test("an order's products change as quoted once a person allows it, and no
   assert.ok(twice._tag === "Failure" && twice.failure instanceof QuoteGone);
 });
 
-await test("Cumulus: card, coupons on and off, vouchers, receipts and a receipt's lines", async () => {
+test("Cumulus: card, coupons on and off, vouchers, receipts and a receipt's lines", async () => {
   const result = await withShop(() =>
     Effect.gen(function* cumulus() {
       const card = yield* call(viewCumulus, {});
@@ -280,7 +280,7 @@ await test("Cumulus: card, coupons on and off, vouchers, receipts and a receipt'
   );
 });
 
-await test("payment methods and signing in always refuse, saying where the person does them", async () => {
+test("payment methods and signing in always refuse, saying where the person does them", async () => {
   for (const effect of [
     call(paymentMethods, {}),
     call(signIn, {}),

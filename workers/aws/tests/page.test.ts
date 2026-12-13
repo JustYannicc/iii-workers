@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
 import { Effect, Layer, Option, Schema } from "effect";
 import { AtomRegistry } from "effect/reactivity";
 import { call, consolePage, testLayer, uiContent } from "iii-effect";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { accounts, checkRole, markProduction } from "../ui/src/state.ts";
@@ -29,7 +29,7 @@ const listing = (production: boolean) => ({
   sign_in: "work",
 });
 
-await test("the accounts are read, and read again when a mark changes anywhere", async () => {
+test("the accounts are read, and read again when a mark changes anywhere", async () => {
   let production = false;
   const console = fakeConsole(() => listing(production));
   const registry = console.registry();
@@ -46,7 +46,7 @@ await test("the accounts are read, and read again when a mark changes anywhere",
   assert.equal(after.accounts[0]?.production, true);
 });
 
-await test("the accounts are read again when a call found an account's roles changed", async () => {
+test("the accounts are read again when a call found an account's roles changed", async () => {
   let production = false;
   const console = fakeConsole(() => listing(production));
   const registry = console.registry();
@@ -65,7 +65,7 @@ const askedAccount = Schema.decodeUnknownOption(
   Schema.Struct({ aws_account: Schema.String })
 );
 
-await test("each account's access check keeps its own answer", async () => {
+test("each account's access check keeps its own answer", async () => {
   const console = fakeConsole((_id, payload) => {
     const asked = Option.match(askedAccount(payload), {
       onNone: () => "",
@@ -100,7 +100,7 @@ await test("each account's access check keeps its own answer", async () => {
   assert.equal(two.works, false);
 });
 
-await test("marking an account that is not assigned fails with the contract's ChooseTarget", async () => {
+test("marking an account that is not assigned fails with the contract's ChooseTarget", async () => {
   const console = fakeConsole(() => {
     throw typedFailure("aws::production::set", {
       _tag: "ChooseTarget",
@@ -119,7 +119,7 @@ await test("marking an account that is not assigned fails with the contract's Ch
   assert.equal(error._tag, "ChooseTarget");
 });
 
-await test("consolePage hands the console the built page, and refuses any other path", async () => {
+test("consolePage hands the console the built page, and refuses any other path", async () => {
   const dist = await mkdtemp(path.join(tmpdir(), "aws-ui-"));
   await writeFile(path.join(dist, "page.js"), "export default () => {}");
   await writeFile(path.join(dist, "styles.css"), "");

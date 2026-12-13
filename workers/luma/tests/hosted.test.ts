@@ -4,12 +4,12 @@
 // not cancel what it did not reach, Luma's 429 stops the calendar's look, the person leaving an
 // event is not its cancellation, and two looks at once raise nothing twice.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { Sent } from "connect/testing";
 import { Effect } from "effect";
 import type { WideEvent } from "evlog";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { check } from "../src/contracts.ts";
 import { event, guest, ics, luma, ok, text } from "./fixtures.ts";
@@ -79,7 +79,7 @@ const kinds = (
     )
     .toSorted();
 
-await test("an event that has started keeps its guests in view: a check-in is raised", async () => {
+test("an event that has started keeps its guests in view: a check-in is raised", async () => {
   const { answer, state } = calendar();
   state.events = [hosted("evt-Now1", -hour)];
   state.guests["evt-Now1"] = [guest("ada", "approved")];
@@ -97,7 +97,7 @@ await test("an event that has started keeps its guests in view: a check-in is ra
   assert.equal(raised[0]?.guest_before?.checked_in, false);
 });
 
-await test("a new event's first guests are raised with it", async () => {
+test("a new event's first guests are raised with it", async () => {
   const { answer, state } = calendar();
   state.events = [hosted("evt-Old1", 10 * hour)];
   const { raised, run } = luma(answer);
@@ -115,7 +115,7 @@ await test("a new event's first guests are raised with it", async () => {
   ]);
 });
 
-await test("a raise the engine refuses is raised again on the next look, and reported", async () => {
+test("a raise the engine refuses is raised again on the next look, and reported", async () => {
   const { answer, state } = calendar();
   state.events = [hosted("evt-A1", 10 * hour)];
   let refuse = false;
@@ -143,7 +143,7 @@ await test("a raise the engine refuses is raised again on the next look, and rep
 const said = (events: readonly WideEvent[], field: string) =>
   events.flatMap((e) => (e.action === check.id ? [e[field] ?? null] : []));
 
-await test("a raise that may have landed and fails every time is tried eventAttempts times, given up once, and holds nothing else", async () => {
+test("a raise that may have landed and fails every time is tried eventAttempts times, given up once, and holds nothing else", async () => {
   const { answer, state } = calendar();
   state.events = [hosted("evt-A1", 10 * hour), hosted("evt-B1", 20 * hour)];
   const tried: string[] = [];
@@ -191,7 +191,7 @@ await test("a raise that may have landed and fails every time is tried eventAtte
   ]);
 });
 
-await test("a raise the engine refuses every time counts no try and stays due until it lands", async () => {
+test("a raise the engine refuses every time counts no try and stays due until it lands", async () => {
   const { answer, state } = calendar();
   state.events = [hosted("evt-A1", 10 * hour)];
   let refuse = true;
@@ -235,7 +235,7 @@ await test("a raise the engine refuses every time counts no try and stays due un
   );
 });
 
-await test("a change undone while its raise is due is not raised; one changed again is raised once, from where it started", async () => {
+test("a change undone while its raise is due is not raised; one changed again is raised once, from where it started", async () => {
   const { answer, state } = calendar();
   state.events = [hosted("evt-A1", 10 * hour), hosted("evt-B1", 20 * hour)];
   let failing = true;
@@ -260,7 +260,7 @@ await test("a change undone while its raise is due is not raised; one changed ag
   assert.equal(raised[0]?.event.start_at, at(22 * hour));
 });
 
-await test("a list cut short by paging does not cancel the events past what it read", async () => {
+test("a list cut short by paging does not cancel the events past what it read", async () => {
   const { answer, state } = calendar();
   state.events = [hosted("evt-A1", 10 * hour), hosted("evt-Late1", 100 * hour)];
   const { raised, run } = luma(answer);
@@ -283,7 +283,7 @@ await test("a list cut short by paging does not cancel the events past what it r
   assert.deepEqual(kinds(raised), ["event.added:evt-Early1"]);
 });
 
-await test("Luma saying too many requests stops the calendar's look at once", async () => {
+test("Luma saying too many requests stops the calendar's look at once", async () => {
   const { answer, state } = calendar();
   state.events = [hosted("evt-A1", 10 * hour), hosted("evt-B1", 20 * hour)];
   const { run, sent } = luma(answer);
@@ -303,7 +303,7 @@ await test("Luma saying too many requests stops the calendar's look at once", as
   );
 });
 
-await test("an event leaving the person's own feed is event.left, not a cancellation", async () => {
+test("an event leaving the person's own feed is event.left, not a cancellation", async () => {
   const { answer, state } = calendar();
   state.mine = [
     {
@@ -324,7 +324,7 @@ await test("an event leaving the person's own feed is event.left, not a cancella
   assert.deepEqual(kinds(raised), ["event.left:evt-Mine1"]);
 });
 
-await test("two looks at once raise each change once", async () => {
+test("two looks at once raise each change once", async () => {
   const { answer, state } = calendar();
   state.events = [hosted("evt-A1", 10 * hour)];
   const { raised, run } = luma(answer);

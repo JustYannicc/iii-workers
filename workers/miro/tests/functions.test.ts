@@ -2,10 +2,10 @@
 // what they make of Miro's answer. No engine, no connect, no Miro. The answers follow the shapes
 // Miro's REST API v2 documents.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   createStickyNote,
@@ -68,7 +68,7 @@ const FRAME = {
   type: "frame",
 };
 
-await test("listing boards passes the search on and says where the next page starts", async () => {
+test("listing boards passes the search on and says where the next page starts", async () => {
   const { run, sent } = withConnect(functions, {
     body: {
       data: [BOARD],
@@ -111,7 +111,7 @@ await test("listing boards passes the search on and says where the next page sta
   });
 });
 
-await test("the last page of boards has no next offset", async () => {
+test("the last page of boards has no next offset", async () => {
   const { run } = withConnect(functions, {
     body: { data: [BOARD], offset: 2, size: 1, total: 3 },
     status: 200,
@@ -121,14 +121,14 @@ await test("the last page of boards has no next offset", async () => {
   assert.equal(result.success.next_offset, null);
 });
 
-await test("a board id ending in = is encoded into the path", async () => {
+test("a board id ending in = is encoded into the path", async () => {
   const { run, sent } = withConnect(functions, { body: BOARD, status: 200 });
   const result = await run(call(getBoard, { board_id: "uXjVOD6Lu8c=" }));
   assert.ok(result._tag === "Success");
   assert.equal(sent[0]?.path, "/v2/boards/uXjVOD6Lu8c%3D");
 });
 
-await test("an id that is not an id never becomes part of the address", async () => {
+test("an id that is not an id never becomes part of the address", async () => {
   const { run, sent } = withConnect(functions, { body: BOARD, status: 200 });
   const board = await run(call(getBoard, { board_id: "../v1" }));
   const item = await run(
@@ -138,7 +138,7 @@ await test("an id that is not an id never becomes part of the address", async ()
   assert.deepEqual(sent, []);
 });
 
-await test("items come back as plain text with their frame, and the cursor carries over", async () => {
+test("items come back as plain text with their frame, and the cursor carries over", async () => {
   const { run, sent } = withConnect(functions, {
     body: {
       cursor: "c2",
@@ -182,7 +182,7 @@ await test("items come back as plain text with their frame, and the cursor carri
   });
 });
 
-await test("reading a board follows every page and writes it out frame by frame", async () => {
+test("reading a board follows every page and writes it out frame by frame", async () => {
   const { run, sent } = withConnect(functions, (request) => {
     if (request.path === "/v2/boards/uXjVOD6Lu8c%3D") {
       return { body: BOARD, status: 200 };
@@ -229,7 +229,7 @@ await test("reading a board follows every page and writes it out frame by frame"
   );
 });
 
-await test("reading a board stops at max_items and says it did", async () => {
+test("reading a board stops at max_items and says it did", async () => {
   const { run, sent } = withConnect(functions, (request) =>
     request.path.endsWith("/items")
       ? {
@@ -247,7 +247,7 @@ await test("reading a board stops at max_items and says it did", async () => {
   assert.equal(result.success.truncated, true);
 });
 
-await test("a sticky note goes up as escaped HTML with only what was given", async () => {
+test("a sticky note goes up as escaped HTML with only what was given", async () => {
   const { run, sent } = withConnect(functions, {
     body: note("7", "<p>a &lt;b&gt;</p>"),
     status: 201,
@@ -278,7 +278,7 @@ await test("a sticky note goes up as escaped HTML with only what was given", asy
   assert.equal(result.success.text, "a <b>");
 });
 
-await test("an answer Miro refuses reaches the caller as a typed failure with its reason", async () => {
+test("an answer Miro refuses reaches the caller as a typed failure with its reason", async () => {
   const { run } = withConnect(functions, {
     body: {
       code: "2.0703",
@@ -298,7 +298,7 @@ await test("an answer Miro refuses reaches the caller as a typed failure with it
   );
 });
 
-await test("a team's boards are asked for the last changed first", async () => {
+test("a team's boards are asked for the last changed first", async () => {
   const { run, sent } = withConnect(functions, {
     body: { data: [] },
     status: 200,
@@ -313,7 +313,7 @@ await test("a team's boards are asked for the last changed first", async () => {
   assert.deepEqual(result.success, { boards: [], next_offset: null, total: 0 });
 });
 
-await test("numeric and named entities become characters, and an empty cursor ends the list", async () => {
+test("numeric and named entities become characters, and an empty cursor ends the list", async () => {
   const { run } = withConnect(functions, {
     body: {
       cursor: "",

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { eventIdOf } from "../src/followed.ts";
 import { reached, release, signals, world } from "./look-world.ts";
@@ -29,7 +30,7 @@ const givesBack = ({ expected, value }: Write) =>
       )
   );
 
-await test("looks stopped in their first raise count only the event in flight, and give up no event they never raised", async () => {
+test("looks stopped in their first raise count only the event in flight, and give up no event they never raised", async () => {
   const w = world({ mostWaiting: 100, raiseAttempts: 3 });
   await w.look();
   w.arrive(3);
@@ -49,7 +50,7 @@ await test("looks stopped in their first raise count only the event in flight, a
   assert.deepEqual(w.raisedIds, ["n0", "n0", "n0", "n1", "n2"]);
 });
 
-await test("a look stopped in its raise keeps the try it claimed and leaves the events it did not reach untouched", async () => {
+test("a look stopped in its raise keeps the try it claimed and leaves the events it did not reach untouched", async () => {
   const w = world({ mostWaiting: 100, raiseAttempts: 3 });
   await w.look();
   w.arrive(3);
@@ -61,7 +62,7 @@ await test("a look stopped in its raise keeps the try it claimed and leaves the 
   assert.deepEqual([next.raised, next.waiting, next.codes], [3, 0, []]);
 });
 
-await test("a look raises at most raisesPerLook events, oldest first, and leaves the rest waiting and unclaimed", async () => {
+test("a look raises at most raisesPerLook events, oldest first, and leaves the rest waiting and unclaimed", async () => {
   const w = world({ mostWaiting: 100, raiseAttempts: 3, raisesPerLook: 2 });
   await w.look();
   w.arrive(5);
@@ -82,7 +83,7 @@ await test("a look raises at most raisesPerLook events, oldest first, and leaves
   );
 });
 
-await test("a failed raise leaves only that event waiting, and the look goes on to the next", async () => {
+test("a failed raise leaves only that event waiting, and the look goes on to the next", async () => {
   const w = world({ mostWaiting: 100, raiseAttempts: 3 });
   await w.look();
   w.arrive(2);
@@ -100,7 +101,7 @@ await test("a failed raise leaves only that event waiting, and the look goes on 
   assert.deepEqual(await w.attempts(), ["n0:1"]);
 });
 
-await test("a write that loses its compare ends the look; the next look reads the record again and raises", async () => {
+test("a write that loses its compare ends the look; the next look reads the record again and raises", async () => {
   const w = world({ mostWaiting: 100, raiseAttempts: 3 });
   await w.look();
   w.arrive(1);
@@ -127,7 +128,7 @@ await test("a write that loses its compare ends the look; the next look reads th
   );
 });
 
-await test("a record that cannot be read is replaced by a starting point from now, and the look says so once", async () => {
+test("a record that cannot be read is replaced by a starting point from now, and the look says so once", async () => {
   const w = world({ mostWaiting: 100, raiseAttempts: 3 });
   await w.overwrite({ cursor: 7, seq: 4, version: 1 });
   const replaced = await w.look();
@@ -150,7 +151,7 @@ await test("a record that cannot be read is replaced by a starting point from no
   assert.equal(restarted.seq, 1);
 });
 
-await test("a record written before seq was kept is read as it is stored, and the look goes on from it", async () => {
+test("a record written before seq was kept is read as it is stored, and the look goes on from it", async () => {
   const w = world({ mostWaiting: 100, raiseAttempts: 3 });
   await w.look();
   w.arrive(1);
@@ -164,7 +165,7 @@ await test("a record written before seq was kept is read as it is stored, and th
   assert.equal(after.seq, 2);
 });
 
-await test("two copies: a give-back that meets the other copy's claim conflicts, so that claim still counts", async () => {
+test("two copies: a give-back that meets the other copy's claim conflicts, so that claim still counts", async () => {
   const w = world({ mostWaiting: 100, raiseAttempts: 5 });
   await w.look();
   w.arrive(1);
@@ -182,7 +183,7 @@ await test("two copies: a give-back that meets the other copy's claim conflicts,
   assert.deepEqual(await w.attempts(), ["n0:2"]);
 });
 
-await test("a copy that read the record before another copy's writes never wins a compare, even when the content came back the same", async () => {
+test("a copy that read the record before another copy's writes never wins a compare, even when the content came back the same", async () => {
   const w = world({ mostWaiting: 100, raiseAttempts: 5 });
   await w.look();
   w.arrive(1);
@@ -208,7 +209,7 @@ await test("a copy that read the record before another copy's writes never wins 
   assert.deepEqual(w.handed, []);
 });
 
-await test("a refused raise whose give-back cannot be written loses nothing: the count stays high and the next look raises", async () => {
+test("a refused raise whose give-back cannot be written loses nothing: the count stays high and the next look raises", async () => {
   const w = world({ mostWaiting: 100, raiseAttempts: 5 });
   await w.look();
   w.arrive(2);

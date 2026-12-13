@@ -1,7 +1,8 @@
 // Page setup, named styles, sections, headers, footers, footnotes, tabs and images on a test worker
 // with a stand-in for connect: the request each sends, and what it reads from Google's reply.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import {
   createFooter,
@@ -20,7 +21,7 @@ import {
 } from "../src/contracts.ts";
 import { once } from "./fixture.ts";
 
-await test("page setup names the style's own fields and the tab", async () => {
+test("page setup names the style's own fields and the tab", async () => {
   const { request } = await once(updateDocumentStyle, {
     document_id: "doc1",
     style: { marginTop: { magnitude: 36, unit: "PT" } },
@@ -35,7 +36,7 @@ await test("page setup names the style's own fields and the tab", async () => {
   });
 });
 
-await test("a named style names its type and each nested field", async () => {
+test("a named style names its type and each nested field", async () => {
   const { request } = await once(updateNamedStyle, {
     document_id: "doc1",
     named_style_type: "HEADING_1",
@@ -60,7 +61,7 @@ await test("a named style names its type and each nested field", async () => {
   assert.equal(nothing.sent.length, 0);
 });
 
-await test("sections break on the next page unless told, and take a column layout", async () => {
+test("sections break on the next page unless told, and take a column layout", async () => {
   const section = await once(insertSectionBreak, {
     document_id: "doc1",
     index: 5,
@@ -83,7 +84,7 @@ await test("sections break on the next page unless told, and take a column layou
   });
 });
 
-await test("headers, footers and footnotes answer the id their text goes into", async () => {
+test("headers, footers and footnotes answer the id their text goes into", async () => {
   const header = await once(createHeader, { document_id: "doc1" }, [
     { createHeader: { headerId: "kix.h1" } },
   ]);
@@ -118,7 +119,7 @@ await test("headers, footers and footnotes answer the id their text goes into", 
   assert.deepEqual(gone.request, { deleteHeader: { headerId: "kix.h1" } });
 });
 
-await test("tabs are made with their properties, renamed with only what changes, and deleted", async () => {
+test("tabs are made with their properties, renamed with only what changes, and deleted", async () => {
   const made = await once(
     createTab,
     { document_id: "doc1", icon_emoji: "🌱", title: "Notes" },
@@ -172,7 +173,7 @@ await test("tabs are made with their properties, renamed with only what changes,
   assert.deepEqual(deleted.request, { deleteTab: { tabId: "t.abc" } });
 });
 
-await test("an image is replaced by address with Google's one method, and a positioned one removed", async () => {
+test("an image is replaced by address with Google's one method, and a positioned one removed", async () => {
   const replaced = await once(replaceImage, {
     document_id: "doc1",
     object_id: "kix.image1",
@@ -194,7 +195,7 @@ await test("an image is replaced by address with Google's one method, and a posi
   });
 });
 
-await test("a header for one tab names it through the first section break, and a named style's mask always names its type", async () => {
+test("a header for one tab names it through the first section break, and a named style's mask always names its type", async () => {
   const header = await once(
     createHeader,
     { document_id: "doc1", tab_id: "t.notes" },
@@ -220,7 +221,7 @@ await test("a header for one tab names it through the first section break, and a
   });
 });
 
-await test("a named style's mask of * stays as Google takes it", async () => {
+test("a named style's mask of * stays as Google takes it", async () => {
   const { request } = await once(updateNamedStyle, {
     document_id: "doc1",
     fields: "*",

@@ -1,14 +1,14 @@
 // The description connect is given: it must pass connect's own schema for a service, or the
 // worker would start and nobody could ever sign in.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Service } from "connect/contracts";
 import { Schema } from "effect";
+import { test } from "vitest";
 
 import { service } from "../src/service.ts";
 
-await test("connect's schema takes Trello's description, as an operator-client OAuth sign-in of its own", () => {
+test("connect's schema takes Trello's description, as an operator-client OAuth sign-in of its own", () => {
   const decoded = Schema.decodeUnknownSync(Service)(service.service);
   assert.equal(decoded.auth.type, "oauth2");
   assert.ok(decoded.auth.type === "oauth2");

@@ -1,10 +1,10 @@
 // The pace on its own, on the test clock at its real value: one request at a time, a full second
 // apart from the start and the end of the last.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Clock, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
+import { test } from "vitest";
 
 import { GAP_MS, Pace, paceLayer } from "../src/pace.ts";
 
@@ -26,7 +26,7 @@ const advance = (ms: number) =>
 
 const now = Clock.currentTimeMillis;
 
-await test("callers at once go one at a time, exactly the real gap apart", async () => {
+test("callers at once go one at a time, exactly the real gap apart", async () => {
   const times = await run(
     Effect.gen(function* calling() {
       const pace = yield* Pace;
@@ -47,7 +47,7 @@ await test("callers at once go one at a time, exactly the real gap apart", async
   );
 });
 
-await test("the gap counts from the end of a slow request too", async () => {
+test("the gap counts from the end of a slow request too", async () => {
   const times = await run(
     Effect.gen(function* calling() {
       const pace = yield* Pace;

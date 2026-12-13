@@ -4,19 +4,19 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
 import { Effect, Layer, Schema } from "effect";
 import { AtomRegistry } from "effect/reactivity";
 import { call, consolePage, testLayer, uiContent } from "iii-effect";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { greet } from "../src/contracts.ts";
 import { name, preview, welcomeName } from "../ui/src/state.ts";
 
-await test("the preview greets the name, and greets again when the greeting changes in settings", async () => {
+test("the preview greets the name, and greets again when the greeting changes in settings", async () => {
   let word = "Hello";
   const console = fakeConsole((_id, payload) => ({
     message: `${word}, ${Schema.decodeUnknownSync(greet.input)(payload).name}`,
@@ -38,7 +38,7 @@ await test("the preview greets the name, and greets again when the greeting chan
   assert.equal(after.message, "Hi, Ada");
 });
 
-await test("welcoming a blank name fails with the contract's BlankName", async () => {
+test("welcoming a blank name fails with the contract's BlankName", async () => {
   const console = fakeConsole(() => {
     throw typedFailure("greeter::welcome", { _tag: "BlankName", given: "" });
   });
@@ -51,7 +51,7 @@ await test("welcoming a blank name fails with the contract's BlankName", async (
   assert.equal(error._tag, "BlankName");
 });
 
-await test("consolePage hands the console the built page, and refuses any other path", async () => {
+test("consolePage hands the console the built page, and refuses any other path", async () => {
   const dist = await mkdtemp(path.join(tmpdir(), "greeter-ui-"));
   await writeFile(path.join(dist, "page.js"), "export default () => {}");
   await writeFile(path.join(dist, "styles.css"), "");

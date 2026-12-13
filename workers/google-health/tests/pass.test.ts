@@ -1,10 +1,10 @@
 // The pass of google-health::health::pull: recent days read again one day at a time and declared
 // whole day by day, however many points a day has, however long the pause, and late uploads.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { Answer, Sent } from "connect/testing";
 import type { HealthRecord, PullOutput } from "health/contracts";
+import { test } from "vitest";
 
 import {
   activeZoneMinutes,
@@ -72,7 +72,7 @@ const paused = (fields: Partial<State>) =>
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-await test("each re-read day is declared whole on its own for every type and kind", async () => {
+test("each re-read day is declared whole on its own for every type and kind", async () => {
   const { output, sent } = await pulled(
     {
       points: {
@@ -140,7 +140,7 @@ await test("each re-read day is declared whole on its own for every type and kin
   assert.equal(sleepAsked?.query?.pageSize, "25");
 });
 
-await test("a type's day that took more than one answer is not declared whole", async () => {
+test("a type's day that took more than one answer is not declared whole", async () => {
   const many = spread(1, 150, 60, (moment, index) => steps(moment, index));
   // One request an answer: the day's two pages always take two answers.
   const { outputs } = await drain(
@@ -168,7 +168,7 @@ const worn = (day: number) =>
     steps(moment, index % 3 === 0 ? undefined : 12)
   );
 
-await test("a worn day of 1440 step minutes and another are both declared, with their wear time", async () => {
+test("a worn day of 1440 step minutes and another are both declared, with their wear time", async () => {
   const { outputs } = await drain({
     points: { steps: [...worn(1), ...worn(2)] },
   });
@@ -189,7 +189,7 @@ await test("a worn day of 1440 step minutes and another are both declared, with 
   }
 });
 
-await test("a day of dense heart rate is declared whole once it has an answer to itself", async () => {
+test("a day of dense heart rate is declared whole once it has an answer to itself", async () => {
   // A beat every 15 seconds for most of the day: 17 pages of 300, more than is left of the
   // answer it starts in, and its last page asks only for what still fits.
   const dense = spread(1, 4900, 15, (moment, index) =>
@@ -211,7 +211,7 @@ await test("a day of dense heart rate is declared whole once it has an answer to
   );
 });
 
-await test("an answer stays under 5000 records; a day of more points than that is read on, never declared", async () => {
+test("an answer stays under 5000 records; a day of more points than that is read on, never declared", async () => {
   const data = {
     points: {
       "heart-rate": spread(1, 6000, 10, (moment) => heartRate(moment, 70)),
@@ -230,7 +230,7 @@ await test("an answer stays under 5000 records; a day of more points than that i
   assert.ok(outputs.some((each) => declared(each, "steps", ago(1))));
 });
 
-await test("after a pause of two months every day in between is read and declared", async () => {
+test("after a pause of two months every day in between is read and declared", async () => {
   const now = NOW;
   const data = {
     points: {
@@ -289,7 +289,7 @@ const readDays = (sent: readonly Sent[]) =>
     )
   );
 
-await test("once a day the pass reaches back lateDays, for what a tracker uploaded late", async () => {
+test("once a day the pass reaches back lateDays, for what a tracker uploaded late", async () => {
   const now = NOW;
   // Uploaded after the last passes over that day: five days late.
   const data = { points: { weight: [weight(at(5, "07:00:00"), 70_000)] } };
@@ -340,7 +340,7 @@ const pagedRollUp = (sent: Sent): Answer | undefined =>
     ? { body: { nextPageToken: "next", rollupDataPoints: [] }, status: 200 }
     : undefined;
 
-await test("total calories rolled up a page at a time are read on with the page token", async () => {
+test("total calories rolled up a page at a time are read on with the page token", async () => {
   const data = {
     points: { steps: [steps(at(20, "12:00:00"), 10)] },
     totals: { [ago(1)]: 2310, [ago(20)]: 2000 },

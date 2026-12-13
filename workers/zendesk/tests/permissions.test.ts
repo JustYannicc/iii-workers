@@ -2,7 +2,8 @@
 // function, and no function that writes.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import {
   apiRead,
@@ -88,7 +89,7 @@ const contracts: readonly { readonly id: string }[] = [
   viewTickets,
 ];
 
-await test("agents may call every read without approval and no write", async () => {
+test("agents may call every read without approval and no write", async () => {
   const file = await readFile(
     new URL("../iii-permissions.yaml", import.meta.url),
     "utf-8"

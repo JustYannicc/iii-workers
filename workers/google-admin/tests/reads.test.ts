@@ -1,10 +1,10 @@
 // The functions on a test worker with a stand-in for connect: what they ask connect to send, and
 // what they make of the Directory API's documented answers. No engine, no connect, no Google.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   getGroup,
@@ -18,7 +18,7 @@ import { served } from "../src/served.ts";
 
 const functions = served;
 
-await test("listing users asks for the signed-in admin's own Workspace and shapes each user", async () => {
+test("listing users asks for the signed-in admin's own Workspace and shapes each user", async () => {
   const { run, sent } = withConnect(functions, {
     body: {
       kind: "admin#directory#users",
@@ -77,14 +77,14 @@ await test("listing users asks for the signed-in admin's own Workspace and shape
   });
 });
 
-await test("a Workspace with no users answers an empty last page", async () => {
+test("a Workspace with no users answers an empty last page", async () => {
   const { run } = withConnect(functions, { body: {}, status: 200 });
   const result = await run(call(listUsers, {}));
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { next_page_token: null, users: [] });
 });
 
-await test("a user named by email address is escaped into the path", async () => {
+test("a user named by email address is escaped into the path", async () => {
   const { run, sent } = withConnect(functions, {
     body: { id: "1001", primaryEmail: "ada+x@example.com" },
     status: 200,
@@ -98,7 +98,7 @@ await test("a user named by email address is escaped into the path", async () =>
   assert.equal(result.success.is_admin, false);
 });
 
-await test("a key that could leave its path never reaches connect", async () => {
+test("a key that could leave its path never reaches connect", async () => {
   const tried = await Promise.all(
     ["../groups", "..", "."].map(async (user) => {
       const { run, sent } = withConnect(functions, { body: {}, status: 200 });
@@ -117,7 +117,7 @@ await test("a key that could leave its path never reaches connect", async () => 
   }
 });
 
-await test("an address with an apostrophe is a valid key", async () => {
+test("an address with an apostrophe is a valid key", async () => {
   const { run, sent } = withConnect(functions, {
     body: { id: "1003", primaryEmail: "o'brien@example.com" },
     status: 200,
@@ -130,7 +130,7 @@ await test("an address with an apostrophe is a valid key", async () => {
   );
 });
 
-await test("a group is read by key, and its member count arrives as a number", async () => {
+test("a group is read by key, and its member count arrives as a number", async () => {
   const { run, sent } = withConnect(functions, {
     body: { directMembersCount: "3", email: "ops@example.com", id: "g2" },
     status: 200,
@@ -147,13 +147,13 @@ await test("a group is read by key, and its member count arrives as a number", a
   });
 });
 
-await test("the next page is asked for with Google's page token", async () => {
+test("the next page is asked for with Google's page token", async () => {
   const { run, sent } = withConnect(functions, { body: {}, status: 200 });
   await run(call(listMembers, { group: "g2", page_token: "p3" }));
   assert.equal(sent[0]?.query?.pageToken, "p3");
 });
 
-await test("a user's groups cannot be searched, so user and query together are refused", async () => {
+test("a user's groups cannot be searched, so user and query together are refused", async () => {
   const { run, sent } = withConnect(functions, { body: {}, status: 200 });
   const result = await run(
     call(listGroups, { query: "name:Sales*", user: "ada@example.com" })
@@ -162,7 +162,7 @@ await test("a user's groups cannot be searched, so user and query together are r
   assert.deepEqual(sent, []);
 });
 
-await test("a member without a role is an answer this worker cannot read, not a guessed member", async () => {
+test("a member without a role is an answer this worker cannot read, not a guessed member", async () => {
   const { run } = withConnect(functions, {
     body: { members: [{ email: "ada@example.com", id: "1001", type: "USER" }] },
     status: 200,
@@ -173,7 +173,7 @@ await test("a member without a role is an answer this worker cannot read, not a 
   );
 });
 
-await test("a user's groups are asked by user, not for the whole Workspace", async () => {
+test("a user's groups are asked by user, not for the whole Workspace", async () => {
   const { run, sent } = withConnect(functions, {
     body: {
       groups: [
@@ -203,7 +203,7 @@ await test("a user's groups are asked by user, not for the whole Workspace", asy
   });
 });
 
-await test("members can be filtered by role, sent as Google's comma list", async () => {
+test("members can be filtered by role, sent as Google's comma list", async () => {
   const { run, sent } = withConnect(functions, {
     body: {
       members: [
@@ -233,7 +233,7 @@ await test("members can be filtered by role, sent as Google's comma list", async
   assert.equal(result.success.members[0]?.role, "OWNER");
 });
 
-await test("an account that does not administer a Workspace gets Google's refusal", async () => {
+test("an account that does not administer a Workspace gets Google's refusal", async () => {
   const { run } = withConnect(functions, {
     body: {
       error: {

@@ -1,9 +1,9 @@
 // Ids are checked where they enter the layer, whatever a backend does with them: an id that could
 // become a path, a query or another backend's id never reaches a backend.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   callAction,
@@ -32,7 +32,7 @@ const BAD = [
   "Fake:light.ceiling",
 ];
 
-await test("an id that is not plain parts is refused before any backend is asked", async () => {
+test("an id that is not plain parts is refused before any backend is asked", async () => {
   const { fake, live } = fakeBackend("fake");
   const { run } = withHome(live);
   const from = "2026-12-11T00:00:00Z";
@@ -67,14 +67,14 @@ await test("an id that is not plain parts is refused before any backend is asked
   assert.deepEqual(fake.reached, []);
 });
 
-await test("a plain id passes", async () => {
+test("a plain id passes", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live);
   const result = await run(call(getState, { entity: "fake:light.ceiling" }));
   assert.ok(result._tag === "Success");
 });
 
-await test("a target of everything or nothing is refused before any backend is asked", async () => {
+test("a target of everything or nothing is refused before any backend is asked", async () => {
   const { fake, live } = fakeBackend("fake");
   const { run } = withHome(live);
   const outcomes = await Promise.all(

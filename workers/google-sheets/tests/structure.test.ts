@@ -1,10 +1,10 @@
 // google-sheets::spreadsheets::batch-update and google-sheets::tabs::* against a stand-in for connect: the
 // requests Google is sent, and what is made of its replies.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   addTab,
@@ -17,7 +17,7 @@ import { functions, ID } from "./harness.ts";
 
 const BATCH = `/v4/spreadsheets/${ID}:batchUpdate`;
 
-await test("Google's requests are sent as given, and the replies come back in order", async () => {
+test("Google's requests are sent as given, and the replies come back in order", async () => {
   const requests = [
     {
       repeatCell: {
@@ -53,7 +53,7 @@ await test("Google's requests are sent as given, and the replies come back in or
   });
 });
 
-await test("a request that is not one kind and its body is refused before anything is sent", async () => {
+test("a request that is not one kind and its body is refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
   const results = await Promise.all(
     [
@@ -75,7 +75,7 @@ await test("a request that is not one kind and its body is refused before anythi
   assert.equal(sent.length, 0);
 });
 
-await test("adding a tab is one addSheet request, answered with the new tab", async () => {
+test("adding a tab is one addSheet request, answered with the new tab", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       replies: [
@@ -122,7 +122,7 @@ await test("adding a tab is one addSheet request, answered with the new tab", as
   });
 });
 
-await test("renaming and deleting a tab name it by sheet id", async () => {
+test("renaming and deleting a tab name it by sheet id", async () => {
   const { run, sent } = withConnect(functions(), {
     body: { replies: [{}], spreadsheetId: ID },
     status: 200,
@@ -154,7 +154,7 @@ await test("renaming and deleting a tab name it by sheet id", async () => {
   assert.deepEqual(deleted.success, { sheet_id: 7, spreadsheet_id: ID });
 });
 
-await test("copying a tab posts to its copyTo with the destination, and answers the new tab", async () => {
+test("copying a tab posts to its copyTo with the destination, and answers the new tab", async () => {
   const { run, sent } = withConnect(functions(), {
     body: {
       gridProperties: { columnCount: 26, rowCount: 1000 },
@@ -185,7 +185,7 @@ await test("copying a tab posts to its copyTo with the destination, and answers 
   assert.equal(result.success.tab.sheet_id, 555);
 });
 
-await test("a destination that is not an id, or a negative sheet id, is never sent", async () => {
+test("a destination that is not an id, or a negative sheet id, is never sent", async () => {
   const { run, sent } = withConnect(functions(), { body: {}, status: 200 });
   const results = await Promise.all(
     [

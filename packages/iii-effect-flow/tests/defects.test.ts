@@ -2,10 +2,10 @@
 // set closed once and never on part of it, keys of their own on each visit, leases that expire and
 // are respected, one bad record not stopping the sweep, a reminder after a crash, and more.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { CallFailed, memoryState } from "iii-effect";
+import { test } from "vitest";
 
 import { mailFlow, setFlow } from "./flows.ts";
 import {
@@ -33,7 +33,7 @@ const lost = (functionId: string) =>
     message: "the answer was lost",
   });
 
-await test("1. ended records are deleted after keepEnded, and a sweep no longer reads them", async () => {
+test("1. ended records are deleted after keepEnded, and a sweep no longer reads them", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const flow = mailFlow({ keepEnded: "200 millis" });
@@ -70,7 +70,7 @@ await test("1. ended records are deleted after keepEnded, and a sweep no longer 
   }
 });
 
-await test("2a. a crash between a set's done and its mark runs done again with the same key: one report", async () => {
+test("2a. a crash between a set's done and its mark runs done again with the same key: one report", async () => {
   const state = memoryState();
   const ledger = newLedger();
   let dropped = 0;
@@ -136,7 +136,7 @@ await test("2a. a crash between a set's done and its mark runs done again with t
   }
 });
 
-await test("2b. a done that fails is tried again by the same process, not left claimed", async () => {
+test("2b. a done that fails is tried again by the same process, not left claimed", async () => {
   const state = memoryState();
   const ledger = newLedger();
   let failures = 0;
@@ -166,7 +166,7 @@ await test("2b. a done that fails is tried again by the same process, not left c
   }
 });
 
-await test("2c. a member that gives up with no onFail still lets its set close, marked failed", async () => {
+test("2c. a member that gives up with no onFail still lets its set close, marked failed", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const flow = setFlow({
@@ -193,7 +193,7 @@ await test("2c. a member that gives up with no onFail still lets its set close, 
   }
 });
 
-await test("2d. a start cut off halfway never closes the set on the part written; starting it again finishes it", async () => {
+test("2d. a start cut off halfway never closes the set on the part written; starting it again finishes it", async () => {
   const state = memoryState();
   const ledger = newLedger();
   let refuse = true;
@@ -243,7 +243,7 @@ await test("2d. a start cut off halfway never closes the set on the part written
   }
 });
 
-await test("2e. a done whose claim was renewed while it ran is marked closed, not run again", async () => {
+test("2e. a done whose claim was renewed while it ran is marked closed, not run again", async () => {
   const state = memoryState();
   const ledger = newLedger();
   // Renewals every 200 ms and a done of 500 ms. A renewal (a write from one claim to another)
@@ -289,7 +289,7 @@ await test("2e. a done whose claim was renewed while it ran is marked closed, no
   }
 });
 
-await test("2f. a member whose count was lost is counted by the sweep, and its set closes", async () => {
+test("2f. a member whose count was lost is counted by the sweep, and its set closes", async () => {
   const state = memoryState();
   const ledger = newLedger();
   let refuse = true;
@@ -349,7 +349,7 @@ await test("2f. a member whose count was lost is counted by the sweep, and its s
   }
 });
 
-await test("3. a record that comes back to a question asks again, and a second send has a key of its own", async () => {
+test("3. a record that comes back to a question asks again, and a second send has a key of its own", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const flow = mailFlow();
@@ -394,7 +394,7 @@ await test("3. a record that comes back to a question asks again, and a second s
   }
 });
 
-await test("4. a live process's lease is respected by another copy, and taken over once that process dies", async () => {
+test("4. a live process's lease is respected by another copy, and taken over once that process dies", async () => {
   const state = memoryState();
   const ledger = newLedger();
   let drafts = 0;
@@ -446,7 +446,7 @@ await test("4. a live process's lease is respected by another copy, and taken ov
   }
 });
 
-await test("4b. a try delivered again while the lease is being taken is turned away", async () => {
+test("4b. a try delivered again while the lease is being taken is turned away", async () => {
   const state = memoryState();
   const ledger = newLedger();
   let drafts = 0;
@@ -481,7 +481,7 @@ await test("4b. a try delivered again while the lease is being taken is turned a
   }
 });
 
-await test("5. a record that cannot be read is reported, and the sweep goes on to the others", async () => {
+test("5. a record that cannot be read is reported, and the sweep goes on to the others", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const flow = mailFlow();
@@ -514,7 +514,7 @@ await test("5. a record that cannot be read is reported, and the sweep goes on t
   }
 });
 
-await test("6. a crash between sending a reminder and marking it sends it again with the same key", async () => {
+test("6. a crash between sending a reminder and marking it sends it again with the same key", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const flow = mailFlow({ remindAfter: "50 millis" });
@@ -564,7 +564,7 @@ await test("6. a crash between sending a reminder and marking it sends it again 
   }
 });
 
-await test("7. list shows what each record waits for", async () => {
+test("7. list shows what each record waits for", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const flow = mailFlow();
@@ -596,7 +596,7 @@ await test("7. list shows what each record waits for", async () => {
   }
 });
 
-await test("8. a try whose end could not be written leaves no lease that blocks this process", async () => {
+test("8. a try whose end could not be written leaves no lease that blocks this process", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const outage = { drafts: 0, on: false, triesEnded: 0 };
@@ -649,7 +649,7 @@ await test("8. a try whose end could not be written leaves no lease that blocks 
   }
 });
 
-await test("9. a reminder declared at most once is not sent again when its answer is lost, but is when nobody served the call", async () => {
+test("9. a reminder declared at most once is not sent again when its answer is lost, but is when nobody served the call", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const plan = { unserved: 1, lostAnswers: 1 };
@@ -707,7 +707,7 @@ await test("9. a reminder declared at most once is not sent again when its answe
   }
 });
 
-await test("10. a try that cannot renew its lease stops before another copy may take it over", async () => {
+test("10. a try that cannot renew its lease stops before another copy may take it over", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const seen = {

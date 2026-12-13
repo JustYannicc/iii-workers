@@ -1,9 +1,9 @@
 // What a flow does when nothing goes wrong, and when its code or its process changes under it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, PubSub, Schema, Stream } from "effect";
 import { CallFailed, memoryState } from "iii-effect";
+import { test } from "vitest";
 
 import { defineFlow, goto } from "../src/index.ts";
 import { Mail, mailFlow, setFlow } from "./flows.ts";
@@ -20,7 +20,7 @@ import {
   write,
 } from "./harness.ts";
 
-await test("a mail is drafted, asked about, answered with edited text and sent once", async () => {
+test("a mail is drafted, asked about, answered with edited text and sent once", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const flow = mailFlow();
@@ -80,7 +80,7 @@ await test("a mail is drafted, asked about, answered with edited text and sent o
   }
 });
 
-await test("a failed try is tried again at its time, without waiting for a sweep", async () => {
+test("a failed try is tried again at its time, without waiting for a sweep", async () => {
   const state = memoryState();
   const ledger = newLedger();
   let tries = 0;
@@ -109,7 +109,7 @@ await test("a failed try is tried again at its time, without waiting for a sweep
   }
 });
 
-await test("a record whose code changed shape is migrated when read; a fix reaches it", async () => {
+test("a record whose code changed shape is migrated when read; a fix reaches it", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const v1 = mailFlow();
@@ -151,7 +151,7 @@ await test("a record whose code changed shape is migrated when read; a fix reach
   }
 });
 
-await test("a move the declaration does not allow is refused at run time, and the record gives up", async () => {
+test("a move the declaration does not allow is refused at run time, and the record gives up", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const flow = defineFlow({
@@ -210,7 +210,7 @@ export const typoInGoto = () =>
     worker: "test-flow",
   });
 
-await test("a held stage parks every record and resumes them all when released", async () => {
+test("a held stage parks every record and resumes them all when released", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const hold = { on: true };
@@ -239,7 +239,7 @@ await test("a held stage parks every record and resumes them all when released",
   }
 });
 
-await test("at most `concurrency` records run a stage at once", async () => {
+test("at most `concurrency` records run a stage at once", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const now = { running: 0, most: 0 };
@@ -279,7 +279,7 @@ await test("at most `concurrency` records run a stage at once", async () => {
   }
 });
 
-await test("a try cut off by a crash runs again after a restart, and counts", async () => {
+test("a try cut off by a crash runs again after a restart, and counts", async () => {
   const state = memoryState();
   const ledger = newLedger();
   let drafts = 0;
@@ -305,7 +305,7 @@ await test("a try cut off by a crash runs again after a restart, and counts", as
   }
 });
 
-await test("a catch-up starts what the trigger missed, once, and moves its cursor", async () => {
+test("a catch-up starts what the trigger missed, once, and moves its cursor", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const inbox = [
@@ -351,7 +351,7 @@ await test("a catch-up starts what the trigger missed, once, and moves its curso
   }
 });
 
-await test("a timer that fired while the engine was away is caught up when the connection comes back", async () => {
+test("a timer that fired while the engine was away is caught up when the connection comes back", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const back = await Effect.runPromise(PubSub.unbounded<undefined>());
@@ -399,7 +399,7 @@ await test("a timer that fired while the engine was away is caught up when the c
   }
 });
 
-await test("an answer that is not one of the question's options moves nothing", async () => {
+test("an answer that is not one of the question's options moves nothing", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const flow = mailFlow();
@@ -417,7 +417,7 @@ await test("an answer that is not one of the question's options moves nothing", 
   }
 });
 
-await test("a declaration is refused for a stage named like the flow's functions, or a wait that moves to itself", () => {
+test("a declaration is refused for a stage named like the flow's functions, or a wait that moves to itself", () => {
   const base = {
     data: Schema.Struct({ n: Schema.Int }),
     description: "Refused",
@@ -459,7 +459,7 @@ await test("a declaration is refused for a stage named like the flow's functions
   );
 });
 
-await test("a patch with a field the data does not have fails the move, and startMany needs a set", async () => {
+test("a patch with a field the data does not have fails the move, and startMany needs a set", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const flow = defineFlow({
@@ -502,7 +502,7 @@ await test("a patch with a field the data does not have fails the move, and star
   }
 });
 
-await test("calls cut off with the connection do not hold the stage's places after it comes back", async () => {
+test("calls cut off with the connection do not hold the stage's places after it comes back", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const back = await Effect.runPromise(PubSub.unbounded<undefined>());
@@ -550,7 +550,7 @@ await test("calls cut off with the connection do not hold the stage's places aft
   }
 });
 
-await test("a sweep asked for while another runs is not dropped: the running one goes round again", async () => {
+test("a sweep asked for while another runs is not dropped: the running one goes round again", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const release = Promise.withResolvers<undefined>();
@@ -608,7 +608,7 @@ await test("a sweep asked for while another runs is not dropped: the running one
   }
 });
 
-await test("a call to a function nobody serves yet does not use up the stage's tries", async () => {
+test("a call to a function nobody serves yet does not use up the stage's tries", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const absent = { left: 5 };
@@ -648,7 +648,7 @@ await test("a call to a function nobody serves yet does not use up the stage's t
   }
 });
 
-await test("a function not found deeper down, not the one the stage calls, counts as a failed try", async () => {
+test("a function not found deeper down, not the one the stage calls, counts as a failed try", async () => {
   const state = memoryState();
   const ledger = newLedger();
   // The stage's own callee (out::send) ran, and passed back the failure of a function it called
@@ -694,7 +694,7 @@ await test("a function not found deeper down, not the one the stage calls, count
   }
 });
 
-await test("a call that never answers holds up one record of a sweep, not the sweep", async () => {
+test("a call that never answers holds up one record of a sweep, not the sweep", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const flow = mailFlow();
@@ -750,7 +750,7 @@ await test("a call that never answers holds up one record of a sweep, not the sw
   }
 });
 
-await test("tries still running when the connection comes back keep their places: the cap holds", async () => {
+test("tries still running when the connection comes back keep their places: the cap holds", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const back = await Effect.runPromise(PubSub.unbounded<undefined>());

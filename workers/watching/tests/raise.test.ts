@@ -1,7 +1,6 @@
 // watching::on-watch goes through the engine, so a raise can time out or be refused there. The
 // play is still recorded, corrected and forgotten: a raise that fails is logged, never the call's.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
@@ -9,6 +8,7 @@ import { call, serve, testLayer } from "iii-effect";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";
 import { databaseInMemory } from "iii-effect-adapters/testing/database";
 import { CallFailed } from "iii-effect/contract";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import {
@@ -132,10 +132,10 @@ const throughFailedRaises = async (code: "TIMEOUT" | "FORBIDDEN") => {
   }
 };
 
-await test("a raise that times out fails no record, correction or forget", async () => {
+test("a raise that times out fails no record, correction or forget", async () => {
   await throughFailedRaises("TIMEOUT");
 });
 
-await test("a raise the engine refuses fails no record, correction or forget", async () => {
+test("a raise the engine refuses fails no record, correction or forget", async () => {
   await throughFailedRaises("FORBIDDEN");
 });

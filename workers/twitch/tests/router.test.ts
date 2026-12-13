@@ -2,11 +2,11 @@
 // service in its tests (withWatching, with this worker's settings): a caller of watching:: reaches
 // Twitch without knowing it is there. Connect stands in with Twitch's answers (behindRouter).
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { SignInRequired } from "connect/contracts";
 import type { Sent } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 import {
   getProgress,
   listReleases,
@@ -41,7 +41,7 @@ const helix = (request: Sent) => {
   }
 };
 
-await test("the layer lists Twitch and every operation it serves", async () => {
+test("the layer lists Twitch and every operation it serves", async () => {
   const { run } = behindRouter(helix);
   const result = await run(call(listServices, {}));
   assert.ok(result._tag === "Success");
@@ -65,7 +65,7 @@ await test("the layer lists Twitch and every operation it serves", async () => {
   ]);
 });
 
-await test("what came out and what is followed reach a caller of the layer from Twitch", async () => {
+test("what came out and what is followed reach a caller of the layer from Twitch", async () => {
   const { run } = behindRouter(helix);
   const releases = await run(
     call(listReleases, { since: "2026-12-01T00:00:00Z" })
@@ -91,7 +91,7 @@ await test("what came out and what is followed reach a caller of the layer from 
   );
 });
 
-await test("a refusal reaches the caller of the layer typed, and a sign-in problem names its link", async () => {
+test("a refusal reaches the caller of the layer typed, and a sign-in problem names its link", async () => {
   const { run } = behindRouter(helix);
   const progress = await run(
     call(getProgress, { item_ids: ["v1"], service: "twitch" })
@@ -128,7 +128,7 @@ await test("a refusal reaches the caller of the layer typed, and a sign-in probl
   );
 });
 
-await test("a channel Twitch refuses reaches a caller of the layer as a skipped problem", async () => {
+test("a channel Twitch refuses reaches a caller of the layer as a skipped problem", async () => {
   const { run } = behindRouter((request) => {
     if (request.path === "/helix/channels/followed") {
       return ok({ data: [alpha, beta] });

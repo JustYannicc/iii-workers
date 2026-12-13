@@ -1,12 +1,12 @@
 // The calendar event's poll against a stand-in for connect: reading every event for a sync token,
 // following the token, a dropped token, and what each change reports. No engine and no Google.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { Sent } from "connect/testing";
 import { Layer, Schema } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import { PollFailed } from "iii-effect-adapters/changes";
+import { test } from "vitest";
 
 import { EventChange } from "../src/contracts.ts";
 import { pollEvents } from "../src/event-watch.ts";
@@ -85,7 +85,7 @@ const poll = (
   };
 };
 
-await test("the first poll reads every event, a page at a time, to find a sync token, and reports none", async () => {
+test("the first poll reads every event, a page at a time, to find a sync token, and reports none", async () => {
   const first = poll(() => ({
     body: {
       items: [
@@ -125,7 +125,7 @@ await test("the first poll reads every event, a page at a time, to find a sync t
   });
 });
 
-await test("following the token reports each event created, changed or cancelled, by id only", async () => {
+test("following the token reports each event created, changed or cancelled, by id only", async () => {
   const { result, sent } = poll(
     () => ({
       body: {
@@ -202,7 +202,7 @@ await test("following the token reports each event created, changed or cancelled
   });
 });
 
-await test("a token Google dropped (410) starts reading every event again; other refusals back off", async () => {
+test("a token Google dropped (410) starts reading every event again; other refusals back off", async () => {
   const gone = await poll(
     () => ({ body: { error: { code: 410, message: "Gone" } }, status: 410 }),
     following("s1")
@@ -229,7 +229,7 @@ const page = () => ({
   status: 200,
 });
 
-await test("a cursor for another calendar or account starts again from now, saying why", async () => {
+test("a cursor for another calendar or account starts again from now, saying why", async () => {
   const calendar = await poll(page, following("s1", "work", "team")).result;
   assert.ok(calendar._tag === "Success");
   assert.equal(calendar.success.restarted, "settings_changed");
@@ -257,7 +257,7 @@ const oneChange = () => ({
   status: 200,
 });
 
-await test("one change has one id whichever token it came after, so two copies raise it once", async () => {
+test("one change has one id whichever token it came after, so two copies raise it once", async () => {
   const [one, two] = await Promise.all([
     poll(oneChange, following("s1")).result,
     poll(oneChange, following("s2")).result,
@@ -269,7 +269,7 @@ await test("one change has one id whichever token it came after, so two copies r
   );
 });
 
-await test("a watched calendar other than primary carries its label, never its id", async () => {
+test("a watched calendar other than primary carries its label, never its id", async () => {
   const { result, sent } = poll(
     () => ({
       body: {
@@ -298,14 +298,14 @@ await test("a watched calendar other than primary carries its label, never its i
   assert.ok(!JSON.stringify(done.success.changes).includes("c_team_calendar"));
 });
 
-await test("a label watchCalendars no longer names fails the poll, saying so", async () => {
+test("a label watchCalendars no longer names fails the poll, saying so", async () => {
   const done = await poll(page, following("s1"), "gone").result;
   assert.ok(done._tag === "Failure");
   assert.equal(done.failure._tag, "PollFailed");
   assert.match(done.failure.reason, /no calendar labelled gone/u);
 });
 
-await test("the first poll's starting time is Google's, from its answer, never this worker's clock", async () => {
+test("the first poll's starting time is Google's, from its answer, never this worker's clock", async () => {
   const done = await poll(() => ({
     body: {
       items: [{ id: "e1", updated: "2026-12-01T08:00:00Z" }],
@@ -327,7 +327,7 @@ const cancelled = (updated: string) => () => ({
   status: 200,
 });
 
-await test("a cancellation keeps Google's change time, so cancelled, restored and cancelled again is two ids", async () => {
+test("a cancellation keeps Google's change time, so cancelled, restored and cancelled again is two ids", async () => {
   const [first, again] = await Promise.all([
     poll(cancelled("2026-12-10T10:00:00Z"), following("s1")).result,
     poll(cancelled("2026-12-11T10:00:00Z"), following("s2")).result,

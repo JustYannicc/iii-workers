@@ -1,10 +1,10 @@
 // Making and changing files, their labels, and who they are shared with: what each function asks
 // Drive, and what it makes of Drive's documented answers.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   copyFile,
@@ -46,7 +46,7 @@ const FOLDER = {
   webViewLink: "https://drive.google.com/drive/folders/folder1",
 };
 
-await test("create makes an empty folder or Google file from JSON alone", async () => {
+test("create makes an empty folder or Google file from JSON alone", async () => {
   const made = await expectCall(
     createFile,
     { name: "Plans", parent_id: "root1", type: "folder" },
@@ -86,7 +86,7 @@ await test("create makes an empty folder or Google file from JSON alone", async 
   });
 });
 
-await test("get answers where a file is, its star and its trash", async () => {
+test("get answers where a file is, its star and its trash", async () => {
   const found = await expectCall(
     getFile,
     { id: "folder1" },
@@ -103,7 +103,7 @@ await test("get answers where a file is, its star and its trash", async () => {
   );
 });
 
-await test("update renames, stars, trashes and moves in one patch", async () => {
+test("update renames, stars, trashes and moves in one patch", async () => {
   const moved = await expectCall(
     updateFile,
     {
@@ -139,7 +139,7 @@ await test("update renames, stars, trashes and moves in one patch", async () => 
   );
 });
 
-await test("copy, delete, empty-trash, generate-ids and cse-token", async () => {
+test("copy, delete, empty-trash, generate-ids and cse-token", async () => {
   await expectCall(
     copyFile,
     { id: "file1", name: "Copy" },
@@ -208,7 +208,7 @@ const LABEL = {
   revisionId: "3",
 };
 
-await test("labels are listed with their values as text, and modified all at once", async () => {
+test("labels are listed with their values as text, and modified all at once", async () => {
   const listed = await expectCall(
     listLabels,
     { file_id: "file1" },
@@ -268,7 +268,7 @@ const SHAPED = {
   type: "user",
 };
 
-await test("permissions: list, get, share by email, change and stop sharing", async () => {
+test("permissions: list, get, share by email, change and stop sharing", async () => {
   assert.deepEqual(
     await expectCall(
       listPermissions,
@@ -354,7 +354,7 @@ const PROPOSAL = {
   rolesAndViews: [{ role: "reader" }],
 };
 
-await test("access proposals: list, get, and accept with roles", async () => {
+test("access proposals: list, get, and accept with roles", async () => {
   const listed = await expectCall(
     listAccessProposals,
     { file_id: "file1" },
@@ -394,7 +394,7 @@ await test("access proposals: list, get, and accept with roles", async () => {
   );
 });
 
-await test("update colors a folder, locks it, and sets who may share and copy", async () => {
+test("update colors a folder, locks it, and sets who may share and copy", async () => {
   const changed = await expectCall(
     updateFile,
     {
@@ -434,7 +434,7 @@ await test("update colors a folder, locks it, and sets who may share and copy", 
   );
 });
 
-await test("a shortcut is created pointing at its file, and needs one", async () => {
+test("a shortcut is created pointing at its file, and needs one", async () => {
   const made = await expectCall(
     createFile,
     { name: "Budget", target_id: "file1", type: "shortcut" },
@@ -466,7 +466,7 @@ await test("a shortcut is created pointing at its file, and needs one", async ()
   assert.equal(sent.length, 0);
 });
 
-await test("a list follows Drive's views: Recent, Storage, Shared with me", async () => {
+test("a list follows Drive's views: Recent, Storage, Shared with me", async () => {
   for (const [order, orderBy] of [
     ["opened", "viewedByMeTime desc"],
     ["largest", "quotaBytesUsed desc"],
@@ -486,7 +486,7 @@ await test("a list follows Drive's views: Recent, Storage, Shared with me", asyn
   }
 });
 
-await test("the words Drive keeps for its own paths are never ids", async () => {
+test("the words Drive keeps for its own paths are never ids", async () => {
   const { run, sent } = withConnect(
     served,
     { body: null, status: 204 },
@@ -497,7 +497,7 @@ await test("the words Drive keeps for its own paths are never ids", async () => 
   assert.equal(sent.length, 0);
 });
 
-await test("what the API cannot do refuses with NotOffered, naming the route, and sends nothing", async () => {
+test("what the API cannot do refuses with NotOffered, naming the route, and sends nothing", async () => {
   const { run, sent } = withConnect(
     served,
     { body: {}, status: 200 },
@@ -510,7 +510,7 @@ await test("what the API cannot do refuses with NotOffered, naming the route, an
   assert.equal(sent.length, 0);
 });
 
-await test("an order is dropped when the query has a fullText term, which Drive cannot sort", async () => {
+test("an order is dropped when the query has a fullText term, which Drive cannot sort", async () => {
   const { run, sent } = withConnect(
     served,
     {
@@ -525,7 +525,7 @@ await test("an order is dropped when the query has a fullText term, which Drive 
   assert.equal(sent[0]?.query?.orderBy, undefined);
 });
 
-await test("a lock reason goes only with a lock", async () => {
+test("a lock reason goes only with a lock", async () => {
   const { run, sent } = withConnect(
     served,
     { body: FOLDER, status: 200 },
@@ -538,7 +538,7 @@ await test("a lock reason goes only with a lock", async () => {
   assert.equal(sent.length, 0);
 });
 
-await test("activity is of one file or of a folder, not both", async () => {
+test("activity is of one file or of a folder, not both", async () => {
   const { run, sent } = withConnect(
     served,
     { body: {}, status: 200 },

@@ -3,13 +3,13 @@
 // spend goes only as the request the person approved, once, and nothing reaches the shop without
 // their allow or with a body other than what they approved.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { NeedsPersonApproval, requirePersonApproval } from "person-approval";
 import { GateStandIn } from "person-approval/testing";
+import { test } from "vitest";
 import type { ApprovedJson } from "web-sessions/site";
 import { withWebSessions } from "web-sessions/testing";
 import type { Answer, SiteRequest } from "web-sessions/testing";
@@ -137,7 +137,7 @@ const quoted = call(prepareCheckout, { account: ACCOUNT, slot: SLOT }).pipe(
   Effect.map(({ expires: _, ...quote }) => ({ ...quote, account: ACCOUNT }))
 );
 
-await test("with the person's allow the order goes once, as the request they approved", async () => {
+test("with the person's allow the order goes once, as the request they approved", async () => {
   const { result, sent } = await onWebSessions((gate) =>
     Effect.gen(function* placing() {
       const quote = yield* quoted;
@@ -158,7 +158,7 @@ await test("with the person's allow the order goes once, as the request they app
   });
 });
 
-await test("without the person's allow nothing is sent", async () => {
+test("without the person's allow nothing is sent", async () => {
   const { result, sent } = await onWebSessions(() =>
     quoted.pipe(Effect.flatMap((quote) => call(placeOrder, quote, fromAgent)))
   );
@@ -167,7 +167,7 @@ await test("without the person's allow nothing is sent", async () => {
   assert.equal(sent.length, 0);
 });
 
-await test("a change to an order, a move and a cancel each go once the person allows them", async () => {
+test("a change to an order, a move and a cancel each go once the person allows them", async () => {
   const { requests, result } = await onWebSessions((gate) =>
     Effect.gen(function* changing() {
       const quote = yield* quoted;
@@ -225,12 +225,12 @@ const refusedBefore = async (build: (asked: Asked) => ApprovedJson) => {
   return { failure: result._tag === "Failure" ? result.failure : result, sent };
 };
 
-await test("the same spend with a body as approved reaches the shop", async () => {
+test("the same spend with a body as approved reaches the shop", async () => {
   const { failure, sent } = await refusedBefore(honest);
   assert.equal(sent.length, 1, String(failure));
 });
 
-await test("a total other than the approved one is refused before anything is sent", async () => {
+test("a total other than the approved one is refused before anything is sent", async () => {
   const { failure, sent } = await refusedBefore((asked) => ({
     ...honest(asked),
     body: {
@@ -243,7 +243,7 @@ await test("a total other than the approved one is refused before anything is se
   assert.equal(sent.length, 0);
 });
 
-await test("a bound fact that is not among the approved arguments is refused before anything is sent", async () => {
+test("a bound fact that is not among the approved arguments is refused before anything is sent", async () => {
   const { failure, sent } = await refusedBefore((asked) =>
     approvedRequest(spends.place(), {
       ...asked,

@@ -2,12 +2,12 @@
 // record totals and a failure code, never a day, a value, a name or a refusal's words. What only
 // memory held is gone after a restart, and a failed import's reason is its code's sentence.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Schema } from "effect";
 import { strToU8, zipSync } from "fflate";
 import { call, memoryState } from "iii-effect";
 import { stateSet } from "iii-effect/state";
+import { test } from "vitest";
 
 import { getImport } from "../src/contracts.ts";
 import { REASONS, Stored } from "../src/stored.ts";
@@ -78,7 +78,7 @@ const assertNothingPrivate = (written: readonly unknown[]) => {
   }
 };
 
-await test("state holds an import's status and totals: no day, value, name, type or refusal", async () => {
+test("state holds an import's status and totals: no day, value, name, type or refusal", async () => {
   const { result, written } = await importKeeping("export.zip");
   assert.ok(result._tag === "Success");
   const progress = result.success;
@@ -95,7 +95,7 @@ await test("state holds an import's status and totals: no day, value, name, type
   assert.equal(last.value.key_hash, progress.key_hash);
 });
 
-await test("after a restart an import reads from state: totals and the code's reason, nothing from memory", async () => {
+test("after a restart an import reads from state: totals and the code's reason, nothing from memory", async () => {
   const { result, state, written } = await importKeeping("notes.txt");
   assert.ok(result._tag === "Success");
   assert.equal(result.success.failure, "not_an_export");
@@ -117,7 +117,7 @@ await test("after a restart an import reads from state: totals and the code's re
   assert.equal(stored.bytes_total, result.success.bytes_total);
 });
 
-await test("every failure code has a stored reason that quotes nothing", () => {
+test("every failure code has a stored reason that quotes nothing", () => {
   for (const [code, reason] of Object.entries(REASONS)) {
     assert.ok(reason.length > 20, code);
     for (const pattern of PRIVATE.slice(0, 3)) {

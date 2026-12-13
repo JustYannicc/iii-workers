@@ -1,8 +1,8 @@
 // Invitations, contact points and tokens: the capability is the agent's, the credential never is.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   apiGet,
@@ -39,7 +39,7 @@ const invites = ok([
   },
 ]);
 
-await test("pending invitations are listed without their codes or links", async () => {
+test("pending invitations are listed without their codes or links", async () => {
   const { run } = grafana({ "GET /api/org/invites": invites });
   const result = await run(call(listInvites, {}));
   assert.ok(result._tag === "Success");
@@ -54,7 +54,7 @@ await test("pending invitations are listed without their codes or links", async 
   });
 });
 
-await test("an invitation is always emailed, and the answer is Grafana's message", async () => {
+test("an invitation is always emailed, and the answer is Grafana's message", async () => {
   const { run, sent } = grafana({
     "POST /api/org/invites": ok({ message: "Sent invite to ada@example.com" }),
   });
@@ -70,7 +70,7 @@ await test("an invitation is always emailed, and the answer is Grafana's message
   assert.equal(result.success.message, "Sent invite to ada@example.com");
 });
 
-await test("withdrawing an invitation waits for connect to mask its code, and sends nothing", async () => {
+test("withdrawing an invitation waits for connect to mask its code, and sends nothing", async () => {
   const { run, sent } = grafana({ "GET /api/org/invites": invites });
   const result = await run(call(revokeInvite, { email: "ada@example.com" }));
   assert.ok(
@@ -80,7 +80,7 @@ await test("withdrawing an invitation waits for connect to mask its code, and se
   assert.deepEqual(sent, []);
 });
 
-await test("an invitation Grafana could not email fails saying it may be kept unsent", async () => {
+test("an invitation Grafana could not email fails saying it may be kept unsent", async () => {
   const { run } = grafana({
     "POST /api/org/invites": {
       body: {
@@ -103,7 +103,7 @@ await test("an invitation Grafana could not email fails saying it may be kept un
   );
 });
 
-await test("only an email address can be invited, so nothing is made that could not be sent", async () => {
+test("only an email address can be invited, so nothing is made that could not be sent", async () => {
   const { run, sent } = grafana({});
   const result = await run(
     call(createInvite, { email: "ada", role: "Viewer" })
@@ -112,7 +112,7 @@ await test("only an email address can be invited, so nothing is made that could 
   assert.deepEqual(sent, []);
 });
 
-await test("contact points come with their secrets null and named", async () => {
+test("contact points come with their secrets null and named", async () => {
   const { run, sent } = grafana({
     "GET /api/v1/provisioning/contact-points": ok([
       {
@@ -149,7 +149,7 @@ await test("contact points come with their secrets null and named", async () => 
   ]);
 });
 
-await test("keeping secrets and making a token wait for connect's secret store, and send nothing", async () => {
+test("keeping secrets and making a token wait for connect's secret store, and send nothing", async () => {
   const { run, sent } = grafana({});
   const results = await Promise.all([
     run(call(keepContactPointSecrets, { uid: "cp1" })),
@@ -164,7 +164,7 @@ await test("keeping secrets and making a token wait for connect's secret store, 
   assert.deepEqual(sent, []);
 });
 
-await test("listing a service account's tokens is a read; making one through the API is refused", async () => {
+test("listing a service account's tokens is a read; making one through the API is refused", async () => {
   const { run, sent } = grafana({
     "GET /api/serviceaccounts/4/tokens": ok([{ id: 1, name: "ci" }]),
   });

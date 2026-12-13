@@ -3,11 +3,11 @@
 // writes into each are never returned. And every part of an export another route reaches has a
 // function that refuses, saying where to go instead, reading nothing.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { strToU8, zipSync } from "fflate";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   ExportUnreadable,
@@ -136,16 +136,16 @@ const readsEcgs = (key: string) => async () => {
   assert.ok(read < 300 * 1024, `read ${read} of ${zipped.byteLength}`);
 };
 
-await test(
+test(
   "lists and reads ECGs from the zip's directory, never the whole export",
   readsEcgs("export.zip")
 );
-await test(
+test(
   "the same from a zip in zip64 form, as an export past 4 GB is written",
   readsEcgs("export64.zip")
 );
 
-await test("ECGs are listed a page at a time, by name, with next_offset", async () => {
+test("ECGs are listed a page at a time, by name, with next_offset", async () => {
   const { result } = await run(
     () =>
       Effect.all([
@@ -167,7 +167,7 @@ await test("ECGs are listed a page at a time, by name, with next_offset", async 
   assert.equal(second.next_offset, undefined);
 });
 
-await test("a directory past MAX_DIRECTORY fails with ExportUnreadable before it is read", async () => {
+test("a directory past MAX_DIRECTORY fails with ExportUnreadable before it is read", async () => {
   const { ranges, result } = await run(
     () => Effect.flip(call(listEcgs, { bucket: BUCKET, key: "crowded.zip" })),
     { objects }
@@ -179,7 +179,7 @@ await test("a directory past MAX_DIRECTORY fails with ExportUnreadable before it
   assert.ok(ranges.every((range) => range.length < 128 * 1024));
 });
 
-await test("an ECG the export does not hold, an export that is not a zip, and a missing object fail plainly", async () => {
+test("an ECG the export does not hold, an export that is not a zip, and a missing object fail plainly", async () => {
   const { result } = await run(
     () =>
       Effect.all([
@@ -204,7 +204,7 @@ await test("an ECG the export does not hold, an export that is not a zip, and a 
   assert.match(missing.reason, /No object/u);
 });
 
-await test("every part another route reaches refuses, saying where, and reads nothing", async () => {
+test("every part another route reaches refuses, saying where, and reads nothing", async () => {
   const request = { bucket: BUCKET, key: "export.zip" };
   const { ranges, result } = await run(
     () =>

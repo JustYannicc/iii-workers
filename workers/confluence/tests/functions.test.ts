@@ -2,10 +2,10 @@
 // behind it: what they send, what they make of Confluence's answers, and what their wide events
 // hold. No engine, no connect, no Atlassian.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import {
   InputRefused,
@@ -25,7 +25,7 @@ import {
 import { storageToText, textToStorage } from "../src/storage.ts";
 import { ok, worker } from "./harness.ts";
 
-await test("storage format reads as text, and text writes as escaped paragraphs", () => {
+test("storage format reads as text, and text writes as escaped paragraphs", () => {
   assert.equal(
     storageToText(
       '<h1>Plan</h1><p>Ship &amp; tell&#33; &#99999999;</p><ul><li>One</li><li>Two</li></ul><ac:structured-macro ac:name="info"><ac:parameter ac:name="title">Hidden</ac:parameter><ac:rich-text-body><p>Kept</p></ac:rich-text-body></ac:structured-macro>'
@@ -38,7 +38,7 @@ await test("storage format reads as text, and text writes as escaped paragraphs"
   );
 });
 
-await test("the sites are the account's, and calls go under the site's wiki prefix", async () => {
+test("the sites are the account's, and calls go under the site's wiki prefix", async () => {
   const { run, sent } = worker();
   assert.deepEqual(ok(await run(call(listSites, {}))), {
     sites: [
@@ -49,7 +49,7 @@ await test("the sites are the account's, and calls go under the site's wiki pref
   assert.equal(sent.at(-1)?.path, "/ex/confluence/cloud-1/wiki/api/v2/spaces");
 });
 
-await test("a search answers titles and excerpts without Confluence's highlight marks", async () => {
+test("a search answers titles and excerpts without Confluence's highlight marks", async () => {
   const { run, sent } = worker();
   const found = ok(
     await run(call(searchContent, { cql: 'text ~ "release" AND type = page' }))
@@ -74,7 +74,7 @@ await test("a search answers titles and excerpts without Confluence's highlight 
   });
 });
 
-await test("a page reads with its body as text and as storage", async () => {
+test("a page reads with its body as text and as storage", async () => {
   const { run } = worker();
   const page = ok(await run(call(getPage, { id: "1001" })));
   assert.equal(page.title, "Release plan");
@@ -87,7 +87,7 @@ await test("a page reads with its body as text and as storage", async () => {
   );
 });
 
-await test("pages are listed by space key, which becomes the space's id", async () => {
+test("pages are listed by space key, which becomes the space's id", async () => {
   const { run, sent } = worker();
   const listed = ok(await run(call(listPages, { space: "ENG" })));
   assert.deepEqual(
@@ -105,7 +105,7 @@ await test("pages are listed by space key, which becomes the space's id", async 
   );
 });
 
-await test("a page is created from text, updated at the next version, and trashed", async () => {
+test("a page is created from text, updated at the next version, and trashed", async () => {
   const { run, sent, confluence } = worker();
   const created = ok(
     await run(
@@ -153,7 +153,7 @@ await test("a page is created from text, updated at the next version, and trashe
   );
 });
 
-await test("comments are added and read back as text", async () => {
+test("comments are added and read back as text", async () => {
   const { run } = worker();
   const added = ok(
     await run(call(createComment, { id: "1001", text: "Looks <good>" }))
@@ -167,7 +167,7 @@ await test("comments are added and read back as text", async () => {
   assert.equal(listed.comments[0]?.author_id, "u-1");
 });
 
-await test("an API token account reads by site name and never asks for a site list", async () => {
+test("an API token account reads by site name and never asks for a site list", async () => {
   const { run, sent, looked } = worker({ token: true });
   ok(await run(call(getPage, { id: "1001", site: "example" })));
   assert.deepEqual(looked, ["example.atlassian.net"]);
@@ -176,7 +176,7 @@ await test("an API token account reads by site name and never asks for a site li
   );
 });
 
-await test("wide events carry ids and the site, never a page's title or body", async () => {
+test("wide events carry ids and the site, never a page's title or body", async () => {
   const { run, events } = worker();
   ok(
     await run(
@@ -202,7 +202,7 @@ await test("wide events carry ids and the site, never a page's title or body", a
   assert.match(written, /"site":"cloud-1"/u);
 });
 
-await test("code blocks, page links, list items, cells and tasks read as their text", () => {
+test("code blocks, page links, list items, cells and tasks read as their text", () => {
   assert.equal(
     storageToText(
       '<p>Run:</p><ac:structured-macro ac:name="code"><ac:parameter ac:name="language">bash</ac:parameter><ac:plain-text-body><![CDATA[npm i && echo "a < b"]]></ac:plain-text-body></ac:structured-macro><p>See <ac:link><ri:page ri:content-title="The plan" /></ac:link> now</p><ul><li><p>One</p></li><li><p>Two</p></li></ul><ac:task-list><ac:task><ac:task-id>1</ac:task-id><ac:task-status>incomplete</ac:task-status><ac:task-body>Do x</ac:task-body></ac:task></ac:task-list><p>it&rsquo;s</p>'
@@ -212,7 +212,7 @@ await test("code blocks, page links, list items, cells and tasks read as their t
   assert.equal(textToStorage("a\u001B[31mred"), "<p>a[31mred</p>");
 });
 
-await test("a page without a parent goes to the top of the tree; storage is sent as given", async () => {
+test("a page without a parent goes to the top of the tree; storage is sent as given", async () => {
   const { run, sent } = worker();
   ok(
     await run(
@@ -232,7 +232,7 @@ await test("a page without a parent goes to the top of the tree; storage is sent
   });
 });
 
-await test("a body as both text and storage, or an update that changes nothing, is refused unsent", async () => {
+test("a body as both text and storage, or an update that changes nothing, is refused unsent", async () => {
   const { run, sent } = worker();
   const both = await run(
     call(createPage, {
@@ -250,7 +250,7 @@ await test("a body as both text and storage, or an update that changes nothing, 
   assert.ok(sent.every((each) => each.method === "GET"));
 });
 
-await test("a search reads its next page by the cursor Confluence's next link carries", async () => {
+test("a search reads its next page by the cursor Confluence's next link carries", async () => {
   const { run, sent } = worker();
   ok(
     await run(
@@ -272,7 +272,7 @@ await test("a search reads its next page by the cursor Confluence's next link ca
   assert.equal(second.next_cursor, null);
 });
 
-await test("spaces are listed by key or by id", async () => {
+test("spaces are listed by key or by id", async () => {
   const { run } = worker();
   const byKey = ok(await run(call(listSpaces, { keys: ["ENG"] })));
   const byId = ok(await run(call(listSpaces, { keys: ["65537"] })));
@@ -280,7 +280,7 @@ await test("spaces are listed by key or by id", async () => {
   assert.equal(byId.spaces[0]?.key, "ENG");
 });
 
-await test("spaces named by key and by id at once are looked up each way and merged", async () => {
+test("spaces named by key and by id at once are looked up each way and merged", async () => {
   const { run, sent } = worker();
   const both = ok(
     await run(call(listSpaces, { keys: ["ENG", "65538", "65537"] }))
@@ -305,7 +305,7 @@ await test("spaces named by key and by id at once are looked up each way and mer
   assert.equal(both.next_cursor, null);
 });
 
-await test("inline macros, mentions, files and dates read in their line; table rows one per line", () => {
+test("inline macros, mentions, files and dates read in their line; table rows one per line", () => {
   assert.equal(
     storageToText(
       '<p>Status <ac:structured-macro ac:name="status"><ac:parameter ac:name="title">DONE</ac:parameter></ac:structured-macro> by <ac:link><ri:user ri:account-id="u-2" /></ac:link> on <time datetime="2026-12-08" />, see <ac:link><ri:attachment ri:filename="plan.pdf" /></ac:link> and <ac:structured-macro ac:name="jira"><ac:parameter ac:name="key">PROJ-1</ac:parameter></ac:structured-macro>.</p><table><tbody><tr><th>Owner</th><th>Due</th></tr><tr><td><p>Ada</p></td><td>Friday</td></tr></tbody></table><p>After</p>'
@@ -314,7 +314,7 @@ await test("inline macros, mentions, files and dates read in their line; table r
   );
 });
 
-await test("a whitespace-only line parts paragraphs, and noncharacters are dropped", () => {
+test("a whitespace-only line parts paragraphs, and noncharacters are dropped", () => {
   assert.equal(
     textToStorage("One\n \t\nTwo\uFFFE\uFFFF"),
     "<p>One</p><p>Two</p>"

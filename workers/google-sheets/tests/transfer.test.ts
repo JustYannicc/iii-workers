@@ -1,7 +1,6 @@
 // Downloading a spreadsheet and making one from a file: each checks or makes a Google Sheet
 // through the google-drive worker's functions, which stand in here and record what they were asked.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { AnswerTooLarge, ServiceRefused } from "connect/service";
 import { withConnect } from "connect/testing";
@@ -13,6 +12,7 @@ import {
   uploadFile,
 } from "google-drive/contracts";
 import { call, implement, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   exportSpreadsheet,
@@ -113,7 +113,7 @@ const drive = (options: { mimeType?: string; tooLarge?: boolean } = {}) => {
   return { changes, run, sent };
 };
 
-await test("xlsx and pdf come from Drive's download, csv of the first tab from Drive's read", async () => {
+test("xlsx and pdf come from Drive's download, csv of the first tab from Drive's read", async () => {
   const { changes, run, sent } = drive();
   const xlsx = await run(
     call(exportSpreadsheet, {
@@ -153,7 +153,7 @@ await test("xlsx and pdf come from Drive's download, csv of the first tab from D
   assert.equal(sent.length, 0);
 });
 
-await test("one tab, ods, tsv and zipped HTML fail with NotOffered naming the route; too large is AnswerTooLarge", async () => {
+test("one tab, ods, tsv and zipped HTML fail with NotOffered naming the route; too large is AnswerTooLarge", async () => {
   const { changes, run } = drive();
   const results = [
     await run(
@@ -183,7 +183,7 @@ await test("one tab, ods, tsv and zipped HTML fail with NotOffered naming the ro
   assert.ok(big._tag === "Failure" && big.failure instanceof AnswerTooLarge);
 });
 
-await test("an export of something that is not a Google Sheet is refused before downloading", async () => {
+test("an export of something that is not a Google Sheet is refused before downloading", async () => {
   const { changes, run } = drive({ mimeType: XLSX });
   const result = await run(
     call(exportSpreadsheet, { format: "pdf", spreadsheet_id: ID })
@@ -195,7 +195,7 @@ await test("an export of something that is not a Google Sheet is refused before 
   assert.deepEqual(changes(), []);
 });
 
-await test("a file becomes a new Google Sheet through Drive's converting upload", async () => {
+test("a file becomes a new Google Sheet through Drive's converting upload", async () => {
   const { changes, run } = drive();
   const made = await run(
     call(importSpreadsheet, {
@@ -226,7 +226,7 @@ await test("a file becomes a new Google Sheet through Drive's converting upload"
   ]);
 });
 
-await test("importing into an existing spreadsheet checks it, then fails with NotOffered naming the route", async () => {
+test("importing into an existing spreadsheet checks it, then fails with NotOffered naming the route", async () => {
   const { changes, run } = drive();
   const result = await run(
     call(importSpreadsheet, {
@@ -240,7 +240,7 @@ await test("importing into an existing spreadsheet checks it, then fails with No
   assert.deepEqual(changes(), []);
 });
 
-await test("base64 with line breaks or a data: prefix is refused at input, before anything is sent", async () => {
+test("base64 with line breaks or a data: prefix is refused at input, before anything is sent", async () => {
   const { changes, run } = drive();
   const results = [
     await run(

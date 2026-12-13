@@ -2,10 +2,10 @@
 // it: what they send, what they make of the answers, and what their wide events hold. No engine,
 // no connect, no Atlassian.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import {
   answerApproval,
@@ -25,7 +25,7 @@ import {
 } from "../src/contracts.ts";
 import { ok, worker } from "./worker.ts";
 
-await test("service desks, request types and their fields, under the Jira site's servicedeskapi", async () => {
+test("service desks, request types and their fields, under the Jira site's servicedeskapi", async () => {
   const { run, sent } = worker();
   assert.equal(ok(await run(call(listSites, {}))).sites[0]?.id, "cloud-1");
   assert.deepEqual(ok(await run(call(listServiceDesks, {}))), {
@@ -61,7 +61,7 @@ await test("service desks, request types and their fields, under the Jira site's
   assert.equal(fields.fields[2]?.type, "array of string");
 });
 
-await test("a request is raised with its fields and read back with what was asked", async () => {
+test("a request is raised with its fields and read back with what was asked", async () => {
   const { run, sent } = worker();
   const raised = ok(
     await run(
@@ -101,7 +101,7 @@ await test("a request is raised with its fields and read back with what was aske
   assert.equal(read.reporter?.name, "Ada Example");
 });
 
-await test("requests are listed with their status, and the next page says where to go on", async () => {
+test("requests are listed with their status, and the next page says where to go on", async () => {
   const { run, sent } = worker();
   ok(
     await run(
@@ -125,7 +125,7 @@ await test("requests are listed with their status, and the next page says where 
   assert.equal(second.next_start, null);
 });
 
-await test("a public reply and an internal note, and public_only leaves the note out", async () => {
+test("a public reply and an internal note, and public_only leaves the note out", async () => {
   const { run } = worker();
   ok(await run(call(createComment, { key: "HELP-1", text: "We are on it." })));
   const note = ok(
@@ -149,7 +149,7 @@ await test("a public reply and an internal note, and public_only leaves the note
   );
 });
 
-await test("a request is resolved by its transition, with a comment", async () => {
+test("a request is resolved by its transition, with a comment", async () => {
   const { run, fake } = worker();
   const offered = ok(await run(call(listTransitions, { key: "HELP-1" })));
   assert.deepEqual(offered.transitions, [
@@ -174,7 +174,7 @@ await test("a request is resolved by its transition, with a comment", async () =
   );
 });
 
-await test("an approval is listed and answered once", async () => {
+test("an approval is listed and answered once", async () => {
   const { run } = worker();
   assert.deepEqual(ok(await run(call(listApprovals, { key: "HELP-1" }))), {
     approvals: [
@@ -215,7 +215,7 @@ await test("an approval is listed and answered once", async () => {
   );
 });
 
-await test("an API token account reads by site name and never asks for a site list", async () => {
+test("an API token account reads by site name and never asks for a site list", async () => {
   const { run, sent, looked } = worker({ token: true });
   ok(await run(call(getRequest, { key: "HELP-1", site: "example" })));
   assert.deepEqual(looked, ["example.atlassian.net"]);
@@ -224,7 +224,7 @@ await test("an API token account reads by site name and never asks for a site li
   );
 });
 
-await test("wide events carry keys and the site, never a request's or a comment's text", async () => {
+test("wide events carry keys and the site, never a request's or a comment's text", async () => {
   const { run, events } = worker();
   ok(
     await run(
@@ -253,7 +253,7 @@ await test("wide events carry keys and the site, never a request's or a comment'
   assert.match(written, /"request":"HELP-2"/u);
 });
 
-await test("a request list passes every filter under Service Management's own names", async () => {
+test("a request list passes every filter under Service Management's own names", async () => {
   const { run, sent } = worker();
   ok(
     await run(

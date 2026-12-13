@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
+import { test } from "vitest";
 
 import { NeedsPersonApproval, REFUSALS, refusing } from "../src/index.ts";
 
@@ -23,7 +23,7 @@ const order = defineFunction({
   refuses: "The shop's checkout is not built yet",
 });
 
-await test("a refusing handler answers its refusal and says why on the wide event", async () => {
+test("a refusing handler answers its refusal and says why on the wide event", async () => {
   const events: WideEvent[] = [];
   const worker = serve(
     implement(
@@ -51,7 +51,7 @@ await test("a refusing handler answers its refusal and says why on the wide even
   assert.equal(events[0]?.refused, "The shop's checkout is not built yet");
 });
 
-await test("a note puts the worker's own fields on the wide event, beside why", async () => {
+test("a note puts the worker's own fields on the wide event, beside why", async () => {
   const events: WideEvent[] = [];
   const worker = serve(
     implement(
@@ -79,7 +79,7 @@ await test("a note puts the worker's own fields on the wide event, beside why", 
   assert.equal(events[0]?.refused, "The shop's checkout is not built yet");
 });
 
-await test("refusing is only for a contract that says why it refuses", () => {
+test("refusing is only for a contract that says why it refuses", () => {
   const { refuses: _why, ...rest } = order;
   assert.throws(
     () => refusing(rest, () => new NotOffered({ route: "x" })),
@@ -87,7 +87,7 @@ await test("refusing is only for a contract that says why it refuses", () => {
   );
 });
 
-await test("refusing answers a refusal, never NeedsPersonApproval", () => {
+test("refusing answers a refusal, never NeedsPersonApproval", () => {
   // The type refuses it: NeedsPersonApproval is one of the contract's failures, but no refusal.
   const approval = new NeedsPersonApproval({
     message: "no",
@@ -103,7 +103,7 @@ await test("refusing answers a refusal, never NeedsPersonApproval", () => {
   ]);
 });
 
-await test("a failure whose tag is no refusal at run time is a defect, not an answer", async () => {
+test("a failure whose tag is no refusal at run time is a defect, not an answer", async () => {
   const worker = serve(
     implement(
       order,

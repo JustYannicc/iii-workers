@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { eventIdOf } from "../src/followed.ts";
 import { world } from "./look-world.ts";
@@ -32,7 +33,7 @@ const looksUntil = async (
     : [result, ...(await looksUntil(w, done, most - 1))];
 };
 
-await test("the first look is the starting point; then each new message is raised once, ids only", async () => {
+test("the first look is the starting point; then each new message is raised once, ids only", async () => {
   const w = world(defaults);
   const first = await w.look();
   assert.equal(first.first, true);
@@ -64,7 +65,7 @@ await test("the first look is the starting point; then each new message is raise
   assert.equal(w.handed.length, 1);
 });
 
-await test("a restart neither raises again what was recorded nor loses where it got to", async () => {
+test("a restart neither raises again what was recorded nor loses where it got to", async () => {
   const w = world(defaults);
   await w.look();
   w.arrive(2);
@@ -80,7 +81,7 @@ await test("a restart neither raises again what was recorded nor loses where it 
   );
 });
 
-await test("a raise the engine refuses gives its attempt back and is raised again at the next look", async () => {
+test("a raise the engine refuses gives its attempt back and is raised again at the next look", async () => {
   const w = world(defaults);
   await w.look();
   w.arrive(1);
@@ -106,7 +107,7 @@ await test("a raise the engine refuses gives its attempt back and is raised agai
   );
 });
 
-await test("a raise that may have landed counts, and after raiseAttempts the event is given up", async () => {
+test("a raise that may have landed counts, and after raiseAttempts the event is given up", async () => {
   const w = world({ mostWaiting: 100, raiseAttempts: 2 });
   await w.look();
   w.arrive(1);
@@ -125,7 +126,7 @@ await test("a raise that may have landed counts, and after raiseAttempts the eve
   assert.deepEqual(w.handed, []);
 });
 
-await test("a busy stretch over more pages than one look reads is passed on whole, oldest first", async () => {
+test("a busy stretch over more pages than one look reads is passed on whole, oldest first", async () => {
   const w = world({ ...defaults, raisesPerLook: 100 });
   await w.look();
   // Twelve pages: more than a look reads, more than may wait at once.
@@ -145,7 +146,7 @@ await test("a busy stretch over more pages than one look reads is passed on whol
   assert.ok(!answered.some((each) => each.codes.includes("cut_short")));
 });
 
-await test("with mostWaiting events waiting, a look leaves newer messages in Beeper for later", async () => {
+test("with mostWaiting events waiting, a look leaves newer messages in Beeper for later", async () => {
   const w = world({ mostWaiting: 2, raiseAttempts: 5 });
   await w.look();
   w.arrive(5);

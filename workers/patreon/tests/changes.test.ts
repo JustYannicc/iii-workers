@@ -1,9 +1,9 @@
 // What changed between what the last look saw and a new look at the memberships, with event ids
 // that say which occurrence a change is, and that a held cursor asks again under the same ids.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Struct } from "effect";
+import { test } from "vitest";
 
 import { diff } from "../src/changes.ts";
 import type { Cursor } from "../src/changes.ts";
@@ -75,7 +75,7 @@ const ids = (looks: readonly (readonly Membership[])[]) => {
 
 const ofKind = (kind: string) => (id: string) => id.includes(`:${kind}:`);
 
-await test("the first look records a starting point and finds nothing, lapses included", () => {
+test("the first look records a starting point and finds nothing, lapses included", () => {
   const cancelled = membership("b", {
     next_charge_date: "2026-12-13T00:00:00Z",
     will_pay_amount_cents: 0,
@@ -86,7 +86,7 @@ await test("the first look records a starting point and finds nothing, lapses in
   assert.deepEqual(look(first.next, [membership("a"), cancelled]).events, []);
 });
 
-await test("a new or rejoined membership started, a gone or former one ended, and tier, status or amount changed", () => {
+test("a new or rejoined membership started, a gone or former one ended, and tier, status or amount changed", () => {
   const first = look(undefined, [
     membership("a"),
     membership("b"),
@@ -129,7 +129,7 @@ await test("a new or rejoined membership started, a gone or former one ended, an
   );
 });
 
-await test("declined, fine, declined, fine, declined: every change has its own id", () => {
+test("declined, fine, declined, fine, declined: every change has its own id", () => {
   const declined = membership("a", { patron_status: "declined_patron" });
   const fine = membership("a");
   assert.deepEqual(
@@ -146,7 +146,7 @@ await test("declined, fine, declined, fine, declined: every change has its own i
   );
 });
 
-await test("asked again from a held cursor, a change keeps its id whatever else changed meanwhile and whenever asked", () => {
+test("asked again from a held cursor, a change keeps its id whatever else changed meanwhile and whenever asked", () => {
   const start = look(undefined, [membership("a"), membership("b")]).next;
   const declined = membership("a", { patron_status: "declined_patron" });
   const once = look(start, [declined, membership("b")]);
@@ -173,7 +173,7 @@ await test("asked again from a held cursor, a change keeps its id whatever else 
   ]);
 });
 
-await test("a lapse comes within lapse_days by the clock, and its id depends on the cursor, not on when it was asked", () => {
+test("a lapse comes within lapse_days by the clock, and its id depends on the cursor, not on when it was asked", () => {
   const ending = membership("a", {
     next_charge_date: "2026-12-16T12:00:00Z",
     will_pay_amount_cents: 0,
@@ -192,7 +192,7 @@ await test("a lapse comes within lapse_days by the clock, and its id depends on 
   ]);
 });
 
-await test("an end, a rejoin, and a new run of pledging between two looks are each their own event", () => {
+test("an end, a rejoin, and a new run of pledging between two looks are each their own event", () => {
   assert.deepEqual(ids([[membership("a")], [], [membership("a")]]), [
     "patreon:personal:membership:a:ended:e1.1",
     "patreon:personal:membership:a:started:e1.2",
@@ -206,7 +206,7 @@ await test("an end, a rejoin, and a new run of pledging between two looks are ea
   );
 });
 
-await test("a lapse is raised once while it lasts, and each new lapse has its own id", () => {
+test("a lapse is raised once while it lasts, and each new lapse has its own id", () => {
   const ok = membership("a");
   const lapsing = (date: string) =>
     membership("a", {
@@ -232,7 +232,7 @@ await test("a lapse is raised once while it lasts, and each new lapse has its ow
   );
 });
 
-await test("tiers missing from one look are not a change, and the next look with tiers sees one", () => {
+test("tiers missing from one look are not a change, and the next look with tiers sees one", () => {
   const first = look(undefined, [membership("a")]).next;
   const without = look(first, [Struct.omit(membership("a"), ["tiers"])]);
   assert.deepEqual(without.events, []);
@@ -242,7 +242,7 @@ await test("tiers missing from one look are not a change, and the next look with
   assert.deepEqual(changes(moved.events), ["a:changed:tier"]);
 });
 
-await test("a held cursor asked once with tiers and once without finds one change under one id", () => {
+test("a held cursor asked once with tiers and once without finds one change under one id", () => {
   const start = look(undefined, [membership("a")]).next;
   const withTiers = membership("a", {
     patron_status: "declined_patron",
@@ -263,7 +263,7 @@ await test("a held cursor asked once with tiers and once without finds one chang
   ]);
 });
 
-await test("the cursor keeps fingerprints and counters, never what Patreon said", () => {
+test("the cursor keeps fingerprints and counters, never what Patreon said", () => {
   const first = look(undefined, [membership("a")]).next;
   const { next } = look(first, [
     membership("a", {
@@ -288,7 +288,7 @@ await test("the cursor keeps fingerprints and counters, never what Patreon said"
   }
 });
 
-await test("a cursor cleared and started again never gives an id already used", () => {
+test("a cursor cleared and started again never gives an id already used", () => {
   const declined = [membership("a", { patron_status: "declined_patron" })];
   const before = look(undefined, [membership("a")], { epoch: "e1" }).next;
   const cleared = look(undefined, [membership("a")], { epoch: "e2" }).next;
@@ -298,7 +298,7 @@ await test("a cursor cleared and started again never gives an id already used", 
   assert.equal(again?.event_id, "patreon:personal:membership:a:changed:e2.1");
 });
 
-await test("a membership this look could not read is kept as recorded, not ended", () => {
+test("a membership this look could not read is kept as recorded, not ended", () => {
   const before = look(undefined, [membership("a"), membership("c")]).next;
   const { events, next } = look(before, [membership("a")], {
     skipped: ["c"],
@@ -307,7 +307,7 @@ await test("a membership this look could not read is kept as recorded, not ended
   assert.deepEqual(next.memberships.c, before.memberships.c);
 });
 
-await test("a membership skipped at the starting point raises nothing once it can be read", () => {
+test("a membership skipped at the starting point raises nothing once it can be read", () => {
   const start = look(undefined, [membership("a")], { skipped: ["b"] }).next;
   assert.deepEqual(start.unread, ["b"]);
   const { events, next } = look(start, [membership("a"), membership("b")]);
@@ -315,7 +315,7 @@ await test("a membership skipped at the starting point raises nothing once it ca
   assert.deepEqual(next.unread, []);
 });
 
-await test("after the starting point, a new membership first seen skipped starts once it can be read", () => {
+test("after the starting point, a new membership first seen skipped starts once it can be read", () => {
   const start = look(undefined, [membership("a")]).next;
   const skippedLook = look(start, [membership("a")], { skipped: ["b"] });
   assert.deepEqual(skippedLook.events, []);
@@ -324,7 +324,7 @@ await test("after the starting point, a new membership first seen skipped starts
   assert.deepEqual(changes(readable.events), ["b:started"]);
 });
 
-await test("a membership unread at the starting point, gone and back, starts", () => {
+test("a membership unread at the starting point, gone and back, starts", () => {
   const start = look(undefined, [membership("a")], { skipped: ["b"] }).next;
   const gone = look(start, [membership("a")]).next;
   assert.deepEqual(gone.unread, []);

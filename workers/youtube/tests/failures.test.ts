@@ -1,17 +1,17 @@
 // How the providers fail, on connect's stand-in: what only another route reaches, and connect's and
 // YouTube's failures as the watching layer's ServiceFailed.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { SignInRequired } from "connect/contracts";
 import type { Sent } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 import { NotOffered, NotPossible, ServiceFailed } from "watching/backend";
 
 import { watching } from "../src/contracts.ts";
 import { failure, ok, page, standIn } from "./fixtures.ts";
 
-await test("progress, setting progress and the history refuse with the web session route; marking watched is not possible", async () => {
+test("progress, setting progress and the history refuse with the web session route; marking watched is not possible", async () => {
   const { run, sent } = standIn(() => ok({}));
   for (const refused of [
     failure(await run(call(watching.progress, { item_ids: ["v1"] }))),
@@ -33,7 +33,7 @@ await test("progress, setting progress and the history refuse with the web sessi
   assert.deepEqual(sent, []);
 });
 
-await test("connect's sign-in failure reaches the layer as sign_in_required with its link", async () => {
+test("connect's sign-in failure reaches the layer as sign_in_required with its link", async () => {
   const { run } = standIn(
     new SignInRequired({
       account: "personal",
@@ -53,7 +53,7 @@ await test("connect's sign-in failure reaches the layer as sign_in_required with
   );
 });
 
-await test("a token without the write scope asks the person to sign in again, with connect's link", async () => {
+test("a token without the write scope asks the person to sign in again, with connect's link", async () => {
   // The reads before the change pass; the change itself is refused for its scope.
   const { run, sent } = standIn((request: Sent) =>
     request.method === "GET"
@@ -78,7 +78,7 @@ await test("a token without the write scope asks the person to sign in again, wi
   assert.equal(sent.at(-1)?.method, "POST");
 });
 
-await test("a spent quota is quota_exceeded with YouTube's reason; a missing playlist is not_found", async () => {
+test("a spent quota is quota_exceeded with YouTube's reason; a missing playlist is not_found", async () => {
   // The lookup before adding finds nothing; the insert meets the spent quota; any other read
   // meets a playlist that is not there.
   const { run } = standIn((request: Sent) => {
@@ -133,7 +133,7 @@ const refusal = (reason: string, message: string) => ({
   status: 403,
 });
 
-await test("a refusal is quota_exceeded by Google's reason code, not by its words", async () => {
+test("a refusal is quota_exceeded by Google's reason code, not by its words", async () => {
   const byCode = standIn(refusal("rateLimitExceeded", "Slow down."));
   const coded = failure(await byCode.run(call(watching.subscriptions, {})));
   assert.ok(coded instanceof ServiceFailed);
@@ -147,7 +147,7 @@ await test("a refusal is quota_exceeded by Google's reason code, not by its word
   assert.equal(worded.code, "refused");
 });
 
-await test("a Google account without a YouTube channel is refused before any read of its own things", async () => {
+test("a Google account without a YouTube channel is refused before any read of its own things", async () => {
   const { checks, run, sent } = standIn(ok(page([])), {}, { channel: false });
   const refusals = [
     failure(await run(call(watching.lists, {}))),

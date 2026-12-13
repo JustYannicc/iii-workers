@@ -2,10 +2,10 @@
 // records of the request (every span the tracer is given, and a failure's reason) names the
 // template, never a value. A plain path, without params, is sent and traced as it always was.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Exit, Layer, Redacted, Tracer } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { test } from "vitest";
 
 import { send } from "../src/api.ts";
 import type { ApiRequest } from "../src/api.ts";
@@ -97,7 +97,7 @@ const plain: ApiRequest = {
 const holds = (texts: readonly string[], value: string) =>
   texts.some((each) => each.includes(value));
 
-await test("a templated request sends the filled-in path and records only the template", async () => {
+test("a templated request sends the filled-in path and records only the template", async () => {
   const sent = await sendOne(templated, answered);
   assert.ok(Exit.isSuccess(sent.exit), String(sent.exit));
   assert.deepEqual(sent.urls, [
@@ -117,7 +117,7 @@ await test("a templated request sends the filled-in path and records only the te
   assert.ok(text.includes("server.address=example.com"), text);
 });
 
-await test("a plain path, without params, is sent and traced as before: Effect's own span records it", async () => {
+test("a plain path, without params, is sent and traced as before: Effect's own span records it", async () => {
   const sent = await sendOne(plain, answered);
   const before = await sendOne(templated, answered);
   assert.ok(Exit.isSuccess(sent.exit) && Exit.isSuccess(before.exit));
@@ -130,7 +130,7 @@ await test("a plain path, without params, is sent and traced as before: Effect's
   assert.equal(text.includes("url.template="), false, text);
 });
 
-await test("a templated request that fails keeps the value out of its failure and its spans", async () => {
+test("a templated request that fails keeps the value out of its failure and its spans", async () => {
   const sent = await sendOne(templated, unreachable);
   assert.ok(Exit.isFailure(sent.exit));
   const failure = String(sent.exit.cause);
@@ -145,7 +145,7 @@ await test("a templated request that fails keeps the value out of its failure an
   assert.ok(String(control.exit.cause).includes(ENCODED));
 });
 
-await test("a placeholder without a param, a param without a placeholder, a stray brace and a dot segment are refused, naming the service and the template only", async () => {
+test("a placeholder without a param, a param without a placeholder, a stray brace and a dot segment are refused, naming the service and the template only", async () => {
   const requests = [
     { ...templated, params: {} },
     { ...templated, params: { email: ADDRESS, other: "x" } },
@@ -166,7 +166,7 @@ await test("a placeholder without a param, a param without a placeholder, a stra
   }
 });
 
-await test("a filled-in path keeps every check a plain path has", async () => {
+test("a filled-in path keeps every check a plain path has", async () => {
   const all = await Promise.all(
     [
       { path: "{raw*}", raw: "elsewhere.example.com/x" },
@@ -185,7 +185,7 @@ await test("a filled-in path keeps every check a plain path has", async () => {
   }
 });
 
-await test("fillPath encodes {name} as one segment and {name*} segment by segment, and refuses what names no segment", () => {
+test("fillPath encodes {name} as one segment and {name*} segment by segment, and refuses what names no segment", () => {
   assert.deepEqual(fillPath("/files/{path}/raw", { path: "dir/a b.txt" }), {
     ok: true,
     path: "/files/dir%2Fa%20b.txt/raw",
@@ -212,7 +212,7 @@ const RAW_TEMPLATE = "/api/v4/{+raw}";
 const RAW_VALUE =
   "projects/group%2Fproject/repository/files/lib%2Fclass%2Erb/raw";
 
-await test("{+raw} puts a path the caller encoded in as it is, byte for byte", () => {
+test("{+raw} puts a path the caller encoded in as it is, byte for byte", () => {
   for (const raw of [
     "projects/group%2Fproject/wikis",
     RAW_VALUE,
@@ -226,7 +226,7 @@ await test("{+raw} puts a path the caller encoded in as it is, byte for byte", (
   }
 });
 
-await test("{+raw} holds only a path's characters: ?, #, a space, a bare % and the rest are refused", () => {
+test("{+raw} holds only a path's characters: ?, #, a space, a bare % and the rest are refused", () => {
   for (const raw of [
     "projects?x=1",
     "projects#top",
@@ -242,7 +242,7 @@ await test("{+raw} holds only a path's characters: ?, #, a space, a bare % and t
   }
 });
 
-await test("{+raw} has no segment that is empty or a dot segment, once or twice decoded", () => {
+test("{+raw} has no segment that is empty or a dot segment, once or twice decoded", () => {
   for (const raw of [
     "",
     "a//b",
@@ -259,7 +259,7 @@ await test("{+raw} has no segment that is empty or a dot segment, once or twice 
   }
 });
 
-await test("{+raw} comes only after a fixed prefix, once, and never as the whole path", () => {
+test("{+raw} comes only after a fixed prefix, once, and never as the whole path", () => {
   const misplaced: [string, Record<string, string>][] = [
     ["{+raw}", { raw: "a" }],
     ["/{+raw}", { raw: "a" }],
@@ -281,7 +281,7 @@ await test("{+raw} comes only after a fixed prefix, once, and never as the whole
   assert.equal(fillPath("/api/v4/{+raw}", { raw: "a" }).ok, true);
 });
 
-await test("a {+raw} request goes out byte for byte, its URL checked, and connect records <raw path>, never the value", async () => {
+test("a {+raw} request goes out byte for byte, its URL checked, and connect records <raw path>, never the value", async () => {
   const request: ApiRequest = {
     method: "GET",
     params: { raw: RAW_VALUE },

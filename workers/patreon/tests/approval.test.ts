@@ -7,7 +7,6 @@
 // mode, with no guard at all, or with a person's exact allow refuses, spends no allow and sends
 // nothing. A call the worker's own rules hold never runs.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
@@ -17,6 +16,7 @@ import { requirePersonApproval } from "person-approval";
 import { describeContract } from "person-approval/contract";
 import { GateStandIn } from "person-approval/testing";
 import type { Mode } from "person-approval/testing";
+import { test } from "vitest";
 
 import {
   APPROVAL_WRITES,
@@ -166,7 +166,7 @@ const OUTSIDE = new Map([
   ],
 ]);
 
-await test("every write the worker registers is of the class, or named outside it with a reason", () => {
+test("every write the worker registers is of the class, or named outside it with a reason", () => {
   const registered = [
     ...[...functionsLive, ...watchingLive].map(({ spec }) => spec),
     membershipEvents.spec,
@@ -187,7 +187,7 @@ await test("every write the worker registers is of the class, or named outside i
   }
 });
 
-await test("exactly the class spends or sends, each refusing with its describe function served", () => {
+test("exactly the class spends or sends, each refusing with its describe function served", () => {
   const all = [
     ...[...functionsLive, ...watchingLive].map(({ spec }) => spec),
     membershipEvents.spec,
@@ -233,14 +233,14 @@ await test("exactly the class spends or sends, each refusing with its describe f
   }
 });
 
-await test("the test calls every write of the class", () => {
+test("the test calls every write of the class", () => {
   assert.deepEqual(
     WRITES.map(({ id }) => id).toSorted(),
     APPROVAL_WRITES.map(({ id }) => id).toSorted()
   );
 });
 
-await test("a call the worker's rules hold never runs", async () => {
+test("a call the worker's rules hold never runs", async () => {
   gate.clear();
   const { asked, run, sent } = serving(HOLD);
   const results = await everyWrite(run);
@@ -260,12 +260,12 @@ await test("a call the worker's rules hold never runs", async () => {
  * However the call got through, each write refuses with NotOffered before approval-gate is asked:
  * the gate never sees it, no allow is spent, and nothing reaches connect.
  */
-const refusesFirst = async (
+const refusesFirst = (
   name: string,
   decision: Decision | "no guard",
   mode?: Mode
 ) => {
-  await test(`a call through ${name} refuses with NotOffered, asking the gate nothing`, async () => {
+  test(`a call through ${name} refuses with NotOffered, asking the gate nothing`, async () => {
     gate.clear();
     if (mode !== undefined) {
       for (const each of WRITES) {
@@ -284,20 +284,20 @@ const refusesFirst = async (
   });
 };
 
-await refusesFirst("approval-gate's hold", "no guard", "hold");
-await refusesFirst("a standing rule", STANDING);
-await refusesFirst("the rules' permissive mode", PERMISSIVE);
-await refusesFirst("no guard at all", "no guard");
-await refusesFirst("a person's exact allow", "no guard", "person_allows");
+refusesFirst("approval-gate's hold", "no guard", "hold");
+refusesFirst("a standing rule", STANDING);
+refusesFirst("the rules' permissive mode", PERMISSIVE);
+refusesFirst("no guard at all", "no guard");
+refusesFirst("a person's exact allow", "no guard", "person_allows");
 
-await test("every write tells the rules it writes, for the account it names", () => {
+test("every write tells the rules it writes, for the account it names", () => {
   for (const { facts, readOnly } of WRITES) {
     assert.deepEqual(facts(), { account: "personal", effect: "write" });
     assert.notEqual(readOnly, true);
   }
 });
 
-await test("changing notification settings is a write the rules hold, outside that class, and refuses", async () => {
+test("changing notification settings is a write the rules hold, outside that class, and refuses", async () => {
   assert.ok(
     !APPROVAL_WRITES.some(({ id }) => id === updateNotificationSettings.id)
   );
@@ -316,7 +316,7 @@ await test("changing notification settings is a write the rules hold, outside th
   assert.equal(sent.length, 0);
 });
 
-await test("the person deciding reads what each write would do, and for which account", async () => {
+test("the person deciding reads what each write would do, and for which account", async () => {
   const { run } = serving("no guard");
   const lines = await Promise.all(
     WRITES.map(async (each) => await each.describe(run))
@@ -341,7 +341,7 @@ await test("the person deciding reads what each write would do, and for which ac
   );
 });
 
-await test("a write's contract goes through requirePersonApproval: an exact allow is spent once", async () => {
+test("a write's contract goes through requirePersonApproval: an exact allow is spent once", async () => {
   // The handlers refuse before this line runs, so the test runs it on patreon::payments::create's
   // own contract with the refusal out of the way.
   gate.clear();

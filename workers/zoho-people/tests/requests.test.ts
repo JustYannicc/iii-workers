@@ -1,10 +1,10 @@
 // Work from home, on duty, permissions, compensatory off and leave grants against a stand-in for
 // connect and Zoho People, in the shapes Zoho documents (with made-up ids).
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { Sent } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   ServiceRefused,
@@ -25,7 +25,7 @@ import { formOf, standIn, zoho } from "./stand-in.ts";
 const EMPLOYEE =
   '{"response":{"result":[{"900000000000000001":[{"EmailID":"ada@example.com","Zoho_ID":900000000000000001}]}],"status":0}}';
 
-await test("work-from-home requests are read in the format the answer names", async () => {
+test("work-from-home requests are read in the format the answer names", async () => {
   const { run, sent } = standIn(
     zoho({
       result: {
@@ -69,7 +69,7 @@ await test("work-from-home requests are read in the format the answer names", as
   ]);
 });
 
-await test("a work-from-home refusal Zoho writes at the top of its answer is ServiceRefused", async () => {
+test("a work-from-home refusal Zoho writes at the top of its answer is ServiceRefused", async () => {
   const { run } = standIn(
     zoho({
       code: 8054,
@@ -91,7 +91,7 @@ await test("a work-from-home refusal Zoho writes at the top of its answer is Ser
   );
 });
 
-await test("on duty is asked for day by day in the organisation's format, by part of a day or by the hour", async () => {
+test("on duty is asked for day by day in the organisation's format, by part of a day or by the hour", async () => {
   const { run, sent } = standIn(
     zoho({ message: "Success", result: {}, status: 0 })
   );
@@ -129,7 +129,7 @@ await test("on duty is asked for day by day in the organisation's format, by par
   assert.equal(sent[1]?.query?.unit, "1");
 });
 
-await test("on-duty requests come with the form id their cancelling needs", async () => {
+test("on-duty requests come with the form id their cancelling needs", async () => {
   const { run, sent } = standIn((request: Sent) =>
     request.path.endsWith("cancelOD")
       ? zoho({ message: "Success", result: { status: "success" }, status: 0 })
@@ -179,7 +179,7 @@ await test("on-duty requests come with the form id their cancelling needs", asyn
   });
 });
 
-await test("permission types say which apply and how much each allows", async () => {
+test("permission types say which apply and how much each allows", async () => {
   const { run } = standIn(
     zoho({
       result: {
@@ -212,7 +212,7 @@ await test("permission types say which apply and how much each allows", async ()
   ]);
 });
 
-await test("a permission is applied for with the person's record id and minutes of the day", async () => {
+test("a permission is applied for with the person's record id and minutes of the day", async () => {
   const { run, sent } = standIn((request: Sent) =>
     request.path.includes("forms")
       ? zoho(EMPLOYEE)
@@ -241,7 +241,7 @@ await test("a permission is applied for with the person's record id and minutes 
   });
 });
 
-await test("compensatory off is listed with its balance, and asked for in days or hours", async () => {
+test("compensatory off is listed with its balance, and asked for in days or hours", async () => {
   const listing = standIn(
     zoho(
       '{"data":[{"reason":"","unit":"FULL_DAY","leave_avail_info":{"leave_balance":1},"record_status":"BOOKABLE","approval_status":"APPROVED","expiry_date":"31-Dec-2026","compensatory_id":900000000000000026,"worked_day":{"worked_date":"07-Mar-2026"}}],"status":"success"}'
@@ -288,7 +288,7 @@ await test("compensatory off is listed with its balance, and asked for in days o
   });
 });
 
-await test("leave grants are listed from Zoho's first row and asked for with the person's record id", async () => {
+test("leave grants are listed from Zoho's first row and asked for with the person's record id", async () => {
   const listing = standIn(
     zoho({
       data: [

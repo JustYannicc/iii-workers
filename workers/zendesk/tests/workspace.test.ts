@@ -1,8 +1,8 @@
 // Search, views, people, fields, macros and the rest of the API.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   apiRead,
@@ -33,7 +33,7 @@ const rawUser = {
   time_zone: "London",
 };
 
-await test("who the account is, and any user, come back with what agents see", async () => {
+test("who the account is, and any user, come back with what agents see", async () => {
   const { run } = zendesk({
     "GET /api/v2/users/901.json": ok({ user: rawUser }),
     "GET /api/v2/users/me.json": ok({
@@ -48,7 +48,7 @@ await test("who the account is, and any user, come back with what agents see", a
   assert.equal(user.last_login_at, null);
 });
 
-await test("search pages by number and links tickets", async () => {
+test("search pages by number and links tickets", async () => {
   const { run, sent } = zendesk({
     "GET /api/v2/search.json": ok({
       count: 30,
@@ -95,7 +95,7 @@ await test("search pages by number and links tickets", async () => {
   });
 });
 
-await test("views are read across Zendesk's pages, and a view's tickets by cursor", async () => {
+test("views are read across Zendesk's pages, and a view's tickets by cursor", async () => {
   const { run, sent } = zendesk({
     "GET /api/v2/views/50/tickets.json": ok({
       meta: { after_cursor: "c2", has_more: true },
@@ -126,7 +126,7 @@ await test("views are read across Zendesk's pages, and a view's tickets by curso
   assert.deepEqual(sent[2]?.query, { "page[size]": "50" });
 });
 
-await test("ticket fields say which are Zendesk's own and what a drop-down takes", async () => {
+test("ticket fields say which are Zendesk's own and what a drop-down takes", async () => {
   const { run } = zendesk({
     "GET /api/v2/ticket_fields.json": ok({
       next_page: null,
@@ -165,7 +165,7 @@ await test("ticket fields say which are Zendesk's own and what a drop-down takes
   });
 });
 
-await test("applying a macro saves what it changes and its comment, against the time the ticket was read", async () => {
+test("applying a macro saves what it changes and its comment, against the time the ticket was read", async () => {
   const { run, sent } = zendesk({
     "GET /api/v2/tickets/7.json": ok({ ticket: rawTicket(7) }),
     "GET /api/v2/macros/active.json": ok({
@@ -217,7 +217,7 @@ await test("applying a macro saves what it changes and its comment, against the 
   });
 });
 
-await test("the rest of the API is reached under /api/v2 only, reads apart from writes", async () => {
+test("the rest of the API is reached under /api/v2 only, reads apart from writes", async () => {
   const { run, sent } = zendesk({
     "GET /api/v2/organizations/12.json": ok({ organization: { id: 12 } }),
     "POST /api/v2/tickets/7/merge.json": ok({ job_status: { id: "j1" } }),
@@ -262,7 +262,7 @@ await test("the rest of the API is reached under /api/v2 only, reads apart from 
   assert.equal(sent.length, 2);
 });
 
-await test("a macro's comment inside the ticket is sent too, and the ticket's time is read before the macro", async () => {
+test("a macro's comment inside the ticket is sent too, and the ticket's time is read before the macro", async () => {
   const { updated_at: _stamp, ...after } = rawTicket(7);
   const { run, sent } = zendesk({
     "GET /api/v2/tickets/7.json": ok({ ticket: rawTicket(7) }),
@@ -293,7 +293,7 @@ await test("a macro's comment inside the ticket is sent too, and the ticket's ti
   assert.equal(ticketSent(sent[2]).updated_stamp, "2026-12-02T10:00:00Z");
 });
 
-await test("search offers no page past Zendesk's thousandth result", async () => {
+test("search offers no page past Zendesk's thousandth result", async () => {
   const { run } = zendesk({
     "GET /api/v2/search.json": ok({
       count: 5000,
@@ -307,7 +307,7 @@ await test("search offers no page past Zendesk's thousandth result", async () =>
   assert.equal(found.next_page, null);
 });
 
-await test("a configuration list cut short says so", async () => {
+test("a configuration list cut short says so", async () => {
   const { run, sent } = zendesk({
     "GET /api/v2/macros/active.json": (request) =>
       ok({
@@ -322,7 +322,7 @@ await test("a configuration list cut short says so", async () => {
   assert.equal(sent.length, 20);
 });
 
-await test("paths that mint or show Zendesk credentials are refused, and credential fields never come back", async () => {
+test("paths that mint or show Zendesk credentials are refused, and credential fields never come back", async () => {
   const { run, sent } = zendesk({
     "GET /api/v2/targets/5.json": ok({
       target: { id: 5, signing_secret: { secret: "s3cr3t" } },
@@ -349,7 +349,7 @@ await test("paths that mint or show Zendesk credentials are refused, and credent
   });
 });
 
-await test("Zendesk's own drop-downs list their choices too", async () => {
+test("Zendesk's own drop-downs list their choices too", async () => {
   const { run } = zendesk({
     "GET /api/v2/ticket_fields.json": ok({
       next_page: null,
@@ -369,7 +369,7 @@ await test("Zendesk's own drop-downs list their choices too", async () => {
   assert.deepEqual(fields[0]?.options, [{ name: "Urgent", value: "urgent" }]);
 });
 
-await test("no credential goes out through zendesk::api::write: password paths and credential fields refuse", async () => {
+test("no credential goes out through zendesk::api::write: password paths and credential fields refuse", async () => {
   const { run, sent } = zendesk({});
   const writes = [
     {
@@ -416,7 +416,7 @@ await test("no credential goes out through zendesk::api::write: password paths a
   assert.equal(sent.length, 0);
 });
 
-await test("credentials in Zendesk's answers are blanked, where Zendesk uses each field for one", async () => {
+test("credentials in Zendesk's answers are blanked, where Zendesk uses each field for one", async () => {
   const { run } = zendesk({
     "GET /api/v2/targets.json": ok({
       targets: [

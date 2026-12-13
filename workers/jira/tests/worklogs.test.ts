@@ -1,14 +1,14 @@
 // Work logged with a plain-text comment, and mentions written in Jira's own markup.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { addWorklog, createComment, listWorklogs } from "../src/contracts.ts";
 import { textToAdf } from "../src/rich-text.ts";
 import { ok, worker } from "./worker.ts";
 
-await test("time is logged with its comment as text and listed back", async () => {
+test("time is logged with its comment as text and listed back", async () => {
   const { jira, run, sent } = worker();
   const added = ok(
     await run(
@@ -35,7 +35,7 @@ await test("time is logged with its comment as text and listed back", async () =
   assert.deepEqual(listed, { next_start_at: null, worklogs: [added] });
 });
 
-await test("a worklog without a start starts now, and leave keeps the estimate", async () => {
+test("a worklog without a start starts now, and leave keeps the estimate", async () => {
   const { jira, run, sent } = worker();
   ok(
     await run(
@@ -54,7 +54,7 @@ await test("a worklog without a start starts now, and leave keeps the estimate",
   );
 });
 
-await test("a start or a time spent that is not one is refused before sending", async () => {
+test("a start or a time spent that is not one is refused before sending", async () => {
   const { run, sent } = worker();
   const results = await Promise.all(
     [
@@ -72,7 +72,7 @@ await test("a start or a time spent that is not one is refused before sending", 
   );
 });
 
-await test("[~accountid:…] in text becomes a mention, read back as Jira shows it", async () => {
+test("[~accountid:…] in text becomes a mention, read back as Jira shows it", async () => {
   assert.deepEqual(textToAdf("Thanks [~accountid:u-2], see\n\nnext").content, [
     {
       content: [

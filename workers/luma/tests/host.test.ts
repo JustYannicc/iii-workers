@@ -1,14 +1,14 @@
 // The host's functions Luma's MCP server lacks: what each asks connect to send to Luma's API, and
 // what it makes of the answer.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { addGuests, cancelEvent, ServiceRefused } from "../src/contracts.ts";
 import { luma, ok } from "./fixtures.ts";
 
-await test("cancelling asks Luma for a token, then cancels with it, and never returns it", async () => {
+test("cancelling asks Luma for a token, then cancels with it, and never returns it", async () => {
   const { run, sent } = luma((request) =>
     request.path === "/v1/events/cancel/request"
       ? ok({ cancellation_token: "tok-123", guest_count: 12, is_paid: true })
@@ -40,7 +40,7 @@ await test("cancelling asks Luma for a token, then cancels with it, and never re
   assert.doesNotMatch(JSON.stringify(result.success), /tok-123/u);
 });
 
-await test("an event Luma does not know is a refusal with Luma's reason, and nothing more is sent", async () => {
+test("an event Luma does not know is a refusal with Luma's reason, and nothing more is sent", async () => {
   const { run, sent } = luma({
     body: { message: "Event not found" },
     status: 404,
@@ -53,7 +53,7 @@ await test("an event Luma does not know is a refusal with Luma's reason, and not
   assert.equal(sent.length, 1);
 });
 
-await test("an id that is not an event id is refused before anything is sent", async () => {
+test("an id that is not an event id is refused before anything is sent", async () => {
   const { run, sent } = luma(ok({}));
   const result = await run(
     call(cancelEvent, { event_id: "../v1/webhooks/list" })
@@ -62,7 +62,7 @@ await test("an id that is not an event id is refused before anything is sent", a
   assert.deepEqual(sent, []);
 });
 
-await test("adding guests names the ticket type and says who Luma skipped", async () => {
+test("adding guests names the ticket type and says who Luma skipped", async () => {
   const { run, sent } = luma(ok({ skipped: [{ email: "bob@example.com" }] }));
   const result = await run(
     call(addGuests, {

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer, Schema, Stream } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import * as TestClock from "effect/testing/TestClock";
 import { defineFunction } from "iii-effect/contract";
+import { test } from "vitest";
 
 import {
   action,
@@ -33,7 +33,7 @@ const recent = defineFunction({
   output: Schema.Struct({ greetings: Schema.Array(Schema.String) }),
 });
 
-await test("a query calls the function by its contract and decodes its output", async () => {
+test("a query calls the function by its contract and decodes its output", async () => {
   const console = fakeConsole(() => ({ greetings: ["Hello, Ada"] }));
   const registry = console.registry();
   const greetings = query(recent, {});
@@ -47,7 +47,7 @@ await test("a query calls the function by its contract and decodes its output", 
   ]);
 });
 
-await test("a query reads again when a function it names runs, and keeps the last output meanwhile", async () => {
+test("a query reads again when a function it names runs, and keeps the last output meanwhile", async () => {
   let answer = ["Hello, Ada"];
   const console = fakeConsole(() => ({ greetings: answer }));
   const registry = console.registry();
@@ -67,7 +67,7 @@ await test("a query reads again when a function it names runs, and keeps the las
   assert.equal(console.calls.length, 2);
 });
 
-await test("a query still reads when the console refuses to observe", async () => {
+test("a query still reads when the console refuses to observe", async () => {
   const console = fakeConsole(() => ({ greetings: [] }));
   console.refuseObserve();
   const registry = console.registry();
@@ -81,7 +81,7 @@ await test("a query still reads when the console refuses to observe", async () =
   );
 });
 
-await test("an action's typed failure arrives as the contract's own error", async () => {
+test("an action's typed failure arrives as the contract's own error", async () => {
   const console = fakeConsole(() => {
     throw typedFailure("greeter::greet", { _tag: "BlankName", given: "" });
   });
@@ -98,7 +98,7 @@ await test("an action's typed failure arrives as the contract's own error", asyn
   ]);
 });
 
-await test("a failure that is iii's own arrives as CallFailed with its code", async () => {
+test("a failure that is iii's own arrives as CallFailed with its code", async () => {
   const console = fakeConsole(() => {
     throw Object.assign(new Error("function not found"), {
       code: "function_not_found",
@@ -113,7 +113,7 @@ await test("a failure that is iii's own arrives as CallFailed with its code", as
   assert.equal(error._tag, "CallFailed");
 });
 
-await test("a query whose input reads an atom reads again when it changes, with one watcher", async () => {
+test("a query whose input reads an atom reads again when it changes, with one watcher", async () => {
   const console = fakeConsole((_id, payload) => ({
     message: JSON.stringify(payload),
   }));
@@ -131,7 +131,7 @@ await test("a query whose input reads an atom reads again when it changes, with 
   assert.equal(console.observers.length, 1);
 });
 
-await test("a query with nothing to watch registers nothing with the engine", async () => {
+test("a query with nothing to watch registers nothing with the engine", async () => {
   const console = fakeConsole(() => ({ greetings: [] }));
   const registry = console.registry();
   const greetings = query(recent, {});
@@ -140,7 +140,7 @@ await test("a query with nothing to watch registers nothing with the engine", as
   assert.equal(console.observers.length, 0);
 });
 
-await test("a watched query works where crypto.randomUUID does not, as on a plain-http page", async () => {
+test("a watched query works where crypto.randomUUID does not, as on a plain-http page", async () => {
   const original: unknown = Reflect.get(crypto, "randomUUID");
   // oxlint-disable-next-line landmines/no-test-doubles -- removes crypto.randomUUID to prove a page works where a browser lacks it; nothing the page depends on is replaced
   Reflect.set(crypto, "randomUUID", undefined);
@@ -157,7 +157,7 @@ await test("a watched query works where crypto.randomUUID does not, as on a plai
   }
 });
 
-await test("a query's call options reach the console, its timeout in milliseconds", async () => {
+test("a query's call options reach the console, its timeout in milliseconds", async () => {
   const console = fakeConsole(() => ({ greetings: [] }));
   const registry = console.registry();
   const greetings = query(recent, {}, [], { timeout: "20 seconds" });
@@ -187,7 +187,7 @@ const target = () => {
   };
 };
 
-await test("coming back to the tab reads once, though focus and visibilitychange both fire", async () => {
+test("coming back to the tab reads once, though focus and visibilitychange both fire", async () => {
   const win = target();
   const doc = target();
   Reflect.set(globalThis, "window", win);
@@ -243,7 +243,7 @@ await test("coming back to the tab reads once, though focus and visibilitychange
   }
 });
 
-await test("callNow makes one call through the tab's client and answers its decoded output", async () => {
+test("callNow makes one call through the tab's client and answers its decoded output", async () => {
   const console = fakeConsole(() => ({ message: "Hello, Ada" }));
   const answer = await callNow(
     console.iii,
@@ -258,7 +258,7 @@ await test("callNow makes one call through the tab's client and answers its deco
   assert.deepEqual(console.timeouts, [5000]);
 });
 
-await test("callNow rejects with the contract's typed failure, as call fails", async () => {
+test("callNow rejects with the contract's typed failure, as call fails", async () => {
   const console = fakeConsole(() => {
     throw typedFailure("greeter::greet", { _tag: "BlankName", given: "" });
   });
@@ -272,7 +272,7 @@ await test("callNow rejects with the contract's typed failure, as call fails", a
   assert.equal(refused.given, "");
 });
 
-await test("callNow with no console client rejects, and calls nothing", async () => {
+test("callNow with no console client rejects, and calls nothing", async () => {
   await assert.rejects(
     callNow(undefined, greet, { name: "Ada" }),
     /outside ConsolePage/u

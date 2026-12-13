@@ -1,7 +1,6 @@
 // The generated functions, Assets and the routes not built yet, on a test worker with connect
 // standing in and the fake Service Management behind it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { scopeRefusal } from "atlassian";
 import type { OperationTable } from "atlassian";
@@ -10,6 +9,7 @@ import { Schema } from "effect";
 import type { Effect } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import { api } from "../src/api.ts";
 import {
@@ -59,7 +59,7 @@ import {
 import { service, TABLES, WITHHELD } from "../src/service.ts";
 import { ok, worker } from "./worker.ts";
 
-await test("every operation of the three documents is served, under its own segment", () => {
+test("every operation of the three documents is served, under its own segment", () => {
   assert.equal(
     api.length,
     TABLES.reduce((sum, table) => sum + table.operations.length, 0)
@@ -74,14 +74,14 @@ await test("every operation of the three documents is served, under its own segm
   );
 });
 
-await test("every request carries the experimental opt-in and the upload token header", () => {
+test("every request carries the experimental opt-in and the upload token header", () => {
   assert.deepEqual(service.service.api.headers, {
     "X-Atlassian-Token": "no-check",
     "X-ExperimentalApi": "opt-in",
   });
 });
 
-await test("no credential reaches a function: withheld wherever an answer carries one, creating a JEC channel, an Assets import token, or a body carrying a credential refused unsent", async () => {
+test("no credential reaches a function: withheld wherever an answer carries one, creating a JEC channel, an Assets import token, or a body carrying a credential refused unsent", async () => {
   assert.deepEqual(service.service.api.withhold, WITHHELD);
   const { run, sent } = worker();
   const channel = ok(await run(call(opsGetJecChannel, { id: "ch-1" })));
@@ -151,7 +151,7 @@ await test("no credential reaches a function: withheld wherever an answer carrie
   assert.equal(sent.length, before);
 });
 
-await test("what no route can do still has its function, which fails with NotPossible and sends nothing", async () => {
+test("what no route can do still has its function, which fails with NotPossible and sends nothing", async () => {
   const { run, sent } = worker();
   const before = sent.length;
   const result = await run(
@@ -170,7 +170,7 @@ const refusedIn = (table: OperationTable) => {
   );
 };
 
-await test("what a person does is in scope: no REST operation is refused, and only admin and status-page work in Assets and Operations", () => {
+test("what a person does is in scope: no REST operation is refused, and only admin and status-page work in Assets and Operations", () => {
   const { auth } = service.service;
   assert.ok(auth.type === "oauth2" && auth.scopes.length < 50);
   assert.deepEqual(refusedIn(tables.jiraServiceManagement), []);
@@ -227,7 +227,7 @@ await test("what a person does is in scope: no REST operation is refused, and on
   );
 });
 
-await test("a generated read: a desk's queues and the requests in one, and a request's SLAs", async () => {
+test("a generated read: a desk's queues and the requests in one, and a request's SLAs", async () => {
   const { run, sent } = worker();
   const queues = ok(await run(call(apiGetQueues, { serviceDeskId: "1" })));
   assert.equal(
@@ -248,7 +248,7 @@ await test("a generated read: a desk's queues and the requests in one, and a req
   assert.match(JSON.stringify(slas), /Time to first response/u);
 });
 
-await test("a generated write: sharing a request with participants, and an organisation created", async () => {
+test("a generated write: sharing a request with participants, and an organisation created", async () => {
   const { run, sent, fake } = worker();
   ok(
     await run(
@@ -267,7 +267,7 @@ await test("a generated write: sharing a request with participants, and an organ
   assert.deepEqual([...fake.organizations.values()], ["Acme"]);
 });
 
-await test("an upload: multipart bytes to a temporary file in the desk, then attached to the request", async () => {
+test("an upload: multipart bytes to a temporary file in the desk, then attached to the request", async () => {
   const { run, sent, fake } = worker();
   const uploaded = ok(
     await run(
@@ -319,7 +319,7 @@ await test("an upload: multipart bytes to a temporary file in the desk, then att
   ]);
 });
 
-await test("files are attached by the request's key in one call, with a comment, and downloaded back", async () => {
+test("files are attached by the request's key in one call, with a comment, and downloaded back", async () => {
   const { run, sent, fake } = worker();
   const report = Buffer.from("%PDF-1.7 report").toString("base64");
   const added = ok(
@@ -368,7 +368,7 @@ await test("files are attached by the request's key in one call, with a comment,
   assert.match(sent.at(-1)?.path ?? "", /\/attachment\/1\/thumbnail$/u);
 });
 
-await test("a site the account reaches with Jira alone is not a Service Management site", async () => {
+test("a site the account reaches with Jira alone is not a Service Management site", async () => {
   const { run } = worker();
   const { sites } = ok(await run(call(listSites, {})));
   assert.deepEqual(
@@ -383,7 +383,7 @@ await test("a site the account reaches with Jira alone is not a Service Manageme
   );
 });
 
-await test("Assets are searched with AQL in the site's workspace, found by itself", async () => {
+test("Assets are searched with AQL in the site's workspace, found by itself", async () => {
   const { run, sent } = worker();
   const found = ok(
     await run(call(searchAssets, { aql: "objectType = Laptop", limit: 5 }))
@@ -405,7 +405,7 @@ await test("Assets are searched with AQL in the site's workspace, found by itsel
   });
 });
 
-await test("what needs another route fails with NotOffered, naming the route", async () => {
+test("what needs another route fails with NotOffered, naming the route", async () => {
   const { run, sent } = worker();
   const site = { site: "example" };
   const refusals: Effect.Effect<unknown, unknown, IIIWorker>[] = [
@@ -464,7 +464,7 @@ await test("what needs another route fails with NotOffered, naming the route", a
   assert.equal(sent.length, before);
 });
 
-await test("an Assets object is read by its workspace and id, under the site's prefix", async () => {
+test("an Assets object is read by its workspace and id, under the site's prefix", async () => {
   const { run, sent } = worker();
   const workspaces = ok(await run(call(apiGetAssetsWorkspaces, {})));
   assert.match(JSON.stringify(workspaces), /"workspaceId":"ws-1"/u);
@@ -478,7 +478,7 @@ await test("an Assets object is read by its workspace and id, under the site's p
   assert.match(JSON.stringify(found), /"objectKey":"ITSM-88"/u);
 });
 
-await test("an Operations call is sent under api.atlassian.com with the chosen site's cloud id", async () => {
+test("an Operations call is sent under api.atlassian.com with the chosen site's cloud id", async () => {
   const { run, sent } = worker();
   const onCall = ok(await run(call(opsGetOnCalls, { scheduleId: "sch-1" })));
   assert.equal(
@@ -488,7 +488,7 @@ await test("an Operations call is sent under api.atlassian.com with the chosen s
   assert.match(JSON.stringify(onCall), /Ada Example/u);
 });
 
-await test("an Assets operation no sign-in may call is refused, unsent", async () => {
+test("an Assets operation no sign-in may call is refused, unsent", async () => {
   const { run, sent } = worker();
   const before = sent.length;
   const result = await run(
@@ -502,7 +502,7 @@ await test("an Assets operation no sign-in may call is refused, unsent", async (
   assert.equal(sent.length, before);
 });
 
-await test("an operation whose scope the service does not ask for is refused unsent, naming the scope", async () => {
+test("an operation whose scope the service does not ask for is refused unsent, naming the scope", async () => {
   const { run, sent } = worker();
   const before = sent.length;
   const result = await run(
@@ -517,7 +517,7 @@ await test("an operation whose scope the service does not ask for is refused uns
   assert.equal(sent.length, before);
 });
 
-await test("a generated operation that answers a file downloads it", async () => {
+test("a generated operation that answers a file downloads it", async () => {
   const { run, sent } = worker();
   const bytes = Buffer.from("log line").toString("base64");
   ok(
@@ -541,7 +541,7 @@ await test("a generated operation that answers a file downloads it", async () =>
   assert.deepEqual(file, { base64: bytes, content_type: "text/plain" });
 });
 
-await test("a file is attached to an Operations alert as multipart", async () => {
+test("a file is attached to an Operations alert as multipart", async () => {
   const { run, sent } = worker();
   ok(
     await run(

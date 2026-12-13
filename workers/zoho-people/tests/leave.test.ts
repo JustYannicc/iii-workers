@@ -1,9 +1,9 @@
 // Leave, holidays and employee records against a stand-in for connect and Zoho People.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { Sent } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   cancelLeave,
@@ -19,7 +19,7 @@ import { formOf, standIn, zoho } from "./stand-in.ts";
 const EMPLOYEE =
   '{"response":{"result":[{"900000000000000001":[{"EmailID":"ada@example.com","Employeestatus":"Active","Zoho_ID":900000000000000001,"FirstName":"Ada","LastName":"Lovelace","EmployeeID":"HRM02","Department":"Engineering","Designation":"Engineer","LocationName":"Springfield","Reporting_To":"Grace Hopper 1"}]}],"message":"Data fetched successfully","uri":"/api/forms/employee/getRecords","status":0}}';
 
-await test("the employee record is found by the signed-in email, and its id keeps every digit", async () => {
+test("the employee record is found by the signed-in email, and its id keeps every digit", async () => {
   const { run, sent } = standIn(zoho(EMPLOYEE));
   const result = await run(call(getEmployee, {}));
   assert.ok(
@@ -44,7 +44,7 @@ await test("the employee record is found by the signed-in email, and its id keep
   });
 });
 
-await test("a balance finds the employee's record, then reads the leave report for it", async () => {
+test("a balance finds the employee's record, then reads the leave report for it", async () => {
   const { run, sent } = standIn((request: Sent) =>
     request.path.includes("forms")
       ? zoho(EMPLOYEE)
@@ -89,7 +89,7 @@ await test("a balance finds the employee's record, then reads the leave report f
   ]);
 });
 
-await test("leave requests are the person's own unless asked otherwise, with ids exact and days read", async () => {
+test("leave requests are the person's own unless asked otherwise, with ids exact and days read", async () => {
   const { run, sent } = standIn(
     zoho(
       '{"data":[{"from_date":"05-Mar-2026","to_date":"06-Mar-2026","date_of_request":"01-Mar-2026","leave_type":{"unit":"Days","name":"Vacation","id":900000000000000004,"type":"PAID"},"approval_status":"Approved","days":{"05-Mar-2026":{"leave_count":"1.0"},"06-Mar-2026":{"leave_count":"0.5","start_time":"09:00","end_time":"13:00"}},"leave_id":900000000000000006,"employee":{"zoho_id":900000000000000001,"name":"Ada Lovelace","id":"HRM02"}}],"message":"Record(s) fetched successfully.","status":"success"}'
@@ -139,7 +139,7 @@ await test("leave requests are the person's own unless asked otherwise, with ids
   });
 });
 
-await test("applying for leave sends a form with the organisation's dates and half days", async () => {
+test("applying for leave sends a form with the organisation's dates and half days", async () => {
   const { run, sent } = standIn(
     zoho({ data: { id: "900000000000000016" }, status: "success" })
   );
@@ -166,7 +166,7 @@ await test("applying for leave sends a form with the organisation's dates and ha
   });
 });
 
-await test("cancelling leave patches the one request", async () => {
+test("cancelling leave patches the one request", async () => {
   const { run, sent } = standIn(
     zoho({
       data: { id: 900_000_000_000_000_017n.toString() },
@@ -185,7 +185,7 @@ await test("cancelling leave patches the one request", async () => {
   assert.deepEqual(formOf(sent[0]), { reason: "Plans changed" });
 });
 
-await test("holidays come with each day's share", async () => {
+test("holidays come with each day's share", async () => {
   const { run } = standIn(
     zoho({
       data: [

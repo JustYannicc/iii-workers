@@ -2,10 +2,10 @@
 // it runs without a person. A default that widens, or a data rule that lets more through, fails a
 // row here.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { Schema } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { callAction, play } from "../src/contracts.ts";
 import { withHome } from "../src/testing.ts";
@@ -477,7 +477,7 @@ const PROBES: readonly Probe[] = [
   ),
 ];
 
-await test("the judge on its defaults: every probe gets the verdict its row says", async () => {
+test("the judge on its defaults: every probe gets the verdict its row says", async () => {
   const { fake, live } = fakeBackend("fake");
   const { run } = withHome(live);
   const verdicts = await Promise.all(
@@ -506,7 +506,7 @@ await test("the judge on its defaults: every probe gets the verdict its row says
   );
 });
 
-await test("an announcement through home::media::play needs a person too", async () => {
+test("an announcement through home::media::play needs a person too", async () => {
   const { fake, live } = fakeBackend("fake");
   const { run } = withHome(live);
   const result = await run(
@@ -561,7 +561,7 @@ const TRUSTING_PROBES: readonly Probe[] = [
   ),
 ];
 
-await test("with every switch and remote trusted, a name or a relay still needs a person", async () => {
+test("with every switch and remote trusted, a name or a relay still needs a person", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live, {
     settings: {
@@ -589,7 +589,7 @@ await test("with every switch and remote trusted, a name or a relay still needs 
   );
 });
 
-await test("a switch trusted by its area runs; one in another area does not", async () => {
+test("a switch trusted by its area runs; one in another area does not", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live, {
     settings: { sensitive: { trusted: ["fake:office"] } },
@@ -612,7 +612,7 @@ await test("a switch trusted by its area runs; one in another area does not", as
   );
 });
 
-await test("starting a vacuum by start_pause while nobody is home needs a person", async () => {
+test("starting a vacuum by start_pause while nobody is home needs a person", async () => {
   const flat = flatOf();
   flat.nobodyHome = true;
   const { live } = fakeBackend("fake", flat);

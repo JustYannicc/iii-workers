@@ -1,9 +1,9 @@
 // Blog posts and inline comments, the hand-written functions beside pages: what they send and
 // what they make of Confluence's answers, against the fake Confluence.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   createBlogPost,
@@ -19,7 +19,7 @@ import {
 } from "../src/contracts.ts";
 import { ok, worker } from "./harness.ts";
 
-await test("a blog post is written from text, listed by space key, read as text and updated", async () => {
+test("a blog post is written from text, listed by space key, read as text and updated", async () => {
   const { run, sent, confluence } = worker();
   const created = ok(
     await run(
@@ -74,7 +74,7 @@ await test("a blog post is written from text, listed by space key, read as text 
   );
 });
 
-await test("an inline comment goes on the occurrence of the words asked for, and resolves", async () => {
+test("an inline comment goes on the occurrence of the words asked for, and resolves", async () => {
   const { run, sent } = worker();
   const added = ok(
     await run(
@@ -120,7 +120,7 @@ await test("an inline comment goes on the occurrence of the words asked for, and
   );
 });
 
-await test("an inline comment on words the page lacks, or an occurrence past the last, is refused unsent", async () => {
+test("an inline comment on words the page lacks, or an occurrence past the last, is refused unsent", async () => {
   const { run, sent } = worker();
   const missing = await run(
     call(createInlineComment, { id: "1001", selection: "nowhere", text: "x" })
@@ -140,7 +140,7 @@ await test("an inline comment on words the page lacks, or an occurrence past the
   assert.ok(sent.every((each) => each.method === "GET"));
 });
 
-await test("an inline comment's occurrence counts as Confluence matches: a no-break space is not a space, code and placeholders not text", async () => {
+test("an inline comment's occurrence counts as Confluence matches: a no-break space is not a space, code and placeholders not text", async () => {
   const { run, sent } = worker();
   const page = ok(
     await run(

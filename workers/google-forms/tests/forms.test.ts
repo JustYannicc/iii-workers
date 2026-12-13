@@ -1,10 +1,10 @@
 // The functions on a test worker with a stand-in for connect: what they ask connect to send, and
 // what they make of Google Forms' answers. No engine, no connect, no Google.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   batchUpdate,
@@ -56,7 +56,7 @@ const FORM = {
   settings: { quizSettings: {} },
 };
 
-await test("a form is read with its publish state and its items by kind", async () => {
+test("a form is read with its publish state and its items by kind", async () => {
   const { run, sent } = withConnect(functions, { body: FORM, status: 200 });
   const result = await run(call(getForm, { account: "work", id: "f1" }));
   assert.deepEqual(sent, [
@@ -95,7 +95,7 @@ await test("a form is read with its publish state and its items by kind", async 
   });
 });
 
-await test("a legacy form has no publish state, and a never-published one is unpublished", async () => {
+test("a legacy form has no publish state, and a never-published one is unpublished", async () => {
   const { run } = withConnect(functions, google);
   const legacy = await run(call(getForm, { account: "a", id: "a-legacy" }));
   const draft = await run(call(getForm, { account: "a", id: "a-draft" }));
@@ -107,7 +107,7 @@ await test("a legacy form has no publish state, and a never-published one is unp
   });
 });
 
-await test("publishing sends both fields under the publishState mask, and the state comes back", async () => {
+test("publishing sends both fields under the publishState mask, and the state comes back", async () => {
   const { run, sent } = withConnect(functions, google);
   const result = await run(
     call(setPublishSettings, { account: "b", id: "b-draft", published: true })
@@ -142,7 +142,7 @@ await test("publishing sends both fields under the publishState mask, and the st
   assert.equal(closed.success.accepting_responses, false);
 });
 
-await test("unpublishing never asks Google to accept answers, which it would refuse", async () => {
+test("unpublishing never asks Google to accept answers, which it would refuse", async () => {
   const { run, sent } = withConnect(functions, google);
   const result = await run(
     call(setPublishSettings, {
@@ -166,7 +166,7 @@ await test("unpublishing never asks Google to accept answers, which it would ref
   });
 });
 
-await test("a legacy form is Google's refusal, with its reason", async () => {
+test("a legacy form is Google's refusal, with its reason", async () => {
   const { run } = withConnect(functions, google);
   const result = await run(
     call(setPublishSettings, { account: "d", id: "d-legacy", published: true })
@@ -177,7 +177,7 @@ await test("a legacy form is Google's refusal, with its reason", async () => {
   assert.match(result.failure.message, /Legacy forms aren't supported/u);
 });
 
-await test("an id that would change the address is refused before anything is sent", async () => {
+test("an id that would change the address is refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions, google);
   const read = await run(call(getForm, { id: "../x" }));
   const publish = await run(
@@ -188,7 +188,7 @@ await test("an id that would change the address is refused before anything is se
   assert.equal(sent.length, 0);
 });
 
-await test("a form is made with its title and Drive name only, and a draft asks Google not to publish it", async () => {
+test("a form is made with its title and Drive name only, and a draft asks Google not to publish it", async () => {
   const { run, sent } = withConnect(functions, google);
   const made = await run(
     call(createForm, {
@@ -235,7 +235,7 @@ await test("a form is made with its title and Drive name only, and a draft asks 
   );
 });
 
-await test("a batch of Google's requests is passed on with its revision, and the new form comes back when asked", async () => {
+test("a batch of Google's requests is passed on with its revision, and the new form comes back when asked", async () => {
   const { run, sent } = withConnect(functions, google);
   const requests = [
     {
@@ -292,7 +292,7 @@ await test("a batch of Google's requests is passed on with its revision, and the
   );
 });
 
-await test("a pre-filled link names each question by its id read as a hex number, a checkbox once per value", async () => {
+test("a pre-filled link names each question by its id read as a hex number, a checkbox once per value", async () => {
   const { run } = withConnect(functions, google);
   const link = await run(
     call(prefilledLink, {
@@ -319,7 +319,7 @@ await test("a pre-filled link names each question by its id read as a hex number
   );
 });
 
-await test("a question id that is not hexadecimal falls back to the browser route", async () => {
+test("a question id that is not hexadecimal falls back to the browser route", async () => {
   const { run } = withConnect(functions, { body: FORM, status: 200 });
   const link = await run(
     call(prefilledLink, { answers: { q1: "Ada" }, id: "f1" })

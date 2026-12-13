@@ -1,9 +1,9 @@
 // An .ics file into a calendar and a calendar into one: what is read, what is sent, what is
 // written. RFC 5545 shapes.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   duplicateEvent,
@@ -46,7 +46,7 @@ const file = [
   "END:VCALENDAR",
 ].join("\r\n");
 
-await test("an .ics file's events read as Google takes them, one it cannot read named", () => {
+test("an .ics file's events read as Google takes them, one it cannot read named", () => {
   const { events, unreadable } = readIcs(file);
   assert.equal(events.length, 3);
   const [zoned, day, floating] = events;
@@ -69,7 +69,7 @@ await test("an .ics file's events read as Google takes them, one it cannot read 
   );
 });
 
-await test("importing a file imports each event by its UID, a floating time in the calendar's zone", async () => {
+test("importing a file imports each event by its UID, a floating time in the calendar's zone", async () => {
   const { run, sent } = withConnect(
     functions(),
     google((asked) =>
@@ -99,7 +99,7 @@ await test("importing a file imports each event by its UID, a floating time in t
   assert.equal(at(imports[0]?.body, "iCalUID"), "zoned-1@example.com");
 });
 
-await test("a calendar exports as an .ics file that reads back the same", async () => {
+test("a calendar exports as an .ics file that reads back the same", async () => {
   const { run } = withConnect(
     functions(),
     google((asked) =>
@@ -147,7 +147,7 @@ await test("a calendar exports as an .ics file that reads back the same", async 
   assert.equal(result.success.events, 3);
 });
 
-await test("a long line is folded and reads back whole", () => {
+test("a long line is folded and reads back whole", () => {
   const long = "x".repeat(200);
   const text = writeIcs(
     "A",
@@ -165,7 +165,7 @@ await test("a long line is folded and reads back whole", () => {
   assert.equal(readIcs(text).events[0]?.summary, long);
 });
 
-await test("a copy of an event keeps what it is and gets its own times and a new Meet link", async () => {
+test("a copy of an event keeps what it is and gets its own times and a new Meet link", async () => {
   const original = {
     attendees: [
       { email: "ada@example.com", responseStatus: "accepted", self: true },
@@ -208,7 +208,7 @@ await test("a copy of an event keeps what it is and gets its own times and a new
   assert.ok(half._tag === "Failure" && half.failure instanceof BadTimes);
 });
 
-await test("what the reader leaves out it names, and what other writers write it reads", () => {
+test("what the reader leaves out it names, and what other writers write it reads", () => {
   const other = [
     "BEGIN:VCALENDAR",
     "BEGIN:VEVENT",
@@ -256,7 +256,7 @@ await test("what the reader leaves out it names, and what other writers write it
   );
 });
 
-await test("an export keeps a series' wall clock, a cancelled occurrence as EXDATE and a changed one with RECURRENCE-ID", () => {
+test("an export keeps a series' wall clock, a cancelled occurrence as EXDATE and a changed one with RECURRENCE-ID", () => {
   const text = writeIcs(
     "Ada",
     [
@@ -313,7 +313,7 @@ await test("an export keeps a series' wall clock, a cancelled occurrence as EXDA
   assert.equal(lines.filter((line) => line === "BEGIN:VEVENT").length, 2);
 });
 
-await test("a repeating event at a UTC moment imports with the zone it repeats in", async () => {
+test("a repeating event at a UTC moment imports with the zone it repeats in", async () => {
   const { run, sent } = withConnect(
     functions(),
     google(() => ({ id: "x" }))
@@ -329,7 +329,7 @@ await test("a repeating event at a UTC moment imports with the zone it repeats i
   });
 });
 
-await test("floating times whose calendar zone cannot be read fail, naming why", async () => {
+test("floating times whose calendar zone cannot be read fail, naming why", async () => {
   const { run } = withConnect(
     functions(),
     google((asked) =>

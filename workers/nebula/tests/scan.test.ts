@@ -4,10 +4,10 @@
 // is proven in the watching layer's tests (workers/watching/tests/leaks.test.ts); here every file
 // and every contract is shown to be read, and the names the worker publishes are pinned.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Schema } from "effect";
 import { NeedsPersonApproval } from "person-approval/contract";
+import { test } from "vitest";
 import {
   isContract,
   scanForLeaks,
@@ -81,7 +81,7 @@ const PUBLISHED = [
   "unwatched",
 ];
 
-await test("every file under src/ and tests/ is read, and the docs, manifest and permissions are not empty", () => {
+test("every file under src/ and tests/ is read, and the docs, manifest and permissions are not empty", () => {
   assert.deepEqual(service.read, service.files);
   assert.ok(service.read.includes("src/refusals.ts"));
   for (const where of [
@@ -104,7 +104,7 @@ await test("every file under src/ and tests/ is read, and the docs, manifest and
 /** Whether an export carries an id, as every contract does. */
 const hasId = Schema.is(Schema.Struct({ id: Schema.String }));
 
-await test("every export with an id is a contract the scan reads, so none goes unscanned", () => {
+test("every export with an id is a contract the scan reads, so none goes unscanned", () => {
   const withId = Object.entries(contracts).filter(([, value]) => hasId(value));
   assert.ok(withId.length > 0);
   assert.deepEqual(
@@ -113,10 +113,10 @@ await test("every export with an id is a contract the scan reads, so none goes u
   );
 });
 
-await test("the names the worker publishes beyond the layer's are the ones written here", () => {
+test("the names the worker publishes beyond the layer's are the ones written here", () => {
   assert.deepEqual(service.published, PUBLISHED);
 });
 
-await test("nothing the worker writes for a reader names how the site is reached", () => {
+test("nothing the worker writes for a reader names how the site is reached", () => {
   assert.deepEqual(scanForLeaks(service.texts, SITE, service.known), []);
 });

@@ -1,10 +1,10 @@
 // The answers PlanetScale gives as a bare list, and the lists of what hangs off a branch: each
 // decodes into the contract's shape. Answers follow PlanetScale's OpenAPI document.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   listBackups,
@@ -31,7 +31,7 @@ const functions = serve(
 const ON_BRANCH = { branch: "main", database: "app-db", organization: "acme" };
 const BRANCH_PATH = "/v1/organizations/acme/databases/app-db/branches/main";
 
-await test("cluster parameters come as a bare list and are handed back under parameters", async () => {
+test("cluster parameters come as a bare list and are handed back under parameters", async () => {
   const parameter = {
     category: "Connections",
     default_value: "100",
@@ -59,7 +59,7 @@ await test("cluster parameters come as a bare list and are handed back under par
   assert.deepEqual(result.success, { parameters: [kept] });
 });
 
-await test("cluster sizes come as a bare list, with prices only when asked", async () => {
+test("cluster sizes come as a bare list, with prices only when asked", async () => {
   const size = {
     cpu: "1/8",
     development: true,
@@ -91,7 +91,7 @@ await test("cluster sizes come as a bare list, with prices only when asked", asy
   assert.deepEqual(result.success, { sizes: [size] });
 });
 
-await test("change requests of a branch list with their next page", async () => {
+test("change requests of a branch list with their next page", async () => {
   const change = {
     actor: { avatar_url: "dropped", display_name: "Someone", id: "u1" },
     cluster_name: "PS_10",
@@ -122,7 +122,7 @@ await test("change requests of a branch list with their next page", async () => 
   assert.deepEqual(result.success.changes[0]?.parameters, change.parameters);
 });
 
-await test("backups list under backups, filtered by state", async () => {
+test("backups list under backups, filtered by state", async () => {
   const backup = {
     completed_at: "2026-12-01T00:10:00Z",
     created_at: "2026-12-01T00:00:00Z",
@@ -146,7 +146,7 @@ await test("backups list under backups, filtered by state", async () => {
   assert.deepEqual(result.success, { backups: [backup], next_page: null });
 });
 
-await test("query errors go to insights/errors and come back under errors", async () => {
+test("query errors go to insights/errors and come back under errors", async () => {
   const error = {
     error_count: 3,
     error_fingerprint: "e1",

@@ -1,11 +1,11 @@
 // reader::status against stand-ins for the engine's function list and the media worker: what
 // it says when the media worker is there, cannot reach sites, has speech off, or is absent.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Layer } from "effect";
 import { call, implement, serve, testLayer } from "iii-effect";
 import { status as mediaStatus } from "media/contracts";
+import { test } from "vitest";
 
 import { status } from "../src/contracts.ts";
 import { Host, HOST_DEFAULTS } from "../src/host.ts";
@@ -54,7 +54,7 @@ const videoEntry = async (
   return entry;
 };
 
-await test("video is ready through the media worker; captions only when its speech is not", async () => {
+test("video is ready through the media worker; captions only when its speech is not", async () => {
   const ready = await videoEntry(["web::fetch", "media::transcript"]);
   assert.equal(ready.ready, true);
   assert.match(ready.note, /through the media worker/u);
@@ -70,7 +70,7 @@ await test("video is ready through the media worker; captions only when its spee
   assert.equal(noFiles.ready, true);
 });
 
-await test("video is not ready when the media worker is absent or cannot reach sites", async () => {
+test("video is not ready when the media worker is absent or cannot reach sites", async () => {
   const absent = await videoEntry(["web::fetch"]);
   assert.equal(absent.ready, false);
   assert.match(absent.note, /media worker is not on this engine/u);
@@ -81,7 +81,7 @@ await test("video is not ready when the media worker is absent or cannot reach s
   assert.match(blind.note, /cannot reach sites: site is missing/u);
 });
 
-await test("video is not ready where the media worker starts no strict transcript", async () => {
+test("video is not ready where the media worker starts no strict transcript", async () => {
   const loose = await videoEntry(["web::fetch", "media::transcript"], {
     strict: false,
   });
@@ -120,7 +120,7 @@ const webEntry = async (refusesLoopback: boolean | "silent") => {
   return entry;
 };
 
-await test("web that fetches this host's own addresses is not ready: allow_loopback must be off", async () => {
+test("web that fetches this host's own addresses is not ready: allow_loopback must be off", async () => {
   const guarded = await webEntry(true);
   assert.equal(guarded.ready, true);
   const open = await webEntry(false);

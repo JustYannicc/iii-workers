@@ -2,9 +2,9 @@
 // guests' rights and attachments; out of office, focus time and working location; working hours
 // and labels; and the gaps that refuse with their planned route.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   BadTimes,
@@ -55,7 +55,7 @@ const zoneless = {
   summary: "Call",
 };
 
-await test("an event's colour, label, privacy, guests' rights, optional guests and attachments", async () => {
+test("an event's colour, label, privacy, guests' rights, optional guests and attachments", async () => {
   const { run, sent } = withConnect(
     functions(),
     google(() => zoneless)
@@ -101,7 +101,7 @@ await test("an event's colour, label, privacy, guests' rights, optional guests a
   }
 });
 
-await test("an all-day event made timed clears its date, and the other way round", async () => {
+test("an all-day event made timed clears its date, and the other way round", async () => {
   const { run, sent } = withConnect(
     functions(),
     google(() => allDay)
@@ -128,7 +128,7 @@ await test("an all-day event made timed clears its date, and the other way round
   });
 });
 
-await test("a time zone alone sets the event's zone, and a repeat added to a zoneless event asks for the calendar's", async () => {
+test("a time zone alone sets the event's zone, and a repeat added to a zoneless event asks for the calendar's", async () => {
   const { run, sent } = withConnect(
     functions(),
     google((asked) =>
@@ -155,7 +155,7 @@ await test("a time zone alone sets the event's zone, and a repeat added to a zon
   assert.equal(patch?.query?.conferenceDataVersion, undefined);
 });
 
-await test("a calendar's events of one kind", async () => {
+test("a calendar's events of one kind", async () => {
   const { run, sent } = withConnect(
     functions(),
     google(() => ({ items: [] }))
@@ -164,7 +164,7 @@ await test("a calendar's events of one kind", async () => {
   assert.equal(sent[0]?.query?.eventTypes, "outOfOffice");
 });
 
-await test("out of office, focus time and working location go on the primary calendar as their kind", async () => {
+test("out of office, focus time and working location go on the primary calendar as their kind", async () => {
   const { run, sent } = withConnect(
     functions(),
     google(() => zoneless)
@@ -222,7 +222,7 @@ await test("out of office, focus time and working location go on the primary cal
   );
 });
 
-await test("working hours and labels on a calendar; default reminders and emails on the list", async () => {
+test("working hours and labels on a calendar; default reminders and emails on the list", async () => {
   const { run, sent } = withConnect(
     functions(),
     google((asked) =>
@@ -286,7 +286,7 @@ await test("working hours and labels on a calendar; default reminders and emails
   });
 });
 
-await test("what Google's API does not offer refuses with its reason and route, takes the input it will keep, and sends nothing", async () => {
+test("what Google's API does not offer refuses with its reason and route, takes the input it will keep, and sends nothing", async () => {
   const { run, sent } = withConnect(
     functions(),
     google(() => ({}))
@@ -350,7 +350,7 @@ await test("what Google's API does not offer refuses with its reason and route, 
   assert.deepEqual(sent, []);
 });
 
-await test("out of office over whole days is refused before anything is sent: Google takes only times", async () => {
+test("out of office over whole days is refused before anything is sent: Google takes only times", async () => {
   const { run, sent } = withConnect(
     functions(),
     google(() => zoneless)
@@ -362,7 +362,7 @@ await test("out of office over whole days is refused before anything is sent: Go
   assert.deepEqual(sent, []);
 });
 
-await test("a birthday is one private, free, yearly whole day; the 29th of February repeats on the last of the month", async () => {
+test("a birthday is one private, free, yearly whole day; the 29th of February repeats on the last of the month", async () => {
   const { run, sent } = withConnect(
     functions(),
     google(() => allDay)
@@ -382,7 +382,7 @@ await test("a birthday is one private, free, yearly whole day; the 29th of Febru
   });
 });
 
-await test("naming the guests again keeps an optional guest optional", async () => {
+test("naming the guests again keeps an optional guest optional", async () => {
   const optional = {
     ...zoneless,
     attendees: [
@@ -407,7 +407,7 @@ await test("naming the guests again keeps an optional guest optional", async () 
   ]);
 });
 
-await test("a repeating all-day event made timed at moments gets the calendar's zone", async () => {
+test("a repeating all-day event made timed at moments gets the calendar's zone", async () => {
   const repeating = { ...allDay, recurrence: ["RRULE:FREQ=WEEKLY"] };
   const { run, sent } = withConnect(
     functions(),
@@ -431,7 +431,7 @@ await test("a repeating all-day event made timed at moments gets the calendar's 
   });
 });
 
-await test("watching for changes refuses until a public address takes Google's notices, with the input it will keep", async () => {
+test("watching for changes refuses until a public address takes Google's notices, with the input it will keep", async () => {
   const { run, sent } = withConnect(
     functions(),
     google(() => ({}))

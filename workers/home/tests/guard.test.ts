@@ -1,10 +1,10 @@
 // What needs a person. The rules judge the facts a backend reports about everything a call
 // reaches; these tests hold each rule on the facts alone, then through the layer end to end.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Schema } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   activateScene,
@@ -51,7 +51,7 @@ const judge = (
   nobodyHome = false
 ) => whatIsSensitive(trusting, action, entities, nobodyHome);
 
-await test("everyday actions on everyday things run", () => {
+test("everyday actions on everyday things run", () => {
   assert.deepEqual(judge("light.turn_on", [reached("light.ceiling")]), []);
   assert.deepEqual(
     judge("climate.set_temperature", [reached("climate.living")]),
@@ -73,7 +73,7 @@ await test("everyday actions on everyday things run", () => {
   );
 });
 
-await test("anything not everyday asks, a message to a person included", () => {
+test("anything not everyday asks, a message to a person included", () => {
   assert.deepEqual(judge("lock.unlock", [reached("lock.front_door")]), [
     "lock.unlock",
   ]);
@@ -88,7 +88,7 @@ await test("anything not everyday asks, a message to a person included", () => {
   ]);
 });
 
-await test("an oven, a garage cover, a valve switch: by name, device and device class", () => {
+test("an oven, a garage cover, a valve switch: by name, device and device class", () => {
   assert.deepEqual(judge("switch.turn_on", [reached("switch.oven_power")]), [
     "b:switch.oven_power",
   ]);
@@ -120,7 +120,7 @@ await test("an oven, a garage cover, a valve switch: by name, device and device 
   assert.deepEqual(judge("light.turn_on", [reached("light.hobby_room")]), []);
 });
 
-await test("a relay: hidden behind something guarded, or beside a lock on its device", () => {
+test("a relay: hidden behind something guarded, or beside a lock on its device", () => {
   assert.deepEqual(
     judge("switch.turn_on", [reached("switch.relay", { hidden: true })]),
     ["b:switch.relay"]
@@ -146,7 +146,7 @@ await test("a relay: hidden behind something guarded, or beside a lock on its de
   );
 });
 
-await test("a relay beside a cover named for a garage, with no device class", () => {
+test("a relay beside a cover named for a garage, with no device class", () => {
   assert.deepEqual(
     judge("switch.turn_on", [
       reached("switch.relay_one", {
@@ -159,7 +159,7 @@ await test("a relay beside a cover named for a garage, with no device class", ()
   );
 });
 
-await test("scripts, automations and the like need trust however they are reached", () => {
+test("scripts, automations and the like need trust however they are reached", () => {
   assert.deepEqual(
     judge("script.turn_on", [reached("script.x", { opaque: true })]),
     ["b:script.x"]
@@ -182,7 +182,7 @@ await test("scripts, automations and the like need trust however they are reache
   assert.deepEqual(trusted, []);
 });
 
-await test("a script or an automation is opaque whatever its backend says", () => {
+test("a script or an automation is opaque whatever its backend says", () => {
   // The backend reported neither as opaque; the layer judges them so anyway.
   assert.deepEqual(judge("script.turn_on", [reached("script.open_gate")]), [
     "b:script.open_gate",
@@ -198,7 +198,7 @@ await test("a script or an automation is opaque whatever its backend says", () =
   ]);
 });
 
-await test("a backend that reports nothing: a named entity is not judged, so a person decides", async () => {
+test("a backend that reports nothing: a named entity is not judged, so a person decides", async () => {
   const flat = flatOf();
   flat.silent = true;
   const { fake, live } = fakeBackend("fake", flat);
@@ -255,7 +255,7 @@ await test("a backend that reports nothing: a named entity is not judged, so a p
   assert.deepEqual(fake.acted, []);
 });
 
-await test("an area its backend reports nothing in needs a person; one it reports into runs", async () => {
+test("an area its backend reports nothing in needs a person; one it reports into runs", async () => {
   const { fake, live } = fakeBackend("fake");
   const { run } = withHome(live);
   const empty = await run(
@@ -278,7 +278,7 @@ await test("an area its backend reports nothing in needs a person; one it report
   );
 });
 
-await test("a script runs only through its own verbs; any other verb is the script it names", () => {
+test("a script runs only through its own verbs; any other verb is the script it names", () => {
   const goodnight = [reached("script.goodnight")];
   const trustingGoodnight = { ...rules, trusted: ["b:script.goodnight"] };
   const scripts = (action: string) =>
@@ -310,7 +310,7 @@ await test("a script runs only through its own verbs; any other verb is the scri
   );
 });
 
-await test("a trusted script's variables hold no template and no entity the target does not name", async () => {
+test("a trusted script's variables hold no template and no entity the target does not name", async () => {
   const { fake, live } = fakeBackend("fake");
   const { run } = withHome(live, {
     settings: { sensitive: { trusted: ["fake:script.goodnight"] } },
@@ -343,7 +343,7 @@ await test("a trusted script's variables hold no template and no entity the targ
   );
 });
 
-await test("a group is judged by its members, reported beside it", () => {
+test("a group is judged by its members, reported beside it", () => {
   assert.deepEqual(
     judge("light.turn_on", [
       reached("group.downstairs"),
@@ -360,7 +360,7 @@ await test("a group is judged by its members, reported beside it", () => {
   );
 });
 
-await test("reached from another kind, an entity counts as its own action", () => {
+test("reached from another kind, an entity counts as its own action", () => {
   // A scene that sets a lock, homeassistant.turn_off on a camera.
   assert.deepEqual(
     judge("scene.turn_on", [
@@ -379,7 +379,7 @@ await test("reached from another kind, an entity counts as its own action", () =
   );
 });
 
-await test("starting a robot while nobody is home asks; docking never does", () => {
+test("starting a robot while nobody is home asks; docking never does", () => {
   assert.deepEqual(judge("vacuum.start", [reached("vacuum.robot")], false), []);
   assert.deepEqual(judge("vacuum.start", [reached("vacuum.robot")], true), [
     "vacuum.start while nobody is home",
@@ -392,7 +392,7 @@ await test("starting a robot while nobody is home asks; docking never does", () 
 
 // Through the layer: the backend reports, the layer refuses before it runs anything.
 
-await test("an everyday call runs and reads back what it touched", async () => {
+test("an everyday call runs and reads back what it touched", async () => {
   const { fake, live } = fakeBackend("fake");
   const { run } = withHome(live);
   const result = await run(
@@ -415,7 +415,7 @@ await test("an everyday call runs and reads back what it touched", async () => {
   ]);
 });
 
-await test("unlocking is refused before anything is sent", async () => {
+test("unlocking is refused before anything is sent", async () => {
   const { fake, live } = fakeBackend("fake");
   const { run } = withHome(live);
   const refused = await run(
@@ -428,7 +428,7 @@ await test("unlocking is refused before anything is sent", async () => {
   assert.equal(fake.acted.length, 0);
 });
 
-await test("a target in data is refused by the everyday call", async () => {
+test("a target in data is refused by the everyday call", async () => {
   const { live } = fakeBackend("fake");
   const { run } = withHome(live);
   const refused = await run(
@@ -440,7 +440,7 @@ await test("a target in data is refused by the everyday call", async () => {
   assert.ok(refused._tag === "Failure" && refused.failure._tag === "Refused");
 });
 
-await test("each shortcut asks before it acts", async () => {
+test("each shortcut asks before it acts", async () => {
   const awayFlat = flatOf();
   awayFlat.nobodyHome = true;
   const { fake, live } = fakeBackend("fake", awayFlat);
@@ -473,7 +473,7 @@ await test("each shortcut asks before it acts", async () => {
   assert.ok(paused._tag === "Success");
 });
 
-await test("a trusted automation runs, with its conditions", async () => {
+test("a trusted automation runs, with its conditions", async () => {
   const { fake, live } = fakeBackend("fake");
   const { run } = withHome(live, {
     settings: { sensitive: { trusted: ["automation.morning"] } },

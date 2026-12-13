@@ -1,13 +1,13 @@
 // The generated functions: every table builds into contracts, and a call becomes the request
 // Atlassian documents. No engine and no Atlassian: the sender records what it is asked.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { request as connectRequest } from "connect/contracts";
 import { asSent } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
 import { call, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
 
 import { apiFunctions, multipart, scopeRefusal } from "../src/api.ts";
 import type { OperationTable } from "../src/api.ts";
@@ -51,7 +51,7 @@ const at = () =>
       }),
   });
 
-await test("every table builds into one function per operation, reads marked readOnly", () => {
+test("every table builds into one function per operation, reads marked readOnly", () => {
   for (const [name, table] of Object.entries(tables)) {
     const built = apiFunctions({ at, failure: Refused, table });
     assert.equal(built.length, table.operations.length, name);
@@ -91,7 +91,7 @@ const run = async <A, E>(
     )
   );
 
-await test("a call fills the path, repeats list queries and sends the body as documented", async () => {
+test("a call fills the path, repeats list queries and sends the body as documented", async () => {
   sent.length = 0;
   const getIssue = byName(tables.jira, "get-issue");
   const result = await run(
@@ -137,7 +137,7 @@ await test("a call fills the path, repeats list queries and sends the body as do
   assert.equal(filled(1), "/ex/jira/cloud-1/rest/api/3/issue/PROJ-1");
 });
 
-await test("a POST that only reads, such as a JQL search, is readOnly", () => {
+test("a POST that only reads, such as a JQL search, is readOnly", () => {
   assert.equal(
     byName(tables.jira, "search-and-reconsile-issues-using-jql-post").spec
       .readOnly,
@@ -145,7 +145,7 @@ await test("a POST that only reads, such as a JQL search, is readOnly", () => {
   );
 });
 
-await test("an upload is sent as multipart bytes, a part per file", async () => {
+test("an upload is sent as multipart bytes, a part per file", async () => {
   sent.length = 0;
   const addAttachment = byName(tables.jira, "add-attachment");
   await run(
@@ -175,7 +175,7 @@ await test("an upload is sent as multipart bytes, a part per file", async () => 
   assert.match(text, /\r\n\r\nhello\r\n/u);
 });
 
-await test("multipart names cannot break out of their header", () => {
+test("multipart names cannot break out of their header", () => {
   const body = Buffer.from(
     multipart([
       { base64: "", content_type: "text/plain\r\nX: y", name: 'a"\r\nb' },
@@ -186,7 +186,7 @@ await test("multipart names cannot break out of their header", () => {
   assert.doesNotMatch(body, /\r\nX: y/u);
 });
 
-await test("an input that does not match the documented parameters is refused before sending", async () => {
+test("an input that does not match the documented parameters is refused before sending", async () => {
   sent.length = 0;
   const getIssue = byName(tables.jira, "get-issue");
   const result = await run(getIssue, call(getIssue.spec, { fields: 3 }));
@@ -194,7 +194,7 @@ await test("an input that does not match the documented parameters is refused be
   assert.deepEqual(sent, []);
 });
 
-await test("every function declares its answer's shape, and a real answer is passed on whole", async () => {
+test("every function declares its answer's shape, and a real answer is passed on whole", async () => {
   for (const table of Object.values(tables)) {
     for (const each of apiFunctions({ at, failure: Refused, table })) {
       const format = Schema.toJsonSchemaDocument(each.spec.output).schema;
@@ -225,7 +225,7 @@ await test("every function declares its answer's shape, and a real answer is pas
   next = { ok: true };
 });
 
-await test("an operation that documents no answer answers null", async () => {
+test("an operation that documents no answer answers null", async () => {
   next = "unexpected text";
   const deleteIssue = byName(tables.jira, "delete-issue");
   const result = await run(
@@ -237,7 +237,7 @@ await test("an operation that documents no answer answers null", async () => {
   next = { ok: true };
 });
 
-await test("the skill catalog names every generated function, in the lines it is given", () => {
+test("the skill catalog names every generated function, in the lines it is given", () => {
   const lines = catalogLines([tables.jira, tables.jiraSoftware], 24);
   assert.ok(lines.length <= 30, `${lines.length} lines`);
   const text = lines.join("\n");
@@ -253,7 +253,7 @@ await test("the skill catalog names every generated function, in the lines it is
   assert.match(withCatalog(skill, [tables.jira], 10), /jira::api::get-issue/u);
 });
 
-await test("an operation the service's scopes do not cover is refused unsent, naming the scope", async () => {
+test("an operation the service's scopes do not cover is refused unsent, naming the scope", async () => {
   sent.length = 0;
   const [getIssue] = apiFunctions({
     at,
@@ -285,7 +285,7 @@ await test("an operation the service's scopes do not cover is refused unsent, na
   );
 });
 
-await test("an operation named in `refused` by its segment is refused unsent with its reason, whatever the scopes", async () => {
+test("an operation named in `refused` by its segment is refused unsent with its reason, whatever the scopes", async () => {
   const reasons: string[] = [];
   const getIssueWith = (
     refused: Parameters<typeof apiFunctions>[0]["refused"]
@@ -346,7 +346,7 @@ const getIssueWithheld = (withhold: readonly string[]) => {
   return built;
 };
 
-await test("a field the service withholds takes any JSON in the answer, where Atlassian documents an object", async () => {
+test("a field the service withholds takes any JSON in the answer, where Atlassian documents an object", async () => {
   // connect answers [withheld] for `fields`, an object in Atlassian's document.
   next = { fields: "[withheld]", id: "10001", key: "PROJ-1" };
   const strict = getIssueWithheld([]);
@@ -388,7 +388,7 @@ const createIssueWithheld = (
   return built;
 };
 
-await test("a body carrying a credential the service withholds is refused unsent, naming it", async () => {
+test("a body carrying a credential the service withholds is refused unsent, naming it", async () => {
   const reasons: string[] = [];
   const body = {
     fields: { project: { key: "PROJ" }, properties: [{ apiKey: "k-1" }] },
@@ -419,7 +419,7 @@ await test("a body carrying a credential the service withholds is refused unsent
   assert.equal(sent.length, 1);
 });
 
-await test("a path value of '', '.' or '..' is refused unsent: it would reach another address", async () => {
+test("a path value of '', '.' or '..' is refused unsent: it would reach another address", async () => {
   sent.length = 0;
   const deleteComment = byName(tables.jira, "delete-comment");
   for (const id of ["..", ".", "%2e%2E", ""]) {
@@ -433,7 +433,7 @@ await test("a path value of '', '.' or '..' is refused unsent: it would reach an
   assert.deepEqual(sent, []);
 });
 
-await test("a multipart upload sends its form fields as text parts beside the files", async () => {
+test("a multipart upload sends its form fields as text parts beside the files", async () => {
   sent.length = 0;
   const createAttachment = byName(tables.confluenceV1, "create-attachment");
   await run(
@@ -470,7 +470,7 @@ await test("a multipart upload sends its form fields as text parts beside the fi
   assert.equal(setColumns.input.properties.files, undefined);
 });
 
-await test("an allOf in an answer may be null as a whole, as Atlassian sends it", async () => {
+test("an allOf in an answer may be null as a whole, as Atlassian sends it", async () => {
   next = { changelog: null, id: "10001", key: "PROJ-1", operations: null };
   const getIssue = byName(tables.jira, "get-issue");
   const result = await run(
@@ -482,7 +482,7 @@ await test("an allOf in an answer may be null as a whole, as Atlassian sends it"
   next = { ok: true };
 });
 
-await test("an operation answering a file goes through the download, and is refused without one", async () => {
+test("an operation answering a file goes through the download, and is refused without one", async () => {
   const downloads: unknown[] = [];
   const withDownload = () =>
     Effect.succeed({
@@ -530,7 +530,7 @@ const find = (table: OperationTable, name: string) => {
   return found;
 };
 
-await test("the source's overrides hold: a heartbeat ping is a write, an AQL search a read, an understated delete needs its scope", () => {
+test("the source's overrides hold: a heartbeat ping is a write, an AQL search a read, an understated delete needs its scope", () => {
   assert.equal(
     find(tables.jiraServiceManagementOps, "ping-heartbeat").effect,
     "write"

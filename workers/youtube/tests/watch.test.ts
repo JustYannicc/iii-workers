@@ -4,7 +4,6 @@
 // what a held cursor asks again. The loop's own guarantees are changes()'s, tested in
 // iii-effect-adapters; here only enough of them to show the events go through it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Clock, Context, Effect, Layer, Schema } from "effect";
 import { call, CallFailed, defineFunction, implement, serve } from "iii-effect";
@@ -12,6 +11,7 @@ import type { IIIWorker } from "iii-effect";
 import { PollFailed, RestartReason } from "iii-effect-adapters/changes";
 import type { PollOutput } from "iii-effect-adapters/changes";
 import { stateSet } from "iii-effect/state";
+import { test } from "vitest";
 
 import { Happened, onLive, onUpload, watching } from "../src/contracts.ts";
 import { pollUploads, Recent, uploadEvents } from "../src/watch.ts";
@@ -320,7 +320,7 @@ const only = (out: PollOutput) => {
   return one;
 };
 
-await test("the first look raises nothing; later looks raise each upload and each channel going live once, through the engine", async () => {
+test("the first look raises nothing; later looks raise each upload and each channel going live once, through the engine", async () => {
   reset();
   const { engine, run } = harness();
   const looks = success(
@@ -355,7 +355,7 @@ await test("the first look raises nothing; later looks raise each upload and eac
   assert.deepEqual(engine.dispatches, ["remote", "remote"]);
 });
 
-await test("a look spends only its share of the day's units; past it the poll fails until the API's day turns, and calls still answer", async () => {
+test("a look spends only its share of the day's units; past it the poll fails until the API's day turns, and calls still answer", async () => {
   // A look of one channel is 5 units: the channel check, a page of subscriptions, the channel,
   // its uploads, and the videos' details. With 10 units and half for looks, one look fits and the
   // second is refused before it sends anything; a call someone makes still answers.
@@ -381,7 +381,7 @@ await test("a look spends only its share of the day's units; past it the poll fa
   assert.equal(said.answered._tag, "Success");
 });
 
-await test("a new video whose details YouTube leaves out is raised with what its playlist entry shows; a stand-in entry is counted, not raised", async () => {
+test("a new video whose details YouTube leaves out is raised with what its playlist entry shows; a stand-in entry is counted, not raised", async () => {
   reset();
   const { engine, run } = harness();
   const said = success(
@@ -414,7 +414,7 @@ await test("a new video whose details YouTube leaves out is raised with what its
   ]);
 });
 
-await test("a video that was waiting to go live and is now a plain video is raised as an upload", async () => {
+test("a video that was waiting to go live and is now a plain video is raised as an upload", async () => {
   reset();
   const { engine, run } = harness();
   success(
@@ -434,7 +434,7 @@ await test("a video that was waiting to go live and is now a plain video is rais
   assert.deepEqual(engine.raised, ["upload v4"]);
 });
 
-await test("a waiting video with neither details nor a playlist entry left is counted, not raised", async () => {
+test("a waiting video with neither details nor a playlist entry left is counted, not raised", async () => {
   reset();
   const { engine, run } = harness();
   const said = success(
@@ -455,7 +455,7 @@ await test("a waiting video with neither details nor a playlist entry left is co
   assert.deepEqual(engine.raised, []);
 });
 
-await test("a waiting video with no details this time keeps waiting, and goes live as live", async () => {
+test("a waiting video with no details this time keeps waiting, and goes live as live", async () => {
   reset();
   const { engine, run } = harness();
   const quiet = success(
@@ -479,7 +479,7 @@ await test("a waiting video with no details this time keeps waiting, and goes li
   assert.deepEqual(engine.raised, ["live v9"]);
 });
 
-await test("a waiting video with nothing left to raise it with waits three looks for a skipped channel, then is counted", async () => {
+test("a waiting video with nothing left to raise it with waits three looks for a skipped channel, then is counted", async () => {
   reset();
   const { engine, run } = harness();
   const said = success(
@@ -501,7 +501,7 @@ await test("a waiting video with nothing left to raise it with waits three looks
   assert.deepEqual(engine.raised, []);
 });
 
-await test("a channel the walk could not read is said as unreadable, and what it put out meanwhile is raised once it is read", async () => {
+test("a channel the walk could not read is said as unreadable, and what it put out meanwhile is raised once it is read", async () => {
   reset();
   const { engine, run } = harness();
   const codes = success(
@@ -527,7 +527,7 @@ await test("a channel the walk could not read is said as unreadable, and what it
   assert.deepEqual(engine.raised, ["upload c2"]);
 });
 
-await test("a channel's first read is its starting point: one the first look skipped, or followed since, raises nothing old", async () => {
+test("a channel's first read is its starting point: one the first look skipped, or followed since, raises nothing old", async () => {
   reset();
   const { engine, run } = harness();
   success(
@@ -550,7 +550,7 @@ await test("a channel's first read is its starting point: one the first look ski
   assert.deepEqual(engine.raised, ["upload w3"]);
 });
 
-await test("a channel read for the first time raises what it put out since the last look, and nothing older", async () => {
+test("a channel read for the first time raises what it put out since the last look, and nothing older", async () => {
   reset();
   const { engine, run } = harness();
   success(
@@ -571,7 +571,7 @@ await test("a channel read for the first time raises what it put out since the l
   assert.deepEqual(engine.raised, ["upload y3"]);
 });
 
-await test("a channel whose first read answers no uploads keeps no starting point: what came after it was first tried is raised", async () => {
+test("a channel whose first read answers no uploads keeps no starting point: what came after it was first tried is raised", async () => {
   reset();
   const { engine, run } = harness();
   success(
@@ -595,7 +595,7 @@ await test("a channel whose first read answers no uploads keeps no starting poin
   assert.deepEqual(engine.raised, ["upload o2"]);
 });
 
-await test("a stream in a channel's starting point raises on-live when it starts; one that started since goes live, and one that started and ended since is an upload", async () => {
+test("a stream in a channel's starting point raises on-live when it starts; one that started since goes live, and one that started and ended since is an upload", async () => {
   reset();
   const { engine, run } = harness();
   success(
@@ -649,11 +649,11 @@ const partly = async (partial: "empty page" | "left out") => {
   assert.deepEqual(engine.raised, ["live p2", "upload p3"]);
 };
 
-await test("a channel whose page is empty though it says it holds some is skipped and said: nothing of it is seen or ends", async () => {
+test("a channel whose page is empty though it says it holds some is skipped and said: nothing of it is seen or ends", async () => {
   await partly("empty page");
 });
 
-await test("a channel the answer leaves out is skipped and said: nothing of it is seen or ends", async () => {
+test("a channel the answer leaves out is skipped and said: nothing of it is seen or ends", async () => {
   await partly("left out");
 });
 
@@ -681,7 +681,7 @@ const failsTheLook = async (
   assert.deepEqual(engine.raised, ["upload v4"]);
 };
 
-await test("a subscriptions answer with no items though it says there are some fails the poll, and the cursor stays", async () => {
+test("a subscriptions answer with no items though it says there are some fails the poll, and the cursor stays", async () => {
   await failsTheLook(
     () => {
       world.subscriptionsPartial = true;
@@ -692,7 +692,7 @@ await test("a subscriptions answer with no items though it says there are some f
   );
 });
 
-await test("a details answer with no items though it says it holds some fails the poll, and the cursor stays", async () => {
+test("a details answer with no items though it says it holds some fails the poll, and the cursor stays", async () => {
   await failsTheLook(
     () => {
       world.videosPartial = true;
@@ -703,7 +703,7 @@ await test("a details answer with no items though it says it holds some fails th
   );
 });
 
-await test("a known channel whose whole read is new is said as beyond_newest: older ones may have gone unread", async () => {
+test("a known channel whose whole read is new is said as beyond_newest: older ones may have gone unread", async () => {
   reset();
   const { engine, run } = harness();
   const said = success(
@@ -720,7 +720,7 @@ await test("a known channel whose whole read is new is said as beyond_newest: ol
   assert.deepEqual(engine.raised.slice(0, 2), ["upload n1", "upload n2"]);
 });
 
-await test("each channel's changes go out oldest first, and channels take turns by when their next video came out", async () => {
+test("each channel's changes go out oldest first, and channels take turns by when their next video came out", async () => {
   reset();
   const { engine, run } = harness();
   success(
@@ -755,7 +755,7 @@ await test("each channel's changes go out oldest first, and channels take turns 
   ]);
 });
 
-await test("a raise the engine refuses stays due past event_attempts under the same id, while the held look still raises what is new", async () => {
+test("a raise the engine refuses stays due past event_attempts under the same id, while the held look still raises what is new", async () => {
   reset();
   const { engine, run } = harness();
   const looks = success(
@@ -790,7 +790,7 @@ await test("a raise the engine refuses stays due past event_attempts under the s
   assert.equal(engine.tries["youtube:work:upload:v2"], 5);
 });
 
-await test("a raise that may have landed is raised again at the next look under the same id, and given up after event_attempts, said with its id", async () => {
+test("a raise that may have landed is raised again at the next look under the same id, and given up after event_attempts, said with its id", async () => {
   reset();
   const { engine, run } = harness({ event_attempts: 2 });
   const looks = success(
@@ -816,7 +816,7 @@ await test("a raise that may have landed is raised again at the next look under 
   assert.deepEqual(engine.raised, []);
 });
 
-await test("a stream whose on-live timed out is raised again as live at the next look, once taken", async () => {
+test("a stream whose on-live timed out is raised again as live at the next look, once taken", async () => {
   reset();
   const { engine, run } = harness();
   success(
@@ -838,7 +838,7 @@ await test("a stream whose on-live timed out is raised again as live at the next
   assert.equal(engine.tries["youtube:work:live:v7"], 2);
 });
 
-await test("a first look says when the look before changes() left its records, and raises nothing", async () => {
+test("a first look says when the look before changes() left its records, and raises nothing", async () => {
   reset();
   const { engine, run } = harness();
   const said = success(
@@ -863,7 +863,7 @@ await test("a first look says when the look before changes() left its records, a
   assert.deepEqual(engine.raised, []);
 });
 
-await test("check_every_minutes 0 stops the looks: no account is looked at, YouTube is asked nothing, and nothing is raised", async () => {
+test("check_every_minutes 0 stops the looks: no account is looked at, YouTube is asked nothing, and nothing is raised", async () => {
   reset();
   const { engine, run, sent } = harness({ check_every_minutes: 0 });
   const looked = success(
@@ -881,7 +881,7 @@ await test("check_every_minutes 0 stops the looks: no account is looked at, YouT
   assert.deepEqual(engine.raised, []);
 });
 
-await test("a held look asked again within half a minute of its answer gets the same answer without reading YouTube again", async () => {
+test("a held look asked again within half a minute of its answer gets the same answer without reading YouTube again", async () => {
   reset();
   const { engine, run, sent } = harness({ raises_per_look: 1 });
   const said = success(
@@ -940,7 +940,7 @@ const polling = (recent = new Map()) =>
     }
   );
 
-await test("asked again from a held cursor, the poll finds the same changes under the same ids, whatever the time", async () => {
+test("asked again from a held cursor, the poll finds the same changes under the same ids, whatever the time", async () => {
   reset();
   const { run } = polling();
   const answers = success(
@@ -966,7 +966,7 @@ await test("asked again from a held cursor, the poll finds the same changes unde
   ]);
 });
 
-await test("another account's cursor starts again from now; one this version cannot read fails the poll, naming the reset", async () => {
+test("another account's cursor starts again from now; one this version cannot read fails the poll, naming the reset", async () => {
   reset();
   const { run } = polling();
   const said = success(

@@ -1,10 +1,10 @@
 // The reading functions against Google's documented answers: what they ask connect to send, and
 // how a presentation is described. No engine, no connect, no Google.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import {
   getPage,
@@ -153,7 +153,7 @@ const DECK = {
 
 const isRead = (event: object) => "google-slides" in event;
 
-await test("a presentation is described in points, its groups opened and its texts cut at the setting", async () => {
+test("a presentation is described in points, its groups opened and its texts cut at the setting", async () => {
   const { run, sent } = slides(
     { body: DECK, status: 200 },
     {
@@ -230,7 +230,7 @@ await test("a presentation is described in points, its groups opened and its tex
   );
 });
 
-await test("reading a presentation gives every text in order with its object id, table cells and notes", async () => {
+test("reading a presentation gives every text in order with its object id, table cells and notes", async () => {
   const { run } = slides({ body: DECK, status: 200 });
   const result = await run(
     call(readPresentation, { presentation_id: "deck1" })
@@ -262,7 +262,7 @@ await test("reading a presentation gives every text in order with its object id,
   });
 });
 
-await test("a reading longer than textLimit is cut there and says so", async () => {
+test("a reading longer than textLimit is cut there and says so", async () => {
   const { run } = slides({ body: DECK, status: 200 }, { textLimit: 14 });
   const result = await run(
     call(readPresentation, { presentation_id: "deck1" })
@@ -276,7 +276,7 @@ await test("a reading longer than textLimit is cut there and says so", async () 
   assert.equal(result.success.slides[0]?.notes, null);
 });
 
-await test("a page is read by its id, and a thumbnail asks Google for a PNG of the size named", async () => {
+test("a page is read by its id, and a thumbnail asks Google for a PNG of the size named", async () => {
   const { run, sent } = slides((asked) =>
     asked.path.endsWith("/thumbnail")
       ? {
@@ -323,7 +323,7 @@ await test("a page is read by its id, and a thumbnail asks Google for a PNG of t
   );
 });
 
-await test("an id that would change the address is refused before anything is sent", async () => {
+test("an id that would change the address is refused before anything is sent", async () => {
   const { run, sent } = slides();
   const results = [
     await run(call(getPresentation, { presentation_id: "../x" })),
@@ -342,7 +342,7 @@ await test("an id that would change the address is refused before anything is se
   assert.equal(sent.length, 0);
 });
 
-await test("Google's refusal reaches the caller with its reason", async () => {
+test("Google's refusal reaches the caller with its reason", async () => {
   const { run } = slides({
     body: { error: { code: 404, message: "Requested entity was not found." } },
     status: 404,
@@ -354,7 +354,7 @@ await test("Google's refusal reaches the caller with its reason", async () => {
   assert.match(result.failure.message, /404: Requested entity was not found/u);
 });
 
-await test("the wide event names the presentation and counts slides, but carries no title or text", async () => {
+test("the wide event names the presentation and counts slides, but carries no title or text", async () => {
   const { events, run } = watched(() => ({ body: DECK, status: 200 }));
   await run(call(readPresentation, { presentation_id: "deck1" }));
   await Effect.runPromise(

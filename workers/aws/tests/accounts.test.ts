@@ -1,9 +1,9 @@
 // The account and role picker: listing from the portal, production marks, the default.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Schema } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { checkAccounts } from "../src/check-contract.ts";
 import { SCOPE } from "../src/choices.ts";
@@ -19,7 +19,7 @@ import {
 } from "../src/contracts.ts";
 import { standIn } from "./stand-in.ts";
 
-await test("the first listing reads every page of accounts and each account's roles; the next reads nothing", async () => {
+test("the first listing reads every page of accounts and each account's roles; the next reads nothing", async () => {
   const { run, sent } = standIn({ pageSize: 1 });
   const first = await run(call(listAccounts, {}));
   assert.ok(first._tag === "Success");
@@ -59,7 +59,7 @@ await test("the first listing reads every page of accounts and each account's ro
   assert.equal(sent.length, before);
 });
 
-await test("a production mark follows the account id through a rename and a refresh", async () => {
+test("a production mark follows the account id through a rename and a refresh", async () => {
   const { fake, run } = standIn();
   const marked = await run(
     call(setProduction, { aws_account_id: "123456789012", production: true })
@@ -84,7 +84,7 @@ await test("a production mark follows the account id through a rename and a refr
   );
 });
 
-await test("marking an account that is not assigned is refused", async () => {
+test("marking an account that is not assigned is refused", async () => {
   const { run } = standIn();
   const result = await run(
     call(setProduction, { aws_account_id: "555555555555", production: true })
@@ -94,7 +94,7 @@ await test("marking an account that is not assigned is refused", async () => {
   );
 });
 
-await test("a default is saved by name or id, needs both parts, and clears", async () => {
+test("a default is saved by name or id, needs both parts, and clears", async () => {
   const { run } = standIn();
   const half = await run(call(setDefault, { aws_account: "Sandbox" }));
   assert.ok(half._tag === "Failure" && half.failure instanceof ChooseTarget);
@@ -117,7 +117,7 @@ await test("a default is saved by name or id, needs both parts, and clears", asy
   assert.equal(cleared.success.default, null);
 });
 
-await test("a connect without an AWS sign-in: a listing says so and nothing else happens", async () => {
+test("a connect without an AWS sign-in: a listing says so and nothing else happens", async () => {
   const { run } = standIn({ unknown: true });
   const result = await run(call(listAccounts, {}));
   assert.ok(
@@ -126,7 +126,7 @@ await test("a connect without an AWS sign-in: a listing says so and nothing else
   assert.match(result.failure.message, /has no IAM Identity Center sign-in/u);
 });
 
-await test("a new sign-in under an old name starts over: its accounts read anew, old marks and default dropped", async () => {
+test("a new sign-in under an old name starts over: its accounts read anew, old marks and default dropped", async () => {
   const { fake, raised, run } = standIn();
   await run(
     call(setProduction, { aws_account_id: "123456789012", production: true })
@@ -144,7 +144,7 @@ await test("a new sign-in under an old name starts over: its accounts read anew,
   assert.deepEqual(raised, []);
 });
 
-await test("a refresh that finds accounts or roles assigned or taken away raises aws::on-accounts-changed", async () => {
+test("a refresh that finds accounts or roles assigned or taken away raises aws::on-accounts-changed", async () => {
   const { fake, raised, run } = standIn();
   await run(call(listAccounts, {}));
   assert.deepEqual(raised, []);
@@ -167,7 +167,7 @@ await test("a refresh that finds accounts or roles assigned or taken away raises
   assert.equal(raised.length, 1);
 });
 
-await test("the scheduled check reads again only sign-ins not read for check_every_hours", async () => {
+test("the scheduled check reads again only sign-ins not read for check_every_hours", async () => {
   const { fake, raised, run, state } = standIn();
   await run(call(listAccounts, {}));
   fake.accounts = [
@@ -194,7 +194,7 @@ await test("the scheduled check reads again only sign-ins not read for check_eve
   assert.equal(raised.length, 1);
 });
 
-await test("a role a call finds taken away or added is corrected and raises aws::on-accounts-changed", async () => {
+test("a role a call finds taken away or added is corrected and raises aws::on-accounts-changed", async () => {
   const { fake, raised, run } = standIn();
   await run(call(listAccounts, {}));
   fake.accounts = [
@@ -221,7 +221,7 @@ await test("a role a call finds taken away or added is corrected and raises aws:
   assert.equal(raised.length, 1);
 });
 
-await test("a change that could not be raised is kept and raised by the next save", async () => {
+test("a change that could not be raised is kept and raised by the next save", async () => {
   const { fake, raised, run } = standIn();
   await run(call(listAccounts, {}));
   fake.accounts = [
@@ -243,7 +243,7 @@ await test("a change that could not be raised is kept and raised by the next sav
   assert.equal(raised.length, 1);
 });
 
-await test("a sign-in connect needs again says so, with credentials in its reason withheld", async () => {
+test("a sign-in connect needs again says so, with credentials in its reason withheld", async () => {
   const { run } = standIn({
     signInAgain:
       "the portal answered 401 for aws_session_token=IQoJb3JpZ2luX2VjEXAMPLETOKENVALUE",

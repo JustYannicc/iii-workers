@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   CannotCombine,
@@ -52,7 +52,7 @@ const ANSWER = {
   ],
 };
 
-await test("a route is asked of the Routes host with its fields, and comes back in seconds and meters with a Maps link", async () => {
+test("a route is asked of the Routes host with its fields, and comes back in seconds and meters with a Maps link", async () => {
   const { run, sent } = maps({ body: ANSWER, status: 200 });
   const result = await run(
     call(computeRoute, {
@@ -103,7 +103,7 @@ await test("a route is asked of the Routes host with its fields, and comes back 
   assert.equal(url.searchParams.get("travelmode"), "driving");
 });
 
-await test("no route found is an empty list, and the link still opens the trip", async () => {
+test("no route found is an empty list, and the link still opens the trip", async () => {
   const { run } = maps({ body: {}, status: 200 });
   const result = await run(
     call(computeRoute, {
@@ -120,7 +120,7 @@ await test("no route found is an empty list, and the link still opens the trip",
   assert.equal(url.searchParams.get("travelmode"), "transit");
 });
 
-await test("more than ten stops is refused before anything is sent", async () => {
+test("more than ten stops is refused before anything is sent", async () => {
   const { run, sent } = maps({ body: ANSWER, status: 200 });
   const result = await run(
     call(computeRoute, {
@@ -133,13 +133,13 @@ await test("more than ten stops is refused before anything is sent", async () =>
   assert.deepEqual(sent, []);
 });
 
-await test("durations read as whole seconds", () => {
+test("durations read as whole seconds", () => {
   assert.equal(secondsOf("754s"), 754);
   assert.equal(secondsOf("1.6s"), 2);
   assert.equal(secondsOf(undefined), 0);
 });
 
-await test("a link without stops in between has no waypoints", () => {
+test("a link without stops in between has no waypoints", () => {
   const url = new URL(
     mapsUrl(
       [{ address: "A" }, { latitude: 1, longitude: 2 }],
@@ -152,7 +152,7 @@ await test("a link without stops in between has no waypoints", () => {
   assert.equal(url.searchParams.get("travelmode"), "walking");
 });
 
-await test("steps are left out of the field mask unless asked for", async () => {
+test("steps are left out of the field mask unless asked for", async () => {
   const { run, sent } = maps({ body: ANSWER, status: 200 });
   await run(
     call(computeRoute, {
@@ -174,7 +174,7 @@ await test("steps are left out of the field mask unless asked for", async () => 
   );
 });
 
-await test("arriving by a time is Google's for transit only; for a drive the call names the browser route", async () => {
+test("arriving by a time is Google's for transit only; for a drive the call names the browser route", async () => {
   const { run, sent } = maps({ body: {}, status: 200 });
   const result = await run(
     call(computeRoute, {
@@ -189,7 +189,7 @@ await test("arriving by a time is Google's for transit only; for a drive the cal
   );
 });
 
-await test("tolls, fares, labels and transit lines come back when asked", async () => {
+test("tolls, fares, labels and transit lines come back when asked", async () => {
   const { run, sent } = maps({
     body: {
       routes: [
@@ -253,7 +253,7 @@ await test("tolls, fares, labels and transit lines come back when asked", async 
   });
 });
 
-await test("a fuel-efficient route asks for Google's traffic-optimal routing, by road only and without stops", async () => {
+test("a fuel-efficient route asks for Google's traffic-optimal routing, by road only and without stops", async () => {
   const { run, sent } = maps({ body: {}, status: 200 });
   await run(
     call(computeRoute, {
@@ -288,7 +288,7 @@ await test("a fuel-efficient route asks for Google's traffic-optimal routing, by
   assert.equal(sent.length, 1);
 });
 
-await test("tolls are asked for only by road", async () => {
+test("tolls are asked for only by road", async () => {
   const { run, sent } = maps({ body: {}, status: 200 });
   await run(
     call(computeRoute, {
@@ -304,7 +304,7 @@ await test("tolls are asked for only by road", async () => {
   assert.doesNotMatch(sent[0]?.query?.fields ?? "", /tollInfo/u);
 });
 
-await test("tolls are asked for by car", async () => {
+test("tolls are asked for by car", async () => {
   const { run, sent } = maps({ body: {}, status: 200 });
   await run(
     call(computeRoute, {

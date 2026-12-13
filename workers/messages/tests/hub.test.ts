@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { test } from "node:test";
 
 import { Effect, Layer, Option, Predicate, Schema } from "effect";
 import { RateLimiter } from "effect/persistence";
@@ -18,6 +17,7 @@ import type { IIIWorker } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 import type { Mode } from "person-approval/testing";
+import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { backendContracts } from "../src/backend.ts";
@@ -538,7 +538,7 @@ const ada = {
 };
 const ALONE = "nobody but the account";
 
-await test("lists every backend's accounts with the backend on each id, and says which could not answer", async () => {
+test("lists every backend's accounts with the backend on each id, and says which could not answer", async () => {
   const { result } = await run(call(accountsList, {}));
   assert.ok(result._tag === "Success");
   assert.deepEqual(
@@ -551,7 +551,7 @@ await test("lists every backend's accounts with the backend on each id, and says
   );
 });
 
-await test("merges chats newest first, and a joined cursor asks only the backend with more, with its own cursor", async () => {
+test("merges chats newest first, and a joined cursor asks only the backend with more, with its own cursor", async () => {
   const first = await run(call(chatsList, {}));
   assert.ok(first.result._tag === "Success");
   assert.deepEqual(
@@ -575,7 +575,7 @@ await test("merges chats newest first, and a joined cursor asks only the backend
   assert.equal(second.result.success.older, undefined);
 });
 
-await test("a backend that did not answer is named with the cursor that asks it again; it does not keep has_more true", async () => {
+test("a backend that did not answer is named with the cursor that asks it again; it does not keep has_more true", async () => {
   const { result } = await run(call(chatsList, { account: "gamma:acc" }));
   assert.ok(result._tag === "Success");
   assert.equal(result.success.has_more, false);
@@ -585,7 +585,7 @@ await test("a backend that did not answer is named with the cursor that asks it 
   );
 });
 
-await test("sends through the chat's backend with the network's id, and keeps the text off the wide event", async () => {
+test("sends through the chat's backend with the network's id, and keeps the text off the wide event", async () => {
   gate.clear();
   const input = {
     chat: "beta:!self:beeper.com",
@@ -615,7 +615,7 @@ await test("sends through the chat's backend with the network's id, and keeps th
   assert.ok(!JSON.stringify(events).includes("a private message"));
 });
 
-await test("puts the backend on a message's chat, account and attachments", async () => {
+test("puts the backend on a message's chat, account and attachments", async () => {
   const { result } = await run(call(list, { chat: "alpha:room" }));
   assert.ok(result._tag === "Success");
   const [first] = result.success.messages;
@@ -624,7 +624,7 @@ await test("puts the backend on a message's chat, account and attachments", asyn
   assert.equal(first?.attachments[0]?.id, "alpha:mxc://file");
 });
 
-await test("a backend's NotSupported reaches the caller typed", async () => {
+test("a backend's NotSupported reaches the caller typed", async () => {
   const { result } = await run(call(markUnread, ada));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof NotSupported
@@ -632,7 +632,7 @@ await test("a backend's NotSupported reaches the caller typed", async () => {
   assert.equal(result.failure.route, "not_possible");
 });
 
-await test("an id without its backend is BadId; a backend that is not running is NoSuchBackend naming those that are", async () => {
+test("an id without its backend is BadId; a backend that is not running is NoSuchBackend naming those that are", async () => {
   const bad = await run(call(list, { chat: "!room:beeper.com" }));
   assert.ok(
     bad.result._tag === "Failure" && bad.result.failure instanceof BadId
@@ -645,7 +645,7 @@ await test("an id without its backend is BadId; a backend that is not running is
   assert.deepEqual(missing.result.failure.running, ["alpha", "beta", "gamma"]);
 });
 
-await test("a chat and an account of different backends is BadId, before any backend is asked", async () => {
+test("a chat and an account of different backends is BadId, before any backend is asked", async () => {
   const { result } = await run(
     call(search, { account: "alpha:acc", chat: "beta:room" })
   );
@@ -666,7 +666,7 @@ const handed = {
 const raisedEvents = (events: readonly WideEvent[]) =>
   events.filter((event) => event.action === "messages::on-message");
 
-await test("a backend's event is raised as messages::on-message, the backend taken from the engine's name for the caller", async () => {
+test("a backend's event is raised as messages::on-message, the backend taken from the engine's name for the caller", async () => {
   const { events, result } = await run(call(deliver, { event: handed }), {
     caller: "messages-alpha",
   });
@@ -682,7 +682,7 @@ await test("a backend's event is raised as messages::on-message, the backend tak
   assert.ok(!JSON.stringify(events).includes("a private message"));
 });
 
-await test("a backend cannot hand over an event as another: the engine's name for the caller decides", async () => {
+test("a backend cannot hand over an event as another: the engine's name for the caller decides", async () => {
   const { result } = await run(call(deliver, { event: handed }), {
     caller: "messages-beta",
   });
@@ -700,7 +700,7 @@ const refusedFrom = async (options: { readonly caller?: string }) => {
   assert.deepEqual(raisedEvents(events), []);
 };
 
-await test("an event from a caller the engine does not name, or that is no backend, is refused and nothing is raised", async () => {
+test("an event from a caller the engine does not name, or that is no backend, is refused and nothing is raised", async () => {
   await refusedFrom({});
   await refusedFrom({ caller: "some-worker" });
   await refusedFrom({ caller: "messages" });
@@ -717,13 +717,13 @@ const notTaken = async (code: string, landed: "no" | "unknown") => {
   assert.equal(result.failure.event_id, "alpha:new/room/m9");
 };
 
-await test("an event the engine does not take fails the delivery, saying whether it may have landed", async () => {
+test("an event the engine does not take fails the delivery, saying whether it may have landed", async () => {
   await notTaken("function_not_found", "no");
   await notTaken("FORBIDDEN", "no");
   await notTaken("TIMEOUT", "unknown");
 });
 
-await test("a cursor given out for another call is BadId, never passed to a backend as its own", async () => {
+test("a cursor given out for another call is BadId, never passed to a backend as its own", async () => {
   const first = await run(call(chatsList, {}));
   assert.ok(
     first.result._tag === "Success" && first.result.success.older !== undefined
@@ -735,7 +735,7 @@ await test("a cursor given out for another call is BadId, never passed to a back
   assert.deepEqual(asked, []);
 });
 
-await test("a write that shows another recipient or network than the chat's is refused, and nothing is sent", async () => {
+test("a write that shows another recipient or network than the chat's is refused, and nothing is sent", async () => {
   gate.clear();
   const toGrace = { ...ada, text: "x", to: "Grace" };
   const onSignal = { ...ada, network: "Signal", text: "x" };
@@ -761,7 +761,7 @@ await test("a write that shows another recipient or network than the chat's is r
   assert.ok(!asked.some((each) => each.id.endsWith("::send")));
 });
 
-await test("writes to people keep a person's pace, whoever calls: the third in a minute is TooFast", async () => {
+test("writes to people keep a person's pace, whoever calls: the third in a minute is TooFast", async () => {
   gate.clear();
   // Three sends the person allowed, each once: the pace holds even what was approved.
   const approvedSend = (text: string) => {
@@ -831,7 +831,7 @@ const wroteNothing = () =>
       each.id.endsWith("::accounts::list")
   );
 
-await test("a text longer than approval-gate's card shows is refused before the approval is spent, and nothing is sent", async () => {
+test("a text longer than approval-gate's card shows is refused before the approval is spent, and nothing is sent", async () => {
   gate.clear();
   const long = { ...toAda, text: "a".repeat(257) };
   gate.allow(send, long, "s_1");
@@ -841,7 +841,7 @@ await test("a text longer than approval-gate's card shows is refused before the 
   assert.ok(wroteNothing());
 });
 
-await test("a send to the person's own chat still needs the approval of exactly that call, from a worker or the harness", async () => {
+test("a send to the person's own chat still needs the approval of exactly that call, from a worker or the harness", async () => {
   gate.clear();
   const note = { ...named("alpha:self"), text: "a note" };
   const fromWorker = await run(call(send, note, fromSession), {
@@ -859,7 +859,7 @@ await test("a send to the person's own chat still needs the approval of exactly 
   assert.equal(reached("::send"), 1);
 });
 
-await test("a call the rules hold for a person is refused, and nothing is sent", async () => {
+test("a call the rules hold for a person is refused, and nothing is sent", async () => {
   const { result } = await run(call(send, toAda), {
     guarded: true,
     rules: { decision: "hold", reason: "a person has to decide" },
@@ -869,7 +869,7 @@ await test("a call the rules hold for a person is refused, and nothing is sent",
   assert.ok(!asked.some((each) => each.id.endsWith("::send")));
 });
 
-await test("a person a write names must still be found under that id with that name", async () => {
+test("a person a write names must still be found under that id with that name", async () => {
   gate.clear();
   const blocking = {
     account: "alpha:acc",
@@ -908,13 +908,13 @@ await test("a person a write names must still be found under that id with that n
 });
 
 /** A send to a chat that only looks like the person's own: it needs the approval like any other. */
-const lookalike = async (
+const lookalike = (
   chatId: string,
   to: string,
   recipients: string,
   how: string
 ) => {
-  await test(`a chat that only looks like the person's own needs the approval: ${how}`, async () => {
+  test(`a chat that only looks like the person's own needs the approval: ${how}`, async () => {
     gate.clear();
     const { result } = await run(
       call(
@@ -929,26 +929,26 @@ const lookalike = async (
   });
 };
 
-await lookalike(
+lookalike(
   "alpha:unsynced-group",
   "Family",
   "a group of 0 besides the account",
   "a group whose new member the backend has not seen yet"
 );
-await lookalike(
+lookalike(
   "alpha:puppets",
   "Notes",
   ALONE,
   "a chat whose bridge marks another identity as the account itself"
 );
-await lookalike(
+lookalike(
   "alpha:channel",
   "Announcements",
   "a group of 0 besides the account",
   "a channel that counts only its owner"
 );
 
-await test("the chats the person named are what messages::chats::own lists", async () => {
+test("the chats the person named are what messages::chats::own lists", async () => {
   const { result: own } = await run(call(chatsOwn, {}));
   assert.ok(own._tag === "Success");
   assert.deepEqual(
@@ -962,7 +962,7 @@ await test("the chats the person named are what messages::chats::own lists", asy
   );
 });
 
-await test("a named chat that gained a member needs the approval like any other", async () => {
+test("a named chat that gained a member needs the approval like any other", async () => {
   gate.clear();
   const { result } = await run(
     call(
@@ -976,7 +976,7 @@ await test("a named chat that gained a member needs the approval like any other"
   assert.ok(wroteNothing());
 });
 
-await test("a named chat the backend cannot read is refused, and nothing is sent", async () => {
+test("a named chat the backend cannot read is refused, and nothing is sent", async () => {
   gate.clear();
   const input = { ...named("alpha:self-gone"), text: "x" };
   gate.allow(send, input, "s_1");
@@ -985,7 +985,7 @@ await test("a named chat the backend cannot read is refused, and nothing is sent
   assert.ok(!asked.some((each) => each.id.endsWith("::send")));
 });
 
-await test("nothing reaches a named chat unapproved: a text, a file, members, a poll or a call", async () => {
+test("nothing reaches a named chat unapproved: a text, a file, members, a poll or a call", async () => {
   gate.clear();
   const writes: Effect.Effect<unknown, unknown, IIIWorker>[] = [
     call(send, { ...named("alpha:self"), text: "a note" }, fromSession),
@@ -1017,7 +1017,7 @@ await test("nothing reaches a named chat unapproved: a text, a file, members, a 
   }
 });
 
-await test("arranging or marking a chat unread changes only what the owner sees: no approval", async () => {
+test("arranging or marking a chat unread changes only what the owner sees: no approval", async () => {
   gate.clear();
   const archived = await run(call(chatsArrange, { ...ada, archived: true }));
   assert.ok(archived.result._tag === "Success");
@@ -1040,7 +1040,7 @@ await test("arranging or marking a chat unread changes only what the owner sees:
   assert.deepEqual(gate.asked, []);
 });
 
-await test("a group's new name reaches the backend's update alone, never its arrange, on the person's approval", async () => {
+test("a group's new name reaches the backend's update alone, never its arrange, on the person's approval", async () => {
   gate.clear();
   const renaming = { ...ada, title: "Dinner" };
   gate.allow(chatsUpdate, renaming, "s_1");
@@ -1068,7 +1068,7 @@ const fromNotify = { caller: "notify" } as const;
 const tellThePerson = (input: { readonly text: string }) =>
   call(notesSend, input);
 
-await test("messages::notes::send from another worker tells the person without asking: the gate is never asked", async () => {
+test("messages::notes::send from another worker tells the person without asking: the gate is never asked", async () => {
   gate.clear();
   const { result } = await run(
     tellThePerson({ text: "the parcel came" }),
@@ -1083,7 +1083,7 @@ await test("messages::notes::send from another worker tells the person without a
   );
 });
 
-await test("messages::notes::send tells the person in their own chat, and keeps the words off the wide events", async () => {
+test("messages::notes::send tells the person in their own chat, and keeps the words off the wide events", async () => {
   gate.clear();
   const { events, result } = await run(
     tellThePerson({ text: "the parcel came" }),
@@ -1103,7 +1103,7 @@ await test("messages::notes::send tells the person in their own chat, and keeps 
   assert.ok(!JSON.stringify(events).includes("the parcel came"));
 });
 
-await test("messages::notes::send refuses when no chat is named as the person's own, and nothing is sent", async () => {
+test("messages::notes::send refuses when no chat is named as the person's own, and nothing is sent", async () => {
   gate.clear();
   const { result } = await run(tellThePerson({ text: "x" }), {
     ...fromNotify,
@@ -1114,7 +1114,7 @@ await test("messages::notes::send refuses when no chat is named as the person's 
   assert.deepEqual(asked, []);
 });
 
-await test("messages::notes::send refuses when the own chat gained a member after the caller looked, and nothing is sent", async () => {
+test("messages::notes::send refuses when the own chat gained a member after the caller looked, and nothing is sent", async () => {
   gate.clear();
   const only = { ...fromNotify, ownChats: ["alpha:self"] };
   const { result: looked } = await run(call(chatsOwn, {}), only);
@@ -1133,7 +1133,7 @@ await test("messages::notes::send refuses when the own chat gained a member afte
   }
 });
 
-await test("messages::notes::send skips a named chat that is not the person's alone, and one it cannot read, for the next that is", async () => {
+test("messages::notes::send skips a named chat that is not the person's alone, and one it cannot read, for the next that is", async () => {
   gate.clear();
   const { result } = await run(tellThePerson({ text: "x" }), {
     ...fromNotify,
@@ -1147,7 +1147,7 @@ await test("messages::notes::send skips a named chat that is not the person's al
   );
 });
 
-await test("messages::notes::send fails as BadId on a named id that names no backend: a mistake in the hub's environment, not a chat to pass over", async () => {
+test("messages::notes::send fails as BadId on a named id that names no backend: a mistake in the hub's environment, not a chat to pass over", async () => {
   gate.clear();
   const { result } = await run(tellThePerson({ text: "x" }), {
     ...fromNotify,
@@ -1157,7 +1157,7 @@ await test("messages::notes::send fails as BadId on a named id that names no bac
   assert.deepEqual(asked, []);
 });
 
-await test("messages::notes::send takes no chat from its call: one given is not where it goes", async () => {
+test("messages::notes::send takes no chat from its call: one given is not where it goes", async () => {
   // Its contract names no chat and no recipient: text is all it takes.
   assert.deepEqual(
     Object.keys(
@@ -1175,7 +1175,7 @@ await test("messages::notes::send takes no chat from its call: one given is not 
   ]);
 });
 
-await test("the describe line says what a held write would do and who receives it, from its arguments alone", async () => {
+test("the describe line says what a held write would do and who receives it, from its arguments alone", async () => {
   const account = { account: "alpha:acc", network: "WhatsApp" };
   const lines = await run(
     Effect.all([
@@ -1413,7 +1413,7 @@ const markedSends = Object.values(contracts).flatMap((each) =>
     : []
 );
 
-await test("the approval table covers every write marked as sending in the person's name", () => {
+test("the approval table covers every write marked as sending in the person's name", () => {
   assert.equal(markedSends.length, 21);
   assert.deepEqual(
     [...new Set(sending.map((each) => each.id))].toSorted(),
@@ -1430,90 +1430,84 @@ const NO_RECEIPT = ["hold", "allow_rule", "grant", "full"] as const;
 
 // Every case below runs for every row, each on its own stand-ins: node runs a file's tests one at
 // a time.
-await Promise.all(
-  sending.map(async (each) => {
-    const name = `${each.what} (${each.id})`;
+for (const each of sending) {
+  const name = `${each.what} (${each.id})`;
 
-    await test(`${name} runs only on the person's approval of exactly that call, once`, async () => {
-      gate.clear();
-      const { result } = await run(
-        Effect.gen(function* threeTimes() {
-          const unapproved = yield* Effect.result(each.write);
-          const writtenBefore = written(each.id);
-          each.allow();
-          const approved = yield* Effect.result(each.write);
-          const again = yield* Effect.result(each.write);
-          return { again, approved, unapproved, writtenBefore };
-        }),
-        asHarness
-      );
-      assert.ok(result._tag === "Success");
-      const { again, approved, unapproved, writtenBefore } = result.success;
-      assert.equal(reasonOf(unapproved), "not_allowed");
-      assert.equal(writtenBefore, 0);
-      assert.ok(approved._tag === "Success", JSON.stringify(approved));
-      assert.equal(reasonOf(again), "allow_used");
-      // Reached once: by the approved call, never by the other two.
-      assert.equal(written(each.id), 1);
-    });
+  test(`${name} runs only on the person's approval of exactly that call, once`, async () => {
+    gate.clear();
+    const { result } = await run(
+      Effect.gen(function* threeTimes() {
+        const unapproved = yield* Effect.result(each.write);
+        const writtenBefore = written(each.id);
+        each.allow();
+        const approved = yield* Effect.result(each.write);
+        const again = yield* Effect.result(each.write);
+        return { again, approved, unapproved, writtenBefore };
+      }),
+      asHarness
+    );
+    assert.ok(result._tag === "Success");
+    const { again, approved, unapproved, writtenBefore } = result.success;
+    assert.equal(reasonOf(unapproved), "not_allowed");
+    assert.equal(writtenBefore, 0);
+    assert.ok(approved._tag === "Success", JSON.stringify(approved));
+    assert.equal(reasonOf(again), "allow_used");
+    // Reached once: by the approved call, never by the other two.
+    assert.equal(written(each.id), 1);
+  });
 
-    await test(`${name} is refused when a hold, an allow rule, a grant or mode full let it through, none the person's allow`, async () => {
-      const { result } = await run(
-        // One mode after another: each clears the gate the last one decided.
-        Effect.all(
-          NO_RECEIPT.map((mode) =>
-            Effect.sync(() => {
-              gate.clear();
-              each.letThrough(mode);
-            }).pipe(
-              Effect.andThen(Effect.result(each.write)),
-              Effect.map((one) => [mode, reasonOf(one)] as const)
-            )
+  test(`${name} is refused when a hold, an allow rule, a grant or mode full let it through, none the person's allow`, async () => {
+    const { result } = await run(
+      // One mode after another: each clears the gate the last one decided.
+      Effect.all(
+        NO_RECEIPT.map((mode) =>
+          Effect.sync(() => {
+            gate.clear();
+            each.letThrough(mode);
+          }).pipe(
+            Effect.andThen(Effect.result(each.write)),
+            Effect.map((one) => [mode, reasonOf(one)] as const)
           )
-        ),
-        asHarness
-      );
-      assert.ok(result._tag === "Success");
-      assert.deepEqual(
-        result.success,
-        NO_RECEIPT.map((mode) => [mode, "not_allowed"])
-      );
-      assert.ok(wroteNothing());
-      // Under a rules guard that lets every call through, stamped approved: still no receipt.
-      const stamped = await run(each.stamped, { ...asHarness, guarded: true });
-      assert.equal(reasonOf(stamped.result), "not_allowed");
-      assert.ok(wroteNothing());
-    });
+        )
+      ),
+      asHarness
+    );
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(
+      result.success,
+      NO_RECEIPT.map((mode) => [mode, "not_allowed"])
+    );
+    assert.ok(wroteNothing());
+    // Under a rules guard that lets every call through, stamped approved: still no receipt.
+    const stamped = await run(each.stamped, { ...asHarness, guarded: true });
+    assert.equal(reasonOf(stamped.result), "not_allowed");
+    assert.ok(wroteNothing());
+  });
 
-    await test(`${name} with other arguments than the person allowed is refused, and the allow is kept`, async () => {
-      gate.clear();
-      each.allow();
-      const { result } = await run(each.changed, asHarness);
-      assert.equal(
-        reasonOf(result),
-        "arguments_changed",
-        JSON.stringify(result)
-      );
-      assert.equal(gate.size, 1);
-      assert.ok(wroteNothing());
-    });
+  test(`${name} with other arguments than the person allowed is refused, and the allow is kept`, async () => {
+    gate.clear();
+    each.allow();
+    const { result } = await run(each.changed, asHarness);
+    assert.equal(reasonOf(result), "arguments_changed", JSON.stringify(result));
+    assert.equal(gate.size, 1);
+    assert.ok(wroteNothing());
+  });
 
-    await test(`${name} not made by the harness is refused, even with its session stamp and an approval`, async () => {
-      gate.clear();
-      each.allow();
-      // Another worker by name, then a call the engine names no caller for.
-      const fromWorker = await run(each.write, { caller: "some-worker" });
-      assert.equal(reasonOf(fromWorker.result), "not_through_harness");
-      assert.ok(wroteNothing());
-      const unnamed = await run(each.write);
-      assert.equal(reasonOf(unnamed.result), "caller_unnamed");
-      assert.ok(wroteNothing());
-      assert.equal(gate.size, 1);
-    });
-  })
-);
+  test(`${name} not made by the harness is refused, even with its session stamp and an approval`, async () => {
+    gate.clear();
+    each.allow();
+    // Another worker by name, then a call the engine names no caller for.
+    const fromWorker = await run(each.write, { caller: "some-worker" });
+    assert.equal(reasonOf(fromWorker.result), "not_through_harness");
+    assert.ok(wroteNothing());
+    const unnamed = await run(each.write);
+    assert.equal(reasonOf(unnamed.result), "caller_unnamed");
+    assert.ok(wroteNothing());
+    assert.equal(gate.size, 1);
+  });
+}
 
-await test("messages::chats::get gives what a write in the chat shows, who receives it included", async () => {
+test("messages::chats::get gives what a write in the chat shows, who receives it included", async () => {
   const direct = await run(call(chatsGet, { chat: "alpha:room" }));
   assert.ok(direct.result._tag === "Success");
   assert.deepEqual(direct.result.success.shown, {
@@ -1526,7 +1520,7 @@ await test("messages::chats::get gives what a write in the chat shows, who recei
   assert.equal(own.result.success.shown.recipients, ALONE);
 });
 
-await test("a write that shows another person of the same name, by handle, is refused, and nothing is sent", async () => {
+test("a write that shows another person of the same name, by handle, is refused, and nothing is sent", async () => {
   gate.clear();
   const otherAda = { ...toAda, recipients: "Ada (+15550101)" };
   gate.allow(send, otherAda, "s_1");
@@ -1543,7 +1537,7 @@ await test("a write that shows another person of the same name, by handle, is re
   assert.ok(wroteNothing());
 });
 
-await test("a file is read from storage and handed to the backend as bytes, with the name and type the call shows", async () => {
+test("a file is read from storage and handed to the backend as bytes, with the name and type the call shows", async () => {
   gate.clear();
   const withFile = { ...ada, attachment: photo, text: "look" };
   gate.allow(send, withFile, "s_1");
@@ -1611,33 +1605,31 @@ const badFiles = [
     what: "an object replaced between its metadata and its bytes",
   },
 ] as const;
-await Promise.all(
-  badFiles.map(async (each) => {
-    await test(`${each.what} is refused after the approval, which is spent, and nothing is sent`, async () => {
-      gate.clear();
-      const input = { ...ada, attachment: each.attachment };
-      gate.allow(send, input, "s_1");
-      const { result } = await run(call(send, input, fromSession), asHarness);
-      assert.ok(
-        result._tag === "Failure" && result.failure instanceof each.refused,
-        JSON.stringify(result)
-      );
-      assert.equal(
-        Predicate.hasProperty(result.failure, "field")
-          ? result.failure.field
-          : undefined,
-        each.field
-      );
-      // Ids only in the message: the bucket and key, never a type or an etag.
-      assert.ok(!result.failure.message.includes("image/"));
-      assert.ok(!result.failure.message.includes(etagOf("BAUG")));
-      assert.equal(gate.size, 0);
-      assert.ok(wroteNothing());
-    });
-  })
-);
+for (const each of badFiles) {
+  test(`${each.what} is refused after the approval, which is spent, and nothing is sent`, async () => {
+    gate.clear();
+    const input = { ...ada, attachment: each.attachment };
+    gate.allow(send, input, "s_1");
+    const { result } = await run(call(send, input, fromSession), asHarness);
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof each.refused,
+      JSON.stringify(result)
+    );
+    assert.equal(
+      Predicate.hasProperty(result.failure, "field")
+        ? result.failure.field
+        : undefined,
+      each.field
+    );
+    // Ids only in the message: the bucket and key, never a type or an etag.
+    assert.ok(!result.failure.message.includes("image/"));
+    assert.ok(!result.failure.message.includes(etagOf("BAUG")));
+    assert.equal(gate.size, 0);
+    assert.ok(wroteNothing());
+  });
+}
 
-await test("with no bucket named in the hub's environment, no file is sent, and the refusal names the variable", async () => {
+test("with no bucket named in the hub's environment, no file is sent, and the refusal names the variable", async () => {
   gate.clear();
   const input = { ...ada, attachment: photo };
   gate.allow(send, input, "s_1");
@@ -1654,7 +1646,7 @@ await test("with no bucket named in the hub's environment, no file is sent, and 
   assert.ok(wroteNothing());
 });
 
-await test("messages::files::get says what storage has for a file, as a write passes it", async () => {
+test("messages::files::get says what storage has for a file, as a write passes it", async () => {
   const { result } = await run(call(contracts.filesGet, photo.file));
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(result.success, {
@@ -1672,7 +1664,7 @@ await test("messages::files::get says what storage has for a file, as a write pa
   );
 });
 
-await test("an attachment is put into storage, and the answer says where and at which etag, never its bytes", async () => {
+test("an attachment is put into storage, and the answer says where and at which etag, never its bytes", async () => {
   const { result } = await run(
     call(attachmentsGet, { attachment: "alpha:mxc://file" })
   );
@@ -1694,7 +1686,7 @@ await test("an attachment is put into storage, and the answer says where and at 
   ]);
 });
 
-await test("what attachments::get answers is what a send of that file passes, and it goes out", async () => {
+test("what attachments::get answers is what a send of that file passes, and it goes out", async () => {
   gate.clear();
   const { result: fetched } = await run(
     call(attachmentsGet, { attachment: "alpha:mxc://file" })
@@ -1711,7 +1703,7 @@ await test("what attachments::get answers is what a send of that file passes, an
   assert.equal(written("messages::send"), 1);
 });
 
-await test("with no bucket named for received files, attachments::get refuses before asking the backend", async () => {
+test("with no bucket named for received files, attachments::get refuses before asking the backend", async () => {
   const { result } = await run(
     call(attachmentsGet, { attachment: "alpha:mxc://file" }),
     { buckets: { attachments: Option.none(), sendFrom: ["messages"] } }
@@ -1724,7 +1716,7 @@ await test("with no bucket named for received files, attachments::get refuses be
   assert.deepEqual(asked, []);
 });
 
-await test("the sweep deletes received files older than attachmentHours, every page of them, and nothing else", async () => {
+test("the sweep deletes received files older than attachmentHours, every page of them, and nothing else", async () => {
   const longAgo = "2020-01-01T00:00:00Z";
   const old = Array.from(
     { length: 1001 },
@@ -1749,7 +1741,7 @@ await test("the sweep deletes received files older than attachmentHours, every p
   assert.ok(stored.has("messages/photos/a.png"));
 });
 
-await test("the sweep runs every hour on iii's cron", () => {
+test("the sweep runs every hour on iii's cron", () => {
   assert.equal(sweep.conversion.expression, "0 0 * * * *");
 });
 
@@ -1763,22 +1755,20 @@ const elsewhereCases = [
     what: "backing up an account's chats",
   },
 ] as const;
-await Promise.all(
-  elsewhereCases.map(async (each) => {
-    await test(`${each.what} is refused by the hub, naming the route that does it`, async () => {
-      const { result } = await run(each.write);
-      assert.ok(
-        result._tag === "Failure" && result.failure instanceof NotSupported,
-        JSON.stringify(result)
-      );
-      assert.equal(result.failure.route, "another_route");
-      assert.ok(result.failure.reason.startsWith(ROUTE_LEAD.another_route));
-      assert.deepEqual(asked, []);
-    });
-  })
-);
+for (const each of elsewhereCases) {
+  test(`${each.what} is refused by the hub, naming the route that does it`, async () => {
+    const { result } = await run(each.write);
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotSupported,
+      JSON.stringify(result)
+    );
+    assert.equal(result.failure.route, "another_route");
+    assert.ok(result.failure.reason.startsWith(ROUTE_LEAD.another_route));
+    assert.deepEqual(asked, []);
+  });
+}
 
-await test("who receives a write goes unsaid only in the person's own chat: elsewhere leaving it out is refused, and nothing is sent", async () => {
+test("who receives a write goes unsaid only in the person's own chat: elsewhere leaving it out is refused, and nothing is sent", async () => {
   gate.clear();
   const { recipients: _recipients, ...unsaid } = toAda;
   gate.allow(send, unsaid, "s_1");

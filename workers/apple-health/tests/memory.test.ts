@@ -2,10 +2,10 @@
 // batch_size, however far one piece of the zip inflates, and sleep held to the end stays within
 // what limits.ts says at its cap, through the nights leaving one at a time.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect, Stream } from "effect";
 import { strToU8, zipSync } from "fflate";
+import { test } from "vitest";
 
 import { MAX_SLEEP_SPANS } from "../src/limits.ts";
 import { Translator } from "../src/records.ts";
@@ -27,7 +27,7 @@ const xml = strToU8(
 );
 const zipped = zipSync({ "export.xml": xml }, { level: 9 });
 
-await test("records waiting for health::ingest never pass batch_size, even when one range inflates to 300,000 of them", async () => {
+test("records waiting for health::ingest never pass batch_size, even when one range inflates to 300,000 of them", async () => {
   assert.ok(zipped.byteLength < CHUNK, "one range holds the whole zip");
   assert.ok(xml.byteLength / zipped.byteLength > 100);
   const importing = new Run("peak", { keyHash: "k", size: zipped.byteLength });
@@ -59,7 +59,7 @@ await test("records waiting for health::ingest never pass batch_size, even when 
 const written = (ms: number) =>
   `${new Date(ms - 6 * 3_600_000).toISOString().slice(0, 19).replace("T", " ")} -0600`;
 
-await test("sleep at its cap of spans holds under 64 MiB, and leaves night by night without growing past it", () => {
+test("sleep at its cap of spans holds under 64 MiB, and leaves night by night without growing past it", () => {
   const sources = ["Test Watch", "Test Phone"];
   let emitted = 0;
   const translator = new Translator(

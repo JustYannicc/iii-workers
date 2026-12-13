@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import {
   chooseTrack,
@@ -9,7 +10,7 @@ import {
   fromWhisper,
 } from "../src/captions.ts";
 
-await test("YouTube's json3 becomes one segment per caption, ends cut at the next start", () => {
+test("YouTube's json3 becomes one segment per caption, ends cut at the next start", () => {
   const segments = fromJson3(
     JSON.stringify({
       events: [
@@ -35,7 +36,7 @@ await test("YouTube's json3 becomes one segment per caption, ends cut at the nex
   assert.deepEqual(fromJson3("not json"), []);
 });
 
-await test("rolling WebVTT captions lose their repeats and their markup", () => {
+test("rolling WebVTT captions lose their repeats and their markup", () => {
   const vtt = [
     "WEBVTT",
     "",
@@ -54,7 +55,7 @@ await test("rolling WebVTT captions lose their repeats and their markup", () => 
   );
 });
 
-await test("whisper.cpp's JSON gives the segments and the language it heard", () => {
+test("whisper.cpp's JSON gives the segments and the language it heard", () => {
   const made = fromWhisper(
     JSON.stringify({
       result: { language: "de" },
@@ -69,7 +70,7 @@ await test("whisper.cpp's JSON gives the segments and the language it heard", ()
   ]);
 });
 
-await test("a written track wins; the automatic track is taken only in the language spoken", () => {
+test("a written track wins; the automatic track is taken only in the language spoken", () => {
   assert.deepEqual(
     chooseTrack({
       automatic: ["de-orig", "de", "en"],

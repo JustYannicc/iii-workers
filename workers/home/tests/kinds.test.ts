@@ -1,9 +1,9 @@
 // What a backend's facts cannot hide: a light or a fan in front of a relay, an entity reported as
 // another kind than its id says, and a script stopped half way. End to end through the layer.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { callAction } from "../src/contracts.ts";
 import { withHome } from "../src/testing.ts";
@@ -32,7 +32,7 @@ const verdicts = async (
   };
 };
 
-await test("a light or a fan in front of a relay needs a person unless trusted", async () => {
+test("a light or a fan in front of a relay needs a person unless trusted", async () => {
   const { acted, verdicts: got } = await verdicts({}, [
     ["light.turn_on", "fake:light.opener"],
     ["light.toggle", "fake:light.porch"],
@@ -46,7 +46,7 @@ await test("a light or a fan in front of a relay needs a person unless trusted",
   assert.deepEqual(acted, ["light.turn_on"]);
 });
 
-await test("trust lets a wrapped light run, by entity or area, never one named for an opener", async () => {
+test("trust lets a wrapped light run, by entity or area, never one named for an opener", async () => {
   const byEntity = await verdicts(
     { sensitive: { trusted: ["fake:light.porch", "fake:light.opener"] } },
     [
@@ -66,7 +66,7 @@ await test("trust lets a wrapped light run, by entity or area, never one named f
   ]);
 });
 
-await test("an entity reported as another kind than its id says needs a person", async () => {
+test("an entity reported as another kind than its id says needs a person", async () => {
   const { acted, verdicts: got } = await verdicts({}, [
     ["light.turn_on", "fake:lock.side_door"],
   ]);
@@ -74,7 +74,7 @@ await test("an entity reported as another kind than its id says needs a person",
   assert.deepEqual(acted, []);
 });
 
-await test("stopping a script needs trust, as starting one does", async () => {
+test("stopping a script needs trust, as starting one does", async () => {
   const untrusted = await verdicts({}, [
     ["script.turn_off", "fake:script.goodnight"],
   ]);

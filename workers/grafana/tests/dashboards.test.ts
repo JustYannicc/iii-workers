@@ -1,13 +1,13 @@
 // Finding dashboards, and reading one down to the queries behind its panels.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import { getDashboard, searchDashboards } from "../src/contracts.ts";
 import { grafana, ok } from "./harness.ts";
 
-await test("search asks for dashboards only, and names each one's folder", async () => {
+test("search asks for dashboards only, and names each one's folder", async () => {
   const { run, sent } = grafana({
     "GET /api/search": ok([
       {
@@ -123,7 +123,7 @@ const dashboard = {
   meta: { folderTitle: "Platform", folderUid: "f1", url: "/d/api/api" },
 };
 
-await test("reading a dashboard lists every panel with its queries, rows opened up", async () => {
+test("reading a dashboard lists every panel with its queries, rows opened up", async () => {
   const { run, sent } = grafana({
     "GET /api/dashboards/uid/api": ok(dashboard),
   });
@@ -211,7 +211,7 @@ await test("reading a dashboard lists every panel with its queries, rows opened 
   ]);
 });
 
-await test("asking for one panel returns only it", async () => {
+test("asking for one panel returns only it", async () => {
   const { run } = grafana({ "GET /api/dashboards/uid/api": ok(dashboard) });
   const result = await run(call(getDashboard, { panel: 5, uid: "api" }));
   assert.ok(result._tag === "Success");
@@ -221,7 +221,7 @@ await test("asking for one panel returns only it", async () => {
   );
 });
 
-await test("a dashboard at the top has no folder, a library panel says so, and old rows are read", async () => {
+test("a dashboard at the top has no folder, a library panel says so, and old rows are read", async () => {
   const { run } = grafana({
     "GET /api/dashboards/uid/old": ok({
       dashboard: {

@@ -2,9 +2,9 @@
 // and withdrawing. The answers are the shapes ASVZ's app reads; its error body is the one its
 // enrolment button handles ({ errorStatus, errors: [{ message }] }).
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   AsvzUnavailable,
@@ -62,7 +62,7 @@ const lessonOpening = (
 const posts = (sent: readonly { readonly method: string }[]) =>
   sent.filter((request) => request.method === "POST").length;
 
-await test("enrolling makes one attempt, as the lesson page's button does, and reads the place back", async () => {
+test("enrolling makes one attempt, as the lesson page's button does, and reads the place back", async () => {
   const { run, sent } = standIn(
     lessonOpening(fromNow(-60_000), () => ok({ data: {} }))
   );
@@ -92,7 +92,7 @@ await test("enrolling makes one attempt, as the lesson page's button does, and r
   );
 });
 
-await test("before enrolment opens, nothing is sent and the answer says when it opens", async () => {
+test("before enrolment opens, nothing is sent and the answer says when it opens", async () => {
   const opens = fromNow(3_600_000);
   const { run, sent } = standIn(lessonOpening(opens, () => ok({ data: {} })));
   const result = await run(call(enrol, { lesson_id: 800_001 }));
@@ -104,7 +104,7 @@ await test("before enrolment opens, nothing is sent and the answer says when it 
   );
 });
 
-await test("a full lesson is refused once, with ASVZ's reason, and not tried again", async () => {
+test("a full lesson is refused once, with ASVZ's reason, and not tried again", async () => {
   const { run, sent } = standIn(lessonOpening(fromNow(-1000), () => full));
   const result = await run(call(enrol, { lesson_id: 800_001 }));
   assert.ok(
@@ -114,7 +114,7 @@ await test("a full lesson is refused once, with ASVZ's reason, and not tried aga
   assert.equal(posts(sent), 1);
 });
 
-await test("already enrolled: nothing is posted", async () => {
+test("already enrolled: nothing is posted", async () => {
   const { run, sent } = standIn((request) =>
     request.path.endsWith("/MyEnrollment")
       ? enrolled(3)
@@ -131,7 +131,7 @@ await test("already enrolled: nothing is posted", async () => {
   assert.equal(posts(sent), 0);
 });
 
-await test("a course, or a cancelled lesson, is refused before anything is posted", async () => {
+test("a course, or a cancelled lesson, is refused before anything is posted", async () => {
   const course = standIn(() => ok(lesson({ webRegistrationType: 1 })));
   const isCourse = await course.run(call(enrol, { lesson_id: 800_001 }));
   assert.ok(
@@ -156,7 +156,7 @@ await test("a course, or a cancelled lesson, is refused before anything is poste
   assert.equal(posts(cancelled.sent), 0);
 });
 
-await test("a lesson whose page shows no enrolment button is refused before anything is posted", async () => {
+test("a lesson whose page shows no enrolment button is refused before anything is posted", async () => {
   const { run, sent } = standIn(() =>
     ok(
       lesson({
@@ -175,7 +175,7 @@ await test("a lesson whose page shows no enrolment button is refused before anyt
   assert.equal(posts(sent), 0);
 });
 
-await test("a lapsed sign-in ends the call with nothing more sent", async () => {
+test("a lapsed sign-in ends the call with nothing more sent", async () => {
   const { run, sent } = standIn(
     lessonOpening(fromNow(-1000), () => ({ body: null, status: 401 }))
   );
@@ -186,7 +186,7 @@ await test("a lapsed sign-in ends the call with nothing more sent", async () => 
   assert.equal(posts(sent), 1);
 });
 
-await test("an attempt whose answer was lost, but which got the place: the read-back says enrolled", async () => {
+test("an attempt whose answer was lost, but which got the place: the read-back says enrolled", async () => {
   let posted = false;
   const { run } = standIn((request) => {
     if (request.method === "POST") {
@@ -208,7 +208,7 @@ await test("an attempt whose answer was lost, but which got the place: the read-
   assert.equal(result.success.enrolment.place_number, 8);
 });
 
-await test("a lost answer or a gateway's error, with the place unreadable: not known, never refused", async () => {
+test("a lost answer or a gateway's error, with the place unreadable: not known, never refused", async () => {
   for (const lost of [
     "lost",
     { body: "upstream timed out", status: 504 },
@@ -238,7 +238,7 @@ await test("a lost answer or a gateway's error, with the place unreadable: not k
   }
 });
 
-await test("a gateway's error, with the place readable and not held: not known, since the attempt may still land", async () => {
+test("a gateway's error, with the place readable and not held: not known, since the attempt may still land", async () => {
   const { run } = standIn(
     lessonOpening(fromNow(-1000), () => ({ body: "bad gateway", status: 502 }))
   );
@@ -249,7 +249,7 @@ await test("a gateway's error, with the place readable and not held: not known, 
   assert.match(result.failure.reason, /not held yet/u);
 });
 
-await test("ASVZ took the attempt but shows no enrolment: its answers disagree, so it is not known", async () => {
+test("ASVZ took the attempt but shows no enrolment: its answers disagree, so it is not known", async () => {
   const { run } = standIn(
     lessonOpening(
       fromNow(-1000),
@@ -263,7 +263,7 @@ await test("ASVZ took the attempt but shows no enrolment: its answers disagree, 
   );
 });
 
-await test("enrolled, though the place could not be read back: still a success", async () => {
+test("enrolled, though the place could not be read back: still a success", async () => {
   const { run } = standIn(
     lessonOpening(
       fromNow(-1000),
@@ -277,7 +277,7 @@ await test("enrolled, though the place could not be read back: still a success",
   assert.equal(result.success.enrolment.place_number, null);
 });
 
-await test("withdrawing sends what the app's button sends, and passes on ASVZ's refusal", async () => {
+test("withdrawing sends what the app's button sends, and passes on ASVZ's refusal", async () => {
   const fine = standIn(() => ok({ data: null }));
   const done = await fine.run(call(withdraw, { lesson_id: 800_001 }));
   assert.ok(done._tag === "Success" && done.success.withdrawn);
@@ -299,7 +299,7 @@ await test("withdrawing sends what the app's button sends, and passes on ASVZ's 
   assert.equal(refused.failure.reason, "Abmeldefrist abgelaufen.");
 });
 
-await test("the member's enrolments: coming by default, each with its state", async () => {
+test("the member's enrolments: coming by default, each with its state", async () => {
   const { run } = standIn(() =>
     ok([
       {
@@ -341,14 +341,14 @@ await test("the member's enrolments: coming by default, each with its state", as
   assert.equal(all.success.enrolments.length, 2);
 });
 
-await test("one lesson's enrolment: ASVZ's 404 means not enrolled", async () => {
+test("one lesson's enrolment: ASVZ's 404 means not enrolled", async () => {
   const { run } = standIn(() => ({ body: null, status: 404 }));
   const result = await run(call(getEnrolment, { lesson_id: 800_001 }));
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { enrolled: false, enrolment: null });
 });
 
-await test("without the exit node, a signed-in call is refused before it reaches the session", async () => {
+test("without the exit node, a signed-in call is refused before it reaches the session", async () => {
   const { run, sent } = standIn(() => ok([]), { egressRoute: "" });
   const result = await run(call(listEnrolments, {}));
   assert.ok(
@@ -357,7 +357,7 @@ await test("without the exit node, a signed-in call is refused before it reaches
   assert.deepEqual(sent, []);
 });
 
-await test("a gateway's error on withdrawing is not ASVZ refusing: the outcome is not known", async () => {
+test("a gateway's error on withdrawing is not ASVZ refusing: the outcome is not known", async () => {
   const { run } = standIn(() => ({ body: "bad gateway", status: 502 }));
   const result = await run(call(withdraw, { lesson_id: 800_001 }));
   assert.ok(
@@ -366,7 +366,7 @@ await test("a gateway's error on withdrawing is not ASVZ refusing: the outcome i
   );
 });
 
-await test("with the exit-node route down, nothing is sent, public or signed in", async () => {
+test("with the exit-node route down, nothing is sent, public or signed in", async () => {
   const { run, sent } = standIn(() => ok([]), { route: { up: false } });
   const signedIn = await run(call(listEnrolments, {}));
   assert.ok(
@@ -396,14 +396,14 @@ const refuses = async (fails: string) => {
   assert.deepEqual(sent, []);
 };
 
-await test("a route still starting, or one the tailscale worker does not know, is refused like one that is down", async () => {
+test("a route still starting, or one the tailscale worker does not know, is refused like one that is down", async () => {
   await Promise.all([
     refuses("starting: the route has not been read yet"),
     refuses("unknown_route: no route named home"),
   ]);
 });
 
-await test("a route that is down is refused though its answer still names a proxy", async () => {
+test("a route that is down is refused though its answer still names a proxy", async () => {
   const { run } = standIn(() => ({ body: null, status: 404 }), {
     route: { up: false },
   });

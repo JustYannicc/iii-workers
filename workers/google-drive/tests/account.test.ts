@@ -1,10 +1,10 @@
 // Shared drives and the account as a whole: what each function asks Drive, and what it makes of
 // Drive's documented answers.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   createDrive,
@@ -33,7 +33,7 @@ const SHARED = {
   name: "Team",
 };
 
-await test("shared drives: list, get, create once, update, hide, unhide, delete", async () => {
+test("shared drives: list, get, create once, update, hide, unhide, delete", async () => {
   const listed = await expectCall(
     listDrives,
     { as_admin: true, query: "name contains 'Team'" },
@@ -112,7 +112,7 @@ await test("shared drives: list, get, create once, update, hide, unhide, delete"
   );
 });
 
-await test("a shared drive made without a request id gets a fresh one, so the create is idempotent", async () => {
+test("a shared drive made without a request id gets a fresh one, so the create is idempotent", async () => {
   const { run, sent } = withConnect(
     served,
     { body: SHARED, status: 200 },
@@ -122,7 +122,7 @@ await test("a shared drive made without a request id gets a fresh one, so the cr
   assert.match(sent[0]?.query?.requestId ?? "", /^[0-9a-f-]{36}$/u);
 });
 
-await test("about: who, how much space, and int64s kept as text", async () => {
+test("about: who, how much space, and int64s kept as text", async () => {
   assert.deepEqual(
     await expectCall(
       getAbout,
@@ -174,7 +174,7 @@ const APP = {
   supportsCreate: true,
 };
 
-await test("apps: list by file type, and get one", async () => {
+test("apps: list by file type, and get one", async () => {
   const listed = await expectCall(
     listApps,
     { extensions: ["drawio", "xml"] },
@@ -207,7 +207,7 @@ await test("apps: list by file type, and get one", async () => {
   });
 });
 
-await test("changes: a start token, then what changed and where to start next time", async () => {
+test("changes: a start token, then what changed and where to start next time", async () => {
   assert.deepEqual(
     await expectCall(
       startChanges,
@@ -262,7 +262,7 @@ await test("changes: a start token, then what changed and where to start next ti
   });
 });
 
-await test("operations: the state of a long one", async () => {
+test("operations: the state of a long one", async () => {
   assert.deepEqual(
     await expectCall(
       getOperation,

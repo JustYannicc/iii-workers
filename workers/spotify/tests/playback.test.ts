@@ -1,10 +1,10 @@
 // Devices, playback and the queue with a stand-in for connect. Spotify answers a command with
 // 204 and no body, which connect passes on as null.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { withConnect } from "connect/testing";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   addToQueue,
@@ -26,7 +26,7 @@ import { device, episode, track } from "./fixtures.ts";
 const ACCEPTED = { accepted: true };
 const done = { body: null, status: 204 };
 
-await test("devices are listed with the fields a caller needs to pick one", async () => {
+test("devices are listed with the fields a caller needs to pick one", async () => {
   const { run, sent } = withConnect(functions, {
     body: { devices: [device, { ...device, id: null, is_active: false }] },
     status: 200,
@@ -41,14 +41,14 @@ await test("devices are listed with the fields a caller needs to pick one", asyn
   assert.ok(!("is_private_session" in (result.success.devices[0] ?? {})));
 });
 
-await test("nothing playing anywhere is playback null, not a failure", async () => {
+test("nothing playing anywhere is playback null, not a failure", async () => {
   const { run } = withConnect(functions, done);
   const result = await run(call(getPlayback, {}));
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { playback: null });
 });
 
-await test("playback says what plays, where, and how", async () => {
+test("playback says what plays, where, and how", async () => {
   const { run, sent } = withConnect(functions, {
     body: {
       actions: { disallows: {} },
@@ -87,7 +87,7 @@ await test("playback says what plays, where, and how", async () => {
   assert.equal(result.success.playback?.item?.uri, "spotify:track:t1");
 });
 
-await test("playing a playlist from its link sends its URI, where to start, and the device", async () => {
+test("playing a playlist from its link sends its URI, where to start, and the device", async () => {
   const { run, sent } = withConnect(functions, done);
   const result = await run(
     call(play, {
@@ -107,7 +107,7 @@ await test("playing a playlist from its link sends its URI, where to start, and 
   });
 });
 
-await test("one track plays as a list of one; resuming sends no body", async () => {
+test("one track plays as a list of one; resuming sends no body", async () => {
   const { run, sent } = withConnect(functions, done);
   await run(call(play, { uris: ["spotify:track:t1"] }));
   await run(call(play, {}));
@@ -116,7 +116,7 @@ await test("one track plays as a list of one; resuming sends no body", async () 
   assert.deepEqual(sent[1]?.query, {});
 });
 
-await test("a context and a list of tracks at once is refused before anything is sent", async () => {
+test("a context and a list of tracks at once is refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions, done);
   const result = await run(
     call(play, {
@@ -128,7 +128,7 @@ await test("a context and a list of tracks at once is refused before anything is
   assert.deepEqual(sent, []);
 });
 
-await test("the small commands each send their one request", async () => {
+test("the small commands each send their one request", async () => {
   const { run, sent } = withConnect(functions, done);
   await run(call(pause, {}));
   await run(call(next, { device_id: "d1" }));
@@ -191,14 +191,14 @@ await test("the small commands each send their one request", async () => {
   );
 });
 
-await test("a volume outside 0 to 100 is refused before anything is sent", async () => {
+test("a volume outside 0 to 100 is refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions, done);
   const result = await run(call(volume, { percent: 101 }));
   assert.equal(result._tag, "Failure");
   assert.deepEqual(sent, []);
 });
 
-await test("no active device reaches the caller with Spotify's reason", async () => {
+test("no active device reaches the caller with Spotify's reason", async () => {
   const { run } = withConnect(functions, {
     body: {
       error: {
@@ -219,7 +219,7 @@ await test("no active device reaches the caller with Spotify's reason", async ()
   );
 });
 
-await test("the queue skips what Spotify cannot show and keeps episodes", async () => {
+test("the queue skips what Spotify cannot show and keeps episodes", async () => {
   const { run } = withConnect(functions, {
     body: {
       currently_playing: track("t1"),
@@ -236,7 +236,7 @@ await test("the queue skips what Spotify cannot show and keeps episodes", async 
   assert.equal(result.success.currently_playing?.uri, "spotify:track:t1");
 });
 
-await test("a playlist where a track belongs, or a track where a context belongs, is refused before anything is sent", async () => {
+test("a playlist where a track belongs, or a track where a context belongs, is refused before anything is sent", async () => {
   const { run, sent } = withConnect(functions, done);
   const queued = await run(call(addToQueue, { uri: "spotify:playlist:p1" }));
   const started = await run(call(play, { context_uri: "spotify:track:t1" }));

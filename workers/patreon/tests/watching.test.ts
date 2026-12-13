@@ -3,7 +3,6 @@
 // from the memberships, a problem with a sign-in link where the person must act, NotOffered for
 // what needs another route, and NotPossible for what Patreon itself does not do.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   getAccount,
@@ -13,6 +12,7 @@ import {
 import type { Answer } from "connect/testing";
 import { Effect } from "effect";
 import { call, implement } from "iii-effect";
+import { test } from "vitest";
 import {
   getProgress,
   listLists,
@@ -83,7 +83,7 @@ const behindLayer = (
   return { includes, run, runOnTestClock, sent };
 };
 
-await test("patreon serves every operation the layer has", async () => {
+test("patreon serves every operation the layer has", async () => {
   const { run } = behindLayer(identity());
   const result = await run(call(listServices, {}));
   assert.ok(result._tag === "Success");
@@ -96,7 +96,7 @@ await test("patreon serves every operation the layer has", async () => {
   ]);
 });
 
-await test("subscriptions are the memberships, without ended ones, by name", async () => {
+test("subscriptions are the memberships, without ended ones, by name", async () => {
   const { run } = behindLayer(identity());
   const result = await run(call(listSubscriptions, {}));
   assert.ok(result._tag === "Success");
@@ -127,7 +127,7 @@ await test("subscriptions are the memberships, without ended ones, by name", asy
   ]);
 });
 
-await test("with the setting on, ended memberships count too", async () => {
+test("with the setting on, ended memberships count too", async () => {
   const { run } = behindLayer(identity(), { former_are_subscriptions: true });
   const result = await run(call(listSubscriptions, {}));
   assert.ok(result._tag === "Success");
@@ -137,7 +137,7 @@ await test("with the setting on, ended memberships count too", async () => {
   );
 });
 
-await test("the provider says which account it read through: the one named, or the default's name", async () => {
+test("the provider says which account it read through: the one named, or the default's name", async () => {
   const { run } = behindLayer(identity());
   const named = await run(
     call(watching.subscriptions, { account: "work", limit: 1 })
@@ -149,7 +149,7 @@ await test("the provider says which account it read through: the one named, or t
   assert.equal(fallback.success.account, "personal");
 });
 
-await test("the provider pages its subscriptions with a cursor", async () => {
+test("the provider pages its subscriptions with a cursor", async () => {
   const { run } = behindLayer(identity(), { former_are_subscriptions: true });
   const first = await run(call(watching.subscriptions, { limit: 2 }));
   assert.ok(first._tag === "Success");
@@ -168,7 +168,7 @@ await test("the provider pages its subscriptions with a cursor", async () => {
   assert.equal(wrong.failure._tag, "ServiceFailed");
 });
 
-await test("a sign-in that ended is a problem carrying the link to sign in again", async () => {
+test("a sign-in that ended is a problem carrying the link to sign in again", async () => {
   const { run } = behindLayer(
     new SignInRequired({
       account: "work",
@@ -187,7 +187,7 @@ await test("a sign-in that ended is a problem carrying the link to sign in again
   assert.match(problem?.message ?? "", /Patreon refused the sign-in/u);
 });
 
-await test("what is new and the lists are problems naming the web sessions route", async () => {
+test("what is new and the lists are problems naming the web sessions route", async () => {
   const { run, sent } = behindLayer(identity());
   const releases = await run(
     call(listReleases, { since: "2026-12-01T00:00:00Z" })
@@ -205,7 +205,7 @@ await test("what is new and the lists are problems naming the web sessions route
   assert.equal(sent.length, 0);
 });
 
-await test("progress needs another route; a watched mark is not possible at all", async () => {
+test("progress needs another route; a watched mark is not possible at all", async () => {
   const { run } = behindLayer(identity());
   const progress = await run(
     call(getProgress, { item_ids: ["p1"], service: "patreon" })
@@ -223,7 +223,7 @@ await test("progress needs another route; a watched mark is not possible at all"
   assert.match(watched.failure.reason, /no watched mark/u);
 });
 
-await test("a question with tiers slower than tiers_seconds is given up and asked again without them", async () => {
+test("a question with tiers slower than tiers_seconds is given up and asked again without them", async () => {
   // Patreon takes three seconds over the tiers; the worker waits one, then asks without them.
   // Without that limit the late answer would be taken as it came: one request, not two.
   const { includes, runOnTestClock } = behindLayer(

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   archive,
@@ -39,7 +39,7 @@ import {
   value,
 } from "./support.ts";
 
-await test("an import goes through the source; a second changes only what changed", async () => {
+test("an import goes through the source; a second changes only what changed", async () => {
   const folder = dataDir();
   offer(chats());
   const first = await value(call(importConversations, { source: SOURCE }), {
@@ -77,7 +77,7 @@ await test("an import goes through the source; a second changes only what change
   assert.equal(kept.conversations.removed, 0);
 });
 
-await test("a source that is not running is NoSource; its own failure passes through typed", async () => {
+test("a source that is not running is NoSource; its own failure passes through typed", async () => {
   const folder = dataDir();
   const none = await failure(call(importConversations, {}), {
     folder,
@@ -92,7 +92,7 @@ await test("a source that is not running is NoSource; its own failure passes thr
   assert.match(refused.message, /holds no export/u);
 });
 
-await test("an import raises on-conversations-changed with ids, and an unchanged one raises nothing", async () => {
+test("an import raises on-conversations-changed with ids, and an unchanged one raises nothing", async () => {
   const folder = dataDir();
   offer(chats());
   raised.length = 0;
@@ -145,15 +145,15 @@ const importWhileRaiseFails = async (code: string) => {
   assert.deepEqual(dispatched, ["remote"]);
 };
 
-await test("an import whose raise times out still succeeds", async () => {
+test("an import whose raise times out still succeeds", async () => {
   await importWhileRaiseFails("TIMEOUT");
 });
 
-await test("an import whose raise the engine refuses still succeeds", async () => {
+test("an import whose raise the engine refuses still succeeds", async () => {
   await importWhileRaiseFails("FORBIDDEN");
 });
 
-await test("status names each source, what it says of itself, and what the index holds", async () => {
+test("status names each source, what it says of itself, and what the index holds", async () => {
   const folder = dataDir();
   offer(chats());
   const now = await value(
@@ -179,7 +179,7 @@ await test("status names each source, what it says of itself, and what the index
   assert.equal(stopped.sources[0]?.conversations, 3);
 });
 
-await test("an action the source can do is done there and in the index; one it cannot is refused with its reason", async () => {
+test("an action the source can do is done there and in the index; one it cannot is refused with its reason", async () => {
   const folder = dataDir();
   offer(chats());
   const done = await value(
@@ -225,14 +225,14 @@ await test("an action the source can do is done there and in the index; one it c
   assert.equal(listed.total, 3);
 });
 
-await test("a batch for an import the index does not know is ImportGone", async () => {
+test("a batch for an import the index does not know is ImportGone", async () => {
   const gone = await failure(
     call(ingestAdd, { conversations: chats(), importId: "no-such-import" })
   );
   assert.equal(gone._tag, "ImportGone");
 });
 
-await test("an older import still open when a newer one begins is replaced: it can no longer remove anything", async () => {
+test("an older import still open when a newer one begins is replaced: it can no longer remove anything", async () => {
   const folder = dataDir();
   const [sourdough, taxes, puppy] = chats();
   assert.ok(
@@ -278,7 +278,7 @@ await test("an older import still open when a newer one begins is replaced: it c
   assert.equal(result.success.now.total, 3);
 });
 
-await test("the same conversation twice in one batch counts once, the first copy kept", async () => {
+test("the same conversation twice in one batch counts once, the first copy kept", async () => {
   const folder = dataDir();
   const [sourdough] = chats();
   assert.ok(sourdough !== undefined);
@@ -298,7 +298,7 @@ await test("the same conversation twice in one batch counts once, the first copy
   assert.equal(found.hits.length, 0);
 });
 
-await test("a source that fails an action for a reason of its own says so, typed", async () => {
+test("a source that fails an action for a reason of its own says so, typed", async () => {
   const folder = dataDir();
   offer(chats());
   const refused = await failure(
@@ -312,7 +312,7 @@ await test("a source that fails an action for a reason of its own says so, typed
   assert.match(refused.message, /refused the title/u);
 });
 
-await test("share with a source that cannot share fails as that source says, before asking the person", async () => {
+test("share with a source that cannot share fails as that source says, before asking the person", async () => {
   const folder = dataDir();
   offer(chats());
   shared.length = 0;
@@ -332,7 +332,7 @@ await test("share with a source that cannot share fails as that source says, bef
   }
 });
 
-await test("share waits for the person: even a source that can share is never asked to", async () => {
+test("share waits for the person: even a source that can share is never asked to", async () => {
   const folder = dataDir();
   offer(chats());
   shared.length = 0;
@@ -348,7 +348,7 @@ await test("share waits for the person: even a source that can share is never as
   assert.deepEqual(shared, []);
 });
 
-await test("every other action in the assistant refuses with the route that could do it", async () => {
+test("every other action in the assistant refuses with the route that could do it", async () => {
   const folder = dataDir();
   offer(chats());
   await value(call(importConversations, { source: SOURCE }), { folder });

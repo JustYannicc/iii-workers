@@ -2,9 +2,9 @@
 // layer's shapes, and how the backfill walks back through history. tests/pass.test.ts has the
 // recent days read again and declared whole.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import type { HealthRecord } from "health/contracts";
+import { test } from "vitest";
 
 import {
   activeZoneMinutes,
@@ -67,7 +67,7 @@ const everything = async () => {
   return output.records;
 };
 
-await test("steps keep their origin, Apple Health's apart from the Fitbit's, and a minute without a count is 0", async () => {
+test("steps keep their origin, Apple Health's apart from the Fitbit's, and a minute without a count is 0", async () => {
   const records = await everything();
   assert.deepEqual(
     valuesOf(records, "steps").toSorted((a, b) => a - b),
@@ -85,7 +85,7 @@ await test("steps keep their origin, Apple Health's apart from the Fitbit's, and
   assert.notEqual(fitbit.key, apple.key);
 });
 
-await test("a day read whole gets the wear time of each wearable: its minutes of steps, with or without a count", async () => {
+test("a day read whole gets the wear time of each wearable: its minutes of steps, with or without a count", async () => {
   const { output } = await pulled(
     {
       points: {
@@ -119,7 +119,7 @@ await test("a day read whole gets the wear time of each wearable: its minutes of
   );
 });
 
-await test("days whose steps took more than one answer get no wear time", async () => {
+test("days whose steps took more than one answer get no wear time", async () => {
   const many = Array.from({ length: 150 }, (_, minute) =>
     steps(
       new Date(Date.parse(at(1, "06:00:00")) + minute * 60_000)
@@ -144,7 +144,7 @@ await test("days whose steps took more than one answer get no wear time", async 
   assert.deepEqual(valuesOf(whole.output.records, "wear_time"), [150]);
 });
 
-await test("samples come in the kind's own unit with their offset", async () => {
+test("samples come in the kind's own unit with their offset", async () => {
   const records = await everything();
   assert.deepEqual(
     { ...sampleOf(records, "weight"), key: undefined },
@@ -173,7 +173,7 @@ await test("samples come in the kind's own unit with their offset", async () => 
   );
 });
 
-await test("daily values come as the day's own records", async () => {
+test("daily values come as the day's own records", async () => {
   const records = await everything();
   assert.deepEqual(
     ofKind(records, "resting_heart_rate").map((each) => ({
@@ -197,7 +197,7 @@ await test("daily values come as the day's own records", async () => {
   ]);
 });
 
-await test("a night keeps its stages, seconds per stage and Google's own numbers", async () => {
+test("a night keeps its stages, seconds per stage and Google's own numbers", async () => {
   const { output } = await pulled(
     { points: { sleep: recent.sleep } },
     undefined,
@@ -225,7 +225,7 @@ await test("a night keeps its stages, seconds per stage and Google's own numbers
   assert.equal(night.details?.["stagesSummary.DEEP.count"], 10);
 });
 
-await test("a night across a time-zone change keeps the offset of the day it ended on", async () => {
+test("a night across a time-zone change keeps the offset of the day it ended on", async () => {
   const night = sleep("1", at(2, "20:57:30"), FITBIT_AIR, "-18000s");
   night.sleep.interval.endUtcOffset = "3600s";
   const { output } = await pulled({ points: { sleep: [night] } }, undefined, {
@@ -236,7 +236,7 @@ await test("a night across a time-zone change keeps the offset of the day it end
   assert.equal(kept.offset, 60);
 });
 
-await test("an exercise becomes a workout in metres and kilocalories", async () => {
+test("an exercise becomes a workout in metres and kilocalories", async () => {
   const { output } = await pulled(
     { points: { exercise: recent.exercise } },
     undefined,
@@ -259,7 +259,7 @@ await test("an exercise becomes a workout in metres and kilocalories", async () 
   });
 });
 
-await test("backfill walks back through history, skips empty months and ends with more false", async () => {
+test("backfill walks back through history, skips empty months and ends with more false", async () => {
   const data = {
     points: {
       ...recent,
@@ -326,7 +326,7 @@ await test("backfill walks back through history, skips empty months and ends wit
   assert.ok((again.output.complete ?? []).length > 0);
 });
 
-await test("a page of history with no points but a page token is read on", async () => {
+test("a page of history with no points but a page token is read on", async () => {
   const data = { points: { steps: [steps(at(100, "12:00:00"), 5000)] } };
   // Google may answer a filtered page empty and still have more: AIP-158 allows it.
   const { outputs } = await drain(data, {
@@ -347,7 +347,7 @@ await test("a page of history with no points but a page token is read on", async
   );
 });
 
-await test("history stops at the backfillFrom setting", async () => {
+test("history stops at the backfillFrom setting", async () => {
   const data = {
     points: {
       steps: [steps(at(40, "12:00:00"), 10), steps(at(400, "12:00:00"), 20)],
@@ -391,7 +391,7 @@ await test("history stops at the backfillFrom setting", async () => {
   );
 });
 
-await test("an unreadable cursor starts again from the beginning", async () => {
+test("an unreadable cursor starts again from the beginning", async () => {
   const { output } = await pulled(
     { points: { weight: recent.weight } },
     "not a cursor",
@@ -414,7 +414,7 @@ const minutes = (
     )
   );
 
-await test("a day with more points than a page is read on with Google's page token", async () => {
+test("a day with more points than a page is read on with Google's page token", async () => {
   const data = {
     points: {
       "heart-rate": minutes(10, 250, (moment, index) =>

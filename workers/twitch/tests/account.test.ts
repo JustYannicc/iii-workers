@@ -1,9 +1,9 @@
 // Blocks, chat colour, emotes and the bio against a stand-in connect: what is sent, what comes back, and
 // that a sign-in without the scope is never sent to Twitch.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   getChatColor,
@@ -21,7 +21,7 @@ import { fromSession, gate, ok, twitch, VIEWER } from "./fixtures.ts";
 
 const noContent = { body: null, status: 204 };
 
-await test("the person's blocks are listed as their own, and blocking and unblocking go to Twitch", async () => {
+test("the person's blocks are listed as their own, and blocking and unblocking go to Twitch", async () => {
   const { run, sent } = twitch((request) =>
     request.method === "GET"
       ? ok({
@@ -54,7 +54,7 @@ await test("the person's blocks are listed as their own, and blocking and unbloc
   );
 });
 
-await test("the chat colour is read for the person and set as a hex code; a colour that is neither Twitch's name nor a hex code is refused before it is sent", async () => {
+test("the chat colour is read for the person and set as a hex code; a colour that is neither Twitch's name nor a hex code is refused before it is sent", async () => {
   const { run, sent } = twitch((request) =>
     request.method === "GET"
       ? ok({ data: [{ color: "#9146FF", user_id: VIEWER }] })
@@ -80,7 +80,7 @@ await test("the chat colour is read for the person and set as a hex code; a colo
   assert.equal(sent.length, 2);
 });
 
-await test("the person's emotes come with what to type and a picture", async () => {
+test("the person's emotes come with what to type and a picture", async () => {
   const { run, sent } = twitch(() =>
     ok({
       data: [
@@ -114,7 +114,7 @@ await test("the person's emotes come with what to type and a picture", async () 
   ]);
 });
 
-await test("without their scopes, blocks and emotes ask for a new sign-in and send nothing", async () => {
+test("without their scopes, blocks and emotes ask for a new sign-in and send nothing", async () => {
   const { run, sent } = twitch(() => ok({ data: [] }), {
     scopes: ["user:read:follows"],
   });
@@ -131,7 +131,7 @@ await test("without their scopes, blocks and emotes ask for a new sign-in and se
   assert.equal(sent.length, 0);
 });
 
-await test("the bio is set on the person's exact approval, once; an empty one clears it", async () => {
+test("the bio is set on the person's exact approval, once; an empty one clears it", async () => {
   gate.clear();
   const { run, sent } = twitch((request) =>
     ok({ data: [{ description: request.query?.description ?? "" }] })
@@ -182,7 +182,7 @@ await test("the bio is set on the person's exact approval, once; an empty one cl
   );
 });
 
-await test("without its scope, an approved bio asks for a new sign-in and sends nothing", async () => {
+test("without its scope, an approved bio asks for a new sign-in and sends nothing", async () => {
   gate.clear();
   const { run, sent } = twitch(() => ok({ data: [] }), {
     scopes: ["user:read:follows"],

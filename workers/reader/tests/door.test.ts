@@ -1,11 +1,11 @@
 // What web::fetch gets back when it asks the reader: its own envelope, a timeout that says to call
 // again, or a pass back to its plain fetch. Stand-ins for the workers and tools behind it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import type { TestContext } from "node:test";
 
 import { Deferred, Effect } from "effect";
 import { MediaFailed } from "media/contracts";
+import { test } from "vitest";
+import type { TestContext } from "vitest";
 
 import type { Read } from "../src/contracts.ts";
 import { byteWindow, waitSecondsFor } from "../src/door.ts";
@@ -53,7 +53,7 @@ const passed = (answer: Answer) => {
 const VIDEO = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
 const article = () => Effect.succeed(page(html(prose(300))));
 
-await test("a page comes back as web::fetch's envelope, the text under its title and source", async (t) => {
+test("a page comes back as web::fetch's envelope, the text under its title and source", async (t) => {
   const world = await makeDoorWorld(t, { fetch: article });
   const read = envelope(await world.askWeb({ url: "https://example.org/a" }));
   assert.equal(read.status, 200);
@@ -68,7 +68,7 @@ await test("a page comes back as web::fetch's envelope, the text under its title
   assert.match(read.body, /word0 word1/u);
 });
 
-await test("a PDF comes back as its text", async (t) => {
+test("a PDF comes back as its text", async (t) => {
   const world = await makeDoorWorld(t, {
     fetch: () =>
       Effect.succeed(page("%PDF-1.5 ...", { contentType: "application/pdf" })),
@@ -80,7 +80,7 @@ await test("a PDF comes back as its text", async (t) => {
   assert.match(read.body, /Its text\./u);
 });
 
-await test("a video comes back as its transcript", async (t) => {
+test("a video comes back as its transcript", async (t) => {
   const world = await makeDoorWorld(t, {
     media: () => Effect.succeed(transcribed()),
   });
@@ -91,7 +91,7 @@ await test("a video comes back as its transcript", async (t) => {
   assert.match(read.body, /\[0:01\] here we are/u);
 });
 
-await test("an office file or e-book comes back as its text", async (t) => {
+test("an office file or e-book comes back as its text", async (t) => {
   const world = await makeDoorWorld(t, {
     fetch: () =>
       Effect.succeed(
@@ -108,7 +108,7 @@ await test("an office file or e-book comes back as its text", async (t) => {
   assert.match(read.body, /Its text\./u);
 });
 
-await test("a page drawn by its scripts comes back as the browser rendered it", async (t) => {
+test("a page drawn by its scripts comes back as the browser rendered it", async (t) => {
   const world = await makeDoorWorld(t, {
     fetch: () => Effect.succeed(page(html("<p>Loading</p>"))),
     render: (url) =>
@@ -119,7 +119,7 @@ await test("a page drawn by its scripts comes back as the browser rendered it", 
   assert.equal(world.calls.render, 1);
 });
 
-await test("plain text comes back as it is", async (t) => {
+test("plain text comes back as it is", async (t) => {
   const world = await makeDoorWorld(t, {
     fetch: () =>
       Effect.succeed(page("line one\nline two", { contentType: "text/plain" })),
@@ -130,7 +130,7 @@ await test("plain text comes back as it is", async (t) => {
   assert.match(read.body, /line one\nline two/u);
 });
 
-await test("a post on X comes back with who wrote it and its words", async (t) => {
+test("a post on X comes back with who wrote it and its words", async (t) => {
   const world = await makeDoorWorld(t, {
     fetch: (url) =>
       url.startsWith("https://api.fxtwitter.com/")
@@ -158,7 +158,7 @@ await test("a post on X comes back with who wrote it and its words", async (t) =
   assert.match(read.body, /jack \(@jack\)/u);
 });
 
-await test("a link that redirects says where it came from", async (t) => {
+test("a link that redirects says where it came from", async (t) => {
   const world = await makeDoorWorld(t, {
     fetch: (url) =>
       url.endsWith("/old")
@@ -171,7 +171,7 @@ await test("a link that redirects says where it came from", async (t) => {
   assert.match(read.body, /— https:\/\/example\.org\/new/u);
 });
 
-await test("a link that redirects twice lists every address on the way, as web does", async (t) => {
+test("a link that redirects twice lists every address on the way, as web does", async (t) => {
   const world = await makeDoorWorld(t, {
     fetch: (url) => {
       if (url.endsWith("/old")) {
@@ -190,13 +190,13 @@ await test("a link that redirects twice lists every address on the way, as web d
   assert.equal(read.final_url, "https://example.org/new");
 });
 
-await test("plain text is web's to serve: a request for it is passed back", async (t) => {
+test("plain text is web's to serve: a request for it is passed back", async (t) => {
   const world = await makeDoorWorld(t, { fetch: article });
   passed(await world.askWeb({ format: "text", url: "https://example.org/a" }));
   assert.deepEqual(world.calls.fetched, []);
 });
 
-await test("a video the media worker cannot read here says so, and what reads it, rather than passing", async (t) => {
+test("a video the media worker cannot read here says so, and what reads it, rather than passing", async (t) => {
   const world = await makeDoorWorld(t, {
     media: () =>
       Effect.fail(
@@ -235,7 +235,7 @@ await test("a video the media worker cannot read here says so, and what reads it
   passed(await gone.askWeb({ url: "https://example.org/gone" }));
 });
 
-await test("past the first window, a link read before and unreadable now is an error; one never read is passed", async (t) => {
+test("past the first window, a link read before and unreadable now is an error; one never read is passed", async (t) => {
   const url = "https://example.org/served-then-gone";
   // The reader reads it, and gives web its first window.
   const before = await makeDoorWorld(t, { fetch: article });
@@ -263,7 +263,7 @@ await test("past the first window, a link read before and unreadable now is an e
   );
 });
 
-await test("past the first window, a page read again since is an error, and a note stays the note", async (t) => {
+test("past the first window, a page read again since is an error, and a note stays the note", async (t) => {
   const url = "https://example.org/read-again";
   const kept = new Map<string, Kept>();
   const first = await makeDoorWorld(t, { fetch: article, kept });
@@ -313,7 +313,7 @@ await test("past the first window, a page read again since is an error, and a no
   assert.equal(up.calls.media.length, 0);
 });
 
-await test("a byte window is cut on characters, as web cuts its own, and always moves on", () => {
+test("a byte window is cut on characters, as web cuts its own, and always moves on", () => {
   assert.deepEqual(byteWindow("aé字😀", 0, 3, false), { next: 3, part: "aé" });
   assert.deepEqual(byteWindow("aé字😀", 1, 1, false), { next: 3, part: "é" });
   assert.deepEqual(byteWindow("aé字😀", 2, 4, false), { next: 6, part: "字" });
@@ -331,7 +331,7 @@ await test("a byte window is cut on characters, as web cuts its own, and always 
   });
 });
 
-await test("the text is held to max_bytes, note and all, and says it was cut", async (t) => {
+test("the text is held to max_bytes, note and all, and says it was cut", async (t) => {
   const world = await makeDoorWorld(t, {
     fetch: (url) =>
       Effect.succeed(
@@ -364,7 +364,7 @@ await test("the text is held to max_bytes, note and all, and says it was cut", a
   }
 });
 
-await test("with offset, the text comes in windows of at most max_bytes, each moving on, the heading above the first", async (t) => {
+test("with offset, the text comes in windows of at most max_bytes, each moving on, the heading above the first", async (t) => {
   const world = await makeDoorWorld(t, {
     fetch: () =>
       Effect.succeed(
@@ -410,7 +410,7 @@ await test("with offset, the text comes in windows of at most max_bytes, each mo
   assert.equal(past.next_offset, null);
 });
 
-await test("with offset, a text that fits comes whole in one window, its last short line included", async (t) => {
+test("with offset, a text that fits comes whole in one window, its last short line included", async (t) => {
   const world = await makeDoorWorld(t, {
     fetch: () =>
       Effect.succeed(
@@ -425,7 +425,7 @@ await test("with offset, a text that fits comes whole in one window, its last sh
   assert.equal(read.bytes_truncated, false);
 });
 
-await test("a payload as web forwards it, nulls and all, is read", async (t) => {
+test("a payload as web forwards it, nulls and all, is read", async (t) => {
   const world = await makeDoorWorld(t, { fetch: article });
   const read = envelope(
     await world.askWeb({
@@ -443,7 +443,7 @@ await test("a payload as web forwards it, nulls and all, is read", async (t) => 
   assert.match(read.body, /word0/u);
 });
 
-await test("what web serves itself is passed back without fetching anything", async (t) => {
+test("what web serves itself is passed back without fetching anything", async (t) => {
   const world = await makeDoorWorld(t, { fetch: article });
   const answers = await Promise.all(
     [
@@ -464,7 +464,7 @@ await test("what web serves itself is passed back without fetching anything", as
   assert.deepEqual(world.calls.fetched, []);
 });
 
-await test("a link the reader cannot read is passed back to web's plain fetch", async (t) => {
+test("a link the reader cannot read is passed back to web's plain fetch", async (t) => {
   const world = await makeDoorWorld(t, {
     fetch: () => Effect.succeed(page(html(prose(300)), { status: 404 })),
     render: (url) =>
@@ -473,7 +473,7 @@ await test("a link the reader cannot read is passed back to web's plain fetch", 
   passed(await world.askWeb({ url: "https://example.org/gone" }));
 });
 
-await test("a read longer than the caller's time is a timeout that says to call again, and the next call gets the text", async (t) => {
+test("a read longer than the caller's time is a timeout that says to call again, and the next call gets the text", async (t) => {
   const held = Effect.runSync(Deferred.make<null>());
   const world = await makeDoorWorld(t, {
     fetch: () => Deferred.await(held).pipe(Effect.as(page(html(prose(300))))),
@@ -497,7 +497,7 @@ await test("a read longer than the caller's time is a timeout that says to call 
   assert.equal(world.calls.fetched.length, 1);
 });
 
-await test("nothing the page says goes into the wide events, the call's own among them", async (t) => {
+test("nothing the page says goes into the wide events, the call's own among them", async (t) => {
   const world = await makeDoorWorld(t, { fetch: article });
   envelope(await world.askWeb({ url: "https://example.org/a" }));
   const call = world.calls.events.find(
@@ -509,19 +509,19 @@ await test("nothing the page says goes into the wide events, the call's own amon
   assert.doesNotMatch(events, /A page/u);
 });
 
-await test("the wait leaves time for the answer to travel back", () => {
+test("the wait leaves time for the answer to travel back", () => {
   assert.equal(waitSecondsFor(30_000), 27);
   assert.equal(waitSecondsFor(2000), 1);
   assert.equal(waitSecondsFor(500), 0.5);
 });
 
-await test("only web hands links to the door: another caller is passed back", async (t) => {
+test("only web hands links to the door: another caller is passed back", async (t) => {
   const world = await makeDoorWorld(t, { callerName: "agent", fetch: article });
   passed(await world.askWeb({ url: "https://example.org/a" }));
   assert.deepEqual(world.calls.fetched, []);
 });
 
-await test("a request whose caller the engine does not name is passed back", async (t) => {
+test("a request whose caller the engine does not name is passed back", async (t) => {
   const world = await makeDoorWorld(t, { fetch: article });
   assert.deepEqual(
     await world.askDoorUnnamed({
@@ -534,7 +534,7 @@ await test("a request whose caller the engine does not name is passed back", asy
   assert.deepEqual(world.calls.fetched, []);
 });
 
-await test("a reader whose host may open private addresses reads nothing through the door", async (t) => {
+test("a reader whose host may open private addresses reads nothing through the door", async (t) => {
   const world = await makeDoorWorld(t, {
     fetch: article,
     host: { allowPrivateAddresses: true },
@@ -543,7 +543,7 @@ await test("a reader whose host may open private addresses reads nothing through
   assert.deepEqual(world.calls.fetched, []);
 });
 
-await test("through the door the media worker is asked to be as strict as the reader", async (t) => {
+test("through the door the media worker is asked to be as strict as the reader", async (t) => {
   const world = await makeDoorWorld(t, {
     media: () => Effect.succeed(transcribed()),
   });
@@ -557,7 +557,7 @@ const SOMEWHERE = "http://203.0.113.7";
 // check-public: allow-next-line a loopback address, every machine's own
 const LOOPBACK = "http://127.0.0.1/admin";
 
-await test("a link that redirects to this host is not read through the door", async (t) => {
+test("a link that redirects to this host is not read through the door", async (t) => {
   const world = await makeDoorWorld(t, {
     fetch: () => Effect.succeed(redirect(LOOPBACK)),
   });

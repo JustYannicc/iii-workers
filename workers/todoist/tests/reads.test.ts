@@ -2,11 +2,11 @@
 // what they ask connect for, and what they make of Todoist's answer. No engine and no Todoist.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "node:test";
 
 import { withConnect as connectStandIn } from "connect/testing";
 import type { Answer } from "connect/testing";
 import { call, serve } from "iii-effect";
+import { test } from "vitest";
 
 import {
   listCompletedTasks,
@@ -63,7 +63,7 @@ const DONE = {
   updated_at: "2026-12-03T17:12:00Z",
 };
 
-await test("listing sections of one project asks for that project and keeps the contract's fields", async () => {
+test("listing sections of one project asks for that project and keeps the contract's fields", async () => {
   const { run, sent } = withConnect({
     body: { next_cursor: null, results: [SECTION] },
     status: 200,
@@ -97,7 +97,7 @@ await test("listing sections of one project asks for that project and keeps the 
   });
 });
 
-await test("listing labels passes the cursor on and hands the next one back", async () => {
+test("listing labels passes the cursor on and hands the next one back", async () => {
   const { run, sent } = withConnect({
     body: { next_cursor: "c3", results: [LABEL] },
     status: 200,
@@ -120,7 +120,7 @@ await test("listing labels passes the cursor on and hands the next one back", as
   });
 });
 
-await test("completed tasks are asked for by completion date, with the filter under Todoist's name", async () => {
+test("completed tasks are asked for by completion date, with the filter under Todoist's name", async () => {
   const { run, sent } = withConnect({
     body: { items: [DONE], next_cursor: "c2" },
     status: 200,
@@ -151,7 +151,7 @@ await test("completed tasks are asked for by completion date, with the filter un
   assert.deepEqual(result.success, { next_cursor: "c2", tasks: [task] });
 });
 
-await test("the last page of completed tasks, which leaves next_cursor out, ends with null", async () => {
+test("the last page of completed tasks, which leaves next_cursor out, ends with null", async () => {
   const { run } = withConnect({ body: {}, status: 200 });
   const result = await run(
     call(listCompletedTasks, {
@@ -163,7 +163,7 @@ await test("the last page of completed tasks, which leaves next_cursor out, ends
   assert.deepEqual(result.success, { next_cursor: null, tasks: [] });
 });
 
-await test("a bare day for since or until is refused before anything is sent", async () => {
+test("a bare day for since or until is refused before anything is sent", async () => {
   const { run, sent } = withConnect({ body: {}, status: 200 });
   const result = await run(
     call(listCompletedTasks, {
@@ -175,7 +175,7 @@ await test("a bare day for since or until is refused before anything is sent", a
   assert.deepEqual(sent, []);
 });
 
-await test("exactly the functions that change nothing are read-only, and only those are open to agents", async () => {
+test("exactly the functions that change nothing are read-only, and only those are open to agents", async () => {
   const exported: readonly unknown[] = Object.values(
     await import("../src/contracts.ts")
   );

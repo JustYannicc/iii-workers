@@ -1,9 +1,9 @@
 // The worker's own functions on connect's stand-in: search, videos and their rating, playlists,
 // subscribing, and the history only another route reaches.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { call } from "iii-effect";
+import { test } from "vitest";
 
 import {
   createPlaylist,
@@ -36,7 +36,7 @@ import {
 /** A call as the agent harness releases it, in the session the person allowed it in. */
 const fromSession = { metadata: { __harness_session: "s_1" } };
 
-await test("search asks for videos, the setting's number unless given, and fills in their length", async () => {
+test("search asks for videos, the setting's number unless given, and fills in their length", async () => {
   const { run, sent } = standIn((request) =>
     resourceOf(request) === "search"
       ? ok(
@@ -62,7 +62,7 @@ await test("search asks for videos, the setting's number unless given, and fills
   );
 });
 
-await test("videos come with how the person rated each", async () => {
+test("videos come with how the person rated each", async () => {
   const { run } = standIn((request) =>
     resourceOf(request) === "videos/getRating"
       ? ok({
@@ -82,7 +82,7 @@ await test("videos come with how the person rated each", async () => {
   );
 });
 
-await test("rating sends videos.rate as YouTube (changes), once the person allowed it", async () => {
+test("rating sends videos.rate as YouTube (changes), once the person allowed it", async () => {
   const { approvals, run, sent } = standIn((request) =>
     request.method === "GET"
       ? ok(page([{ id: "v1", snippet: { title: "Mine" } }]))
@@ -107,7 +107,7 @@ await test("rating sends videos.rate as YouTube (changes), once the person allow
   ]);
 });
 
-await test("a playlist is made private unless told otherwise", async () => {
+test("a playlist is made private unless told otherwise", async () => {
   const { checks, run, sent } = standIn(ok(playlist("PLnew", 0)));
   const made = success(await run(call(createPlaylist, { title: "Later" })));
   assert.equal(checks.length, 1, "the channel is checked first");
@@ -118,7 +118,7 @@ await test("a playlist is made private unless told otherwise", async () => {
   assert.equal(made.id, "PLnew");
 });
 
-await test("renaming a playlist keeps its description, tags, language and privacy", async () => {
+test("renaming a playlist keeps its description, tags, language and privacy", async () => {
   const current = {
     ...playlist("PL1"),
     snippet: {
@@ -150,7 +150,7 @@ await test("renaming a playlist keeps its description, tags, language and privac
   assert.equal(renamed.name, "New");
 });
 
-await test("renaming a playlist YouTube does not find is a 404, and nothing is sent", async () => {
+test("renaming a playlist YouTube does not find is a 404, and nothing is sent", async () => {
   const { run, sent } = standIn(ok(page([])));
   const result = await run(call(updatePlaylist, { id: "PLx", title: "New" }));
   assert.ok(
@@ -160,7 +160,7 @@ await test("renaming a playlist YouTube does not find is a 404, and nothing is s
   assert.equal(sent.length, 1);
 });
 
-await test("deleting a playlist sends one DELETE", async () => {
+test("deleting a playlist sends one DELETE", async () => {
   const { run, sent } = standIn(noContent);
   success(await run(call(deletePlaylist, { id: "PL1" })));
   assert.deepEqual(
@@ -169,7 +169,7 @@ await test("deleting a playlist sends one DELETE", async () => {
   );
 });
 
-await test("subscribing and unsubscribing are by channel; unsubscribing finds the subscription first", async () => {
+test("subscribing and unsubscribing are by channel; unsubscribing finds the subscription first", async () => {
   const { approvals, checks, run, sent } = standIn((request) => {
     if (request.method === "DELETE") {
       return noContent;
@@ -202,7 +202,7 @@ await test("subscribing and unsubscribing are by channel; unsubscribing finds th
   assert.deepEqual(sent[1]?.query, { id: "sub-UCa" });
 });
 
-await test("removing from the history refuses with the web session route", async () => {
+test("removing from the history refuses with the web session route", async () => {
   const { run, sent } = standIn(ok({}));
   const result = await run(call(removeFromHistory, { id: "v1" }));
   assert.ok(result._tag === "Failure" && result.failure instanceof NotOffered);
@@ -210,7 +210,7 @@ await test("removing from the history refuses with the web session route", async
   assert.deepEqual(sent, []);
 });
 
-await test("making a playlist or subscribing without a YouTube channel fails before any change is sent", async () => {
+test("making a playlist or subscribing without a YouTube channel fails before any change is sent", async () => {
   const { approvals, checks, run, sent } = standIn(
     ok(page([])),
     {},
@@ -229,7 +229,7 @@ await test("making a playlist or subscribing without a YouTube channel fails bef
   assert.deepEqual(sent, []);
 });
 
-await test("without a YouTube channel no change of a playlist or subscription is sent", async () => {
+test("without a YouTube channel no change of a playlist or subscription is sent", async () => {
   // Every read answers as if the thing were there, so only the channel check stops the change.
   const { checks, run, sent } = standIn(
     (request) =>
@@ -255,7 +255,7 @@ await test("without a YouTube channel no change of a playlist or subscription is
   );
 });
 
-await test("renaming a playlist sends its translations back, so YouTube keeps them", async () => {
+test("renaming a playlist sends its translations back, so YouTube keeps them", async () => {
   const localizations = { de: { description: "Später", title: "Später" } };
   const current = {
     ...playlist("PL1"),

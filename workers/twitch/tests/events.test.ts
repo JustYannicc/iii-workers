@@ -4,16 +4,16 @@
 // asks again. The loop's own guarantees are changes()'s, tested in iii-effect-adapters; here only
 // enough of them to show the events go through it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Effect } from "effect";
+import { test } from "vitest";
 
 import { harness, liveAt, pastBroadcast } from "./events-harness.ts";
 import { alpha, beta, video } from "./fixtures.ts";
 
 const MINUTE = 60_000;
 
-await test("the first look raises nothing; a channel going live raises on-live once, and going live again raises it again, every raise through the engine", async () => {
+test("the first look raises nothing; a channel going live raises on-live once, and going live again raises it again, every raise through the engine", async () => {
   const { engine, look, run, world } = harness();
   const result = await run(
     Effect.gen(function* looking() {
@@ -47,7 +47,7 @@ await test("the first look raises nothing; a channel going live raises on-live o
   assert.deepEqual(engine.dispatches, ["remote", "remote"]);
 });
 
-await test("a past broadcast is raised once its stream is over and ten minutes have passed, never while it records, under the account's label in connect", async () => {
+test("a past broadcast is raised once its stream is over and ten minutes have passed, never while it records, under the account's label in connect", async () => {
   const { engine, look, run, world } = harness();
   const started = world.now - 30 * MINUTE;
   const result = await run(
@@ -107,7 +107,7 @@ await test("a past broadcast is raised once its stream is over and ten minutes h
   assert.ok(!said.includes('"1000"'), said);
 });
 
-await test("a walk kept younger than release_cache_seconds answers the look without asking Twitch", async () => {
+test("a walk kept younger than release_cache_seconds answers the look without asking Twitch", async () => {
   const { engine, look, run, sent, world } = harness({
     release_cache_seconds: 300,
   });
@@ -131,7 +131,7 @@ await test("a walk kept younger than release_cache_seconds answers the look with
   assert.deepEqual(engine.raised, ["twitch::on-live s1"]);
 });
 
-await test("at Twitch's limit the poll fails until Ratelimit-Reset, and while the account is held it asks Twitch nothing", async () => {
+test("at Twitch's limit the poll fails until Ratelimit-Reset, and while the account is held it asks Twitch nothing", async () => {
   const { look, run, sent, world } = harness();
   const result = await run(
     Effect.gen(function* limited() {
@@ -153,7 +153,7 @@ await test("at Twitch's limit the poll fails until Ratelimit-Reset, and while th
   assert.equal(still, asked);
 });
 
-await test("a held cursor asked again finds the same changes under the same ids, plus what happened since", async () => {
+test("a held cursor asked again finds the same changes under the same ids, plus what happened since", async () => {
   const { engine, look, run, world } = harness();
   const result = await run(
     Effect.gen(function* holding() {
@@ -197,7 +197,7 @@ await test("a held cursor asked again finds the same changes under the same ids,
   });
 });
 
-await test("a held look asked again within half a minute gets the same answer without reading Twitch", async () => {
+test("a held look asked again within half a minute gets the same answer without reading Twitch", async () => {
   const { engine, look, run, sent, world } = harness();
   const result = await run(
     Effect.gen(function* soon() {
@@ -215,7 +215,7 @@ await test("a held look asked again within half a minute gets the same answer wi
   assert.equal(engine.tries["twitch:work:live:s1"], 2);
 });
 
-await test("a raise that may have landed is raised again under the same id, and given up after event_attempts, said with its id", async () => {
+test("a raise that may have landed is raised again under the same id, and given up after event_attempts, said with its id", async () => {
   const { engine, look, run, world } = harness({ event_attempts: 2 });
   const result = await run(
     Effect.gen(function* timingOut() {
@@ -239,7 +239,7 @@ await test("a raise that may have landed is raised again under the same id, and 
   assert.deepEqual(engine.raised, []);
 });
 
-await test("while nothing observes, nothing is looked at; the first subscriber back gets what went live meanwhile", async () => {
+test("while nothing observes, nothing is looked at; the first subscriber back gets what went live meanwhile", async () => {
   const { engine, look, run, sent, world } = harness();
   const result = await run(
     Effect.gen(function* away() {

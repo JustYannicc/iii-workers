@@ -1,7 +1,6 @@
 // google-sheets::spreadsheets::* on a test worker: what a spreadsheet is, and the read that asks every
 // account, with connect's request and account list standing in.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { listAccounts, request } from "connect/contracts";
 import type { Account } from "connect/contracts";
@@ -10,6 +9,7 @@ import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
+import { test } from "vitest";
 
 import {
   getSpreadsheet,
@@ -72,7 +72,7 @@ const TABS = [
   },
 ];
 
-await test("a spreadsheet is asked for without its cells and answered with its tabs and named ranges", async () => {
+test("a spreadsheet is asked for without its cells and answered with its tabs and named ranges", async () => {
   const { run, sent } = withConnect(functions(), {
     body: SPREADSHEET,
     status: 200,
@@ -192,7 +192,7 @@ const fanOut = async (answer: (sent: Sent) => Answer, range?: string) => {
 const valuesAsked = (sent: readonly Sent[]) =>
   sent.filter((each) => each.path.includes("/values/"));
 
-await test("without an account, read finds the accounts that can open the spreadsheet and lists the others", async () => {
+test("without an account, read finds the accounts that can open the spreadsheet and lists the others", async () => {
   const { event, result, sent } = await fanOut(
     google(["work"]),
     "Sheet1!A1:B10"
@@ -235,7 +235,7 @@ await test("without an account, read finds the accounts that can open the spread
   }
 });
 
-await test("a spreadsheet every account can open is read once, as the first of them", async () => {
+test("a spreadsheet every account can open is read once, as the first of them", async () => {
   const { result, sent } = await fanOut(
     google(["personal", "work"]),
     "Sheet1!A1:B10"
@@ -250,7 +250,7 @@ await test("a spreadsheet every account can open is read once, as the first of t
   );
 });
 
-await test("a range Google cannot read is the caller's failure, not an account missed", async () => {
+test("a range Google cannot read is the caller's failure, not an account missed", async () => {
   const { result } = await fanOut(
     google(["work"], {
       body: {
@@ -266,7 +266,7 @@ await test("a range Google cannot read is the caller's failure, not an account m
   assert.match(result.failure.message, /HTTP 400/u);
 });
 
-await test("a named account is the only one asked, and no range means no values", async () => {
+test("a named account is the only one asked, and no range means no values", async () => {
   const { run, sent } = withConnect(functions(), {
     body: SPREADSHEET,
     status: 200,
