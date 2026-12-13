@@ -19,6 +19,7 @@ import type {
   ProviderContracts,
 } from "./contracts/provider.ts";
 import type { Change, Device, State, Target } from "./contracts/shapes.ts";
+import { HomeMachine } from "./machine.ts";
 import { settings } from "./settings.ts";
 
 export const listFunctions = defineFunction({
@@ -32,7 +33,7 @@ export const listFunctions = defineFunction({
   }),
 });
 
-/** Every backend on the engine and the operations it serves, by name. */
+/** Every worker on the engine that serves the backend contract, and the operations it serves. */
 export const offered = call(listFunctions, { include_internal: true }).pipe(
   Effect.map(({ functions }) => {
     const byBackend = new Map<string, Set<Operation>>();
@@ -129,41 +130,60 @@ export const ask = <A, E extends BackendFailure | CallFailed, R>(
     );
   });
 
-/** Every backend with what it says about itself. */
+/** Every backend with what it says about itself; one the machine does not name is never asked. */
 const discover = Effect.gen(function* listBackends() {
   const byBackend = yield* offered;
+  const { backends: named } = yield* HomeMachine;
   return yield* Effect.forEach(
     [...byBackend.keys()].toSorted(),
     (backend) =>
-      ask(backend, (contracts) => call(contracts.info, {})).pipe(
-        Effect.map((info): BackendInfo => ({
-          backend,
-          connected: info.connected,
-          contract: info.contract,
-          entities: info.entities,
-          reason:
-            info.contract === CONTRACT
-              ? info.reason
-              : `serves contract ${info.contract}; this layer speaks ${CONTRACT}`,
-          usable: info.contract === CONTRACT && info.connected,
-          version: info.version,
-        })),
-        Effect.catch(
-          (error: Unavailable | NotFound | Refused | BackendFailed) =>
-            Effect.succeed<BackendInfo>({
-              backend,
-              connected: false,
-              contract: null,
-              entities: 0,
-              reason: detailOf(error),
-              usable: false,
-              version: null,
-            })
-        )
-      ),
+      named.includes(backend)
+        ? asked(backend)
+        : Effect.succeed<BackendInfo>({
+            backend,
+            connected: false,
+            contract: null,
+            entities: 0,
+            reason:
+              "serves the backend contract, but HOME_BACKENDS does not name it",
+            usable: false,
+            version: null,
+          }),
     { concurrency: "unbounded" }
   );
 });
+
+/** What a backend the machine names says about itself, or why it cannot be used. */
+const asked = (backend: string) =>
+  ask(backend, (contracts) => call(contracts.info, {})).pipe(
+    Effect.map((info): BackendInfo => ({
+      backend,
+      connected: info.connected,
+      contract: info.contract,
+      entities: info.entities,
+      reason:
+        info.contract === CONTRACT
+          ? info.reason
+          : `serves contract ${info.contract}; this layer speaks ${CONTRACT}`,
+      usable: info.contract === CONTRACT && info.connected,
+      version: info.version,
+    })),
+    Effect.catch(unusable(backend))
+  );
+
+/** A backend that could not say what it is, with why. */
+const unusable =
+  (backend: string) =>
+  (error: Unavailable | NotFound | Refused | BackendFailed) =>
+    Effect.succeed<BackendInfo>({
+      backend,
+      connected: false,
+      contract: null,
+      entities: 0,
+      reason: detailOf(error),
+      usable: false,
+      version: null,
+    });
 
 // What the backends said, for a moment: one call that resolves several ids, judges, acts and
 // reads back asks the engine and each backend once, not at every step. Kept per settings value,

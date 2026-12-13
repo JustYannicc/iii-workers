@@ -34,7 +34,9 @@ export { NeedsPersonApproval, QuoteRefused } from "person-approval/contract";
 export {
   confirmPlayed,
   describeEditAutomation,
+  describeInstallAddon,
   describeManageUsers,
+  describePairDevice,
   describeRestoreBackup,
   describeStartAppliance,
   editAutomation,

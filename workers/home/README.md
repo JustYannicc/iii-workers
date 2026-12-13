@@ -15,7 +15,10 @@ iii ships nothing for homes, so this layer is built the way iii builds its own. 
 iii call compose::add worker=home worker=home-assistant
 ```
 
-It needs one or more backend workers (a worker serving the provider contract below, such as one for Home Assistant), iii's `rules` and `approval-gate` for what needs a person, iii's `state` for quotes and picture records, and iii's `storage` for pictures. Set `HOME_PICTURES_BUCKET` on the machine to an existing bucket in iii's storage; it defaults to `home`.
+It needs one or more backend workers (a worker serving the provider contract below, such as one for Home Assistant), iii's `rules` and `approval-gate` for what needs a person, iii's `state` for quotes and picture records, and iii's `storage` for pictures. Set on the machine:
+
+- `HOME_BACKENDS`: the backend workers, comma-separated (`HOME_BACKENDS=home-assistant`). Any worker can register `<name>::home::info`, so the layer takes only the workers named here as backends; unset, it has none, and `home::backends::list` shows each worker serving the contract that it does not name.
+- `HOME_PICTURES_BUCKET`: an existing bucket in iii's storage; it defaults to `home`.
 
 ## Quickstart
 
@@ -173,7 +176,6 @@ Each of these is a setting, written here from the settings themselves:
   - `remote.turn_off`, no data
   - `weather.get_forecasts`: type (daily | hourly | twice_daily)
   - `calendar.get_events`: duration (text), end_date_time (text), start_date_time (text)
-  - `script.turn_off`, no data
 - **Actions that always need a person** (the floor in `src/floor.ts`, plus `sensitive.actions`): `lock.*`, `alarm_control_panel.*`, `lawn_mower.*`, `climate.turn_off`, `water_heater.turn_off`, `valve.*`, `scene.apply`, `homeassistant.restart`, `homeassistant.stop`, `hassio.host_*`, `hassio.backup_*`, `hassio.restore_*`, `hassio.addon_*`, `hassio.app_*`, `update.install`, `shell_command.*`, `python_script.*`, `rest_command.*`, `mqtt.publish`, `zha.issue_zigbee_cluster_command`, `zha.set_zigbee_cluster_attribute`, `zha.issue_zigbee_group_command`, `zha.permit`, `zwave_js.set_value`, `zwave_js.multicast_set_value`, `zwave_js.set_config_parameter`, `zwave_js.invoke_cc_api`, `knx.send`, `modbus.write_*`, `deconz.configure`, `homematic.set_*`, `esphome.*`, `cloud.remote_connect`, `recorder.purge*`, `recorder.disable`, `conversation.process`, `notify.*`, `tts.*`, `siren.*`.
 - **Entities any action on which needs a person** (the floor, plus `sensitive.entities`), by entity id, friendly name or device name, case and accents aside: `*oven*`, `*steamer*`, `*steam_oven*`, `*_hob`, `*_hob_*`, `*.hob`, `*.hob_*`, `*cooktop*`, `*stove*`, `*garage_door*`, `switch.*garage*`, `switch.*gate*`, `button.*garage*`, `button.*gate*`, `remote.*garage*`, `remote.*gate*`, `cover.*garage*`, `cover.*gate*`, `switch.*valve*`, `switch.*shutoff*`, `switch.*siren*`, `switch.*alarm*`, `*freezer*`, `*fridge*`, `*boiler*`, `*gefrier*`, `*tiefkühl*`, `*kühl*`, `*kuehl*`, `*refrigerator*`, `*pump*`, `*aquarium*`, `*router*`, `*server*`, `*garagentor*`, `script.*garage*`, `script.*gate*`, `script.*unlock*`, `automation.*garage*`, `automation.*gate*`, `automation.*unlock*`.
 - **Device classes** (the floor, plus `sensitive.deviceClasses`): `cover.garage`, `cover.gate`, `cover.door`, `valve.water`, `valve.gas`, `binary_sensor.door`, `binary_sensor.garage_door`.
@@ -183,7 +185,7 @@ Each of these is a setting, written here from the settings themselves:
 
 <!-- /defaults -->
 
-Switches, remotes and covers are judged by kind, never by name alone. A switch or a remote can be anything (a gate's relay, a space heater, a freezer, a water main), so none runs without a person unless `sensitive.trusted` names it or its area; a cover opens without one only when its device class says it is a blind, a shade, a curtain, an awning or a shutter (a motorised window is not a covering), and closing or stopping any cover stays everyday. A trusted switch named or wired like a gate, a garage or a door (a door or garage-door sensor on its device) still needs a person, and a scene that sets a heater or a hot-water tank needs one, since it can set them off. A mower always needs a person.
+Switches, remotes and covers are judged by kind, never by name alone. A switch or a remote can be anything (a gate's relay, a space heater, a freezer, a water main), so none runs without a person unless `sensitive.trusted` names it or its area; a cover opens without one only when its device class says it is a blind, a shade, a curtain, an awning or a shutter (a motorised window is not a covering), and closing one takes the same condition, since a gate or a garage door can close on a person or a car; stopping any cover stays everyday. A trusted switch named or wired like a gate, a garage or a door (a door or garage-door sensor on its device) still needs a person, and so does a light or a fan in front of a relay: one with a switch on its device ("Switch as X") unless trusted, and one whose device is named for a garage or a gate always. An entity its backend reports as another kind than its id says (a lock reported as a light) needs a person. Stopping a script needs trust, as starting one does: it can stop a safety sequence half way. A scene that sets a heater or a hot-water tank needs a person, and a scene that sets a heater or a hot-water tank needs one, since it can set them off. A mower always needs a person.
 
 **What it cannot see.** The rules judge what a call reaches, not what reacts to it. A helper a person trusted (`input_boolean`, `input_select`, `timer`, `counter`) or an everyday light that an automation listens to can open something when it changes, and a plain switch wired to a garage door's motor, with nothing in its name, device or device class to say so, looks like any switch. No backend reports triggers, so nothing here can catch either. Name such a helper or switch in `sensitive.entities`, or keep the automation from listening to something an agent may change.
 
@@ -191,7 +193,7 @@ Switches, remotes and covers are judged by kind, never by name alone. A switch o
 
 What needs a person runs in two steps:
 
-1. `home::actions::ask` takes the same input as `home::actions::call`, runs nothing, keeps a quote of exactly that call (signed, in this worker's state scope), and answers it in words: `lock.unlock on home-assistant:lock.front_door`.
+1. `home::actions::ask` takes the same input as `home::actions::call`, runs nothing, keeps a quote of exactly that call (signed, in this worker's state scope), and answers it in words, each entity with the name and area its backend reported (the id stays the part that binds): `lock.unlock on home-assistant:lock.front_door (Front door, in home-assistant:hallway)`. A call carrying a code (`code`, `pin`, `passcode`, `password`, or a key ending in `_code` or `_pin`) is refused before any quote: a quote and the gate's record would keep it. Set the default code of the lock or alarm in its backend instead.
 2. `home::actions::call-sensitive` takes the quote and those words, and acts in the person's name (`onBehalf: "acts_physically"`), on [`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval): it runs the quoted call once, only after approval-gate keeps a receipt for a person's allow of exactly this call (this quote, these words, this agent session), and only while the quote is unused, unexpired and shows the same words. The person deciding reads the words, from `home::actions::call-sensitive::describe`. Everything else is refused:
    - `NeedsPersonApproval`: a hold still waiting, an allow rule, an "always allow" grant, full mode (none leaves a receipt), a call not made through the agent harness or arriving without its caller's name, an allow of other arguments or in another session, or a receipt already spent;
    - `QuoteRefused`: a quote unknown, used, expired, or showing other words.
@@ -218,7 +220,7 @@ Put `home::actions::call-sensitive` in approval-gate's `always_ask`, so the gate
 | `home::media::search`, `home::media::browse` | Find what to play |
 | `home::vacuums::list`, `home::vacuums::clean`, `home::vacuums::command` | Vacuums and mowers: rooms, map, start, dock |
 | `home::appliances::list` | Programme, phase, minutes left and end time of washers, dryers, ovens |
-| `home::devices::pair`, `home::cameras::stream`, `home::automations::edit`, `home::media::confirm`, `home::appliances::start`, `home::dashboards::edit`, `home::addons::install`, `home::backups::restore`, `home::users::manage` | Each refuses with `NotPossible`: `reason` says why and `route` where a person does it instead. Each that would change something is declared as the change it would be: editing an automation, starting an appliance and restoring a backup act in the world (`acts_physically`), managing users lets someone else in (`sends`); those say why they refuse (`refuses`) and keep a describe line. Agents are offered only the two that read |
+| `home::devices::pair`, `home::cameras::stream`, `home::automations::edit`, `home::media::confirm`, `home::appliances::start`, `home::dashboards::edit`, `home::addons::install`, `home::backups::restore`, `home::users::manage` | Each refuses with `NotPossible`: `reason` says why and `route` where a person does it instead. Each that would change something is declared as the change it would be: pairing a device (it joins the home's network), editing an automation, starting an appliance, installing an add-on (software on the host) and restoring a backup act in the world (`acts_physically`), managing users lets someone else in (`sends`), and changing a dashboard reaches nobody else (`nobody_else`); those say why they refuse (`refuses`) and keep a describe line. Agents are offered only the two that read |
 | `home::on-change` | Event: an entity's state changed |
 
 ## Events
@@ -326,6 +328,8 @@ A floor plan or a 3D model owns its geometry and takes everything live from here
 ## Permissions
 
 `iii-permissions.yaml` lets agents read the home and run everyday actions without asking, because every acting function refuses on its own what the `sensitive` setting does not let through. `home::actions::call-sensitive` is left out, so the gate holds it, and so are the writes that only refuse. Backends' `<backend>::home::*` functions and `home::changes::report` are denied to agents: only the layer and backends call them.
+
+**Reads are open to agents, and they say who is where.** `home::states::list`, `home::states::get` and `home::history` answer every entity, `person.*` and `device_tracker.*` included: an agent can read who is home, where a tracked phone is, and when each came and went. They stay allowed, so an agent can tell whether anyone is home; leave this worker out of an agent's reach where that is too much.
 
 `home::image` and `home::image::link` are allowed: `home::image` puts a camera's current picture into storage, and `home::image::link` hands whoever calls it, an agent included, a link that anyone holding it can open for `pictures.minutes` minutes. What a camera sees goes where that link goes.
 

@@ -183,7 +183,8 @@ export const EVERYDAY: readonly Everyday[] = [
   entry("fan.set_direction", { direction: oneOf("forward", "reverse") }),
   entry("fan.set_preset_mode", { preset_mode: TEXT }),
   entry("cover.open_cover", {}, WINDOW_COVERING),
-  entry("cover.close_cover"),
+  // Closing a gate or a garage door can close it on a person or a car: same condition as open.
+  entry("cover.close_cover", {}, WINDOW_COVERING),
   entry("cover.stop_cover"),
   entry("cover.toggle", {}, WINDOW_COVERING),
   entry(
@@ -192,7 +193,7 @@ export const EVERYDAY: readonly Everyday[] = [
     WINDOW_COVERING
   ),
   entry("cover.open_cover_tilt", {}, WINDOW_COVERING),
-  entry("cover.close_cover_tilt"),
+  entry("cover.close_cover_tilt", {}, WINDOW_COVERING),
   entry("cover.stop_cover_tilt"),
   entry(
     "cover.set_cover_tilt_position",
@@ -282,5 +283,4 @@ export const EVERYDAY: readonly Everyday[] = [
     end_date_time: TEXT,
     start_date_time: TEXT,
   }),
-  entry("script.turn_off"),
 ];

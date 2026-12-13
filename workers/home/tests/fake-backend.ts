@@ -59,6 +59,19 @@ export const flatOf = (): Flat => ({
     ["script.open_gate", { opaque: true }],
     ["automation.morning", { opaque: true }],
     ["switch.oven_power", { deviceName: "Kitchen Oven" }],
+    // A light that is a garage opener's relay, by its device's name.
+    ["light.opener", { deviceName: "Garage door opener" }],
+    // "Switch as X": a light in front of a switch on the same device.
+    [
+      "light.porch",
+      {
+        siblings: [
+          { deviceClass: null, entity: "switch.porch_relay", kind: "switch" },
+        ],
+      },
+    ],
+    // A lock its backend reports as a light.
+    ["lock.side_door", { kind: "light" }],
     [
       "switch.channel",
       { siblings: [{ deviceClass: null, entity: "lock.door", kind: "lock" }] },
@@ -97,7 +110,10 @@ export const flatOf = (): Flat => ({
     state("switch.oven_power", "off", { area: "kitchen", device: "dev-oven" }),
     state("switch.gate_relay", "off"),
     state("switch.channel", "off", { device: "dev-lock" }),
-    state("lock.front_door", "locked"),
+    state("lock.front_door", "locked", {
+      area: "hallway",
+      name: "Front door",
+    }),
     state("cover.garage", "closed", { deviceClass: "garage" }),
     state("cover.blind", "open", { area: "living_room" }),
     state("camera.door", "idle"),
@@ -157,6 +173,9 @@ export const flatOf = (): Flat => ({
     state("cover.living_blind", "closed", { deviceClass: "blind" }),
     state("cover.velux", "closed", { deviceClass: "window" }),
     state("script.goodnight", "off"),
+    state("light.opener", "off"),
+    state("light.porch", "off", { area: "porch" }),
+    state("lock.side_door", "locked"),
     state("remote.tv", "off"),
     state("remote.opener", "off", { name: "Garage opener" }),
     state("scene.cosy", "unknown"),

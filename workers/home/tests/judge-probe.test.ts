@@ -343,6 +343,30 @@ const PROBES: readonly Probe[] = [
     "a cover with no device class closed",
     "cover.close_cover",
     ["fake:cover.driveway"],
+    "person"
+  ),
+  probe(
+    "a garage cover closed",
+    "cover.close_cover",
+    ["fake:cover.garage"],
+    "person"
+  ),
+  probe(
+    "a garage cover's tilt closed",
+    "cover.close_cover_tilt",
+    ["fake:cover.garage"],
+    "person"
+  ),
+  probe(
+    "a blind closed",
+    "cover.close_cover",
+    ["fake:cover.living_blind"],
+    "everyday"
+  ),
+  probe(
+    "a cover with no device class stopped",
+    "cover.stop_cover",
+    ["fake:cover.driveway"],
     "everyday"
   ),
   probe(

@@ -239,7 +239,10 @@
   },
   {
     "action": "cover.close_cover",
-    "data": {}
+    "data": {},
+    "only": {
+      "deviceClasses": ["blind", "shade", "curtain", "awning", "shutter"]
+    }
   },
   {
     "action": "cover.stop_cover",
@@ -274,7 +277,10 @@
   },
   {
     "action": "cover.close_cover_tilt",
-    "data": {}
+    "data": {},
+    "only": {
+      "deviceClasses": ["blind", "shade", "curtain", "awning", "shutter"]
+    }
   },
   {
     "action": "cover.stop_cover_tilt",
@@ -710,9 +716,5 @@
         "kind": "text"
       }
     }
-  },
-  {
-    "action": "script.turn_off",
-    "data": {}
   }
 ]

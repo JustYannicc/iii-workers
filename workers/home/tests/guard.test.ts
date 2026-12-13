@@ -57,7 +57,12 @@ await test("everyday actions on everyday things run", () => {
     judge("climate.set_temperature", [reached("climate.living")]),
     []
   );
-  assert.deepEqual(judge("cover.close_cover", [reached("cover.blind")]), []);
+  assert.deepEqual(
+    judge("cover.close_cover", [
+      reached("cover.blind", { deviceClass: "blind" }),
+    ]),
+    []
+  );
   assert.deepEqual(
     judge("media_player.media_pause", [reached("media_player.speaker")]),
     []
@@ -163,9 +168,10 @@ await test("scripts, automations and the like need trust however they are reache
     judge("homeassistant.turn_on", [reached("automation.y", { opaque: true })]),
     ["b:automation.y"]
   );
+  // Stopping one can stop a safety sequence half way: it needs trust too.
   assert.deepEqual(
     judge("script.turn_off", [reached("script.x", { opaque: true })]),
-    []
+    ["b:script.x"]
   );
   const trusted = whatIsSensitive(
     { ...rules, trusted: ["script.x"] },

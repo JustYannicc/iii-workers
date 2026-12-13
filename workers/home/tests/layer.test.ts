@@ -42,6 +42,8 @@ await test("a backend is found by its function ids and its ids carry its name", 
     [
       ["fake:light.ceiling", "fake:living_room"],
       ["fake:light.desk", "fake:office"],
+      ["fake:light.opener", null],
+      ["fake:light.porch", "fake:porch"],
     ]
   );
   assert.deepEqual(result.success.problems, []);

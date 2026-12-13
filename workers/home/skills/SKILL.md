@@ -30,6 +30,7 @@ Acting is one function, `home::actions::call`, that runs an everyday action (lig
 - It reads and acts; it does not add devices, pair radios or change the backend's configuration. Do that in the backend itself.
 - A state right after an action is what the backend knew when the action returned; a device may report later. Observe `home::on-change` for what follows.
 - A call is judged by everything it reaches, a group's or a scene's members included. Scripts and automations do whatever their author wrote, so they run without asking only when the person listed them as trusted.
+- Never pass a lock's or an alarm's code: `home::actions::ask` refuses any call carrying one (`Refused`). The backend keeps the default code; ask without it.
 - Media URIs depend on what drives the player: Music Assistant takes names and its own URIs, Sonos takes `spotify:` URIs and http(s) addresses.
 
 ## Functions
