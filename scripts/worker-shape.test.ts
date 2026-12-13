@@ -143,6 +143,22 @@ await test("a function marked for views says who may call it", () => {
   );
 });
 
+await test("a stock layer's slot is served under the layer's own id, by the one worker it is for", () => {
+  assert.deepEqual(functionProblems([fn("auth::get_token")], ["connect"]), []);
+  assert.deepEqual(functionProblems([fn("auth::get_token")], ["notes"]), [
+    "auth::get_token is not lowercase kebab-case segments joined by ::",
+    "auth::get_token does not start with notes::",
+  ]);
+  // The slot excuses only its id: a description and typed schemas are still asked for.
+  assert.deepEqual(
+    functionProblems(
+      [fn("auth::get_token", { description: " " })],
+      ["connect"]
+    ),
+    ["auth::get_token has no description"]
+  );
+});
+
 await test("a function may not take a namespace a stock worker owns", () => {
   assert.deepEqual(functionProblems([fn("email::send")], ["email"]), [
     "email::send is in email::, which a stock iii worker owns",

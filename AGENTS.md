@@ -58,7 +58,7 @@ CI runs it on every worker; each failure names its fix. [docs/iii-way.md](docs/i
 | Manifest: `scripts.start`, no `scripts.setup`, no keys iii does not know | `start: node dist/index.js`; remove the rest |
 | `package.json` exports `./contracts`, version `MAJOR.MINOR.PATCH` | `"exports": { "./contracts": "./src/contracts.ts" }` |
 | `package.json` `scripts.dev` loads `scripts/engine-check.ts` before the worker (`--import`) | `node scripts/guard-dev.ts` |
-| Every function: an id `<worker>::…` in kebab-case, never in a stock worker's namespace (`email::`, `github::`, …), a description, typed request and response schemas | Rename under the worker's prefix; use or plug into the stock worker; a `Schema.Struct` with fields |
+| Every function: an id `<worker>::…` in kebab-case, never in a stock worker's namespace (`email::`, `github::`, …), a description, typed request and response schemas; a stock layer's slot listed in `SLOTS` (`scripts/stock-workers.ts`: `auth::get_token`, for connect) keeps the layer's id, for the one worker it names | Rename under the worker's prefix; use or plug into the stock worker; a `Schema.Struct` with fields |
 | `iii-permissions.yaml`: `version: 1`, `rules:` naming only the worker's functions | Correct or remove the line |
 | `iii-permissions.yaml` denies `<worker>::on-config-change` when the worker has settings, and every event function | `- "!<worker>::on-config-change"` as the first rule |
 | `skills/SKILL.md`: front matter `name` and `description`, `# <worker>`, then exactly `## When to Use`, `## Boundaries`, `## Functions` (and `## Observing events` when it hosts an event) | Reorder or rename the sections to that |

@@ -1041,6 +1041,41 @@ export const webAccountChanged = defineFunction({
   output: Schema.Struct({}),
 });
 
+/**
+ * What auth::get_token answers, in the shape the stock workers that ask it read: an OAuth access
+ * token (email's XOAUTH2, tailscale's admin API) or a key (email's password, tailscale's api_key).
+ */
+export const IssuedCredential = Schema.Struct({
+  type: Schema.Literals(["oauth", "api_key"]),
+  access_token: Schema.optionalKey(Schema.String),
+  api_key: Schema.optionalKey(Schema.String),
+  password: Schema.optionalKey(Schema.String),
+  username: Schema.optionalKey(Schema.String),
+  expires_at: Schema.optionalKey(
+    Schema.Int.annotate({
+      description: "When the access token ends, in Unix seconds.",
+    })
+  ),
+});
+
+export const authGetToken = defineFunction({
+  description:
+    "The stock credential slot iii's own workers ask for a sign-in (auth::get_token): the account's current token or key, only to a worker a person allowed that account on connect's page, by the engine's name for the caller; null for any other caller, provider or account. Never for agents.",
+  error: ServiceUnavailable,
+  id: "auth::get_token",
+  input: Schema.Struct({
+    provider: Schema.String.annotate({
+      description:
+        "What the caller asks for: a suite or service (tailscale), or <anything>::<account> (email::work), the account by its name in connect.",
+    }),
+  }),
+  // Not internal: the stock workers that ask it look in the engine's default listing first
+  // (engine::functions::list { prefix: "auth::" }), which leaves internal functions out.
+  // It may renew the account's token: connect's own state, nobody else's.
+  onBehalf: "nobody_else",
+  output: Schema.NullOr(IssuedCredential),
+});
+
 export const storeChanged = defineFunction({
   description:
     "Tells connect that a sign-in changed in the token store, so it reads it again. Run by an observer of secrets::on-changed; not for agents.",

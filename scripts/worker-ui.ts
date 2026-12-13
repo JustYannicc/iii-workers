@@ -7,6 +7,7 @@ import path from "node:path";
 import { build } from "esbuild";
 
 import { pendingFiles, tsFiles } from "./contract-imports.ts";
+import { SLOTS } from "./stock-workers.ts";
 import { isRecord } from "./worker-shape.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -161,7 +162,11 @@ export const uiProblems = async (dir: string) => {
   const { barrels, text } = existsSync(path.join(dir, "ui/page.tsx"))
     ? await pageBundle(path.join(dir, "ui/page.tsx"))
     : { barrels: [], text: "" };
-  const foreign = foreignIds(text, path.basename(dir));
+  const worker = path.basename(dir);
+  // A stock layer's slot this worker serves (SLOTS) is its own function, under the layer's id.
+  const foreign = foreignIds(text, worker).filter(
+    (id) => SLOTS.get(id) !== worker
+  );
   return [
     ...imports,
     ...(foreign.length === 0

@@ -86,6 +86,7 @@ Two rules keep names honest, per suite. Signing in again under an existing name 
 | `connect::request` | One HTTP request to a service's API as an account |
 | `connect::services::register` | A service worker declaring its service. Its id belongs to one worker for good (see Who owns a service); another worker's registration is refused |
 | `connect::services::remove` | For whoever runs the engine: forget the description of a service no worker serves. Its owner and accounts stay; what it delivered is taken back |
+| `auth::get_token` | iii's credential slot, for stock workers that ask it for a sign-in: an account's current token or key, only to the worker a person allowed that account to on the Accounts page; `null` to anyone else. Never for agents. See [iii's credential slot](#iiis-credential-slot) |
 | `connect::web-sessions::session` | For the workers in `CONNECT_WEB_SESSION_KEEPERS` only: where a web account's session is kept. Refuses any other caller (`NotAKeeper`), a site no `web_session` service uses (`UnknownService`) and an account connect does not keep (`AccountNotFound`) |
 | `connect::clients::list`, `connect::clients::set` | For whoever runs the engine: which suites need an OAuth app, and giving one (the Accounts page does both, the secret by reference) |
 
@@ -158,6 +159,24 @@ What works today, and what waits:
 | A stock worker (`deliver`) | Once a person allows it on the page, connect keeps `secret://NAME` current and readable by the worker. Tested on stand-ins, not yet with a stock worker running. An Allow can be forged from the engine's own machine (see above). | A stock worker whose setting takes `secret://NAME` and re-reads it when it changes; forks where it does not. A check on **Allow** that only a person's own device can pass, such as a passkey with user verification. |
 | An MCP server | The page starts `mcp-client::login::start` and shows each entry's state. Tested on stand-ins, not against a running `mcp-client`. The entry has to exist in mcp-client's settings and be approved (`mcp-client::servers::approve`) first, by hand today; the sign-in then ends on mcp-client's own page, in a browser on the engine's own machine. | An `mcp-client` that takes its redirect as a setting, so the sign-in comes back to this page from any device; and adding and removing an account's entry from this page. |
 | From the vault | The page offers it and falls back to the form. | The secrets layer's `vault::pick::offer`, which does not exist yet. |
+
+## iii's credential slot
+
+Some of iii's own workers ask a function no stock worker serves, `auth::get_token`, for a sign-in. Connect serves it, under that id (the one function it registers outside `connect::`), so those workers use an account connected here without a key in their settings:
+
+| Asks | With | Reads from the answer |
+| --- | --- | --- |
+| `email` | `{ provider: "email::<account>" }`, before an IMAP login or `email::send` when the account has no login of its own, 5 seconds | `username`, `password` (and, in its XOAUTH2 change, `type: "oauth"`, `username`, `access_token`, `expires_at`) |
+| `tailscale` (its admin API change) | `{ provider }`, `api.auth_provider`, `tailscale` unless set | `access_token` and `expires_at`, or `api_key` |
+| `provider-claude-code`, `provider-openai-codex` | `{ provider }`, their subscription's | their subscription's OAuth credential |
+
+**Who gets an answer.** Only a worker a person allowed the account to on the Accounts page, the way a delivery is allowed (a service's description proposes `deliver: { worker, secret }`, and the person answers the page's question), by the engine's name for the caller, exactly, while what was allowed still matches. Any other caller gets `null`, the same as a provider that names nothing: another worker, an agent's session (its calls come from the harness), a caller the engine names no worker for. `iii-permissions.yaml` and agent-guard's default deny it to agents too.
+
+**Which account.** `<anything>::<account>` names the account by its name here (`email::work`); the part before `::` may name its suite or service, and must when two allowed accounts share the name. Any other provider is a suite or service, and its default account when the person allowed several. Nothing is guessed: what could mean more than one gets `null`.
+
+**What comes back.** For an OAuth account `{ type: "oauth", access_token, expires_at, username }`, renewed first when it runs out within fifteen minutes (or half its life, when that is shorter); for a key `{ type: "api_key", api_key, password, username }`, the key in both fields. `username` is the account's identity name. An account that needs a sign-in gets `null`; a store that does not answer, `ServiceUnavailable`. The token is in the answer only: never on the wide event (which has the caller, the provider, the account and what was answered), never in a failure, and connect keeps its function payloads out of the engine's traces.
+
+**Prefer the reference.** Where a stock worker takes its credential by reference in its settings (`secret://NAME`, as `slack` and `github` do), the delivery itself is the route: connect keeps that secret current and the worker never asks. `auth::set_token` stays unserved: an account comes in through the Accounts page, not by a worker handing one over.
 
 ## Setting up a suite that needs an OAuth app
 

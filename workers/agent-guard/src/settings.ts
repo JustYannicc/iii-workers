@@ -73,6 +73,8 @@ export const DEFAULT_DENY: readonly string[] = [
   // The pages a browser opens: called as functions, a caller sets every header itself.
   "connect::pages::*",
   "connect::web-sessions::*",
+  // An account's token or key, to the worker a person allowed it to: never through an agent.
+  "auth::get_token",
   "connect::accounts::remove",
   "connect::accounts::rename",
   "connect::accounts::set-default",

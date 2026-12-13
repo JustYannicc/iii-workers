@@ -31,6 +31,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 
 ## Functions
 
+- `auth::get_token` — not for agents (denied to them): iii's credential slot, which stock workers such as `email` ask for a sign-in; it answers only a worker a person allowed an account to on the Accounts page, and `null` to anyone else.
 - `connect::services::list` — the services an account can be connected for, each with the link that starts a sign-in.
 - `connect::accounts::list` — the connected accounts with their state; `needs_person: true` returns only those waiting for someone.
 - `connect::accounts::get` — which account a call for a service would use, the one named or the default, with its labels and state. For a worker that has to know before it acts.

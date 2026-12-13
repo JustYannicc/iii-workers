@@ -17,6 +17,7 @@ import type { IIIWorker } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { Announce, PublicUrl } from "./accounts.ts";
+import { authGetTokenLive } from "./auth-token.ts";
 import { recover, recoverKeys } from "./check.ts";
 import { consoleUiLayer, uiContentLive } from "./console-ui.ts";
 import {
@@ -169,6 +170,7 @@ const functions = serve(
   uiContentLive,
   webAccountChangedLive,
   webSessionLive,
+  authGetTokenLive,
   mcpCallbackPageLive,
   pickPageLive,
   deliverPageLive,
