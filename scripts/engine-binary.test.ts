@@ -80,6 +80,20 @@ await test("III_BIN wins: nothing is downloaded or read from the cache", async (
   assert.deepEqual(urls, []);
 });
 
+await test("III_BIN naming a file not called iii is refused, since the check would not know its engine", async () => {
+  const { served, urls } = fetcher();
+  await assert.rejects(
+    resolveIii(
+      "0.27.1",
+      releases,
+      machine({ env: { III_BIN: "/opt/iii-0.27" } }),
+      served
+    ),
+    /must name a file called iii/u
+  );
+  assert.deepEqual(urls, []);
+});
+
 await test("a miss downloads the pinned release's asset, checks it, and caches an executable iii", async () => {
   const { served, urls } = fetcher();
   const where = machine();
