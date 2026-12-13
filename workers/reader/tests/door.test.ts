@@ -224,6 +224,8 @@ test("a video the media worker cannot read here says so, and what reads it, rath
   const read = envelope(await world.askWeb({ url: VIDEO }));
   assert.match(read.body, /media::transcript/u);
   assert.match(read.body, /MEDIA_CONTAINER_ARGS/u);
+  // The media worker's own words stay on the read's wide event.
+  assert.doesNotMatch(read.body, /Podman's default/u);
   assert.equal(read.status, 200);
   // A short link that led to a video is answered the same way.
   const short = await makeDoorWorld(t, {
@@ -544,16 +546,39 @@ test("reader counts against max_bytes: the answer's body and reader fit it, and 
 test("a small max_bytes without offset answers at once, within it", async (t) => {
   const world = await makeDoorWorld(t, { fetch: article });
   const url = "https://example.org/a";
+  const sizes = [12, 60, 240];
   const answers = await Promise.all(
-    [12, 60, 240].map(
-      async (max_bytes) => await world.askWeb({ max_bytes, url })
-    )
+    sizes.map(async (max_bytes) => await world.askWeb({ max_bytes, url }))
   );
-  for (const answer of answers) {
+  for (const [at, answer] of answers.entries()) {
     const read = envelope(answer);
     assert.equal(read.bytes_truncated, true);
     assert.ok(read.body.length > 0);
+    const used =
+      Buffer.byteLength(read.body) +
+      (read.reader === undefined
+        ? 0
+        : Buffer.byteLength(JSON.stringify(read.reader)));
+    assert.ok(used <= (sizes[at] ?? 0), `${used} > ${sizes[at]}`);
   }
+});
+
+test("a video the media worker is missing for says to ask reader::status, not its own words", async (t) => {
+  const world = await makeDoorWorld(t, {
+    media: () =>
+      Effect.fail(
+        new MediaFailed({
+          message:
+            "container exited 125: Error: crun: something about /dev/fuse",
+          reason: "unavailable",
+          steps: [],
+          subject: "",
+        })
+      ),
+  });
+  const read = envelope(await world.askWeb({ url: VIDEO }));
+  assert.match(read.body, /reader::status/u);
+  assert.doesNotMatch(read.body, /crun|fuse|exited/u);
 });
 
 test("an answer says what the read was under reader", async (t) => {
