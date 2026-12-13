@@ -10,6 +10,7 @@ import {
   Effect,
   Exit,
   Fiber,
+  Layer,
   Option,
   Predicate,
 } from "effect";
@@ -137,7 +138,9 @@ await test("a claim expires after its lease, and its late holder leaves the new 
     );
   });
   await Effect.runPromise(
-    program.pipe(Effect.provide(worker()), Effect.provide(TestClock.layer()))
+    program.pipe(
+      Effect.provide(worker().pipe(Layer.provideMerge(TestClock.layer())))
+    )
   );
 });
 
@@ -194,7 +197,9 @@ const sectionAfterLost = async (
     return yield* Fiber.join(holder);
   });
   const inside = await Effect.runPromise(
-    program.pipe(Effect.provide(lossy), Effect.provide(TestClock.layer()))
+    program.pipe(
+      Effect.provide(lossy.pipe(Layer.provideMerge(TestClock.layer())))
+    )
   );
   return {
     after: state(stateGet.id, at)?.value,
@@ -403,8 +408,11 @@ await test("a waiter that times out gives back a claim whose answer it lost", as
   });
   const left = await Effect.runPromise(
     program.pipe(
-      Effect.provide(lostClaims(state, [1]).worker),
-      Effect.provide(TestClock.layer())
+      Effect.provide(
+        lostClaims(state, [1]).worker.pipe(
+          Layer.provideMerge(TestClock.layer())
+        )
+      )
     )
   );
   assert.deepEqual(left, free);

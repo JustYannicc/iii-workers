@@ -1,0 +1,89 @@
+// Effect's language-service diagnostics, and nothing else, so any project can take them: the base
+// extends this, and so does iii-effect-ui/tsconfig.page.json, the page config a worker's
+// ui/tsconfig.json extends, beside iii's console config.
+// tsc ignores it; `effect-tsgo tsrs`, which pnpm typecheck runs beside tsc, and the editor read it.
+// AGENTS.md says how to keep a diagnostic on purpose.
+{
+  "compilerOptions": {
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        // Suggestions show in the editor, not in pnpm typecheck: there are over 200, and none
+        // fails the check, so on the command line they would bury what does.
+        "includeSuggestionsInTsc": false,
+        "diagnosticSeverity": {
+          // An Effect made and never run is a bug wherever it is, tests included.
+          "floatingEffect": "error",
+          // AGENTS.md: numbers are Schema.Finite or Schema.Int; `pnpm schema-number` rewrites.
+          "schemaNumber": "error",
+          // Its `return yield*` in a generator that returns nothing else fails Ultracite's
+          // typescript/consistent-return; where the narrowing it keeps matters, tsc and tsrs
+          // report a type error anyway.
+          "missingReturnYieldStar": "off"
+        },
+        // The unstable Effect modules this repository builds on, each on purpose; any other one
+        // warns, which fails the check.
+        "allowedUnstableApis": [
+          // Worker pages (iii-effect-ui): controls driven by useAtom and the other hooks, under one
+          // atom registry.
+          "@effect/atom-react/Hooks",
+          "@effect/atom-react/RegistryContext",
+          // iii-effect-adapters: a provider package reaching iii's model front door (FrontDoor).
+          "@effect/ai-openai-compat/OpenAiClient",
+          "@effect/ai-openai-compat/OpenAiLanguageModel",
+          // iii-effect-adapters: a model that falls back to the next through iii's router.
+          "effect/Effect#withExecutionPlan",
+          "effect/ExecutionPlan",
+          // iii-effect: spans into iii's traces.
+          "@effect/opentelemetry/OtelTracer",
+          // iii-effect-adapters: AI tools as iii functions.
+          "effect/ai",
+          // iii-effect-adapters: errors an HttpApi marks ignored stay out of reports.
+          "effect/ErrorReporter#isIgnored",
+          // The HTTP client (connect, gateway) and the HTTP adapter's server side.
+          "effect/http",
+          // iii-effect-adapters: an HttpApi served on iii's routes.
+          "effect/http-api",
+          // iii-effect-adapters: key-value store, rate limiter, queue and cache on iii's state;
+          // zoho-people's sign-in pages; swiss-open-data's watches.
+          "effect/persistence",
+          // iii-effect-adapters: SqlClient needs it.
+          "effect/reactivity",
+          // iii-effect-adapters' tests: a SQL model.
+          "effect/schema/Model",
+          // iii-effect-adapters: SqlClient on iii's database.
+          "effect/sql",
+          // iii-effect-workflow: Effect's own workflow suite, run on iii.
+          "effect/testing/TestConsole",
+          // iii-effect-workflow, and gmail's scheduled sends and snoozes.
+          "effect/workflow"
+        ],
+        // The evidence of docs/effect-on-iii.md's map: tests and live scripts that run each module
+        // of every Effect package on iii, the unstable and experimental ones on purpose, so in
+        // these files and no others every Effect module is allowed. Paths are from this file.
+        "overrides": [
+          {
+            "include": [
+              "packages/iii-effect-adapters/live/map-*.ts",
+              "packages/iii-effect-adapters/tests/in-process-*.ts",
+              "packages/iii-effect-adapters/tests/map-*.ts",
+              "packages/iii-effect-adapters/tests/support/in-process-*.ts",
+              "packages/iii-effect-adapters/tests/support/map-*.ts",
+              "packages/iii-effect/tests/across-call-*.ts"
+            ],
+            "options": {
+              "allowedUnstableApis": [
+                "effect",
+                "@effect/opentelemetry",
+                "@effect/platform-node",
+                "@effect/platform-node-shared",
+                "@effect/sql-sqlite-node"
+              ],
+              "allowedExperimentalApis": ["effect"]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

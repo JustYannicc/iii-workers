@@ -784,9 +784,8 @@ await test("Persistence.layerBackingSql stores, expires and clears, and a second
       return { expired: yield* people.get("brief"), fresh };
     }).pipe(
       Effect.scoped,
-      Effect.provide(client()),
       // Expiry is read from Effect's Clock.
-      Effect.provide(TestClock.layer())
+      Effect.provide(client().pipe(Layer.provideMerge(TestClock.layer())))
     )
   );
   assert.deepEqual(written, { expired: undefined, fresh: { gone: true } });

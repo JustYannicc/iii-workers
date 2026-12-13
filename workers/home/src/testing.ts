@@ -218,8 +218,7 @@ export const withHomeOver = <R>(
   ) =>
     await Effect.runPromise(
       Effect.result(effect).pipe(
-        Effect.provide(worker),
-        Effect.provide(TestClock.layer())
+        Effect.provide(worker.pipe(Layer.provideMerge(TestClock.layer())))
       )
     );
   return { events, raised, run, runWithTestClock, storage: objectStore };

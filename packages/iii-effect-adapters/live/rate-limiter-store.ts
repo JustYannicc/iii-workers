@@ -21,26 +21,22 @@ const failures: string[] = [];
 
 // Runs this script again as another process; succeeds with what it printed after `RESULT `.
 const runScript = (args: readonly string[]) =>
-  Effect.tryPromise({
-    catch: (error) => error,
-    try: async () => {
-      const child = spawn(process.execPath, [import.meta.filename, ...args], {
-        stdio: ["ignore", "pipe", "inherit"],
-      });
-      const [stdout] = await Promise.all([
-        text(child.stdout),
-        once(child, "exit"),
-      ]);
-      if (child.exitCode !== 0) {
-        throw new Error(
-          `${String(args[0])} process exited with ${String(child.exitCode)}`
-        );
-      }
-      const line = stdout
-        .split("\n")
-        .find((each) => each.startsWith("RESULT "));
-      return line?.slice("RESULT ".length);
-    },
+  // A child that fails fails this run: a defect, printed with its message.
+  Effect.promise(async () => {
+    const child = spawn(process.execPath, [import.meta.filename, ...args], {
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    const [stdout] = await Promise.all([
+      text(child.stdout),
+      once(child, "exit"),
+    ]);
+    if (child.exitCode !== 0) {
+      throw new Error(
+        `${String(args[0])} process exited with ${String(child.exitCode)}`
+      );
+    }
+    const line = stdout.split("\n").find((each) => each.startsWith("RESULT "));
+    return line?.slice("RESULT ".length);
   });
 
 const check = (label: string, ok: boolean, detail = "") => {

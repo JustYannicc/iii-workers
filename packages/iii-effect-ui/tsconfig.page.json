@@ -1,5 +1,8 @@
 {
-  "extends": "@iii-dev/console-ui/tsconfig.worker-ui.json",
+  "extends": [
+    "@iii-dev/console-ui/tsconfig.worker-ui.json",
+    "../../tsconfig.effect.json"
+  ],
   "compilerOptions": {
     "allowImportingTsExtensions": true,
     "noUncheckedIndexedAccess": true,

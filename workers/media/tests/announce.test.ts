@@ -48,8 +48,9 @@ const sendWith = async (code: string) => {
   await Effect.runPromise(
     Announce.pipe(
       Effect.flatMap((announce) => announce.send(event)),
-      Effect.provide(announceLive.pipe(Layer.provide(worker))),
-      Effect.provide(capture)
+      Effect.provide(
+        announceLive.pipe(Layer.provide(worker), Layer.provideMerge(capture))
+      )
     )
   );
   return { sent, warned: warned.map(({ annotations }) => annotations) };

@@ -87,8 +87,9 @@ jobs:
       - run: pnpm check:effect
       # No worker or package imports from iii-effect what iii-effect/contract has.
       - run: pnpm check:imports
+      # tsc on every project, scripts/ included, and the Effect-patched tsrs beside it: Effect's
+      # diagnostics fail, and a TypeScript diagnostic the two report differently warns.
       - run: pnpm typecheck
-      - run: pnpm exec tsc --noEmit -p tsconfig.json
 
   # The tests of the selected packages, side by side in shards, and the tests of scripts/ always.
   test:

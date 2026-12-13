@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { memoryState, testLayer } from "iii-effect";
 
 import { FLOOR_MS, Pace, pace } from "../src/pace.ts";
@@ -13,8 +13,11 @@ const onEngine = async <A, E>(
 ) =>
   await Effect.runPromise(
     Effect.result(effect).pipe(
-      Effect.provide(pace),
-      Effect.provide(testLayer({ name: "web-sessions", state }))
+      Effect.provide(
+        pace.pipe(
+          Layer.provideMerge(testLayer({ name: "web-sessions", state }))
+        )
+      )
     )
   );
 

@@ -89,8 +89,12 @@ const world = () => {
       program: Effect.Effect<A, E, Layer.Success<typeof worker>>
     ) =>
       program.pipe(
-        Effect.provide(layer.pipe(Layer.provideMerge(worker))),
-        Effect.provide(TestClock.layer())
+        Effect.provide(
+          layer.pipe(
+            Layer.provideMerge(worker),
+            Layer.provideMerge(TestClock.layer())
+          )
+        )
       );
     return {
       look: async () => await run(within(call(spec, {}))),

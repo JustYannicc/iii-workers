@@ -101,8 +101,12 @@ const setup = (observed: ReadonlySet<string>) => {
   const run = async <A, E>(program: Effect.Effect<A, E, IIIWorker>) =>
     await Effect.runPromise(
       program.pipe(
-        Effect.provide(layer.pipe(Layer.provideMerge(worker))),
-        Effect.provide(TestClock.layer())
+        Effect.provide(
+          layer.pipe(
+            Layer.provideMerge(worker),
+            Layer.provideMerge(TestClock.layer())
+          )
+        )
       )
     );
   return { raised, run, service, spec };

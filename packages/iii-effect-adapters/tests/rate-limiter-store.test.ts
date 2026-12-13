@@ -24,6 +24,10 @@ const limiterOn = (state: Layer.Layer<IIIWorker>, options?: Partial<Options>) =>
     Layer.provide(state)
   );
 
+/** The limiter on `state`, with the TestClock its windows are measured by. */
+const limiterOnTestClock = (state: Layer.Layer<IIIWorker>) =>
+  limiterOn(state).pipe(Layer.provideMerge(TestClock.layer()));
+
 const inMemory = (state: MemoryState = memoryState()) => testWorker({ state });
 
 type Limited = RateLimiter.RateLimiter | RateLimiter.RateLimiterStore;
@@ -35,10 +39,7 @@ const timed = async (
 ) => {
   await test(name, async () => {
     await Effect.runPromise(
-      body.pipe(
-        Effect.provide(limiterOn(inMemory())),
-        Effect.provide(TestClock.layer())
-      )
+      body.pipe(Effect.provide(limiterOnTestClock(inMemory())))
     );
   });
 };
@@ -621,8 +622,7 @@ await test("a consume that loses a race starts again from the winner's record", 
         });
         return Effect.all([consume, consume]);
       }),
-      Effect.provide(limiterOn(state)),
-      Effect.provide(TestClock.layer())
+      Effect.provide(limiterOnTestClock(state))
     )
   );
   assert.deepEqual(results, [
@@ -664,8 +664,7 @@ await test("a consume whose compare-and-set landed but timed out counts once and
           remaining("token-bucket"),
         ]);
       }),
-      Effect.provide(limiterOn(worker)),
-      Effect.provide(TestClock.layer())
+      Effect.provide(limiterOnTestClock(worker))
     )
   );
   assert.deepEqual(results, [4, 4]);
@@ -773,8 +772,7 @@ await test("a consume that changes nothing but who wrote last sends no compare-a
           });
         return Effect.andThen(consume(1), consume(0));
       }),
-      Effect.provide(limiterOn(state)),
-      Effect.provide(TestClock.layer())
+      Effect.provide(limiterOnTestClock(state))
     )
   );
   assert.equal(seen.compareAndSets, 1);
@@ -790,8 +788,7 @@ await test("a record an earlier version wrote, without ids, still counts on", as
   const ours = await Effect.runPromise(
     RateLimiter.make.pipe(
       Effect.flatMap(consumeOne),
-      Effect.provide(limiterOn(inMemory(state))),
-      Effect.provide(TestClock.layer())
+      Effect.provide(limiterOnTestClock(inMemory(state)))
     )
   );
   assert.equal(ours.remaining, 2);
