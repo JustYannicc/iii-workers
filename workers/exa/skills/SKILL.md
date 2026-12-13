@@ -17,12 +17,12 @@ Reach for it when you need to find something on the web. When you already have a
 - You need to stay within some sites, or keep some out: `include_domains`, `exclude_domains`.
 - A person asks a factual question and wants a short answer with sources: `exa::web::answer`.
 - A research question needs many sources read and summed up: `exa::web::search` with `type` `deep-lite`, which returns a `synthesis` beside the pages.
-- You have many result addresses and want their text in one call, or a site refused a read through `web::fetch`: `exa::pages::read`, from Exa's stored copy.
+- You have many result addresses and want their text in one call, or `reader::read` failed with reason `refused` (a sign-in, bot check or consent wall): `exa::pages::read`, from Exa's stored copy.
 - A function fails with `AccountNotFound` or `SignInRequired`: both carry a `sign_in_url`. Give that link to the person; a new key in the secret store is the only fix.
 
 ## Boundaries
 
-- One link to read is `web::fetch`'s, not this worker's. `exa::pages::read` reads only Exa's stored copy of a page, which may be old or missing, and never the site itself. Use it for many pages at once, or for a site that refuses a read.
+- One link to read is `web::fetch`'s, not this worker's. `exa::pages::read` reads only Exa's stored copy of a page, which may be old or missing, and never the site itself. Use it for many pages at once, or for a site that refuses the reader.
 - Every call spends the Exa team's credits. `deep` searches and the `exa-pro` model cost more; do not repeat a search to page through it, ask for more `results` instead.
 - `deep` searches can take longer than connect waits for an answer (30 seconds) and then fail with `ServiceUnavailable`; `deep-lite` stays well under it.
 - It does not run Exa's agent, Websets, monitors or batches.
