@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import type { ActsFor } from "./on-behalf.ts";
 import {
@@ -37,14 +38,14 @@ const named = (
     listed
   ).join("\n");
 
-await test("the list only shrinks: it never names a worker that was not on it", () => {
+test("the list only shrinks: it never names a worker that was not on it", () => {
   assert.deepEqual(
     JSON_UNBOUND.filter((w) => !JSON_UNBOUND_EVER.includes(w)),
     []
   );
 });
 
-await test("a marked handler makes no json write but the one approvedJson built", () => {
+test("a marked handler makes no json write but the one approvedJson built", () => {
   assert.match(
     named({
       "src/f.ts": `${SITE}implement(placeOrder, () => shop.json({ method: "POST", path: "/order" }));`,
@@ -73,7 +74,7 @@ await test("a marked handler makes no json write but the one approvedJson built"
   );
 });
 
-await test("the rule follows the worker's own helpers, in the file and through relative imports", () => {
+test("the rule follows the worker's own helpers, in the file and through relative imports", () => {
   const files = {
     "src/f.ts": `${SITE}import { place } from "./orders.ts";\nimplement(placeOrder, (input) => place(input));`,
     "src/orders.ts": `import { post } from "./send/post.ts";\nexport const place = (input) => post(input.body);`,
@@ -85,7 +86,7 @@ await test("the rule follows the worker's own helpers, in the file and through r
   );
 });
 
-await test("a write of the person's own, and a worker off web-sessions, post as they do", () => {
+test("a write of the person's own, and a worker off web-sessions, post as they do", () => {
   const post = `implement(placeOrder, () => shop.json({ method: "POST", path: "/enrol" }));`;
   assert.equal(
     named({ "src/f.ts": `${SITE}${post}` }, fn({ onBehalf: "nobody_else" })),
@@ -94,7 +95,7 @@ await test("a write of the person's own, and a worker off web-sessions, post as 
   assert.equal(named({ "src/f.ts": post }), "");
 });
 
-await test("a listed worker may write unbound, and comes off the list once it no longer does", () => {
+test("a listed worker may write unbound, and comes off the list once it no longer does", () => {
   const unbound = `${SITE}const send = (r) => site.json(asked(r));\nimplement(placeOrder, () => Effect.gen(function* () { const route = yield* Route; return yield* route.send(x); }));`;
   // A worker on the list, as each one that was ever on it once was.
   const listed = ["migros"];
@@ -112,7 +113,7 @@ await test("a listed worker may write unbound, and comes off the list once it no
   );
 });
 
-await test("web-sessions itself is the kit, and is not held", () => {
+test("web-sessions itself is the kit, and is not held", () => {
   assert.equal(
     named(
       {

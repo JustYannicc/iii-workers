@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { checked } from "./public-files.ts";
 
-await test("check:public reads every file but the lockfile and ui-sdk's pinned files", () => {
+test("check:public reads every file but the lockfile and ui-sdk's pinned files", () => {
   assert.equal(checked("workers/greeter/README.md"), true);
   assert.equal(checked("packages/ui-sdk-effect/README.md"), true);
   assert.equal(checked("packages/ui-sdk-effect/tests/pin.test.ts"), true);

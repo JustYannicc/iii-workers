@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { runnersFor, runnersOf } from "./test-runners.ts";
 import { toVitest } from "./to-vitest-transform.ts";
@@ -10,7 +11,7 @@ const NODE_TEST = ["node", "test"].join(":");
 const from = (names: string) => `import { ${names} } from "${NODE_TEST}";`;
 const lines = (...each: string[]) => each.join("\n");
 
-await test("the import moves, after and before take Vitest's names, and every test loses its await", () => {
+test("the import moves, after and before take Vitest's names, and every test loses its await", () => {
   const before = lines(
     from("after, test"),
     "",
@@ -35,7 +36,7 @@ await test("the import moves, after and before take Vitest's names, and every te
   assert.deepEqual(toVitest(text, "a.test.ts"), { manual: [], text });
 });
 
-await test("a helper that awaited test is no longer async, and nor are the awaits of its calls", () => {
+test("a helper that awaited test is no longer async, and nor are the awaits of its calls", () => {
   const before = lines(
     from("test"),
     "const each = async (name: string): Promise<void> => {",
@@ -64,7 +65,7 @@ await test("a helper that awaited test is no longer async, and nor are the await
   );
 });
 
-await test("an awaited Promise.all over map that only registers tests becomes a loop", () => {
+test("an awaited Promise.all over map that only registers tests becomes a loop", () => {
   const before = lines(
     from("test"),
     "await Promise.all(",
@@ -84,7 +85,7 @@ await test("an awaited Promise.all over map that only registers tests becomes a 
   );
 });
 
-await test("a map callback with a return of its own stays a callback, and is left for a person", () => {
+test("a map callback with a return of its own stays a callback, and is left for a person", () => {
   const before = lines(
     from("test"),
     "await Promise.all(",
@@ -101,7 +102,7 @@ await test("a map callback with a return of its own stays a callback, and is lef
   ]);
 });
 
-await test("a value computed after a test is left for a person; a literal is not", () => {
+test("a value computed after a test is left for a person; a literal is not", () => {
   const before = lines(
     from("test"),
     'await test("bumps", () => undefined);',
@@ -114,7 +115,7 @@ await test("a value computed after a test is left for a person; a literal is not
   ]);
 });
 
-await test("a header comment on the import keeps a blank line under it", () => {
+test("a header comment on the import keeps a blank line under it", () => {
   const before = lines("// What this file tests.", from("test"), "");
   assert.equal(
     toVitest(before, "a.test.ts").text,
@@ -122,7 +123,7 @@ await test("a header comment on the import keeps a blank line under it", () => {
   );
 });
 
-await test("what has no Vitest form of its own is left for a person, by line", () => {
+test("what has no Vitest form of its own is left for a person, by line", () => {
   const before = lines(
     from("test"),
     'await test("a", (t) => {',
@@ -138,19 +139,19 @@ await test("what has no Vitest form of its own is left for a person, by line", (
   ]);
 });
 
-await test("a file that does not import node:test comes back as it was", () => {
+test("a file that does not import node:test comes back as it was", () => {
   const text = lines('import { test } from "vitest";', 'test("a", () => {});');
   assert.deepEqual(toVitest(text, "a.test.ts"), { manual: [], text });
 });
 
-await test("a package's test script runs Vitest on the root's config, from its folder", () => {
+test("a package's test script runs Vitest on the root's config, from its folder", () => {
   assert.equal(
     vitestCommand("workers/greeter"),
     "vitest run --config ../../vitest.config.ts"
   );
 });
 
-await test("each test file has one runner, read from the package's test script", () => {
+test("each test file has one runner, read from the package's test script", () => {
   const node = runnersOf('node --test "tests/*.test.ts"');
   const vitest = runnersOf("vitest run --config ../../vitest.config.ts");
   const both = runnersOf(

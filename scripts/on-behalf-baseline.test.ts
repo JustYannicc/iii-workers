@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import {
   canonical,
@@ -21,14 +22,14 @@ const unmarked = {
   untracked: ["untracked::a"],
 };
 
-await test("pruning keeps what is still unmarked, in its own list, and adds nothing", () => {
+test("pruning keeps what is still unmarked, in its own list, and adds nothing", () => {
   assert.deepEqual(pruned(baseline, unmarked), {
     backlog: { shop: ["shop::still"] },
     sendsOrSpends: { shop: { "shop::pay": "pays" } },
   });
 });
 
-await test("regenerating lists every unmarked write and keeps the reasons of sends and spends", () => {
+test("regenerating lists every unmarked write and keeps the reasons of sends and spends", () => {
   assert.deepEqual(regenerated(baseline, unmarked), {
     backlog: {
       shop: ["shop::new", "shop::still"],
@@ -38,7 +39,7 @@ await test("regenerating lists every unmarked write and keeps the reasons of sen
   });
 });
 
-await test("the file is read through its schema; empty text is no baseline", () => {
+test("the file is read through its schema; empty text is no baseline", () => {
   assert.deepEqual(parseBaseline(""), { backlog: {}, sendsOrSpends: {} });
   assert.deepEqual(parseBaseline(JSON.stringify(baseline)), baseline);
   assert.throws(() => parseBaseline('{"shop":["shop::a"]}'));
@@ -54,7 +55,7 @@ await test("the file is read through its schema; empty text is no baseline", () 
   );
 });
 
-await test("the file has one order: sendsOrSpends first, workers and ids sorted", () => {
+test("the file has one order: sendsOrSpends first, workers and ids sorted", () => {
   const ordered = canonical({
     backlog: { shop: ["shop::b", "shop::a"], art: ["art::x"] },
     sendsOrSpends: { zoo: { "zoo::b": "x", "zoo::a": "y" }, art: {} },
@@ -71,7 +72,7 @@ await test("the file has one order: sendsOrSpends first, workers and ids sorted"
   });
 });
 
-await test("the exits file is read through its schema; empty text is no exits", () => {
+test("the exits file is read through its schema; empty text is no exits", () => {
   assert.deepEqual(parseExits(""), []);
   assert.deepEqual(
     parseExits('[{"id":"shop::a","to":"nobody_else","why":"own list"}]'),

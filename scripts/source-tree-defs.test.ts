@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { definedIds, handlersOf } from "./source-tree-defs.ts";
 import type { Handler } from "./source-tree-defs.ts";
@@ -17,7 +18,7 @@ const firstOf = (text: string) => {
   return first && [first.kind, first.path.join("."), first.firstArg];
 };
 
-await test("handlersOf gives the range of each handler", () => {
+test("handlersOf gives the range of each handler", () => {
   const text = [
     "export const placeLive = implement(placeOrder, (input) =>",
     "  Effect.gen(function* () {",
@@ -46,7 +47,7 @@ await test("handlersOf gives the range of each handler", () => {
   assert.deepEqual(inside("two"), ["b"]);
 });
 
-await test("a handler nested in a handler is within both, and listed after the outer one", () => {
+test("a handler nested in a handler is within both, and listed after the outer one", () => {
   const text =
     "implement(outer, () => serve(implement(inner, () => spend(x))));";
   const handlers = handlersOf(text, "a.ts");
@@ -60,7 +61,7 @@ await test("a handler nested in a handler is within both, and listed after the o
   );
 });
 
-await test("a generator handler's first is its first yield*, with the call it delegates to", () => {
+test("a generator handler's first is its first yield*, with the call it delegates to", () => {
   const text = [
     "implement(placeOrder, function* (order) {",
     "  const later = function* () { yield* early(order); };",
@@ -75,7 +76,7 @@ await test("a generator handler's first is its first yield*, with the call it de
   );
 });
 
-await test("a handler returning Effect.gen has the generator's statements in order as its body", () => {
+test("a handler returning Effect.gen has the generator's statements in order as its body", () => {
   const generator = [
     "Effect.gen(function* () {",
     "  const log = yield* EvlogLogger;",
@@ -106,7 +107,7 @@ await test("a handler returning Effect.gen has the generator's statements in ord
   }
 });
 
-await test("an expression-bodied handler has one statement, and its first call", () => {
+test("an expression-bodied handler has one statement, and its first call", () => {
   const text = "implement(get, (input) => Effect.succeed(lookUp(input)));";
   const [statement, ...more] = only(text).body;
   assert.equal(statement?.type, "ReturnStatement");
@@ -126,7 +127,7 @@ await test("an expression-bodied handler has one statement, and its first call",
   );
 });
 
-await test("a handler passed by name is the file's function of that name, body and all", () => {
+test("a handler passed by name is the file's function of that name, body and all", () => {
   const text = [
     "export const live = implement(placeOrder, place);",
     "function* place(order) { yield* requirePersonApproval(order); }",
@@ -137,7 +138,7 @@ await test("a handler passed by name is the file's function of that name, body a
   assert.deepEqual(firstOf(text), ["yield*", "requirePersonApproval", "order"]);
 });
 
-await test("callsWithin a handler's node gives its calls with their member chains", () => {
+test("callsWithin a handler's node gives its calls with their member chains", () => {
   const handler = only(
     "implement(sync, (input) => Effect.gen(function* () { yield* iii.call(x); yield* client.trigger(y); }));\nafter(z);"
   );
@@ -154,7 +155,7 @@ await test("callsWithin a handler's node gives its calls with their member chain
   );
 });
 
-await test("definedIds reads each defineFunction's id and the name it is exported as", () => {
+test("definedIds reads each defineFunction's id and the name it is exported as", () => {
   const text = [
     'const ID = "shop::refund";',
     'export const place = defineFunction({ id: "shop::place", input });',

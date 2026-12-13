@@ -12,7 +12,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { tarball } from "./tarball.ts";
 
@@ -41,7 +42,7 @@ const folder = (when: Date) => {
 
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
-await test("the same files pack to the same bytes, whenever they were written", () => {
+test("the same files pack to the same bytes, whenever they were written", () => {
   const first = folder(new Date("2026-01-01T00:00:00Z"));
   const second = folder(new Date("2026-12-08T09:30:00Z"));
   try {
@@ -54,7 +55,7 @@ await test("the same files pack to the same bytes, whenever they were written", 
   }
 });
 
-await test("the system's tar reads it back whole, modes and long names included", () => {
+test("the system's tar reads it back whole, modes and long names included", () => {
   const source = folder(new Date());
   const out = mkdtempSync(path.join(tmpdir(), "tarball-out-"));
   try {

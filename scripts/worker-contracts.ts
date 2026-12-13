@@ -39,9 +39,13 @@ export const namedContracts = async (dir: string): Promise<Named[]> => {
   const contracts: unknown = await import(
     pathToFileURL(path.join(dir, "src/contracts.ts")).href
   );
-  return Object.entries(isRecord(contracts) ? contracts : {}).flatMap(
-    ([exported, value]) => (isSpec(value) ? [{ exported, spec: value }] : [])
-  );
+  // In export-name order, as Node lists a module's exports; a loader that hands back a plain
+  // object (Vitest's) keeps them in the order they were written.
+  return Object.entries(isRecord(contracts) ? contracts : {})
+    .toSorted(([a], [b]) => (a < b ? -1 : Number(a > b)))
+    .flatMap(([exported, value]) =>
+      isSpec(value) ? [{ exported, spec: value }] : []
+    );
 };
 
 /** A contract as the on-behalf rules read it. */

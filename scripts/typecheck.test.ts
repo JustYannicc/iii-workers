@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { shipsTsrs, tsrsTarget } from "./tsrs.ts";
 import { canaryProblem, diagnosticsOf, projectFindings } from "./typecheck.ts";
@@ -12,7 +13,7 @@ const typeError =
 const effectCode = ["TS", "377001"].join("");
 const floating = `src/a.ts(4,3): error ${effectCode}: This Effect value is neither yielded nor used in an assignment. effect(floatingEffect)\n`;
 
-await test("a package's projects come from its tsc typecheck script", () => {
+test("a package's projects come from its tsc typecheck script", () => {
   assert.deepEqual(projectsOf("tsc --noEmit -p tsconfig.json"), [
     "tsconfig.json",
   ]);
@@ -26,7 +27,7 @@ await test("a package's projects come from its tsc typecheck script", () => {
   assert.equal(projectsOf(""), undefined);
 });
 
-await test("a report splits into TypeScript's and Effect's diagnostics, with their further lines", () => {
+test("a report splits into TypeScript's and Effect's diagnostics, with their further lines", () => {
   const { effect, plain } = diagnosticsOf(
     `${typeError}  Type 'number' is not 'string'.\n${floating}error TS5083: Cannot read file 'x'.\n`
   );
@@ -40,11 +41,11 @@ await test("a report splits into TypeScript's and Effect's diagnostics, with the
 
 const none = { failures: [], warnings: [] };
 
-await test("a clean project on both checkers has no finding", () => {
+test("a clean project on both checkers has no finding", () => {
   assert.deepEqual(projectFindings("p", ok, ok), none);
 });
 
-await test("tsc is the gate: what it reports fails, and the checkers agreeing does not excuse it", () => {
+test("tsc is the gate: what it reports fails, and the checkers agreeing does not excuse it", () => {
   const failed = { exitCode: 2, output: typeError };
   const { failures, warnings } = projectFindings("p", failed, failed);
   assert.equal(failures.length, 1);
@@ -52,7 +53,7 @@ await test("tsc is the gate: what it reports fails, and the checkers agreeing do
   assert.deepEqual(warnings, []);
 });
 
-await test("Effect's errors and warnings fail on their own; suggestions do not", () => {
+test("Effect's errors and warnings fail on their own; suggestions do not", () => {
   const { failures } = projectFindings("p", ok, {
     exitCode: 2,
     output: floating,
@@ -66,7 +67,7 @@ await test("Effect's errors and warnings fail on their own; suggestions do not",
   );
 });
 
-await test("a TypeScript diagnostic only one checker reports warns, with both outputs, and fails nothing", () => {
+test("a TypeScript diagnostic only one checker reports warns, with both outputs, and fails nothing", () => {
   const { failures, warnings } = projectFindings("p", ok, {
     exitCode: 2,
     output: typeError,
@@ -87,7 +88,7 @@ await test("a TypeScript diagnostic only one checker reports warns, with both ou
   assert.equal(both.warnings.length, 1);
 });
 
-await test("tsrs failing without a diagnostic fails; tsrs skipped leaves tsc alone", () => {
+test("tsrs failing without a diagnostic fails; tsrs skipped leaves tsc alone", () => {
   assert.match(
     projectFindings("p", ok, { exitCode: 1, output: "panic" }).failures[0] ??
       "",
@@ -96,7 +97,7 @@ await test("tsrs failing without a diagnostic fails; tsrs skipped leaves tsc alo
   assert.deepEqual(projectFindings("p", ok, undefined), none);
 });
 
-await test("tsrs runs where @effect/tsgo ships it; musl and 32-bit ARM are skipped", () => {
+test("tsrs runs where @effect/tsgo ships it; musl and 32-bit ARM are skipped", () => {
   assert.equal(shipsTsrs(tsrsTarget("linux", "x64", "2.36")), true);
   assert.equal(shipsTsrs(tsrsTarget("darwin", "arm64", undefined)), true);
   assert.equal(shipsTsrs(tsrsTarget("win32", "x64", undefined)), true);
@@ -106,7 +107,7 @@ await test("tsrs runs where @effect/tsgo ships it; musl and 32-bit ARM are skipp
   assert.equal(shipsTsrs(tsrsTarget("freebsd", "x64", undefined)), false);
 });
 
-await test("the canary fails the check when its floating Effect goes unreported", () => {
+test("the canary fails the check when its floating Effect goes unreported", () => {
   assert.deepEqual(canaryProblem("c", { exitCode: 2, output: floating }), []);
   assert.match(
     canaryProblem("c", { exitCode: 0, output: "" })[0] ?? "",

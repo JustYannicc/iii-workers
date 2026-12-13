@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { onBehalfProblems, unmarkedWrites } from "./on-behalf.ts";
 import type { ActsFor } from "./on-behalf.ts";
@@ -23,7 +24,7 @@ const handler = (body: string, name = "placeOrder") =>
 
 const notFirst = /does not ask for the person's approval first/u;
 
-await test("a spend whose handler asks first passes, pure code before it included", () => {
+test("a spend whose handler asks first passes, pure code before it included", () => {
   assert.deepEqual(
     onBehalfProblems(
       [fn()],
@@ -53,7 +54,7 @@ await test("a spend whose handler asks first passes, pure code before it include
   );
 });
 
-await test("before the approval, only what reaches nobody: the logger, Effect's log, consts from the input, a decode of it", () => {
+test("before the approval, only what reaches nobody: the logger, Effect's log, consts from the input, a decode of it", () => {
   for (const before of [
     // The wide-event logger, taken and written.
     "    const log = yield* EvlogLogger;\n    log.set({ shop: { item: input.item, total: input.total } });\n    log.info({ step: input.item });",
@@ -75,7 +76,7 @@ await test("before the approval, only what reaches nobody: the logger, Effect's 
   }
 });
 
-await test("anything else before the approval acts and fails: a call, a client, any other yield*", () => {
+test("anything else before the approval acts and fails: a call, a client, any other yield*", () => {
   for (const [before, says] of [
     [
       "const sent = yield* call(other, input);",
@@ -110,7 +111,7 @@ await test("anything else before the approval acts and fails: a call, a client, 
   }
 });
 
-await test("an approval whose refusal is recovered fails; tap… may note it", () => {
+test("an approval whose refusal is recovered fails; tap… may note it", () => {
   for (const after of [
     ".pipe(Effect.ignore)",
     '.pipe(Effect.catchTag("NeedsPersonApproval", () => Effect.void))',
@@ -148,7 +149,7 @@ await test("an approval whose refusal is recovered fails; tap… may note it", (
   );
 });
 
-await test("only taps may follow the approval call: what passes today without recovering fails too", () => {
+test("only taps may follow the approval call: what passes today without recovering fails too", () => {
   for (const after of [
     ".pipe(Effect.flip)",
     ".pipe(Effect.forkChild)",
@@ -213,7 +214,7 @@ await test("only taps may follow the approval call: what passes today without re
   }
 });
 
-await test("a plain call before the approval fails, yielded or not, and so does code before Effect.gen", () => {
+test("a plain call before the approval fails, yielded or not, and so does code before Effect.gen", () => {
   for (const before of [
     "submitOrder(account);",
     "Effect.runFork(send(input));",
@@ -237,7 +238,7 @@ await test("a plain call before the approval fails, yielded or not, and so does 
   );
 });
 
-await test("a check of the input that only answers Effect.void or Effect.fail may come first", () => {
+test("a check of the input that only answers Effect.void or Effect.fail may come first", () => {
   // The worker's own pure helper, as aws's credentialAt is.
   const check = (body: string) =>
     `const credentialAt = (args) => (KEY.test(args.text) ? "text" : undefined);\nconst noCredential = (args) => {\n  ${body}\n};\n${handler("    yield* noCredential(input.arguments);\n    yield* requirePersonApproval(placeOrder);")}`;
@@ -303,7 +304,7 @@ await test("a check of the input that only answers Effect.void or Effect.fail ma
   );
 });
 
-await test("a physical act asks the person the way a spend does", () => {
+test("a physical act asks the person the way a spend does", () => {
   const unlock = fn({ id: "home::doors::unlock", onBehalf: "acts_physically" });
   assert.deepEqual(
     onBehalfProblems(
@@ -321,7 +322,7 @@ await test("a physical act asks the person the way a spend does", () => {
   );
 });
 
-await test("a spend that never asks, or cannot fail for it, is named", () => {
+test("a spend that never asks, or cannot fail for it, is named", () => {
   assert.match(
     onBehalfProblems([fn()], handler("    yield* send(order);"))[0] ?? "",
     notFirst
@@ -348,7 +349,7 @@ await test("a spend that never asks, or cannot fail for it, is named", () => {
   );
 });
 
-await test("an approval later, in a branch, in a string, in a comment or outside the handler is no approval", () => {
+test("an approval later, in a branch, in a string, in a comment or outside the handler is no approval", () => {
   for (const body of [
     // After a send.
     "    const sent = yield* service.send({ method: 'POST' });\n    yield* requirePersonApproval(placeOrder);",
@@ -386,7 +387,7 @@ await test("an approval later, in a branch, in a string, in a comment or outside
   );
 });
 
-await test("calling a worker or a backend before the approval is named, whatever the call is called", () => {
+test("calling a worker or a backend before the approval is named, whatever the call is called", () => {
   for (const [line, what] of [
     ["const sent = iii.call(order);", "call("],
     ["const sent = client.call(order);", "call("],
@@ -404,7 +405,7 @@ await test("calling a worker or a backend before the approval is named, whatever
   }
 });
 
-await test("every handler of the function is read: a decoy before the real one hides nothing", () => {
+test("every handler of the function is read: a decoy before the real one hides nothing", () => {
   const decoy = handler("    yield* requirePersonApproval(placeOrder);");
   const real = handler("    return yield* service.send({ method: 'POST' });");
   assert.match(
@@ -414,7 +415,7 @@ await test("every handler of the function is read: a decoy before the real one h
   assert.deepEqual(onBehalfProblems([fn()], `${decoy}\n${decoy}`), []);
 });
 
-await test("a spend without a describe line is named", () => {
+test("a spend without a describe line is named", () => {
   const [missing] = onBehalfProblems(
     [fn({ describes: false })],
     handler("    yield* requirePersonApproval(placeOrder);")
@@ -422,7 +423,7 @@ await test("a spend without a describe line is named", () => {
   assert.match(missing ?? "", /names no describe function/u);
 });
 
-await test("a message to the person themselves takes the recipient from thePerson, in its own handler", () => {
+test("a message to the person themselves takes the recipient from thePerson, in its own handler", () => {
   const remind = fn({
     errors: "{}",
     name: "remind",
@@ -449,7 +450,7 @@ await test("a message to the person themselves takes the recipient from thePerso
   );
 });
 
-await test("a function that asks for approval without the mark is named", () => {
+test("a function that asks for approval without the mark is named", () => {
   const [unmarked] = onBehalfProblems(
     [fn({ onBehalf: undefined })],
     "yield* requirePersonApproval(placeOrder);"
@@ -474,7 +475,7 @@ const refusing = fn({ refuses: "Ordering is not offered yet" });
 const refuser = (line = "") =>
   `export const placeOrderLive = implement(\n  placeOrder,\n  refusing(placeOrder, (input) => {\n    ${line}\n    return new NotOffered({ route: "checkout" });\n  })\n);`;
 
-await test("a spend that refuses through refusing() needs no approval call", () => {
+test("a spend that refuses through refusing() needs no approval call", () => {
   assert.deepEqual(onBehalfProblems([refusing], refuser()), []);
   // What another handler or the next file does is not this handler's.
   assert.deepEqual(
@@ -494,7 +495,7 @@ await test("a spend that refuses through refusing() needs no approval call", () 
   );
 });
 
-await test("with refuses removed, the approval call is required again", () => {
+test("with refuses removed, the approval call is required again", () => {
   const [missing, ...rest] = onBehalfProblems([fn()], refuser());
   assert.equal(rest.length, 0);
   assert.match(
@@ -503,7 +504,7 @@ await test("with refuses removed, the approval call is required again", () => {
   );
 });
 
-await test("a function marked refuses whose handler still sends fails", () => {
+test("a function marked refuses whose handler still sends fails", () => {
   // It says it refuses, yet its handler goes through connect and sends.
   const problems = onBehalfProblems(
     [refusing],
@@ -519,7 +520,7 @@ await test("a function marked refuses whose handler still sends fails", () => {
   assert.match(problems[1] ?? "", /reaches out: call\(/u);
 });
 
-await test("a refusing function is served only by refusing(), every handler of it", () => {
+test("a refusing function is served only by refusing(), every handler of it", () => {
   const [problem, ...rest] = onBehalfProblems(
     [refusing],
     "export const placeOrderLive = implement(placeOrder, () => Effect.fail(new NotOffered({})));"
@@ -551,7 +552,7 @@ await test("a refusing function is served only by refusing(), every handler of i
   );
 });
 
-await test("a refusing handler that reaches a worker, the person or a backend is named", () => {
+test("a refusing handler that reaches a worker, the person or a backend is named", () => {
   for (const [line, what] of [
     ["call(connectRequest, { service });", "call("],
     ["requirePersonApproval(placeOrder);", "requirePersonApproval("],
@@ -588,7 +589,7 @@ await test("a refusing handler that reaches a worker, the person or a backend is
   );
 });
 
-await test("a write without a mark is unmarked; reads and events are not, internal and app-only ones are", () => {
+test("a write without a mark is unmarked; reads and events are not, internal and app-only ones are", () => {
   assert.deepEqual(
     unmarkedWrites([
       fn({ id: "shop::b", onBehalf: undefined }),
@@ -601,7 +602,7 @@ await test("a write without a mark is unmarked; reads and events are not, intern
   );
 });
 
-await test("a nobody_else or sends_to_person write may refuse while its route is not built, as a spend does", () => {
+test("a nobody_else or sends_to_person write may refuse while its route is not built, as a spend does", () => {
   for (const onBehalf of ["nobody_else", "sends_to_person"] as const) {
     const write = fn({
       describes: false,

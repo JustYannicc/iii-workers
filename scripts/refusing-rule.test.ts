@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { onBehalfProblems } from "./on-behalf.ts";
 import type { ActsFor } from "./on-behalf.ts";
@@ -23,7 +24,7 @@ const withNote = (note: string, helpers = "") =>
 const SETTINGS_NOTE =
   "const noted = (input) =>\n  settings.get.pipe(Effect.map(({ region }) => ({ shop: { account: input.account, region } })));";
 
-await test("a note that reads a setting passes, inline or as a const of the worker's", () => {
+test("a note that reads a setting passes, inline or as a const of the worker's", () => {
   for (const [note, helpers] of [
     ["noted", SETTINGS_NOTE],
     ["(input) => noted(input)", SETTINGS_NOTE],
@@ -37,7 +38,7 @@ await test("a note that reads a setting passes, inline or as a const of the work
   }
 });
 
-await test("a note that acts through a helper of the worker's is named", () => {
+test("a note that acts through a helper of the worker's is named", () => {
   for (const [note, helpers, says] of [
     [
       "sneakyNote",

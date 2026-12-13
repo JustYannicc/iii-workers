@@ -4,7 +4,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { denyRule } from "./public-deny.ts";
 import {
@@ -80,26 +81,26 @@ const publicLines = [
   j("password=$", "{PASSWORD} and timeout:30000 and localhost:49134"),
 ];
 
-await test("lines that point at a machine, network, person or credential are flagged", () => {
+test("lines that point at a machine, network, person or credential are flagged", () => {
   for (const line of privateLines) {
     assert.ok(problems(line).length > 0, line);
   }
 });
 
-await test("ordinary lines pass", () => {
+test("ordinary lines pass", () => {
   for (const line of publicLines) {
     assert.deepEqual(problems(line), [], line);
   }
 });
 
-await test("the local deny list adds literals and regexes", () => {
+test("the local deny list adds literals and regexes", () => {
   const extra = [denyRule("myhost"), denyRule("/secret-\\d+/u")];
   assert.ok(problems("connect to MyHost now", extra).length > 0);
   assert.ok(problems("secret-42", extra).length > 0);
   assert.deepEqual(problems("nothing here", extra), []);
 });
 
-await test("an allow marker covers exactly one line: its own, or with allow-next-line the next", () => {
+test("an allow marker covers exactly one line: its own, or with allow-next-line the next", () => {
   const flagged = j("ssh", " ", "workbox");
   const own = [`${flagged} // check-public: allow test data`, flagged];
   assert.equal(allowedByMarker(own, 0), true);
@@ -109,14 +110,14 @@ await test("an allow marker covers exactly one line: its own, or with allow-next
   assert.equal(allowedByMarker(next, 2), false);
 });
 
-await test("an inline allow needs a reason", () => {
+test("an inline allow needs a reason", () => {
   assert.ok(
     INLINE_ALLOW.test("x // check-public: allow an SSRF guard's range")
   );
   assert.ok(!INLINE_ALLOW.test("x // check-public: allow"));
 });
 
-await test("links to agent threads and notes on how the work was organised are flagged", () => {
+test("links to agent threads and notes on how the work was organised are flagged", () => {
   for (const line of [
     // check-public: allow-next-line a fixture of what the rule refuses
     "See [the UI thread](t3-thread://v2/abc/mcp:def).",
@@ -160,13 +161,13 @@ const processLines = [
   j("The follow", "-up here waits on it."),
 ];
 
-await test("in a description or a commit message, review talk, plans, models, places and dates are flagged", () => {
+test("in a description or a commit message, review talk, plans, models, places and dates are flagged", () => {
   for (const line of processLines) {
     assert.ok(problems(line, [], { text: true }).length > 0, line);
   }
 });
 
-await test("in files, a worker's own words pass: NotOffered routes, model ids, a service's reviews", () => {
+test("in files, a worker's own words pass: NotOffered routes, model ids, a service's reviews", () => {
   for (const line of [
     j("// The failure of a function whose route is not built ", "yet."),
     j('model: "claude-', 'haiku-5-5",'),
@@ -182,7 +183,7 @@ await test("in files, a worker's own words pass: NotOffered routes, model ids, a
   }
 });
 
-await test("the attribution lines are allowed, and nothing else on their pattern", () => {
+test("the attribution lines are allowed, and nothing else on their pattern", () => {
   assert.ok(
     attribution(
       j("Co-Authored-By: Claude ", "Opus 5.5 <noreply", "@anthropic.com>")
@@ -199,7 +200,7 @@ await test("the attribution lines are allowed, and nothing else on their pattern
   assert.ok(!attribution(j("Reviewed by Claude ", "Opus 5.5")));
 });
 
-await test("in a description or a commit message, a chat product's own threads and follow-up questions pass", () => {
+test("in a description or a commit message, a chat product's own threads and follow-up questions pass", () => {
   for (const line of [
     "Follow-up questions are asked in the same thread of the conversation.",
     "It drafts the follow-up email and sends it.",
@@ -210,12 +211,12 @@ await test("in a description or a commit message, a chat product's own threads a
   }
 });
 
-await test("a failure names the words that matched", () => {
+test("a failure names the words that matched", () => {
   const [why] = problems(j("Waits on ", "#131."), [], { text: true });
   assert.ok((why ?? "").includes(j('"Waits on ', '#1"')), why);
 });
 
-await test("a marker allows a line of a file, never a line of a description or a commit message", () => {
+test("a marker allows a line of a file, never a line of a description or a commit message", () => {
   const lines = [
     "// check-public: allow-next-line a sample",
     j("Two review ", "rounds ran."),
@@ -230,7 +231,7 @@ await test("a marker allows a line of a file, never a line of a description or a
 const exempted = [denyRule("/\\bplover\\b/i !workers/birds/** !docs/birds.md")];
 const ploverLine = ["The Plover is here."];
 
-await test("a deny rule without exemptions applies everywhere, as before", () => {
+test("a deny rule without exemptions applies everywhere, as before", () => {
   const rule = [denyRule("plover"), denyRule("/\\bplover\\b/i")];
   for (const name of ["workers/birds/a.ts", "README.md"]) {
     assert.equal(
@@ -244,7 +245,7 @@ await test("a deny rule without exemptions applies everywhere, as before", () =>
   assert.ok(problems("/x/i rest", [denyRule("/x/i rest")]).length > 0);
 });
 
-await test("a deny rule skips the files its exemptions name, in files only", () => {
+test("a deny rule skips the files its exemptions name, in files only", () => {
   for (const name of ["workers/birds/src/a.ts", "docs/birds.md"]) {
     assert.deepEqual(
       flaggedLines({ lines: ploverLine, name, text: false }, exempted),
@@ -276,7 +277,7 @@ await test("a deny rule skips the files its exemptions name, in files only", () 
   );
 });
 
-await test("a title, a description or a commit message ignores exemptions", () => {
+test("a title, a description or a commit message ignores exemptions", () => {
   assert.equal(
     flaggedLines(
       { lines: ploverLine, name: "workers/birds/a.ts", text: true },
@@ -286,7 +287,7 @@ await test("a title, a description or a commit message ignores exemptions", () =
   );
 });
 
-await test("a malformed exemption is an error, never a wider allow", () => {
+test("a malformed exemption is an error, never a wider allow", () => {
   for (const entry of [
     "plover !",
     "plover !workers/birds/** extra",
@@ -338,7 +339,7 @@ const checkPublic = (
 const checkText = (rule: string, input: string) =>
   checkPublic(rule, ["--text", "-"], { input });
 
-await test("the check stops on a malformed exemption, and --text applies an exempted rule", () => {
+test("the check stops on a malformed exemption, and --text applies an exempted rule", () => {
   const malformed = checkText("plover !**", "nothing");
   assert.equal(malformed.status, 2, malformed.stderr);
   assert.match(malformed.stderr, /CHECK_PUBLIC_DENY:1: .*plain folder/u);
@@ -346,7 +347,7 @@ await test("the check stops on a malformed exemption, and --text applies an exem
   assert.equal(checkText("plover !workers/birds/**", "A gull.").status, 0);
 });
 
-await test("in files, exemptions name paths from the checkout root, and letters beyond ASCII match", () => {
+test("in files, exemptions name paths from the checkout root, and letters beyond ASCII match", () => {
   const root = mkdtempSync(path.join(tmpdir(), "check-public-"));
   execFileSync("git", ["init", "-q"], { cwd: root });
   const birds = path.join(root, "workers/birds");

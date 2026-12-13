@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { Schema } from "effect";
+import { test } from "vitest";
 
 import { defineFunction } from "../packages/iii-effect/src/contract.ts";
 import { actsFor, definedIds, definedOutside } from "./worker-contracts.ts";
@@ -22,14 +22,14 @@ const write = (fields: {
     }),
   });
 
-await test("only an event is exempt: internal and app-only functions say whom they act for too", () => {
+test("only an event is exempt: internal and app-only functions say whom they act for too", () => {
   assert.equal(write({ private: true }).event, true);
   assert.equal(write({ internal: true }).event, false);
   assert.equal(write({ visibility: ["app"] }).event, false);
   assert.equal(write({}).event, false);
 });
 
-await test("ids given defineFunction are read as strings or same-file constants", () => {
+test("ids given defineFunction are read as strings or same-file constants", () => {
   const source = `const SEND = "shop::send";
 export const send = defineFunction({ id: SEND, input: Schema.Struct({ id: Schema.String }) });
 export const list = defineFunction({ description: "x", id: "shop::list" });
@@ -44,7 +44,7 @@ const typed = defineFunction<Input, Output>({ id: "shop::typed" });`;
   ]);
 });
 
-await test("a function the worker defines outside its exported contracts is named", () => {
+test("a function the worker defines outside its exported contracts is named", () => {
   const files = [
     {
       file: "src/hidden.ts",

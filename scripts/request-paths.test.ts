@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import { growth, pendingOf } from "./request-paths-pending.ts";
 import { requestPathProblems, valuesInPaths } from "./request-paths.ts";
@@ -32,7 +33,7 @@ const judged = (body: string) =>
 
 const WITH_VALUE = `export const live = implement(spec, (input) => service.send({ method: "GET", path: \`\${ME}/\${input.id}\` }));`;
 
-await test("a template of constants and placeholders, with its values in params, holds no value", () => {
+test("a template of constants and placeholders, with its values in params, holds no value", () => {
   assert.deepEqual(
     judged(
       `service.send({ method: "GET", params: { id: input.id }, path: \`\${ME}/notes/{id}\` })`
@@ -41,7 +42,7 @@ await test("a template of constants and placeholders, with its values in params,
   );
 });
 
-await test("a value put in a path by a template, or by +, holds one", () => {
+test("a value put in a path by a template, or by +, holds one", () => {
   const [found] = judged(
     `service.send({ method: "GET", path: \`\${ME}/notes/\${input.id}\` })`
   );
@@ -56,7 +57,7 @@ await test("a value put in a path by a template, or by +, holds one", () => {
   );
 });
 
-await test("planted: a path that starts with a value of a helper's parameter", () => {
+test("planted: a path that starts with a value of a helper's parameter", () => {
   const helper = `const at = (base: string) => ({ method: "GET", path: \`\${base}/notes\` });`;
   const found = valuesInPaths(
     worker(
@@ -75,7 +76,7 @@ await test("planted: a path that starts with a value of a helper's parameter", (
   );
 });
 
-await test("planted: an UPPER_SNAKE local that holds a value is a value, not a constant", () => {
+test("planted: an UPPER_SNAKE local that holds a value is a value, not a constant", () => {
   assert.equal(
     judged(
       `{ const ID = input.id; return service.send({ method: "GET", path: \`\${ME}/notes/\${ID}\` }); }`
@@ -84,7 +85,7 @@ await test("planted: an UPPER_SNAKE local that holds a value is a value, not a c
   );
 });
 
-await test("planted: a .path or a name ending in Path that holds a value is a value", () => {
+test("planted: a .path or a name ending in Path that holds a value is a value", () => {
   assert.equal(
     judged(`service.send({ method: "GET", path: input.path })`).length,
     1
@@ -97,7 +98,7 @@ await test("planted: a .path or a name ending in Path that holds a value is a va
   );
 });
 
-await test("planted: a path joined from a value is a value; one joined from literals is not", () => {
+test("planted: a path joined from a value is a value; one joined from literals is not", () => {
   assert.equal(
     judged(
       `service.send({ method: "GET", path: ["", "notes", input.id].join("/") })`
@@ -110,7 +111,7 @@ await test("planted: a path joined from a value is a value; one joined from lite
   );
 });
 
-await test("a path is followed through spreads, helpers, wrappers, tables and other files", () => {
+test("a path is followed through spreads, helpers, wrappers, tables and other files", () => {
   const files = [
     ...worker(
       [
@@ -140,7 +141,7 @@ await test("a path is followed through spreads, helpers, wrappers, tables and ot
   assert.equal(valuesInPaths(valued).length, 1);
 });
 
-await test("connect::request and web-sessions' requests are judged; other objects are not", () => {
+test("connect::request and web-sessions' requests are judged; other objects are not", () => {
   const files = [
     { path: "src/index.ts", text: PRIVATE },
     {
@@ -166,7 +167,7 @@ await test("connect::request and web-sessions' requests are judged; other object
   );
 });
 
-await test("a worker with payloads on is not held; one with payloads off is, unless it says why its paths are ids only", () => {
+test("a worker with payloads on is not held; one with payloads off is, unless it says why its paths are ids only", () => {
   assert.deepEqual(
     requestPathProblems("notes", worker(WITH_VALUE, PAYLOADS_ON), undefined),
     []
@@ -185,7 +186,7 @@ await test("a worker with payloads on is not held; one with payloads off is, unl
   );
 });
 
-await test("the pending list holds exact: a listed worker passes until its paths hold no value, then comes off", () => {
+test("the pending list holds exact: a listed worker passes until its paths hold no value, then comes off", () => {
   assert.deepEqual(requestPathProblems("notes", worker(WITH_VALUE), "ids"), []);
   assert.match(
     requestPathProblems("notes", worker("export const x = 1;"), "words")[0] ??
@@ -199,7 +200,7 @@ await test("the pending list holds exact: a listed worker passes until its paths
   );
 });
 
-await test("the pending list only shrinks: a new worker, or words relabelled to ids, fails", () => {
+test("the pending list only shrinks: a new worker, or words relabelled to ids, fails", () => {
   const before = pendingOf('{ "a": "ids", "b": "words", "c": "words" }');
   assert.deepEqual(
     growth(before, pendingOf('{ "a": "ids", "c": "words" }')),
@@ -217,7 +218,7 @@ await test("the pending list only shrinks: a new worker, or words relabelled to 
   assert.match(grown, /d was added/u);
 });
 
-await test("a file that does not parse is a finding, never a pass", () => {
+test("a file that does not parse is a finding, never a pass", () => {
   assert.equal(
     valuesInPaths([
       { path: "src/index.ts", text: PRIVATE },
@@ -227,7 +228,7 @@ await test("a file that does not parse is a finding, never a pass", () => {
   );
 });
 
-await test("a function a factory returns, and a callback handed to the worker's own function, are followed to their calls", () => {
+test("a function a factory returns, and a callback handed to the worker's own function, are followed to their calls", () => {
   const curried = [
     'const reader = (schema: unknown) => (request: { path: string }) => service.send({ method: "GET", ...request });',
     "const readNote = reader(1);",
@@ -259,7 +260,7 @@ await test("a function a factory returns, and a callback handed to the worker's 
   assert.equal(valued.length, 2, valued.join("\n"));
 });
 
-await test("a method of an object a factory returns is followed to its calls, and what a method returns is read", () => {
+test("a method of an object a factory returns is followed to its calls, and what a method returns is read", () => {
   const site = [
     'import { Effect } from "effect";',
     'const siteOf = Effect.fn("siteOf")(function* (input: { site: string }) {',
@@ -293,7 +294,7 @@ await test("a method of an object a factory returns is followed to its calls, an
   assert.equal(valued.length, 1, valued.join("\n"));
 });
 
-await test("a request whose path cannot be read is a finding, never a pass", () => {
+test("a request whose path cannot be read is a finding, never a pass", () => {
   const [found] = judged(`service.send(fromElsewhere(input))`);
   assert.match(found ?? "", /a request's path cannot be read/u);
 });

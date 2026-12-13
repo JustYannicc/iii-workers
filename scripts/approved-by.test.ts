@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, test } from "node:test";
 import { pathToFileURL } from "node:url";
+
+import { afterAll, test } from "vitest";
 
 import { offeredToAgents } from "./approved-by.ts";
 import { exitsSince } from "./on-behalf-ratchet.ts";
@@ -62,7 +63,7 @@ const context = (fields: Partial<Context> = {}): Context => ({
   ...fields,
 });
 
-await test("a backend write that refuses every caller but its hub first, behind a hub that asks, passes", () => {
+test("a backend write that refuses every caller but its hub first, behind a hub that asks, passes", () => {
   assert.deepEqual(onBehalfProblems([backend()], FROM_HUB, context()), []);
   // It needs no NeedsPersonApproval failure or describe line of its own: the hub's are shown.
   assert.deepEqual(
@@ -86,7 +87,7 @@ await test("a backend write that refuses every caller but its hub first, behind 
   );
 });
 
-await test("a backend handler that does not refuse other callers first is named", () => {
+test("a backend handler that does not refuse other callers first is named", () => {
   for (const [body, says] of [
     [
       "    return yield* client.send(input);",
@@ -122,7 +123,7 @@ await test("a backend handler that does not refuse other callers first is named"
   );
 });
 
-await test("a hub that is missing, marked otherwise, approved elsewhere or not asking first is named", () => {
+test("a hub that is missing, marked otherwise, approved elsewhere or not asking first is named", () => {
   const withHub = (fn: ActsFor, source = HUB_SOURCE) =>
     onBehalfProblems(
       [backend()],
@@ -154,7 +155,7 @@ await test("a hub that is missing, marked otherwise, approved elsewhere or not a
   assert.match(late ?? "", /does not ask for the person's approval first/u);
 });
 
-await test("a backend write agents are offered is named; a deny or no allow keeps it from them", () => {
+test("a backend write agents are offered is named; a deny or no allow keeps it from them", () => {
   assert.match(
     onBehalfProblems(
       [backend()],
@@ -177,7 +178,7 @@ await test("a backend write agents are offered is named; a deny or no allow keep
   );
 });
 
-await test("approvedBy beside the person's approval, or on any mark but a send, spend or act, is named", () => {
+test("approvedBy beside the person's approval, or on any mark but a send, spend or act, is named", () => {
   assert.match(
     onBehalfProblems(
       [backend()],
@@ -198,7 +199,7 @@ await test("approvedBy beside the person's approval, or on any mark but a send, 
   }
 });
 
-await test("a backend write is marked: it is no unmarked write, and leaves the baseline by saying it sends", () => {
+test("a backend write is marked: it is no unmarked write, and leaves the baseline by saying it sends", () => {
   assert.deepEqual(unmarkedWrites([backend()]), []);
   const base = {
     backlog: { "messages-beeper": ["messages-beeper::send"] },
@@ -220,11 +221,11 @@ await test("a backend write is marked: it is no unmarked write, and leaves the b
 
 // A backend worker in Messages' shape: the layer's factory, and the worker re-exporting its result.
 const fixture = mkdtempSync(path.join(tmpdir(), "approved-by-"));
-after(() => {
+afterAll(() => {
   rmSync(fixture, { force: true, recursive: true });
 });
 
-await test("contracts destructured from a factory's result are read with approvedBy", async () => {
+test("contracts destructured from a factory's result are read with approvedBy", async () => {
   const contract = pathToFileURL(
     path.join(import.meta.dirname, "../packages/iii-effect/src/contract.ts")
   ).href;

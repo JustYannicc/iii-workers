@@ -11,7 +11,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, test } from "node:test";
+
+import { afterAll, test } from "vitest";
 
 import {
   PINNED_III,
@@ -22,7 +23,7 @@ import {
 import type { Fetcher, Machine, Releases } from "./engine-binary.ts";
 
 const homes: string[] = [];
-after(() => {
+afterAll(() => {
   for (const home of homes) {
     rmSync(home, { force: true, recursive: true });
   }
@@ -70,7 +71,7 @@ const fetcher = (archive = ARCHIVE, binary = BINARY) => {
 
 const cached = (where: Machine) => path.join(cacheDir(where, "0.27.1"), "iii");
 
-await test("III_BIN wins: nothing is downloaded or read from the cache", async () => {
+test("III_BIN wins: nothing is downloaded or read from the cache", async () => {
   const { served, urls } = fetcher();
   const where = machine({ env: { III_BIN: "/opt/iii/iii" } });
   assert.deepEqual(await resolveIii("0.27.1", releases, where, served), {
@@ -80,7 +81,7 @@ await test("III_BIN wins: nothing is downloaded or read from the cache", async (
   assert.deepEqual(urls, []);
 });
 
-await test("III_BIN naming a file not called iii is refused, since the check would not know its engine", async () => {
+test("III_BIN naming a file not called iii is refused, since the check would not know its engine", async () => {
   const { served, urls } = fetcher();
   await assert.rejects(
     resolveIii(
@@ -94,7 +95,7 @@ await test("III_BIN naming a file not called iii is refused, since the check wou
   assert.deepEqual(urls, []);
 });
 
-await test("a miss downloads the pinned release's asset, checks it, and caches an executable iii", async () => {
+test("a miss downloads the pinned release's asset, checks it, and caches an executable iii", async () => {
   const { served, urls } = fetcher();
   const where = machine();
   const source = await resolveIii("0.27.1", releases, where, served);
@@ -108,7 +109,7 @@ await test("a miss downloads the pinned release's asset, checks it, and caches a
   assert.deepEqual(readdirSync(path.dirname(source.bin)), ["iii"]);
 });
 
-await test("a hit reuses the cached binary without downloading", async () => {
+test("a hit reuses the cached binary without downloading", async () => {
   const where = machine();
   await resolveIii("0.27.1", releases, where, fetcher().served);
   const { served, urls } = fetcher();
@@ -119,7 +120,7 @@ await test("a hit reuses the cached binary without downloading", async () => {
   assert.deepEqual(urls, []);
 });
 
-await test("a cached binary that changed is fetched again, never run", async () => {
+test("a cached binary that changed is fetched again, never run", async () => {
   const where = machine();
   await resolveIii("0.27.1", releases, where, fetcher().served);
   writeFileSync(cached(where), "tampered");
@@ -130,7 +131,7 @@ await test("a cached binary that changed is fetched again, never run", async () 
   assert.equal(readFileSync(source.bin, "utf-8"), BINARY);
 });
 
-await test("a download whose checksum differs is refused and deleted", async () => {
+test("a download whose checksum differs is refused and deleted", async () => {
   const where = machine();
   await assert.rejects(
     resolveIii("0.27.1", releases, where, fetcher("not the archive").served),
@@ -140,7 +141,7 @@ await test("a download whose checksum differs is refused and deleted", async () 
   assert.deepEqual(readdirSync(cacheDir(where, "0.27.1")), []);
 });
 
-await test("an archive whose iii differs from the committed sum is refused and deleted", async () => {
+test("an archive whose iii differs from the committed sum is refused and deleted", async () => {
   const where = machine();
   await assert.rejects(
     resolveIii(
@@ -163,15 +164,15 @@ const refusesUnlisted = async (version: string, where: Machine) => {
   assert.deepEqual(urls, []);
 };
 
-await test("a platform with no committed checksum is refused, pointing at III_BIN", async () => {
+test("a platform with no committed checksum is refused, pointing at III_BIN", async () => {
   await refusesUnlisted("0.27.1", machine({ arch: "x64", platform: "win32" }));
 });
 
-await test("a version with no committed checksum is refused, pointing at III_BIN", async () => {
+test("a version with no committed checksum is refused, pointing at III_BIN", async () => {
   await refusesUnlisted("0.99.0", machine());
 });
 
-await test("the cache folder: Library/Caches in the home folder on macOS, XDG_CACHE_HOME or .cache there elsewhere", () => {
+test("the cache folder: Library/Caches in the home folder on macOS, XDG_CACHE_HOME or .cache there elsewhere", () => {
   const home = "/srv/u";
   const at = (platform: string, env: Machine["env"] = {}) =>
     cacheDir({ arch: "x64", env, home, platform }, "0.27.1");
@@ -191,7 +192,7 @@ await test("the cache folder: Library/Caches in the home folder on macOS, XDG_CA
   );
 });
 
-await test("the committed table covers the pinned iii on macOS and Linux, arm64 and x64", () => {
+test("the committed table covers the pinned iii on macOS and Linux, arm64 and x64", () => {
   const table = readReleases();
   const version = PINNED_III;
   assert.deepEqual(Object.keys(table[version]?.platforms ?? {}).toSorted(), [

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
 
 import {
   converted,
@@ -8,7 +9,7 @@ import {
   helpersOf,
 } from "./path-params-codemod.ts";
 
-await test("an encoded value and a plain one move into params, named for their last name", () => {
+test("an encoded value and a plain one move into params, named for their last name", () => {
   assert.equal(
     converted(
       `send({ method: "GET", path: \`\${ME}/items/\${encodeURIComponent(input.id)}/notes/\${note}\` })`
@@ -17,7 +18,7 @@ await test("an encoded value and a plain one move into params, named for their l
   );
 });
 
-await test("two values with the same last name get placeholders of their own", () => {
+test("two values with the same last name get placeholders of their own", () => {
   assert.equal(
     converted(
       `path: \`/v1/forms/\${encodeURIComponent(form.id)}/responses/\${encodeURIComponent(response.id)}\``
@@ -26,7 +27,7 @@ await test("two values with the same last name get placeholders of their own", (
   );
 });
 
-await test("constants stay, what it cannot name stays, and a converted template is left as it is", () => {
+test("constants stay, what it cannot name stays, and a converted template is left as it is", () => {
   const constant = `path: \`\${V3}/calendars\``;
   assert.equal(converted(constant), constant);
   const choice = `path: \`/a/\${id ?? "all"}\``;
@@ -35,7 +36,7 @@ await test("constants stay, what it cannot name stays, and a converted template 
   assert.equal(converted(once), once);
 });
 
-await test("a one-parameter path helper hands back its template and value, and its uses spread it or merge its params", () => {
+test("a one-parameter path helper hands back its template and value, and its uses spread it or merge its params", () => {
   const { names, text } = helpersOf(
     `const crawl = (id: string) => \`/v2/crawl/\${encodeURIComponent(id)}\`;`
   );
@@ -66,7 +67,7 @@ await test("a one-parameter path helper hands back its template and value, and i
   assert.deepEqual(link.names, []);
 });
 
-await test("a worker's own name for encodeURIComponent is an encoder too", () => {
+test("a worker's own name for encodeURIComponent is an encoder too", () => {
   const encoders = encodersOf([
     "const at = encodeURIComponent;",
     "export const part = (value: string) => encodeURIComponent(value);",
@@ -78,7 +79,7 @@ await test("a worker's own name for encodeURIComponent is an encoder too", () =>
   );
 });
 
-await test("params a request already has stay beside the ones moved", () => {
+test("params a request already has stay beside the ones moved", () => {
   assert.equal(
     converted(
       `params: { verb }, path: \`/v1/albums/\${encodeURIComponent(input.album_id)}:{verb}\``
