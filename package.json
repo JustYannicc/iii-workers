@@ -27,7 +27,8 @@
     "check:imports": "node scripts/contract-imports.ts --check",
     "effect-version": "node scripts/effect-version.ts",
     "layers:listed": "node scripts/layers-listed.ts",
-    "lint:counts": "node scripts/lint-counts.ts"
+    "lint:counts": "node scripts/lint-counts.ts",
+    "ui-sdk-effect:pin": "node packages/ui-sdk-effect/scripts/pin.ts"
   },
   "devDependencies": {
     "@babel/parser": "8.0.4",

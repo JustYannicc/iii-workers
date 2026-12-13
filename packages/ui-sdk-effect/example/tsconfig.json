@@ -1,0 +1,10 @@
+{
+  // TypeScript follows the page's imports into ui-sdk's source, which is written for upstream's
+  // compiler options, so the page is checked with those.
+  "extends": "../upstream/tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["node"]
+  },
+  "include": ["src", "tests", "vitest.config.ts"]
+}

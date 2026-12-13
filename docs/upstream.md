@@ -17,11 +17,11 @@ Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b
 | Status                    | Entries |
 | ------------------------- | ------: |
 | Filed                     |      24 |
-| To file as a pull request |     101 |
+| To file as a pull request |     102 |
 | To file as an issue       |      20 |
 | Ours, not upstream        |      21 |
 | Withdrawn                 |      14 |
-| **All**                   | **180** |
+| **All**                   | **181** |
 
 | Filing | Entry | State |
 | --- | --- | --- |
@@ -961,6 +961,14 @@ Status: **pr** to iii-hq/workers (docs), one pull request.
 Status: **issue** to router-for-me/CLIProxyAPI, before any pull request.
 
 The proxy stores each vendor's rate-limit headers raw (`sdk/cliproxy/auth/types.go:370`) and reads them only for its own cooldowns, so anything that shows an account's weekly or five-hour window parses them again (`workers/gateway/src/limits.ts` here). Normalised windows (used, limit, resets at) on the management API would let that go. None of the earlier pull requests offered there has been merged, so this asks whether they want it first.
+
+## To ui-sdk's Effect adapter
+
+### `@ui-sdk/effect`: render a popup into its `container`
+
+Status: **pr** to Saissaken/ui (branch `effect-ui-adapter`, the code of vercel-labs/ui#1665).
+
+`packages/ui-sdk-effect` builds `@ui-sdk/effect` from one commit of that branch (`8c5370b7`). A root popup part takes a `container` prop in every ui-sdk adapter, resolved by `portalTarget` (`packages/core/src/foundation/platform/platform.ts`) and rendered there by each framework's popup (React's `renderPopup`, `packages/react/src/popup.tsx`); the Effect adapter accepts the prop and does nothing with it, because Effect UI keeps a node where its view put it, and the branch skips the shared test for it ("skip the dialog viewport container case for Effect"). A popup therefore always renders in place, in the browser's top layer, which is right for most pages but not for one that needs its popups in a given element. The change is the adapter rendering a root popup's content into the resolved container and unskipping that test; it goes to the branch, since the adapter is not in ui-sdk yet.
 
 ## To Effect
 

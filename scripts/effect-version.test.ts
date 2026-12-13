@@ -106,6 +106,46 @@ await test("an example, installed on its own, is held to the same line: its pins
   ]);
 });
 
+await test("a package that installs on its own is held to the same line: its packages' pins and its lockfile", (t) => {
+  const at = workspace({
+    "package.json": {},
+    "packages/iii-effect/package.json": { dependencies: { effect: "4.2.1" } },
+    "packages/vendored/package.json": { devDependencies: { effect: "4.2.1" } },
+    "packages/vendored/example/package.json": {
+      dependencies: { effect: "4.2.0" },
+    },
+  });
+  t.after(() => {
+    rmSync(at, { force: true, recursive: true });
+  });
+  writeFileSync(path.join(at, "pnpm-lock.yaml"), lockAt("4.2.1"));
+  writeFileSync(path.join(at, "packages/vendored/pnpm-workspace.yaml"), "");
+  writeFileSync(
+    path.join(at, "packages/vendored/pnpm-lock.yaml"),
+    lockAt("4.2.0")
+  );
+  assert.deepEqual(manifests(at), [
+    "package.json",
+    "packages/iii-effect/package.json",
+    "packages/vendored/package.json",
+    "packages/vendored/example/package.json",
+  ]);
+  assert.deepEqual(lockfiles(at), [
+    "pnpm-lock.yaml",
+    "packages/vendored/pnpm-lock.yaml",
+  ]);
+  assert.deepEqual(strayPins(at), [
+    {
+      file: "packages/vendored/example/package.json",
+      name: "effect",
+      version: "4.2.0",
+    },
+  ]);
+  assert.deepEqual(lockfileProblems(at), [
+    "packages/vendored/pnpm-lock.yaml:2 names effect@4.2.0; the repository is on 4.2.1. Fix: pnpm effect-version",
+  ]);
+});
+
 await test("repins in place, keeping key order and layout", () => {
   const text = `{\n  "dependencies": {\n    "effect": "4.2.0",\n    "evlog": "2.39.0"\n  }\n}\n`;
   const pins = pinsIn("package.json", parseManifest(text), "4.2.1");

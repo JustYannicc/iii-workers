@@ -1,0 +1,42 @@
+# packages/ui-sdk-effect installs on its own, outside the workspace, so the repository's install
+# does not fetch ui-sdk's build and test tools; the repository's lint leaves it out, so it lints,
+# typechecks, builds and tests here, and only when the package, this file or the
+# tsconfig.base.json it extends changes. Its tests need no network: the pinned files are in the
+# repository, and the test that checks them against the pin reads only what is committed.
+name: ui-sdk-effect
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/ui-sdk-effect/**"
+      - ".github/workflows/ui-sdk-effect.yml"
+      - "tsconfig.base.json"
+  pull_request:
+    paths:
+      - "packages/ui-sdk-effect/**"
+      - ".github/workflows/ui-sdk-effect.yml"
+      - "tsconfig.base.json"
+permissions:
+  contents: read
+jobs:
+  ui-sdk-effect:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/ui-sdk-effect
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: packages/ui-sdk-effect/pnpm-lock.yaml
+      # Its own pnpm-workspace.yaml makes this folder a workspace of its own.
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test

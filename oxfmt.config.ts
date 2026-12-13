@@ -12,6 +12,9 @@ export default defineConfig({
     // example's tests compare them with what the CLI does, so they stay byte for byte.
     "examples/shadcn-atoms/registry-source/**",
     "examples/shadcn-atoms/registry/r/**",
+    // ui-sdk's files as the pinned commit has them; packages/ui-sdk-effect's tests compare each
+    // with that commit's blob, so they stay byte for byte.
+    "packages/ui-sdk-effect/upstream/**",
     // One file per worker, written by scripts/on-behalf-baseline.ts in one order, one entry per line
     // and one exit per line, so a change shows only the entries it touches and a reviewer reads
     // each exit whole; folding a short list onto one line would churn every run.

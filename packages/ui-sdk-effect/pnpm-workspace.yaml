@@ -1,0 +1,17 @@
+# This folder is a workspace of its own, outside the repository's: ui-sdk's core and Effect adapter
+# as the pinned commit has them (upstream/), the build tools they name, and the example page.
+packages:
+  - upstream/packages/core
+  - upstream/packages/effect
+  - upstream/scripts/typescript7
+  - example
+
+# The pinned packages name these through pnpm's catalog, as upstream's workspace defines them.
+catalog:
+  typescript: ~5.9.3
+  # The native compiler, for upstream's typechecks (upstream/scripts/tsgo.mjs).
+  typescript7: npm:typescript@7.0.2
+
+# Packages allowed to run install scripts.
+allowBuilds:
+  esbuild: true

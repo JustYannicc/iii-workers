@@ -1,0 +1,12 @@
+ui-sdk-effect
+Part of iii-workers, licensed under the Apache License, Version 2.0 (see ../../LICENSE).
+
+upstream/ holds files of ui-sdk (https://github.com/vercel-labs/ui), Copyright 2026 Vercel, Inc.,
+used under the Apache License, Version 2.0, whose text is upstream/LICENSE. They are taken from
+the branch effect-ui-adapter of the fork https://github.com/Saissaken/ui, at the commit pin.json
+names. That branch adds the Effect UI adapter (packages/effect) proposed in
+https://github.com/vercel-labs/ui/issues/1665, by the fork's author, under the same licence
+(packages/effect/package.json). upstream/ keeps the paths the files have there.
+
+The files are unchanged: each is byte for byte the blob pin.json records for it at that commit,
+which tests/pin.test.ts checks. Neither repository has a NOTICE file of its own.
