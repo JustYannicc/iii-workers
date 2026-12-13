@@ -163,17 +163,51 @@ const detailsOf = (done: Done): ReadDetails => ({
   warnings: done.warnings,
 });
 
+/** The bytes `reader` takes in the answer, as JSON (a field left out takes none). */
+const jsonBytes = (details: ReadDetails) =>
+  Buffer.byteLength(JSON.stringify(details));
+
+/**
+ * At most this share of `max_bytes` goes to `reader`: past it its warnings are left out of it (the
+ * body's heading still has them), and a `reader` that still does not fit `max_bytes` is left out.
+ * web counts `reader` against `max_bytes` by the same rule, on a copy that is never larger, so the
+ * door's body always fits what web leaves for it and web never cuts it.
+ */
+const READER_SHARE = 4;
+
+/** What the read was, as it fits an answer of `maxBytes`, or nothing when it does not. */
+const fittedDetails = (done: Done, maxBytes: number) => {
+  const details = detailsOf(done);
+  if (jsonBytes(details) <= maxBytes / READER_SHARE) {
+    return details;
+  }
+  const lean = { ...details, warnings: [] };
+  return jsonBytes(lean) <= maxBytes ? lean : undefined;
+};
+
+/** The room left for the body of an answer of `maxBytes` beside these fields; at least a byte. */
+const roomBeside = (
+  fields: Omit<Read, "body" | "bytes_truncated">,
+  maxBytes: number
+) =>
+  Math.max(
+    1,
+    maxBytes - (fields.reader === undefined ? 0 : jsonBytes(fields.reader))
+  );
+
 /** The success envelope's fields that do not depend on the window. */
-const envelopeFields = (done: Done) => {
-  const fields: Omit<Read, "body" | "bytes_truncated"> = {
+const envelopeFields = (done: Done, maxBytes: number) => {
+  const details = fittedDetails(done, maxBytes);
+  const base: Omit<Read, "body" | "bytes_truncated"> = {
     content_type: "text/markdown",
     headers: {},
     ok: true,
-    reader: detailsOf(done),
     status: 200,
     status_text: "OK",
     transformed: "markdown",
   };
+  const fields: Omit<Read, "body" | "bytes_truncated"> =
+    details === undefined ? base : { ...base, reader: details };
   // A link that led elsewhere says where its text came from, through every address on the way.
   const chain = [done.link, ...(done.redirect_chain ?? [])].filter(
     (address, at, all) =>
@@ -188,15 +222,17 @@ const envelopeFields = (done: Done) => {
 
 /** A finished read as web::fetch's success envelope, its body at most `maxBytes`. */
 export const envelopeOf = (done: Done, maxBytes: number): Read => {
+  const fields = envelopeFields(done, maxBytes);
+  const room = roomBeside(fields, maxBytes);
   const head = heading(done);
   // The read itself may hold back the rest already (`next_offset`), or the bytes cut it here.
   const whole =
     done.next_offset === null &&
-    Buffer.byteLength(head) + Buffer.byteLength(done.text) <= maxBytes;
+    Buffer.byteLength(head) + Buffer.byteLength(done.text) <= room;
   const body = whole
     ? `${head}${done.text}`
-    : `${head}${fitBytes(done.text, maxBytes - Buffer.byteLength(head) - Buffer.byteLength(TRUNCATED))}${TRUNCATED}`;
-  return { ...envelopeFields(done), body, bytes_truncated: !whole };
+    : `${head}${fitBytes(done.text, room - Buffer.byteLength(head) - Buffer.byteLength(TRUNCATED))}${TRUNCATED}`;
+  return { ...fields, body, bytes_truncated: !whole };
 };
 
 /** A window of a text: its part, and where the text goes on (null at its end). */
@@ -244,6 +280,21 @@ export const byteWindow = (
   };
 };
 
+/** The window of a read's whole text that starts `offset` bytes in, beside its fields. */
+const windowOf = (
+  done: Done,
+  text: string,
+  offset: number,
+  maxBytes: number,
+  more: boolean
+): Read => {
+  const fields = envelopeFields(done, maxBytes);
+  return windowEnvelope(
+    fields,
+    byteWindow(text, offset, roomBeside(fields, maxBytes), more)
+  );
+};
+
 /** A window of a text the door answers with, as web::fetch's envelope. */
 const windowEnvelope = (
   fields: Omit<Read, "body" | "bytes_truncated">,
@@ -254,6 +305,25 @@ const windowEnvelope = (
   bytes_truncated: window.next !== null,
   next_offset: window.next,
 });
+
+/**
+ * What the door says of a first window it could not read, by reason alone: the reason's own words,
+ * never the text another worker or tool answered with (a program's error output, a site's words),
+ * which goes only into the door's wide event.
+ */
+const FAILED_SAYS: Readonly<Record<Failed["error"], string>> = {
+  blocked_address: "The link reaches an address the reader does not open.",
+  failed: "The read failed.",
+  no_text: "The link holds no text the reader could find.",
+  not_a_link: "This is not a web link.",
+  not_found: "The site says there is nothing at this address.",
+  refused:
+    "The site refused the reader: a sign-in page, a bot check, a consent wall or another refusal.",
+  timed_out: "The read ran out of time.",
+  too_large: "The page or file is larger than the reader takes.",
+  unavailable:
+    "A worker or tool the reader needs for this link is not ready: see reader::status.",
+};
 
 /** What the door says of a video or audio link the media worker cannot read on this engine. */
 export const mediaUnread = (link: string, why: string): string =>
@@ -376,14 +446,12 @@ export const fetchLive = implement(fetch, (input) =>
             Effect.map((whole): Read | StillReading =>
               Option.isNone(whole)
                 ? lateStart
-                : windowEnvelope(
-                    envelopeFields(answer),
-                    byteWindow(
-                      whole.value.text,
-                      offset,
-                      input.max_bytes,
-                      whole.value.more
-                    )
+                : windowOf(
+                    answer,
+                    whole.value.text,
+                    offset,
+                    input.max_bytes,
+                    whole.value.more
                   )
             )
           );
@@ -468,12 +536,16 @@ export const fetchLive = implement(fetch, (input) =>
           // What the reader cannot read is said, and web answers with its plain fetch and this
           // beside it, as it would without a reader. Its later windows are web's too.
           served.delete(input.url);
-          log.set({ door: { outcome: "failed", reason: failed.reason } });
-          return {
-            error: failed.reason === "timeout" ? "timed_out" : failed.reason,
-            message: failed.message,
-            ok: false,
-          };
+          const error =
+            failed.reason === "timeout" ? "timed_out" : failed.reason;
+          log.set({
+            door: {
+              message: failed.message,
+              outcome: "failed",
+              reason: failed.reason,
+            },
+          });
+          return { error, message: FAILED_SAYS[error], ok: false };
         })
       )
     );

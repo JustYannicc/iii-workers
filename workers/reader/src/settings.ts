@@ -110,6 +110,15 @@ export const settings = defineSettings({
       }),
       true
     ),
+    retryFailedSeconds: withDefault(
+      Schema.Finite.check(
+        Schema.isBetween({ maximum: 3600, minimum: 0 })
+      ).annotate({
+        description:
+          "How long a failed read of a link is answered as it is, even to a caller that asks for a fresh one: fresh tries a failure again only once it is this old.",
+      }),
+      30
+    ),
     waitSeconds: withDefault(
       Schema.Finite.check(
         Schema.isBetween({ maximum: 3600, minimum: 0 })
