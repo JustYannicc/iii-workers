@@ -15,6 +15,7 @@ import {
 } from "./account-of.ts";
 import { asAccount } from "./accounts.ts";
 import { LoopbackAllowed, routeFor } from "./addresses.ts";
+import { checkApproval } from "./approval-check.ts";
 import {
   acts,
   CONTRACT,
@@ -32,7 +33,7 @@ import { stepsRefusal } from "./run-rules.ts";
 import { needsPerson } from "./session.ts";
 import { settings } from "./settings.ts";
 import { spendingOf } from "./spent.ts";
-import { commitsAt, onOldPath } from "./step-shape.ts";
+import { commitsAt } from "./step-shape.ts";
 import { runSteps } from "./steps.ts";
 import { Sessions } from "./store.ts";
 import { withhold } from "./withhold.ts";
@@ -61,8 +62,20 @@ export const runLive = implement(run, (input) =>
       });
     }
     const site = yield* siteFor(input.site, "site");
+    yield* checkApproval(site.id, input.intent, input.steps, input.account);
     const rec = yield* callerOf(site, input.account, input.guest);
     log.set({ web: { account: rec.account } });
+    if (
+      input.intent !== "read" &&
+      input.intent.approval !== undefined &&
+      input.intent.approval.account !== rec.account
+    ) {
+      return yield* new NotAllowed({
+        reason:
+          "the approval is for another account than this run's; nothing was sent",
+        site: site.id,
+      });
+    }
     yield* routeOf(site, rec.account, s, input.require_egress);
     const turn = turnOf(site, s);
     const saved = yield* sessionOf(site, rec);
@@ -76,7 +89,7 @@ export const runLive = implement(run, (input) =>
       yield* spendingOf(site.id, rec.account, input.intent)
     );
     return yield* Effect.gen(function* afterSteps() {
-      const { previews, results, stopped } = yield* withRenewal(
+      const { results, stopped } = yield* withRenewal(
         site,
         rec,
         saved,
@@ -128,8 +141,7 @@ export const runLive = implement(run, (input) =>
           ])
         ),
       };
-      // Only a write on the old path is answered with its digests, which it hands back itself.
-      return onOldPath(input.intent) ? { ...answer, previews } : answer;
+      return answer;
     }).pipe(
       Effect.catchIf(
         (failure) => ran.all && failure._tag !== "MaybeDone",

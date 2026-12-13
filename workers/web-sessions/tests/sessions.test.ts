@@ -6,7 +6,6 @@ import { Effect } from "effect";
 import { call } from "iii-effect";
 
 import { isPublic } from "../src/addresses.ts";
-import { freshNonce } from "../src/approval.ts";
 import { jwtExpiry, sapisidhash } from "../src/auth.ts";
 import {
   check,
@@ -67,6 +66,17 @@ const orderPreview = {
   fields: { name: { css: ".name" }, price: { css: ".price" } },
 };
 
+/** What the person pays in total, read right before the click that commits: an approval needs it. */
+const paysPreview = {
+  as: "pays",
+  do: "preview" as const,
+  fields: {
+    amount: { css: ".total" },
+    currency: { attr: "data-currency", css: ".total" },
+  },
+  total: { amount: "amount", currency: "currency" },
+};
+
 /** A write run as a service worker makes it: shown first, then run with the approval. */
 const approvedRun = (input: typeof run.input.Type) =>
   Effect.gen(function* twice() {
@@ -76,8 +86,7 @@ const approvedRun = (input: typeof run.input.Type) =>
       ...input,
       intent: {
         ...intent,
-        approved: approvalFrom(input.site, shown, input.steps, intent.write),
-        nonce: freshNonce(),
+        approval: approvalFrom(input.site, shown, input.steps, intent.write),
       },
     });
   });
@@ -675,6 +684,7 @@ await test("a payment waiting for the person stops the run; the account stays co
           steps: [
             { do: "go", path: "/cart" },
             orderPreview,
+            paysPreview,
             { commits: true, do: "click", target: { text: "Checkout" } },
           ],
         })
@@ -803,6 +813,7 @@ const priced = (price: string) => [
   { do: "go" as const, path: "/cart" },
   orderPreview,
   { css: ".cart-item .price", do: "expect" as const, text: price },
+  paysPreview,
   {
     commits: true as const,
     do: "click" as const,

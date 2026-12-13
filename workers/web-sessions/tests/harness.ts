@@ -21,15 +21,16 @@ import {
   signInLive,
   sweepDue,
 } from "../src/account-functions.ts";
+import { freshNonce } from "../src/approval.ts";
 import { downloadLive, jsonLive } from "../src/calls.ts";
 import type { Step } from "../src/contracts.ts";
 import { discoverLive, discoveriesLive } from "../src/discovery.ts";
 import { registerLive, runLive } from "../src/functions.ts";
 import { Operator } from "../src/owners.ts";
 import { paceWith } from "../src/pace.ts";
-import { digestOf } from "../src/preview.ts";
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
+import type { Approval } from "../src/step-shape.ts";
 import { memorySessions, Sessions, StoreFailed } from "../src/store.ts";
 import type { Saved } from "../src/store.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
@@ -249,30 +250,30 @@ export const until = <A, E, R>(
  * this; it builds the approval from the facts a person approved, with the kit's approvedWrite.
  */
 export const approvalFrom = (
-  site: string,
+  _site: string,
   shown: {
     readonly account: string;
     readonly results: Readonly<Record<string, Schema.Json>>;
   },
   steps: readonly Step[],
-  write: string
-) =>
-  Object.fromEntries(
-    steps.flatMap((step) =>
-      step.do === "preview"
-        ? [
-            [
-              step.as,
-              digestOf({
-                account: shown.account,
-                as: step.as,
-                site,
-                steps,
-                value: shown.results[step.as] ?? null,
-                write,
-              }),
-            ],
-          ]
-        : []
-    )
+  _write: string,
+  owner = "stand-in-shop"
+): Approval => {
+  const previews = steps.filter((step) => step.do === "preview");
+  const shows = Object.fromEntries(
+    previews.map((step) => [step.as, shown.results[step.as] ?? null])
   );
+  const sends = previews.some(
+    (step) => step.recipient !== undefined || step.published !== undefined
+  );
+  return {
+    account: shown.account,
+    arguments: shows,
+    contract: {
+      id: `${owner}::write`,
+      on_behalf: sends ? "sends" : "spends",
+    },
+    nonce: freshNonce(),
+    shows,
+  };
+};

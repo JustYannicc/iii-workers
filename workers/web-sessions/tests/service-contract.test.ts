@@ -650,7 +650,13 @@ await test("an approval made by hand, or a run's own answer passed back, is not 
       yield* signedIn;
       const before = checkouts();
       const handMade = {
-        approved: { order: "0".repeat(64) },
+        approval: {
+          account,
+          arguments: {},
+          contract: { id: placeOrder.id, on_behalf: "spends" as const },
+          nonce: "0".repeat(32),
+          shows: {},
+        },
         write: wordsFor(cart),
       };
       const refused = yield* outcome(
@@ -662,6 +668,45 @@ await test("an approval made by hand, or a run's own answer passed back, is not 
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(result.success, { clicks: 0, refused: "NotAllowed" });
+});
+
+await test("an approved write runs with the steps and the account it was built for, and no others", async () => {
+  const h = harness({ vault });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* signedIn;
+      const before = checkouts();
+      const intent = yield* approvedVia(placeOrder, {
+        account,
+        shows: {
+          order: cart.items.map((i) => ({ name: i.name, price: i.price })),
+          pays: { amount: cart.total, currency: "USD" },
+        },
+        steps: orderSteps,
+        write: wordsFor(cart),
+      });
+      const otherSteps = yield* outcome(
+        shop.run({
+          account,
+          intent,
+          steps: [
+            ...orderSteps.slice(0, -1),
+            { commits: true, do: "press", key: "Enter" },
+          ],
+        })
+      );
+      const otherAccount = yield* outcome(
+        shop.run({ account: "work", intent, steps: orderSteps })
+      );
+      return { clicks: checkouts() - before, otherAccount, otherSteps };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    clicks: 0,
+    otherAccount: "NotAllowed",
+    otherSteps: "NotAllowed",
+  });
 });
 
 await test("a preview reads a switch as it is now, not as the page was sent, right before the commit", async () => {

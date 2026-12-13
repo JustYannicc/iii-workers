@@ -246,7 +246,7 @@ await test("the spend function with the facts the page shows places the order", 
   );
 });
 
-await test("other facts than the page shows, or another step than the preview's, are NotAsAgreed, and nothing is clicked", async () => {
+await test("other facts than the page shows are NotAsAgreed, other steps than the approval was built for are refused, and nothing is clicked", async () => {
   const { orders, pages } = shopPages();
   const h = await withWebSessions(shop, pages);
   const otherWords = await h.run(
@@ -263,7 +263,8 @@ await test("other facts than the page shows, or another step than the preview's,
   await h.close();
   assert.ok(otherWords._tag === "Success" && extraStep._tag === "Success");
   assert.equal(otherWords.success._tag, "NotAsAgreed");
-  assert.equal(extraStep.success._tag, "NotAsAgreed");
+  // The kit takes an approved write only with the steps it was built for.
+  assert.equal(extraStep.success._tag, "NotAllowed");
   assert.deepEqual(orders, []);
   assert.ok(!h.seen.some((r) => r.method === "POST"));
 });

@@ -7,7 +7,6 @@ import { test } from "node:test";
 import { Effect, Option } from "effect";
 import { call } from "iii-effect";
 
-import { freshNonce } from "../src/approval.ts";
 import {
   download,
   json,
@@ -17,7 +16,6 @@ import {
   signOut,
 } from "../src/contracts.ts";
 import { withholdMinted } from "../src/credentials.ts";
-import { digestOf } from "../src/preview.ts";
 import { saveAccount } from "../src/records.ts";
 import { putSite, siteEntry } from "../src/registry.ts";
 import { approvalFrom, harness, sweepNow } from "./harness.ts";
@@ -79,6 +77,17 @@ const orderPreview = {
   do: "preview" as const,
   each: ".cart-item",
   fields: { name: { css: ".name" }, price: { css: ".price" } },
+};
+
+/** What the person pays in total, read right before the click that commits: an approval needs it. */
+const paysPreview = {
+  as: "pays",
+  do: "preview" as const,
+  fields: {
+    amount: { css: ".total" },
+    currency: { attr: "data-currency", css: ".total" },
+  },
+  total: { amount: "amount", currency: "currency" },
 };
 
 /** How a sign-in with `login` ends: connected, or the failure's tag and reason. */
@@ -302,6 +311,7 @@ await test("a write stops at its preview, then goes on only while the page shows
       each: ".cart-item",
       fields: { name: { css: ".name" }, price: { css: ".price" } },
     },
+    paysPreview,
     {
       commits: true as const,
       do: "click" as const,
@@ -331,8 +341,7 @@ await test("a write stops at its preview, then goes on only while the page shows
       const changed = yield* Effect.flip(
         call(run, {
           intent: {
-            approved,
-            nonce: freshNonce(),
+            approval: approved,
             write: "Order milk and bread",
           },
           site: "stand-in",
@@ -345,8 +354,7 @@ await test("a write stops at its preview, then goes on only while the page shows
       const goneOn = yield* Effect.flip(
         call(run, {
           intent: {
-            approved,
-            nonce: freshNonce(),
+            approval: approved,
             write: "Order milk and bread",
           },
           site: "stand-in",
@@ -377,113 +385,6 @@ await test("a write stops at its preview, then goes on only while the page shows
       { name: "Bread", price: "3.20" },
     ],
     stopped: "preview",
-  });
-});
-
-await test("an approval binds to its account, the run's steps and the write's words", () => {
-  const value = [{ name: "Milk", price: "1.60" }];
-  const steps = [
-    { do: "go" as const, path: "/cart" },
-    {
-      commits: true as const,
-      do: "click" as const,
-      target: { text: "Checkout" },
-    },
-  ];
-  const bound = {
-    account: "personal",
-    as: "order",
-    site: "stand-in",
-    steps,
-    value,
-    write: "Order milk",
-  };
-  const digest = digestOf(bound);
-  for (const other of [
-    { ...bound, account: "work" },
-    {
-      ...bound,
-      steps: [
-        { do: "go" as const, path: "/cart" },
-        { do: "click" as const, target: { text: "Buy all" } },
-      ],
-    },
-    { ...bound, write: "Order milk and bread" },
-  ]) {
-    assert.notEqual(digestOf(other), digest);
-  }
-  assert.equal(
-    digestOf({ ...bound, value: { a: 1, b: 2 } }),
-    digestOf({ ...bound, value: { b: 2, a: 1 } }),
-    "key order does not matter"
-  );
-});
-
-await test("an approved preview does not carry over to other steps after it, or to other words", async () => {
-  const h = harness({ vault });
-  const login = {
-    password: "secret://SHOP_PW",
-    username: "secret://SHOP_USER",
-  };
-  const steps = [
-    { do: "go" as const, path: "/cart" },
-    orderPreview,
-    {
-      commits: true as const,
-      do: "click" as const,
-      target: { text: "Checkout" },
-    },
-  ];
-  const result = await h.run(
-    Effect.gen(function* flow() {
-      yield* call(register, describeStandIn(site.origin));
-      yield* signInWith("personal", login);
-      const shown = yield* call(run, {
-        intent: { write: "Order milk and bread" },
-        site: "stand-in",
-        steps,
-      });
-      const approved = approvalFrom(
-        "stand-in",
-        shown,
-        steps,
-        "Order milk and bread"
-      );
-      const before = checkouts();
-      // The same preview, approved for these steps and words, offered with others.
-      const otherSteps = yield* Effect.flip(
-        call(run, {
-          intent: {
-            approved,
-            nonce: freshNonce(),
-            write: "Order milk and bread",
-          },
-          site: "stand-in",
-          steps: [
-            ...steps.slice(0, 2),
-            { commits: true as const, do: "press" as const, key: "Enter" },
-          ],
-        })
-      );
-      const otherWords = yield* Effect.flip(
-        call(run, {
-          intent: { approved, nonce: freshNonce(), write: "Order everything" },
-          site: "stand-in",
-          steps,
-        })
-      );
-      return {
-        clicked: checkouts() - before,
-        otherSteps: otherSteps._tag,
-        otherWords: otherWords._tag,
-      };
-    })
-  );
-  assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.deepEqual(result.success, {
-    clicked: 0,
-    otherSteps: "NotAsAgreed",
-    otherWords: "NotAsAgreed",
   });
 });
 

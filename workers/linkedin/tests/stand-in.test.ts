@@ -238,7 +238,7 @@ type Step = RunInput["steps"][number];
 
 /** The saves web-sessions was asked to run: writes carrying an approval. */
 const savesOf = (runs: readonly RunInput[]) =>
-  runs.filter((r) => r.intent !== "read" && r.intent.approved !== undefined);
+  runs.filter((r) => r.intent !== "read" && r.intent.approval !== undefined);
 
 /**
  * A save's steps as web-sessions requires them: every acting step before Save marked prepares,
@@ -333,7 +333,6 @@ await test("sets the headline and the about section on the stand-in's forms, hol
   // The save went the new way: an approved write, off the old path, with Save its one commit.
   const [save] = savesOf(e.runs);
   assert.ok(save !== undefined && save.intent !== "read");
-  assert.equal(save.intent.legacy, undefined);
   const terms = committedAsAgreed(save.steps);
   assert.deepEqual(terms?.published, { content: ["headline"] });
   assert.deepEqual(Object.values(terms?.fields ?? {}), [

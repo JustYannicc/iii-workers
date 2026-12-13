@@ -105,7 +105,7 @@ export const atPreview = (
   if (input.intent === "read" || at === null) {
     return undefined;
   }
-  if (input.intent.approved !== undefined) {
+  if (input.intent.approval !== undefined) {
     return Effect.succeed({
       account: input.account ?? "personal",
       results: {},
@@ -218,4 +218,4 @@ export const writes = (runs: readonly RunInput[]) =>
 
 /** The writes the person approved: the save of each change, built by approvedWrite. */
 export const saves = (runs: readonly RunInput[]) =>
-  runs.filter((r) => r.intent !== "read" && r.intent.approved !== undefined);
+  runs.filter((r) => r.intent !== "read" && r.intent.approval !== undefined);
