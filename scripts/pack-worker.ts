@@ -311,6 +311,8 @@ if (existsSync(path.join(dir, "python"))) {
 // code, so whoever installs it can build the image there: container/.
 if (existsSync(path.join(dir, "container"))) {
   cpSync(path.join(dir, "container"), path.join(out, "container"), {
+    // A file a finder or an editor left beside it is this machine's, not the recipe.
+    filter: (source) => !path.basename(source).startsWith("."),
     recursive: true,
   });
 }

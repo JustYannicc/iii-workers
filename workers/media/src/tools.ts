@@ -191,7 +191,7 @@ export const toolsLive = Layer.effect(
             ready: true,
           }
         : {
-            note: `The image ${host.mediaImage} is not built on the media worker's host. Build it from the container folder the worker ships with: podman build -t ${host.mediaImage} <the worker's folder>/container.`,
+            note: `The image ${host.mediaImage} is not built on the media worker's host. Build it from the container folder the worker ships with: ${command} build -t ${host.mediaImage} <the worker's folder>/container.`,
             ready: false,
           };
     });
