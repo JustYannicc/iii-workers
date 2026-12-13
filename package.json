@@ -11,6 +11,7 @@
     "test": "pnpm -r --if-present test && node --test \"scripts/*.test.ts\"",
     "call": "node --env-file-if-exists=.env scripts/call.ts",
     "engine": "node scripts/engine.ts",
+    "land": "node scripts/land.ts",
     "pack-worker": "node scripts/pack-worker.ts",
     "new-worker": "node scripts/new-worker.ts",
     "new-service": "node scripts/new-service.ts",
