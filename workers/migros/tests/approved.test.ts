@@ -28,7 +28,6 @@ import {
   UnexpectedAnswer,
   viewOrder,
 } from "../src/contracts.ts";
-import { functions } from "../src/functions.ts";
 import { approvedRequest, sendApproved } from "../src/migros/approved.ts";
 import { spends } from "../src/migros/routes.ts";
 import { site } from "../src/migros/site.ts";
@@ -37,6 +36,7 @@ import { ACCOUNT_SITE } from "../src/route.ts";
 import { settings } from "../src/settings.ts";
 import { makeShop } from "../stand-in/shop.ts";
 import { ACCOUNT, defaults, SLOT, TODAY } from "./fixtures.ts";
+import { onceConfirmed } from "./unconfirmed.ts";
 
 const SESSION = "s_1";
 const fromAgent = { metadata: { __harness_session: SESSION } };
@@ -118,7 +118,7 @@ const onWebSessions = async <A, E>(
   const h = await withWebSessions(site, shopPages(), {
     accounts: [ACCOUNT],
     functions: Layer.mergeAll(
-      functions,
+      onceConfirmed,
       serve(tryPlaceLive(build), gate.consume)
     ).pipe(Layer.provide(webSessions), Layer.provide(settings.of(defaults))),
   });

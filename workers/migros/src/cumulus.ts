@@ -4,8 +4,6 @@ import { DateTime, Duration, Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
 import {
-  activateCoupon,
-  deactivateCoupon,
   listCoupons,
   listReceipts,
   listVouchers,
@@ -97,14 +95,8 @@ const switchCoupon =
       return coupon;
     });
 
-export const activateCouponLive = implement(
-  activateCoupon,
-  switchCoupon("activate")
-);
-export const deactivateCouponLive = implement(
-  deactivateCoupon,
-  switchCoupon("deactivate")
-);
+export const activateCouponOnceConfirmed = switchCoupon("activate");
+export const deactivateCouponOnceConfirmed = switchCoupon("deactivate");
 
 const WireVoucher = Schema.Struct({
   amount: Schema.Finite,

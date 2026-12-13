@@ -197,6 +197,28 @@ export const Failure = Schema.Union([
 ]);
 export type Failure = typeof Failure.Type;
 
+/**
+ * Why a write refuses: no request this worker sends has been seen answered by the real shop yet.
+ * Each write keeps its code, built and tested against the stand-in; it runs once its route is
+ * confirmed with the owner's signed-in session (README, "Confirming a route").
+ */
+export const UNCONFIRMED =
+  "the request has not been confirmed against the shop: nobody has seen the real shop answer it yet";
+
+/** A write this worker does not offer yet, and why. */
+export class NotOffered extends Schema.TaggedError<NotOffered>()("NotOffered", {
+  capability: Schema.String,
+  reason: Schema.String,
+}) {
+  override get message() {
+    return `${this.capability} is not offered yet: ${this.reason}.`;
+  }
+}
+
+/** A write's description, saying first that it refuses until its route is confirmed. */
+export const unconfirmed = (description: string) =>
+  `Refuses for now with NotOffered: ${UNCONFIRMED} (README, "Confirming a route"). Once confirmed: ${description}`;
+
 export const readOnly = { readOnly: true } as const;
 
 /** The guard's facts for a function that changes something in the shop. */

@@ -2,16 +2,16 @@
 // it; each change reads the order first and refuses with OrderLocked once it is past that. A
 // change that moves money (cancelling, moving to another slot, changing the products) goes to the
 // shop as the request the person approved, its total and what it changes bound to the arguments
-// they approved (src/migros/approved.ts).
+// they approved (src/migros/approved.ts). Until their routes are confirmed against the shop those
+// and reorder refuse (src/functions.ts), their code waiting here as `<name>OnceConfirmed`.
 import { DateTime, Duration, Effect, Schema } from "effect";
 import { implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
+import type { PersonApproved } from "person-approval";
 
 import { addAll } from "./cart.ts";
 import {
   CHF,
   OPEN_STATES,
-  cancelOrder,
   Changed,
   editOrder,
   listAddresses,
@@ -20,12 +20,11 @@ import {
   OrderLocked,
   previewEdit,
   previewReslot,
-  reorder,
   reslotOrder,
   ShopRefused,
   viewOrder,
 } from "./contracts.ts";
-import type { SlotKind, SlotQuery } from "./contracts.ts";
+import type { SlotKind, SlotQuery, cancelOrder, reorder } from "./contracts.ts";
 import { approvedRequest, askApproved } from "./migros/approved.ts";
 import { ask, noteOn } from "./migros/client.ts";
 import { routes, spends } from "./migros/routes.ts";
@@ -43,7 +42,7 @@ import {
   WireOrderDetail,
   WireSlot,
 } from "./migros/wire.ts";
-import { offer, spend } from "./quotes.ts";
+import { offer } from "./quotes.ts";
 
 const note = noteOn("order");
 
@@ -143,7 +142,10 @@ export const viewOrderLive = implement(viewOrder, ({ account, order }) =>
   note({ id: order }).pipe(Effect.andThen(readOrder(account, order)))
 );
 
-export const reorderLive = implement(reorder, ({ account, order }) =>
+export const reorderOnceConfirmed = ({
+  account,
+  order,
+}: typeof reorder.input.Type) =>
   Effect.gen(function* reordering() {
     const detail = yield* readOrder(account, order);
     yield* note({ id: order, reordered: detail.lines.length });
@@ -154,8 +156,7 @@ export const reorderLive = implement(reorder, ({ account, order }) =>
         quantity: line.quantity,
       }))
     );
-  })
-);
+  });
 
 /** The order, if it can still be changed; OrderLocked if not. */
 const changeable = (account: string | undefined, id: string) =>
@@ -184,9 +185,16 @@ const conflicts = <A, E, R>(
     )
   );
 
-export const cancelOrderLive = implement(cancelOrder, (input) =>
+/**
+ * Cancelling, once the person approved this very call (`proof`): refuse when the order's total
+ * moved, then send the request the person approved. Served once the route is confirmed; until
+ * then the contract refuses (README, "Confirming a route").
+ */
+export const cancelOrderOnceConfirmed = (
+  input: typeof cancelOrder.input.Type,
+  proof: PersonApproved<typeof cancelOrder>
+) =>
   Effect.gen(function* cancelling() {
-    const proof = yield* requirePersonApproval(cancelOrder);
     const { account, order, total } = input;
     const current = yield* changeable(account, order);
     yield* note({ cancel: order });
@@ -206,8 +214,7 @@ export const cancelOrderLive = implement(cancelOrder, (input) =>
       ["total"]
     );
     return toOrder(answer);
-  })
-);
+  });
 
 /**
  * A free slot of the order's kind, by its id: looked for in the two weeks from a week before the
@@ -284,10 +291,22 @@ export const previewReslotLive = implement(
     )
 );
 
-export const reslotOrderLive = implement(reslotOrder, (input) =>
+/** The quote a move spends, as quotes.spend compares it: the call's arguments but the account. */
+const reslotQuote = (input: typeof reslotOrder.input.Type) => {
+  const { account: _, ...shown } = input;
+  return shown;
+};
+
+/**
+ * Moving an order, once the person approved this very call and its quote is spent (`approval`,
+ * from quotes.spend with reslotSpend). Served once the route is confirmed.
+ */
+export const reslotOrderOnceConfirmed = (
+  input: typeof reslotOrder.input.Type,
+  approval: PersonApproved<typeof reslotOrder>
+) =>
   Effect.gen(function* reslotting() {
-    const { account, ...shown } = input;
-    const { approval } = yield* spend(reslotOrder, input, shown, RESLOT_PARTS);
+    const { account } = input;
     const now = yield* reslotPrice(account, input.order, input.slot.id);
     if (now.fee !== input.fee || now.total !== input.total) {
       return yield* new Changed({
@@ -309,8 +328,7 @@ export const reslotOrderLive = implement(reslotOrder, (input) =>
       ["slot"]
     );
     return toOrder(answer);
-  })
-);
+  });
 
 const RESLOT_PARTS = {
   currency: "total",
@@ -380,15 +398,31 @@ export const previewEditLive = implement(
     })
 );
 
-export const editOrderLive = implement(editOrder, (input) =>
+/** The quote a change spends, as quotes.spend compares it. */
+const editQuote = ({
+  changes,
+  order,
+  quote,
+  total,
+}: typeof editOrder.input.Type) => ({ changes, order, quote, total });
+
+/** What quotes.spend compares for a move: the quote it was given, and the part each field is. */
+export const reslotSpend = { parts: RESLOT_PARTS, shown: reslotQuote };
+
+/** What quotes.spend compares for a change: the quote it was given, and the part each field is. */
+export const editSpend = { parts: EDIT_PARTS, shown: editQuote };
+
+/**
+ * Changing an order's products, once the person approved this very call and its quote is spent
+ * (`approval`, from quotes.spend with editSpend). Served once the route is
+ * confirmed.
+ */
+export const editOrderOnceConfirmed = (
+  input: typeof editOrder.input.Type,
+  approval: PersonApproved<typeof editOrder>
+) =>
   Effect.gen(function* editing() {
-    const { account, changes, order, quote, total } = input;
-    const { approval } = yield* spend(
-      editOrder,
-      { account, quote, total },
-      { changes, order, quote, total },
-      EDIT_PARTS
-    );
+    const { account, changes, order, total } = input;
     yield* changeable(account, order);
     const preview = yield* previewOf(account, order, changes);
     yield* note({ expected: total, id: order, total: preview.total });
@@ -413,5 +447,4 @@ export const editOrderLive = implement(editOrder, (input) =>
       ["total"]
     );
     return toOrderDetail(edited);
-  })
-);
+  });

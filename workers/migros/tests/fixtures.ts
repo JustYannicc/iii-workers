@@ -29,6 +29,7 @@ import { lookerLive } from "../src/watch.ts";
 import { serveShop } from "../stand-in/serve.ts";
 import { makeShop } from "../stand-in/shop.ts";
 import type { Shop } from "../stand-in/shop.ts";
+import { onceConfirmed } from "./unconfirmed.ts";
 
 export const TODAY = "2099-06-01";
 export const SLOT = "d-20990602-14";
@@ -90,6 +91,11 @@ export const withShop = async <A, E>(
     readonly webSessions?: (
       input: typeof json.input.Type
     ) => Effect.Effect<typeof json.output.Type, typeof CallFailure.Type>;
+    /**
+     * Which worker: as it will be once every route is confirmed (default, tests/unconfirmed.ts),
+     * or as the worker serves it now (`"served"`), its writes refusing.
+     */
+    readonly worker?: "served";
   } = {}
 ) => {
   const shop = options.shop ?? makeShop({ today: TODAY });
@@ -100,7 +106,7 @@ export const withShop = async <A, E>(
     const route =
       options.webSessions === undefined ? standIn(server.url) : webSessions;
     const served = Layer.mergeAll(
-      functions,
+      options.worker === "served" ? functions : onceConfirmed,
       serve(
         implement(json, options.webSessions ?? throughShop(shop, world.asked))
       ),

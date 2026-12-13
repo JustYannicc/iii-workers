@@ -5,19 +5,22 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
 import {
-  addToCart,
   listFavourites,
   listLists,
-  listToCart,
-  removeFromCart,
-  setInCart,
   ShopRefused,
   UnexpectedAnswer,
-  substituteInCart,
   viewCart,
   viewList,
 } from "./contracts.ts";
-import type { Cart, Substitution } from "./contracts.ts";
+import type {
+  Cart,
+  Substitution,
+  addToCart,
+  listToCart,
+  removeFromCart,
+  setInCart,
+  substituteInCart,
+} from "./contracts.ts";
 import { ask, noteOn } from "./migros/client.ts";
 import { routes } from "./migros/routes.ts";
 import {
@@ -136,7 +139,7 @@ export const viewCartLive = implement(viewCart, ({ account }) =>
   cartOf(account)
 );
 
-export const addToCartLive = implement(addToCart, (input) =>
+export const addToCartOnceConfirmed = (input: typeof addToCart.input.Type) =>
   Effect.gen(function* adding() {
     const cart = yield* readCart(input.account);
     const quantity = Math.min(
@@ -147,30 +150,32 @@ export const addToCartLive = implement(addToCart, (input) =>
     return yield* change(input.account, cart.id, [
       { note: input.note, product: input.product, quantity },
     ]);
-  })
-);
+  });
 
-export const setInCartLive = implement(
-  setInCart,
-  ({ account, product, quantity }) =>
-    Effect.gen(function* setting() {
-      const id = yield* cartId(account);
-      yield* note({ product, quantity });
-      return yield* change(account, id, [{ product, quantity }]);
-    })
-);
+export const setInCartOnceConfirmed = ({
+  account,
+  product,
+  quantity,
+}: typeof setInCart.input.Type) =>
+  Effect.gen(function* setting() {
+    const id = yield* cartId(account);
+    yield* note({ product, quantity });
+    return yield* change(account, id, [{ product, quantity }]);
+  });
 
-export const removeFromCartLive = implement(
-  removeFromCart,
-  ({ account, product }) =>
-    Effect.gen(function* removing() {
-      const id = yield* cartId(account);
-      yield* note({ product, quantity: 0 });
-      return yield* change(account, id, [{ product, quantity: 0 }]);
-    })
-);
+export const removeFromCartOnceConfirmed = ({
+  account,
+  product,
+}: typeof removeFromCart.input.Type) =>
+  Effect.gen(function* removing() {
+    const id = yield* cartId(account);
+    yield* note({ product, quantity: 0 });
+    return yield* change(account, id, [{ product, quantity: 0 }]);
+  });
 
-export const substituteInCartLive = implement(substituteInCart, (input) =>
+export const substituteInCartOnceConfirmed = (
+  input: typeof substituteInCart.input.Type
+) =>
   Effect.gen(function* substituting() {
     const cart = yield* readCart(input.account);
     const quantity = quantityIn(cart.items, input.product);
@@ -188,8 +193,7 @@ export const substituteInCartLive = implement(substituteInCart, (input) =>
     return yield* change(input.account, cart.id, [
       { product: input.product, quantity, substitution: input.substitution },
     ]);
-  })
-);
+  });
 
 export const listFavouritesLive = implement(
   listFavourites,
@@ -236,7 +240,10 @@ export const viewListLive = implement(viewList, ({ account, list }) =>
   )
 );
 
-export const listToCartLive = implement(listToCart, ({ account, list }) =>
+export const listToCartOnceConfirmed = ({
+  account,
+  list,
+}: typeof listToCart.input.Type) =>
   Effect.gen(function* listIntoCart() {
     const details = yield* readList(account, list);
     return yield* addAll(
@@ -246,5 +253,4 @@ export const listToCartLive = implement(listToCart, ({ account, list }) =>
         quantity: item.quantity,
       }))
     );
-  })
-);
+  });
