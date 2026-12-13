@@ -102,6 +102,12 @@ const easyRideCheckInLive = implement(
   refusing(easyRideCheckIn, routeMissing(easyRideCheckIn))
 );
 
+// The person's own trip, ending it: it reaches nobody else, and refuses the same way.
+const easyRideCheckOutLive = implement(
+  easyRideCheckOut,
+  refusing(easyRideCheckOut, routeMissing(easyRideCheckOut))
+);
+
 // What the person approving reads: what, from which account, for how much.
 const descriptions = [
   implementDescription(
@@ -148,7 +154,7 @@ export const functions = [
   refuse(easyRideTrips),
   refuse(easyRideStatus),
   easyRideCheckInLive,
-  refuse(easyRideCheckOut),
+  easyRideCheckOutLive,
   refuse(getProfile),
   refuse(listTravellers),
   refuse(listPaymentMethods),

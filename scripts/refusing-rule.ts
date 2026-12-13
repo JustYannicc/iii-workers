@@ -11,6 +11,7 @@ import {
 import { closing, splitTopLevel } from "./expression.ts";
 import { handlersOf } from "./handler-source.ts";
 import { CHECK_ACTING, reachesOut } from "./reaches-out.ts";
+import { importsOf } from "./source-tree.ts";
 
 /** A function as this rule reads it. */
 export interface Refuser {
@@ -104,18 +105,46 @@ export const refusingProblems = (
   ];
 };
 
+/** The entry of iii-effect that exports `markRefusing`, which person-approval alone imports. */
+export const REFUSING_MARK = "iii-effect/refusing-mark";
+
+/** The fix every markRefusing finding names. */
+const SERVE_WITH_REFUSING =
+  "serve the contract with implement(<contract>, refusing(<contract>, (input) => <the refusal>))";
+
 /**
- * `markRefusing` from iii-effect is person-approval's alone: it marks the handler `refusing` builds,
- * and `implement` takes no other handler for a contract that says `refuses`. A worker that names it
- * could mark a handler of its own, so its source never does, comments and strings left out.
+ * The files among `sources` that import `iii-effect/refusing-mark`, its types included, each with
+ * the line. Only person-approval's `refusing` marks a handler, so no other package or worker loads
+ * the entry; `pnpm check:imports` runs this over every package and worker but person-approval and
+ * iii-effect itself, tests included.
  */
-export const refusingMarkProblems = (
+export const refusingMarkImports = (
   sources: readonly { readonly path: string; readonly text: string }[]
 ): string[] =>
   sources.flatMap((file) =>
+    importsOf(file.text, file.path)
+      .filter((loaded) => !loaded.dynamic && loaded.specifier === REFUSING_MARK)
+      .map(
+        (loaded) =>
+          `${file.path}:${loaded.line} imports ${REFUSING_MARK}, which only person-approval's refusing loads. Fix: ${SERVE_WITH_REFUSING}`
+      )
+  );
+
+/**
+ * `markRefusing` is person-approval's alone: it marks the handler `refusing` builds, and
+ * `implement` takes no other handler for a contract that says `refuses`. A worker that names it, or
+ * imports the entry that exports it, could mark a handler of its own, so its source does neither,
+ * comments and strings left out of the name check.
+ */
+export const refusingMarkProblems = (
+  sources: readonly { readonly path: string; readonly text: string }[]
+): string[] => [
+  ...sources.flatMap((file) =>
     /\bmarkRefusing\b/u.test(codeOnly(file.text))
       ? [
-          `${file.path} names markRefusing, which only person-approval's refusing calls. Fix: serve the contract with implement(<contract>, refusing(<contract>, (input) => <the refusal>))`,
+          `${file.path} names markRefusing, which only person-approval's refusing calls. Fix: ${SERVE_WITH_REFUSING}`,
         ]
       : []
-  );
+  ),
+  ...refusingMarkImports(sources),
+];

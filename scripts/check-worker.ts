@@ -365,35 +365,61 @@ const layersBehind = async (
 /** The layers that land before their first backend, listed by name (layers-without-backend.json). */
 const LISTED = layersWithoutBackend(root);
 
+/** Whether `relative` (to the worker's folder) is its own testing entry: src/testing.ts or src/testing/. */
+const inTestingEntry = (relative: string) =>
+  /^src[/\\]testing(?:\.ts)?(?:$|[/\\])/u.test(relative);
+
 /**
  * A package's `testing` entry is a stand-in for tests (AGENTS.md): a worker's own code never
- * imports one, its types included, except its own testing entry (src/testing.ts and what it alone
- * uses); and imports no module it names only while it runs, which this cannot read.
+ * imports one, its types included, and imports no module it names only while it runs, which this
+ * cannot read. Its own testing entry (src/testing.ts and src/testing/) is the exception, as the
+ * stand-in other workers' tests import, and it never reaches production: no other file of src/
+ * imports it (relatively, here; by its package name, as any `<package>/testing`), so the bundle
+ * `pnpm pack-worker` builds from src/index.ts never holds it, and another worker's src/ never
+ * imports `<package>/testing` either. Even there `person-approval/testing` fails: its `asBuilt`
+ * takes `refuses` off a contract, which serves a route that is not turned on.
  */
 const standInImports = (dir: string): string[] =>
-  tsFiles(path.join(dir, "src"))
-    .filter(
-      (file) =>
-        !/^src[/\\]testing(?:\.ts$|[/\\])/u.test(path.relative(dir, file))
-    )
-    .flatMap((file) =>
-      importsIn(readFileSync(file, "utf-8"), file).flatMap((i) => {
-        const at = `${path.relative(dir, file)}:${i.line}`;
-        // A module named while the worker runs could be a stand-in: it is not taken unread.
-        if (i.dynamic) {
-          return [
-            `${at} imports a module it names only while it runs, which could be a stand-in for tests. Fix: import it by a literal name`,
-          ];
-        }
-        // Its types too: a stand-in's shapes are the tests', not the worker's.
-        return !i.specifier.startsWith(".") &&
-          /\/testing(?:\/|$)/u.test(i.specifier)
-          ? [
-              `${at} imports ${i.specifier}${i.typeOnly ? "'s types" : ""}, a stand-in for tests. Fix: import it only from tests/`,
-            ]
-          : [];
-      })
-    );
+  tsFiles(path.join(dir, "src")).flatMap((file) => {
+    const relative = path.relative(dir, file);
+    const entry = inTestingEntry(relative);
+    return importsIn(readFileSync(file, "utf-8"), file).flatMap((i) => {
+      const at = `${relative}:${i.line}`;
+      // A module named while the worker runs could be a stand-in: it is not taken unread.
+      if (i.dynamic) {
+        return entry
+          ? []
+          : [
+              `${at} imports a module it names only while it runs, which could be a stand-in for tests. Fix: import it by a literal name`,
+            ];
+      }
+      if (/^person-approval\/testing(?:\/|$)/u.test(i.specifier)) {
+        return [
+          `${at} imports ${i.specifier}${i.typeOnly ? "'s types" : ""}, whose asBuilt serves a route that is not turned on. Fix: import it only from tests/`,
+        ];
+      }
+      if (entry) {
+        return [];
+      }
+      if (
+        i.specifier.startsWith(".") &&
+        inTestingEntry(
+          path.relative(dir, path.resolve(path.dirname(file), i.specifier))
+        )
+      ) {
+        return [
+          `${at} imports ${i.specifier}, the worker's own testing entry, which would put its stand-ins in the bundle. Fix: import it only from tests/`,
+        ];
+      }
+      // Its types too: a stand-in's shapes are the tests', not the worker's.
+      return !i.specifier.startsWith(".") &&
+        /\/testing(?:\/|$)/u.test(i.specifier)
+        ? [
+            `${at} imports ${i.specifier}${i.typeOnly ? "'s types" : ""}, a stand-in for tests. Fix: import it only from tests/`,
+          ]
+        : [];
+    });
+  });
 
 /** The worker's test files, as path-templates.ts reads them. */
 const testSources = (dir: string) =>

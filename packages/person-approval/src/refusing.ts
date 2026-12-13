@@ -5,8 +5,9 @@
 // it builds, and iii-effect's `implement` and `serve` refuse any other for such a contract.
 import { Effect } from "effect";
 import type { FieldContext } from "evlog";
-import { EvlogLogger, markRefusing } from "iii-effect";
+import { EvlogLogger } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { markRefusing } from "iii-effect/refusing-mark";
 
 /** The failures a function that cannot act yet answers: why, and the route it waits for. */
 export const REFUSALS = [

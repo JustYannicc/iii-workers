@@ -1,7 +1,8 @@
 // The handlers of what the photos backend contract does not carry (planned-contracts.ts): each
 // refuses with NotOffered (`not_in_contract`), naming a library's own function that may do it. A
-// write in the person's name is served by person-approval's `refusing`, which answers the refusal
-// and does nothing else, so no allow is asked for, or spent on, a call that cannot run.
+// write, the person's own or in their name, is served by person-approval's `refusing`, which
+// answers the refusal and does nothing else, so no allow is asked for, or spent on, a call that
+// cannot run.
 import { Effect } from "effect";
 import { implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
@@ -50,7 +51,7 @@ const notOffered = (capability: string, googleFunction?: string) =>
     why: "not_in_contract",
   });
 
-/** What the contract does not carry, read or the person's own write: it refuses, reaching nothing. */
+/** A read the contract does not carry: it refuses, reaching nothing (a read takes no `refuses`). */
 const refuse = <I, O, E>(
   contract: FunctionSpec<I, O, E | NotOffered>,
   capability: string,
@@ -74,15 +75,33 @@ export const plannedLive = [
     "google-photos::people::list"
   ),
   refuse(listMemories, "memories", "google-photos::memories::list"),
-  refuse(trash, "moving photos to the trash", "google-photos::library::trash"),
-  refuse(deleteForGood, "deleting photos for good"),
-  refuse(emptyTrash, "emptying the trash"),
-  refuse(
-    update,
-    "changing a photo's details",
-    "google-photos::library::update"
+  // The person's own library: person-approval's refusing answers until a library carries it.
+  implement(
+    trash,
+    refusing(trash, () =>
+      notOffered("moving photos to the trash", "google-photos::library::trash")
+    )
   ),
-  refuse(edit, "editing a photo", "google-photos::library::edit"),
+  implement(
+    deleteForGood,
+    refusing(deleteForGood, () => notOffered("deleting photos for good"))
+  ),
+  implement(
+    emptyTrash,
+    refusing(emptyTrash, () => notOffered("emptying the trash"))
+  ),
+  implement(
+    update,
+    refusing(update, () =>
+      notOffered("changing a photo's details", "google-photos::library::update")
+    )
+  ),
+  implement(
+    edit,
+    refusing(edit, () =>
+      notOffered("editing a photo", "google-photos::library::edit")
+    )
+  ),
   // Its members see it as the person: person-approval's refusing answers until a library carries it.
   implement(
     renameAlbum,

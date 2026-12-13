@@ -1,9 +1,11 @@
 // The logs: every one refuses with NotOffered, its reason and the Google Health app as its route,
 // and sends nothing (writes.contracts.ts says why). The request each would send is built here and
-// in writes.ts, never sent, and tests/discovery.test.ts holds it to the discovery documents. The
-// wide event gets the function's id, never a value or a time.
-import type { NotOffered } from "health/backend";
-import type { FunctionSpec } from "iii-effect/contract";
+// in writes.ts, never sent, and tests/discovery.test.ts holds it to the discovery documents. Each
+// says why in its contract (`refuses`) and is served by person-approval's `refusing`, which puts
+// that reason on the wide event, never a value or a time.
+import { NotOffered } from "health/backend";
+import { implement } from "iii-effect";
+import { refusing } from "person-approval";
 
 import {
   logFood,
@@ -14,7 +16,6 @@ import {
   logSymptoms,
   logWater,
 } from "./logs.contracts.ts";
-import { refuse } from "./refusals.ts";
 import {
   LOG_REASON,
   LOG_ROUTE,
@@ -156,29 +157,41 @@ export const logRequest = {
 } as const;
 
 /** A log's refusal: what the person would log, and the reason and route every log shares. */
-const refuseLog = <I, O>(
-  contract: FunctionSpec<I, O, NotOffered>,
-  capability: string
-) =>
-  refuse(contract, {
+const logRefusal = (capability: string) => () =>
+  new NotOffered({
     capability,
-    id: contract.id,
+    provider: "google-health",
     reason: LOG_REASON,
     route: LOG_ROUTE,
   });
 
 export const logsLive = [
-  refuseLog(
+  implement(
     logMeasurement,
-    "logging a weigh-in, a body-fat reading or a height"
+    refusing(
+      logMeasurement,
+      logRefusal("logging a weigh-in, a body-fat reading or a height")
+    )
   ),
-  refuseLog(logExercise, "logging a workout"),
-  refuseLog(logSleep, "logging a night of sleep"),
-  refuseLog(logFood, "logging food"),
-  refuseLog(logWater, "logging water"),
-  refuseLog(logPeriod, "logging a period"),
-  refuseLog(logOvulationTest, "logging an ovulation test"),
-  refuseLog(logMood, "logging a mood"),
-  refuseLog(logSymptoms, "logging symptoms"),
-  refuseLog(logMindfulness, "logging a mindfulness session"),
+  implement(
+    logExercise,
+    refusing(logExercise, logRefusal("logging a workout"))
+  ),
+  implement(
+    logSleep,
+    refusing(logSleep, logRefusal("logging a night of sleep"))
+  ),
+  implement(logFood, refusing(logFood, logRefusal("logging food"))),
+  implement(logWater, refusing(logWater, logRefusal("logging water"))),
+  implement(logPeriod, refusing(logPeriod, logRefusal("logging a period"))),
+  implement(
+    logOvulationTest,
+    refusing(logOvulationTest, logRefusal("logging an ovulation test"))
+  ),
+  implement(logMood, refusing(logMood, logRefusal("logging a mood"))),
+  implement(logSymptoms, refusing(logSymptoms, logRefusal("logging symptoms"))),
+  implement(
+    logMindfulness,
+    refusing(logMindfulness, logRefusal("logging a mindfulness session"))
+  ),
 ] as const;

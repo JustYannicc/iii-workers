@@ -5,7 +5,8 @@
 // post, a view of their profile) is a send in the person's name: marked `onBehalf: "sends"` with
 // its describe line and NeedsPersonApproval, it says why it refuses (`refuses`) and is served by
 // person-approval's `refusing`. A read stays `readOnly`; changing the account itself changes only
-// the person's own things (`nobody_else`). another-route.ts holds the routes and reasons.
+// the person's own things (`nobody_else`), and refuses the same way. another-route.ts holds the
+// routes and reasons.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeId, NeedsPersonApproval } from "person-approval/contract";
@@ -188,8 +189,8 @@ export const setPhoto = defineFunction({
 });
 
 // The account's email, its password, or closing it: the person's own account, reaching nobody
-// else, so `nobody_else`. That mark takes no `refuses`, so its handler is an ordinary one that
-// fails (refusals.ts).
+// else, so `nobody_else`. It says why it refuses (`refuses`), and person-approval's `refusing`
+// serves it (refusals.ts).
 export const changeAccount = defineFunction({
   description: `Changes the LinkedIn account itself: its email, its password, or deleting it. ${ALWAYS}`,
   error: Schema.Union([NeedsAnotherRoute, NotPossible]),
@@ -201,4 +202,5 @@ export const changeAccount = defineFunction({
   }),
   onBehalf: "nobody_else",
   output: Schema.Struct({ done: Schema.Boolean }),
+  refuses: WHY.changeAccount.reason,
 });

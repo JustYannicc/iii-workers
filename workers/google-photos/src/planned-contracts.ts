@@ -39,12 +39,16 @@ const planned = (description: string) => ({
   error: Schema.Union([Failure, NotOffered]),
 });
 
-/** A write to the person's own library: it reaches nobody else. */
-const ownWrite = { ...writes, onBehalf: "nobody_else" as const };
-
-/** Why a write in the person's name refuses today (person-approval's `refusing` logs it). */
+/** Why a write refuses today (person-approval's `refusing` logs it). */
 const REFUSES =
   "No route reaches it yet: Google's API does not offer it, so it fails with NotOffered naming the planned route (Google Photos' own pages, through web-sessions).";
+
+/** A write to the person's own library: it reaches nobody else, and refuses while no route reaches it. */
+const ownWrite = (refuses = REFUSES) => ({
+  ...writes,
+  onBehalf: "nobody_else" as const,
+  refuses,
+});
 
 /**
  * A write in the person's name that reaches other people (`sends`) or spends their money
@@ -97,7 +101,7 @@ const StoredFile = Schema.Struct({
 });
 
 export const trashLibrary = defineFunction({
-  ...ownWrite,
+  ...ownWrite(),
   ...planned(
     "Moves photos and videos of a person's library to the trash, or restores them from it."
   ),
@@ -113,7 +117,7 @@ export const trashLibrary = defineFunction({
 });
 
 export const updateLibrary = defineFunction({
-  ...ownWrite,
+  ...ownWrite(),
   ...planned(
     "Favourites or archives items of a person's library, or changes when or where they were taken. Only what is given changes."
   ),
@@ -151,7 +155,7 @@ const Fraction = Schema.Finite.check(
 );
 
 export const editLibrary = defineFunction({
-  ...ownWrite,
+  ...ownWrite(),
   ...planned(
     "Edits one photo of a person's library: rotate, crop, a filter; Google keeps the original."
   ),
@@ -317,7 +321,7 @@ export const listMemories = defineFunction({
 });
 
 export const createCreation = defineFunction({
-  ...ownWrite,
+  ...ownWrite(),
   ...planned(
     "Makes a collage, an animation or a highlight video from items of a person's library."
   ),
@@ -384,7 +388,9 @@ export const updateSettings = defineFunction({
 
 export const downloadMedia = defineFunction({
   // Writes a copy of the person's own photo into iii's storage: it reaches nobody else.
-  ...ownWrite,
+  ...ownWrite(
+    "Its bytes are on lh3.googleusercontent.com, an origin of its own, and connect carries files only to and from a service's one origin, so it fails with NotOffered naming what it waits on."
+  ),
   ...planned(
     "Puts the bytes of a picked photo or video into iii's storage worker, for media or any other worker to read."
   ),

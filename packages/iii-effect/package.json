@@ -9,6 +9,7 @@
     "./client": "./src/client-entry.ts",
     "./contract": "./src/contract-entry.ts",
     "./private": "./src/private.ts",
+    "./refusing-mark": "./src/refusing-mark-entry.ts",
     "./state": "./src/state.ts"
   },
   "scripts": {

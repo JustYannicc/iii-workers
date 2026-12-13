@@ -1,4 +1,6 @@
-// Each refuses with why and, where there is one, the route a person takes instead.
+// Each refuses with why and, where there is one, the route a person takes instead. A write says
+// why in its contract (`refuses`) and is served by person-approval's `refusing`; `refuse` serves a
+// read, which takes no `refuses`.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, refusing } from "person-approval";
@@ -86,11 +88,17 @@ export const startApplianceLive = implement(
   )
 );
 
-export const editDashboardLive = implement(editDashboard, () =>
-  refuse(
-    "dashboard",
-    "a dashboard is drawn and arranged in the backend, not through this layer",
-    "the backend's own interface; in Home Assistant, Settings → Dashboards"
+export const editDashboardLive = implement(
+  editDashboard,
+  refusing(
+    editDashboard,
+    () =>
+      new NotPossible({
+        reason:
+          "a dashboard is drawn and arranged in the backend, not through this layer",
+        route:
+          "the backend's own interface; in Home Assistant, Settings → Dashboards",
+      })
   )
 );
 

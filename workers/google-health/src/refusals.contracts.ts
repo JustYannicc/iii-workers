@@ -9,8 +9,8 @@
 //
 // Each is declared as what it would be if it acted (`effect`): a read is readOnly and open to
 // agents; a write to the person's own record is `onBehalf: "nobody_else"`; a send in the person's
-// name is `onBehalf: "sends"`, says why it refuses (`refuses`), and is served by person-approval's
-// `refusing`, with its NeedsPersonApproval failure and its describe line. Writes and sends are not
+// name is `onBehalf: "sends"`, with its NeedsPersonApproval failure and its describe line. Every
+// write and send says why it refuses (`refuses`) and is served by person-approval's `refusing`. Writes and sends are not
 // readOnly and are left out of iii-permissions.yaml.
 import { Schema } from "effect";
 import { writes } from "google-suite";
@@ -272,7 +272,7 @@ const refusingRead = (refusal: Refusal & { readonly effect: "read" }) =>
     readOnly: true,
   });
 
-/** A write to the person's own record that refuses: declared as the write it would be. */
+/** A write to the person's own record that refuses: declared as the write it would be, and why not. */
 const refusingWrite = (refusal: Refusal & { readonly effect: "write" }) =>
   defineFunction({
     ...writes,
@@ -280,6 +280,7 @@ const refusingWrite = (refusal: Refusal & { readonly effect: "write" }) =>
     description: describe(refusal),
     error: NotOffered,
     onBehalf: "nobody_else",
+    refuses: refusal.reason,
   });
 
 /** A send in the person's name that refuses before it asks anyone (person-approval's `refusing`). */

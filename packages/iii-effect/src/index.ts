@@ -16,7 +16,6 @@ export {
   RulesNotReady,
 } from "./guard.ts";
 export type { GuardOptions } from "./guard.ts";
-export { markRefusing } from "./refusing-mark.ts";
 export { implement, serve } from "./serve.ts";
 export type { Implementation } from "./serve.ts";
 export {

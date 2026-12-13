@@ -9,6 +9,7 @@ import { call } from "iii-effect";
 import type { FunctionSpec, IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
+import { WHY } from "../src/another-route.ts";
 import {
   addReaction,
   applyJob,
@@ -166,6 +167,7 @@ test("each that would reach another person is a send that refuses before it asks
   }
   assert.equal(changeAccount.onBehalf, "nobody_else");
   assert.equal(changeAccount.readOnly, undefined);
+  assert.equal(changeAccount.refuses, WHY.changeAccount.reason);
 });
 
 test("the describe lines of the sends say what would be sent, as which account, to whom", async () => {

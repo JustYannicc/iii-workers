@@ -70,13 +70,14 @@ export const setNotifications = gapped(
       "Helix has no request for a viewer's notification settings; the channel's page sets the bell.",
     route: WEB_SESSION,
   },
-  (parts) =>
+  (parts, refuses) =>
     defineFunction({
       ...parts,
       guard: asWrite,
       id: "twitch::notifications::set",
       // The person's own setting: nobody else is told.
       onBehalf: "nobody_else",
+      refuses,
       input: Schema.Struct({
         account,
         channel_id: TwitchId,
@@ -96,13 +97,14 @@ export const followCategory = gapped(
       "Helix has no request for following a category; only Twitch's site and apps follow one.",
     route: WEB_SESSION,
   },
-  (parts) =>
+  (parts, refuses) =>
     defineFunction({
       ...parts,
       guard: asWrite,
       id: "twitch::categories::follow",
       // A category has no owner to tell: only the person's own list changes.
       onBehalf: "nobody_else",
+      refuses,
       input: Schema.Struct({
         account,
         category_id: TwitchId,

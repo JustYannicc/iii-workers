@@ -3,8 +3,12 @@
 // one that needs a name only `iii-effect` has, is left as it is.
 //   node scripts/contract-imports.ts           (rewrites)
 //   node scripts/contract-imports.ts --check   (lists what is left, exits 1 if anything is)
+// `--check` also fails any package or worker but person-approval (and iii-effect itself) that
+// imports `iii-effect/refusing-mark`, tests included (refusing-rule.ts).
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+
+import { REFUSING_MARK, refusingMarkImports } from "./refusing-rule.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 
@@ -59,6 +63,43 @@ export const tsFiles = (dir: string): string[] => {
 export const pendingFiles = (files: readonly string[]) =>
   files.filter((file) => moveImports(readFileSync(file, "utf-8")).moved > 0);
 
+/** The packages that may load `iii-effect/refusing-mark`: the one that marks, and the one it marks for. */
+const MARKERS = new Set(["packages/iii-effect", "packages/person-approval"]);
+
+/** Folders no source of a package lives in. */
+const NOT_SOURCE = new Set(["node_modules", "dist", ".iii", ".turbo"]);
+
+/** Every .ts and .tsx file under `dir`, skipping NOT_SOURCE without reading into it. */
+const sourceFiles = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const at = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return NOT_SOURCE.has(entry.name) ? [] : sourceFiles(at);
+    }
+    return entry.isFile() && /\.tsx?$/u.test(entry.name) ? [at] : [];
+  });
+
+/** Every package's and worker's files that import `iii-effect/refusing-mark` without being one of MARKERS. */
+const markImports = () =>
+  refusingMarkImports(
+    ["workers", "packages"]
+      .flatMap((top) =>
+        readdirSync(path.join(root, top), { withFileTypes: true })
+          .filter(
+            (entry) =>
+              entry.isDirectory() && !MARKERS.has(`${top}/${entry.name}`)
+          )
+          .flatMap((entry) => sourceFiles(path.join(root, top, entry.name)))
+      )
+      .flatMap((file) => {
+        const text = readFileSync(file, "utf-8");
+        // Only a file that names the entry can import it; the rest are not parsed.
+        return text.includes(REFUSING_MARK)
+          ? [{ path: path.relative(root, file), text }]
+          : [];
+      })
+  );
+
 const main = () => {
   const files = ["workers", "packages"].flatMap((top) =>
     readdirSync(path.join(root, top), { withFileTypes: true })
@@ -71,6 +112,12 @@ const main = () => {
       console.error(
         `These import from "iii-effect" what "iii-effect/contract" has; run node scripts/contract-imports.ts:\n${left.map((file) => path.relative(root, file)).join("\n")}`
       );
+    }
+    const marking = markImports();
+    for (const problem of marking) {
+      console.error(problem);
+    }
+    if (left.length > 0 || marking.length > 0) {
       process.exit(1);
     }
     return;

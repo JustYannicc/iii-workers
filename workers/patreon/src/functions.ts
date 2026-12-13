@@ -3,6 +3,8 @@
 // which refuse with NotOffered before asking approval-gate for anything (approval.ts).
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { refusing } from "person-approval";
+import { NotOffered } from "watching/backend";
 
 import {
   getNotificationSettings,
@@ -21,6 +23,7 @@ import {
   searchCreators,
 } from "./reads.ts";
 import { REFUSALS, POSTS, refuse } from "./refusals.ts";
+import { service } from "./service.ts";
 import { listBlocks } from "./social.ts";
 
 export const listMembershipsLive = implement(
@@ -60,10 +63,15 @@ export const readsLive = [
   refuse(listPaymentMethods, REFUSALS.paymentMethods),
 ] as const;
 
-// Changing notification settings is a write outside the approval class: it reaches no one else.
-export const notificationSettingsLive = refuse(
+// Changing notification settings is a write outside the approval class: it reaches no one else,
+// and refuses as every write does (`refuses`, person-approval's `refusing`).
+export const notificationSettingsLive = implement(
   updateNotificationSettings,
-  REFUSALS.notificationSettings
+  refusing(
+    updateNotificationSettings,
+    () =>
+      new NotOffered({ ...REFUSALS.notificationSettings, service: service.id })
+  )
 );
 
 export const functionsLive = [

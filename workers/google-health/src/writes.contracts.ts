@@ -67,6 +67,7 @@ export const logMeasurement = defineFunction({
     }),
   }),
   onBehalf: "nobody_else",
+  refuses: LOG_REASON,
   output: NoAnswer,
 });
 
@@ -108,6 +109,7 @@ export const logExercise = defineFunction({
     ),
   }),
   onBehalf: "nobody_else",
+  refuses: LOG_REASON,
   output: NoAnswer,
 });
 
@@ -135,5 +137,6 @@ export const logSleep = defineFunction({
     start: At,
   }),
   onBehalf: "nobody_else",
+  refuses: LOG_REASON,
   output: NoAnswer,
 });

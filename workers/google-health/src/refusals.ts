@@ -1,5 +1,7 @@
 // The refusing functions: each fails with NotOffered, its reason and its route, and sends nothing
 // to Google. refusals.contracts.ts says what each is for; the logs refuse the same way (logs.ts).
+// A write or a send says why in its contract (`refuses`) and is served by person-approval's
+// `refusing`; a read takes no `refuses`, and `refuse` serves it.
 import { Effect } from "effect";
 import { NotOffered } from "health/backend";
 import { EvlogLogger, implement } from "iii-effect";
@@ -36,8 +38,8 @@ import {
 } from "./refusals.contracts.ts";
 import type { Refusal } from "./refusals.contracts.ts";
 
-/** A handler that puts `refused: <id>` on the wide event and fails with NotOffered. */
-export const refuse = <I, O>(
+/** A read's handler: it puts `refused: <id>` on the wide event and fails with NotOffered. */
+const refuse = <I, O>(
   contract: FunctionSpec<I, O, NotOffered>,
   refusal: Pick<Refusal, "capability" | "id" | "reason" | "route">
 ) =>
@@ -54,7 +56,7 @@ export const refuse = <I, O>(
     })
   );
 
-/** The refusal a send answers, built from nothing but the refusal itself. */
+/** The refusal a write or a send answers, built from nothing but the refusal itself. */
 const notOffered = (refusal: Refusal) =>
   new NotOffered({
     capability: refusal.capability,
@@ -70,23 +72,41 @@ const whose = (input: { readonly account?: string | undefined }) =>
     : `Google account ${input.account}`;
 
 export const refusalsLive = [
-  refuse(deleteAccount, REFUSALS.account),
+  implement(
+    deleteAccount,
+    refusing(deleteAccount, () => notOffered(REFUSALS.account))
+  ),
   refuse(cardioLoad, REFUSALS.cardioLoad),
   refuse(challenges, REFUSALS.challenges),
-  refuse(watchChanges, REFUSALS.changes),
+  implement(
+    watchChanges,
+    refusing(watchChanges, () => notOffered(REFUSALS.changes))
+  ),
   implement(
     community,
     refusing(community, () => notOffered(REFUSALS.community))
   ),
-  refuse(deletePoints, REFUSALS.deletePoints),
-  refuse(editPoint, REFUSALS.editPoint),
-  refuse(exportAll, REFUSALS.export),
+  implement(
+    deletePoints,
+    refusing(deletePoints, () => notOffered(REFUSALS.deletePoints))
+  ),
+  implement(
+    editPoint,
+    refusing(editPoint, () => notOffered(REFUSALS.editPoint))
+  ),
+  implement(
+    exportAll,
+    refusing(exportAll, () => notOffered(REFUSALS.export))
+  ),
   refuse(friends, REFUSALS.friends),
   implement(
     sendToFriends,
     refusing(sendToFriends, () => notOffered(REFUSALS.friendsSend))
   ),
-  refuse(setSettings, REFUSALS.settings),
+  implement(
+    setSettings,
+    refusing(setSettings, () => notOffered(REFUSALS.settings))
+  ),
   implement(
     sharing,
     refusing(sharing, () => notOffered(REFUSALS.sharing))
@@ -94,13 +114,22 @@ export const refusalsLive = [
   refuse(sleepProfile, REFUSALS.sleepProfile),
   refuse(snore, REFUSALS.snore),
   refuse(coaching, REFUSALS.coaching),
-  refuse(setDevices, REFUSALS.devices),
+  implement(
+    setDevices,
+    refusing(setDevices, () => notOffered(REFUSALS.devices))
+  ),
   refuse(listFood, REFUSALS.food),
-  refuse(goals, REFUSALS.goals),
+  implement(
+    goals,
+    refusing(goals, () => notOffered(REFUSALS.goals))
+  ),
   refuse(readiness, REFUSALS.readiness),
   refuse(sleepScore, REFUSALS.sleepScore),
   refuse(stress, REFUSALS.stress),
-  refuse(setTimeZone, REFUSALS.timeZone),
+  implement(
+    setTimeZone,
+    refusing(setTimeZone, () => notOffered(REFUSALS.timeZone))
+  ),
 ] as const;
 
 /** What each send would do, in one line, for the person deciding: which account, to whom. */

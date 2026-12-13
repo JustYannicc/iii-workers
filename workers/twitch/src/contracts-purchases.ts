@@ -183,13 +183,14 @@ export const claimDrop = gapped(
       "Helix lets a game's organisation mark drops fulfilled, not a viewer claim one.",
     route: WEB_SESSION,
   },
-  (parts) =>
+  (parts, refuses) =>
     defineFunction({
       ...parts,
       guard: asWrite,
       id: "twitch::drops::claim",
       // A reward of the person's own, to their own game account.
       onBehalf: "nobody_else",
+      refuses,
       input: Schema.Struct({
         account,
         drop_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
@@ -235,13 +236,14 @@ export const claimPrimeLoot = gapped(
     route:
       "Amazon's Prime Gaming site (gaming.amazon.com), signed in as the person with their Amazon account.",
   },
-  (parts) =>
+  (parts, refuses) =>
     defineFunction({
       ...parts,
       guard: asWrite,
       id: "twitch::prime-loot::claim",
       // A reward of the person's own, to their own game account.
       onBehalf: "nobody_else",
+      refuses,
       input: Schema.Struct({
         account,
         offer_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),

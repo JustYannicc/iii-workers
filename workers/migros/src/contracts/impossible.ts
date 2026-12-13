@@ -1,6 +1,6 @@
 // What a person does in the shop that no route does for an agent. Each has a function anyway, so
 // an agent that reaches for it learns why and where the person does it; it always fails with
-// NotPossible.
+// NotPossible, says so in its contract (`refuses`) and is served by person-approval's `refusing`.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import {
@@ -61,6 +61,8 @@ export const paymentMethods = defineFunction({
   id: "migros::account::payment",
   input: Schema.Struct({ account }),
   output: Schema.Struct({ done: Schema.Boolean }),
+  refuses:
+    "Payment methods are not possible here: payment details never pass through a function",
 });
 
 export const signIn = defineFunction({
@@ -71,4 +73,5 @@ export const signIn = defineFunction({
   id: "migros::account::sign-in",
   input: Schema.Struct({ account }),
   output: Schema.Struct({ done: Schema.Boolean }),
+  refuses: "Signing in is not possible here: it hands over the account itself",
 });

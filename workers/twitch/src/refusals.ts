@@ -45,31 +45,61 @@ import {
 import { notOffered } from "./routes.ts";
 import type { Gap } from "./routes.ts";
 
-/** A read, or a write that reaches nobody else, refused with its route. */
+/** A read, which takes no `refuses`, refused with its route. */
 const refuse = <I, O>(
   contract: FunctionSpec<I, O, typeof Refusal.Type> & { readonly gap: Gap }
 ) => implement(contract, () => notOffered(contract.gap));
 
+/** The person's own writes that refuse: nobody else is reached, and nothing is asked. */
+const ownWritesLive = [
+  implement(
+    claimDrop,
+    refusing(
+      claimDrop,
+      () => new NotOffered({ ...claimDrop.gap, service: "twitch" })
+    )
+  ),
+  implement(
+    claimPrimeLoot,
+    refusing(
+      claimPrimeLoot,
+      () => new NotOffered({ ...claimPrimeLoot.gap, service: "twitch" })
+    )
+  ),
+  implement(
+    setNotifications,
+    refusing(
+      setNotifications,
+      () => new NotOffered({ ...setNotifications.gap, service: "twitch" })
+    )
+  ),
+  implement(
+    followCategory,
+    refusing(
+      followCategory,
+      () => new NotOffered({ ...followCategory.gap, service: "twitch" })
+    )
+  ),
+] as const;
+
 export const refusingLive = [
   ...describedLive,
+  ...ownWritesLive,
   refuse(readChat),
   refuse(listWhispers),
   refuse(getPrediction),
   refuse(getChannelPoints),
   refuse(getBits),
   refuse(listDrops),
-  refuse(claimDrop),
   refuse(listPrimeLoot),
-  refuse(claimPrimeLoot),
-  refuse(setNotifications),
-  refuse(followCategory),
   refuse(getHypeTrain),
   refuse(playVideo),
 ] as const;
 
-// Each send or spend that refuses says why in its contract (refuses) and is served by
-// person-approval's refusing: the refusal, with its route, and nothing else. Nothing is asked of
-// approval-gate, and no allow is spent.
+// Each write that refuses, a send or spend or the person's own, says why in its contract (refuses)
+// and is served by person-approval's refusing: the refusal, with its route, and nothing else.
+// Nothing is asked of approval-gate, and no allow is spent.
+
 const setFollowingLive = implement(
   setFollowing,
   refusing(

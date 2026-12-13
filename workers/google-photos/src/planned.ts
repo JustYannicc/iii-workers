@@ -1,6 +1,7 @@
 // The handlers of what no route reaches yet: each fails with NotOffered, naming what is missing
-// and the route planned, so a caller learns of the gap instead of meeting silence. When a route
-// is built, the contract stays and only its handler here changes.
+// and the route planned, so a caller learns of the gap instead of meeting silence. A write says why
+// in its contract (`refuses`) and is served by person-approval's `refusing`; a read, which takes no
+// `refuses`, by `refuse`. When a route is built, `refuses` goes and the handler here changes.
 import { Effect } from "effect";
 import { implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
@@ -38,17 +39,29 @@ import {
 export const WEB_SESSION =
   "Google Photos' own pages at photos.google.com, signed in as the person, through the shared web-sessions route that connect holds the sign-in for; the function's contract stays as it is";
 
+/** A refusal, for person-approval's `refusing` or a read's handler: what it would do, and the route. */
+const notOffered =
+  (
+    capability: string,
+    route = WEB_SESSION,
+    why: "not_in_api" | "needs_connect" = "not_in_api"
+  ) =>
+  () =>
+    new NotOffered({ capability, route, why });
+
+/** A read's handler: a read takes no `refuses`, so this serves it, reaching nothing. */
 const refuse = <I, O>(
   contract: FunctionSpec<I, O, NotOffered | typeof LibraryFailure.Type>,
-  capability: string,
-  route = WEB_SESSION,
-  why: "not_in_api" | "needs_connect" = "not_in_api"
+  capability: string
 ) =>
   implement(contract, () =>
     note({ planned: contract.id }).pipe(
-      Effect.andThen(Effect.fail(new NotOffered({ capability, route, why })))
+      Effect.andThen(Effect.fail(notOffered(capability)()))
     )
   );
+
+/** The wide event's field for a refused write, beside why (`refused`). */
+const plannedNote = (id: string) => () => Effect.succeed({ planned: id });
 
 // ISO 4217's minor units, where they are not 2: the decimals of the unit `amount` counts in.
 // Display data (Intl's) differs for some (HUF, IDR, IQD), so it is not used.
@@ -118,15 +131,32 @@ const settingChanges = (input: {
 ];
 
 export const plannedLive = [
-  refuse(
+  implement(
     trashLibrary,
-    "moving a person's photos to the trash or restoring them"
+    refusing(
+      trashLibrary,
+      notOffered("moving a person's photos to the trash or restoring them"),
+      plannedNote(trashLibrary.id)
+    )
   ),
-  refuse(
+  implement(
     updateLibrary,
-    "favouriting or archiving a person's photos, or changing their date, time or location"
+    refusing(
+      updateLibrary,
+      notOffered(
+        "favouriting or archiving a person's photos, or changing their date, time or location"
+      ),
+      plannedNote(updateLibrary.id)
+    )
   ),
-  refuse(editLibrary, "editing a photo (rotate, crop, filters)"),
+  implement(
+    editLibrary,
+    refusing(
+      editLibrary,
+      notOffered("editing a photo (rotate, crop, filters)"),
+      plannedNote(editLibrary.id)
+    )
+  ),
   refuse(
     listMyAlbums,
     "seeing a person's own albums and the albums shared with them"
@@ -198,7 +228,14 @@ export const plannedLive = [
   ),
   refuse(listPeople, "the people and pets Google Photos recognises"),
   refuse(listMemories, "memories and highlights"),
-  refuse(createCreation, "making collages, animations and highlight videos"),
+  implement(
+    createCreation,
+    refusing(
+      createCreation,
+      notOffered("making collages, animations and highlight videos"),
+      plannedNote(createCreation.id)
+    )
+  ),
   implement(
     orderPrints,
     refusing(
@@ -271,10 +308,16 @@ export const plannedLive = [
     const changes = settingChanges(input);
     return `Change Google Photos settings of account ${input.account ?? "default"}: ${changes.length === 0 ? "nothing" : changes.join(", ")}`;
   }),
-  refuse(
+  implement(
     downloadMedia,
-    "downloading a photo or video",
-    "the item's bytes, on lh3.googleusercontent.com, an origin of its own; connect carries files only to and from a service's one origin",
-    "needs_connect"
+    refusing(
+      downloadMedia,
+      notOffered(
+        "downloading a photo or video",
+        "the item's bytes, on lh3.googleusercontent.com, an origin of its own; connect carries files only to and from a service's one origin",
+        "needs_connect"
+      ),
+      plannedNote(downloadMedia.id)
+    )
   ),
 ];

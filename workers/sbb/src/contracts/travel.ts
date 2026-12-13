@@ -87,6 +87,8 @@ export const easyRideCheckOut = defineFunction({
   input: Schema.Struct({ account }),
   output: Schema.Struct({ trip: EasyRideTrip }),
   onBehalf: "nobody_else",
+  refuses:
+    "Nothing serves this route yet: it needs the SBB app on the person's phone",
 });
 
 /** Everything a parking purchase commits to. A person approves exactly this. */

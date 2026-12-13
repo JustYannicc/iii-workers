@@ -68,6 +68,8 @@ export const readExport = defineFunction({
   id: "google-photos::exports::read",
   // Copies an entry of the person's own archive into iii's storage: it reaches nobody else.
   onBehalf: "nobody_else",
+  refuses:
+    "A Takeout part is up to 50 GB and connect answers only a few megabytes, with no Range header, so it fails with NotOffered naming the ranged reads it waits on.",
   input: Schema.Struct({
     account,
     archive_id: Id.annotate({

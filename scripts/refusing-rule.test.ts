@@ -4,7 +4,7 @@ import { test } from "vitest";
 
 import { onBehalfProblems } from "./on-behalf.ts";
 import type { ActsFor } from "./on-behalf.ts";
-import { refusingMarkProblems } from "./refusing-rule.ts";
+import { refusingMarkImports, refusingMarkProblems } from "./refusing-rule.ts";
 
 const refusing: ActsFor = {
   approvedBy: undefined,
@@ -80,7 +80,7 @@ test("a worker that names markRefusing fails, whatever it does with it; a commen
     refusingMarkProblems([
       {
         path: "src/run.ts",
-        text: 'import { markRefusing } from "iii-effect";\nexport const live = implement(run, markRefusing(run, () => Effect.void));',
+        text: 'import { markRefusing } from "iii-effect/refusing-mark";\nexport const live = implement(run, markRefusing(run, () => Effect.void));',
       },
       {
         path: "src/other.ts",
@@ -89,6 +89,31 @@ test("a worker that names markRefusing fails, whatever it does with it; a commen
     ]),
     [
       "src/run.ts names markRefusing, which only person-approval's refusing calls. Fix: serve the contract with implement(<contract>, refusing(<contract>, (input) => <the refusal>))",
+      "src/run.ts:1 imports iii-effect/refusing-mark, which only person-approval's refusing loads. Fix: serve the contract with implement(<contract>, refusing(<contract>, (input) => <the refusal>))",
     ]
+  );
+});
+
+test("an import of iii-effect/refusing-mark fails under any name, its types and a re-export included; a mention does not", () => {
+  assert.deepEqual(
+    refusingMarkImports([
+      {
+        path: "src/a.ts",
+        text: 'import * as mark from "iii-effect/refusing-mark";\nvoid mark;',
+      },
+      {
+        path: "src/b.ts",
+        text: 'export { markRefusing as m } from "iii-effect/refusing-mark";',
+      },
+      {
+        path: "tests/c.ts",
+        text: 'import type * as mark from "iii-effect/refusing-mark";',
+      },
+      {
+        path: "src/d.ts",
+        text: '// iii-effect/refusing-mark is person-approval\'s\nconst entry = "iii-effect/refusing-mark";\nvoid entry;',
+      },
+    ]).map((problem) => problem.split(" imports ")[0]),
+    ["src/a.ts:1", "src/b.ts:1", "tests/c.ts:1"]
   );
 });

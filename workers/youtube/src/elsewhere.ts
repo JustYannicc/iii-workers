@@ -1,5 +1,6 @@
 // The functions of elsewhere.contracts.ts: each refuses with NotOffered, naming the route that
-// reaches what it does. The calls that send something in the person's name or spend their money
+// reaches what it does. A write says why in its contract (`refuses`) and is served by
+// person-approval's `refusing`; a read takes no `refuses`, and `onAnotherRoute` serves it. The calls that send something in the person's name or spend their money
 // (`held`) are marked for the person's approval of exactly that call (person-approval) and refuse
 // first; their describe functions say what each would do, from which account, for how much.
 import { implement } from "iii-effect";
@@ -43,6 +44,7 @@ const PUBLISHING =
 const NOT_PUBLISHING =
   "This worker reads and keeps what a person watches; it does not publish or change their own videos.";
 
+/** A read's handler: the refusal, with `youtube.refused` on the wide event. */
 const onAnotherRoute =
   (capability: string, reason: string, route: string) => () =>
     refuse({ capability, reason, route });
@@ -58,10 +60,12 @@ export const listMembershipsLive = implement(
 
 export const setBellLive = implement(
   setBell,
-  onAnotherRoute(
-    "setting the bell on a subscription",
-    "YouTube's API has no notification setting for a subscription.",
-    WEB_SESSION
+  refusing(setBell, () =>
+    notOffered({
+      capability: "setting the bell on a subscription",
+      reason: "YouTube's API has no notification setting for a subscription.",
+      route: WEB_SESSION,
+    })
   )
 );
 
@@ -76,19 +80,25 @@ export const homeFeedLive = implement(
 
 export const notInterestedLive = implement(
   notInterested,
-  onAnotherRoute(
-    "telling YouTube a video is not interesting",
-    "YouTube's API has no feedback on recommendations; the home feed's own menu sends it.",
-    WEB_SESSION
+  refusing(notInterested, () =>
+    notOffered({
+      capability: "telling YouTube a video is not interesting",
+      reason:
+        "YouTube's API has no feedback on recommendations; the home feed's own menu sends it.",
+      route: WEB_SESSION,
+    })
   )
 );
 
 export const dontRecommendLive = implement(
   dontRecommend,
-  onAnotherRoute(
-    "telling YouTube not to recommend a channel",
-    "YouTube's API has no feedback on recommendations; the home feed's own menu sends it.",
-    WEB_SESSION
+  refusing(dontRecommend, () =>
+    notOffered({
+      capability: "telling YouTube not to recommend a channel",
+      reason:
+        "YouTube's API has no feedback on recommendations; the home feed's own menu sends it.",
+      route: WEB_SESSION,
+    })
   )
 );
 
@@ -112,28 +122,34 @@ export const listCommentsLive = implement(
 
 export const pauseHistoryLive = implement(
   pauseHistory,
-  onAnotherRoute(
-    "pausing or resuming the watch history",
-    "YouTube's API cannot read or change the watch history.",
-    WEB_SESSION
+  refusing(pauseHistory, () =>
+    notOffered({
+      capability: "pausing or resuming the watch history",
+      reason: "YouTube's API cannot read or change the watch history.",
+      route: WEB_SESSION,
+    })
   )
 );
 
 export const clearHistoryLive = implement(
   clearHistory,
-  onAnotherRoute(
-    "clearing the watch history",
-    "YouTube's API cannot read or change the watch history.",
-    WEB_SESSION
+  refusing(clearHistory, () =>
+    notOffered({
+      capability: "clearing the watch history",
+      reason: "YouTube's API cannot read or change the watch history.",
+      route: WEB_SESSION,
+    })
   )
 );
 
 export const savePlaylistLive = implement(
   savePlaylist,
-  onAnotherRoute(
-    "saving someone else's playlist to the library",
-    "YouTube's API keeps no library of others' playlists.",
-    WEB_SESSION
+  refusing(savePlaylist, () =>
+    notOffered({
+      capability: "saving someone else's playlist to the library",
+      reason: "YouTube's API keeps no library of others' playlists.",
+      route: WEB_SESSION,
+    })
   )
 );
 
