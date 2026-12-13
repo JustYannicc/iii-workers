@@ -126,6 +126,19 @@ export class LessonCancelled extends Schema.TaggedError<LessonCancelled>()(
   }
 }
 
+/**
+ * The lesson is no longer what the person approved: its title, start or place moved since. Nothing
+ * was sent; the person approves again with what the lesson shows now.
+ */
+export class LessonChanged extends Schema.TaggedError<LessonChanged>()(
+  "LessonChanged",
+  { changed: Schema.Array(Schema.String), lesson_id: Schema.Int }
+) {
+  override get message() {
+    return `lesson ${this.lesson_id} is no longer what was approved (${this.changed.join(", ")} changed): nothing was sent; ask again with what asvz::lessons::get shows now`;
+  }
+}
+
 /** ASVZ refused the attempt, such as for a full lesson. Its reason is kept. */
 export class EnrolmentRefused extends Schema.TaggedError<EnrolmentRefused>()(
   "EnrolmentRefused",

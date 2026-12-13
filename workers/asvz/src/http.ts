@@ -6,6 +6,7 @@
 import { Context, Effect, Layer, Predicate, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
 import { fetch, ProxyAgent, Socks5ProxyAgent } from "undici";
+import type { ApprovedJsonIntent } from "web-sessions/site";
 
 import { routeNamed, routeProxy } from "./egress.ts";
 import type { SessionRefused, SignInRequired } from "./failures.ts";
@@ -73,14 +74,24 @@ export class Public extends Context.Service<Public, PublicShape>()(
   "asvz/Public"
 ) {}
 
+type SessionFailure =
+  | ExitNodeRequired
+  | AsvzUnavailable
+  | SignInRequired
+  | SessionRefused;
+
 export interface SessionShape {
   readonly send: (
     account: string | undefined,
     request: Request
-  ) => Effect.Effect<
-    Answer,
-    ExitNodeRequired | AsvzUnavailable | SignInRequired | SessionRefused
-  >;
+  ) => Effect.Effect<Answer, SessionFailure>;
+  /**
+   * A write the person approved, as web-sessions' `approvedJson` built it from their approval:
+   * web-sessions sends exactly that request, once.
+   */
+  readonly sendApproved: (
+    intent: ApprovedJsonIntent
+  ) => Effect.Effect<Answer, SessionFailure>;
 }
 
 /**
@@ -284,18 +295,17 @@ export const publicly = (request: Request) =>
       .pipe(Effect.flatMap(noted(request)));
   });
 
-/** A request as the account, in turn. */
-export const signedIn = (account: string | undefined, request: Request) =>
-  Effect.gen(function* signedInRequest() {
-    const door = yield* Session;
+/** A signed-in request in turn, with the route checked when its turn comes. */
+const inTurn = <E, R>(request: Request, send: Effect.Effect<Answer, E, R>) =>
+  Effect.gen(function* turning() {
     const pace = yield* Pace;
     // The same rule as the public door: no exit node, nothing sent.
     yield* routeNamed;
     return yield* pace.turn(
-      Effect.gen(function* inTurn() {
+      Effect.gen(function* inItsTurn() {
         // Asked again now: a route unset, down or unproved while this waited stops it.
         yield* routeProxy;
-        const answer = yield* door.send(account, request).pipe(
+        const answer = yield* send.pipe(
           // However the session sends it, a request that takes longer counts as lost: it may
           // still have reached ASVZ.
           Effect.timeoutOrElse({
@@ -311,4 +321,24 @@ export const signedIn = (account: string | undefined, request: Request) =>
         return yield* noted(request)(answer);
       })
     );
+  });
+
+/** A request as the account, in turn. */
+export const signedIn = (account: string | undefined, request: Request) =>
+  Effect.gen(function* signedInRequest() {
+    const door = yield* Session;
+    return yield* inTurn(request, door.send(account, request));
+  });
+
+/**
+ * A write the person approved, in turn: `request` says what it is for the wide event, `intent` is
+ * what web-sessions sends.
+ */
+export const signedInApproved = (
+  request: Request,
+  intent: ApprovedJsonIntent
+) =>
+  Effect.gen(function* approvedRequest() {
+    const door = yield* Session;
+    return yield* inTurn(request, door.sendApproved(intent));
   });

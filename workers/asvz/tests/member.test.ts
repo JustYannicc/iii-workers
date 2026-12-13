@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 
 import { call } from "iii-effect";
+import { NeedsPersonApproval } from "person-approval/contract";
 import { test } from "vitest";
 
 import {
@@ -14,6 +15,7 @@ import {
   EnrolmentUnknown,
   getEnrolment,
   LessonCancelled,
+  LessonChanged,
   listEnrolments,
   NotEnrollable,
   ExitNodeRequired,
@@ -22,7 +24,16 @@ import {
   withdraw,
   WithdrawalRefused,
 } from "../src/contracts.ts";
-import { fromNow, lesson, ok, standIn } from "./support.ts";
+import {
+  FACTS,
+  fromAgent,
+  fromNow,
+  lesson,
+  ok,
+  SESSION,
+  standIn,
+  WITHDRAWAL,
+} from "./support.ts";
 import type { Asvz } from "./support.ts";
 
 const full = {
@@ -59,16 +70,33 @@ const lessonOpening = (
   return asvz;
 };
 
+type Stand = Pick<ReturnType<typeof standIn>, "gate" | "run">;
+
+/** The person allows this very enrolment, and the agent's call of it comes through the harness. */
+const enrolling = async (
+  stand: Stand,
+  changes: Partial<typeof enrol.input.Type> = {}
+) => {
+  const input = { ...FACTS, ...changes };
+  stand.gate.allow(enrol, input, SESSION);
+  return await stand.run(call(enrol, input, fromAgent));
+};
+
+/** The person allows this very withdrawal; ASVZ takes it until the lesson's cancel_until. */
+const withdrawing = async (stand: Stand) => {
+  const input = WITHDRAWAL;
+  stand.gate.allow(withdraw, input, SESSION);
+  return await stand.run(call(withdraw, input, fromAgent));
+};
+
 const posts = (sent: readonly { readonly method: string }[]) =>
   sent.filter((request) => request.method === "POST").length;
 
 test("enrolling makes one attempt, as the lesson page's button does, and reads the place back", async () => {
-  const { run, sent } = standIn(
+  const { gate, run, sent } = standIn(
     lessonOpening(fromNow(-60_000), () => ok({ data: {} }))
   );
-  const result = await run(
-    call(enrol, { account: "personal", lesson_id: 800_001 })
-  );
+  const result = await enrolling({ gate, run });
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.equal(result.success.already, false);
   assert.equal(result.success.enrolment.place_number, 17);
@@ -94,8 +122,10 @@ test("enrolling makes one attempt, as the lesson page's button does, and reads t
 
 test("before enrolment opens, nothing is sent and the answer says when it opens", async () => {
   const opens = fromNow(3_600_000);
-  const { run, sent } = standIn(lessonOpening(opens, () => ok({ data: {} })));
-  const result = await run(call(enrol, { lesson_id: 800_001 }));
+  const { gate, run, sent } = standIn(
+    lessonOpening(opens, () => ok({ data: {} }))
+  );
+  const result = await enrolling({ gate, run });
   assert.ok(result._tag === "Failure" && result.failure instanceof NotOpenYet);
   assert.equal(result.failure.opens, opens);
   assert.deepEqual(
@@ -105,8 +135,10 @@ test("before enrolment opens, nothing is sent and the answer says when it opens"
 });
 
 test("a full lesson is refused once, with ASVZ's reason, and not tried again", async () => {
-  const { run, sent } = standIn(lessonOpening(fromNow(-1000), () => full));
-  const result = await run(call(enrol, { lesson_id: 800_001 }));
+  const { gate, run, sent } = standIn(
+    lessonOpening(fromNow(-1000), () => full)
+  );
+  const result = await enrolling({ gate, run });
   assert.ok(
     result._tag === "Failure" && result.failure instanceof EnrolmentRefused
   );
@@ -115,7 +147,7 @@ test("a full lesson is refused once, with ASVZ's reason, and not tried again", a
 });
 
 test("already enrolled: nothing is posted", async () => {
-  const { run, sent } = standIn((request) =>
+  const { gate, run, sent } = standIn((request) =>
     request.path.endsWith("/MyEnrollment")
       ? enrolled(3)
       : ok(
@@ -125,7 +157,7 @@ test("already enrolled: nothing is posted", async () => {
           })
         )
   );
-  const result = await run(call(enrol, { lesson_id: 800_001 }));
+  const result = await enrolling({ gate, run });
   assert.ok(result._tag === "Success");
   assert.equal(result.success.already, true);
   assert.equal(posts(sent), 0);
@@ -133,7 +165,7 @@ test("already enrolled: nothing is posted", async () => {
 
 test("a course, or a cancelled lesson, is refused before anything is posted", async () => {
   const course = standIn(() => ok(lesson({ webRegistrationType: 1 })));
-  const isCourse = await course.run(call(enrol, { lesson_id: 800_001 }));
+  const isCourse = await enrolling(course);
   assert.ok(
     isCourse._tag === "Failure" && isCourse.failure instanceof NotEnrollable
   );
@@ -147,7 +179,7 @@ test("a course, or a cancelled lesson, is refused before anything is posted", as
       })
     )
   );
-  const isCancelled = await cancelled.run(call(enrol, { lesson_id: 800_001 }));
+  const isCancelled = await enrolling(cancelled);
   assert.ok(
     isCancelled._tag === "Failure" &&
       isCancelled.failure instanceof LessonCancelled,
@@ -157,7 +189,7 @@ test("a course, or a cancelled lesson, is refused before anything is posted", as
 });
 
 test("a lesson whose page shows no enrolment button is refused before anything is posted", async () => {
-  const { run, sent } = standIn(() =>
+  const { gate, run, sent } = standIn(() =>
     ok(
       lesson({
         enrollmentEnabled: false,
@@ -166,7 +198,7 @@ test("a lesson whose page shows no enrolment button is refused before anything i
       })
     )
   );
-  const result = await run(call(enrol, { lesson_id: 800_001 }));
+  const result = await enrolling({ gate, run });
   assert.ok(
     result._tag === "Failure" && result.failure instanceof NotEnrollable,
     JSON.stringify(result)
@@ -176,10 +208,10 @@ test("a lesson whose page shows no enrolment button is refused before anything i
 });
 
 test("a lapsed sign-in ends the call with nothing more sent", async () => {
-  const { run, sent } = standIn(
+  const { gate, run, sent } = standIn(
     lessonOpening(fromNow(-1000), () => ({ body: null, status: 401 }))
   );
-  const result = await run(call(enrol, { lesson_id: 800_001 }));
+  const result = await enrolling({ gate, run });
   assert.ok(
     result._tag === "Failure" && result.failure instanceof SignInRequired
   );
@@ -188,7 +220,7 @@ test("a lapsed sign-in ends the call with nothing more sent", async () => {
 
 test("an attempt whose answer was lost, but which got the place: the read-back says enrolled", async () => {
   let posted = false;
-  const { run } = standIn((request) => {
+  const { gate, run } = standIn((request) => {
     if (request.method === "POST") {
       posted = true;
       return "lost";
@@ -203,7 +235,7 @@ test("an attempt whose answer was lost, but which got the place: the read-back s
       })
     );
   });
-  const result = await run(call(enrol, { lesson_id: 800_001 }));
+  const result = await enrolling({ gate, run });
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.equal(result.success.enrolment.place_number, 8);
 });
@@ -214,7 +246,7 @@ test("a lost answer or a gateway's error, with the place unreadable: not known, 
     { body: "upstream timed out", status: 504 },
   ] as const) {
     let posted = false;
-    const { run } = standIn((request) => {
+    const { gate, run } = standIn((request) => {
       if (request.method === "POST") {
         posted = true;
         return lost;
@@ -230,7 +262,7 @@ test("a lost answer or a gateway's error, with the place unreadable: not known, 
       );
     });
     // oxlint-disable-next-line no-await-in-loop -- two cases, one after the other
-    const result = await run(call(enrol, { lesson_id: 800_001 }));
+    const result = await enrolling({ gate, run });
     assert.ok(
       result._tag === "Failure" && result.failure instanceof EnrolmentUnknown,
       JSON.stringify(result)
@@ -239,10 +271,10 @@ test("a lost answer or a gateway's error, with the place unreadable: not known, 
 });
 
 test("a gateway's error, with the place readable and not held: not known, since the attempt may still land", async () => {
-  const { run } = standIn(
+  const { gate, run } = standIn(
     lessonOpening(fromNow(-1000), () => ({ body: "bad gateway", status: 502 }))
   );
-  const result = await run(call(enrol, { lesson_id: 800_001 }));
+  const result = await enrolling({ gate, run });
   assert.ok(
     result._tag === "Failure" && result.failure instanceof EnrolmentUnknown
   );
@@ -250,49 +282,60 @@ test("a gateway's error, with the place readable and not held: not known, since 
 });
 
 test("ASVZ took the attempt but shows no enrolment: its answers disagree, so it is not known", async () => {
-  const { run } = standIn(
+  const { gate, run } = standIn(
     lessonOpening(
       fromNow(-1000),
       () => ok({ data: {} }),
       () => ({ body: null, status: 404 })
     )
   );
-  const result = await run(call(enrol, { lesson_id: 800_001 }));
+  const result = await enrolling({ gate, run });
   assert.ok(
     result._tag === "Failure" && result.failure instanceof EnrolmentUnknown
   );
 });
 
 test("enrolled, though the place could not be read back: still a success", async () => {
-  const { run } = standIn(
+  const { gate, run } = standIn(
     lessonOpening(
       fromNow(-1000),
       () => ok({ data: {} }),
       () => "lost"
     )
   );
-  const result = await run(call(enrol, { lesson_id: 800_001 }));
+  const result = await enrolling({ gate, run });
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.equal(result.success.enrolment.state, "enrolled");
   assert.equal(result.success.enrolment.place_number, null);
 });
 
+/** The lesson as ASVZ shows it, read again before a withdrawal; `withdrawal` answers the DELETE. */
+const lessonThen =
+  (withdrawal: Asvz): Asvz =>
+  (request) =>
+    request.method === "GET" ? ok(lesson()) : withdrawal(request);
+
 test("withdrawing sends what the app's button sends, and passes on ASVZ's refusal", async () => {
-  const fine = standIn(() => ok({ data: null }));
-  const done = await fine.run(call(withdraw, { lesson_id: 800_001 }));
+  const fine = standIn(lessonThen(() => ok({ data: null })));
+  const done = await withdrawing(fine);
   assert.ok(done._tag === "Success" && done.success.withdrawn);
   assert.deepEqual(
     fine.sent.map(({ body, method, path }) => ({ body, method, path })),
-    [{ body: {}, method: "DELETE", path: "/Lessons/800001/Enrollment" }]
+    [
+      { body: undefined, method: "GET", path: "/Lessons/800001" },
+      { body: {}, method: "DELETE", path: "/Lessons/800001/Enrollment" },
+    ]
   );
-  const late = standIn(() => ({
-    body: {
-      errorStatus: "NotUpdateable",
-      errors: [{ message: "Abmeldefrist abgelaufen." }],
-    },
-    status: 422,
-  }));
-  const refused = await late.run(call(withdraw, { lesson_id: 800_001 }));
+  const late = standIn(
+    lessonThen(() => ({
+      body: {
+        errorStatus: "NotUpdateable",
+        errors: [{ message: "Abmeldefrist abgelaufen." }],
+      },
+      status: 422,
+    }))
+  );
+  const refused = await withdrawing(late);
   assert.ok(
     refused._tag === "Failure" && refused.failure instanceof WithdrawalRefused
   );
@@ -358,8 +401,10 @@ test("without the exit node, a signed-in call is refused before it reaches the s
 });
 
 test("a gateway's error on withdrawing is not ASVZ refusing: the outcome is not known", async () => {
-  const { run } = standIn(() => ({ body: "bad gateway", status: 502 }));
-  const result = await run(call(withdraw, { lesson_id: 800_001 }));
+  const stand = standIn(
+    lessonThen(() => ({ body: "bad gateway", status: 502 }))
+  );
+  const result = await withdrawing(stand);
   assert.ok(
     result._tag === "Failure" && result.failure instanceof AsvzUnavailable,
     JSON.stringify(result)
@@ -367,14 +412,14 @@ test("a gateway's error on withdrawing is not ASVZ refusing: the outcome is not 
 });
 
 test("with the exit-node route down, nothing is sent, public or signed in", async () => {
-  const { run, sent } = standIn(() => ok([]), { route: { up: false } });
+  const { gate, run, sent } = standIn(() => ok([]), { route: { up: false } });
   const signedIn = await run(call(listEnrolments, {}));
   assert.ok(
     signedIn._tag === "Failure" && signedIn.failure instanceof ExitNodeDown,
     JSON.stringify(signedIn)
   );
   assert.equal(signedIn.failure.reason, "exit node offline");
-  const lesson800 = await run(call(enrol, { lesson_id: 800_001 }));
+  const lesson800 = await enrolling({ gate, run });
   assert.ok(
     lesson800._tag === "Failure" && lesson800.failure instanceof ExitNodeDown
   );
@@ -412,4 +457,113 @@ test("a route that is down is refused though its answer still names a proxy", as
     result._tag === "Failure" && result.failure instanceof ExitNodeDown
   );
   assert.equal(result.failure.reason, "exit node offline");
+});
+
+test("without the person's allow of exactly this enrolment, nothing at all is sent", async () => {
+  const { run, sent } = standIn(
+    lessonOpening(fromNow(-1000), () => ok({ data: {} }))
+  );
+  const result = await run(call(enrol, FACTS, fromAgent));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NeedsPersonApproval,
+    JSON.stringify(result)
+  );
+  assert.deepEqual(sent, []);
+});
+
+test("an allow for other arguments is not this enrolment's: nothing is sent", async () => {
+  const { gate, run, sent } = standIn(
+    lessonOpening(fromNow(-1000), () => ok({ data: {} }))
+  );
+  gate.allow(enrol, { ...FACTS, lesson_id: 800_002 }, SESSION);
+  const result = await run(call(enrol, FACTS, fromAgent));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NeedsPersonApproval
+  );
+  assert.deepEqual(sent, []);
+});
+
+test("an allow is spent by its enrolment: the same call again is refused, with nothing sent", async () => {
+  const stand = standIn(lessonOpening(fromNow(-1000), () => ok({ data: {} })));
+  const first = await enrolling(stand);
+  assert.ok(first._tag === "Success", JSON.stringify(first));
+  const posted = posts(stand.sent);
+  const again = await stand.run(call(enrol, FACTS, fromAgent));
+  assert.ok(
+    again._tag === "Failure" && again.failure instanceof NeedsPersonApproval
+  );
+  assert.equal(posts(stand.sent), posted);
+});
+
+test("the enrolment goes as the request the person approved: one bound POST, the page's empty body", async () => {
+  const stand = standIn(lessonOpening(fromNow(-1000), () => ok({ data: {} })));
+  const result = await enrolling(stand);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    stand.sent
+      .filter((one) => one.method === "POST")
+      .map(({ account, approved, body, path }) => ({
+        account,
+        approved,
+        body,
+        path,
+      })),
+    [
+      {
+        account: "personal",
+        approved: true,
+        body: {},
+        path: "/Lessons/800001/Enrollment",
+      },
+    ]
+  );
+});
+
+test("a lesson that moved since the person approved it is not enrolled in: nothing is posted", async () => {
+  const stand = standIn(lessonOpening(fromNow(-1000), () => ok({ data: {} })));
+  const result = await enrolling(stand, {
+    starts: "2026-12-15T09:00:00+01:00",
+  });
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof LessonChanged,
+    JSON.stringify(result)
+  );
+  assert.deepEqual(result.failure.changed, ["starts"]);
+  assert.equal(posts(stand.sent), 0);
+});
+
+test("a withdrawal without the person's allow sends nothing; with it, one bound DELETE", async () => {
+  const stand = standIn(() => ok(lesson()));
+  const refused = await stand.run(call(withdraw, WITHDRAWAL, fromAgent));
+  assert.ok(
+    refused._tag === "Failure" && refused.failure instanceof NeedsPersonApproval
+  );
+  assert.equal(stand.sent.length, 0);
+  const done = await withdrawing(stand);
+  assert.ok(done._tag === "Success", JSON.stringify(done));
+  assert.deepEqual(
+    stand.sent
+      .filter((one) => one.method === "DELETE")
+      .map(({ approved, path }) => ({ approved, path })),
+    [{ approved: true, path: "/Lessons/800001/Enrollment" }]
+  );
+});
+
+test("a lesson whose title or place moved, or a withdrawal whose deadline moved, sends nothing", async () => {
+  const opening = lessonOpening(fromNow(-1000), () => ok({ data: {} }));
+  const [title, place] = await Promise.all([
+    enrolling(standIn(opening), { title: "Strength Advanced" }),
+    enrolling(standIn(opening), { place: "Sport Centre West" }),
+  ]);
+  assert.ok(title._tag === "Failure" && title.failure instanceof LessonChanged);
+  assert.deepEqual(title.failure.changed, ["title"]);
+  assert.ok(place._tag === "Failure" && place.failure instanceof LessonChanged);
+  assert.deepEqual(place.failure.changed, ["place"]);
+  const stand = standIn(lessonThen(() => ok({ data: null })));
+  const moved = { ...WITHDRAWAL, cancel_until: "2026-12-13T20:00:00+01:00" };
+  stand.gate.allow(withdraw, moved, SESSION);
+  const late = await stand.run(call(withdraw, moved, fromAgent));
+  assert.ok(late._tag === "Failure" && late.failure instanceof LessonChanged);
+  assert.deepEqual(late.failure.changed, ["cancel_until"]);
+  assert.equal(stand.sent.filter((one) => one.method === "DELETE").length, 0);
 });

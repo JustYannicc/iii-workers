@@ -13,6 +13,7 @@ export {
   ExitNodeRequired,
   Failure,
   LessonCancelled,
+  LessonChanged,
   NoSuchLesson,
   NotEnrollable,
   NotOffered,

@@ -3,6 +3,9 @@
 // signed-in door, in turn.
 import { Clock, Effect, Result, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
+import { requirePersonApproval } from "person-approval";
+import type { PersonApproved } from "person-approval";
+import type { ApprovedJsonIntent } from "web-sessions/site";
 
 import {
   AsvzUnavailable,
@@ -12,18 +15,27 @@ import {
   enrol,
   getEnrolment,
   LessonCancelled,
+  LessonChanged,
   listEnrolments,
   listMemberships,
   listRegistrations,
   NoSuchLesson,
   NotEnrollable,
   NotOpenYet,
+  SessionRefused,
   SignInRequired,
   WithdrawalRefused,
   withdraw,
 } from "./contracts.ts";
 import type { Lesson, MyEnrolment, SignedInFailure } from "./contracts.ts";
-import { accepted, isOk, reasonOf, signedIn, unsure } from "./http.ts";
+import {
+  accepted,
+  isOk,
+  reasonOf,
+  signedIn,
+  signedInApproved,
+  unsure,
+} from "./http.ts";
 import type { Answer, Request } from "./http.ts";
 import {
   at,
@@ -36,7 +48,9 @@ import {
   RawRegistration,
   registrationsOf,
 } from "./raw.ts";
-import { ENROLLED } from "./shapes.ts";
+import { accountFor } from "./session.ts";
+import { ENROLLED, placeOf } from "./shapes.ts";
+import { API_PATH, asvzKit } from "./site.ts";
 import { fetchLesson } from "./timetable.ts";
 
 /** ASVZ answering 401 or 403 to a signed-in call means the session lapsed. */
@@ -175,16 +189,97 @@ interface Tried {
   readonly reason: string;
 }
 
-/** The one attempt, as the lesson page's button makes it. */
-const attempt = (account: string | undefined, lessonId: number) =>
+/** The lesson page's enrolment button, or its withdrawal: what it is, for the wide event. */
+const enrolmentRequest = (
+  method: "POST" | "DELETE",
+  lessonId: number
+): Request => ({
+  body: {},
+  method,
+  path: `/Lessons/${lessonId}/Enrollment`,
+  site: "schalter",
+});
+
+/**
+ * The enrolment or withdrawal the person approved, as web-sessions sends it: the lesson in its
+ * path bound to the lesson they approved, and the empty body the page sends.
+ */
+const approvedEnrolment = (
+  proof: PersonApproved<typeof enrol> | PersonApproved<typeof withdraw>,
+  account: string | undefined,
+  method: "POST" | "DELETE",
+  lessonId: number
+) =>
+  Effect.gen(function* binding() {
+    const lesson = String(lessonId);
+    return yield* asvzKit
+      .approvedJson(proof, {
+        account: yield* accountFor(account),
+        binds: { "{lesson}": lesson },
+        body: {},
+        method,
+        params: { lesson },
+        path: `${API_PATH}/Lessons/{lesson}/Enrollment`,
+        terms: { recipient: "{lesson}" },
+      })
+      .pipe(
+        Effect.mapError(
+          (refusal) =>
+            new SessionRefused({
+              account: account ?? "default",
+              reason: refusal.reason,
+            })
+        )
+      );
+  });
+
+/** What moved on the lesson since the person approved it; empty when nothing did. */
+const changedSince = (
+  approved: {
+    readonly cancel_until?: string | null;
+    readonly place: string;
+    readonly starts: string;
+    readonly title: string;
+  },
+  lesson: Lesson
+) =>
+  [
+    approved.title === lesson.title ? [] : ["title"],
+    approved.starts === lesson.starts ? [] : ["starts"],
+    approved.place === placeOf(lesson.facilities) ? [] : ["place"],
+    approved.cancel_until === undefined ||
+    approved.cancel_until === lesson.enrolment.cancel_until
+      ? []
+      : ["cancel_until"],
+  ].flat();
+
+/** The lesson as it is now, unless it moved since the person approved it. */
+const unchanged = (
+  approved: Parameters<typeof changedSince>[0] & { readonly lesson_id: number }
+) =>
+  Effect.gen(function* rereading() {
+    const lesson = yield* fetchLesson(approved.lesson_id);
+    const changed = changedSince(approved, lesson);
+    if (changed.length > 0) {
+      return yield* new LessonChanged({
+        changed,
+        lesson_id: approved.lesson_id,
+      });
+    }
+    return lesson;
+  });
+
+/** The one attempt, as the lesson page's button makes it, with the request the person approved. */
+const attempt = (
+  account: string | undefined,
+  lessonId: number,
+  intent: ApprovedJsonIntent
+) =>
   Effect.gen(function* attempting() {
     const sent = yield* Effect.result(
-      asMember(account, {
-        body: {},
-        method: "POST",
-        path: `/Lessons/${lessonId}/Enrollment`,
-        site: "schalter",
-      })
+      signedInApproved(enrolmentRequest("POST", lessonId), intent).pipe(
+        Effect.flatMap((answer) => signedOut(account, answer))
+      )
     );
     if (Result.isFailure(sent)) {
       // Lost on the way (the exit node, a timeout): it may have reached ASVZ.
@@ -256,18 +351,24 @@ const verdict = (
     });
   });
 
-export const enrolLive = implement(enrol, ({ account, lesson_id }) =>
+export const enrolLive = implement(enrol, (input) =>
   Effect.gen(function* enrolling() {
+    const { account, lesson_id } = input;
     const log = yield* EvlogLogger;
     log.set({ lesson: { id: lesson_id } });
-    const lesson = yield* fetchLesson(lesson_id);
+    const proof = yield* requirePersonApproval(enrol);
+    const lesson = yield* unchanged(input);
     yield* enrollable(lesson, yield* Clock.currentTimeMillis);
     const before = yield* mine(account, lesson_id);
     if (before?.state_code === ENROLLED) {
       log.set({ enrolment: { already: true } });
       return { already: true, enrolment: withLesson(before, lesson) };
     }
-    const tried = yield* attempt(account, lesson_id);
+    const tried = yield* attempt(
+      account,
+      lesson_id,
+      yield* approvedEnrolment(proof, account, "POST", lesson_id)
+    );
     // Whatever the answer said, the place is read back: an attempt whose answer was lost may
     // have got it.
     const after = yield* verdict(
@@ -286,16 +387,17 @@ export const enrolLive = implement(enrol, ({ account, lesson_id }) =>
   })
 );
 
-export const withdrawLive = implement(withdraw, ({ account, lesson_id }) =>
+export const withdrawLive = implement(withdraw, (input) =>
   Effect.gen(function* withdrawing() {
+    const { account, lesson_id } = input;
     const log = yield* EvlogLogger;
     log.set({ lesson: { id: lesson_id } });
-    const answer = yield* asMember(account, {
-      body: {},
-      method: "DELETE",
-      path: `/Lessons/${lesson_id}/Enrollment`,
-      site: "schalter",
-    });
+    const proof = yield* requirePersonApproval(withdraw);
+    yield* unchanged(input);
+    const answer = yield* signedInApproved(
+      enrolmentRequest("DELETE", lesson_id),
+      yield* approvedEnrolment(proof, account, "DELETE", lesson_id)
+    ).pipe(Effect.flatMap((sent) => signedOut(account, sent)));
     if (unsure(answer.status)) {
       // From in front of ASVZ: the withdrawal may or may not have happened.
       return yield* new AsvzUnavailable({

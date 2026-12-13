@@ -7,11 +7,13 @@ import assert from "node:assert/strict";
 import { Effect, Fiber, Layer } from "effect";
 import type { Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { call, implement, serve, testLayer } from "iii-effect";
+import { call, implement, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { engineInfo, GateStandIn } from "person-approval/testing";
 import { test } from "vitest";
 import {
   json,
+  listAccounts,
   NeedsPerson,
   NotAllowed,
   register,
@@ -46,8 +48,19 @@ import { paceLayer } from "../src/pace.ts";
 import { egressRouteNamed } from "../src/route.ts";
 import { sessionLive } from "../src/session.ts";
 import { settings } from "../src/settings.ts";
-import { asvzSite } from "../src/site.ts";
-import { defaults, fromNow, lesson, routeStandIn } from "./support.ts";
+import { siteFor, siteRegistered } from "../src/site.ts";
+import {
+  defaults,
+  FACTS,
+  fromAgent,
+  fromNow,
+  lesson,
+  routeStandIn,
+  SESSION,
+  WITHDRAWAL,
+} from "./support.ts";
+
+const asvzSite = siteFor("home");
 
 type Answered = Effect.Effect<
   typeof json.output.Type,
@@ -60,6 +73,8 @@ type Answered = Effect.Effect<
 >;
 
 interface Stand {
+  /** The accounts web-sessions has for ASVZ; `personal` unless said. */
+  readonly accounts?: readonly string[];
   /** web-sessions' answer to one JSON call, or its failure. */
   readonly answer?: (call: typeof json.input.Type) => Answered;
 }
@@ -68,6 +83,7 @@ const ok = (body: Schema.Json) =>
   Effect.succeed({ account: "personal", body, status: 200 });
 
 const worker = (stand: Stand) => {
+  const gate = new GateStandIn();
   const calls: (typeof json.input.Type)[] = [];
   const registered: (typeof register.input.Type)[] = [];
   const webSessions = serve(
@@ -75,6 +91,15 @@ const worker = (stand: Stand) => {
       calls.push(input);
       return stand.answer?.(input) ?? ok({ data: [] });
     }),
+    implement(listAccounts, () =>
+      Effect.succeed({
+        accounts: (stand.accounts ?? ["personal"]).map((account) => ({
+          account,
+          site: "asvz",
+          state: "connected" as const,
+        })),
+      })
+    ),
     implement(register, (site) =>
       Effect.sync(() => {
         registered.push(site);
@@ -85,7 +110,9 @@ const worker = (stand: Stand) => {
   const layer = Layer.mergeAll(
     functions,
     webSessions,
-    routeStandIn({}, { status: 0, verify: 0 })
+    routeStandIn({}, { status: 0, verify: 0 }),
+    // approval-gate with receipts standing in, and the engine saying a gate runs.
+    serve(gate.consume, engineInfo(true))
   ).pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -106,7 +133,8 @@ const worker = (stand: Stand) => {
       ).pipe(Layer.provideMerge(egressRouteNamed("home")))
     ),
     Layer.provide(settings.of(defaults)),
-    Layer.provideMerge(testLayer())
+    // The test's calls come as an agent's, through the harness, as person-approval requires.
+    Layer.provideMerge(testLayer({ caller: { worker: "harness" } }))
   );
   const run = async <A, E>(
     effect: Effect.Effect<A, E, Layer.Success<typeof layer>>
@@ -114,12 +142,13 @@ const worker = (stand: Stand) => {
     await Effect.runPromise(
       Effect.result(effect).pipe(Effect.provide(layer), Effect.scoped)
     );
-  return { calls, registered, run };
+  return { calls, gate, registered, run };
 };
 
-test("ASVZ's description carries its token only as a derived credential, and is not registered", async () => {
+test("ASVZ's description requires the route for every account, carries its token only as a derived credential, and the door registers nothing", async () => {
   const { site } = asvzSite;
   assert.equal(site.id, "asvz");
+  assert.equal(site.require_egress, "home");
   assert.deepEqual(
     site.apis?.[0]?.auth?.map((auth) =>
       "storage" in auth ? [auth.storage, auth.header] : []
@@ -164,13 +193,15 @@ const glob = (pattern: string) =>
   new RegExp(`^${pattern.replaceAll("*", "[^/]+")}$`, "u");
 
 test("each of the twelve signed-in calls requires the exit-node route", async () => {
-  const { calls, run } = worker({ answer: member });
+  const { calls, gate, run } = worker({ answer: member });
   const account = "personal";
+  gate.allow(enrol, FACTS, SESSION);
+  gate.allow(withdraw, WITHDRAWAL, SESSION);
   const made: Effect.Effect<unknown, unknown, IIIWorker>[] = [
     call(listEnrolments, { account }),
     call(getEnrolment, { account, lesson_id: 800_001 }),
-    call(enrol, { account, lesson_id: 800_001 }),
-    call(withdraw, { account, lesson_id: 800_001 }),
+    call(enrol, FACTS, fromAgent),
+    call(withdraw, WITHDRAWAL, fromAgent),
     call(getLivestream, { account, lesson_id: 800_001 }),
     call(listMemberships, { account }),
     call(requestInsuranceConfirmation, { account, membership_id: "m-1" }),
@@ -182,7 +213,24 @@ test("each of the twelve signed-in calls requires the exit-node route", async ()
   ];
   // One call after the other, as a person would make them.
   await run(Effect.all(made.map((one) => Effect.result(one))));
-  assert.ok(calls.every((sent) => sent.require_egress === "home"));
+  // Each read requires the route; each write goes as the request the person approved, and the
+  // site requires the route for every account.
+  assert.ok(
+    calls.every((sent) =>
+      sent.method === "GET"
+        ? sent.require_egress === "home"
+        : sent.approved !== undefined || sent.require_egress === "home"
+    )
+  );
+  assert.deepEqual(
+    calls
+      .filter((sent) => sent.path.endsWith("/Enrollment"))
+      .map((sent) => [sent.method, sent.approved !== undefined]),
+    [
+      ["POST", true],
+      ["DELETE", true],
+    ]
+  );
   const endpoints = asvzSite.site.endpoints.map(
     ({ method, path }) => `${method} ${path}`
   );
@@ -272,15 +320,14 @@ test("web-sessions' failures say whether anything reached ASVZ", async () => {
 
 test("an enrolment turned away for its pace may have been ASVZ's 429: it is read back, never reported refused", async () => {
   // Not enrolled before or after: ASVZ answers 404, as its app reads it.
-  const { calls, run } = worker({
+  const { calls, gate, run } = worker({
     answer: (made) =>
       made.method === "POST"
         ? Effect.fail(new TooFast({ retry_after_ms: 1500, site: "asvz" }))
         : Effect.succeed({ account: "personal", body: null, status: 404 }),
   });
-  const result = await run(
-    call(enrol, { account: "personal", lesson_id: 800_001 })
-  );
+  gate.allow(enrol, FACTS, SESSION);
+  const result = await run(call(enrol, FACTS, fromAgent));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof EnrolmentUnknown,
     JSON.stringify(result)
@@ -296,15 +343,14 @@ test("an enrolment turned away for its pace may have been ASVZ's 429: it is read
 });
 
 test("an enrolment web-sessions refused before sending says nothing was sent, and is not read back", async () => {
-  const { calls, run } = worker({
+  const { calls, gate, run } = worker({
     answer: (made) =>
       made.method === "POST"
         ? Effect.fail(new NotAllowed({ reason: "not its owner", site: "asvz" }))
         : Effect.succeed({ account: "personal", body: null, status: 404 }),
   });
-  const result = await run(
-    call(enrol, { account: "personal", lesson_id: 800_001 })
-  );
+  gate.allow(enrol, FACTS, SESSION);
+  const result = await run(call(enrol, FACTS, fromAgent));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof SessionRefused,
     JSON.stringify(result)
@@ -314,22 +360,28 @@ test("an enrolment web-sessions refused before sending says nothing was sent, an
 
 /** The worker with a session that never answers, on the test clock. */
 const silent = async <A, E>(made: Effect.Effect<A, E, IIIWorker>) => {
+  const gate = new GateStandIn();
+  gate.allow(withdraw, WITHDRAWAL, SESSION);
   const layer = Layer.mergeAll(
     functions,
-    routeStandIn({}, { status: 0, verify: 0 })
+    routeStandIn({}, { status: 0, verify: 0 }),
+    serve(gate.consume, engineInfo(true))
   ).pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(Public, {
           send: () => Effect.succeed({ body: lesson(), status: 200 }),
         }),
-        Layer.succeed(Session, { send: () => Effect.never }),
+        Layer.succeed(Session, {
+          send: () => Effect.never,
+          sendApproved: () => Effect.never,
+        }),
         paceLayer(1),
         proofsLayer()
       ).pipe(Layer.provideMerge(egressRouteNamed("home")))
     ),
     Layer.provide(settings.of(defaults)),
-    Layer.provideMerge(testLayer())
+    Layer.provideMerge(testLayer({ caller: { worker: "harness" } }))
   );
   return await Effect.runPromise(
     Effect.gen(function* waiting() {
@@ -353,12 +405,88 @@ test("a signed-in request with no answer counts as lost after 45 seconds; a chan
     JSON.stringify(read)
   );
   assert.match(read.failure.reason, /no answer within 45 seconds$/u);
-  const change = await silent(
-    call(withdraw, { account: "personal", lesson_id: 800_001 })
-  );
+  const change = await silent(call(withdraw, WITHDRAWAL, fromAgent));
   assert.ok(
     change._tag === "Failure" && change.failure instanceof AsvzUnavailable,
     JSON.stringify(change)
   );
   assert.match(change.failure.reason, /may still have reached ASVZ/u);
+});
+
+test("a write with no account named goes as web-sessions' only ASVZ account, and is refused with none or several", async () => {
+  const { account: _named, ...unnamed } = WITHDRAWAL;
+  const outcome = async (accounts: readonly string[]) => {
+    const stand = worker({ accounts, answer: member });
+    stand.gate.allow(withdraw, unnamed, SESSION);
+    const result = await stand.run(call(withdraw, unnamed, fromAgent));
+    return { calls: stand.calls, result };
+  };
+  const [one, none, several] = await Promise.all([
+    outcome(["personal"]),
+    outcome([]),
+    outcome(["personal", "other"]),
+  ]);
+  assert.ok(one.result._tag === "Success", JSON.stringify(one.result));
+  assert.deepEqual(
+    one.calls
+      .filter((sent) => sent.method === "DELETE")
+      .map((sent) => sent.account),
+    ["personal"]
+  );
+  assert.ok(
+    none.result._tag === "Failure" &&
+      none.result.failure instanceof SignInRequired,
+    JSON.stringify(none.result)
+  );
+  assert.ok(
+    several.result._tag === "Failure" &&
+      several.result.failure instanceof SessionRefused,
+    JSON.stringify(several.result)
+  );
+  assert.match(
+    several.result.failure.reason,
+    /name the account: personal, other/u
+  );
+  assert.equal(
+    [...none.calls, ...several.calls].filter((sent) => sent.method === "DELETE")
+      .length,
+    0
+  );
+});
+
+/** The site's registration with the route `route` names, as web-sessions receives it. */
+const registering = async (route: string) => {
+  const registered: (typeof register.input.Type)[] = [];
+  const stand = serve(
+    implement(register, (site) =>
+      Effect.sync(() => {
+        registered.push(site);
+        return { contract: 2, site: site.id };
+      })
+    )
+  );
+  await Effect.runPromise(
+    Effect.gen(function* registeringSite() {
+      if (route !== "") {
+        yield* waitFor("the site registered", () => registered.length > 0);
+      }
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(siteRegistered, stand).pipe(
+          Layer.provide(egressRouteNamed(route)),
+          Layer.provideMerge(testLayer())
+        )
+      ),
+      Effect.scoped
+    )
+  );
+  return registered;
+};
+
+test("the site is registered requiring the route the environment names, and not at all without one", async () => {
+  const [site] = await registering("home");
+  assert.equal(site?.id, "asvz");
+  assert.equal(site?.require_egress, "home");
+  assert.equal(site?.contract, 2);
+  assert.deepEqual(await registering(""), []);
 });

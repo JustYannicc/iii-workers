@@ -10,8 +10,10 @@ import { functions } from "./functions.ts";
 import { publicLayer } from "./http.ts";
 import { paceLayer } from "./pace.ts";
 import { egressRouteFromEnvironment } from "./route.ts";
+import { web } from "./service.ts";
 import { sessionLive } from "./session.ts";
 import { settings } from "./settings.ts";
+import { siteRegistered } from "./site.ts";
 
 const worker = layer({
   description:
@@ -27,7 +29,10 @@ runMain(
         publicLayer(),
         sessionLive,
         paceLayer(),
-        proofsLayer()
+        proofsLayer(),
+        // ASVZ described to web-sessions with its route, and its service to connect, at start.
+        siteRegistered,
+        web.registered
       ).pipe(Layer.provideMerge(egressRouteFromEnvironment))
     ),
     Layer.provide(settings.layer),
