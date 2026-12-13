@@ -5,11 +5,11 @@ import { withConnect } from "connect/testing";
 import type { Answer, ConnectFailure, Sent } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { implement, serve } from "iii-effect";
+import type { WideEvent } from "evlog";
+import { CallFailed, implement, serve } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 
-import { onChange } from "../src/contracts.ts";
-import type { Change } from "../src/contracts.ts";
+import { Change, onChange } from "../src/contracts.ts";
 import { webFetch } from "../src/feeds.ts";
 import { handlers } from "../src/functions.ts";
 import { SCOPE } from "../src/record.ts";
@@ -26,28 +26,33 @@ export type WebAnswer =
 export interface Options {
   readonly settings?: Partial<typeof defaults>;
   readonly web?: (url: string) => WebAnswer;
-  /** Whether raising luma::on-change fails this time, as when the engine refuses the call. */
-  readonly raiseFails?: () => boolean;
+  /**
+   * The engine's code when raising this luma::on-change fails this time (`TIMEOUT` may have
+   * landed, `FORBIDDEN` never did); it lands when this answers nothing.
+   */
+  readonly raiseFails?: (change: Change) => string | undefined;
   /** The worker's clock, in ms since the epoch; the real clock unless given. */
   readonly now?: number;
 }
 
-/** The worker with its stand-ins; `raised` collects every luma::on-change, `fetched` every URL. */
+/**
+ * The worker with its stand-ins; `raised` collects every luma::on-change that landed, `fetched`
+ * every URL, `events` every wide event.
+ */
 export const luma = (
   answer: Answer | ConnectFailure | ((sent: Sent) => Answer | ConnectFailure),
   options: Options = {}
 ) => {
   const raised: Change[] = [];
   const fetched: string[] = [];
+  const events: WideEvent[] = [];
   const web = options.web ?? (() => ({ body: "", status: 404 }));
   const standIns = serve(
     implement(onChange, (change) =>
-      options.raiseFails?.() === true
-        ? Effect.die(new Error("the engine refused the call"))
-        : Effect.sync(() => {
-            raised.push(change);
-            return change;
-          })
+      Effect.sync(() => {
+        raised.push(change);
+        return change;
+      })
     ),
     implement(webFetch, ({ url }) =>
       Effect.sync(() => {
@@ -73,7 +78,30 @@ export const luma = (
     Layer.provide(clock)
   );
   return {
-    ...withConnect(functions, answer, { service: service.service }),
+    ...withConnect(functions, answer, {
+      intercept: (made, proceed) => {
+        const code =
+          made.functionId === onChange.id
+            ? options.raiseFails?.(
+                Schema.decodeUnknownSync(Change)(made.payload)
+              )
+            : undefined;
+        return code === undefined
+          ? proceed
+          : Effect.fail(
+              new CallFailed({
+                code,
+                functionId: made.functionId,
+                message: `${code}: the engine did not take the event`,
+              })
+            );
+      },
+      onEvent: (event) => {
+        events.push(event);
+      },
+      service: service.service,
+    }),
+    events,
     fetched,
     raised,
   };

@@ -19,6 +19,15 @@ export const settings = defineSettings({
       }),
       10
     ),
+    eventAttempts: withDefault(
+      Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 1 })).annotate(
+        {
+          description:
+            "How many times a look raises a luma::on-change whose raise may have landed (it timed out) before it gives up on it and says gave_up; a raise the engine refused is raised again without bound.",
+        }
+      ),
+      5
+    ),
     hostAccounts: withDefault(
       Schema.Array(Schema.NonEmptyString).annotate({
         description:

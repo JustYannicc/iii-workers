@@ -19,14 +19,8 @@ import { publicFeedUrl, readMyFeed, readPublicFeed } from "./feeds.ts";
 import { readEvent } from "./host.ts";
 import { lookAtHosted } from "./hosted.ts";
 import { within } from "./ics.ts";
-import {
-  compareSource,
-  SCOPE,
-  skip,
-  skipUnless,
-  stores,
-  unavailable,
-} from "./record.ts";
+import { compareSource, forgetDue } from "./raise.ts";
+import { SCOPE, skip, skipUnless, stores, unavailable } from "./record.ts";
 import type { Look } from "./record.ts";
 import { feed } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -132,6 +126,7 @@ const forget = (look: Look) =>
         seen
           .remove(key)
           .pipe(
+            Effect.andThen(forgetDue(look, key)),
             Effect.andThen(
               key.startsWith("hosted:")
                 ? marks.remove(key.slice("hosted:".length))
@@ -148,12 +143,16 @@ const forget = (look: Look) =>
 
 /** Look at everything watched once, and say what was read, raised and skipped. */
 const looking = Effect.gen(function* looking() {
+  const current = yield* settings.get;
   const look: Look = {
+    attempts: current.eventAttempts,
+    gaveUp: [],
     looked: new Set(),
+    notRaised: {},
     now: new Date(yield* Clock.currentTimeMillis),
     report: { changes: [], checked: [], first_look: [], skipped: [] },
+    tried: new Set(),
   };
-  const current = yield* settings.get;
   const kept = yield* stores;
   const list = yield* kept.watchList.get;
   yield* Effect.forEach(
@@ -185,7 +184,17 @@ const looking = Effect.gen(function* looking() {
   }
   yield* forget(look);
   yield* kept.lastCheck.set(look.now.toISOString());
-  (yield* EvlogLogger).set({
+  const log = yield* EvlogLogger;
+  if (Object.keys(look.notRaised).length > 0) {
+    log.set({ not_raised: look.notRaised });
+  }
+  if (look.gaveUp.length > 0) {
+    log.set({ gave_up: look.gaveUp });
+    yield* Effect.logWarning(
+      `gave up on raising ${look.gaveUp.join(", ")}: ${look.attempts} tries that may have landed, or its source is no longer looked at`
+    );
+  }
+  log.set({
     luma: {
       changes: look.report.changes.length,
       checked: look.report.checked.length,

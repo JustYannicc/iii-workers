@@ -5,7 +5,7 @@
 // and a 200 the description says is a failure all show in the test as they would on the engine.
 import { Effect, Layer } from "effect";
 import { implement, serve, testLayer } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
+import type { IIIWorker, TestLayerOptions } from "iii-effect";
 
 import { statusOf, urlOf, withheldAt, withhold } from "./api.ts";
 import { getAccount, request } from "./contracts.ts";
@@ -30,15 +30,17 @@ export type ConnectFailure = typeof RequestFailure.Type;
 /** One request a function asked connect to send. */
 export type Sent = typeof request.input.Type;
 
-export interface StandInOptions {
+/** The in-memory engine's own options: who calls from the test, what each call meets, its wide events. */
+export interface StandInOptions extends Pick<
+  TestLayerOptions,
+  "caller" | "intercept" | "onEvent"
+> {
   /** The service's description: checked as connect would check it. */
   readonly service?: Service;
   /** The labels every account has, such as ["personal"]. None unless given. */
   readonly labels?: readonly string[];
   /** What the account looks like to connect::accounts::get, such as its site or status. */
   readonly account?: Partial<Account>;
-  /** Who calls made from the test come from, as `testLayer`'s `caller` (such as the harness). */
-  readonly caller?: { readonly worker: string; readonly function?: string };
 }
 
 const isFailure = (reply: Answer | ConnectFailure): reply is ConnectFailure =>
@@ -54,7 +56,7 @@ export const withConnect = (
   answer: Answer | ConnectFailure | ((sent: Sent) => Answer | ConnectFailure),
   options: StandInOptions = {}
 ) => {
-  const { account = {}, labels = [], service } = options;
+  const { account = {}, labels = [], service, ...engine } = options;
   if (service !== undefined) {
     const refused = whyNot(service);
     if (refused !== undefined) {
@@ -111,9 +113,7 @@ export const withConnect = (
     )
   );
   const layer = Layer.mergeAll(functions, connect).pipe(
-    Layer.provideMerge(
-      testLayer(options.caller === undefined ? {} : { caller: options.caller })
-    )
+    Layer.provideMerge(testLayer(engine))
   );
   return {
     /** Run an effect, usually a `call` of one of the functions, and get its result. */
