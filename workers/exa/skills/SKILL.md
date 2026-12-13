@@ -8,7 +8,7 @@ description: >-
 
 This worker turns Exa, a web search engine built for agents, into functions. It finds pages by what they are about rather than by keywords, returns the passages of each page that answer the query, and can write a short answer that names its sources. Every call goes as one Exa key that a person connected through the connect worker by naming where the key is kept in the secret store; the worker itself never holds the key. A person can connect keys of several Exa teams and name each, such as `personal` and `work`, one key per team; every function takes that name as `account` and uses the default one when it is left out.
 
-Reach for it when you need to find something on the web. When you already have a link and want its text, use `reader::read`: it reads any page itself, spends no Exa credits, and handles posts, PDFs, video and audio. It needs the connect worker (`connect`) running on the same engine and at least one connected Exa key.
+Reach for it when you need to find something on the web. When you already have a link and want its text, use `web::fetch` with `format: "markdown"` (`reader::read` where `web` has no page reader): it reads any page itself, spends no Exa credits, and handles posts, PDFs, video and audio. It needs the connect worker (`connect`) running on the same engine and at least one connected Exa key.
 
 ## When to Use
 
@@ -17,12 +17,12 @@ Reach for it when you need to find something on the web. When you already have a
 - You need to stay within some sites, or keep some out: `include_domains`, `exclude_domains`.
 - A person asks a factual question and wants a short answer with sources: `exa::web::answer`.
 - A research question needs many sources read and summed up: `exa::web::search` with `type` `deep-lite`, which returns a `synthesis` beside the pages.
-- You have many result addresses and want their text in one call, or `reader::read` was blocked by a site: `exa::pages::read`, from Exa's stored copy.
+- You have many result addresses and want their text in one call, or a site refused a read through `web::fetch`: `exa::pages::read`, from Exa's stored copy.
 - A function fails with `AccountNotFound` or `SignInRequired`: both carry a `sign_in_url`. Give that link to the person; a new key in the secret store is the only fix.
 
 ## Boundaries
 
-- One link to read is `reader::read`'s, not this worker's. `exa::pages::read` reads only Exa's stored copy of a page, which may be old or missing, and never the site itself. Use it for many pages at once, or for a site that blocks the reader.
+- One link to read is `web::fetch`'s, not this worker's. `exa::pages::read` reads only Exa's stored copy of a page, which may be old or missing, and never the site itself. Use it for many pages at once, or for a site that blocks the reader.
 - Every call spends the Exa team's credits. `deep` searches and the `exa-pro` model cost more; do not repeat a search to page through it, ask for more `results` instead.
 - `deep` searches can take longer than connect waits for an answer (30 seconds) and then fail with `ServiceUnavailable`; `deep-lite` stays well under it.
 - It does not run Exa's agent, Websets, monitors or batches.

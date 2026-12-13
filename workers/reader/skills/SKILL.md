@@ -1,24 +1,24 @@
 ---
 name: reader
 description: >-
-  Turns one link into readable text with its title, source and kind, whatever it points at: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X. Use it whenever a person hands over a link and wants to know what it says; for the file itself, timed segments or a stored file, use media.
+  Turns one link into readable text with its title, source and kind, whatever it points at: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X. When a person hands over a link and wants to know what it says, call web::fetch with format markdown: where web's page_reader names this worker it reads through the reader, and reader::read may be closed to agents; reader::read is for an engine whose web has no page_reader. For the file itself, timed segments or a stored file, use media.
 ---
 
 # reader
 
 The reader takes a link and returns what it says as Markdown, so the caller does not have to know what kind of thing the link is. It decides from the link and from what the site answers: a page is fetched and reduced to its article, and opened in a browser when a plain request does not give the article; a PDF or office file is converted; a video or audio page gives its captions, or, when it has none, a transcript made from the audio by a local speech model; a post on X comes with its thread.
 
-Reads differ in length by orders of magnitude. A page takes a second, a page that needs a browser five, a video with captions ten, and an hour of audio without captions several minutes. `reader::read` therefore answers in one of two ways: `status: "done"` with the text, or `status: "working"` with what it is doing and a guess at how long is left. A read keeps running after the call that started it returns, and calling again with the same link picks that same read up; nothing is started twice. Finished reads are kept, so reading the same link again, or reading on in a long text, costs nothing.
+Reads differ in length by orders of magnitude. A page takes a second, a page that needs a browser five, a video with captions ten, and an hour of audio without captions several minutes. A read therefore answers in one of two ways: the text, or that it is still reading (`reader::read`'s `status: "working"` with a guess at how long is left; through `web::fetch`, `error: "timeout"` with a message saying to call again). A read keeps running after the call that started it returns, and calling again with the same link picks that same read up; nothing is started twice. Finished reads are kept, so reading the same link again, or reading on in a long text, costs nothing.
 
 It leans on other workers of the same engine: `web` for every request, `browser` for pages that need rendering, `pdf` and `document` for files, and `media` (`media::transcript`) for video and audio. A kind whose worker is missing fails with reason `unavailable`; `reader::status` says what is missing.
 
 ## When to Use
 
-- You have a link and need to know what it says, whatever kind of thing it is: `reader::read` with the link exactly as given. Where `web`'s `page_reader` setting names this worker, `web::fetch` with `format: "markdown"` reads the same links; a released `web` has no such setting, and there `reader::read` is how a link other than HTML is read.
-- A person pasted a video or podcast link and wants to know what is said in it, or where: `reader::read`, with `timestamps: true` to cite the time.
-- A document is behind a link, not on disk: `reader::read` fetches it and converts it; `pdf` and `document` are for files you already hold.
-- The answer said `status: "working"`: the read is still running. Call `reader::read` again with the same link, with a `wait_seconds` that fits inside your own call timeout, until it says `done`.
-- The answer has a `next_offset`: the text is longer than one answer. Call again with that `offset`; stop when `next_offset` is null.
+- You have a link and need to know what it says, whatever kind of thing it is: `web::fetch` with the link exactly as given and `format: "markdown"`. Where `web`'s `page_reader` setting names this worker, the answer is the reader's, marked `page_reader: true`, and agents may be denied `reader::read` there. A released `web` has no such setting: there `reader::read` is how a link other than HTML is read.
+- A person pasted a video or podcast link and wants to know what is said in it, or where: `web::fetch` as above, whose transcript gives the time of each paragraph; `reader::read` with `timestamps: true` where `web` has no page reader.
+- A document is behind a link, not on disk: read it as above; `pdf` and `document` are for files you already hold.
+- `web::fetch` answered `error: "timeout"` with a message saying the reader is still reading, or `reader::read` said `status: "working"`: the read is still running. Call again with the same link (and `format` and `offset`), within your own call timeout, until the text comes.
+- The answer has a `next_offset`: the text is longer than one answer. Call again with that `offset`; stop when `next_offset` is null. With `web::fetch`, a `page_reader: true` that comes or goes between windows means read again from offset 0.
 - A read failed with reason `unavailable`, or you want to know what the reader can read here before relying on it: `reader::status`.
 
 ## Boundaries
