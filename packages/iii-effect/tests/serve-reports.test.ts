@@ -81,3 +81,10 @@ await test("a reporter that throws leaves the call's failure as it was", async (
   const result = await resultWith([throwing], probing("fail"));
   assert.ok(result._tag === "Failure" && result.failure instanceof Refused);
 });
+
+await test("with payloads on, a nested call's failure is reported with its message", async () => {
+  const reports = await reportsOf(probing("nested"));
+  assert.deepEqual(namesAndMessages(reports), [
+    ["CallFailed", '"s3cret" is longer than two characters'],
+  ]);
+});

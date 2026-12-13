@@ -191,7 +191,7 @@ export const area: Area = {
           "packages/iii-effect/src/main.ts",
         ],
         unverified: "Not run on an engine; the tests serve on the test layer.",
-        note: "A reporter's fiber holds no `CurrentInvocation`, so no payload. With payloads off (`iii-effect/private`) a schema error is reported as a bare `SchemaError` naming the function, since a check's message or a `reportInput` issue can hold the value. A failed invocation is also an error-level wide event, which `observability::on-log` and iii's `sentinel` worker see.",
+        note: "A reporter's fiber holds no `CurrentInvocation`, so no payload. With payloads off (`iii-effect/private`) a schema error is reported as a bare `SchemaError` naming the function, and a nested call's `CallFailed` keeps only its code, since a check's message or a `reportInput` issue can hold the value. A failed invocation is also an error-level wide event, which `observability::on-log` and iii's `sentinel` worker see.",
       },
     },
   ],

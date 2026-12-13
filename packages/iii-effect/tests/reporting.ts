@@ -6,6 +6,7 @@ import { Effect, ErrorReporter, Layer, Schema } from "effect";
 import type { Cause, Result } from "effect";
 
 import {
+  CallFailed,
   call,
   CurrentInvocation,
   defineFunction,
@@ -26,6 +27,7 @@ const How = Schema.Literals([
   "die",
   "bad-output",
   "self-report",
+  "nested",
 ]);
 
 export const probe = defineFunction({
@@ -56,6 +58,14 @@ const probeLive = implement(probe, ({ how, secret }) => {
     // An output that breaks the output schema, holding the input's secret.
     "bad-output": Effect.succeed({ echoed: secret }),
     die: Effect.die(new Error("broken")),
+    // A nested call whose callee's output broke the caller's contract, its issue quoting the value.
+    nested: Effect.die(
+      new CallFailed({
+        code: "invalid_output",
+        functionId: "test::callee",
+        message: `"${secret}" is longer than two characters`,
+      })
+    ),
     fail: refused,
     "self-report": Effect.withErrorReporting(refused),
     succeed: Effect.succeed({ echoed: "ok" }),
