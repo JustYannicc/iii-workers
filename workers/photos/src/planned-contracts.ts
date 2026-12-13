@@ -3,8 +3,9 @@
 // library's own function that may do it, so a caller's code does not change the day the contract
 // carries it. Its writes say whom they act for: those to the person's own library reach nobody
 // else ("nobody_else"); sharing, partner sharing, renaming or deleting an album (which its members
-// see) and joining or leaving a shared album reach other people as the person ("sends", with the approval they will ask for), say why they refuse
-// (`refuses`), and are answered by person-approval's `refusing`, asking nobody.
+// see) and joining or leaving a shared album reach other people as the person ("sends", with the
+// approval they will ask for). Every write says why it refuses (`refuses`) and is answered by
+// person-approval's `refusing`, asking nobody.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import {
@@ -38,12 +39,16 @@ const page = { cursor, library, limit: Limit };
 const notCarried = (description: string) =>
   `${description} Not in the photos backend contract: fails with NotOffered (not_in_contract), naming a library's own function that may do it.`;
 
-/** Why a write in the person's name refuses today (person-approval's `refusing` logs it). */
+/** Why a write refuses today (person-approval's `refusing` logs it). */
 const REFUSES =
   "The photos backend contract does not carry it, so no library is asked: it fails with NotOffered (not_in_contract), naming a library's own function or pages that do it.";
 
-/** A write to the person's own library: it reaches nobody else. */
-const ownWrite = { ...writes, onBehalf: "nobody_else" as const };
+/** A write to the person's own library: it reaches nobody else, and refuses while no library carries it. */
+const ownWrite = {
+  ...writes,
+  onBehalf: "nobody_else" as const,
+  refuses: REFUSES,
+};
 
 export const getOriginal = defineFunction({
   ...reads,

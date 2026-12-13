@@ -275,6 +275,7 @@ export const removeFromHistory = defineFunction({
   error: Schema.Union([Failure, NotOffered]),
   id: "youtube::history::remove",
   onBehalf: "nobody_else",
+  refuses: "YouTube's Data API cannot read or change the watch history.",
   input: Schema.Struct({ account, id: VideoId }),
   output: Schema.Struct({}),
 });

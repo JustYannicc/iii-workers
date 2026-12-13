@@ -10,7 +10,7 @@ import { Instant } from "health/contracts";
 import { defineFunction } from "iii-effect/contract";
 
 import { service } from "./service.ts";
-import { NoAnswer, refusingLog } from "./writes.contracts.ts";
+import { LOG_REASON, NoAnswer, refusingLog } from "./writes.contracts.ts";
 
 const { account } = service;
 
@@ -111,6 +111,7 @@ export const logFood = defineFunction({
     ),
   }),
   onBehalf: "nobody_else",
+  refuses: LOG_REASON,
   output: NoAnswer,
 });
 
@@ -130,6 +131,7 @@ export const logWater = defineFunction({
     ).annotate({ description: "How much, millilitres." }),
   }),
   onBehalf: "nobody_else",
+  refuses: LOG_REASON,
   output: NoAnswer,
 });
 
@@ -152,6 +154,7 @@ export const logPeriod = defineFunction({
     }),
   }),
   onBehalf: "nobody_else",
+  refuses: LOG_REASON,
   output: NoAnswer,
 });
 
@@ -180,6 +183,7 @@ export const logOvulationTest = defineFunction({
     ),
   }),
   onBehalf: "nobody_else",
+  refuses: LOG_REASON,
   output: NoAnswer,
 });
 
@@ -208,6 +212,7 @@ export const logMood = defineFunction({
     ),
   }),
   onBehalf: "nobody_else",
+  refuses: LOG_REASON,
   output: NoAnswer,
 });
 
@@ -230,6 +235,7 @@ export const logSymptoms = defineFunction({
       }),
   }),
   onBehalf: "nobody_else",
+  refuses: LOG_REASON,
   output: NoAnswer,
 });
 
@@ -247,5 +253,6 @@ export const logMindfulness = defineFunction({
     start: At,
   }),
   onBehalf: "nobody_else",
+  refuses: LOG_REASON,
   output: NoAnswer,
 });

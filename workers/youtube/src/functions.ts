@@ -2,6 +2,7 @@
 import { given, ServiceRefused } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger, implement, serve } from "iii-effect";
+import { refusing } from "person-approval";
 
 import { read, requireChannel, videosById, write } from "./api.ts";
 import { approved } from "./approved.ts";
@@ -15,7 +16,7 @@ import {
   updatePlaylist,
 } from "./contracts.ts";
 import { elsewhere, held } from "./elsewhere.ts";
-import { ON_ANOTHER_ROUTE, refuse } from "./failures.ts";
+import { notOffered, ON_ANOTHER_ROUTE } from "./failures.ts";
 import { describeReportLive, moves, reportVideoLive } from "./moves.ts";
 import { manage, service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -225,8 +226,11 @@ export const unsubscribeLive = implement(
     })
 );
 
-export const removeFromHistoryLive = implement(removeFromHistory, () =>
-  refuse(ON_ANOTHER_ROUTE.removeFromHistory)
+export const removeFromHistoryLive = implement(
+  removeFromHistory,
+  refusing(removeFromHistory, () =>
+    notOffered(ON_ANOTHER_ROUTE.removeFromHistory)
+  )
 );
 
 /** Every function the worker serves: its own, and the providers the watching layer finds. */

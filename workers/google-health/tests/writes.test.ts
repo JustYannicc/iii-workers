@@ -25,9 +25,10 @@ import {
   sleepScore,
   stress,
 } from "../src/contracts.ts";
-import { logRequest } from "../src/logs.ts";
+import { logRequest, logsLive } from "../src/logs.ts";
 import { REFUSALS } from "../src/refusals.contracts.ts";
 import { refusalsLive } from "../src/refusals.ts";
+import { LOG_REASON } from "../src/writes.contracts.ts";
 import { offsetOf } from "../src/writes.ts";
 import { standIn, watched } from "./harness.ts";
 
@@ -249,7 +250,7 @@ test("a send refuses with NotOffered before asking anyone, and sends nothing", a
   }
 });
 
-test("a log's wide event says it refused, never the value or the time", async () => {
+test("a log's wide event says why it refused, never the value or the time", async () => {
   const { events, run } = watched({});
   await run(
     call(logMeasurement, {
@@ -262,7 +263,7 @@ test("a log's wide event says it refused, never the value or the time", async ()
     waitFor("the log's wide event", () =>
       events.some((each) =>
         JSON.stringify(each).includes(
-          '"refused":"google-health::measurements::log"'
+          JSON.stringify({ refused: LOG_REASON }).slice(1, -1)
         )
       )
     )
@@ -270,5 +271,21 @@ test("a log's wide event says it refused, never the value or the time", async ()
   const text = eventText(events);
   for (const secret of ["72.5", "72500", "2026-12-10T07:00", "06:00:00"]) {
     assert.ok(!text.includes(secret), `${secret} reached a wide event`);
+  }
+});
+
+test("every write that refuses says why in its contract, so only refusing serves it", () => {
+  const effects = new Map<string, string>(
+    Object.values(REFUSALS).map((refusal) => [refusal.id, refusal.effect])
+  );
+  for (const { spec } of refusalsLive) {
+    assert.equal(
+      spec.refuses,
+      effects.get(spec.id) === "read" ? undefined : byId.get(spec.id)?.reason,
+      spec.id
+    );
+  }
+  for (const { spec } of logsLive) {
+    assert.equal(spec.refuses, LOG_REASON, spec.id);
   }
 });

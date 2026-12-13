@@ -5,6 +5,7 @@ import { ServiceRefused } from "connect/service";
 import { Effect } from "effect";
 import { listFiles } from "google-drive/contracts";
 import { call, CallFailed, EvlogLogger, implement } from "iii-effect";
+import { refusing } from "person-approval";
 
 import { listExports, readExport } from "./export-contracts.ts";
 import { NotOffered } from "./planned-contracts.ts";
@@ -97,13 +98,16 @@ export const listExportsLive = implement(listExports, (input) =>
   })
 );
 
-export const readExportLive = implement(readExport, () =>
-  Effect.fail(
-    new NotOffered({
-      capability: "reading inside a Takeout archive",
-      route:
-        "ranged reads of the archive in Drive: each part is up to 50 GB and connect answers at most most_answer_megabytes (10 by default), so it needs a Range header on connect's requests, or a storage bucket that google-drive serves (iii-hq/workers#2114) read range by range",
-      why: "needs_connect",
-    })
+export const readExportLive = implement(
+  readExport,
+  refusing(
+    readExport,
+    () =>
+      new NotOffered({
+        capability: "reading inside a Takeout archive",
+        route:
+          "ranged reads of the archive in Drive: each part is up to 50 GB and connect answers at most most_answer_megabytes (10 by default), so it needs a Range header on connect's requests, or a storage bucket that google-drive serves (iii-hq/workers#2114) read range by range",
+        why: "needs_connect",
+      })
   )
 );

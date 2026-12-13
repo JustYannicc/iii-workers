@@ -91,6 +91,7 @@ export const setBell = defineFunction({
   error: NotOffered,
   id: "youtube::subscriptions::bell",
   onBehalf: "nobody_else",
+  refuses: "YouTube's API has no notification setting for a subscription.",
   input: Schema.Struct({
     account,
     channel_id: ChannelId,
@@ -120,6 +121,8 @@ export const notInterested = defineFunction({
   error: NotOffered,
   id: "youtube::videos::not-interested",
   onBehalf: "nobody_else",
+  refuses:
+    "YouTube's API has no feedback on recommendations; the home feed's own menu sends it.",
   input: Schema.Struct({ account, id: VideoId }),
   output: Done,
 });
@@ -217,6 +220,7 @@ export const pauseHistory = defineFunction({
   error: NotOffered,
   id: "youtube::history::pause",
   onBehalf: "nobody_else",
+  refuses: "YouTube's API cannot read or change the watch history.",
   input: Schema.Struct({ account, paused: Schema.Boolean }),
   output: Done,
 });
@@ -228,6 +232,7 @@ export const clearHistory = defineFunction({
   error: NotOffered,
   id: "youtube::history::clear",
   onBehalf: "nobody_else",
+  refuses: "YouTube's API cannot read or change the watch history.",
   input: Schema.Struct({ account }),
   output: Done,
 });
@@ -239,6 +244,8 @@ export const dontRecommend = defineFunction({
   error: NotOffered,
   id: "youtube::channels::dont-recommend",
   onBehalf: "nobody_else",
+  refuses:
+    "YouTube's API has no feedback on recommendations; the home feed's own menu sends it.",
   input: Schema.Struct({ account, channel_id: ChannelId }),
   output: Done,
 });
@@ -250,6 +257,7 @@ export const savePlaylist = defineFunction({
   error: NotOffered,
   id: "youtube::playlists::save",
   onBehalf: "nobody_else",
+  refuses: "YouTube's API keeps no library of others' playlists.",
   input: Schema.Struct({ account, id: PlaylistId }),
   output: Done,
 });

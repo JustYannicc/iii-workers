@@ -104,6 +104,8 @@ export const editDashboard = defineFunction({
   // The person's own dashboards: it reaches nobody else.
   onBehalf: "nobody_else",
   output: never,
+  refuses:
+    "a dashboard is drawn and arranged in the backend, not through this layer",
 });
 
 /** An add-on is software on the home's host, with the host's reach (`onBehalf: "acts_physically"`): it refuses first. */
