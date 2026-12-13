@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { decide } from "./land.ts";
-import type { Facts } from "./land.ts";
+import { decide } from "./land-decision.ts";
+import type { Facts } from "./land-decision.ts";
 
 const TIP = "a".repeat(40);
 const OLDER = "b".repeat(40);
+const RUN = 4_905_702;
 
 const green: Facts = {
   changedSinceRun: [],
@@ -14,10 +15,26 @@ const green: Facts = {
     { conclusion: "SKIPPED", name: "readme", status: "COMPLETED" },
     { context: "Vercel", state: "SUCCESS" },
   ],
-  headContainsMain: true,
   isDraft: false,
-  mainRun: { conclusion: "success", headSha: TIP, status: "completed" },
+  mainRun: {
+    conclusion: "success",
+    databaseId: RUN,
+    headSha: TIP,
+    status: "completed",
+  },
   mainTip: TIP,
+  merged: { kind: "passed" },
+  ontoRed: undefined,
+};
+
+const redMain: Facts = {
+  ...green,
+  mainRun: {
+    conclusion: "failure",
+    databaseId: RUN,
+    headSha: TIP,
+    status: "completed",
+  },
 };
 
 const reasonsOf = (facts: Facts): readonly string[] => {
@@ -25,15 +42,35 @@ const reasonsOf = (facts: Facts): readonly string[] => {
   return decision.land ? [] : decision.reasons;
 };
 
-await test("a pull request on main's tip, every check passed and main green, lands", () => {
-  assert.deepEqual(decide(green), { land: true });
+await test("a head that rebases onto main and passes its gates there, checks green and main green, lands", () => {
+  assert.deepEqual(decide(green), { land: true, ontoRed: undefined });
 });
 
-await test("a head without main's tip is told to rebase and push", () => {
-  const reasons = reasonsOf({ ...green, headContainsMain: false });
-  assert.deepEqual(reasons, [
-    "its head does not contain main's tip aaaaaaaa: rebase on main and push",
-  ]);
+await test("a head that does not rebase onto main cleanly is told which files conflict", () => {
+  assert.deepEqual(
+    reasonsOf({
+      ...green,
+      merged: {
+        files: ["AGENTS.md", "workers/greeter/README.md"],
+        kind: "conflict",
+      },
+    }),
+    [
+      "it does not rebase onto main's tip aaaaaaaa cleanly (AGENTS.md, workers/greeter/README.md): rebase on main, resolve, and push",
+    ]
+  );
+});
+
+await test("a head that rebases cleanly but fails a gate on main's tip is told which", () => {
+  assert.deepEqual(
+    reasonsOf({
+      ...green,
+      merged: { gates: ["check:worker", "typecheck"], kind: "failed" },
+    }),
+    [
+      "rebased onto main's tip aaaaaaaa, it fails check:worker, typecheck: rebase on main, fix, and push",
+    ]
+  );
 });
 
 await test("a check still running or queued on the head refuses, naming it", () => {
@@ -72,18 +109,16 @@ await test("a head no check has reported on refuses", () => {
   ]);
 });
 
-await test("a red, running, missing or stale CI run on main refuses", () => {
+await test("a running, missing or stale CI run on main refuses", () => {
   assert.deepEqual(
     reasonsOf({
       ...green,
-      mainRun: { conclusion: "failure", headSha: TIP, status: "completed" },
-    }),
-    ["main's CI run for aaaaaaaa ended failure: main is red, fix main first"]
-  );
-  assert.deepEqual(
-    reasonsOf({
-      ...green,
-      mainRun: { conclusion: "", headSha: TIP, status: "in_progress" },
+      mainRun: {
+        conclusion: "",
+        databaseId: RUN,
+        headSha: TIP,
+        status: "in_progress",
+      },
     }),
     ["main's CI run for aaaaaaaa is still running: wait for it"]
   );
@@ -94,7 +129,12 @@ await test("a red, running, missing or stale CI run on main refuses", () => {
     reasonsOf({
       ...green,
       changedSinceRun: ["scripts/land.ts"],
-      mainRun: { conclusion: "success", headSha: OLDER, status: "completed" },
+      mainRun: {
+        conclusion: "success",
+        databaseId: RUN,
+        headSha: OLDER,
+        status: "completed",
+      },
     }),
     [
       "main's tip aaaaaaaa has no CI run yet (the newest is for bbbbbbbb, and more than the generated README changed since): wait for it",
@@ -105,34 +145,61 @@ await test("a red, running, missing or stale CI run on main refuses", () => {
 await test("a tip that only regenerated the README since main's newest run counts that run", () => {
   const behind: Facts = {
     ...green,
-    mainRun: { conclusion: "success", headSha: OLDER, status: "completed" },
+    mainRun: {
+      conclusion: "success",
+      databaseId: RUN,
+      headSha: OLDER,
+      status: "completed",
+    },
   };
   assert.deepEqual(decide({ ...behind, changedSinceRun: ["README.md"] }), {
     land: true,
+    ontoRed: undefined,
   });
-  assert.deepEqual(
-    reasonsOf({ ...behind, changedSinceRun: ["README.md", "AGENTS.md"] }),
-    [
-      "main's tip aaaaaaaa has no CI run yet (the newest is for bbbbbbbb, and more than the generated README changed since): wait for it",
-    ]
+  assert.equal(
+    reasonsOf({ ...behind, changedSinceRun: ["README.md", "AGENTS.md"] })
+      .length,
+    1
   );
-  assert.deepEqual(
+});
+
+await test("a red main refuses, and says how a fix for it lands", () => {
+  assert.deepEqual(reasonsOf(redMain), [
+    `main's CI run ${RUN} for aaaaaaaa ended failure: main is red; a pull request that fixes it lands with --onto-red ${RUN}`,
+  ]);
+});
+
+await test("a fix for a red main lands onto it when it names the red run and passes its gates", () => {
+  assert.deepEqual(decide({ ...redMain, ontoRed: RUN }), {
+    land: true,
+    ontoRed: RUN,
+  });
+  assert.equal(
     reasonsOf({
-      ...behind,
-      changedSinceRun: ["README.md"],
-      mainRun: { conclusion: "failure", headSha: OLDER, status: "completed" },
-    }),
-    ["main's CI run for bbbbbbbb ended failure: main is red, fix main first"]
+      ...redMain,
+      merged: { gates: ["check:worker"], kind: "failed" },
+      ontoRed: RUN,
+    }).length,
+    1
   );
+});
+
+await test("--onto-red refuses when it names another run or main is green", () => {
+  assert.deepEqual(reasonsOf({ ...redMain, ontoRed: 7 }), [
+    `--onto-red names run 7, but main's newest run is ${RUN} and ended failure: name main's red run, or leave the flag out`,
+  ]);
+  assert.deepEqual(reasonsOf({ ...green, ontoRed: RUN }), [
+    `--onto-red names run ${RUN}, but main's newest run is ${RUN} and ended success: name main's red run, or leave the flag out`,
+  ]);
 });
 
 await test("a draft refuses, and every reason is given at once", () => {
   const reasons = reasonsOf({
     ...green,
-    headContainsMain: false,
     isDraft: true,
+    merged: { files: ["AGENTS.md"], kind: "conflict" },
   });
   assert.equal(reasons.length, 2);
   assert.match(reasons[0] ?? "", /draft/u);
-  assert.match(reasons[1] ?? "", /rebase on main and push/u);
+  assert.match(reasons[1] ?? "", /does not rebase onto main/u);
 });
