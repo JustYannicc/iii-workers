@@ -1,15 +1,11 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
-// What a look keeps between looks, in iii's state worker, and how one source is compared and its
-// changes raised. A source's snapshot is replaced only when every change found in it was raised,
-// so a raise the engine refused is found again on the next look: raised at least once, never lost.
-// A snapshot is written only when it differs from the one kept.
+// What a look keeps between looks, in iii's state worker, and what one look carries while it runs.
+// A value is written only when it differs from the one kept.
 import { Effect, Option, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
-import { raise } from "iii-effect";
 
-import { Mark, sourceChanges } from "./changes.ts";
-import type { Found, Seens, SourceOptions } from "./changes.ts";
-import { LookUnavailable, onChange, Seen, Watch } from "./contracts.ts";
+import { Mark } from "./changes.ts";
+import { LookUnavailable, Seen, Watch } from "./contracts.ts";
 import type { CheckReport, SourceKind } from "./contracts.ts";
 
 /** The state scope everything this worker keeps lives in. */
@@ -91,6 +87,13 @@ export interface Look {
   readonly now: Date;
   /** Every source read in this look, by key. */
   readonly looked: Set<string>;
+  /** Tries that may have landed before a change is given up (the `eventAttempts` setting). */
+  readonly attempts: number;
+  /** Each source whose due changes were raised in this look, and each change raised, by `dueName`. */
+  readonly tried: Set<string>;
+  /** Each failed raise's engine code, and each change given up, for the look's wide event. */
+  readonly notRaised: Record<string, string>;
+  readonly gaveUp: string[];
   readonly report: {
     changes: CheckReport["changes"][number][];
     checked: string[];
@@ -116,78 +119,3 @@ export const skipUnless =
 
 export const unavailable = (problem: { readonly message: string }) =>
   new LookUnavailable({ reason: problem.message });
-
-/** Raise each change; true when every one was raised. A refusal is reported, not hidden. */
-export const raiseAll = (
-  look: Look,
-  source: Source,
-  changes: readonly Found[]
-) =>
-  Effect.all(
-    changes.map((change) =>
-      raise(onChange, {
-        ...change,
-        account: source.account,
-        fields: [...change.fields],
-        seen_at: look.now.toISOString(),
-        source: { id: source.id, kind: source.kind },
-      }).pipe(
-        Effect.as(true),
-        Effect.tap(() =>
-          Effect.sync(() =>
-            look.report.changes.push({
-              event_id: change.event.id,
-              kind: change.kind,
-              source: sourceKey(source),
-            })
-          )
-        ),
-        Effect.catchTag("CallFailed", ({ message }) =>
-          skip(
-            look,
-            sourceKey(source)
-          )(
-            `luma::on-change was not raised, so this will be looked at again: ${message}`
-          ).pipe(Effect.as(false))
-        )
-      )
-    )
-  ).pipe(Effect.map((raised) => raised.every(Boolean)));
-
-/**
- * Compare a source's events with the last look's, raise what changed, keep what was read. Says
- * which events were added (none on a first look). `compare` replaces sourceChanges for a source
- * that is one event.
- */
-export const compareSource = (
-  look: Look,
-  source: Source,
-  read: Seens,
-  options: SourceOptions & {
-    readonly compare?: (before: Seens) => {
-      readonly found: Found[];
-      readonly next: Seens;
-    };
-  } = {}
-) =>
-  Effect.gen(function* comparing() {
-    const { seen } = yield* stores;
-    const key = sourceKey(source);
-    const before = yield* seen.get(key);
-    look.report.checked.push(key);
-    look.looked.add(key);
-    if (Option.isNone(before)) {
-      look.report.first_look.push(key);
-      yield* seen.set(key, read);
-      return new Set<string>();
-    }
-    const { found, next } =
-      options.compare?.(before.value) ??
-      sourceChanges(before.value, read, look.now, options);
-    if (yield* raiseAll(look, source, found)) {
-      yield* keep(seen, key, before, next);
-    }
-    return new Set(
-      found.filter((f) => f.kind === "event.added").map((f) => f.event.id)
-    );
-  });

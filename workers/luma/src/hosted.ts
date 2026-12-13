@@ -14,15 +14,8 @@ import type { Mark } from "./changes.ts";
 import type { Seen } from "./contracts.ts";
 import type { PageOf } from "./contracts/shapes.ts";
 import { eventsPage, guestsPage } from "./host.ts";
-import {
-  compareSource,
-  keep,
-  raiseAll,
-  skip,
-  skipUnless,
-  sourceKey,
-  stores,
-} from "./record.ts";
+import { compareSource, raiseChanges } from "./raise.ts";
+import { keep, skip, skipUnless, sourceKey, stores } from "./record.ts";
 import type { Look, Marks, Source } from "./record.ts";
 import { service } from "./service.ts";
 
@@ -74,13 +67,10 @@ const lookAtGuests = (
     const marks = Object.fromEntries(
       Object.entries(read).map(([id, g]) => [id, markOf(g)])
     );
-    if (before === undefined) {
-      return marks;
+    if (before !== undefined) {
+      yield* raiseChanges(look, source, guestChanges(event, before, read));
     }
-    // Not all raised: keep the old marks, so the next look finds the same changes.
-    return (yield* raiseAll(look, source, guestChanges(event, before, read)))
-      ? marks
-      : before;
+    return marks;
   });
 
 /** A hosted calendar: its events' changes, then the guests of the soonest `most` not ended. */

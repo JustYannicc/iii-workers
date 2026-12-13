@@ -29,6 +29,7 @@ Entry `luma` in iii's configuration worker. Change it with `configuration::set`;
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `checkEveryMinutes` | `10` | Minutes between two looks for changes; `0` stops looking (`luma::watch::check` still looks when called) |
+| `eventAttempts` | `5` | How many times a look raises a change whose raise may have landed (it timed out) before it gives up on it and says `gave_up`; one the engine refused is raised again without bound |
 | `hostAccounts` | `[]` | Which connected Luma calendars to watch for guests and event changes; empty: the default account, when one is connected |
 | `mostHostedEvents` | `20` | How many events of each hosted calendar, running or to come, a look reads the guests of, soonest first; at most 50 |
 | `quoteMinutes` | `15` | How long a quote from `luma::prepare` holds before the action must be prepared again |
@@ -73,7 +74,7 @@ Luma sends webhooks only to a public address. This worker looks instead: the eng
 | The person's feed, when connected | connect | `event.added` (a new registration or hosted event), `event.changed`, `event.left` (gone from their list: cancelled, or they cancelled or were declined) |
 
 - The first look at a source only remembers it. An event that leaves a feed or a list before it started counts as gone; a list longer than five pages of 100 only speaks for the events it reached.
-- A change is raised at least once: a source's record is replaced only when every change found in it was raised, so one the engine refused comes again with the next look, and the look's report lists it under `skipped`.
+- A look always keeps what it read, and raises each change on its own. One whose raise fails stays due and is raised again at the next look, listed under `skipped` in the look's report and under `not_raised` with the engine's code on its wide event. A refusal (`FORBIDDEN`, `function_not_found`) never landed and stays due until it lands; a failure that may have landed (`TIMEOUT`) counts a try, and after `eventAttempts` tries the change is given up once, said as `gave_up`. A source no longer looked at, its watch removed or ended, takes what it had due with it, said as `gave_up` too. A change found again while due is raised once, from where it started; one undone before it was raised is not raised.
 - One look runs at a time across the engine (a lock in the same state scope), so `luma::watch::check` during a scheduled look waits for it rather than raising the same changes again.
 - What a look no longer reads (a removed watch, an account dropped from `hostAccounts`, a feed disconnected) is forgotten by it; a source it tried and could not read is kept, so a feed that was down is compared with what was seen before. A record is written only when it changed.
 - A hosted calendar's events are listed from a day back, so one that has started keeps its guests in view for check-ins. Between looks only each guest's status and check-in are kept, never who they are, and only for events still in view.
@@ -146,7 +147,7 @@ Each invocation is one wide event in the engine's logs, with the event id, count
 | `src/contracts.ts`, `src/contracts/` | The contracts, by area |
 | `src/host.ts` | Cancelling, adding guests, and the reads the watcher compares |
 | `src/feeds.ts`, `src/ics.ts` | The feeds, and reading iCal |
-| `src/changes.ts`, `src/record.ts` | What counts as a change; what a look keeps, and comparing and raising one source |
+| `src/changes.ts`, `src/record.ts`, `src/raise.ts` | What counts as a change; what a look keeps; comparing one source and raising its changes, with what stays due |
 | `src/look.ts`, `src/hosted.ts`, `src/watch.ts` | One look at every source; a hosted calendar's look; the watch list, the schedule and `luma::on-change` |
 | `src/site.ts`, `src/pages.ts` | luma.com as web-sessions knows it; every step taken on its pages, each marked seen or inferred |
 | `src/run.ts`, `src/reads.ts` | One run through web-sessions and reading its results; the registration form, the person's ticket, invitations |
