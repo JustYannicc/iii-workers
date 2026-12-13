@@ -12,6 +12,9 @@ import {
   optional,
   readOnly,
   writes,
+  NotOffered,
+  UNCONFIRMED,
+  unconfirmed,
 } from "./shapes.ts";
 
 export const viewCumulus = defineFunction({
@@ -53,10 +56,12 @@ export const listCoupons = defineFunction({
 export const activateCoupon = defineFunction({
   onBehalf: "nobody_else",
   ...writes,
-  description:
-    "Loads a coupon onto the Cumulus card, so the next purchase online or in a store gets it.",
-  error: Failure,
+  description: unconfirmed(
+    "Loads a coupon onto the Cumulus card, so the next purchase online or in a store gets it."
+  ),
+  error: Schema.Union([Failure, NotOffered]),
   id: "migros::cumulus::activate",
+  refuses: UNCONFIRMED,
   input: Schema.Struct({ account, coupon: Id }),
   output: Coupon,
 });
@@ -64,9 +69,10 @@ export const activateCoupon = defineFunction({
 export const deactivateCoupon = defineFunction({
   onBehalf: "nobody_else",
   ...writes,
-  description: "Takes a loaded coupon off the Cumulus card again.",
-  error: Failure,
+  description: unconfirmed("Takes a loaded coupon off the Cumulus card again."),
+  error: Schema.Union([Failure, NotOffered]),
   id: "migros::cumulus::deactivate",
+  refuses: UNCONFIRMED,
   input: Schema.Struct({ account, coupon: Id }),
   output: Coupon,
 });

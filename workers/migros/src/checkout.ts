@@ -1,5 +1,7 @@
 // Checkout in two steps. prepare prices the cart in a slot and keeps the quote; place spends the
-// money, and only for exactly what a person approved:
+// money, and only for exactly what a person approved. Until its route is confirmed against the
+// shop, place refuses (src/functions.ts) and its code waits here as placeOrderOnceConfirmed; once
+// served:
 //
 // 1. approval-gate's record of this very call must say a person allowed it, with this quote and
 //    total (src/quotes.ts); anything else is refused;
@@ -13,7 +15,7 @@
 import { createHash } from "node:crypto";
 
 import { Effect } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { implement } from "iii-effect";
 import type { ApprovalSpec, PersonApproved } from "person-approval";
 import type { ApprovedJson } from "web-sessions/site";
 
@@ -41,7 +43,7 @@ import {
   toLine,
   toSlot,
 } from "./migros/wire.ts";
-import { offer, spend } from "./quotes.ts";
+import { offer } from "./quotes.ts";
 
 const note = noteOn("checkout");
 
@@ -227,7 +229,7 @@ const placing = (kept: Approved, proof: PersonApproved<ApprovalSpec>) =>
   });
 
 /** What each field of a quote is, when it differs from what was offered. */
-const PARTS: Readonly<Record<keyof Quote, Changed["what"][number]>> = {
+const PLACE_PARTS: Readonly<Record<keyof Quote, Changed["what"][number]>> = {
   address: "address",
   currency: "total",
   fees: "total",
@@ -240,19 +242,34 @@ const PARTS: Readonly<Record<keyof Quote, Changed["what"][number]>> = {
   total: "total",
 };
 
-export const placeOrderLive = implement(placeOrder, (input) =>
+/** The quote a placing spends, as quotes.spend compares it: the call's arguments but the account. */
+const placeQuote = (input: typeof placeOrder.input.Type) => {
+  const { account: _, ...quote } = input;
+  return quote;
+};
+
+/** What quotes.spend compares for a placing: the quote it was given, and the part each field is. */
+export const placeSpend = { parts: PLACE_PARTS, shown: placeQuote };
+
+/**
+ * Placing, once the person's approval is in and the quote is spent (`found`, from quotes.spend
+ * with placeSpend): price again, refuse any change, then send the order as the
+ * request the person approved. Served once the route is confirmed; until then the contract
+ * refuses (README, "Confirming a route").
+ */
+export const placeOrderOnceConfirmed = (
+  input: typeof placeOrder.input.Type,
+  found: {
+    readonly kept: Readonly<Record<string, string>>;
+    readonly approval: PersonApproved<typeof placeOrder>;
+  }
+) =>
   Effect.gen(function* place() {
-    // What is about to be spent goes on the wide event first, so a refused spend still says what
-    // was refused; only the logger runs before the person's approval.
-    const log = yield* EvlogLogger;
-    log.set({ checkout: { quote: input.quote, total: input.total } });
-    const { account, ...quote } = input;
-    const found = yield* spend(placeOrder, input, quote, PARTS);
     const kept: Approved = {
-      account,
+      account: input.account,
       cart: found.kept.cart ?? "",
       payment: found.kept.payment ?? "",
-      quote,
+      quote: placeQuote(input),
     };
     // The quote stays, marked used, until the watch's sweep removes it after its expiry.
     const now = yield* price(
@@ -271,5 +288,4 @@ export const placeOrderLive = implement(placeOrder, (input) =>
     const placed = yield* placing(kept, found.approval);
     yield* note({ order: placed.order, state: placed.state });
     return placed;
-  })
-);
+  });

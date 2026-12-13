@@ -1,12 +1,14 @@
 ---
 name: migros
 description: >-
-  Does a person's grocery shopping in Migros's online shop: finds products and offers, fills the cart from favourites, shopping lists or past orders, books a delivery or pickup slot, places the order after the person approves it, follows and changes orders, and reads Cumulus points, coupons and receipts. Use it when a person wants groceries from Migros, or asks about a Migros order, slot or Cumulus.
+  Does a person's grocery shopping in Migros's online shop: finds products and offers, reads the cart, shopping lists, slots, orders, Cumulus points, coupons and receipts, and prices a checkout. Its writes (filling the cart, placing and changing orders after the person approves) refuse with NotOffered until their routes are confirmed against the shop. Use it when a person wants groceries from Migros, or asks about a Migros order, slot or Cumulus.
 ---
 
 # migros
 
 This worker turns Migros's online shop (migros.ch) into functions, so an agent can do what a person does in the shop's own app: search, fill the cart, pick a slot, check out, follow the order. Migros offers no API to its customers, so the worker makes the same calls the shop's web app makes, through the `web-sessions` worker and a browser session it holds for the account; the worker never sees a password, cookie or payment detail. When `web-sessions` is not running, a function that reaches the shop fails with `NeedsAnotherRoute`, naming it.
+
+**For now it only reads.** Every function that would change something in the shop (`migros::cart::add`, `set`, `remove`, `substitute`, `migros::list::to-cart`, `migros::order::reorder`, `migros::cumulus::activate`, `deactivate`, `migros::checkout::place`, `migros::order::edit`, `reslot`, `cancel`) fails with `NotOffered` and sends nothing, because nobody has yet seen the real shop answer its request. Do not retry it: tell the person what you would have done (the products and quantities, the slot and the quote from `migros::checkout::prepare`) so they can do it in the shop's own app.
 
 Every function on the account takes `account`, the name of a connected Migros account, and uses the default account without it; the four that spend (`migros::checkout::place`, `migros::order::edit`, `migros::order::reslot`, `migros::order::cancel`) need it named, and take `currency: "CHF"` as the preview gave it, so the person approves which account pays and how much. Products, lists, slots, orders and coupons are named by the ids the functions return. Money is always in centimes: CHF 2.95 is `295`.
 

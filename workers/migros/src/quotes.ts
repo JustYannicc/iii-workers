@@ -6,7 +6,9 @@
 // Both halves are `person-approval`'s: the gate's receipt for a person's allow of exactly this
 // call, spent once (`NeedsPersonApproval` otherwise, with its reason), then the quote, signed by
 // this worker, offered to this function and account, unused, unexpired and unchanged, used up with
-// a compare-and-set. Here they keep this worker's own failures: `QuoteGone` and `Changed`.
+// a compare-and-set. Here they keep this worker's own failures: `QuoteGone` and `Changed`. The spending
+// functions refuse until their routes are confirmed against the shop (src/functions.ts); this is
+// what they spend with once served.
 import { Effect } from "effect";
 import { quotes } from "person-approval";
 import type { ApprovalSpec, QuoteRefused } from "person-approval";

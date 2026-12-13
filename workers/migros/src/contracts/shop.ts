@@ -14,6 +14,9 @@ import {
   Quantity,
   readOnly,
   writes,
+  NotOffered,
+  UNCONFIRMED,
+  unconfirmed,
 } from "./shapes.ts";
 
 const limit = optional(
@@ -161,10 +164,12 @@ export const viewCart = defineFunction({
 export const addToCart = defineFunction({
   onBehalf: "nobody_else",
   ...writes,
-  description:
-    "Adds a product to the cart; a product already there gets the quantity added. Returns the cart.",
-  error: Failure,
+  description: unconfirmed(
+    "Adds a product to the cart; a product already there gets the quantity added. Returns the cart."
+  ),
+  error: Schema.Union([Failure, NotOffered]),
   id: "migros::cart::add",
+  refuses: UNCONFIRMED,
   input: Schema.Struct({
     account,
     note: optional(Schema.String, "A note for whoever picks it."),
@@ -177,10 +182,12 @@ export const addToCart = defineFunction({
 export const setInCart = defineFunction({
   onBehalf: "nobody_else",
   ...writes,
-  description:
-    "Sets how many of a product the cart holds; 0 removes it. Returns the cart.",
-  error: Failure,
+  description: unconfirmed(
+    "Sets how many of a product the cart holds; 0 removes it. Returns the cart."
+  ),
+  error: Schema.Union([Failure, NotOffered]),
   id: "migros::cart::set",
+  refuses: UNCONFIRMED,
   input: Schema.Struct({
     account,
     product: Id,
@@ -192,9 +199,12 @@ export const setInCart = defineFunction({
 export const removeFromCart = defineFunction({
   onBehalf: "nobody_else",
   ...writes,
-  description: "Removes a product from the cart. Returns the cart.",
-  error: Failure,
+  description: unconfirmed(
+    "Removes a product from the cart. Returns the cart."
+  ),
+  error: Schema.Union([Failure, NotOffered]),
   id: "migros::cart::remove",
+  refuses: UNCONFIRMED,
   input: Schema.Struct({ account, product: Id }),
   output: Cart,
 });
@@ -202,10 +212,12 @@ export const removeFromCart = defineFunction({
 export const substituteInCart = defineFunction({
   onBehalf: "nobody_else",
   ...writes,
-  description:
-    "Sets what the shop does if a product in the cart is missing on the day: a similar one, nothing, or a named product. Returns the cart.",
-  error: Failure,
+  description: unconfirmed(
+    "Sets what the shop does if a product in the cart is missing on the day: a similar one, nothing, or a named product. Returns the cart."
+  ),
+  error: Schema.Union([Failure, NotOffered]),
   id: "migros::cart::substitute",
+  refuses: UNCONFIRMED,
   input: Schema.Struct({ account, product: Id, substitution: Substitution }),
   output: Cart,
 });
@@ -213,10 +225,12 @@ export const substituteInCart = defineFunction({
 export const listToCart = defineFunction({
   onBehalf: "nobody_else",
   ...writes,
-  description:
-    'Puts every product of a shopping list in the cart, adding to what is there: "the usual" in one call. Returns the cart.',
-  error: Failure,
+  description: unconfirmed(
+    'Puts every product of a shopping list in the cart, adding to what is there: "the usual" in one call. Returns the cart.'
+  ),
+  error: Schema.Union([Failure, NotOffered]),
   id: "migros::list::to-cart",
+  refuses: UNCONFIRMED,
   input: Schema.Struct({ account, list: Id }),
   output: Cart,
 });

@@ -1,17 +1,16 @@
-// Every function the worker serves, and the two that always refuse: payment methods and signing
-// in are the person's alone (contracts/impossible.ts says why).
-import { Effect } from "effect";
+// Every function the worker serves. What runs: the reads, prepare and the previews, the watches,
+// and the describe lines. What refuses: payment methods and signing in, which are the person's
+// alone (contracts/impossible.ts says why), and every write to the shop, whose request nobody has
+// yet seen the real shop answer (UNCONFIRMED, README "Confirming a route"). Each of those keeps
+// its code beside its read (`<name>OnceConfirmed`), built and tested against the stand-in; serving
+// it once its route is confirmed is one change here and in its contract.
+import { Effect, Layer } from "effect";
 import { implement, serve } from "iii-effect";
 import { refusing } from "person-approval";
 
 import {
-  addToCartLive,
   listFavouritesLive,
   listListsLive,
-  listToCartLive,
-  removeFromCartLive,
-  setInCartLive,
-  substituteInCartLive,
   viewCartLive,
   viewListLive,
 } from "./cart.ts";
@@ -20,19 +19,31 @@ import {
   searchProductsLive,
   viewProductLive,
 } from "./catalogue.ts";
-import { placeOrderLive, prepareCheckoutLive } from "./checkout.ts";
+import { prepareCheckoutLive } from "./checkout.ts";
 import {
+  activateCoupon,
+  addToCart,
+  cancelOrder,
+  deactivateCoupon,
+  editOrder,
+  listToCart,
+  NotOffered,
   NotPossible,
   PAYMENT,
   paymentMethods,
+  placeOrder,
   redeemVoucher,
-  VOUCHER,
+  removeFromCart,
+  reorder,
+  reslotOrder,
+  setInCart,
   SIGN_IN,
   signIn,
+  substituteInCart,
+  UNCONFIRMED,
+  VOUCHER,
 } from "./contracts.ts";
 import {
-  activateCouponLive,
-  deactivateCouponLive,
   listCouponsLive,
   listReceiptsLive,
   listVouchersLive,
@@ -47,15 +58,11 @@ import {
   describeReslotOrderLive,
 } from "./describe.ts";
 import {
-  cancelOrderLive,
-  editOrderLive,
   listAddressesLive,
   listOrdersLive,
   listSlotsLive,
   previewEditLive,
   previewReslotLive,
-  reorderLive,
-  reslotOrderLive,
   viewOrderLive,
 } from "./orders.ts";
 import {
@@ -78,23 +85,59 @@ export const signInLive = implement(signIn, () =>
   Effect.fail(new NotPossible(SIGN_IN))
 );
 
-export const functions = serve(
+/** The refusal of a write whose request is not confirmed: what it would do, and why not yet. */
+const notYet = (capability: string) => () =>
+  new NotOffered({ capability, reason: UNCONFIRMED });
+
+/** The writes to the shop, each refusing until its route is confirmed. */
+export const unconfirmedWrites = serve(
+  implement(addToCart, refusing(addToCart, notYet("Adding to the cart"))),
+  implement(setInCart, refusing(setInCart, notYet("Setting a quantity"))),
+  implement(
+    removeFromCart,
+    refusing(removeFromCart, notYet("Removing from the cart"))
+  ),
+  implement(
+    substituteInCart,
+    refusing(substituteInCart, notYet("Choosing a substitute"))
+  ),
+  implement(
+    listToCart,
+    refusing(listToCart, notYet("Putting a list in the cart"))
+  ),
+  implement(
+    reorder,
+    refusing(reorder, notYet("Putting a past order in the cart"))
+  ),
+  implement(
+    activateCoupon,
+    refusing(activateCoupon, notYet("Loading a coupon"))
+  ),
+  implement(
+    deactivateCoupon,
+    refusing(deactivateCoupon, notYet("Taking a coupon off"))
+  ),
+  implement(placeOrder, refusing(placeOrder, notYet("Placing an order"))),
+  implement(editOrder, refusing(editOrder, notYet("Changing an order"))),
+  implement(
+    reslotOrder,
+    refusing(reslotOrder, notYet("Moving an order to another slot"))
+  ),
+  implement(cancelOrder, refusing(cancelOrder, notYet("Cancelling an order")))
+);
+
+/** Everything that runs: reads, prepare and the previews, the watches, describe lines, refusals of the person's own. */
+export const running = serve(
   searchProductsLive,
   viewProductLive,
   listOffersLive,
   listFavouritesLive,
   listListsLive,
   viewListLive,
-  listToCartLive,
   viewCartLive,
-  addToCartLive,
-  setInCartLive,
-  removeFromCartLive,
-  substituteInCartLive,
   listAddressesLive,
   listSlotsLive,
   prepareCheckoutLive,
-  placeOrderLive,
   describePlaceOrderLive,
   describeReslotOrderLive,
   describeEditOrderLive,
@@ -102,16 +145,10 @@ export const functions = serve(
   describeRedeemVoucherLive,
   listOrdersLive,
   viewOrderLive,
-  reorderLive,
-  cancelOrderLive,
-  reslotOrderLive,
   previewReslotLive,
   previewEditLive,
-  editOrderLive,
   viewCumulusLive,
   listCouponsLive,
-  activateCouponLive,
-  deactivateCouponLive,
   listVouchersLive,
   listReceiptsLive,
   viewReceiptLive,
@@ -125,3 +162,5 @@ export const functions = serve(
   redeemVoucherLive,
   signInLive
 );
+
+export const functions = Layer.mergeAll(running, unconfirmedWrites);
