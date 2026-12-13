@@ -371,7 +371,7 @@ await test("with the lease run out and two copies looking at once, a change is s
   assert.equal(tried.length, attempts);
   assert.deepEqual(given, ["b@0"]);
   assert.ok(
-    looks.some((look) => look.codes?.includes("not_recorded") === true),
+    looks.some((look) => look.codes?.includes("another_copy") === true),
     "copy one, overtaken, wrote nothing over copy two's count"
   );
 });
@@ -463,7 +463,7 @@ await test("a copy that read the due list, stalled, and claims after another cop
   assert.deepEqual(given, ["x@0"]);
   assert.deepEqual(looks.at(-1)?.gave_up, ["x@0"]);
   // B's claim was made from a due list A has rewritten since: it conflicts, and B raises nothing.
-  assert.deepEqual(late.codes, ["not_recorded"]);
+  assert.deepEqual(late.codes, ["another_copy"]);
   assert.equal(late.emitted, 0);
   assert.deepEqual(
     tried.map(({ copy: who }) => who),

@@ -12,6 +12,7 @@ import type {
   Poll,
   ProblemCode,
 } from "./changes-shapes.ts";
+import { inTurn, unwrittenCode } from "./changes-store.ts";
 import type { Records } from "./changes-store.ts";
 
 /** What a look says, gathered as it goes. */
@@ -61,14 +62,17 @@ export const startHere = <C extends Change>(
       report.codes.push("restarted");
     }
     report.codes.push("starting_point");
-    const recorded =
-      records.cursor === undefined
-        ? (yield* records.startDue({})) &&
-          (yield* records.savePlace({ cursor: found.cursor }))
-        : (yield* records.savePlace({ cursor: found.cursor })) &&
-          (yield* records.saveDue({}));
-    if (!recorded) {
-      report.codes.push("not_recorded");
+    const recorded = yield* records.cursor === undefined
+      ? inTurn(
+          records.startDue({}),
+          records.savePlace({ cursor: found.cursor })
+        )
+      : inTurn(
+          records.savePlace({ cursor: found.cursor }),
+          records.saveDue({})
+        );
+    if (recorded !== "written") {
+      report.codes.push(unwrittenCode(recorded));
     }
     return restarted === undefined
       ? report.done({
@@ -91,28 +95,31 @@ export const settle = <C extends Change>(
   Effect.gen(function* settleLook() {
     const log = yield* EvlogLogger;
     const emitted = look.raised.length;
-    if (look.overtaken) {
-      // Another copy wrote the due list since this look read it: it carries on from there.
-      report.codes.push("not_recorded");
+    if (look.overtaken !== undefined) {
+      // A claim was not written: another copy wrote the due list since this look read it, and
+      // carries on from there (another_copy), or state did not answer (not_recorded).
+      report.codes.push(unwrittenCode(look.overtaken));
       return report.done({ emitted, more: false });
     }
     if (look.failed.length === 0 && !look.more && !look.full) {
       // Nothing behind the cursor is due: it moves on, and the due list empties.
-      if (
-        (yield* records.savePlace({ cursor: found.cursor })) &&
-        (yield* records.saveDue({}))
-      ) {
+      const moved = yield* inTurn(
+        records.savePlace({ cursor: found.cursor }),
+        records.saveDue({})
+      );
+      if (moved === "written") {
         return report.done({ emitted, more: found.more === true });
       }
-      report.codes.push("not_recorded");
+      report.codes.push(unwrittenCode(moved));
       log.set({ changes: { not_recorded: look.raised } });
       return report.done({ emitted, more: false });
     }
     // Held: the cursor stays, and the due list keeps what was raised, tried and given up on. A
     // write that fails is said: what it held (raised marks, a try given back) is dropped, and the
     // next look raises those again under claims of their own.
-    if (!(yield* records.saveDue(keptFor(look.due, found.changes)))) {
-      report.codes.push("not_recorded");
+    const kept = yield* records.saveDue(keptFor(look.due, found.changes));
+    if (kept !== "written") {
+      report.codes.push(unwrittenCode(kept));
       log.set({ changes: { not_recorded: look.raised } });
     }
     const failures = new Set(

@@ -10,6 +10,7 @@ import type { FunctionSpec } from "iii-effect/contract";
 import { withDone, withGivenUp, withTries } from "./changes-record.ts";
 import type { Due } from "./changes-record.ts";
 import type { Change } from "./changes-shapes.ts";
+import type { Written } from "./changes-store.ts";
 
 /**
  * How many changes are pending in `due`: taken onto it (tried, or refused and given back) and
@@ -32,8 +33,9 @@ export interface Raised {
   readonly more: boolean;
   // `dueLimit` changes were pending, so no new change was taken onto the due list.
   readonly full: boolean;
-  // Another copy wrote the due list first: the look stopped.
-  readonly overtaken: boolean;
+  // A claim was not written, and the look stopped: another copy wrote the due list first (`lost`),
+  // or state did not answer (`failed`).
+  readonly overtaken: "lost" | "failed" | undefined;
   readonly raised: readonly string[];
 }
 
@@ -74,7 +76,7 @@ export const raiseDue = <C extends Change>(
     readonly limit: number;
     readonly due: Due;
     readonly token: string;
-    readonly save: (next: Due) => Effect.Effect<boolean, never, IIIWorker>;
+    readonly save: (next: Due) => Effect.Effect<Written, never, IIIWorker>;
   }
 ) =>
   Effect.gen(function* raiseEach() {
@@ -85,7 +87,7 @@ export const raiseDue = <C extends Change>(
     let claims = 0;
     const stop = (
       more: boolean,
-      overtaken: boolean,
+      overtaken: "lost" | "failed" | undefined,
       full: boolean
     ): Raised => ({
       due,
@@ -107,7 +109,7 @@ export const raiseDue = <C extends Change>(
       const n = due.attempts?.[id] ?? 0;
       // A full due list takes no new change: it waits at the service, behind the held cursor.
       if (due.attempts?.[id] === undefined && pendingIn(due) >= look.limit) {
-        return stop(false, false, true);
+        return stop(false, undefined, true);
       }
       if (n >= look.attempts) {
         gaveUp.push(id);
@@ -115,11 +117,12 @@ export const raiseDue = <C extends Change>(
         continue;
       }
       if (claims >= look.most) {
-        return stop(true, false, false);
+        return stop(true, undefined, false);
       }
       due = withTries(due, id, n + 1, look.token);
-      if (!(yield* look.save(due))) {
-        return stop(false, true, false);
+      const claimed = yield* look.save(due);
+      if (claimed !== "written") {
+        return stop(false, claimed, false);
       }
       claims += 1;
       const failure = yield* raiseOne(look.route, change);
@@ -134,5 +137,5 @@ export const raiseDue = <C extends Change>(
         }
       }
     }
-    return stop(false, false, false);
+    return stop(false, undefined, false);
   });

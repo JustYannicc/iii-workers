@@ -28,7 +28,28 @@ const recordIn = <A>(
     )
   );
 
-type Write<A> = (next: A) => Effect.Effect<boolean, never, IIIWorker>;
+/**
+ * What a write by compare-and-set came to: written; lost, as another copy wrote the record since
+ * this look last saw it; or failed, as state did not answer (the write may have landed).
+ */
+export type Written = "written" | "lost" | "failed";
+
+type Write<A> = (next: A) => Effect.Effect<Written, never, IIIWorker>;
+
+/** The second write only once the first was written; what the two came to. */
+export const inTurn = <R>(
+  first: Effect.Effect<Written, never, R>,
+  second: Effect.Effect<Written, never, R>
+) =>
+  first.pipe(
+    Effect.flatMap((written) =>
+      written === "written" ? second : Effect.succeed(written)
+    )
+  );
+
+/** What a look says of a write that was not written: another copy got there first, or state failed. */
+export const unwrittenCode = (written: "lost" | "failed") =>
+  written === "lost" ? ("another_copy" as const) : ("not_recorded" as const);
 
 /** A key's records as a look found them, and how it writes them. */
 export interface Records {
@@ -58,7 +79,7 @@ export const recordsIn = (scope: string) => {
       )
     );
 
-  // A record written by compare-and-set from what was last seen of it; false when it was not.
+  // A record written by compare-and-set from what was last seen of it, saying whether it was.
   // Every write carries the record's version and one, so a record never returns to a value a
   // stalled copy read before (the due list's resting state included).
   const writer = (key: string, seen: Schema.Json, version: number) => {
@@ -71,14 +92,14 @@ export const recordsIn = (scope: string) => {
           ? call(stateSwap, { key, scope, value })
           : call(stateSwap, { expected: current, key, scope, value })
       ).pipe(
-        Effect.map(({ swapped }) => {
+        Effect.map(({ swapped }): Written => {
           if (swapped) {
             current = value;
             at += 1;
           }
-          return swapped;
+          return swapped ? "written" : "lost";
         }),
-        Effect.orElseSucceed(() => false)
+        Effect.orElseSucceed((): Written => "failed")
       );
     };
   };
@@ -126,12 +147,14 @@ export const recordsIn = (scope: string) => {
         // after it) holds only what is behind this cursor: the look starts it afresh.
         due: plannedFrom === cursorVersion ? (owed.value ?? {}) : {},
         placeKey,
-        saveDue: (next: Due) => writeDue({ ...next, cursor_version: from }),
+        // Read when it runs, not when it is built: after a cursor written in turn before it.
+        saveDue: (next: Due) =>
+          Effect.suspend(() => writeDue({ ...next, cursor_version: from })),
         savePlace: (next: Place) =>
           writePlace(next).pipe(
             Effect.tap((moved) =>
               Effect.sync(() => {
-                if (moved) {
+                if (moved === "written") {
                   from = cursorVersion + 1;
                 }
               })
