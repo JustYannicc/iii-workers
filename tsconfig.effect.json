@@ -38,8 +38,10 @@
           "@effect/opentelemetry/OtelTracer",
           // iii-effect-adapters: AI tools as iii functions.
           "effect/ai",
-          // iii-effect-adapters: errors an HttpApi marks ignored stay out of reports.
-          "effect/ErrorReporter#isIgnored",
+          // iii-effect: serve reports a failed invocation to the reporters in its context, and its
+          // tests provide one; iii-effect-adapters: errors an HttpApi marks ignored stay out.
+          "effect/Effect#withErrorReporting",
+          "effect/ErrorReporter",
           // The HTTP client (connect, gateway) and the HTTP adapter's server side.
           "effect/http",
           // iii-effect-adapters: an HttpApi served on iii's routes.

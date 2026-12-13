@@ -1,5 +1,5 @@
-// `ErrorReporter` around a served function, with no engine: what a reporter sees of a failed
-// invocation today, and, as a todo, what it would see once `serve` reports like `HttpEffect` does.
+// `ErrorReporter` around a served function, with no engine: `serve` reports a failed invocation's
+// cause to the reporters in its context, as `HttpEffect` does a request's.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -17,50 +17,37 @@ const recording = () => {
 
 const refuse = new Refused({ reason: "no" });
 
-await test("a reporter sees nothing of a failed invocation unless the handler reports itself", async () => {
-  const silent = recording();
-  const failed = await invoke(Effect.fail(refuse), { around: silent.around });
+await test("serve reports a failed invocation's cause to the reporters in its context", async () => {
+  const { around, seen } = recording();
+  const died = await invoke(Effect.die(new Error("broken")), { around });
+  assert.ok(Exit.isFailure(died.exit));
+  const failed = await invoke(Effect.fail(refuse), { around });
   assert.ok(Exit.isFailure(failed.exit));
-  assert.deepEqual(silent.seen, []);
   const [event] = failed.events;
   assert.equal(event?.outcome, "failure");
+  assert.deepEqual(
+    seen.map(({ name, message }) => [name, message]),
+    [
+      ["Error", "broken"],
+      ["Refused", ""],
+    ]
+  );
+});
 
-  const died = await invoke(Effect.die(new Error("broken")), {
-    around: silent.around,
-  });
-  assert.ok(Exit.isFailure(died.exit));
-  assert.deepEqual(silent.seen, []);
-
-  const reporting = recording();
-  await invoke(Effect.withErrorReporting(Effect.fail(refuse)), {
-    around: reporting.around,
-  });
+await test("a handler that reports its own failure is reported once", async () => {
+  const { around, seen } = recording();
+  await invoke(Effect.withErrorReporting(Effect.fail(refuse)), { around });
   await invoke(
     Effect.withErrorReporting(Effect.die(new Error("broken")), {
       defectsOnly: true,
     }),
-    { around: reporting.around }
+    { around }
   );
   assert.deepEqual(
-    reporting.seen.map(({ name, message }) => [name, message]),
+    seen.map(({ name, message }) => [name, message]),
     [
       ["Refused", ""],
       ["Error", "broken"],
     ]
   );
 });
-
-await test(
-  "serve reports a failed invocation's cause to the reporters in its context",
-  {
-    todo: "serve.ts: report the exit's cause (ErrorReporter.report) when an invocation fails, as HttpEffect does",
-  },
-  async () => {
-    const { around, seen } = recording();
-    await invoke(Effect.die(new Error("broken")), { around });
-    assert.deepEqual(
-      seen.map(({ message }) => message),
-      ["broken"]
-    );
-  }
-);
