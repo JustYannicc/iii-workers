@@ -19,7 +19,7 @@ Every call is billed to the Google Cloud project behind the key, so prefer one g
 - A person asks how to get somewhere or how long it takes: `google-maps::routes::compute`. Set `traffic` for today's traffic, `tolls` for toll prices. Hand them `google_maps_url` to follow it. Arriving by a time works by transit only; for other modes it fails with `NeedsAnotherRoute`.
 - A person wants the closest of several places, or who lives nearest: `google-maps::routes::matrix`.
 - A person asks about the weather or air somewhere: `google-maps::weather::current`, `google-maps::air-quality::current`, with a point from geocoding.
-- `AccountNotFound` or `SignInRequired`: no key is linked for that part of Google Maps. Tell the person. A key is linked once per service with `connect::accounts::link`.
+- `AccountNotFound` or `SignInRequired`: no key is linked for that part of Google Maps. Tell the person. A person links the key once per service on the Accounts page.
 
 ## Boundaries
 

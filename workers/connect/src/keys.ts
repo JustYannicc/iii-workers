@@ -27,8 +27,8 @@ import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
 import { operatorClients } from "./oauth.ts";
-import { atSite, siteOf, tailnetOf } from "./sites.ts";
-import { keyName } from "./token-store.ts";
+import { atSite, siteOf, placeOf } from "./sites.ts";
+import { keyName, sharedBeyondConnect } from "./token-store.ts";
 
 const refused = (reason: string) => new SignInFailed({ kind: "key", reason });
 
@@ -126,6 +126,26 @@ export const stillFree = Effect.fnUntraced(function* stillFree(
       );
 });
 
+/**
+ * A key reference link may send: one where keys are kept, not a sign-in, and given to connect
+ * alone. Linking sends the key to the service, at a site the caller may name, so another worker's
+ * secret, or one any worker may read, is refused here, before anything is read or sent.
+ */
+const givenKey = Effect.fnUntraced(function* givenKey(secret: string) {
+  const kept = keyName(secret);
+  if (kept === undefined) {
+    return yield* refused(
+      `${secret} is where connect keeps a sign-in, not a key.`
+    );
+  }
+  if (yield* sharedBeyondConnect(kept)) {
+    return yield* refused(
+      `${secret} is not a key given to connect alone. Give the key on the Accounts page, or keep it in the secret store with connect as its only reader.`
+    );
+  }
+  return kept;
+});
+
 /** Link the key the secret store holds under `secret` as an account of the service's suite. */
 export const link = (input: typeof linkKey.input.Type) =>
   Effect.gen(function* linkKeyHandler() {
@@ -139,11 +159,7 @@ export const link = (input: typeof linkKey.input.Type) =>
         reason: `${given.name} is connected by signing in, not with a key. Use connect::accounts::sign-in.`,
       });
     }
-    if (keyName(input.secret) === undefined) {
-      return yield* refused(
-        `${input.secret} is where connect keeps a sign-in, not a key.`
-      );
-    }
+    yield* givenKey(input.secret);
     const account = yield* accountFor(suite, input.account);
     log.set({ connect: { account, service: given.id } });
     const others = yield* accountsOf(suite);
@@ -154,7 +170,7 @@ export const link = (input: typeof linkKey.input.Type) =>
       account,
       existing,
       input.site,
-      tailnetOf(yield* publicUrl)
+      placeOf(yield* publicUrl)
     );
     const service = atSite(given, site);
     const user = yield* userOf(service, input.user ?? existing?.user);

@@ -29,8 +29,13 @@ import type { OAuthService } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { stillFree } from "./keys.ts";
 import { OAuth, operatorFor } from "./oauth.ts";
-import { atSite, siteOf, tailnetOf } from "./sites.ts";
-import { keyName, secretRef, TokenStore } from "./token-store.ts";
+import { atSite, siteOf, placeOf } from "./sites.ts";
+import {
+  keyName,
+  secretRef,
+  TokenStore,
+  sharedBeyondConnect,
+} from "./token-store.ts";
 
 const refused = (
   kind:
@@ -62,6 +67,14 @@ export const exported = Effect.fnUntraced(function* exported(
     );
   }
   yield* stillFree(reference, suite, account);
+  // The refresh token goes to the service's token endpoint: only an export given to connect alone
+  // is taken, as for a key. One that is not there is refused below, where it is read.
+  if (yield* sharedBeyondConnect(name)) {
+    return yield* refused(
+      "key",
+      `${reference} is not an export given to connect alone: keep it in the secret store with connect as its only reader.`
+    );
+  }
   const value = yield* (yield* TokenStore)
     .read(name)
     .pipe(
@@ -188,7 +201,7 @@ export const importLive = implement(importAccount, (input) =>
       account,
       existing,
       input.site,
-      tailnetOf(yield* publicUrl)
+      placeOf(yield* publicUrl)
     );
     const service = atSite(given, site);
     // A refresh token works only with the app it was issued to, and that app's secret is the

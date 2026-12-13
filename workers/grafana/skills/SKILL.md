@@ -29,7 +29,7 @@ It needs `connect` running on the same engine and at least one connected Grafana
 
 ## Boundaries
 
-- It cannot connect a Grafana. A person links an address and a token on connect's page, or with `connect::accounts::link`. Never ask anyone to paste a token into a chat.
+- It cannot connect a Grafana. A person links an address and a token on the Accounts page in iii's console (`connect::accounts::link` answers that page alone). Never ask anyone to paste a token into a chat.
 - It never hands over a credential. Invitations are listed without their codes, contact points with their secrets null. `grafana::api::get` and `send` refuse paths that would answer with one; making a token and keeping a contact point's secrets fail with `NeedsAnotherRoute` until connect can keep them in the secret store.
 - OnCall, Synthetic Monitoring, k6, the Grafana Cloud account, server administration, installing plugins and Grafana Assistant are not reachable through a stack's API yet; their functions fail with `NeedsAnotherRoute`.
 - A panel query whose data source is a dashboard variable, such as `${datasource}`, names the variable, not the data source: read the variable's value in the dashboard's `variables` and look its uid up with `grafana::datasources::list`.

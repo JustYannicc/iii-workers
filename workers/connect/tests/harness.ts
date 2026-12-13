@@ -14,7 +14,7 @@ import {
 import { FetchHttpClient } from "effect/http";
 import { createLogger } from "evlog";
 import { EvlogLogger, memoryState, testLayer } from "iii-effect";
-import type { MemoryState } from "iii-effect";
+import type { MemoryState, TestLayerOptions } from "iii-effect";
 import { stateKeys, stateList, stateTake } from "iii-effect/state";
 
 import { Announce, PublicUrl, services } from "../src/accounts.ts";
@@ -31,6 +31,9 @@ import { SignIns, signInsLive } from "../src/sign-in.ts";
 import { rolesLive } from "../src/signed.ts";
 import { TokenStore, TokenStoreFailed } from "../src/token-store.ts";
 import type { Provider } from "./provider.ts";
+
+/** A writable copy of a read-only shape, filled one field at a time. */
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 export const PUBLIC_URL = "http://127.0.0.1:3111";
 
@@ -67,6 +70,8 @@ export interface World {
   reads: number;
   /** The workers besides connect that were let read each name. */
   readonly readersOf: Map<string, readonly string[]>;
+  /** Secrets that name no reader, so anything may read them, as on a store that checks nothing. */
+  readonly openSecrets: Set<string>;
   /** Report that a name changed in the store, as the store itself would. */
   readonly tell: (name: string) => void;
   readonly secrets: Map<string, string>;
@@ -86,6 +91,7 @@ type StoreWorld = Pick<
   | "refuseReaders"
   | "failNextWrite"
   | "readersOf"
+  | "openSecrets"
   | "reads"
   | "storeDown"
   | "writes"
@@ -117,6 +123,14 @@ const makeLayer = (
         secrets.has(name)
           ? Option.some(readersOf.get(name) ?? [])
           : Option.none<readonly string[]>()
+      ),
+    // A secret a test put in the store without readers is connect's alone, unless it is open.
+    soleReader: (name) =>
+      Effect.sync(
+        () =>
+          secrets.has(name) &&
+          !world.openSecrets.has(name) &&
+          (readersOf.get(name) ?? []).length === 0
       ),
     readersUnder: (prefix) =>
       Effect.sync(() =>
@@ -185,7 +199,7 @@ const makeLayer = (
   const base = Layer.mergeAll(
     store,
     // iii's state worker in memory: connect's records go through the same calls as on an engine.
-    testLayer(intercept === undefined ? { state } : { intercept, state }),
+    testLayer(engineOptions(state, intercept, changed.caller)),
     Layer.succeed(Announce, {
       send: (event) =>
         Effect.sync(() => {
@@ -219,6 +233,22 @@ const makeLayer = (
   );
 };
 
+/** The in-memory engine connect runs on: its state, what each call meets, and who calls from outside. */
+const engineOptions = (
+  state: MemoryState,
+  intercept: Intercept | undefined,
+  caller: { readonly worker: string } | undefined
+): TestLayerOptions => {
+  const options: Mutable<TestLayerOptions> = { name: "connect", state };
+  if (intercept !== undefined) {
+    options.intercept = intercept;
+  }
+  if (caller !== undefined) {
+    options.caller = caller;
+  }
+  return options;
+};
+
 /** Runs around every call connect sends to the engine, as `testLayer` takes it. */
 export type Intercept = NonNullable<
   NonNullable<Parameters<typeof testLayer>[0]>["intercept"]
@@ -229,6 +259,8 @@ export type WorldOptions = Partial<Settings> & {
   readonly deliver_to?: Readonly<Record<string, readonly string[]>>;
   readonly allow_logins?: readonly string[];
   readonly web_keepers?: readonly string[];
+  /** Who calls from outside any invocation: another worker, or the console page (browser:…). */
+  readonly caller?: { readonly worker: string };
   /** Where Identity Center's OIDC API is for a region: a stand-in's, in a test. */
   readonly oidc?: (region: string) => string;
 };
@@ -255,6 +287,7 @@ export const makeWorld = (
     failNextWrite: false,
     reads: 0,
     readersOf: new Map<string, readonly string[]>(),
+    openSecrets: new Set<string>(),
     storeDown: false,
     writes: 0,
   };

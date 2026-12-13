@@ -50,9 +50,7 @@ Create a key in Exa's dashboard (API keys). Put it in the engine's secret store 
 
 An agent can link one the same way:
 
-```sh
-iii call connect::accounts::link service=exa secret=secret://EXA_KEY
-```
+On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
 
 Connect checks the key when it is linked and once a day by reading the key's team (`GET /websets/v0/teams/me`), and names the account after the team. The team is who the key belongs to, so one account per Exa team: a second key of the same team is refused as the same account again. Keys of different teams connect side by side under their own names. A key Exa refuses makes the account need a person; putting a working key in the store under the same name connects it again by itself.
 

@@ -20,7 +20,7 @@ It needs `connect` running on the same engine and at least one connected Sample 
 
 ## Boundaries
 
-- It cannot connect an account. A person links a key on connect's page, or names where it is kept with `connect::accounts::link`. Never ask anyone to paste a key into a chat.
+- It cannot connect an account. A person links a key on the Accounts page in iii's console (`connect::accounts::link` answers that page alone). Never ask anyone to paste a key into a chat.
 - It orders only after the person approves exactly that order in approval-gate. `NeedsPersonApproval` says why in `reason`: `not_allowed`, `allow_used` and `arguments_changed` mean ask again with the arguments the person should approve; `no_gate` and `gate_without_receipts` mean no ordering works on this deployment.
 
 ## Functions

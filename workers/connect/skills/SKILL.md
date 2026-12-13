@@ -1,7 +1,7 @@
 ---
 name: connect
 description: >-
-  Holds the accounts of outside services such as Todoist: a person connects one by signing in through a link, it renews itself, and other workers send requests as it. Use it to see which accounts exist, to get a sign-in link for a person, and to react when an account needs a person again.
+  Holds the accounts of outside services such as Todoist: a person connects one by signing in through a link, it renews itself, and other workers send requests as it. Use it to see which accounts exist, to hand a person the sign-in link a failure or the service list carries, and to react when an account needs a person again.
 ---
 
 # connect
@@ -14,8 +14,8 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 
 ## When to Use
 
-- A function of a service worker failed with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` from the failure, or get one with `connect::accounts::sign-in`.
-- A person asks to connect a service, or a second account of one: call `connect::accounts::sign-in` with the service and a name for the account, and hand them the link.
+- A function of a service worker failed with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` from the failure.
+- A person asks to connect a service, or a second account of one: hand them the service's `sign_in_url` from `connect::services::list`, which opens the Accounts page there.
 - You need to know which accounts exist before choosing an `account` argument: `connect::accounts::list`. Leave `account` out to use the service's default; with several accounts and no default the failure lists the names.
 - You want to tell a person what is waiting for them: `connect::accounts::list` with `needs_person: true`.
 - You are writing a worker for a new service and need its requests signed: register the service once and send requests through `connect::request`.
@@ -35,20 +35,21 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::services::list` — the services an account can be connected for, each with the link that starts a sign-in.
 - `connect::accounts::list` — the connected accounts with their state; `needs_person: true` returns only those waiting for someone.
 - `connect::accounts::get` — which account a call for a service would use, the one named or the default, with its labels and state. For a worker that has to know before it acts.
-- `connect::accounts::sign-in` — the link a person opens to connect an account or sign one in again. Name the account to add another one.
-- `connect::accounts::link` — connect an account of a service that uses an API key. Pass the key's `secret://` reference, never the key; connect must be allowed to read it.
-- `connect::accounts::import` — bring in an account signed in elsewhere without signing in again: the refresh token exported into the secret store, named by `secret://` reference, and the OAuth client id it was issued to, which must be the app set for the suite. The exported copy is deleted once connect has its own.
+- `connect::accounts::sign-in` — not for agents (denied to them): the link a person opens to connect an account, for service workers and the Accounts page.
+- `connect::accounts::link` — not for agents (only the Accounts page may call it): connect an account of a service that uses an API key, from a key given to connect alone.
+- `connect::accounts::import` — only the Accounts page may call it: bring in an account signed in elsewhere without signing in again: the refresh token exported into the secret store, named by `secret://` reference, and the OAuth client id it was issued to, which must be the app set for the suite. The exported copy is deleted once connect has its own.
 - `connect::accounts::import-check` — the dry run of an import: what it needs and would do, checked without renewing the token or sending anything; shows no value.
-- `connect::accounts::check` and `connect::accounts::check-all` — ask the service whether one account, or every account that is due, still works; renews on the way.
-- `connect::accounts::set-default` — choose the account calls use when they name none. It is the first one connected until this is called.
-- `connect::accounts::rename` — give an account another name; calls have to use the new one.
-- `connect::accounts::label` — set an account's labels, such as personal or work, replacing the ones it had.
-- `connect::accounts::remove` — forget an account and delete its saved sign-in.
+- `connect::accounts::check` — ask the service whether one account still works; renews on the way.
+- `connect::accounts::check-all` — not for agents (connect's own schedule): the same for every account that is due.
+- `connect::accounts::set-default` — only the Accounts page may call it: choose the account calls use when they name none. It is the first one connected until this is called.
+- `connect::accounts::rename` — only the Accounts page may call it: give an account another name; calls have to use the new one.
+- `connect::accounts::label` — only the Accounts page may call it: set an account's labels, such as personal or work, replacing the ones it had.
+- `connect::accounts::remove` — only the Accounts page may call it: forget an account and delete its saved sign-in.
 - `connect::request` — send one HTTP request to a service's API as one of its accounts. For service workers.
 - `connect::services::register` — declare how a service signs people in and where its API lives. Service workers call it when they start.
 - `connect::services::remove` — forget the description of a service no worker serves; its id stays its worker's. For whoever runs the engine; never for agents.
 - `connect::web-sessions::session` — where a web account's session is kept, as a secret only connect and web-sessions read. For web-sessions; never for agents.
-- `connect::clients::list` and `connect::clients::set` — which sign-ins have an OAuth app registered by whoever runs the engine, and giving connect one. For operators.
+- `connect::clients::list` and `connect::clients::set` — which sign-ins have an OAuth app registered by whoever runs the engine, and giving connect one; only the Accounts page may set one.
 - `connect::pages::home`, `connect::pages::start`, `connect::pages::link`, `connect::pages::callback` — the pages a person clicks through, served by iii's `http` worker under `/connect`. Not for agents.
 - `connect::tokens::on-store-changed` — reads a sign-in again when the token store reports a change; an observer of `secrets::on-changed` calls it. Not for agents.
 - `connect::accounts::on-changed` — the account event: observe it, never call it (only connect can).

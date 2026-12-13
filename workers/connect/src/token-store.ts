@@ -60,6 +60,13 @@ export interface TokenStoreShape {
     readers?: readonly string[]
   ) => Effect.Effect<boolean, TokenStoreFailed>;
   readonly remove: (name: string) => Effect.Effect<void, TokenStoreFailed>;
+  /**
+   * Whether connect is the one worker named to read the secret under `name`: false when nothing is
+   * stored there, when no reader is named (anything may read it), or when another may too.
+   */
+  readonly soleReader: (
+    name: string
+  ) => Effect.Effect<boolean, TokenStoreFailed>;
   /** Who besides connect may read the secret stored under `name`, or none when nothing is. */
   readonly readersOf: (
     name: string
@@ -226,6 +233,17 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
             Effect.mapError(failed("read who may read a secret")),
             provide
           ),
+        soleReader: (name) =>
+          call(getSecret, { name }).pipe(
+            Effect.map(
+              (found) =>
+                found !== null &&
+                found.consumers.length === 1 &&
+                found.consumers[0] === WORKER
+            ),
+            Effect.mapError(failed("read who may read a secret")),
+            provide
+          ),
         readersUnder: (prefix) =>
           call(listSecrets, {}).pipe(
             Effect.map(({ secrets }) =>
@@ -276,3 +294,21 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
       });
     })
   );
+
+/**
+ * Whether a secret a caller names may be sent on connect's behalf: false only when it is there and
+ * connect is not its one reader (another worker may read it, or any may). One that is not there is
+ * left to whoever reads it, which refuses it; a store that cannot say counts as shared.
+ */
+export const sharedBeyondConnect = (name: string) =>
+  Effect.gen(function* shared() {
+    const store = yield* TokenStore;
+    const sole = yield* store
+      .soleReader(name)
+      .pipe(Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false)));
+    const present = yield* store.readersOf(name).pipe(
+      Effect.map(Option.isSome),
+      Effect.catchTag("TokenStoreFailed", () => Effect.succeed(true))
+    );
+    return present && !sole;
+  });

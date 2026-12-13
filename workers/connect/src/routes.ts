@@ -52,7 +52,7 @@ import { mayRedirect, originOf, servedBy } from "./redirects.ts";
 import { liveServices } from "./service-owners.ts";
 import { settings } from "./settings.ts";
 import { SignIns } from "./sign-in.ts";
-import { atSite, isSite, tailnetOf } from "./sites.ts";
+import { atSite, isSite, placeOf } from "./sites.ts";
 import { servedByKeeper } from "./web-keepers.ts";
 import {
   keepWaitingWebAccount,
@@ -432,7 +432,7 @@ export const startPageLive = implement(
       if (
         site !== undefined &&
         headers["sec-fetch-site"] !== "same-origin" &&
-        isSite(service, site, tailnetOf(base))
+        isSite(service, site, placeOf(base))
       ) {
         const at = atSite(service, site);
         const address = new URL(

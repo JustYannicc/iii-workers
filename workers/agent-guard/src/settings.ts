@@ -82,6 +82,15 @@ export const DEFAULT_DENY: readonly string[] = [
   "connect::accounts::rename",
   "connect::accounts::set-default",
   "connect::tokens::*",
+  // Link a key: connect sends it to the service at a site the caller may name. A person does it on
+  // the Accounts page, never an agent.
+  "connect::accounts::link",
+  // A sign-in link may name a site of the caller's choosing; a person starts a sign-in on the page.
+  "connect::accounts::sign-in",
+  // Labels and the scheduled check of every account change what a person sees and when connect
+  // asks the services: the person's page and connect's own cron, not an agent.
+  "connect::accounts::label",
+  "connect::accounts::check-all",
   // Bring in an exported sign-in, or set an OAuth app's secret: whoever runs the engine does.
   "connect::accounts::import*",
   "connect::clients::set",

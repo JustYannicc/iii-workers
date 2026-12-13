@@ -1,9 +1,11 @@
 # Agent permissions for the connect worker. First match wins.
 #
-# An agent may look at accounts, hand a person a sign-in link and ask for a check: none of these
-# changes what an account can do, and none returns a token. Removing or renaming an account,
-# changing the default, registering a service and sending raw requests are left out, so they
-# need approval.
+# An agent may look at accounts and services, and ask for a check of one account: none of these
+# changes what an account can do, and none returns a token. It hands a person the sign-in link a
+# failure or connect::services::list carries. Starting a sign-in, linking a key and labelling are
+# denied: a sign-in link or a link may name a site of the caller's choosing, and a link sends a key
+# there. Removing or renaming an account, changing the default, registering a service and sending
+# raw requests are left out, so they need approval.
 # connect::request in particular is the seam service workers build on; an agent uses the service
 # worker's own functions (todoist::tasks::list), which say what they do.
 #
@@ -34,7 +36,12 @@ rules:
   - "!connect::web-sessions::session"
   # Run by connect's observer of web-sessions' account events: it reads web-sessions' list again.
   - "!connect::web-sessions::on-changed"
+  # A person's acts on the Accounts page: starting a sign-in, linking a key (sent to a site the
+  # caller may name), labelling, and the scheduled check of every account.
+  - "!connect::accounts::sign-in"
+  - "!connect::accounts::link"
+  - "!connect::accounts::label"
+  - "!connect::accounts::check-all"
   - connect::services::list
   - connect::accounts::list
-  - connect::accounts::sign-in
   - connect::accounts::check

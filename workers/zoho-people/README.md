@@ -45,7 +45,7 @@ A Zoho account lives in one data centre: `zoho.com`, `zoho.eu`, `zoho.in`, `zoho
 Zoho has no self-registration, so whoever runs the engine registers one OAuth client first:
 
 1. In Zoho's API console (`api-console.<data centre>`), add a **Server-based Application** with connect's redirect address, `<public_url>/connect/callback` (`connect::clients::list` shows it). Under **Settings**, turn on Multi-DC for every data centre people will connect from, and tick **Use the same OAuth credentials for all data centers**.
-2. Put its client secret in the secret store with `connect` as its reader, then give connect the client once per data centre: `iii call connect::clients::set service=zoho client_id=… client_secret=secret://ZOHO_CLIENT_SECRET site=zoho.eu`.
+2. Put its client secret in the secret store with `connect` as its reader, then give connect the client once per data centre: the app's client ID and secret under **Needs an app** on the Accounts page (`connect::clients::set` is the page's alone).
 
 Then a person opens `<public_url>/connect`, names the account (`work`), gives the data centre and presses **Connect Zoho**, or follows the link an agent gets from `iii call connect::accounts::sign-in service=zoho-people account=work site=zoho.eu`. Zoho asks them to agree to:
 
@@ -165,8 +165,9 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 
 node workers/zoho-people/live/fake-zoho.ts cert.pem key.pem &
 NODE_EXTRA_CA_CERTS=cert.pem node --env-file=.env --import ./scripts/engine-check.ts --import ./workers/zoho-people/live/hosts.ts workers/connect/src/index.ts &
 pnpm --filter zoho-people dev &
-pnpm call secrets::set '{"name":"ZOHO_TEST_CLIENT_SECRET","value":"fake-client-secret","consumers":["connect"]}'
-pnpm call connect::clients::set '{"service":"zoho","client_id":"1000.FAKECLIENT","client_secret":"secret://ZOHO_TEST_CLIENT_SECRET","site":"zoho.test"}'
+# On the scratch engine console's Accounts page, under Zoho's Needs an app: site zoho.test,
+# client ID 1000.FAKECLIENT, secret fake-client-secret (connect::clients::set answers that page
+# alone).
 pnpm call connect::accounts::sign-in '{"service":"zoho-people","account":"work","site":"zoho.test"}'   # open the link
 pnpm call zoho-people::attendance::get '{"date":"2026-03-05"}'
 pnpm engine stop

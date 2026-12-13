@@ -44,9 +44,7 @@ With both workers running, put the key in the engine's secret store and allow `c
 
 An agent can link one the same way:
 
-```sh
-iii call connect::accounts::link service=firecrawl secret=secret://FIRECRAWL_KEY
-```
+On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
 
 Firecrawl has no request that says whose a key is, so a key is linked without being tried: a wrong key shows up on the first call, as `SignInRequired`. Two accounts are told apart by where their keys are kept.
 

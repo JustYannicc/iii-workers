@@ -26,7 +26,7 @@ It needs `connect` running on the same engine and at least one linked Vercel tok
 - It never returns an environment variable's value, nor a project's deploy hook addresses. Nothing here can read them.
 - It does not deploy, redeploy, promote, roll back, cancel, or change projects, domains or variables.
 - It reads a finished build log. It does not follow a running build or read runtime (request) logs.
-- It cannot link a token. A person does that on connect's page or with `connect::accounts::link`. Never ask anyone to paste a token into a chat.
+- It cannot link a token. A person does that on the Accounts page in iii's console (`connect::accounts::link` answers that page alone). Never ask anyone to paste a token into a chat.
 - Lists come in pages: pass `next_cursor` back as `cursor` until it is null.
 
 ## Functions

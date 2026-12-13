@@ -44,7 +44,7 @@ Connect turns the service on only when the sign-in granted every scope it asks f
 
 `manage_passwords` is not asked for because it can also make and delete passwords, and nothing else here needs it.
 
-To create and delete branches, whoever runs the engine registers an OAuth app at PlanetScale (organization **Settings → OAuth applications**, redirect `<public_url>/connect/callback`; PlanetScale wants the redirect on the app's own domain) and gives it to connect with `connect::clients::set` as connect's README describes. Its scopes are chosen on the app, so give it the six scopes above plus `organization:manage_passwords`, `organization:read_deploy_requests`, `organization:write_branches` and `organization:delete_branches`: an app without one of the six makes every sign-in fail. Connect then uses that app for new sign-ins.
+To create and delete branches, whoever runs the engine registers an OAuth app at PlanetScale (organization **Settings → OAuth applications**, redirect `<public_url>/connect/callback`; PlanetScale wants the redirect on the app's own domain) and gives it to connect on the Accounts page, under **Needs an app** (`connect::clients::set` is the page's alone). Its scopes are chosen on the app, so give it the six scopes above plus `organization:manage_passwords`, `organization:read_deploy_requests`, `organization:write_branches` and `organization:delete_branches`: an app without one of the six makes every sign-in fail. Connect then uses that app for new sign-ins.
 
 ## The data in a database is iii's `database` worker
 

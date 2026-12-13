@@ -37,9 +37,7 @@ SimpleLogin accounts are connected through `connect`. Make an API key on SimpleL
 
 An agent can link one the same way:
 
-```sh
-iii call connect::accounts::link service=simplelogin secret=secret://SIMPLELOGIN_KEY
-```
+On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
 
 The worker talks to `app.simplelogin.io`. A self-hosted SimpleLogin would need its address as a connect site; that is not built.
 

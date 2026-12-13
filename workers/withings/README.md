@@ -54,7 +54,7 @@ Withings has no app registration on the fly, so whoever runs the engine register
 
 1. At [developer.withings.com](https://developer.withings.com), create an application in the developer dashboard.
 2. Give it the callback URL that `connect::clients::list` shows for Withings, `<public_url>/connect/callback`.
-3. Put the client secret in the secret store with `connect` as its reader, and give connect the app: `iii call connect::clients::set service=withings client_id=… client_secret=secret://WITHINGS_SECRET`.
+3. Give connect the app on the Accounts page in iii's console: under **Needs an app**, the client ID and its secret, pasted; the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
 
 Then a person opens `<public_url>/connect`, names the account and presses **Connect Withings**, and agrees on Withings' page to `user.info`, `user.metrics` and `user.activity`.
 
