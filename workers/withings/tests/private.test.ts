@@ -7,8 +7,9 @@ import { test } from "node:test";
 
 import { request } from "connect/contracts";
 import { Effect, Layer, Predicate } from "effect";
+import type { WideEvent } from "evlog";
 import { drainPull } from "health/testing";
-import { call, implement, serve, testLayer } from "iii-effect";
+import { call, eventText, implement, serve, testLayer } from "iii-effect";
 
 import {
   confirmMeasures,
@@ -29,7 +30,7 @@ process.env.III_DISABLE_TRACE_PAYLOADS = "0";
 const { payloadsOffTraces } = await import("iii-effect/private");
 
 await test("no wide event carries a measured value, a day measured, a device id or a time zone", async () => {
-  const events: unknown[] = [];
+  const events: WideEvent[] = [];
   const answer = fake();
   const connect = serve(
     implement(request, (input) =>
@@ -80,7 +81,7 @@ await test("no wide event carries a measured value, a day measured, a device id 
 
   const pulled = events.find((event) => Predicate.hasProperty(event, "pull"));
   assert.ok(pulled, "the pull's wide event says what it did");
-  const written = JSON.stringify(events);
+  const written = eventText(events);
   for (const secret of [
     "65.75",
     "6000.5",
@@ -147,7 +148,7 @@ await test("the worker keeps function payloads out of traces, whatever the envir
 });
 
 await test("what a pull leaves out of the layer is counted by why on its wide event, as codes and counts", async () => {
-  const events: unknown[] = [];
+  const events: WideEvent[] = [];
   const answer = fake({
     // A night with a state the layer has no stage for, and a segment that ends where it starts.
     "/v2/sleep get": (sent) => {
