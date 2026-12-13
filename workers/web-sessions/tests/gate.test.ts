@@ -154,6 +154,8 @@ const packages = new Map<string, readonly string[] | "anywhere">(
     "iii-effect": "anywhere",
     "iii-effect-adapters/schedule": "anywhere",
     "iii-effect-adapters/secrets": "anywhere",
+    // A json write's path template, filled as connect::request fills one: a pure function.
+    "connect/path-template": ["approved-json.ts"],
     // The approval a site write is built from: its proof, never a request.
     "person-approval": ["approval.ts", "approved-json.ts", "site.ts"],
     "node:crypto": "anywhere",
