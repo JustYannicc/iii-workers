@@ -157,7 +157,7 @@ const fromPage = (first: Candidate) =>
     const warnings = [
       ...(thin && browserFailed !== null
         ? [
-            `Only ${found.words} words came from a plain request, and the browser could not open the page (reader::status says whether it can): this is likely not the whole page.`,
+            `Only ${found.words} words came from a plain request, and the browser could not open the page: this is likely not the whole page.`,
           ]
         : []),
       ...(thin && browserFailed === null

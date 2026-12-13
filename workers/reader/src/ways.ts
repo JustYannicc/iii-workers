@@ -82,7 +82,10 @@ const readPage = (url: URL, mediaTried: boolean, fresh: boolean) =>
         }
         // The page's own refusal says more than the media worker's failure on the same address.
         return pageTrouble === null
-          ? onlyPage(trouble.message, mediaCannot(trouble.message))
+          ? onlyPage(
+              trouble.message,
+              mediaCannot(trouble.message, trouble.reason === "unavailable")
+            )
           : Effect.fail(pageTrouble);
       })
     );

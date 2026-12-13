@@ -540,7 +540,7 @@ export const fetchLive = implement(fetch, (input) =>
             // is missing.
             const note = mediaUnread(
               input.url,
-              `${mediaCannot(failed.message)}.`
+              `${mediaCannot(failed.message, true)}.`
             );
             remember(input.url, { note });
             log.set({

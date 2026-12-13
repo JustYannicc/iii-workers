@@ -33,10 +33,14 @@ export const MEDIA_LIMIT = Duration.minutes(125);
  * event. It names MEDIA_CONTAINER_ARGS when that is what is missing, and reader::status otherwise,
  * which also says when the media worker is not on the engine at all.
  */
-export const mediaCannot = (theirs: string): string =>
-  theirs.includes("MEDIA_CONTAINER_ARGS")
-    ? "its container's network is not held to the internet (MEDIA_CONTAINER_ARGS; see media::status)"
-    : "the media worker could not read it here (see reader::status)";
+export const mediaCannot = (theirs: string, unavailable: boolean): string => {
+  if (theirs.includes("MEDIA_CONTAINER_ARGS")) {
+    return "its container's network is not held to the internet (MEDIA_CONTAINER_ARGS; see media::status)";
+  }
+  return unavailable
+    ? "see reader::status for what is missing"
+    : "the media worker could not read it";
+};
 
 const toReading = (done: TranscriptDone, link: string): Reading => {
   const said = asText(done.segments);
