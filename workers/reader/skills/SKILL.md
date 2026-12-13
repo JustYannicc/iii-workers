@@ -1,7 +1,7 @@
 ---
 name: reader
 description: >-
-  Turns one link into readable text with its title, source and kind, whatever it points at: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X. To learn what a link says, call web::fetch with format markdown and offset 0; an answer marked page_reader: true is the reader's. When an answer with text is not marked and the link is not a plain article (or the text is thin), call reader::read; an error timeout means call web::fetch again. For the file itself, timed segments or a stored file, use media.
+  Turns one link into readable text, whatever it points at (a web page, a PDF or office file, a video or audio page's captions or transcript, a post on X), when a person hands over a link and wants to know what it says: read it with web::fetch, format markdown and offset 0, and call reader::read only as When to Use says.
 ---
 
 # reader
@@ -15,10 +15,10 @@ It leans on other workers of the same engine: `web` for every request, `browser`
 ## When to Use
 
 - You have a link and need to know what it says, whatever kind of thing it is: `web::fetch` with the link exactly as given, `format: "markdown"` and `offset: 0`. Where `web`'s `page_reader` setting names this worker, it asks the reader first, and an answer marked `page_reader: true` is the reader's.
-- An answer with text is not marked `page_reader: true` and the link is not a plain article (a video or audio page, a PDF or office file, a post on X, or the text is thin): `reader::read` with the link. Where `web` has no page reader it reads what `web::fetch` cannot; where it has one, the reader did not read the link (it could not, was not running, or was not asked) and `reader::read` reads it or says why, unless agents are denied it, when `reader::status` says what is missing.
+- An answer with text is not marked `page_reader: true`, and the link is not a plain article (a video or audio page, a PDF or office file, a post on X, a `content_type` other than HTML), its text is thin, or it was cut (`bytes_truncated: true` with no `next_offset`): `reader::read` with the link, which pages a long text. Where `web` has no page reader it reads what `web::fetch` cannot; where it has one, the reader did not read the link (it could not, was not running, or was not asked) and `reader::read` reads it or says why, unless agents are denied it, when `reader::status` says what is missing.
 - A person pasted a video or podcast link and wants to know what is said in it, or where: read it as above; a transcript gives the time of each paragraph (`reader::read` with `timestamps: true`).
 - A document is behind a link, not on disk: read it as above; `pdf` and `document` are for files you already hold.
-- `web::fetch` answered `error: "timeout"` with a message saying to call again, or `reader::read` said `status: "working"`: the read is still running. Call again with the same link (and `format` and `offset`), within your own call timeout, until the text comes.
+- `web::fetch` answered `error: "timeout"` with a message saying to call again, or `reader::read` said `status: "working"`: the read is still running. Call again with the same link (and `format` and `offset`), with a `timeout_ms` (`web::fetch`) or `wait_seconds` (`reader::read`) that fits your own call timeout, until the text comes. A `web::fetch` timeout that says to raise `timeout_ms` is the site being slow: raise it.
 - The answer has a `next_offset`: the text is longer than one answer. Call again with that `offset`; stop when `next_offset` is null. `web::fetch` gives `next_offset` only when the call had an `offset`. A `page_reader: true` that comes or goes between windows means read again from offset 0; if it keeps changing, read from 0 with the header `cache-control: no-cache`, which `web` reads alone, unmarked.
 - You want to know what the reader can read here before relying on it, or a read failed with reason `unavailable`: `reader::status`.
 
@@ -37,7 +37,7 @@ It leans on other workers of the same engine: `web` for every request, `browser`
 
 ## Functions
 
-- `reader::read` — deprecated where `web`'s `page_reader` names this worker (there, use `web::fetch` with `format: "markdown"`); read a link and return its text, title, source and kind, or what the reader is doing when it takes longer than the caller waits; the same call reads on in a long text.
+- `reader::read` — read a link when `web::fetch` did not (When to Use says when); return its text, title, source and kind, or what the reader is doing when it takes longer than the caller waits; the same call reads on in a long text.
 - `reader::web::fetch` — internal: `web::fetch` asks it first when `web`'s `page_reader` names this worker; call `web::fetch`, not this.
 - `reader::status` — say which kinds of link the reader can read on this engine right now, and what is missing for those it cannot.
 - `reader::on-config-change` — re-reads the worker's settings when the configuration worker reports a change; the configuration worker's event runs it, nothing else should.
