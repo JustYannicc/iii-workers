@@ -1,0 +1,181 @@
+// Which runner runs each test file, so none is left out and none runs twice. Each package's `test`
+// script names its runner (a script it runs with `pnpm <name>` counts as part of it): Vitest, on
+// the root's vitest.config.ts (`--config`) or on a config of the package's own, or `node --test`
+// with its globs. A test file (`*.test.ts`, `.tsx`, `.mts`, …) belongs to the nearest folder above
+// it with a package.json.
+//   pnpm check:runners     fail when a test file is run by no runner, by both, or by Vitest while
+//                          it imports node:test (or the other way round); print the files per runner
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+import { Schema } from "effect";
+
+import config from "../vitest.config.ts";
+import { importsOf } from "./source-tree.ts";
+
+const root = path.resolve(import.meta.dirname, "..");
+const SKIP = new Set(["node_modules", "dist", ".git", ".iii"]);
+const TEST_FILE = /\.test\.[cm]?[jt]sx?$/u;
+// Vitest's own default `include`, for a package that runs it on a config of its own.
+const VITEST_DEFAULT = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+const NODE_TEST = /node(?: --import \S+)* --test(?<globs>(?: "[^"]+")+)/gu;
+const GLOB = /"(?<glob>[^"]+)"/gu;
+const RUNS_SCRIPT = /\bpnpm (?:run )?(?<name>[\w:-]+)/gu;
+const VITEST = new Set(["vitest", "@effect/vitest"]);
+
+const Manifest = Schema.fromJsonString(
+  Schema.Struct({
+    scripts: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  })
+);
+
+/** A package's scripts by name, empty when it has none. */
+export const scriptsOf = (folder: string): Readonly<Record<string, string>> => {
+  const manifest = path.join(root, folder, "package.json");
+  if (!existsSync(manifest)) {
+    return {};
+  }
+  return (
+    Schema.decodeUnknownSync(Manifest)(readFileSync(manifest, "utf-8"))
+      .scripts ?? {}
+  );
+};
+
+/** The `test` script with every script of the package it runs by name. */
+export const testCommand = (folder: string): string => {
+  const scripts = scriptsOf(folder);
+  const test = scripts.test ?? "";
+  const named = [...test.matchAll(RUNS_SCRIPT)].flatMap((match) => {
+    const name = match.groups?.name ?? "";
+    return name === "test" ? [] : [scripts[name] ?? ""];
+  });
+  return [test, ...named].join(" && ");
+};
+
+export interface Runners {
+  /** `"root"` for the root's config, `"own"` for the package's, absent for none. */
+  readonly vitest?: "root" | "own";
+  /** The globs `node --test` is given. */
+  readonly node: readonly string[];
+}
+
+export const runnersOf = (command: string): Runners => {
+  const node = [...command.matchAll(NODE_TEST)].flatMap((match) =>
+    [...(match.groups?.globs ?? "").matchAll(GLOB)].map(
+      (glob) => glob.groups?.glob ?? ""
+    )
+  );
+  if (!command.includes("vitest run")) {
+    return { node };
+  }
+  return {
+    node,
+    vitest: command.includes("vitest.config.ts") ? "root" : "own",
+  };
+};
+
+const ROOT_INCLUDE = config.test?.include ?? [];
+
+/** Which runners take a file, by its path inside its package. */
+export const runnersFor = (runners: Runners, file: string): string[] => {
+  const taken: string[] = [];
+  if (
+    (runners.vitest === "root" &&
+      ROOT_INCLUDE.some((glob) => path.matchesGlob(file, glob))) ||
+    (runners.vitest === "own" && VITEST_DEFAULT.test(file))
+  ) {
+    taken.push("vitest");
+  }
+  if (runners.node.some((glob) => path.matchesGlob(file, glob))) {
+    taken.push("node --test");
+  }
+  return taken;
+};
+
+/** The test modules a file imports, read from its syntax tree: `node:test`, `vitest`. */
+export const testImportsOf = (text: string, file: string): Set<string> =>
+  new Set(
+    importsOf(text, file).flatMap((each) => {
+      if (each.dynamic) {
+        return [];
+      }
+      if (each.specifier === "node:test") {
+        return ["node:test"];
+      }
+      return VITEST.has(each.specifier) ? ["vitest"] : [];
+    })
+  );
+
+/** Every package folder (a folder with a package.json), and its test files. */
+const packages = (
+  folder: string,
+  found = new Map<string, string[]>()
+): Map<string, string[]> => {
+  const owner = folder;
+  const files: string[] = [];
+  found.set(owner, files);
+  const walk = (at: string) => {
+    for (const entry of readdirSync(path.join(root, at), {
+      withFileTypes: true,
+    })) {
+      const relative = at === "" ? entry.name : `${at}/${entry.name}`;
+      if (entry.isDirectory() && !SKIP.has(entry.name)) {
+        if (existsSync(path.join(root, relative, "package.json"))) {
+          packages(relative, found);
+        } else {
+          walk(relative);
+        }
+      } else if (entry.isFile() && TEST_FILE.test(entry.name)) {
+        files.push(relative);
+      }
+    }
+  };
+  walk(folder);
+  return found;
+};
+
+const main = () => {
+  const problems: string[] = [];
+  const counts = new Map<string, number>();
+  for (const [folder, files] of packages("")) {
+    const runners = runnersOf(testCommand(folder === "" ? "." : folder));
+    for (const file of files) {
+      const inside = folder === "" ? file : path.posix.relative(folder, file);
+      const taken = runnersFor(runners, inside);
+      const imports = testImportsOf(
+        readFileSync(path.join(root, file), "utf-8"),
+        file
+      );
+      if (taken.length === 0) {
+        problems.push(
+          `${file}: no runner takes it; the test script of ${folder || "the root"} does not reach it`
+        );
+      } else if (taken.length > 1) {
+        problems.push(`${file}: run twice, by ${taken.join(" and ")}`);
+      } else if (taken[0] === "vitest" && imports.has("node:test")) {
+        problems.push(
+          `${file}: runs under Vitest and imports node:test; node scripts/to-vitest.ts moves it`
+        );
+      } else if (taken[0] === "node --test" && imports.has("vitest")) {
+        problems.push(`${file}: runs under node --test and imports Vitest`);
+      }
+      for (const runner of taken) {
+        counts.set(runner, (counts.get(runner) ?? 0) + 1);
+      }
+    }
+  }
+  console.log(
+    [...counts]
+      .toSorted(([a], [b]) => a.localeCompare(b))
+      .map(([runner, count]) => `${runner}: ${count} test files`)
+      .join("\n")
+  );
+  if (problems.length > 0) {
+    console.error(`\n${problems.join("\n")}`);
+    process.exit(1);
+  }
+};
+
+if (import.meta.main) {
+  main();
+}
