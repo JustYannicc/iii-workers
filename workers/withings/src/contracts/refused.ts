@@ -106,8 +106,9 @@ export const addMeasure = defineFunction({
     value: Schema.Finite,
   }),
   output: Schema.Struct({ group: Schema.Int }),
-  // The person's own record. It refuses (NotPossible or NotOffered) today.
+  // The person's own record; Withings' API takes no measurement from an app.
   onBehalf: "nobody_else",
+  refuses: "Withings' public API takes no measurement from an app.",
 });
 
 export const setGoals = defineFunction({
@@ -122,8 +123,9 @@ export const setGoals = defineFunction({
     weight_kg: optional(Schema.Finite, "The target weight."),
   }),
   output: Schema.Struct({ changed: Schema.Boolean }),
-  // The person's own goals. It refuses (NotPossible or NotOffered) today.
+  // The person's own goals; Withings' API only reads them.
   onBehalf: "nobody_else",
+  refuses: "Withings' public API only reads goals.",
 });
 
 export const workoutRoute = defineFunction({
@@ -157,8 +159,10 @@ export const watchChanges = defineFunction({
   id: "withings::changes::watch",
   input: Schema.Struct({ account }),
   output: Schema.Struct({ watching: Schema.Boolean }),
-  // A callback to this engine; it reaches nobody else. It refuses (NotPossible or NotOffered) today.
+  // A callback to this engine; it reaches nobody else, and the engine has no address to call.
   onBehalf: "nobody_else",
+  refuses:
+    "Withings' Notify needs an address on the internet, which the engine does not have.",
 });
 
 /**
@@ -201,6 +205,7 @@ export const setReminders = defineFunction({
   id: "withings::reminders::set",
   input: Schema.Struct({ account }),
   output: Schema.Struct({ changed: Schema.Boolean }),
-  // Reminders to the person themselves, on their own account. It refuses (NotPossible or NotOffered) today.
+  // Reminders to the person themselves, on their own account; Withings' API has none.
   onBehalf: "nobody_else",
+  refuses: "Withings' public API neither reads nor sets reminders.",
 });

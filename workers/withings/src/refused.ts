@@ -45,6 +45,10 @@ const appOnly = (capability: string, also = "") =>
 const refuse = (reason: string, route: string) =>
   Effect.fail(new NotPossible({ reason, route }));
 
+/** What no route reaches, as the failure a refusing write answers. */
+const notPossible = (reason: string, route: string) =>
+  new NotPossible({ reason, route });
+
 export const healthScoreLive = implement(healthScore, () =>
   appOnly("the Health Improvement Score")
 );
@@ -81,17 +85,23 @@ export const coachingLive = implement(coaching, () =>
   )
 );
 
-export const addMeasureLive = implement(addMeasure, () =>
-  refuse(
-    "Withings' public API takes no measurement from an app: a measurement comes from a Withings device or is typed into Withings' own app.",
-    "Withings' own app: add a measurement by hand there. Other sources reach the health layer through health::ingest."
+export const addMeasureLive = implement(
+  addMeasure,
+  refusing(addMeasure, () =>
+    notPossible(
+      "Withings' public API takes no measurement from an app: a measurement comes from a Withings device or is typed into Withings' own app.",
+      "Withings' own app: add a measurement by hand there. Other sources reach the health layer through health::ingest."
+    )
   )
 );
 
-export const setGoalsLive = implement(setGoals, () =>
-  refuse(
-    "Withings' public API only reads goals (withings::goals::get); none can be set from an app.",
-    "Withings' own app, in the goals settings."
+export const setGoalsLive = implement(
+  setGoals,
+  refusing(setGoals, () =>
+    notPossible(
+      "Withings' public API only reads goals (withings::goals::get); none can be set from an app.",
+      "Withings' own app, in the goals settings."
+    )
   )
 );
 
@@ -102,16 +112,19 @@ export const workoutRouteLive = implement(workoutRoute, () =>
   )
 );
 
-export const watchChangesLive = implement(watchChanges, () =>
-  Effect.fail(
-    new NotOffered({
-      capability: "being told when Withings' data changes",
-      provider: "withings",
-      reason:
-        "Withings' Notify calls back an address on the internet that the app registers with its own secret; the engine has no such address for it, and connect does not sign with the app's secret.",
-      route:
-        "the health layer: after each health::sync, health::changes::list lists what changed and health::on-changed tells the workers that observe it",
-    })
+export const watchChangesLive = implement(
+  watchChanges,
+  refusing(
+    watchChanges,
+    () =>
+      new NotOffered({
+        capability: "being told when Withings' data changes",
+        provider: "withings",
+        reason:
+          "Withings' Notify calls back an address on the internet that the app registers with its own secret; the engine has no such address for it, and connect does not sign with the app's secret.",
+        route:
+          "the health layer: after each health::sync, health::changes::list lists what changed and health::on-changed tells the workers that observe it",
+      })
   )
 );
 
@@ -150,9 +163,12 @@ export const exportDataLive = implement(
   )
 );
 
-export const setRemindersLive = implement(setReminders, () =>
-  refuse(
-    "Withings' public API neither reads nor sets the reminders its app sends.",
-    "Withings' own app, in its settings."
+export const setRemindersLive = implement(
+  setReminders,
+  refusing(setReminders, () =>
+    notPossible(
+      "Withings' public API neither reads nor sets the reminders its app sends.",
+      "Withings' own app, in its settings."
+    )
   )
 );
