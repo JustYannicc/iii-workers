@@ -36,7 +36,8 @@ import {
 import { onBehalfProblems, unmarkedWrites } from "./on-behalf.ts";
 import type { ActsFor } from "./on-behalf.ts";
 import { RAISE_PENDING } from "./raise-pending.ts";
-import { PARAMS_PATHS, requestPathProblems } from "./request-paths.ts";
+import { PENDING_FILE, readPending } from "./request-paths-pending.ts";
+import { requestPathProblems } from "./request-paths.ts";
 import { importsOf as importsIn } from "./source-tree.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
 import { tracePayloadProblems } from "./trace-payloads.ts";
@@ -92,6 +93,8 @@ const REQUIRED = [
 
 // The writes that said nothing of whom they act for before every write had to.
 const baseline = readBaseline();
+// The private workers whose request paths still hold values, until they move to params.
+const pending = readPending(root);
 
 /** A function iii-effect registers for the worker rather than its contracts. */
 const hook = (id: string): Registered => ({
@@ -419,7 +422,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ),
     ...baselineProblems(unmarkedWrites(acts), listedIn(baseline, folder)),
     ...tracePayloadProblems(sources),
-    ...(PARAMS_PATHS.has(name) ? requestPathProblems(sources) : []),
+    ...requestPathProblems(name, sources, pending.get(name)),
     ...jsonWriteProblems(name, acts, sources),
     ...kitProblems(name, sources),
     ...standInImports(dir),
@@ -478,6 +481,13 @@ const problems = [
     : [
         ...lintDirectiveProblems(root),
         ...goneWorkers(baseline, folders),
+        ...[...pending.keys()].flatMap((worker) =>
+          folders.includes(worker)
+            ? []
+            : [
+                `${PENDING_FILE} lists ${worker}, which is no worker here. Fix: take it off the list`,
+              ]
+        ),
         ...listProblems(LISTED, layers),
       ]),
 ];

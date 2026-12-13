@@ -1,121 +1,228 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { PARAMS_PATHS, requestPathProblems } from "./request-paths.ts";
+import { growth, pendingOf } from "./request-paths-pending.ts";
+import { requestPathProblems, valuesInPaths } from "./request-paths.ts";
 
-const file = (text: string, path = "src/requests.ts") => ({ path, text });
-const constants = file(
-  'export const ME = "/gmail/v1/users/me";\nexport const PUBLIC = "https://calendar.example.com/calendar";',
-  "src/google.ts"
-);
-/** The problems of `text` in a worker that also defines ME and PUBLIC. */
-const judged = (text: string) => requestPathProblems([constants, file(text)]);
+const PRIVATE =
+  'import "iii-effect/private";\nimport { Layer } from "effect";\n';
+const PAYLOADS_ON =
+  "// Trace payloads stay on: nothing of a person's passes here.\n";
+const SERVICE = [
+  'import { defineService } from "connect/service";',
+  'export const ME = "/v1/users/me";',
+  'export const service = defineService({ id: "notes" });',
+].join("\n");
 
-await test("a value encoded into a path after a path constant fails, and the message names the fix", () => {
-  const [problem, ...rest] = judged(
-    `const read = (id: string) => ({ path: \`\${ME}/messages/\${encodeURIComponent(id)}\` });`
+/** A worker: its entry, its service, and `code` in src/functions.ts. */
+const worker = (code: string, entry = PRIVATE) => [
+  { path: "src/index.ts", text: entry },
+  { path: "src/service.ts", text: SERVICE },
+  {
+    path: "src/functions.ts",
+    text: `import { ME, service } from "./service.ts";\nimport { implement } from "iii-effect";\n${code}`,
+  },
+];
+
+/** The findings for a handler whose body is `body`, its input `input`. */
+const judged = (body: string) =>
+  valuesInPaths(
+    worker(`export const live = implement(spec, (input) => ${body});`)
   );
-  assert.deepEqual(rest, []);
+
+const WITH_VALUE = `export const live = implement(spec, (input) => service.send({ method: "GET", path: \`\${ME}/\${input.id}\` }));`;
+
+await test("a template of constants and placeholders, with its values in params, holds no value", () => {
+  assert.deepEqual(
+    judged(
+      `service.send({ method: "GET", params: { id: input.id }, path: \`\${ME}/notes/{id}\` })`
+    ),
+    []
+  );
+});
+
+await test("a value put in a path by a template, or by +, holds one", () => {
+  const [found] = judged(
+    `service.send({ method: "GET", path: \`\${ME}/notes/\${input.id}\` })`
+  );
   assert.match(
-    problem ?? "",
-    /^src\/requests\.ts:1: a request path built from a value/u
-  );
-  assert.match(problem ?? "", /params: \{ id \}/u);
-});
-
-await test("a value put in a path as it is, by a template or by +, fails", () => {
-  assert.equal(
-    judged(`const p = (id: string) => \`/1/members/\${id}\`;`).length,
-    1
+    found ?? "",
+    /^src\/functions\.ts:3: a request's path holds a value \(input\.id/u
   );
   assert.equal(
-    judged('const p = (id: string) => "/1/members/" + id;').length,
-    1
-  );
-  assert.equal(
-    judged('const p = (id: string) => ME + "/labels/" + id;').length,
-    1
-  );
-});
-
-await test("an encoder by another name, or a helper that encodes, is still an encoder", () => {
-  assert.equal(
-    judged(
-      `const enc = encodeURIComponent;\nconst API = '/api/v4';\nexport const projectOf = (p: string) => \`\${API}/projects/\${enc(p)}\`;`
-    ).length,
-    1
-  );
-  // A helper that encodes, put into a path that starts with a value of its own.
-  assert.equal(
-    judged(
-      `const pathOf = (a: string) => encodeURIComponent(a);\nconst at = (base: string, a: string) => \`\${base}/x/\${pathOf(a)}\`;`
-    ).length,
-    1
-  );
-});
-
-await test("a template with params, constants and a choice between literals passes", () => {
-  assert.deepEqual(
-    judged(
-      [
-        `const a = (id: string) => ({ params: { id }, path: \`\${ME}/messages/{id}\` });`,
-        `const b = (id?: string) => ({ params: { id }, path: \`\${ME}/drafts\${id === undefined ? '' : '/{id}'}\` });`,
-        `const c = { path: \`\${ME}/labels\` };`,
-      ].join("\n")
-    ),
-    []
-  );
-});
-
-await test("a template made elsewhere passes: a member .path, or a name ending in Path", () => {
-  assert.deepEqual(
-    judged(
-      [
-        `const up = (input: { path: string }) => \`/upload\${input.path}\`;`,
-        `const imp = (id: string) => \`\${eventsPath(id)}/import\`;`,
-        `const at = (fooPath: string) => \`\${fooPath}/move\`;`,
-      ].join("\n")
-    ),
-    []
-  );
-});
-
-await test("a link for a person, an id or a header is no request path", () => {
-  assert.deepEqual(
-    judged(
-      [
-        `const link = (id: string) => \`https://docs.example.com/d/\${encodeURIComponent(id)}/edit\`;`,
-        `const embed = (id: string) => \`\${PUBLIC}/embed?src=\${encodeURIComponent(id)}\`;`,
-        `const eventId = (a: string, b: string) => \`\${a}/\${b}/cancelled\`;`,
-        `const type = (s: string) => \`multipart/\${s}\`;`,
-      ].join("\n")
-    ),
-    []
-  );
-});
-
-await test("a value inside a choice, or a bare name such as path, is a value", () => {
-  assert.equal(
-    judged(
-      `const p = (id?: string) => \`\${ME}/drafts\${id === undefined ? '' : \`/\${id}\`}\`;`
-    ).length,
-    2
-  );
-  assert.equal(
-    judged(`const get = (path: string) => \`\${ME}/settings/\${path}\`;`)
+    judged(`service.send({ method: "GET", path: "/v1/notes/" + input.id })`)
       .length,
     1
   );
 });
 
-await test("a file that does not parse is a finding, never a pass", () => {
-  assert.equal(requestPathProblems([file("const = ;")]).length, 1);
+await test("planted: a path that starts with a value of a helper's parameter", () => {
+  const helper = `const at = (base: string) => ({ method: "GET", path: \`\${base}/notes\` });`;
+  const found = valuesInPaths(
+    worker(
+      `${helper}\nexport const live = implement(spec, (input) => service.send(at(input.base)));`
+    )
+  );
+  assert.equal(found.length, 1, found.join("\n"));
+  // The same helper called only with what the worker wrote holds none.
+  assert.deepEqual(
+    valuesInPaths(
+      worker(
+        `${helper}\nexport const live = implement(spec, () => service.send(at(ME)));`
+      )
+    ),
+    []
+  );
 });
 
-await test("the rule holds the workers that send their values through params", () => {
-  assert.ok(PARAMS_PATHS.has("gmail"));
-  assert.ok(PARAMS_PATHS.has("google-calendar"));
-  for (const worker of ["gitlab", "google-sheets", "trello"]) {
-    assert.ok(PARAMS_PATHS.has(worker), worker);
-  }
+await test("planted: an UPPER_SNAKE local that holds a value is a value, not a constant", () => {
+  assert.equal(
+    judged(
+      `{ const ID = input.id; return service.send({ method: "GET", path: \`\${ME}/notes/\${ID}\` }); }`
+    ).length,
+    1
+  );
+});
+
+await test("planted: a .path or a name ending in Path that holds a value is a value", () => {
+  assert.equal(
+    judged(`service.send({ method: "GET", path: input.path })`).length,
+    1
+  );
+  assert.equal(
+    judged(
+      `{ const filePath = input.file; return service.send({ method: "GET", path: \`/files/\${filePath}\` }); }`
+    ).length,
+    1
+  );
+});
+
+await test("planted: a path joined from a value is a value; one joined from literals is not", () => {
+  assert.equal(
+    judged(
+      `service.send({ method: "GET", path: ["", "notes", input.id].join("/") })`
+    ).length,
+    1
+  );
+  assert.deepEqual(
+    judged(`service.send({ method: "GET", path: ["", "notes"].join("/") })`),
+    []
+  );
+});
+
+await test("a path is followed through spreads, helpers, wrappers, tables and other files", () => {
+  const files = [
+    ...worker(
+      [
+        'import { Effect } from "effect";',
+        'import { notesAt } from "./paths.ts";',
+        'const TABLE = { a: "/v1/a", b: "/v1/b" };',
+        'const send = Effect.fn("send")(function* (call: { path: string }) { return yield* service.send({ method: "GET", ...call }); });',
+        "export const one = implement(spec, (input) => send({ path: TABLE[input.which] }));",
+        'export const two = implement(spec, (input) => service.send({ method: "GET", ...notesAt(input.id) }));',
+      ].join("\n")
+    ),
+    {
+      path: "src/paths.ts",
+      text: `import { ME } from "./service.ts";\nexport const notesAt = (id: string) => ({ params: { id }, path: \`\${ME}/notes/{id}\` });`,
+    },
+  ];
+  assert.deepEqual(valuesInPaths(files), []);
+  // The same wrapper handed a value: found, at the request it reaches.
+  const valued = files.map((file) =>
+    file.path === "src/functions.ts"
+      ? {
+          path: file.path,
+          text: `${file.text}\nexport const three = implement(spec, (input) => send({ path: input.path }));`,
+        }
+      : file
+  );
+  assert.equal(valuesInPaths(valued).length, 1);
+});
+
+await test("connect::request and web-sessions' requests are judged; other objects are not", () => {
+  const files = [
+    { path: "src/index.ts", text: PRIVATE },
+    {
+      path: "src/functions.ts",
+      text: [
+        'import { request } from "connect/contracts";',
+        'import { json } from "web-sessions/contracts";',
+        'import { defineSite } from "web-sessions/site";',
+        'import { call } from "iii-effect/client";',
+        'const site = defineSite({ id: "shop" });',
+        'export const a = (input) => call(request, { method: "GET", path: input.path, service: "x" });',
+        'export const b = (input) => call(json, { method: "GET", path: input.path });',
+        'export const c = (input) => site.json({ method: "GET", path: input.path });',
+        'export const d = (input) => site.run({ steps: [{ do: "json", method: "GET", path: input.path }] });',
+        'export const e = (input) => ({ method: "GET", path: input.path });',
+        "export const f = () => Schema.Struct({ method: Schema.String, path: Schema.String });",
+      ].join("\n"),
+    },
+  ];
+  assert.deepEqual(
+    valuesInPaths(files).map((each) => each.split(":")[1]),
+    ["6", "7", "8", "9"]
+  );
+});
+
+await test("a worker with payloads on is not held; one with payloads off is, unless it says why its paths are ids only", () => {
+  assert.deepEqual(
+    requestPathProblems("notes", worker(WITH_VALUE, PAYLOADS_ON), undefined),
+    []
+  );
+  const [problem] = requestPathProblems("notes", worker(WITH_VALUE), undefined);
+  assert.match(problem ?? "", /holds a value .*Fix: put each value in params/u);
+  const reasoned = `${PRIVATE}// Request paths are ids only: every value in them is a note's id from the service.\n`;
+  assert.deepEqual(
+    requestPathProblems("notes", worker(WITH_VALUE, reasoned), undefined),
+    []
+  );
+  const bare = `${PRIVATE}// Request paths are ids only: ids\n`;
+  assert.match(
+    requestPathProblems("notes", worker(WITH_VALUE, bare), undefined)[0] ?? "",
+    /without saying why/u
+  );
+});
+
+await test("the pending list holds exact: a listed worker passes until its paths hold no value, then comes off", () => {
+  assert.deepEqual(requestPathProblems("notes", worker(WITH_VALUE), "ids"), []);
+  assert.match(
+    requestPathProblems("notes", worker("export const x = 1;"), "words")[0] ??
+      "",
+    /no request path of it holds a value now\. Fix: take it off the list/u
+  );
+  assert.match(
+    requestPathProblems("notes", worker(WITH_VALUE, PAYLOADS_ON), "ids")[0] ??
+      "",
+    /keeps payloads on\. Fix: take it off the list/u
+  );
+});
+
+await test("the pending list only shrinks: a new worker, or words relabelled to ids, fails", () => {
+  const before = pendingOf('{ "a": "ids", "b": "words", "c": "words" }');
+  assert.deepEqual(
+    growth(before, pendingOf('{ "a": "ids", "c": "words" }')),
+    []
+  );
+  assert.deepEqual(
+    growth(before, pendingOf('{ "a": "words", "b": "words" }')),
+    []
+  );
+  const grown = growth(
+    before,
+    pendingOf('{ "a": "ids", "b": "ids", "d": "ids" }')
+  ).join("\n");
+  assert.match(grown, /b was relabelled from words to ids/u);
+  assert.match(grown, /d was added/u);
+});
+
+await test("a file that does not parse is a finding, never a pass", () => {
+  assert.equal(
+    valuesInPaths([
+      { path: "src/index.ts", text: PRIVATE },
+      { path: "src/a.ts", text: "const = ;" },
+    ]).length,
+    1
+  );
 });
