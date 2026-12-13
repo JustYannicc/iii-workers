@@ -28,7 +28,7 @@ await test("a worker off the list that drives the old path fails, naming the lin
 
 await test("a listed worker may drive it, also from a file that imports nothing of web-sessions", () => {
   assert.deepEqual(
-    legacyProblems("luma", [
+    legacyProblems("linkedin", [
       { path: "src/site.ts", text: site },
       { path: "src/routes.ts", text: `export const i = { legacy: true };\n` },
     ]),
@@ -54,7 +54,7 @@ await test("a legacy key in a worker that never imports web-sessions is not the 
 
 await test("calling web-sessions::run past the kit fails, listed or not", () => {
   const text = `import { call } from "iii-effect";\nimport { run as go } from "web-sessions/contracts";\nexport const r = call(go, {});\n`;
-  for (const worker of ["luma", "newcomer"]) {
+  for (const worker of ["linkedin", "newcomer"]) {
     assert.match(
       legacyProblems(worker, [{ path: "src/r.ts", text }]).join(","),
       /src\/r\.ts:3: calls web-sessions::run itself/u
