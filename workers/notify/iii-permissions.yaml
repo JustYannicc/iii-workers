@@ -1,0 +1,13 @@
+# Agent permissions for the notify worker. First match wins.
+#
+# notify::send tells the person something in their own chat, through messages::notes::send. It
+# is marked sends and asks the person for exactly that call first, as messages::notes::send does,
+# so it is not listed here: an agent's call waits for the person in approval-gate.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Says what a held call would tell the person, for approval-gate's card. It changes nothing.
+  - notify::send::describe
