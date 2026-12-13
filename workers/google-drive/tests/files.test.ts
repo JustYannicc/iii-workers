@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { request } from "connect/contracts";
-import { withConnect } from "connect/testing";
+import { asSent, withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
@@ -275,7 +275,7 @@ await test("the wide event says which file and how much, never its name or text"
     implement(request, (sent) =>
       Effect.succeed({
         account: "work",
-        ...drive({ [ID]: DOC }, { [ID]: "Rent 1200" })(sent),
+        ...drive({ [ID]: DOC }, { [ID]: "Rent 1200" })(asSent(sent)),
       })
     )
   );

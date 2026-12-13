@@ -15,6 +15,7 @@ import {
   updateDrive,
 } from "./contracts.ts";
 import { ask, at, note } from "./drive.ts";
+import type { At } from "./drive.ts";
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/drives#Drive
 // themeId is write-only: a drive answers its color, not the theme it came from.
@@ -57,6 +58,7 @@ const one = (
   request: {
     method: "GET" | "POST" | "PATCH";
     path: string;
+    params?: At["params"];
     body?: unknown;
     query?: Readonly<Record<string, string | boolean | undefined>>;
   },
@@ -81,7 +83,7 @@ export const listDrivesLive = implement(listDrives, (input) =>
     {
       account: input.account,
       method: "GET",
-      path: at("drives"),
+      ...at("drives"),
       query: {
         fields: `nextPageToken,drives(${FIELDS})`,
         pageSize: input.limit,
@@ -105,7 +107,7 @@ export const listDrivesLive = implement(listDrives, (input) =>
 export const getDriveLive = implement(getDrive, (input) =>
   one(input.account, {
     method: "GET",
-    path: at("drives", input.id),
+    ...at("drives/{id}", { id: input.id }),
     query: { useDomainAdminAccess: input.as_admin },
   })
 );
@@ -118,7 +120,7 @@ export const createDriveLive = implement(createDrive, (input) =>
     {
       body: { name: input.name },
       method: "POST",
-      path: at("drives"),
+      ...at("drives"),
       query: { requestId: input.request_id ?? randomUUID() },
     },
     { created: true }
@@ -148,7 +150,7 @@ export const updateDriveLive = implement(updateDrive, (input) =>
         themeId: input.theme_id,
       }),
       method: "PATCH",
-      path: at("drives", input.id),
+      ...at("drives/{id}", { id: input.id }),
       query: { useDomainAdminAccess: input.as_admin },
     },
     { renamed: input.name !== undefined }
@@ -160,7 +162,7 @@ export const deleteDriveLive = implement(deleteDrive, (input) =>
   ask(Schema.Unknown, {
     account: input.account,
     method: "DELETE",
-    path: at("drives", input.id),
+    ...at("drives/{id}", { id: input.id }),
     query: {
       allowItemDeletion: input.with_items,
       useDomainAdminAccess: input.as_admin,
@@ -183,7 +185,7 @@ export const deleteDriveLive = implement(deleteDrive, (input) =>
 export const hideDriveLive = implement(hideDrive, (input) =>
   one(
     input.account,
-    { method: "POST", path: at("drives", input.id, "hide") },
+    { method: "POST", ...at("drives/{id}/hide", { id: input.id }) },
     {
       hidden: true,
     }
@@ -194,7 +196,7 @@ export const hideDriveLive = implement(hideDrive, (input) =>
 export const unhideDriveLive = implement(unhideDrive, (input) =>
   one(
     input.account,
-    { method: "POST", path: at("drives", input.id, "unhide") },
+    { method: "POST", ...at("drives/{id}/unhide", { id: input.id }) },
     {
       hidden: false,
     }

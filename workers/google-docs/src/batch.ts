@@ -65,7 +65,8 @@ export const edit = (
         account: target.account,
         body: { requests, ...writeControlOf(target) },
         method: "POST",
-        path: `/v1/documents/${encodeURIComponent(target.document_id)}:batchUpdate`,
+        params: { document_id: target.document_id },
+        path: `/v1/documents/{document_id}:batchUpdate`,
       })
       .pipe(service.as(BatchAnswer));
     // Google may commit the edit and still fail to save its comment or suggestion threads.

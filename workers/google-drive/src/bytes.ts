@@ -17,13 +17,14 @@ import {
 } from "./contracts.ts";
 import {
   ask,
+  below,
   DETAIL_FIELDS,
   detailed,
   DriveFile,
   DriveFileDetails,
   FILE_FIELDS,
+  fileAt,
   note,
-  path,
   SHORTCUT,
 } from "./drive.ts";
 import { fileIdOf } from "./links.ts";
@@ -65,7 +66,7 @@ const metadata = (account: string | undefined, id: string) =>
   ask(DriveFile, {
     account,
     method: "GET",
-    path: path(id),
+    ...fileAt(id),
     query: { fields: FILE_FIELDS, supportsAllDrives: true },
   });
 
@@ -92,10 +93,13 @@ export const downloadFileLive = implement(downloadFile, (input) =>
       method: "GET",
       ...(exportAs === undefined
         ? {
-            path: path(file.id),
+            ...fileAt(file.id),
             query: { alt: "media", supportsAllDrives: true },
           }
-        : { path: `${path(file.id)}/export`, query: { mimeType: exportAs } }),
+        : {
+            ...below(fileAt(file.id), "/export"),
+            query: { mimeType: exportAs },
+          }),
     });
     const size = sizeOf(downloaded.base64);
     yield* note({
@@ -155,10 +159,12 @@ export const uploadFileLive = implement(uploadFile, (input) =>
       account: input.account,
       bytes: multipart(JSON.stringify(meta), input.content_type, input.base64),
       method: input.replace_id === undefined ? "POST" : "PATCH",
-      path:
-        input.replace_id === undefined
-          ? "/upload/drive/v3/files"
-          : `/upload${path(input.replace_id)}`,
+      ...(input.replace_id === undefined
+        ? { path: "/upload/drive/v3/files" }
+        : {
+            params: { id: input.replace_id },
+            path: "/upload/drive/v3/files/{id}",
+          }),
       query: {
         fields: DETAIL_FIELDS,
         supportsAllDrives: true,
@@ -189,7 +195,7 @@ const revisionBytes = (
     const revision = yield* ask(Revision, {
       account,
       method: "GET",
-      path: `${path(fileId)}/revisions/${encodeURIComponent(id)}`,
+      ...below(fileAt(fileId), "/revisions/{revision}", { revision: id }),
       query: { fields: "id,mimeType" },
     });
     if (revision.mimeType.startsWith(GOOGLE)) {
@@ -198,7 +204,7 @@ const revisionBytes = (
     const downloaded = yield* service.download({
       account,
       method: "GET",
-      path: `${path(fileId)}/revisions/${encodeURIComponent(id)}`,
+      ...below(fileAt(fileId), "/revisions/{revision}", { revision: id }),
       query: { alt: "media" },
     });
     return { base64: downloaded.base64, mime_type: revision.mimeType };
@@ -246,7 +252,8 @@ export const restoreRevisionLive = implement(restoreRevision, (input) =>
       account: input.account,
       bytes: { base64: got.base64, content_type: got.mime_type },
       method: "PATCH",
-      path: `/upload${path(input.file_id)}`,
+      params: { id: input.file_id },
+      path: "/upload/drive/v3/files/{id}",
       query: {
         fields: DETAIL_FIELDS,
         supportsAllDrives: true,

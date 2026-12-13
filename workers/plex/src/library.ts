@@ -71,7 +71,8 @@ export const rateItemLive = implement(rateItem, (input) =>
       .send({
         ...who(account),
         method: "GET",
-        path: `/library/metadata/${id}`,
+        params: { id },
+        path: `/library/metadata/{id}`,
       })
       .pipe(server.as(Page));
     if (!isApproved(page.MediaContainer.Metadata?.[0], input)) {
@@ -142,7 +143,8 @@ export const renamePlaylistLive = implement(
       yield* server.send({
         ...who(account),
         method: "PUT",
-        path: `/playlists/${id}`,
+        params: { id },
+        path: `/playlists/{id}`,
         query: { title },
       });
       return {};
@@ -155,7 +157,8 @@ export const deletePlaylistLive = implement(deletePlaylist, ({ account, id }) =>
     yield* server.send({
       ...who(account),
       method: "DELETE",
-      path: `/playlists/${id}`,
+      params: { id },
+      path: `/playlists/{id}`,
     });
     return {};
   })
@@ -181,7 +184,8 @@ export const listCollectionsLive = implement(
         .send({
           ...who(account),
           method: "GET",
-          path: `/library/sections/${library}/collections`,
+          params: { library },
+          path: `/library/sections/{library}/collections`,
         })
         .pipe(server.as(Collections));
       const found = (answer.MediaContainer.Metadata ?? []).map(
@@ -207,7 +211,8 @@ export const listCollectionItemsLive = implement(
         .send({
           ...who(account),
           method: "GET",
-          path: `/library/collections/${collection}/children`,
+          params: { collection },
+          path: `/library/collections/{collection}/children`,
           query: { includeGuids: 1 },
         })
         .pipe(server.as(Page));
@@ -226,7 +231,8 @@ export const addToCollectionLive = implement(
       yield* server.send({
         ...who(account),
         method: "PUT",
-        path: `/library/collections/${collection}/items`,
+        params: { collection },
+        path: `/library/collections/{collection}/items`,
         query: { uri: itemsUri(machine, [item_id]) },
       });
       return {};
@@ -241,7 +247,8 @@ export const removeFromCollectionLive = implement(
       yield* server.send({
         ...who(account),
         method: "DELETE",
-        path: `/library/collections/${collection}/items/${item_id}`,
+        params: { collection, item_id },
+        path: `/library/collections/{collection}/items/{item_id}`,
       });
       return {};
     })

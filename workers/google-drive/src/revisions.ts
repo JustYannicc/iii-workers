@@ -39,8 +39,13 @@ const revision = (found: typeof GoogleRevision.Type) => ({
   size: found.size ?? null,
 });
 
-const revisions = (fileId: string, ...rest: readonly string[]) =>
-  at("files", fileId, "revisions", ...rest);
+const revisions = (fileId: string, id?: string) =>
+  at(
+    id === undefined
+      ? "files/{fileId}/revisions"
+      : "files/{fileId}/revisions/{id}",
+    { fileId, id }
+  );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/revisions/list
 export const listRevisionsLive = implement(listRevisions, (input) =>
@@ -52,7 +57,7 @@ export const listRevisionsLive = implement(listRevisions, (input) =>
     {
       account: input.account,
       method: "GET",
-      path: revisions(input.file_id),
+      ...revisions(input.file_id),
       query: {
         fields: `nextPageToken,revisions(${FIELDS})`,
         pageSize: input.limit,
@@ -80,7 +85,7 @@ export const getRevisionLive = implement(getRevision, (input) =>
   ask(GoogleRevision, {
     account: input.account,
     method: "GET",
-    path: revisions(input.file_id, input.id),
+    ...revisions(input.file_id, input.id),
     query: { fields: FIELDS },
   }).pipe(
     Effect.tap(() =>
@@ -101,7 +106,7 @@ export const updateRevisionLive = implement(updateRevision, (input) =>
       publishedOutsideDomain: input.published_outside_domain,
     }),
     method: "PATCH",
-    path: revisions(input.file_id, input.id),
+    ...revisions(input.file_id, input.id),
     query: { fields: FIELDS },
   }).pipe(
     Effect.tap((found) =>
@@ -123,7 +128,7 @@ export const deleteRevisionLive = implement(deleteRevision, (input) =>
   ask(Schema.Unknown, {
     account: input.account,
     method: "DELETE",
-    path: revisions(input.file_id, input.id),
+    ...revisions(input.file_id, input.id),
   }).pipe(
     Effect.tap(() =>
       note({

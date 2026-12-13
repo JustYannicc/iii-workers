@@ -54,7 +54,8 @@ export const fetchDocument = (input: {
     const raw = yield* service.send({
       account: input.account,
       method: "GET",
-      path: `/v1/documents/${encodeURIComponent(input.document_id)}`,
+      params: { document_id: input.document_id },
+      path: `/v1/documents/{document_id}`,
       query:
         input.comments === true
           ? {

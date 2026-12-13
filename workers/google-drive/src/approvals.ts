@@ -14,7 +14,8 @@ import {
   reassignApproval,
   startApproval,
 } from "./contracts.ts";
-import { ask, at, note, person, User } from "./drive.ts";
+import { ask, at, below, note, person, User } from "./drive.ts";
+import type { At } from "./drive.ts";
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/approvals#Approval
 // Approvals answer only the fields asked for:
@@ -70,7 +71,12 @@ const noted = (fileId: string, found: typeof GoogleApproval.Type) =>
 
 const one = (
   input: { readonly account?: string; readonly file_id: string },
-  request: { method: "GET" | "POST"; path: string; body?: unknown }
+  request: {
+    method: "GET" | "POST";
+    path: string;
+    params?: At["params"];
+    body?: unknown;
+  }
 ) =>
   ask(GoogleApproval, {
     account: input.account,
@@ -82,7 +88,10 @@ const one = (
   );
 
 const on = (input: { readonly file_id: string; readonly id: string }) =>
-  at("files", input.file_id, "approvals", input.id);
+  at("files/{file_id}/approvals/{id}", {
+    file_id: input.file_id,
+    id: input.id,
+  });
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/approvals/list
 export const listApprovalsLive = implement(listApprovals, (input) =>
@@ -94,7 +103,7 @@ export const listApprovalsLive = implement(listApprovals, (input) =>
     {
       account: input.account,
       method: "GET",
-      path: at("files", input.file_id, "approvals"),
+      ...at("files/{file_id}/approvals", { file_id: input.file_id }),
       query: {
         fields: `nextPageToken,items(${FIELDS})`,
         pageSize: input.limit,
@@ -116,7 +125,7 @@ export const listApprovalsLive = implement(listApprovals, (input) =>
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/approvals/get
 export const getApprovalLive = implement(getApproval, (input) =>
-  one(input, { method: "GET", path: on(input) })
+  one(input, { method: "GET", ...on(input) })
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/approvals/start
@@ -135,7 +144,10 @@ export const startApprovalLive = implement(startApproval, (input) =>
       reviewerEmails: input.reviewers,
     }),
     method: "POST",
-    path: `${at("files", input.file_id, "approvals")}:start`,
+    ...below(
+      at("files/{file_id}/approvals", { file_id: input.file_id }),
+      ":start"
+    ),
   })
 );
 
@@ -152,7 +164,7 @@ const answered =
     one(input, {
       body: given({ message: input.message }),
       method: "POST",
-      path: `${on(input)}:${verb}`,
+      ...below(on(input), ":{verb}", { verb }),
     });
 
 export const approveApprovalLive = implement(
@@ -181,6 +193,6 @@ export const reassignApprovalLive = implement(reassignApproval, (input) =>
       })),
     }),
     method: "POST",
-    path: `${on(input)}:reassign`,
+    ...below(on(input), ":reassign"),
   })
 );

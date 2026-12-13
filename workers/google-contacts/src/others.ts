@@ -61,7 +61,8 @@ export const copyOtherContactLive = implement(copyOtherContact, (input) =>
           readMask: DETAIL_FIELDS,
         },
         method: "POST",
-        path: `/v1/otherContacts/${encodeURIComponent(id)}:copyOtherContactToMyContactsGroup`,
+        params: { id },
+        path: `/v1/otherContacts/{id}:copyOtherContactToMyContactsGroup`,
       })
       .pipe(service.as(GooglePerson));
     log.set({

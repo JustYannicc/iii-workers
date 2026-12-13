@@ -108,7 +108,8 @@ export const exerciseRouteLive = implement(exerciseRoute, (input) =>
       {
         account: input.account,
         method: "GET",
-        path: `/v4/users/me/dataTypes/exercise/dataPoints/${encodeURIComponent(input.id)}:exportExerciseTcx`,
+        params: { id: input.id },
+        path: `/v4/users/me/dataTypes/exercise/dataPoints/{id}:exportExerciseTcx`,
         query: { partialData: input.partial },
       },
       location
