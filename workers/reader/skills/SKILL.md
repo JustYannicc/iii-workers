@@ -1,7 +1,7 @@
 ---
 name: reader
 description: >-
-  Turns one link into readable text with its title, source and kind, whatever it points at: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X. When a person hands over a link and wants to know what it says, call web::fetch with format markdown: where web's page_reader names this worker it reads through the reader, and reader::read may be closed to agents; reader::read is for an engine whose web has no page_reader. For the file itself, timed segments or a stored file, use media.
+  Turns one link into readable text with its title, source and kind, whatever it points at: a web page (in a real browser when it needs one), a PDF or office file, a video or audio page (its captions, or a transcript made from the audio), or a post on X. To learn what a link says, call web::fetch with format markdown and offset 0; an answer marked page_reader: true is the reader's. When it is not marked and the link is not a plain article, call reader::read. For the file itself, timed segments or a stored file, use media.
 ---
 
 # reader
@@ -14,22 +14,23 @@ It leans on other workers of the same engine: `web` for every request, `browser`
 
 ## When to Use
 
-- You have a link and need to know what it says, whatever kind of thing it is: `web::fetch` with the link exactly as given and `format: "markdown"`. Where `web`'s `page_reader` setting names this worker, the answer is the reader's, marked `page_reader: true`, and agents may be denied `reader::read` there. A released `web` has no such setting: there `reader::read` is how a link other than HTML is read.
-- A person pasted a video or podcast link and wants to know what is said in it, or where: `web::fetch` as above, whose transcript gives the time of each paragraph; `reader::read` with `timestamps: true` where `web` has no page reader.
+- You have a link and need to know what it says, whatever kind of thing it is: `web::fetch` with the link exactly as given, `format: "markdown"` and `offset: 0`. Where `web`'s `page_reader` setting names this worker, it asks the reader first, and an answer marked `page_reader: true` is the reader's.
+- The answer is not marked `page_reader: true` and the link is not a plain article (a video or audio page, a PDF or office file, a post on X, or the text is thin): `reader::read` with the link. Where `web` has no page reader it reads what `web::fetch` cannot; where it has one, the reader could not read the link and `reader::read` says why, or agents are denied it and `reader::status` says what is missing.
+- A person pasted a video or podcast link and wants to know what is said in it, or where: read it as above; a transcript gives the time of each paragraph (`reader::read` with `timestamps: true`).
 - A document is behind a link, not on disk: read it as above; `pdf` and `document` are for files you already hold.
-- `web::fetch` answered `error: "timeout"` with a message saying the reader is still reading, or `reader::read` said `status: "working"`: the read is still running. Call again with the same link (and `format` and `offset`), within your own call timeout, until the text comes.
-- The answer has a `next_offset`: the text is longer than one answer. Call again with that `offset`; stop when `next_offset` is null. With `web::fetch`, a `page_reader: true` that comes or goes between windows means read again from offset 0.
-- A read failed with reason `unavailable`, or you want to know what the reader can read here before relying on it: `reader::status`.
+- `web::fetch` answered `error: "timeout"` with a message saying to call again, or `reader::read` said `status: "working"`: the read is still running. Call again with the same link (and `format` and `offset`), within your own call timeout, until the text comes.
+- The answer has a `next_offset`: the text is longer than one answer. Call again with that `offset`; stop when `next_offset` is null. `web::fetch` gives `next_offset` only when the call had an `offset`. A `page_reader: true` that comes or goes between windows means read again from offset 0; if it keeps changing, read from 0 with the header `cache-control: no-cache`.
+- You want to know what the reader can read here before relying on it, or a read failed with reason `unavailable`: `reader::status`.
 
 ## Boundaries
 
 - It reads one link. It does not search the web, crawl a site, or follow the links in what it read.
 - It does not log in, solve captchas or get around paywalls. A site that refuses fails with reason `refused`; a paywalled article comes back with `paywalled: true` and only the part the site showed.
 - It recognises no text in pictures: a scanned PDF fails with reason `no_text`, and the pictures in a post are described only when their author described them.
-- Read `warnings` and `complete` before trusting the text. A transcript made by a speech model or from automatic captions gets names and rare words wrong; a page may not be whole.
+- Read `warnings` and `complete` (through `web::fetch`, the quoted lines under the heading) before trusting the text. A transcript made by a speech model or from automatic captions gets names and rare words wrong; a page may not be whole.
 - `text` is the content alone. The title, the source and the date are separate fields.
 - Links to the reader's own host, private networks and tailnet addresses are refused with reason `blocked_address`.
-- A failure is remembered for a short while and answered again without a new attempt; `fresh: true` tries again. Do not pass `fresh` while polling a read that is `working`.
+- A failure is remembered for a short while and answered again without a new attempt; `reader::read` with `fresh: true` tries again. Do not pass `fresh` while polling a read that is `working`.
 - A profile, a search or a list on X is not a post and is read as an ordinary page, which X usually refuses.
 - For anything interactive (clicking, forms, screenshots) use the `browser` worker directly.
 - For a video's file, its timed segments or its caption tracks, use the `media` worker (`media::download`, `media::transcript`, `media::captions`); the reader gives the words as text only.
