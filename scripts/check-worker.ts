@@ -38,9 +38,9 @@ import {
   unmarkedWrites,
   webWriteProblems,
 } from "./on-behalf.ts";
+import type { ActsFor } from "./on-behalf.ts";
 import { RAISE_PENDING } from "./raise-pending.ts";
 import { importsOf as importsIn } from "./source-tree.ts";
-import type { ActsFor } from "./on-behalf.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
 import { tracePayloadProblems } from "./trace-payloads.ts";
 import { legacyProblems } from "./web-sessions-legacy.ts";
@@ -236,7 +236,7 @@ const standInImports = (dir: string): string[] =>
     );
 
 /** The source files of the worker in `dir`, its contracts left out. */
-const sourceFiles = (dir: string) =>
+const workerSources = (dir: string) =>
   tsFiles(path.join(dir, "src"))
     .filter((file) => !file.endsWith(`${path.sep}contracts.ts`))
     .map((file) => ({ file, source: readFileSync(file, "utf-8") }));
@@ -258,7 +258,7 @@ const functionNamed = async (
     ? undefined
     : {
         fn: actsFor(named),
-        source: sourceFiles(dir)
+        source: workerSources(dir)
           .map(({ source }) => source)
           .join("\n"),
       };
@@ -289,7 +289,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     .filter((file) => path.basename(file.path) !== "contracts.ts")
     .map((file) => file.text)
     .join("\n");
-  const files = sourceFiles(dir);
+  const files = workerSources(dir);
   // What the on-behalf rules read beyond this worker: the hubs its backends name, whether agents
   // are offered a function, and the marks of the contracts it calls.
   const hubs = new Map(

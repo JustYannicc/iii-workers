@@ -671,6 +671,25 @@ await test("an unmarked write, and a worker off web-sessions, post as they do", 
       [fn({ onBehalf: undefined })],
       onSite(
         'implement(placeOrder, () => shop.json({ method: "POST", path: "/enrol" }));'
+      )
+    ),
+    []
+  );
+  // A service that posts to its own API through Connect is not writing through a site's pages.
+  assert.deepEqual(
+    webWriteProblems(
+      [fn()],
+      [
+        {
+          path: "src/functions.ts",
+          text: 'implement(placeOrder, () => request({ method: "POST", path: "/orders" }));',
+        },
+      ]
+    ),
+    []
+  );
+});
+
 await test("a tap on the refusal may only log it: one that sends, calls or writes elsewhere fails", () => {
   for (const tap of [
     "Effect.tapError(() => service.send({ to: input.to }))",
@@ -707,19 +726,6 @@ await test("a tap on the refusal may only log it: one that sends, calls or write
       handler(
         "    const log = yield* EvlogLogger;\n    yield* requirePersonApproval(placeOrder).pipe(Effect.tapError((refused) => Effect.sync(() => log.set({ refused: refused.reason }))), Effect.tap(() => service.send({})));"
       )
-    ),
-    []
-  );
-  // A service that posts to its own API through Connect is not writing through a site's pages.
-  assert.deepEqual(
-    webWriteProblems(
-      [fn()],
-      [
-        {
-          path: "src/functions.ts",
-          text: 'implement(placeOrder, () => request({ method: "POST", path: "/orders" }));',
-        },
-      ]
     ),
     []
   );
