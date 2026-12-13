@@ -1,5 +1,6 @@
-// The tables at the top of docs/upstream.md, written from the entries below them. Every entry is
-// a `### ` heading whose first line is its status:
+// The counts and the filings of docs/upstream.md, read from its entries and printed on demand: the
+// file holds no generated block, so ledger changes conflict only when they touch the same entry.
+// Every entry is a `### ` heading whose first line is its status:
 //   Status: **filed** [iii-hq/workers#2110](https://github.com/…), open.
 //   Status: **pr** to iii-hq/workers (`state`). …
 //   Status: **issue** to iii-hq/iii. …
@@ -7,18 +8,13 @@
 //   Status: **withdrawn**. <why: no longer true, done upstream, or a duplicate of …>
 // A filed entry names its link and its state. Who looks after a filing, and the order things will
 // be filed in, are private: this repository is public, so a status line that names them is refused.
-// `--check` says whether the tables are current and every entry has a status, without writing.
-//   pnpm upstream            write the tables
-//   pnpm upstream --check    exit 1 when an entry has no status or the tables are stale
-import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+//   pnpm upstream            print the counts and the filings
+//   pnpm upstream --check    exit 1 when an entry has no status, a filed one no link, or says
+//                            something private
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { tablesEven } from "./readme.ts";
-
 const FILE = path.resolve(import.meta.dirname, "..", "docs", "upstream.md");
-const START = "<!-- pnpm upstream: from here -->";
-const END = "<!-- pnpm upstream: to here -->";
 
 export const STATUSES = ["filed", "pr", "issue", "ours", "withdrawn"] as const;
 type Status = (typeof STATUSES)[number];
@@ -43,12 +39,11 @@ const STATUS = /^Status: \*\*(?<kind>[a-z]+)\*\*/u;
 /** What a public status line must not say: who looks after a filing, or when it goes out. */
 const PRIVATE = /\bthread\b|looked after|dispatcher|waits for the|filed once/iu;
 
-/** Each `### ` heading after the generated tables, with the status line that follows it. */
+/** Each `### ` heading, with the status line that follows it. */
 export const entries = (markdown: string): Entry[] => {
   const lines = markdown.split("\n");
-  const end = lines.indexOf(END);
   const found: Entry[] = [];
-  for (let index = end + 1; index < lines.length; index += 1) {
+  for (let index = 0; index < lines.length; index += 1) {
     const heading = /^### (?<title>.+)$/u.exec(lines[index] ?? "");
     if (heading === null) {
       continue;
@@ -113,7 +108,7 @@ const filedRow = (entry: Entry) => {
   return `| ${link === null ? "" : `[${link.groups?.label}](${link.groups?.url})`} | [${entry.title}](#${anchor(entry.title)}) | ${state} |`;
 };
 
-/** The generated block: counts by status, then every filing with its state. */
+/** The counts by status, then every filing with its state, as Markdown tables. */
 export const tables = (list: readonly Entry[]): string => {
   const counts = STATUSES.map(
     (status) =>
@@ -121,8 +116,6 @@ export const tables = (list: readonly Entry[]): string => {
   );
   const filed = list.filter((entry) => entry.status === "filed");
   return [
-    START,
-    "",
     "| Status | Entries |",
     "| --- | ---: |",
     ...counts,
@@ -131,30 +124,14 @@ export const tables = (list: readonly Entry[]): string => {
     "| Filing | Entry | State |",
     "| --- | --- | --- |",
     ...filed.map(filedRow),
-    "",
-    END,
   ].join("\n");
 };
 
 const main = () => {
-  const markdown = readFileSync(FILE, "utf-8");
-  const start = markdown.indexOf(START);
-  const stop = markdown.indexOf(END);
-  if (start === -1 || stop === -1) {
-    console.error(`docs/upstream.md needs the markers ${START} and ${END}`);
-    process.exit(1);
-  }
-  const list = entries(markdown);
+  const list = entries(readFileSync(FILE, "utf-8"));
   const wrong = problems(list);
-  const next =
-    markdown.slice(0, start) + tables(list) + markdown.slice(stop + END.length);
-  if (process.argv.includes("--check")) {
-    if (tablesEven(next) !== tablesEven(markdown)) {
-      wrong.push("docs/upstream.md: the tables are stale; run pnpm upstream");
-    }
-  } else {
-    writeFileSync(FILE, next);
-    execFileSync("pnpm", ["exec", "oxfmt", FILE], { stdio: "inherit" });
+  if (!process.argv.includes("--check")) {
+    console.log(tables(list));
   }
   for (const line of wrong) {
     console.error(line);
