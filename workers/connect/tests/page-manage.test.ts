@@ -1,0 +1,229 @@
+// The Accounts page's account actions (ui/src/state.ts) over an in-memory console client: making
+// an account the default, renaming it, labelling it and removing it each call connect's own
+// function with exactly what was asked, a refusal stays with the suite, and bringing an account in
+// runs its dry run and its import with the reference, never a token.
+import assert from "node:assert/strict";
+
+import * as Effect from "effect/Effect";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
+import { test } from "vitest";
+
+import { AccountNotFound } from "../src/contracts.ts";
+import { sample } from "../ui/fixtures/sample.ts";
+import {
+  announcement,
+  checkImportHere,
+  importHere,
+  labelHere,
+  makeDefault,
+  problems,
+  removeHere,
+  renameHere,
+} from "../ui/src/state.ts";
+import { labelsOf, suitesOf } from "../ui/src/suites.ts";
+import type { SuiteRow } from "../ui/src/suites.ts";
+
+const [work, main] = sample.accounts;
+
+const google = (): SuiteRow => {
+  const found = suitesOf(sample.services, sample.accounts, sample.clients).find(
+    (each) => each.id === "google"
+  );
+  assert.ok(found, "the sample has a google suite");
+  return found;
+};
+
+/** Connect as the page writes to it: each answer or refusal by function. */
+const connect = (answer: (functionId: string) => object) => {
+  const console = fakeConsole(answer);
+  return { asked: console.calls, console };
+};
+
+/** Waits until a write the page set has landed or failed. */
+const settled = async (
+  registry: AtomRegistry.AtomRegistry,
+  atom: Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>
+) =>
+  await Effect.runPromise(
+    Effect.exit(
+      AtomRegistry.getResult(registry, atom, { suspendOnWaiting: true })
+    )
+  );
+
+test("an account's actions call connect's own functions with exactly what was asked", async () => {
+  assert.ok(work && main, "the sample has two google accounts");
+  const { asked, console } = connect((functionId) =>
+    functionId === "connect::accounts::label"
+      ? { ...work, labels: ["work", "team"] }
+      : { account: "work", service: "google" }
+  );
+  const registry = console.registry();
+  const suite = google();
+  registry.set(makeDefault, { account: "work", suite });
+  await settled(registry, makeDefault);
+  assert.equal(
+    registry.get(announcement)?.text,
+    "work is Google's default now."
+  );
+  registry.set(renameHere, { account: "work", suite, to: "office" });
+  await settled(registry, renameHere);
+  assert.equal(registry.get(announcement)?.text, "work is called office now.");
+  registry.set(labelHere, {
+    account: "work",
+    labels: ["work", "team"],
+    suite,
+  });
+  await settled(registry, labelHere);
+  assert.equal(
+    registry.get(announcement)?.text,
+    "work is labelled work, team."
+  );
+  registry.set(removeHere, { account: "work", suite });
+  await settled(registry, removeHere);
+  assert.equal(registry.get(announcement)?.text, "Google (work) is removed.");
+  assert.deepEqual(asked, [
+    {
+      functionId: "connect::accounts::set-default",
+      payload: { account: "work", service: "google" },
+    },
+    {
+      functionId: "connect::accounts::rename",
+      payload: { account: "work", service: "google", to: "office" },
+    },
+    {
+      functionId: "connect::accounts::label",
+      payload: { account: "work", labels: ["work", "team"], service: "google" },
+    },
+    {
+      functionId: "connect::accounts::remove",
+      payload: { account: "work", service: "google" },
+    },
+  ]);
+  assert.deepEqual(registry.get(problems), {});
+});
+
+test("an action connect refuses keeps its sentence for the suite", async () => {
+  const refusal = new AccountNotFound({
+    account: "gone",
+    available: ["main", "work"],
+    service: "google",
+    sign_in_url: "https://engine.example.com:3111/connect/start?service=gmail",
+  });
+  const { console } = connect(() => {
+    throw typedFailure("connect::accounts::remove", {
+      _tag: "AccountNotFound",
+      account: refusal.account,
+      available: refusal.available,
+      service: refusal.service,
+      sign_in_url: refusal.sign_in_url,
+    });
+  });
+  const registry = console.registry();
+  registry.set(removeHere, { account: "gone", suite: google() });
+  await settled(registry, removeHere);
+  assert.deepEqual(registry.get(problems), { google: refusal.message });
+});
+
+test("an import runs its dry run and then the import with the export's reference and the suite's app", async () => {
+  assert.ok(main, "the sample has a google account");
+  const suite = google();
+  assert.deepEqual(suite.importHere, { clientId: "google-app" });
+  const dryRun = {
+    account: "home",
+    checks: [{ check: "export", detail: "The export is ready.", ok: true }],
+    ready: true,
+    replaces: false,
+    rotating: false,
+    service: "google",
+  };
+  const { asked, console } = connect((functionId) =>
+    functionId === "connect::accounts::import-check"
+      ? dryRun
+      : { ...main, account: "home", labels: ["home"] }
+  );
+  const registry = console.registry();
+  const given = {
+    account: "home",
+    clientId: "google-app",
+    labels: ["home"],
+    refreshToken: "secret://IMPORT_GOOGLE_HOME",
+    suite,
+  };
+  registry.set(checkImportHere, given);
+  await settled(registry, checkImportHere);
+  const checked = await Effect.runPromise(
+    AtomRegistry.getResult(registry, checkImportHere, {
+      suspendOnWaiting: true,
+    })
+  );
+  assert.deepEqual(checked, dryRun);
+  registry.set(importHere, given);
+  await settled(registry, importHere);
+  assert.equal(
+    registry.get(announcement)?.text,
+    "Google (home) is brought in."
+  );
+  const base = {
+    account: "home",
+    client_id: "google-app",
+    refresh_token: "secret://IMPORT_GOOGLE_HOME",
+    service: "google",
+  };
+  assert.deepEqual(asked, [
+    { functionId: "connect::accounts::import-check", payload: base },
+    {
+      functionId: "connect::accounts::import",
+      payload: { ...base, labels: ["home"] },
+    },
+  ]);
+});
+
+test("a refused import is the form's to show, and nothing is said out loud", async () => {
+  const { console } = connect(() => {
+    throw typedFailure("connect::accounts::import", {
+      _tag: "SignInFailed",
+      kind: "not_set_up",
+      reason: "the export is not there",
+    });
+  });
+  const registry = console.registry();
+  registry.set(importHere, {
+    clientId: "google-app",
+    refreshToken: "secret://IMPORT_GOOGLE_HOME",
+    suite: google(),
+  });
+  const exit = await Effect.runPromise(
+    Effect.exit(
+      AtomRegistry.getResult(registry, importHere, { suspendOnWaiting: true })
+    )
+  );
+  assert.equal(exit._tag, "Failure");
+  assert.equal(registry.get(announcement), null);
+  assert.deepEqual(registry.get(problems), {});
+});
+
+test("labels typed with commas between become connect's names, each once", () => {
+  assert.deepEqual(labelsOf(" Work, personal,,Side Project , work"), [
+    "work",
+    "personal",
+    "side-project",
+  ]);
+  assert.deepEqual(labelsOf(""), []);
+});
+
+test("only a suite whose OAuth app the instance was given offers an import", () => {
+  const suites = suitesOf(sample.services, sample.accounts, sample.clients);
+  assert.deepEqual(
+    suites
+      .filter((each) => each.importHere !== undefined)
+      .map((each) => each.id),
+    ["google"]
+  );
+  const labels = suites
+    .find((each) => each.id === "google")
+    ?.accounts.map((row) => row.labels);
+  assert.deepEqual(labels, [["personal"], ["work"]]);
+});

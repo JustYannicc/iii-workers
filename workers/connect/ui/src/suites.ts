@@ -55,6 +55,8 @@ export interface TurnOn {
 
 export interface AccountRow {
   readonly account: string;
+  /** Words the person put on it, such as personal or work. */
+  readonly labels: readonly string[];
   /** Who it is at the service: an email, a user name. */
   readonly who: string;
   readonly isDefault: boolean;
@@ -101,6 +103,12 @@ export interface SuiteRow {
    * called, such as "Plex server address".
    */
   readonly keyHere?: { readonly service: string; readonly site?: string };
+  /**
+   * An account signed in elsewhere can be brought in here: the suite signs in with an OAuth app the
+   * instance was given, the one an imported refresh token must have been issued to, and what its
+   * site is called when apps are per site.
+   */
+  readonly importHere?: { readonly clientId: string; readonly site?: string };
 }
 
 /** A writable copy of a read-only shape, filled one field at a time. */
@@ -140,6 +148,7 @@ const accountRow = (
         ? { kind: "page", url: first.sign_in_url }
         : { account: account.account, kind: "page", url: account.sign_in_url },
     isDefault: account.default,
+    labels: account.labels,
     needsPerson: account.status === "needs_sign_in",
     ...(note === undefined ? {} : { note }),
     on: on.map((member) => member.name),
@@ -177,6 +186,13 @@ export const suitesOf = (
       client.state === "needed" ? [[client.suite, client.redirect_uri]] : []
     )
   );
+  const given = new Map(
+    clients.flatMap((client) =>
+      client.state === "set" && client.client_id !== undefined
+        ? [[client.suite, client.client_id]]
+        : []
+    )
+  );
   return [...bySuite.entries()]
     .map(([id, members]): SuiteRow | undefined => {
       const sorted = members.toSorted((a, b) => a.name.localeCompare(b.name));
@@ -210,6 +226,13 @@ export const suitesOf = (
             ? { redirect }
             : { redirect, site: first.site };
       }
+      const clientId = given.get(id);
+      if (clientId !== undefined && first.takes === "sign_in") {
+        row.importHere =
+          first.site === undefined
+            ? { clientId }
+            : { clientId, site: first.site };
+      }
       if (first.takes === "key") {
         row.keyHere =
           first.site === undefined
@@ -230,6 +253,11 @@ export const tidyName = (given: string): string =>
     .replaceAll(/[^a-z0-9]+/gu, "-")
     .replaceAll(/^-+|-+$/gu, "")
     .slice(0, 32);
+
+/** Labels typed with commas between, as connect takes them (side project is side-project), each once. */
+export const labelsOf = (typed: string): readonly string[] => [
+  ...new Set(typed.split(",").map(tidyName).filter(Boolean)),
+];
 
 /**
  * The name a secret given on the page is kept under in iii's secrets worker, as the console's

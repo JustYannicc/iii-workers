@@ -147,6 +147,8 @@
 }
 [data-iii-ui="connect"] .connect-ui-add {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   padding: 6px 10px;
   border-top: 1px solid var(--color-edge);
 }
@@ -205,6 +207,47 @@
 [data-iii-ui="connect"] .connect-ui-account-none-key > .connect-ui-give {
   padding: 4px 0 12px;
   border-bottom: 0;
+}
+
+/* ── an account's dialogs ─────────────────────────────────────────── */
+[data-iii-ui="connect"] .connect-ui-dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+[data-iii-ui="connect"] .connect-ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+[data-iii-ui="connect"] .connect-ui-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 4px;
+}
+[data-iii-ui="connect"] .connect-ui-dry-run {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+[data-iii-ui="connect"] .connect-ui-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-iii-ui="connect"] .connect-ui-check {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
 }
 
 /* ── loading ───────────────────────────────────────────────────────── */

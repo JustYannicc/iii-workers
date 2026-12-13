@@ -1,8 +1,9 @@
 // The "Accounts" page: every service a running worker offers, by the sign-in it shares, with each
 // account and its state. Connect, Reconnect and Turn on open connect's published sign-in in a new
 // tab; the page reads again when connect says an account changed, so closing that tab brings the
-// person back here with the result already shown. Its state, reads and calls are the atoms in
-// state.ts.
+// person back here with the result already shown. Each account's menu (manage.tsx) makes it the
+// default, renames, labels or removes it, and a suite with an app brings in an account signed in
+// elsewhere. Its state, reads and calls are the atoms in state.ts.
 import {
   Button,
   EmptyState,
@@ -25,13 +26,20 @@ import { useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
 
 import type { SecretField } from "./give.tsx";
+import type { Manage } from "./manage.tsx";
 import type { Opener } from "./sign-in-tab.ts";
 import {
   announcement as said,
+  checkImportHere,
   forgetInput,
   giveInput,
+  importHere,
+  labelHere,
   linkKeyHere,
+  makeDefault,
   problems as suiteProblems,
+  removeHere,
+  renameHere,
   saveApp,
   shown,
   startSignIn,
@@ -58,6 +66,7 @@ const Body = ({
   waiting,
   problems,
   give,
+  manage,
   onStart,
   onStopWaiting,
 }: {
@@ -67,6 +76,7 @@ const Body = ({
   waiting: readonly Waiting[];
   problems: Readonly<Record<string, string>>;
   give: Give;
+  manage: Manage;
   onStart: Start;
   onStopWaiting: (suite: SuiteRow) => void;
 }): ReactNode => {
@@ -136,6 +146,7 @@ const Body = ({
         <SuiteView
           give={give}
           key={suite.id}
+          manage={manage}
           onStart={onStart}
           onStopWaiting={onStopWaiting}
           problem={problems[suite.id] ?? null}
@@ -196,6 +207,34 @@ export const AccountsPage = ({
     [forgetOne, giveOne, link, save, secretField]
   );
 
+  const setDefault = useAtomSet(makeDefault);
+  const rename = useAtomSet(renameHere);
+  const label = useAtomSet(labelHere);
+  const remove = useAtomSet(removeHere);
+  const check = useAtomSet(checkImportHere, { mode: "promise" });
+  const bringIn = useAtomSet(importHere, { mode: "promise" });
+  const manage = useMemo<Manage>(
+    () => ({
+      bringIn: async (given) => {
+        await bringIn(given);
+      },
+      checkImport: async (given) => await check(given),
+      label: (suite, account, labels) => {
+        label({ account, labels, suite });
+      },
+      makeDefault: (suite, account) => {
+        setDefault({ account, suite });
+      },
+      remove: (suite, account) => {
+        remove({ account, suite });
+      },
+      rename: (suite, account, to) => {
+        rename({ account, suite, to });
+      },
+    }),
+    [bringIn, check, label, remove, rename, setDefault]
+  );
+
   const onStart = useCallback<Start>(
     (suite, action) => {
       start({ action, browser, suite });
@@ -225,6 +264,7 @@ export const AccountsPage = ({
             error={error}
             onStart={onStart}
             give={give}
+            manage={manage}
             onStopWaiting={onStopWaiting}
             problems={problems}
             refresh={refresh}

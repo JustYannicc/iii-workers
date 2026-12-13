@@ -62,7 +62,8 @@ export interface TokenStoreShape {
   readonly remove: (name: string) => Effect.Effect<void, TokenStoreFailed>;
   /**
    * Whether connect is the one worker named to read the secret under `name`: false when nothing is
-   * stored there, when no reader is named (anything may read it), or when another may too.
+   * stored there, when no reader is named (iii's secrets worker, 0.2.4, then lets nobody read it,
+   * connect included), or when another may too.
    */
   readonly soleReader: (
     name: string
@@ -296,8 +297,9 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
   );
 
 /**
- * Whether a secret a caller names may be sent on connect's behalf: false only when it is there and
- * connect is not its one reader (another worker may read it, or any may). One that is not there is
+ * Whether a secret a caller names is not connect's alone, so connect must not send it: true only
+ * when it is there and connect is not its one reader (another worker may read it too, or no reader is named, which
+ * iii's secrets worker takes as nobody, connect included). One that is not there is
  * left to whoever reads it, which refuses it; a store that cannot say counts as shared.
  */
 export const sharedBeyondConnect = (name: string) =>

@@ -37,8 +37,8 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::accounts::get` — which account a call for a service would use, the one named or the default, with its labels and state. For a worker that has to know before it acts.
 - `connect::accounts::sign-in` — not for agents (denied to them): the link a person opens to connect an account, for service workers and the Accounts page.
 - `connect::accounts::link` — not for agents (only the Accounts page may call it): connect an account of a service that uses an API key, from a key given to connect alone.
-- `connect::accounts::import` — only the Accounts page may call it: bring in an account signed in elsewhere without signing in again: the refresh token exported into the secret store, named by `secret://` reference, and the OAuth client id it was issued to, which must be the app set for the suite. The exported copy is deleted once connect has its own.
-- `connect::accounts::import-check` — the dry run of an import: what it needs and would do, checked without renewing the token or sending anything; shows no value.
+- `connect::accounts::import` — only the Accounts page may call it (its **Bring in an account**), never an agent: bring in an account signed in elsewhere without signing in again: the refresh token exported into the secret store, named by `secret://` reference, and the OAuth client id it was issued to, which must be the app set for the suite. The exported copy is deleted once connect has its own.
+- `connect::accounts::import-check` — not for agents (denied to them): the dry run of an import: what it needs and would do, checked without renewing the token or sending anything; shows no value.
 - `connect::accounts::check` — ask the service whether one account still works; renews on the way.
 - `connect::accounts::check-all` — not for agents (connect's own schedule): the same for every account that is due.
 - `connect::accounts::set-default` — only the Accounts page may call it: choose the account calls use when they name none. It is the first one connected until this is called.
