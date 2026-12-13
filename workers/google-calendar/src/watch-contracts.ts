@@ -20,14 +20,10 @@ const ChannelId = Schema.String.check(
     "The channel's id, unique among every channel made through this worker's Google project (all its accounts), at most 64 of letters, digits and -_+/=, such as a UUID. One is made unless given.",
 });
 
+// No address in the input: a caller who named one could have a person's changes pushed anywhere.
+// Google pushes to the worker's own public address, which the answer's address says.
 const watching = {
   account,
-  address: Schema.optionalKey(
-    Schema.String.check(Schema.isPattern(/^https:\/\/\S+$/u)).annotate({
-      description:
-        "The public HTTPS address Google pushes each change notice to; the worker's own unless given.",
-    })
-  ),
   channel_id: Schema.optionalKey(ChannelId),
   expires_at: Schema.optionalKey(
     Instant.annotate({
@@ -45,7 +41,10 @@ const watching = {
 
 /** A channel Google pushes change notices through. */
 export const Channel = Schema.Struct({
-  address: Schema.String,
+  address: Schema.String.annotate({
+    description:
+      "The worker's own public address, where Google pushes the notices.",
+  }),
   channel_id: Schema.String,
   expires_at: Schema.NullOr(Schema.String).annotate({
     description: "When Google ends the channel.",
@@ -63,7 +62,7 @@ export const Channel = Schema.Struct({
 export const watchEvents = defineFunction({
   ...writes,
   ...refusing(
-    "Watches a calendar's events: each change is pushed as it happens, as Google Calendar's own apps see it."
+    "Watches a calendar's events: each change is pushed as it happens, as Google Calendar's own apps see it. Google's notices go only to the worker's own public address, never to one a caller names."
   ),
   id: "google-calendar::events::watch",
   input: Schema.Struct({
@@ -82,7 +81,7 @@ export const watchEvents = defineFunction({
 export const watchAcl = defineFunction({
   ...writes,
   ...refusing(
-    "Watches who a calendar is shared with: each change is pushed as it happens."
+    "Watches who a calendar is shared with: each change is pushed as it happens. Google's notices go only to the worker's own public address, never to one a caller names."
   ),
   id: "google-calendar::acl::watch",
   input: Schema.Struct({ ...watching, calendar_id: calendarId }),
@@ -92,7 +91,7 @@ export const watchAcl = defineFunction({
 export const watchCalendarList = defineFunction({
   ...writes,
   ...refusing(
-    "Watches the account's list of calendars: a calendar added, removed, shown, hidden or recoloured is pushed as it happens."
+    "Watches the account's list of calendars: a calendar added, removed, shown, hidden or recoloured is pushed as it happens. Google's notices go only to the worker's own public address, never to one a caller names."
   ),
   id: "google-calendar::calendar-list::watch",
   input: Schema.Struct(watching),
@@ -102,7 +101,7 @@ export const watchCalendarList = defineFunction({
 export const watchSettings = defineFunction({
   ...writes,
   ...refusing(
-    "Watches the account's Google Calendar settings: each change is pushed as it happens."
+    "Watches the account's Google Calendar settings: each change is pushed as it happens. Google's notices go only to the worker's own public address, never to one a caller names."
   ),
   id: "google-calendar::settings::watch",
   input: Schema.Struct(watching),

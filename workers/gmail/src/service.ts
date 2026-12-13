@@ -16,5 +16,13 @@ export const service = defineService(
       "https://www.googleapis.com/auth/gmail.modify",
       "https://www.googleapis.com/auth/gmail.settings.basic",
     ],
+    // A client-side encryption key pair's kaclsData is its private key as the key service wrapped
+    // it: connect blanks it in every answer about key pairs, so it never leaves connect.
+    withhold: [
+      {
+        fields: ["kaclsData"],
+        path: "/gmail/v1/users/*/settings/cse/keypairs",
+      },
+    ],
   })
 );

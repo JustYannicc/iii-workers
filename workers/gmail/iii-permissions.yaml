@@ -16,3 +16,6 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!gmail::on-config-change"
+  # The durable-workflow sweep (iii-effect-workflow): the cron tick and the worker's own clocks
+  # call it, never an agent.
+  - "!gmail::workflow::sweep"

@@ -182,16 +182,20 @@ test("copy, delete, empty-trash, generate-ids and cse-key-service", async () => 
   assert.deepEqual(
     await expectCall(
       cseKeyService,
-      { parent_id: "folder1" },
-      { currentKaclsId: "k1", fileId: "n3", jwt: "eyJ.x.y" },
+      { file_id: "n3" },
+      { currentKaclsId: "k1", fileId: "n3", jwt: "[withheld]" },
       {
         method: "GET",
         path: "/drive/v3/files/generateCseToken",
-        query: { parent: "folder1" },
+        query: { fileId: "n3" },
       }
     ),
     { file_id: "n3", kacls_id: "k1", kacls_name: null }
   );
+  // The token never leaves connect: connect blanks it in the answer to that path.
+  assert.deepEqual(service.service.api.withhold, [
+    { fields: ["jwt"], path: "/drive/v3/files/generateCseToken" },
+  ]);
 });
 
 const LABEL = {

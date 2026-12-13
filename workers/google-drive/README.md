@@ -85,7 +85,7 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 | `google-drive::files::delete` | Delete for good, skipping the trash (`update` with `trashed` can be undone) |
 | `google-drive::files::empty-trash` | Empty the trash of My Drive or a shared drive, for good |
 | `google-drive::files::generate-ids` | Ids to give files on a later create or copy |
-| `google-drive::files::cse-key-service` | Which key service holds a file's client-side encryption keys, for Workspace accounts that use it; never the key service's token, which is a credential |
+| `google-drive::files::cse-key-service` | Which key service holds a file's client-side encryption keys, for Workspace accounts that use it; never the key service's token, a credential connect withholds before it leaves connect |
 | `google-drive::labels::modify` | Add, change or remove labels, all or none |
 
 **Files as bytes** (base64 both ways. A download is as large as connect passes on: its `most_answer_megabytes` setting, 10 MB unless changed; larger fails with `AnswerTooLarge`. An upload is one multipart request, which Google means for files of 5 MB or less; resumable upload is not used)

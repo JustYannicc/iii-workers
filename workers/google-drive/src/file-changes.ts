@@ -164,11 +164,11 @@ export const generateIdsLive = implement(generateIds, (input) =>
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/files/generateCseToken
+// Google's answer also has the token (`jwt`), which connect withholds (service.ts): not read here.
 const CseToken = Schema.Struct({
   currentKaclsId: Schema.optionalKey(Schema.String),
   currentKaclsName: Schema.optionalKey(Schema.String),
   fileId: Schema.String,
-  jwt: Schema.String,
 });
 
 export const cseKeyServiceLive = implement(cseKeyService, (input) =>
@@ -176,10 +176,8 @@ export const cseKeyServiceLive = implement(cseKeyService, (input) =>
     account: input.account,
     method: "GET",
     ...at("files/generateCseToken"),
-    query: { fileId: input.file_id, parent: input.parent_id },
+    query: { fileId: input.file_id },
   }).pipe(
-    // The token is a credential for the key service: it goes nowhere, neither on the event nor in
-    // the answer. A caller that needs it would be an encrypted upload, which uses it in here.
     Effect.tap((token) => note({ file: { id: token.fileId } })),
     Effect.map((token) => ({
       file_id: token.fileId,
