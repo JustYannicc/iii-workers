@@ -121,7 +121,7 @@ A read that fails does so with `ReadFailed`: a `reason` to branch on, a `message
 | `not_a_link` | The input is not an http(s) address. The reader does not search. |
 | `blocked_address` | The link, or a redirect on its way, points at the reader's host, a private network or a tailnet address. |
 | `not_found` | The site says there is nothing there, or the name does not exist. |
-| `refused` | A sign-in page, a bot check, a consent wall, a rate limit or another refusal (HTTP 4xx) that the reader did not get past. A sign-in page is a short page with a password field at a sign-in address (`/login`, `/signin`, `/users/sign_in`, `wp-login.php` and the like) or host (`login.`, `accounts.`, `sso.` and the like), or at such a host under a sign-in title. A title alone, a site's own password box beside a short article, or a short page about signing in is read: a short page it cannot place comes back with a warning that it may need a sign-in. |
+| `refused` | A sign-in page, a bot check, a consent wall, a rate limit or another refusal (HTTP 4xx) that the reader did not get past. A sign-in page is a short page with a password field at a sign-in address (`/login`, `/signin`, `/users/sign_in`, `wp-login.php` and the like) or host (`login.`, `accounts.`, `sso.` and the like), or at such a host under a sign-in title. A title alone, a site's own password box beside a short article, or a short page about signing in is read as it is, with a warning that it may need a sign-in when it has fewer words than `minWords`. |
 | `no_text` | It was opened and holds nothing to read: a scan, a video without speech, a live stream. |
 | `too_large` | Larger than `maxDownloadMb`, or audio longer than the media worker's `maxAudioMinutes`. |
 | `timeout` | It did not answer in time. |
@@ -151,18 +151,18 @@ With `offset` (a `web` with `page_reader` forwards it), the answer is a window o
 
 ### What a caller of web::fetch does not get
 
-`web` builds the answer it returns from a fixed set of fields (`status`, `body`, `content_type`, `transformed`, `next_offset`, `redirect_chain`, `final_url`, `page_reader`, `bytes_truncated`) and drops any other the reader sends. A failure other than `timeout` makes it fall back to its plain fetch. So, through `web::fetch`:
+`web` builds the answer it returns from a fixed set of the reader's fields (`status`, `status_text`, `body`, `content_type`, `transformed`, `next_offset`, `bytes_truncated`, `redirect_chain`, and `final_url` beside a chain), adds its own `page_reader: true`, and drops any other field the reader sends. On the first window, a failure other than `timeout` makes it fall back to its plain fetch; on a later window it answers an error instead (`transport_error`), since its plain fetch would page another text. So, through `web::fetch`:
 
 | `reader::read` gives | Through `web::fetch` |
 | --- | --- |
-| `kind`, `site`, `author`, `published`, `duration_seconds` | A line under the heading (`Video, its transcript · example.com · by … · 12 min`), not fields |
-| `paywalled`, `warnings`, `complete: false` | Quoted lines under the heading (`complete: false` always comes with a warning saying why), not fields |
-| The `ReadFailed` reason (`refused`, `no_text`, `too_large`, …) and its message | Lost: the reader passes, and `web` answers with its plain fetch (a video or audio the media worker cannot read is the exception: its note says so) |
+| `kind`, `site`, `author`, `published`, `duration_seconds` | A line at the top, under the title when there is one (`Video, its transcript · example.com · by … · 12 min`), not fields |
+| `paywalled`, `warnings`, `complete: false` | Quoted lines under that line (`complete: false` always comes with a warning saying why), not fields |
+| The `ReadFailed` reason (`refused`, `no_text`, `too_large`, …) and its message | Lost on the first window: the reader passes and `web` answers with its plain fetch. The exception is a video or audio the media worker cannot run here (`unavailable`), answered with a note saying so; a later window's failure is `web`'s `transport_error`, without the reader's reason |
 | `fresh: true` | No way to ask: `cache-control: no-cache` makes `web` read alone, without the reader |
 
-Carrying these as fields needs `web`'s page-reader protocol to pass them on, for instance a `reader` object on a success and the reason beside a fallback. That is a change to the `web` change offered upstream, not to this worker.
+Carrying these as fields needs `web`'s page-reader protocol to pass them on, for instance a `reader` object on a success and the reason beside a fallback, and this worker's answer to send them: a change to the `web` change offered upstream as well as here.
 
-On an engine where agents are denied `reader::read`, `web::fetch` has already asked the reader, so an unmarked answer that is cut, refused or thin is final from there: an agent says what came back and gives the person the link, and `reader::status` says whether a worker the reader needs is missing.
+On an engine where agents are denied `reader::read`, a `web::fetch` with the default `timeout_ms` (above about 4.3 s) and no headers but `accept`, `accept-language` and `user-agent` has asked the reader, so its unmarked answer that is cut, refused or thin is final from there: an agent says what came back and gives the person the link, and `reader::status` says whether the reader runs and what it is missing. With a shorter `timeout_ms` or other headers `web` does not ask the reader at all, so the agent asks again without them first.
 
 ## What it needs
 
