@@ -140,7 +140,7 @@ const openSession = (ran: Ran) =>
           path: MCP.path,
           sign: {
             account_id: ran.account_id,
-            origin: "mcp",
+            origin: MCP.name,
             role: ran.role,
             wait_seconds: minutes * 60,
           },
@@ -170,11 +170,11 @@ const openSession = (ran: Ran) =>
         onSome: (answer) => answer.protocolVersion,
       }
     );
-    const session = opened.headers?.["mcp-session-id"];
+    const session = opened.headers?.[MCP.sessionHeader];
     const headers =
       session === undefined
-        ? { "mcp-protocol-version": version }
-        : { "mcp-protocol-version": version, "mcp-session-id": session };
+        ? { [MCP.versionHeader]: version }
+        : { [MCP.versionHeader]: version, [MCP.sessionHeader]: session };
     yield* post(
       { jsonrpc: "2.0", method: "notifications/initialized" },
       headers

@@ -228,7 +228,8 @@ export class McpError extends Schema.TaggedError<McpError>()("McpError", {
 }
 
 /**
- * Connect has no AWS sign-in and does not sign AWS's requests (README, "Needs from Connect"). Nothing
+ * The engine's connect does not know AWS: one without an Identity Center sign-in refused the
+ * description (README, "What connect does, and what it does not"). Nothing
  * was sent to AWS, and nothing a caller does changes it: whoever runs the engine updates connect.
  */
 export class ConnectNotReady extends Schema.TaggedError<ConnectNotReady>()(

@@ -9,6 +9,7 @@ import {
   signIn as connectSignIn,
   SignInRequired,
   UnknownService,
+  request,
 } from "connect/contracts";
 import { Effect, Layer, Predicate, Schema } from "effect";
 import type { Json, JsonObject } from "effect/Schema";
@@ -28,7 +29,6 @@ import { GateStandIn } from "person-approval/testing";
 import { checkJob } from "../src/check-contract.ts";
 import { checkerLive } from "../src/check.ts";
 import { SCOPE } from "../src/choices.ts";
-import { request } from "../src/connect.ts";
 import type { Reply, Sent } from "../src/connect.ts";
 import { onAccountsChanged, runScript } from "../src/contracts.ts";
 import type { Approval } from "../src/contracts.ts";
