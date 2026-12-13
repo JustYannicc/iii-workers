@@ -16,7 +16,7 @@ import {
   SmimeInfo,
   updateSendAs,
 } from "./send-as-contracts.ts";
-import { service } from "./service.ts";
+import { service, SMIME_PATH } from "./service.ts";
 import { asIs, thin } from "./thin.ts";
 
 const ALIAS = `${ME}/settings/sendAs/{sendAsEmail}`;
@@ -62,11 +62,18 @@ export const sendAsFunctions = [
   ),
   thin(
     insertSmime,
-    ({ account: _, sendAsEmail, ...body }) => ({
-      body,
+    ({ key_has_password: password, sendAsEmail }) => ({
+      // connect fills each {"$input"} with what the person gave; the values never come here.
+      body:
+        password === true
+          ? {
+              encryptedKeyPassword: { $input: "smime-key-password" },
+              pkcs12: { $input: "smime-pkcs12" },
+            }
+          : { pkcs12: { $input: "smime-pkcs12" } },
       method: "POST",
       params: { sendAsEmail },
-      path: SMIME,
+      path: SMIME_PATH,
     }),
     SmimeInfo,
     asIs

@@ -83,7 +83,6 @@ export const people: readonly Case[] = [
     input: {
       user: {
         name: { familyName: "Lovelace", givenName: "Ada" },
-        password: "correct horse battery",
         primaryEmail: "ada@example.com",
       },
     },
@@ -91,7 +90,7 @@ export const people: readonly Case[] = [
     sent: {
       body: {
         name: { familyName: "Lovelace", givenName: "Ada" },
-        password: "correct horse battery",
+        password: { $input: "user-password" },
         primaryEmail: "ada@example.com",
       },
       method: "POST",

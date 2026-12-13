@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import { wentTo, withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
+import { Predicate } from "effect";
 import type { Effect } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -11,6 +12,7 @@ import { test } from "vitest";
 
 import * as admin from "../src/contracts.ts";
 import { served } from "../src/served.ts";
+import { service } from "../src/service.ts";
 
 const D = "/admin/directory/v1";
 const C = `${D}/customer/my_customer`;
@@ -564,3 +566,39 @@ for (const [name, effect, expected] of cases) {
     assert.deepEqual(sent.map(wentTo), expected);
   });
 }
+
+test("a user's password is the one the person gave connect, named only where connect declares it", async () => {
+  const { run, sent } = withConnect(
+    served,
+    { body: { id: "u1", primaryEmail: EMAIL }, status: 200 },
+    { service: service.service }
+  );
+  const made = await run(
+    call(admin.createUser, {
+      user: {
+        name: { familyName: "Lovelace", givenName: "Ada" },
+        primaryEmail: EMAIL,
+      },
+    })
+  );
+  const changed = await run(
+    call(admin.updateUser, {
+      changes: { suspended: false },
+      set_password: true,
+      user: EMAIL,
+    })
+  );
+  const kept = await run(
+    call(admin.updateUser, { changes: { suspended: true }, user: EMAIL })
+  );
+  for (const result of [made, changed, kept]) {
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+  }
+  const PASSWORD = { $input: "user-password" };
+  assert.deepEqual(
+    sent.map((each) =>
+      Predicate.hasProperty(each.body, "password") ? each.body.password : null
+    ),
+    [PASSWORD, PASSWORD, null]
+  );
+});

@@ -65,7 +65,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | --- | --- | --- |
 | `google-admin::users::aliases::add` | writes | Adds an alias to a user: another address that delivers to them. |
 | `google-admin::users::create-guest` | writes | Creates a guest user for someone outside the Workspace, by their own email address. |
-| `google-admin::users::create` | writes | Creates a user in the Workspace the account administers, with a first password. |
+| `google-admin::users::create` | writes | Creates a user in the Workspace the account administers, with a first password: the one the person gives on connect's Accounts page under the account (8 to 100 characters), which connect puts in this request and forgets after it. Until it is given it fails with RequestRefused saying so. |
 | `google-admin::users::photos::delete` | writes | Removes a user's photo. |
 | `google-admin::users::delete` | writes | Deletes a user. For 20 days users::undelete can bring them back; after that it is permanent. |
 | `google-admin::users::photos::get` | reads | Reads a user's photo, as Google keeps it (96x96). |
@@ -77,7 +77,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-admin::users::photos::set` | writes | Sets a user's photo from a JPEG, PNG, GIF, BMP or TIFF image given as base64. |
 | `google-admin::users::sign-out` | writes | Signs a user out of every web and device session and resets their sign-in cookies. |
 | `google-admin::users::undelete` | writes | Restores a user deleted in the last 20 days, by the id users::list with show_deleted gives. |
-| `google-admin::users::update` | writes | Changes a user: name, primary address, password, org unit, suspension, recovery details or custom fields. Fields left out stay as they are. |
+| `google-admin::users::update` | writes | Changes a user: name, primary address, password, org unit, suspension, recovery details or custom fields. Fields left out stay as they are. A new password is the one the person gives on connect's Accounts page under the account, sent with set_password and forgotten after. |
 | `google-admin::groups::aliases::add` | writes | Adds an alias to a group: another address that delivers to it. |
 | `google-admin::groups::create` | writes | Creates a group with its own email address. |
 | `google-admin::groups::delete` | writes | Deletes a group. Its members stay; the group's address stops. |

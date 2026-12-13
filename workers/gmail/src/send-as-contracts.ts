@@ -103,19 +103,17 @@ export const getSmime = defineFunction({
 export const insertSmime = defineFunction({
   ...writes,
   description:
-    "Adds an S/MIME certificate with its private key to a send-as address, so Gmail can sign and decrypt with it.",
+    "Adds an S/MIME certificate with its private key to a send-as address, so Gmail can sign and decrypt with it. The .p12 file, and its password if it has one, are what the person gives on connect's Accounts page under the account; connect puts them in the upload and forgets them after it. Until they are given it fails with RequestRefused saying so.",
   error: Failure,
   id: "gmail::send-as::smime::insert",
   input: Schema.Struct({
     ...alias,
-    encryptedKeyPassword: opt(
-      Schema.String.annotate({
-        description: "The key's password, if it has one.",
+    key_has_password: opt(
+      Schema.Boolean.annotate({
+        description:
+          "The .p12 file has a password, which the person gave too; false unless given.",
       })
     ),
-    pkcs12: Schema.String.annotate({
-      description: "The certificate and key as PKCS#12, base64url.",
-    }),
   }),
   output: SmimeInfo,
 });

@@ -7,42 +7,59 @@ import { defineService, suites } from "connect/service";
 
 const scope = (name: string) => `https://www.googleapis.com/auth/${name}`;
 
-export const service = defineService(
-  suites.google({
-    base_url: "https://admin.googleapis.com",
-    id: "google-admin",
-    name: "Google Admin",
-    // Left unticked on connect's page: only an administrator's account can use it.
-    opt_in: true,
-    // The narrowest scope that covers each resource's reads and writes, per the scopes Google
-    // lists on each method (https://developers.google.com/workspace/admin/directory/v1/guides/authorizing,
-    // …/reports/v1/guides/authorizing, …/data-transfer/v1/guides/authorizing). Changing this list
-    // makes every account with Admin turned on sign in again.
-    scopes: [
-      // users, their aliases and photos, undelete, make-admin, create-guest
-      scope("admin.directory.user"),
-      // sign-out, tokens, app-specific passwords, verification codes, two-step verification
-      scope("admin.directory.user.security"),
-      // groups, their aliases and members
-      scope("admin.directory.group"),
-      scope("admin.directory.orgunit"),
-      // domains and domain aliases
-      scope("admin.directory.domain"),
-      // roles, role assignments, privileges
-      scope("admin.directory.rolemanagement"),
-      scope("admin.directory.userschema"),
-      scope("admin.directory.customer"),
-      // ChromeOS devices and their commands
-      scope("admin.directory.device.chromeos"),
-      // mobile devices: device.mobile.action does not cover delete
-      scope("admin.directory.device.mobile"),
-      // printers, print servers, printer models
-      scope("admin.chrome.printers"),
-      // buildings, calendar resources, features
-      scope("admin.directory.resource.calendar"),
-      scope("admin.reports.audit.readonly"),
-      scope("admin.reports.usage.readonly"),
-      scope("admin.datatransfer"),
+const google = suites.google({
+  base_url: "https://admin.googleapis.com",
+  id: "google-admin",
+  name: "Google Admin",
+  // Left unticked on connect's page: only an administrator's account can use it.
+  opt_in: true,
+  // The narrowest scope that covers each resource's reads and writes, per the scopes Google
+  // lists on each method (https://developers.google.com/workspace/admin/directory/v1/guides/authorizing,
+  // …/reports/v1/guides/authorizing, …/data-transfer/v1/guides/authorizing). Changing this list
+  // makes every account with Admin turned on sign in again.
+  scopes: [
+    // users, their aliases and photos, undelete, make-admin, create-guest
+    scope("admin.directory.user"),
+    // sign-out, tokens, app-specific passwords, verification codes, two-step verification
+    scope("admin.directory.user.security"),
+    // groups, their aliases and members
+    scope("admin.directory.group"),
+    scope("admin.directory.orgunit"),
+    // domains and domain aliases
+    scope("admin.directory.domain"),
+    // roles, role assignments, privileges
+    scope("admin.directory.rolemanagement"),
+    scope("admin.directory.userschema"),
+    scope("admin.directory.customer"),
+    // ChromeOS devices and their commands
+    scope("admin.directory.device.chromeos"),
+    // mobile devices: device.mobile.action does not cover delete
+    scope("admin.directory.device.mobile"),
+    // printers, print servers, printer models
+    scope("admin.chrome.printers"),
+    // buildings, calendar resources, features
+    scope("admin.directory.resource.calendar"),
+    scope("admin.reports.audit.readonly"),
+    scope("admin.reports.usage.readonly"),
+    scope("admin.datatransfer"),
+  ],
+});
+
+export const service = defineService({
+  ...google,
+  api: {
+    ...google.api,
+    // A user's password: the person gives it on connect's Accounts page under the account, and
+    // connect puts it in the one request that creates or changes the user, then forgets it. No
+    // caller, and no function input, sees it.
+    inputs: [
+      {
+        kind: "text",
+        label: "The password to give the user you create or change next",
+        name: "user-password",
+        once: true,
+        paths: ["/admin/directory/v1/users", "/admin/directory/v1/users/{key}"],
+      },
     ],
-  })
-);
+  },
+});
