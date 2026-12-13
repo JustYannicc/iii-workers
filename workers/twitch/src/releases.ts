@@ -38,7 +38,7 @@ export const cameOut = (video: Video) =>
  * newer walk to show it ended, up to release_cache_seconds (`keptMs`) on, so its slack covers
  * that too: a caller asking since its last call does not lose it.
  */
-const countsFrom = (video: Video, from: number, keptMs: number) =>
+export const countsFrom = (video: Video, from: number, keptMs: number) =>
   cameOut(video) +
     (video.type === "archive" ? RECORDING_MS + keptMs : LISTED_LATE_MS) >=
   from;
@@ -64,6 +64,8 @@ export const Walk = Schema.Struct({
   /** Every video read that may count from `from` on, once each, whatever its kind. */
   videos: Schema.Array(Video),
   channels: Schema.Int,
+  /** How many channels the person follows, when Twitch said; absent from walks kept before. */
+  followed: Schema.optionalKey(Schema.Int),
   requests: Schema.Int,
   /** Channels Twitch refused (4xx other than its limit), left out: none of their videos show. */
   skipped: Schema.Int,
@@ -118,7 +120,7 @@ const read = (who: Who, page: string | null, from: number, under: string) =>
       ],
       { concurrency: Math.min(2, concurrent_requests) }
     );
-    const { channels } = followed;
+    const { channels, total } = followed;
     const types = new Set<string>(release_video_types);
     // Asking per kind keeps one kind's many videos from pushing another's out of the page. Past
     // broadcasts are always asked on their own: Twitch lists one from when it started, so the
@@ -167,7 +169,7 @@ const read = (who: Who, page: string | null, from: number, under: string) =>
           .map((video) => [video.id, video])
       ).values(),
     ];
-    return {
+    const walked = {
       at,
       channels: channels.length,
       from,
@@ -181,14 +183,21 @@ const read = (who: Who, page: string | null, from: number, under: string) =>
       user: who.userId,
       videos,
     } satisfies Walk;
+    return total === undefined ? walked : { ...walked, followed: total };
   });
 
 /**
  * The account's walk of the channels from `page` on: the one kept, when it is younger than
  * release_cache_seconds, was read for the same Twitch user under the same settings, and holds
  * what came out from `from` on; else a new one, kept. `fresh` says whether this call read it.
+ * `beforeReading` runs only when it is about to ask Twitch, and its failure stops the walk.
  */
-export const walk = (who: Who, page: string | null, from: number) =>
+export const walk = <E = never, R = never>(
+  who: Who,
+  page: string | null,
+  from: number,
+  beforeReading?: Effect.Effect<void, E, R>
+) =>
   Effect.gen(function* walking() {
     const current = yield* settings.get;
     const under = JSON.stringify([
@@ -208,6 +217,9 @@ export const walk = (who: Who, page: string | null, from: number) =>
       now - last.at < current.release_cache_seconds * 1000
     ) {
       return { fresh: false, walk: last };
+    }
+    if (beforeReading !== undefined) {
+      yield* beforeReading;
     }
     const read_ = yield* read(who, page, from, under);
     if (current.release_cache_seconds > 0) {

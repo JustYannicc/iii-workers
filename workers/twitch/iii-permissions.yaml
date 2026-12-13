@@ -17,6 +17,9 @@
 # turbo::buy, charity::donate, extensions::use) also refuse unless the person approved exactly
 # that call (package person-approval): the deployment puts them in approval-gate's always_ask.
 # What the person reads about such a call (<function>::describe) changes nothing.
+# The events are raised by this worker alone and observed, never called; their poll looks at the
+# followed channels on the worker's own clock, spending requests: agents may call neither. The
+# poll's reset clears what is due: a person's step after a record could not be read.
 # The twitch::watching::… functions are internal: agents reach them through watching::, whose own
 # permissions decide.
 #
@@ -26,6 +29,10 @@ version: 1
 
 rules:
   - "!twitch::on-config-change"
+  - "!twitch::on-live"
+  - "!twitch::on-past-broadcast"
+  - "!twitch::on-live::poll"
+  - "!twitch::on-live::poll::reset"
   - twitch::streams::followed
   - twitch::videos::list
   - twitch::channels::search

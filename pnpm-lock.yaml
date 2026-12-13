@@ -2083,6 +2083,9 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+      iii-effect-adapters:
+        specifier: workspace:*
+        version: link:../../packages/iii-effect-adapters
       person-approval:
         specifier: workspace:*
         version: link:../../packages/person-approval

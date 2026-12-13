@@ -38,3 +38,10 @@ export const holdUntil = (account: string | undefined, at: number) => {
   const key = account ?? "";
   nextRequest.set(key, Math.max(nextRequest.get(key) ?? 0, at));
 };
+
+/**
+ * Until when the account's requests are held, in milliseconds: its next turn, which after Twitch's
+ * limit is when Twitch said it resets. 0 when it never sent one.
+ */
+export const heldUntil = (account: string | undefined) =>
+  nextRequest.get(account ?? "") ?? 0;

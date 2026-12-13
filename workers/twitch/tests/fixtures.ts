@@ -41,6 +41,11 @@ export const SCOPES = [
 export const SETTINGS: Settings = {
   check_paid_subscriptions: true,
   concurrent_requests: 4,
+  event_attempts: 3,
+  events_account: "",
+  events_due_limit: 1000,
+  events_poll_minutes: 5,
+  events_raises_per_look: 25,
   pace_ms: 0,
   release_cache_seconds: 0,
   release_most_channels: 100,

@@ -6,7 +6,8 @@
 //    paid subscription; chat and clips (contracts-social.ts); blocks, chat colour and emotes
 //    (contracts-account.ts); a channel's schedule and the top categories; and what Twitch's app
 //    does that needs another route (contracts-refusals.ts, contracts-purchases.ts,
-//    contracts-site.ts), each refusing with the route that does it.
+//    contracts-site.ts), each refusing with the route that does it; and two events, a followed
+//    channel going live and its past broadcast becoming available (contracts-events.ts).
 // Every function that asks Twitch takes `account`, the name of a connected Twitch account; the
 // default without it.
 import { Schema } from "effect";
@@ -30,6 +31,7 @@ export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export { NotOffered, NotPossible, ServiceFailed } from "watching/backend";
 export { SignInRequired } from "connect/contracts";
 export { Stream, Video } from "./shapes.ts";
+export { Happened, onLive, onPastBroadcast } from "./contracts-events.ts";
 export {
   Clip,
   createClip,
