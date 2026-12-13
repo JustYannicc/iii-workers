@@ -1,4 +1,5 @@
-// Keeps every function's input and output out of the engine's traces, whatever the environment says.
+// The SDK copies every function's input and output into the engine's traces; Todoist's answers are
+// a person's tasks, so payloads stay out of them.
 import "iii-effect/private";
 import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
@@ -25,10 +26,6 @@ import {
   reopenTaskLive,
   updateTaskLive,
 } from "./tasks.ts";
-
-// The SDK copies every function's input and output into the engine's traces; Todoist's answers are
-// a person's tasks, so payloads stay out of them.
-process.env.III_DISABLE_TRACE_PAYLOADS ??= "1";
 
 const worker = layer({
   description:
