@@ -1,0 +1,5 @@
+{
+  "exits": [
+    {"id":"reader::read","to":"readOnly","why":"reads a link and returns its text; it keeps a copy of what it read as a cache and changes nothing else"}
+  ]
+}

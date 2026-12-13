@@ -28,7 +28,7 @@ await test("the baseline admits the writes it lists, in either list, and only sh
   );
   assert.match(
     baselineProblems([], ["shop::a"])[0] ?? "",
-    /shop::a is listed in scripts\/on-behalf-baseline\.json but is marked now, or gone\. Fix: node scripts\/on-behalf-baseline\.ts/u
+    /shop::a is listed in scripts\/on-behalf\/shop\.json but is marked now, or gone\. Fix: node scripts\/on-behalf-baseline\.ts/u
   );
   assert.deepEqual(
     goneWorkers(
@@ -36,7 +36,7 @@ await test("the baseline admits the writes it lists, in either list, and only sh
       ["shop"]
     ),
     [
-      "scripts/on-behalf-baseline.json lists gone, which is no worker. Fix: node scripts/on-behalf-baseline.ts, which removes it",
+      "scripts/on-behalf/gone.json lists writes of gone, which is no worker. Fix: node scripts/on-behalf-baseline.ts, which removes it",
     ]
   );
 });
@@ -59,8 +59,8 @@ await test("the baseline may shrink and a backlog entry may move to sendsOrSpend
       sendsOrSpends: { other: { "other::pay": "pays" }, shop: {} },
     }),
     [
-      "other::pay was added to scripts/on-behalf-baseline.json (sendsOrSpends). Fix: mark it in its contract (onBehalf) instead; the list only shrinks",
-      "shop::new was added to scripts/on-behalf-baseline.json (backlog). Fix: mark it in its contract (onBehalf) instead; the list only shrinks",
+      "other::pay was added to scripts/on-behalf/other.json (sendsOrSpends). Fix: mark it in its contract (onBehalf) instead; the list only shrinks",
+      "shop::new was added to scripts/on-behalf/shop.json (backlog). Fix: mark it in its contract (onBehalf) instead; the list only shrinks",
     ]
   );
   // A send moved back into the backlog hides it: that is growth too.
@@ -126,7 +126,7 @@ await test("a write leaves the baseline by saying it sends, spends or acts; ever
   );
   assert.match(
     problems.find((problem) => problem.startsWith("shop::renamed")) ?? "",
-    /left scripts\/on-behalf-baseline\.json \(sendsOrSpends\) gone: renamed or deleted, without saying it sends, spends or acts and without a line added for it in this change/u
+    /left scripts\/on-behalf\/shop\.json \(sendsOrSpends\) gone: renamed or deleted, without saying it sends, spends or acts and without a line added for it in this change/u
   );
   // Every write that left is printed with how; a refusing spend says so.
   assert.equal(left.length, 8);
@@ -200,7 +200,7 @@ await test("only a line this change adds counts: one declared earlier, or ahead 
   const early = exitsSince(base, base, marks, added([line]));
   assert.match(
     early.problems[0] ?? "",
-    /gains a line for shop::comment, which did not leave scripts\/on-behalf-baseline\.json in this change/u
+    /scripts\/on-behalf\/shop\.json gains an exits line for shop::comment, which did not leave its list in this change/u
   );
   // The later change that makes the exit, the line already in its base, is not let through by it.
   const later = exitsSince(base, empty, marks, { base: [line], head: [line] });
@@ -233,13 +233,13 @@ await test("the exits file only grows: a removed or changed line fails, an added
   );
   assert.match(
     removedExits(before, [])[0] ?? "",
-    /scripts\/on-behalf-exits\.json no longer has the line for shop::tidy \(to nobody_else\)\. Fix: put it back/u
+    /scripts\/on-behalf\/shop\.json no longer has the exits line for shop::tidy \(to nobody_else\)\. Fix: put it back/u
   );
   assert.match(
     removedExits(before, [
       { id: "shop::tidy", to: "nobody_else", why: "changed" },
     ])[0] ?? "",
-    /scripts\/on-behalf-exits\.json changed the line for shop::tidy/u
+    /scripts\/on-behalf\/shop\.json changed the exits line for shop::tidy/u
   );
   assert.deepEqual(
     addedExits(before, [...before, { id: "shop::x", to: "deleted", why: "y" }]),
@@ -259,6 +259,6 @@ await test("an edited exits line is reported once, as changed, not also as a lin
     removedExits([was], [edited]).map((problem) =>
       problem.slice(0, problem.indexOf(" (to"))
     ),
-    ["scripts/on-behalf-exits.json changed the line for shop::tidy"]
+    ["scripts/on-behalf/shop.json changed the exits line for shop::tidy"]
   );
 });

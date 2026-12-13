@@ -1,0 +1,39 @@
+{
+  "sendsOrSpends": {
+    "zoho-people::approvals::decide": "answers someone's request; they are told",
+    "zoho-people::attendance-entries::create": "an attendance record the employer sees",
+    "zoho-people::attendance-entries::delete": "deletes an attendance record the employer sees",
+    "zoho-people::attendance-entries::update": "changes an attendance record the employer sees",
+    "zoho-people::attendance::break-end": "Unsure: attendance the employer sees",
+    "zoho-people::attendance::break-start": "Unsure: attendance the employer sees",
+    "zoho-people::attendance::check-in": "Unsure: attendance the employer sees",
+    "zoho-people::attendance::check-out": "Unsure: attendance the employer sees",
+    "zoho-people::attendance::regularize": "a request that goes to the person's approver",
+    "zoho-people::comp-off::cancel": "withdraws a request the approver sees",
+    "zoho-people::comp-off::create": "a request that goes to the person's approver",
+    "zoho-people::leave-grants::cancel": "withdraws a request the approver sees",
+    "zoho-people::leave-grants::create": "Unsure: a request for extra leave that goes to an approver",
+    "zoho-people::leave::cancel": "cancels leave the approver and team see",
+    "zoho-people::leave::cancel-days": "cancels days of leave the approver and team see",
+    "zoho-people::leave::create": "a request that goes to the person's approver",
+    "zoho-people::on-duty::cancel": "withdraws a request the approver sees",
+    "zoho-people::on-duty::create": "a request that goes to the person's approver",
+    "zoho-people::permissions::cancel": "withdraws a request the approver sees",
+    "zoho-people::permissions::create": "a request that goes to the person's approver",
+    "zoho-people::remote-work::cancel": "withdraws a request the approver sees",
+    "zoho-people::remote-work::create": "a request that goes to the person's approver",
+    "zoho-people::timesheets::create": "can send a timesheet to the person's approver",
+    "zoho-people::timesheets::decide": "answers someone's timesheet; they are told",
+    "zoho-people::timesheets::withdraw": "takes a timesheet back from the approver (refuses until its route is built)"
+  },
+  "backlog": [
+    "zoho-people::admin-settings::update",
+    "zoho-people::pages::sign-in",
+    "zoho-people::time-logs::create",
+    "zoho-people::time-logs::delete",
+    "zoho-people::time-logs::update",
+    "zoho-people::timers::pause",
+    "zoho-people::timers::resume",
+    "zoho-people::timers::start"
+  ]
+}

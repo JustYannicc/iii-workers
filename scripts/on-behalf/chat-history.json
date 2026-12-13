@@ -1,0 +1,23 @@
+{
+  "sendsOrSpends": {
+    "chat-history::continue": "Unsure: sends the person's next message as them, in the assistant's own account",
+    "chat-history::share": "makes a link anyone holding it can open"
+  },
+  "backlog": [
+    "chat-history::archive",
+    "chat-history::archive-all",
+    "chat-history::delete",
+    "chat-history::delete-all",
+    "chat-history::embed",
+    "chat-history::forget",
+    "chat-history::forget-all",
+    "chat-history::import",
+    "chat-history::ingest::add",
+    "chat-history::ingest::begin",
+    "chat-history::ingest::finish",
+    "chat-history::move",
+    "chat-history::rename",
+    "chat-history::unarchive",
+    "chat-history::unshare"
+  ]
+}

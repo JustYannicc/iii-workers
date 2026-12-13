@@ -1,0 +1,12 @@
+{
+  "sendsOrSpends": {
+    "luma::events::cancel": "cancels an event; every guest is told",
+    "luma::guests::add": "puts people on an event's guest list"
+  },
+  "backlog": [
+    "luma::account::change",
+    "luma::watch::add",
+    "luma::watch::check",
+    "luma::watch::remove"
+  ]
+}

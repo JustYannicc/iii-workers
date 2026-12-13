@@ -1,0 +1,12 @@
+{
+  "exits": [
+    {"id":"watching::history::record","to":"nobody_else","why":"records a play in the person's own watch history in the engine"},
+    {"id":"watching::history::correct","to":"nobody_else","why":"corrects a play in the person's own watch history in the engine"},
+    {"id":"watching::history::forget","to":"nobody_else","why":"forgets a play in the person's own watch history in the engine"},
+    {"id":"watching::history::import","to":"nobody_else","why":"reads a service's history into the person's own watch history in the engine"},
+    {"id":"watching::list-items::add","to":"nobody_else","why":"puts an item on one of the person's own lists through its service's backend"},
+    {"id":"watching::list-items::remove","to":"nobody_else","why":"takes an item off one of the person's own lists through its service's backend"},
+    {"id":"watching::progress::set","to":"nobody_else","why":"sets where the person stands in an item, their own state, through its service's backend"},
+    {"id":"watching::watched::set","to":"nobody_else","why":"marks an item watched or not, the person's own state, through its service's backend"}
+  ]
+}

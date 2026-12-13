@@ -1,0 +1,19 @@
+{
+  "backlog": [
+    "spotify::playback::next",
+    "spotify::playback::pause",
+    "spotify::playback::play",
+    "spotify::playback::previous",
+    "spotify::playback::repeat",
+    "spotify::playback::shuffle",
+    "spotify::playback::transfer",
+    "spotify::playback::volume",
+    "spotify::playlist-items::add",
+    "spotify::playlist-items::remove",
+    "spotify::playlist-items::reorder",
+    "spotify::playlist-items::replace",
+    "spotify::playlists::create",
+    "spotify::playlists::remove",
+    "spotify::queue::add"
+  ]
+}

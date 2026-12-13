@@ -1,0 +1,5 @@
+{
+  "exits": [
+    {"id":"sbb::easyride::check-out","to":"nobody_else","why":"Ends the person's own EasyRide trip, which stops its fare; it charges nothing new and reaches nobody else. It refuses, as only the SBB app on the person's phone can do it."}
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "sendsOrSpends": {
+    "google-meet::chat::send": "sends a message to the call",
+    "google-meet::conferences::join": "Unsure: joins a call as the person, seen by everyone in it",
+    "google-meet::live-streams::start": "streams the call to an audience",
+    "google-meet::members::create": "adds a person to a space by email",
+    "google-meet::participants::admit": "lets people into the call, who are told (refuses until its route is built)",
+    "google-meet::participants::mute": "Unsure: mutes someone in the call, who sees it",
+    "google-meet::participants::remove": "removes someone from the call",
+    "google-meet::polls::create": "puts a poll to the call",
+    "google-meet::recordings::start": "Unsure: everyone in the call is told it is recorded (refuses until its route is built)",
+    "google-meet::spaces::end-conference": "ends the call for everyone in it"
+  },
+  "backlog": [
+    "google-meet::breakout-rooms::set",
+    "google-meet::conferences::leave",
+    "google-meet::members::batch-update",
+    "google-meet::members::delete",
+    "google-meet::members::update",
+    "google-meet::recordings::stop",
+    "google-meet::spaces::create",
+    "google-meet::spaces::update"
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "sendsOrSpends": {
+    "google-photos::albums::add-items": "Unsure: an album may be shared, so its members see what is added",
+    "google-photos::prints::order": "orders prints, which costs money",
+    "google-photos::shared-albums::join": "Unsure: the album's owner and members see the person join (refuses until its route is built)",
+    "google-photos::sharing::share": "shares photos or an album"
+  },
+  "backlog": [
+    "google-photos::albums::add-enrichment",
+    "google-photos::albums::create",
+    "google-photos::albums::delete",
+    "google-photos::albums::remove-items",
+    "google-photos::albums::update",
+    "google-photos::creations::create",
+    "google-photos::library-items::update",
+    "google-photos::library-items::upload",
+    "google-photos::library::edit",
+    "google-photos::library::trash",
+    "google-photos::library::update",
+    "google-photos::my-albums::update",
+    "google-photos::sessions::create",
+    "google-photos::sessions::delete",
+    "google-photos::settings::update",
+    "google-photos::shared-albums::leave"
+  ]
+}

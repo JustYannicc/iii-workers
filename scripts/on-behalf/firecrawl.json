@@ -1,0 +1,8 @@
+{
+  "sendsOrSpends": {
+    "firecrawl::crawl": "Unsure: every page crawled costs a Firecrawl credit"
+  },
+  "backlog": [
+    "firecrawl::crawl::cancel"
+  ]
+}

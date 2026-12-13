@@ -1,0 +1,30 @@
+{
+  "sendsOrSpends": {
+    "google-forms::forms::send": "sends the form to people",
+    "google-forms::forms::set-publish-settings": "Unsure: publishes the form to respondents",
+    "google-forms::forms::share": "shares the form"
+  },
+  "backlog": [
+    "google-forms::forms::batch-update",
+    "google-forms::forms::copy",
+    "google-forms::forms::create",
+    "google-forms::forms::rename",
+    "google-forms::forms::set-closed-message",
+    "google-forms::forms::set-response-options",
+    "google-forms::forms::set-settings",
+    "google-forms::forms::set-theme",
+    "google-forms::forms::trash",
+    "google-forms::forms::update",
+    "google-forms::items::delete",
+    "google-forms::items::move",
+    "google-forms::notifications::set-email",
+    "google-forms::questions::create",
+    "google-forms::questions::create-file-upload",
+    "google-forms::questions::set-validation",
+    "google-forms::responses::delete",
+    "google-forms::responses::link-sheet",
+    "google-forms::watches::create",
+    "google-forms::watches::delete",
+    "google-forms::watches::renew"
+  ]
+}

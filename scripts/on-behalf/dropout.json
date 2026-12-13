@@ -1,0 +1,8 @@
+{
+  "exits": [
+    {"id":"dropout::watching::list-items::add","to":"nobody_else","why":"puts an item on one of the person's own lists in the service; what the service shows others is the person's own privacy setting there"},
+    {"id":"dropout::watching::list-items::remove","to":"nobody_else","why":"takes an item off one of the person's own lists in the service"},
+    {"id":"dropout::watching::progress::set","to":"nobody_else","why":"sets where the person stands in an item, their own state in the service"},
+    {"id":"dropout::watching::watched::set","to":"nobody_else","why":"marks an item watched or not, the person's own state in the service"}
+  ]
+}

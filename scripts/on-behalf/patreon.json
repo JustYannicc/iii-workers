@@ -1,0 +1,10 @@
+{
+  "exits": [
+    {"id":"patreon::watching::list-items::add","to":"nobody_else","why":"puts an item on one of the person's own lists in the service; what the service shows others is the person's own privacy setting there"},
+    {"id":"patreon::watching::list-items::remove","to":"nobody_else","why":"takes an item off one of the person's own lists in the service"},
+    {"id":"patreon::watching::progress::set","to":"nobody_else","why":"sets where the person stands in an item, their own state in the service"},
+    {"id":"patreon::watching::watched::set","to":"nobody_else","why":"marks an item watched or not, the person's own state in the service"},
+    {"id":"patreon::memberships::check","to":"nobody_else","why":"It writes the worker's own record in state and raises the worker's own event; it reaches nobody else and costs nothing."},
+    {"id":"patreon::notification-settings::update","to":"nobody_else","why":"It changes only the person's own notification settings; it reaches nobody else and costs nothing."}
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "sendsOrSpends": {
+    "gitlab::api": "any request as the account, so it can send or change anything the account can",
+    "gitlab::issue::close": "a status change the issue's participants are notified of",
+    "gitlab::issue::comment": "a post on a shared tracker; its participants are notified",
+    "gitlab::issue::create": "a post on a shared tracker; its participants are notified",
+    "gitlab::issue::edit": "Unsure: an edit the issue's participants are notified of",
+    "gitlab::job::cancel": "Unsure: stops a job others see",
+    "gitlab::job::play": "runs a manual job, which can deploy or notify",
+    "gitlab::job::retry": "runs a job again, which can deploy or notify",
+    "gitlab::mr::approve": "an approval the merge request's author and reviewers are told of",
+    "gitlab::mr::comment": "a post on a shared tracker; its participants are notified",
+    "gitlab::mr::create": "a post on a shared tracker; its participants are notified",
+    "gitlab::mr::edit": "Unsure: an edit the merge request's participants are notified of",
+    "gitlab::mr::merge": "Unsure: merges into a shared branch in the person's name; participants are told",
+    "gitlab::mr::reply": "a post on a shared tracker; its participants are notified",
+    "gitlab::pipeline::cancel": "Unsure: stops a pipeline others see, which can stop a deploy",
+    "gitlab::pipeline::retry": "runs a pipeline's failed jobs again, which can deploy or notify",
+    "gitlab::pipeline::run": "runs a pipeline, which can deploy, notify and use CI minutes the namespace pays for",
+    "gitlab::repo::commit": "Unsure: a commit in the person's name in a shared repository"
+  },
+  "backlog": [
+    "gitlab::branch::create",
+    "gitlab::branch::delete",
+    "gitlab::job::terminal",
+    "gitlab::project::watch",
+    "gitlab::todo::done",
+    "gitlab::token::create",
+    "gitlab::upload::create",
+    "gitlab::user::password",
+    "gitlab::user::sign-in",
+    "gitlab::user::two-factor",
+    "gitlab::variable::delete",
+    "gitlab::variable::set"
+  ]
+}

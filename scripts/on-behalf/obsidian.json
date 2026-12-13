@@ -1,0 +1,16 @@
+{
+  "sendsOrSpends": {
+    "obsidian::sync::push": "Unsure: a device's edits land in a vault others may share"
+  },
+  "backlog": [
+    "obsidian::append",
+    "obsidian::conflicts::resolve",
+    "obsidian::create",
+    "obsidian::daily::append",
+    "obsidian::delete",
+    "obsidian::edit",
+    "obsidian::move",
+    "obsidian::restore",
+    "obsidian::sync::hello"
+  ]
+}
