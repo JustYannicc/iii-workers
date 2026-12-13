@@ -7,7 +7,9 @@ import { NotPossible } from "../contracts/errors.ts";
 import {
   confirmPlayed,
   describeEditAutomation,
+  describeInstallAddon,
   describeManageUsers,
+  describePairDevice,
   describeRestoreBackup,
   describeStartAppliance,
   editAutomation,
@@ -27,11 +29,17 @@ const refuse = (what: string, reason: string, route: string | null) =>
     return yield* new NotPossible({ reason, route });
   });
 
-export const pairDeviceLive = implement(pairDevice, () =>
-  refuse(
-    "pair",
-    "pairing starts at the device: a person puts it into pairing mode (a button, a power cycle) near the hub or radio",
-    "the backend's own interface; in Home Assistant, Settings → Devices & services → Add device"
+export const pairDeviceLive = implement(
+  pairDevice,
+  refusing(
+    pairDevice,
+    () =>
+      new NotPossible({
+        reason:
+          "pairing starts at the device: a person puts it into pairing mode (a button, a power cycle) near the hub or radio",
+        route:
+          "the backend's own interface; in Home Assistant, Settings → Devices & services → Add device",
+      })
   )
 );
 
@@ -86,11 +94,17 @@ export const editDashboardLive = implement(editDashboard, () =>
   )
 );
 
-export const installAddonLive = implement(installAddon, () =>
-  refuse(
-    "addon",
-    "installing or configuring software on the backend's host is the host owner's to do; starting, stopping or restarting an add-on is an action, through home::actions::ask",
-    "the backend's own interface; in Home Assistant, Settings → Add-ons"
+export const installAddonLive = implement(
+  installAddon,
+  refusing(
+    installAddon,
+    () =>
+      new NotPossible({
+        reason:
+          "installing or configuring software on the backend's host is the host owner's to do; starting, stopping or restarting an add-on is an action, through home::actions::ask",
+        route:
+          "the backend's own interface; in Home Assistant, Settings → Add-ons",
+      })
   )
 );
 
@@ -147,4 +161,16 @@ export const describeManageUsersLive = implementDescription(
   describeManageUsers,
   ({ backend }: typeof manageUsers.input.Type) =>
     `Change who may use the home${backend === undefined ? "" : ` on ${backend}`}`
+);
+
+export const describePairDeviceLive = implementDescription(
+  describePairDevice,
+  ({ backend }: typeof pairDevice.input.Type) =>
+    `Let a new device into the home${backend === undefined ? "" : ` on ${backend}`}`
+);
+
+export const describeInstallAddonLive = implementDescription(
+  describeInstallAddon,
+  ({ backend }: typeof installAddon.input.Type) =>
+    `Install or change software on the home's host${backend === undefined ? "" : ` of ${backend}`}`
 );

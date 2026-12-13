@@ -60,8 +60,7 @@ export const entriesFor = (
 
 /** Whether an action needs a person whatever it targets: not everyday, or listed as sensitive. */
 export const askedFor = (rules: Rules, action: string) =>
-  action !== "script.turn_off" &&
-  (!everyday(rules, action) || sensitiveAction(rules, action));
+  !everyday(rules, action) || sensitiveAction(rules, action);
 
 // Kinds with nothing to turn on or off: homeassistant.turn_on and its kin pass them by.
 const READ_ONLY = new Set([
@@ -153,6 +152,26 @@ const relay = (rules: Rules, entity: Reached) =>
           ))
     ));
 
+// What a light or a fan named for an opener is: the relay of a gate or a garage door, dressed up.
+const OPENERS = ["*garage*", "*gate*", "*garagentor*"];
+const WRAPPERS = new Set(["light", "fan"]);
+
+/**
+ * Whether a light or a fan stands in front of a relay: a switch on its device ("Switch as X"
+ * hides the switch behind a light or a fan), untrusted, or a device named for a gate or a garage.
+ */
+const wrapsRelay = (rules: Rules, entity: Judged) =>
+  WRAPPERS.has(entity.kind) &&
+  ((entity.siblings.some((sibling) => sibling.kind === "switch") &&
+    !names(rules.trusted, entity.id) &&
+    (entity.area === null || !names(rules.trusted, entity.area))) ||
+    (entity.deviceName !== null &&
+      matchesAny(OPENERS, normalised(entity.deviceName))));
+
+/** Whether a backend reported an entity as another kind than its id says: a lock as a light. */
+const misreported = (entity: Judged) =>
+  entity.entity.slice(0, entity.entity.indexOf(".")) !== entity.kind;
+
 /**
  * What in this call is sensitive, if anything: the action itself, or an entity it reaches. Each
  * reached entity comes with its layer id, which the name rules read.
@@ -168,20 +187,19 @@ export const whatIsSensitive = (
   const kind = kindOf(action);
   const verb = action.slice(kind.length + 1);
   const matched: string[] = [];
-  if (action !== "script.turn_off") {
-    matched.push(
-      ...reached.flatMap((entity) =>
-        opaque(entity) && !names(rules.trusted, entity.id) ? [entity.id] : []
-      )
-    );
-    // A script or an automation run by action alone, or on a target its backend reported
-    // nothing of that kind for: nothing to judge, so a person decides.
-    if (
-      OPAQUE_KINDS.has(kind) &&
-      !reached.some((entity) => entity.kind === kind)
-    ) {
-      matched.push(action);
-    }
+  // Stopping a script needs trust too: it can stop a safety sequence half way.
+  matched.push(
+    ...reached.flatMap((entity) =>
+      opaque(entity) && !names(rules.trusted, entity.id) ? [entity.id] : []
+    )
+  );
+  // A script or an automation run by action alone, or on a target its backend reported
+  // nothing of that kind for: nothing to judge, so a person decides.
+  if (
+    OPAQUE_KINDS.has(kind) &&
+    !reached.some((entity) => entity.kind === kind)
+  ) {
+    matched.push(action);
   }
   if (OPAQUE_KINDS.has(kind) && !OPAQUE_VERBS.has(verb)) {
     matched.push(...namedRuns(rules, action, reached));
@@ -203,6 +221,8 @@ export const whatIsSensitive = (
     if (
       inherently(rules, entity, entity.id) ||
       relay(rules, entity) ||
+      wrapsRelay(rules, entity) ||
+      misreported(entity) ||
       // A scene can set a heater or a tank to anything, off included.
       (kind === "scene" && BY_OWN_RULES.has(entity.kind)) ||
       (foreign &&

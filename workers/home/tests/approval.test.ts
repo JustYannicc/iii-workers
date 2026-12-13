@@ -23,7 +23,7 @@ const HARNESS = { worker: "harness" };
 
 const unlock = {
   action: "lock.unlock",
-  data: { code: "pin-zxq" },
+  data: { note: "pin-zxq" },
   target: { entities: ["fake:lock.front_door"] },
 };
 
@@ -62,9 +62,27 @@ await test("ask runs nothing and says, in words, what a person would allow", asy
   const asked = await quoted(run);
   assert.equal(
     asked.words,
-    'lock.unlock on fake:lock.front_door, with code "pin-zxq"'
+    'lock.unlock on fake:lock.front_door (Front door, in fake:hallway), with note "pin-zxq"'
   );
   assert.equal(fake.acted.length, 0);
+});
+
+await test("a call carrying a code is refused before any quote: the backend keeps codes", async () => {
+  const { fake, run } = setup();
+  const keys = ["code", "CODE", "pin", "alarm_code", "door_pin", "passcode"];
+  const asked = await Promise.all(
+    keys.map(
+      async (key) =>
+        await run(call(askAction, { ...unlock, data: { [key]: "pin-zxq" } }))
+    )
+  );
+  assert.deepEqual(
+    asked.map((result) =>
+      result._tag === "Failure" ? result.failure._tag : "quoted"
+    ),
+    keys.map(() => "Refused")
+  );
+  assert.deepEqual(fake.acted, []);
 });
 
 await test("a person's allow of exactly this call runs it, once", async () => {
@@ -76,7 +94,7 @@ await test("a person's allow of exactly this call runs it, once", async () => {
   assert.deepEqual(fake.acted, [
     {
       action: "lock.unlock",
-      data: { code: "pin-zxq" },
+      data: { note: "pin-zxq" },
       target: { entities: ["lock.front_door"] },
     },
   ]);
@@ -199,7 +217,7 @@ await test("neither the data nor the target ids reach a wide event", async () =>
   const ran = await run(call(callSensitive, input, inSession));
   assert.ok(ran._tag === "Success");
   const logged = JSON.stringify(events);
-  // Neither the data (a door code) nor what it acts on reaches the engine's logs.
+  // Neither the data nor what it acts on reaches the engine's logs.
   assert.ok(!logged.includes("pin-zxq"));
   assert.ok(!logged.includes("front_door"));
 });

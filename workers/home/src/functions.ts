@@ -43,7 +43,9 @@ import {
 import {
   confirmPlayedLive,
   describeEditAutomationLive,
+  describeInstallAddonLive,
   describeManageUsersLive,
+  describePairDeviceLive,
   describeRestoreBackupLive,
   describeStartApplianceLive,
   editAutomationLive,
@@ -99,6 +101,8 @@ export const functions = Layer.mergeAll(
     describeStartApplianceLive,
     describeRestoreBackupLive,
     describeManageUsersLive,
+    describePairDeviceLive,
+    describeInstallAddonLive,
     onChangeLive,
     reportChangesLive
   ),

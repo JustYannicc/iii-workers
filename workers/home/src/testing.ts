@@ -19,6 +19,7 @@ import {
 import type { EvlogLogger, IIIWorker, Implementation } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { parseProviderId } from "./contracts/provider.ts";
 import { Change } from "./contracts/shapes.ts";
 import { functions } from "./functions.ts";
 import { HOME_PICTURES_BUCKET_DEFAULT, HomeMachine } from "./machine.ts";
@@ -100,6 +101,8 @@ export interface HomeOptions {
   readonly storage?: HomeTestStorage;
   /** The machine's HOME_PICTURES_BUCKET value, supplied through HomeMachine in tests. */
   readonly picturesBucket?: string;
+  /** The machine's HOME_BACKENDS: the providers' backends unless given. */
+  readonly backends?: readonly string[];
 }
 
 /**
@@ -116,6 +119,7 @@ export const withHomeOver = <R>(
     storage: suppliedStorage,
     picturesBucket = HOME_PICTURES_BUCKET_DEFAULT,
     workerName = manifest.name,
+    backends,
   }: HomeOptions = {}
 ) => {
   let failing = failRaises;
@@ -193,7 +197,17 @@ export const withHomeOver = <R>(
   setWhenPresent(options, "caller", caller);
   const worker = functions.pipe(
     Layer.provide(current),
-    Layer.provide(Layer.succeed(HomeMachine, { picturesBucket })),
+    Layer.provide(
+      Layer.succeed(HomeMachine, {
+        backends:
+          backends ??
+          ids.flatMap((id) => {
+            const parsed = parseProviderId(id);
+            return parsed === undefined ? [] : [parsed.backend];
+          }),
+        picturesBucket,
+      })
+    ),
     Layer.provideMerge(engine.pipe(Layer.provide(provide))),
     Layer.provideMerge(testLayer(options))
   );

@@ -19,6 +19,7 @@ import type { State } from "../contracts/shapes.ts";
 import { countsOf, kindOfId, text } from "../model.ts";
 import { keptCall, offerCall, store, TOTAL } from "../quotes.ts";
 import { pageOf } from "../router.ts";
+import type { Judged } from "../sensitive.ts";
 import {
   everyState,
   guardSensitive,
@@ -95,10 +96,42 @@ export const callActionLive = implement(callAction, (input) =>
   })
 );
 
-/** What a call does, in the words a person allows: the action, what it acts on, the data's keys. */
-const wordsOf = (input: ActionInput) => {
+// A code (a lock's, an alarm's) goes into no quote and no approval record: the backend keeps it.
+const CODE_KEY = /^(?:code|pin|passcode|password)$|_(?:code|pin)$/iu;
+
+/** Refuses a call that carries a code: the quote and the gate's record would keep it. */
+const refuseCodes = (input: ActionInput) =>
+  Object.keys(input.data ?? {}).some((key) => CODE_KEY.test(key))
+    ? Effect.fail(
+        new Refused({
+          reason:
+            "a code is never kept in a quote or a person's approval: set the default code of the lock or alarm in its backend (in Home Assistant, the entity's settings) and ask without it",
+        })
+      )
+    : Effect.void;
+
+/** An entity as the person knows it: its name and area beside its id, which stays the binding part. */
+const known = (reached: readonly Judged[]) => (id: string) => {
+  const entity = reached.find((each) => each.id === id);
+  if (entity === undefined) {
+    return id;
+  }
+  const facts = [
+    ...(entity.name !== null && entity.name !== entity.entity
+      ? [entity.name]
+      : []),
+    ...(entity.area === null ? [] : [`in ${entity.area}`]),
+  ];
+  return facts.length === 0 ? id : `${id} (${facts.join(", ")})`;
+};
+
+/**
+ * What a call does, in the words a person allows: the action, what it acts on (with each entity's
+ * name and area, as its backend reported them when asked), and the data.
+ */
+const wordsOf = (input: ActionInput, reached: readonly Judged[]) => {
   const on = [
-    ...(input.target?.entities ?? []),
+    ...(input.target?.entities ?? []).map(known(reached)),
     ...(input.target?.devices ?? []).map((id) => `device ${id}`),
     ...(input.target?.areas ?? []).map((id) => `everything in ${id}`),
   ];
@@ -116,8 +149,9 @@ const wordsOf = (input: ActionInput) => {
 export const askActionLive = implement(askAction, (input) =>
   Effect.gen(function* ask() {
     yield* logAction(input, true);
+    yield* refuseCodes(input);
     // Whether it needs a person or not, the quote says what would run; nothing runs here.
-    const { matched } = yield* judge(
+    const { matched, reached } = yield* judge(
       input.action,
       input.target,
       input.backend,
@@ -127,7 +161,7 @@ export const askActionLive = implement(askAction, (input) =>
     const { expires, quote, words } = yield* offerCall(
       callSensitive,
       input,
-      wordsOf(input)
+      wordsOf(input, reached)
     );
     return { expires, matched, quote, words };
   })

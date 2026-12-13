@@ -5,6 +5,7 @@ import { CurrentInvocation, EvlogLogger, implement, raise } from "iii-effect";
 import { Refused } from "../contracts/errors.ts";
 import { onChange } from "../contracts/events.ts";
 import { reportChanges } from "../contracts/provider.ts";
+import { HomeMachine } from "../machine.ts";
 import { kindOfId, worthRaising } from "../model.ts";
 import { backends, changeIn } from "../router.ts";
 import { settings } from "../settings.ts";
@@ -23,7 +24,11 @@ export const reportChangesLive = implement(reportChanges, ({ changes }) =>
     const invocation = yield* CurrentInvocation;
     const backend = invocation?.caller?.worker ?? "";
     const known = yield* backends.pipe(Effect.orElseSucceed(() => []));
-    if (!known.some((each) => each.backend === backend)) {
+    const { backends: named } = yield* HomeMachine;
+    if (
+      !named.includes(backend) ||
+      !known.some((each) => each.backend === backend)
+    ) {
       return yield* new Refused({
         reason:
           "home::changes::report takes changes from a backend worker only",

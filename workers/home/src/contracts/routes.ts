@@ -21,17 +21,20 @@ const never = Schema.Struct({
   }),
 });
 
+/** Pairing lets a device into the home's network (`onBehalf: "acts_physically"`): it refuses first. */
 export const pairDevice = defineFunction({
+  approvalDescribe: describeId({ id: "home::devices::pair" }),
   description:
     "Pairing a new device. Always refuses with NotPossible: pairing starts at the device, and the backend's own interface takes it from there.",
-  error: NotPossible,
+  error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "home::devices::pair",
   input: Schema.Struct({
     backend: optional(BackendId, "The backend the device would join."),
   }),
-  // Adds a device to the person's own home and acts on nothing.
-  onBehalf: "nobody_else",
+  onBehalf: "acts_physically",
   output: never,
+  refuses:
+    "pairing starts at the device, and the backend's own interface takes it from there",
 });
 
 export const streamCamera = defineFunction({
@@ -103,17 +106,20 @@ export const editDashboard = defineFunction({
   output: never,
 });
 
+/** An add-on is software on the home's host, with the host's reach (`onBehalf: "acts_physically"`): it refuses first. */
 export const installAddon = defineFunction({
+  approvalDescribe: describeId({ id: "home::addons::install" }),
   description:
     "Installing, removing or configuring an add-on of the backend's host. Always refuses with NotPossible; starting, stopping or restarting one is an action, through home::actions::ask.",
-  error: NotPossible,
+  error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "home::addons::install",
   input: Schema.Struct({
     backend: optional(BackendId, "The backend whose host it is."),
   }),
-  // Software on the person's own host; starting one is an action, judged as one.
-  onBehalf: "nobody_else",
+  onBehalf: "acts_physically",
   output: never,
+  refuses:
+    "installing or configuring software on the backend's host is the host owner's to do",
 });
 
 /** Restoring replaces every automation and device setting (`onBehalf: "acts_physically"`): it refuses first, and keeps its describe line. */
@@ -149,6 +155,8 @@ export const manageUsers = defineFunction({
 
 /** What approval-gate would show the person deciding each of these, were a route built. */
 export const describeEditAutomation = describeContract(editAutomation);
+export const describePairDevice = describeContract(pairDevice);
+export const describeInstallAddon = describeContract(installAddon);
 export const describeStartAppliance = describeContract(startAppliance);
 export const describeRestoreBackup = describeContract(restoreBackup);
 export const describeManageUsers = describeContract(manageUsers);

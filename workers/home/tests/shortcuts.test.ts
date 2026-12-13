@@ -13,6 +13,7 @@ import {
   Change,
   control,
   listAutomations,
+  listBackends,
   listScenes,
   listVacuums,
   play,
@@ -246,6 +247,44 @@ await test("a report from a worker that serves no backend is refused and raises 
   assert.ok(result._tag === "Failure");
   assert.match(JSON.stringify(result.failure), /refused the call/u);
   assert.deepEqual(raised, []);
+});
+
+await test("a worker serving the contract that HOME_BACKENDS does not name is no backend", async () => {
+  const { fake, live } = fakeBackend("fake");
+  const { raised, run } = withHome([...live, relayLive], {
+    backends: [],
+    workerName: "fake",
+  });
+  const reported = await run(
+    call(relay, { changes: [changeOf("lock.door", "locked", "unlocked")] })
+  );
+  assert.ok(reported._tag === "Failure");
+  assert.deepEqual(raised, []);
+  const listed = await run(call(listBackends, {}));
+  assert.ok(listed._tag === "Success");
+  assert.deepEqual(
+    listed.success.backends.map(({ backend, reason, usable }) => [
+      backend,
+      usable,
+      reason,
+    ]),
+    [
+      [
+        "fake",
+        false,
+        "serves the backend contract, but HOME_BACKENDS does not name it",
+      ],
+    ]
+  );
+  // Never asked, never acted on.
+  const acted = await run(
+    call(callAction, {
+      action: "light.turn_on",
+      target: { entities: ["fake:light.ceiling"] },
+    })
+  );
+  assert.ok(acted._tag === "Failure");
+  assert.deepEqual(fake.acted, []);
 });
 
 await test("a report from no worker at all is refused: a backend is who calls", async () => {
