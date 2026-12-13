@@ -203,3 +203,57 @@ await test("a draft refuses, and every reason is given at once", () => {
   assert.match(reasons[0] ?? "", /draft/u);
   assert.match(reasons[1] ?? "", /does not rebase onto main/u);
 });
+
+/** A completed run of the `text` check. */
+const text = (conclusion: string, completedAt: string) => ({
+  completedAt,
+  conclusion,
+  name: "text",
+  status: "COMPLETED",
+});
+
+await test("a check that failed and then passed on the same head counts its newest run", () => {
+  const rerun = [
+    text("SUCCESS", "2026-12-13T10:00:00Z"),
+    text("FAILURE", "2026-12-13T10:05:00Z"),
+    text("SUCCESS", "2026-12-13T10:09:00Z"),
+  ];
+  assert.deepEqual(decide({ ...green, checks: [...green.checks, ...rerun] }), {
+    land: true,
+    ontoRed: undefined,
+  });
+  assert.deepEqual(
+    reasonsOf({
+      ...green,
+      checks: [
+        ...green.checks,
+        text("SUCCESS", "2026-12-13T10:00:00Z"),
+        text("FAILURE", "2026-12-13T10:05:00Z"),
+      ],
+    }),
+    ["checks that did not pass on its head: text"]
+  );
+});
+
+await test("a check re-running after it finished counts as still running", () => {
+  assert.deepEqual(
+    reasonsOf({
+      ...green,
+      checks: [
+        ...green.checks,
+        {
+          completedAt: "2026-12-13T10:00:00Z",
+          conclusion: "FAILURE",
+          name: "static",
+          status: "COMPLETED",
+        },
+        {
+          name: "static",
+          startedAt: "2026-12-13T10:01:00Z",
+          status: "IN_PROGRESS",
+        },
+      ],
+    }),
+    ["checks still running on its head: static"]
+  );
+});

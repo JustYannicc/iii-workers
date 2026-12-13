@@ -177,14 +177,26 @@ const main = (argv: readonly string[]): void => {
   if (decision.ontoRed !== undefined) {
     console.log(`Landing onto a red main: it fixes run ${decision.ontoRed}.`);
   }
-  run("gh", [
-    "pr",
-    "merge",
-    number,
-    "--rebase",
-    "--match-head-commit",
-    pull.headRefOid,
-  ]);
+  try {
+    run("gh", [
+      "pr",
+      "merge",
+      number,
+      "--rebase",
+      "--match-head-commit",
+      pull.headRefOid,
+    ]);
+  } catch (error) {
+    // Another merge can land between the proof and this one; GitHub then refuses with "Base branch
+    // was modified". Running again proves the merge on the new tip.
+    const said = error instanceof Error ? error.message : String(error);
+    console.error(
+      /base branch was modified/iu.test(said)
+        ? `#${number} did not land: main moved while it merged. Run pnpm land ${number} again.`
+        : `#${number} did not land: ${said}`
+    );
+    process.exit(1);
+  }
   const merged = run("gh", [
     "pr",
     "view",
