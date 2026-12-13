@@ -164,12 +164,9 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   const reloadHook = existsSync(path.join(dir, "src/settings.ts"))
     ? configChangeId(name)
     : undefined;
-  const sources = tsFiles(path.join(dir, "src")).map((file) =>
-    readFileSync(file, "utf-8")
-  );
   // A worker offering events with changes() serves `<event>::poll` behind each of them.
   const usesChanges = sources.some((file) =>
-    /from ["']iii-effect-adapters\/changes["']/u.test(file)
+    /from ["']iii-effect-adapters\/changes["']/u.test(file.text)
   );
   // Its own events, raised only through raise().
   const ownEvents = named
