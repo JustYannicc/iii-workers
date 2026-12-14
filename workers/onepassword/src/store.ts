@@ -2,6 +2,8 @@
 // The 1Password store as the functions see it: list vaults, and create, read and delete one
 // item. `src/sdk.ts` builds it over 1Password's SDK; tests build it over a map. Values
 // are `Redacted` from here on, so a stray log line prints `<redacted>`.
+import { setTimeout as pause } from "node:timers/promises";
+
 import { Context, Data, Effect, Layer, Option, Redacted } from "effect";
 
 /** Why a call to 1Password failed, as the functions answer it. Never the SDK's own message. */
@@ -17,6 +19,8 @@ export type FailureKind =
   /** The service account may not do this in that vault. */
   | "permission"
   | "rate_limited"
+  /** 1Password refused a write because another one changed the vault at the same moment. */
+  | "conflict"
   | "other";
 
 export class StoreFailed extends Data.TaggedError("StoreFailed")<{
@@ -105,6 +109,7 @@ const BY_PHRASE: readonly (readonly [FailureKind, readonly string[]])[] = [
   ["not_found", ["not found", "doesn't exist", "does not exist"]],
   ["permission", ["permission", "forbidden"]],
   ["rate_limited", ["rate limit"]],
+  ["conflict", ["data conflict"]],
 ];
 
 /**
@@ -132,8 +137,21 @@ export const classify = (error: Error): StoreFailed => {
   return new StoreFailed({ kind, ...cause });
 };
 
+/** How often a write that meets a conflict is tried, and the pause before the next try grows by. */
+export const CONFLICT_TRIES = 3;
+export const CONFLICT_PAUSE_MS = 250;
+
 /** A usable token, or why there is none. */
 export type TokenState = "present" | "token_missing" | "token_file_exposed";
+
+/** Waits for `pending` to finish, whatever its outcome: its failure is its own caller's. */
+const settled = async (pending: Promise<unknown>) => {
+  try {
+    await pending;
+  } catch {
+    // Reported to the write that failed; the next one only waits for it.
+  }
+};
 
 /**
  * The store over a port. `connect` makes the client (and signs in). It is asked again after a
@@ -167,6 +185,39 @@ export const storeOver = (
     }
     return await client;
   };
+  // 1Password refuses concurrent writes to one vault ("data conflict occurred on the server",
+  // measured with the SDK 0.5: three of four simultaneous creates failed). So this worker writes
+  // one at a time, and a write that still meets a conflict (another client writing the vault)
+  // is tried again, a little later each time.
+  let writing: Promise<unknown> = Promise.resolve();
+  const oneAtATime = async <A>(write: () => Promise<A>): Promise<A> => {
+    const previous = writing;
+    const run = (async () => {
+      await settled(previous);
+      return await write();
+    })();
+    writing = settled(run);
+    return await run;
+  };
+  const retryingConflicts = async <A>(
+    write: () => Promise<A>,
+    attempt = 1
+  ): Promise<A> => {
+    try {
+      return await write();
+    } catch (error) {
+      const failure = classify(
+        error instanceof Error ? error : new Error(String(error))
+      );
+      if (failure.kind !== "conflict" || attempt >= CONFLICT_TRIES) {
+        throw error;
+      }
+      await pause(attempt * CONFLICT_PAUSE_MS);
+      return await retryingConflicts(write, attempt + 1);
+    }
+  };
+  const writeOnce = async <A>(write: () => Promise<A>) =>
+    await oneAtATime(async () => await retryingConflicts(write));
   const use = <A>(f: (each: Port) => Promise<A>) =>
     Effect.tryPromise({
       // What a promise rejects with is not typed; anything but an Error becomes one.
@@ -188,7 +239,10 @@ export const storeOver = (
     create: ({ value, ...item }) =>
       use(
         async (each) =>
-          await each.create({ ...item, value: Redacted.value(value) })
+          await writeOnce(
+            async () =>
+              await each.create({ ...item, value: Redacted.value(value) })
+          )
       ),
     read: (vaultId, itemId) =>
       use(async (each) => await each.read(vaultId, itemId)).pipe(
@@ -199,7 +253,9 @@ export const storeOver = (
       ),
     remove: (vaultId, itemId) =>
       use(async (each) => {
-        await each.remove(vaultId, itemId);
+        await writeOnce(async () => {
+          await each.remove(vaultId, itemId);
+        });
       }),
     token: state,
     vaults: use(async (each) => await each.vaults()),

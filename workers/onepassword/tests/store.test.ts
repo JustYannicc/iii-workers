@@ -1,8 +1,9 @@
 // The store over a stand-in port: when it signs in again. A token 1Password refuses (revoked,
 // expired) is not kept, and a token that changed since the client signed in is used next call.
 import assert from "node:assert/strict";
+import { setTimeout as pause } from "node:timers/promises";
 
-import { Effect, Result } from "effect";
+import { Effect, Redacted, Result } from "effect";
 import { test } from "vitest";
 
 import { storeOver, StoreFailed } from "../src/store.ts";
@@ -68,4 +69,78 @@ test("a token that changed since the client signed in is used on the next call",
   assert.ok(Result.isSuccess(after));
   assert.equal(signIns, 2);
   assert.deepEqual(after.success, [{ id: "v2", title: "Secrets" }]);
+});
+
+/** A port that refuses a write while another is in flight, as 1Password does for one vault. */
+const conflictingPort = (outsideConflicts: { left: number }) => {
+  let inFlight = 0;
+  let made = 0;
+  const write = async <A>(done: () => A): Promise<A> => {
+    if (inFlight > 0 || outsideConflicts.left > 0) {
+      outsideConflicts.left = Math.max(0, outsideConflicts.left - 1);
+      throw new Error(
+        "data conflict occurred on the server: performing a vault operation"
+      );
+    }
+    inFlight += 1;
+    try {
+      await pause(20);
+      return done();
+    } finally {
+      inFlight -= 1;
+    }
+  };
+  const port: Port = {
+    create: async () =>
+      await write(() => {
+        made += 1;
+        return `i${made}`;
+      }),
+    read: async () => await Promise.resolve({ tags: [], value: undefined }),
+    remove: async () => {
+      await write(() => {});
+    },
+    vaults: async () => await Promise.resolve([]),
+  };
+  return port;
+};
+
+const createOne = async (store: ReturnType<typeof storeOver>, title: string) =>
+  await Effect.runPromise(
+    Effect.result(
+      store.create({
+        tags: [],
+        title,
+        value: Redacted.make("v"),
+        vaultId: "v1",
+      })
+    )
+  );
+
+test("simultaneous writes are made one at a time, so 1Password sees no conflict", async () => {
+  const port = conflictingPort({ left: 0 });
+  const store = storeOver(async () => await Promise.resolve(port));
+  const results = await Promise.all(
+    ["A", "B", "C", "D"].map(async (title) => await createOne(store, title))
+  );
+  assert.deepEqual(
+    results.map((result) => Result.isSuccess(result)),
+    [true, true, true, true]
+  );
+});
+
+test("a conflict from another writer is tried again, and given up after three tries", async () => {
+  const twice = { left: 2 };
+  const store = storeOver(
+    async () => await Promise.resolve(conflictingPort(twice))
+  );
+  assert.ok(Result.isSuccess(await createOne(store, "A")));
+  const always = { left: 99 };
+  const stuck = storeOver(
+    async () => await Promise.resolve(conflictingPort(always))
+  );
+  const failed = await createOne(stuck, "B");
+  assert.ok(Result.isFailure(failed));
+  assert.equal(failed.failure.kind, "conflict");
+  assert.equal(always.left, 99 - 3, "three tries, no more");
 });
