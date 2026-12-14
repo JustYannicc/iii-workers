@@ -30,10 +30,12 @@ import {
   suiteOf,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
+import { AnswerNamesTrusted, readAnswerJson } from "./answer-json.ts";
 import {
   identityBinding,
   manual,
   readCapped,
+  untrustedAnswer,
   urlOf,
   whoIs,
   withClientId,
@@ -44,6 +46,7 @@ import { Credentials } from "./credentials.ts";
 import { at, isNumber, textAt } from "./json-pointer.ts";
 import type { Json } from "./json-pointer.ts";
 import { collection } from "./records.ts";
+import { ownerOf } from "./service-owners.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 
@@ -95,9 +98,8 @@ export class PinSignIns extends Context.Service<PinSignIns, PinSignInsCalls>()(
 const refused = (kind: SignInFailed["kind"], reason: string) =>
   new SignInFailed({ kind, reason });
 
-const parseJson = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Json)
-);
+/** The longest wait between asks when the service says to slow down. */
+const MOST_WAIT_SECONDS = 60;
 
 /** Fills a template's {name} placeholders, each value URL-encoded. */
 const fill = (template: string, values: Readonly<Record<string, string>>) =>
@@ -105,7 +107,11 @@ const fill = (template: string, values: Readonly<Record<string, string>>) =>
     Object.hasOwn(values, name) ? encodeURIComponent(values[name] ?? "") : whole
   );
 
-/** One exchange with the service about the code: its status and its answer as JSON. */
+/**
+ * One exchange with the service about the code: its status, its answer as JSON (read as every
+ * service answer is; one connect cannot read with certainty fails the exchange), and how long it
+ * asks to be left alone.
+ */
 const exchange = Effect.fnUntraced(function* exchange(
   service: PinService,
   clientId: string,
@@ -136,8 +142,17 @@ const exchange = Effect.fnUntraced(function* exchange(
     (size) =>
       new AnswerTooLarge({ bytes: size, most: MOST_BYTES, service: service.id })
   );
+  const read = readAnswerJson(
+    bytes.toString("utf-8"),
+    Option.getOrUndefined(yield* AnswerNamesTrusted)
+  );
+  if ("unread" in read && read.unread === "untrusted") {
+    return yield* untrustedAnswer(service);
+  }
+  const after = Number(response.headers["retry-after"] ?? Number.NaN);
   return {
-    json: Option.getOrUndefined(parseJson(bytes.toString("utf-8"))),
+    json: "json" in read ? read.json : undefined,
+    retryAfter: Number.isFinite(after) && after > 0 ? after : undefined,
     status: response.status,
   };
 });
@@ -190,14 +205,21 @@ export const pinSignInsLive: Layer.Layer<
     ) {
       const suite = suiteOf(service);
       const name = suiteName(service);
-      // Every service of the suite signed in to the same way is turned on by this one sign-in.
-      const members = [
-        service,
-        ...(yield* membersOf(suite)).filter(
-          (member): member is PinService =>
-            isPin(member) && member.id !== service.id
-        ),
-      ];
+      // Every service of the suite that signs in the same way, and that the worker of the
+      // service the person started from owns, is turned on by this one sign-in. One another
+      // worker put in the suite stays off: nobody chose to give it the token.
+      const owner = yield* ownerOf(service.id);
+      const members: PinService[] = [service];
+      for (const member of yield* membersOf(suite)) {
+        if (
+          isPin(member) &&
+          member.id !== service.id &&
+          Option.isSome(owner) &&
+          Option.contains(yield* ownerOf(member.id), owner.value)
+        ) {
+          members.push(member);
+        }
+      }
       const asked = members.find((member) => member.identity !== undefined);
       const answer =
         asked === undefined
@@ -305,10 +327,10 @@ export const pinSignInsLive: Layer.Layer<
           "{id}",
           encodeURIComponent(pin.id)
         );
+        const every = auth.poll.every_seconds ?? POLL_SECONDS;
+        let pause = every;
         for (;;) {
-          yield* Effect.sleep(
-            `${auth.poll.every_seconds ?? POLL_SECONDS} seconds`
-          );
+          yield* Effect.sleep(`${pause} seconds`);
           const polled = yield* exchange(
             service,
             client,
@@ -327,7 +349,18 @@ export const pinSignInsLive: Layer.Layer<
           if (Option.isNone(polled)) {
             continue;
           }
-          const { json, status } = polled.value;
+          const { json, retryAfter, status } = polled.value;
+          // Asked to slow down: as long as the service says, else twice as long, up to a minute.
+          pause =
+            status === 429
+              ? Math.min(retryAfter ?? pause * 2, MOST_WAIT_SECONDS)
+              : every;
+          if (status === 401 || status === 403) {
+            return yield* refused(
+              "declined",
+              `${suiteName(service)} refused this sign-in. Start it again.`
+            );
+          }
           if (status === 404 || status === 410) {
             return yield* refused(
               "expired",
