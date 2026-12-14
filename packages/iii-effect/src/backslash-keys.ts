@@ -44,6 +44,12 @@ export const forceKeyGuard = (): void => {
 export const KEY_NOT_READABLE =
   "key not readable on this runtime: a payload whose object key cannot be read reliably on this runtime is refused (see iii-effect's key self-test)";
 
+/**
+ * Which keys the guard checks for a contract: every key (absent), only those its schemas read
+ * (`"read"`), or none, its caller checking each item it keeps with `unreadableKeyIn` (`"caller"`).
+ */
+export type KeyGuard = "read" | "caller";
+
 /** A JSON value, as the engine's client reads a payload. */
 export type Json = typeof Schema.Json.Type;
 
@@ -116,13 +122,27 @@ const firstSuspectKey = (root: Json): Option.Option<string> => {
  * payloads are not checked; the caller then reads nothing twice.
  */
 export const unreadableBy = (
-  keyGuard: "read" | undefined,
+  keyGuard: KeyGuard | undefined,
   raw: Option.Option<Json>,
   asRead: () => Option.Option<Json>
 ): Option.Option<string> => {
-  if (!guarded) {
+  if (!guarded || keyGuard === "caller") {
     return Option.none();
   }
-  const checked = keyGuard === "read" ? asRead() : raw;
-  return checked.pipe(Option.flatMap((value) => firstSuspectKey(value)));
+  if (keyGuard !== "read") {
+    return raw.pipe(Option.flatMap((value) => firstSuspectKey(value)));
+  }
+  // What the schema read, encoded again: one that does not encode, or not to JSON, is refused.
+  return Option.match(asRead(), {
+    onNone: () => Option.some("/"),
+    onSome: (value) => firstSuspectKey(value),
+  });
 };
+
+/**
+ * Where `value` holds an object key with a backslash in it, while payloads are checked: for a
+ * caller that took a payload unchecked (`keyGuard: "caller"`) and checks each item it keeps,
+ * skipping one that holds such a key. None while payloads are not checked.
+ */
+export const unreadableKeyIn = (value: Json): Option.Option<string> =>
+  guarded ? firstSuspectKey(value) : Option.none();

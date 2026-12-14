@@ -41,6 +41,11 @@ import {
 } from "./credentials.ts";
 import type { Allowed } from "./credentials.ts";
 import {
+  keyGuardProblems,
+  malformedModes,
+  readModes,
+} from "./key-guard-modes.ts";
+import {
   backendContractsOf,
   backendExport,
   backendName,
@@ -247,6 +252,8 @@ const baseline = readBaseline();
 const pending = readPending(root);
 // The files where a call's failure was swallowed inside a loop before the rule, by how many.
 const swallowedListed = readList(root);
+// The contracts allowed to narrow iii-effect's key guard, each with why.
+const KEY_GUARD_MODES = readModes(root);
 // Answer fields named like a credential that are none, each with why; and every such field found,
 // by function id, to tell which entries are stale.
 const allowedRead = existsSync(path.join(root, ALLOW_FILE))
@@ -649,6 +656,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ),
     ...jsonWriteProblems(name, acts, sources),
     ...kitProblems(name, sources),
+    ...keyGuardProblems(name, sources, KEY_GUARD_MODES),
     ...standInImports(dir),
     ...refusingMarkProblems(sources),
     ...permissionProblems(read("iii-permissions.yaml"), known, reloadHook),
@@ -730,6 +738,7 @@ const problems = [
     ? []
     : [
         ...lintDirectiveProblems(root),
+        ...malformedModes(KEY_GUARD_MODES),
         ...goneWorkers(baseline, folders),
         ...[...pending.keys()].flatMap((worker) =>
           folders.includes(worker)

@@ -184,3 +184,44 @@ test("when the engine reports drops for the observer, the recorder reads its log
   assert.deepEqual(counts.engineDropped, { INACTIVE: 4, OVERFLOW: 12 });
   assert.deepEqual([counts.caughtUp, counts.duplicates], [1, 1]);
 });
+
+test("a record whose keys cannot be read reliably is skipped, and the rest of the catch-up stored", async (t) => {
+  const file = temporaryFile((remove) => {
+    t.onTestFinished(remove);
+  });
+  const unreadable = {
+    ...wide(2),
+    attributes: { ...wide(2).attributes, "odd\\key": true },
+  };
+  const counts = await Effect.runPromise(
+    Effect.gen(function* watching() {
+      const { counts: read } = yield* Recorder;
+      yield* waitFor("the engine's logs read", () => {
+        const now = Effect.runSync(read);
+        return now.caughtUp >= 2;
+      });
+      return yield* read;
+    }).pipe(
+      Effect.provide(
+        recorder({
+          file,
+          name: "events",
+          now: () => NOON,
+          own: "events",
+          settings: () => ({ ...DEFAULTS, catchUp: true }),
+        }).pipe(
+          Layer.provideMerge(
+            serve(
+              implement(logsList, () =>
+                Effect.succeed({ logs: [wide(1), unreadable, wide(3)] })
+              ),
+              implement(observerGet, () => Effect.succeed(observerAnswer({})))
+            )
+          ),
+          Layer.provideMerge(testLayer())
+        )
+      )
+    )
+  );
+  assert.equal(counts.caughtUp, 2);
+});
