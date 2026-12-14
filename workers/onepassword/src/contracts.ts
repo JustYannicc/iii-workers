@@ -156,3 +156,31 @@ export const callerCheck = defineFunction({
   }),
   readOnly: true,
 });
+
+/** The probe secret `roundTrip` writes, reads, rotates and deletes: reserved, never a real one. */
+export const ROUND_TRIP_NAME = "IIIVERIFY_ONEPASSWORD_ROUND_TRIP";
+
+export const roundTrip = defineFunction({
+  description:
+    "Proves the secrets worker keeps values in 1Password, end to end: as a worker of its own, this creates the reserved secret IIIVERIFY_ONEPASSWORD_ROUND_TRIP with itself as its only reader (compare-and-set), checks the record says this worker keeps it, reads it back (resolve), rotates it and reads it back again, deletes it, and waits until every 1Password item made for it is gone. Answers which step failed, never a value. A probe left by an interrupted run is deleted first.",
+  id: "onepassword::round-trip",
+  input: Schema.Struct({}),
+  // It writes and deletes one item of the person's own vault: its own probe.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    code: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "The code the failing step got, when it got one.",
+      })
+    ),
+    itemsLeft: Schema.Int.annotate({
+      description:
+        "1Password items made for the probe that are still there afterwards; 0 when all is well.",
+    }),
+    ok: Schema.Boolean.annotate({ description: "Every step held." }),
+    step: Schema.String.annotate({
+      description:
+        "done, or the first step that failed: clear, create, kept-by, read, rotate, read-rotated, delete, items-gone.",
+    }),
+  }),
+});

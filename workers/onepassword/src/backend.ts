@@ -6,7 +6,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { Callers } from "./callers.ts";
 import type { ErrorReply, StatusReason } from "./contracts.ts";
-import { get, put, remove, status } from "./contracts.ts";
+import { get, put, remove, ROUND_TRIP_NAME, status } from "./contracts.ts";
 import { PROBLEMS, Refused, refusedBy } from "./refusals.ts";
 import type { Problem } from "./refusals.ts";
 import { settings } from "./settings.ts";
@@ -14,6 +14,14 @@ import { OnePassword } from "./store.ts";
 import type { Vault } from "./store.ts";
 
 type Reason = typeof StatusReason.Type;
+
+/**
+ * The items 1Password created for the round trip's probe secret (`onepassword::round-trip`), by
+ * reference, until this worker's own `delete` has removed each one. Only that one name is kept
+ * here. (Reading an item back right after deleting it can still succeed, so what counts as gone
+ * is the delete, not a read.)
+ */
+export const probeItems = new Set<string>();
 
 /** The tag on every item this worker creates; it reads, replaces and deletes only those. */
 export const TAG = "iii-secret";
@@ -167,7 +175,11 @@ export const putLive = implement(put, (input) =>
         .create({ tags: [TAG], title: input.name, value, vaultId: vault.id })
         .pipe(Effect.mapError(refusedBy("vault_not_found")));
       log.set({ secret: { created: true } });
-      return { reference: referenceTo(vault.id, item) };
+      const reference = referenceTo(vault.id, item);
+      if (input.name === ROUND_TRIP_NAME) {
+        probeItems.add(reference);
+      }
+      return { reference };
     })
   )
 );
@@ -223,6 +235,9 @@ export const removeLive = implement(remove, (input) =>
           )
         : false;
       log.set({ secret: { deleted } });
+      if (input.name === ROUND_TRIP_NAME && deleted) {
+        probeItems.delete(input.reference.trim());
+      }
       return { deleted };
     })
   )
