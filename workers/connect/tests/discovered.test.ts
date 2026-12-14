@@ -1,0 +1,482 @@
+// Origins an account discovers (api.discovered), as Plex's servers are: which of an item's
+// addresses may carry its token, each bound a test that fails when it is loosened, and a request
+// to a target through connect's own `send`, with fetch standing in for the network.
+import assert from "node:assert/strict";
+
+import { Effect, Exit, Layer, Option, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
+import { testLayer } from "iii-effect";
+import { test } from "vitest";
+
+import { Announce, PublicUrl } from "../src/accounts.ts";
+import type { AccountRecord } from "../src/accounts.ts";
+import { answerOf } from "../src/api.ts";
+import type { Discovered, Service } from "../src/contracts.ts";
+import { Credentials } from "../src/credentials.ts";
+import { choose, itemsOf } from "../src/discovered-bounds.ts";
+import { discoveryLive, sendToTarget } from "../src/discovered.ts";
+import { whyNot } from "../src/services.ts";
+import { defaults, settings } from "../src/settings.ts";
+
+const OWN = "a".repeat(32);
+const OTHER = "b".repeat(32);
+
+const PLEX: Discovered = {
+  bounds: {
+    address_group: 1,
+    host: String.raw`^([0-9a-f-]+)\.([0-9a-f]{32})\.plex\.direct$`,
+    last_if: "/relay",
+    local_if: "/local",
+    private_if: "/owned",
+    same_group: 2,
+  },
+  cache_seconds: 300,
+  from: { path: "/api/v2/resources", query: { includeHttps: "1" } },
+  id: "/clientIdentifier",
+  items: "",
+  token: "/accessToken",
+  uri: "/uri",
+  uris: "/connections",
+};
+
+const service: Service = {
+  api: { base_url: "https://clients.plex.tv", discovered: PLEX },
+  auth: { in: "header", name: "X-Plex-Token", type: "api_key" },
+  id: "plex-tv",
+  name: "Plex",
+};
+
+const ACCOUNT_TOKEN = "account-token-of-the-person";
+
+/** One address of a server, as plex.tv lists it. */
+const address = (
+  ip: string,
+  hash = OWN,
+  extra: { readonly nearby?: boolean; readonly relay?: boolean } = {}
+) => ({
+  local: extra.nearby ?? false,
+  relay: extra.relay ?? false,
+  uri: `https://${ip.replaceAll(/[.:]/gu, "-")}.${hash}.plex.direct:32400`,
+});
+
+/** A server as plex.tv lists it. */
+const server = (
+  id: string,
+  owned: boolean | string,
+  connections: readonly ReturnType<typeof address>[]
+) => ({
+  accessToken: `token-of-${id}-long-enough`,
+  clientIdentifier: id,
+  connections,
+  owned,
+  provides: "server",
+});
+
+const origin = (ip: string, hash = OWN) =>
+  `https://${ip.replaceAll(/[.:]/gu, "-")}.${hash}.plex.direct:32400`;
+
+/** Where a request to `target` may go, among these servers. */
+const originsFor = (
+  servers: readonly ReturnType<typeof server>[],
+  target = "rented"
+) => choose(PLEX, itemsOf(PLEX, servers), target)?.origins ?? [];
+
+test("a public address of a server shared with the account is used", () => {
+  assert.deepEqual(
+    originsFor([server("rented", false, [address("203.0.113.7")])]),
+    [origin("203.0.113.7")]
+  );
+});
+
+test("only an address listed for that server: another server's addresses are never chosen", () => {
+  const servers = [
+    server("rented", false, [address("203.0.113.7")]),
+    server("mine", true, [address("198.51.100.4", OTHER)]),
+  ];
+  assert.deepEqual(originsFor(servers), [origin("203.0.113.7")]);
+  assert.deepEqual(originsFor(servers, "unknown"), []);
+});
+
+test("an address that is not https is refused", () => {
+  const listed = server("rented", false, [address("203.0.113.7")]);
+  const plain = {
+    ...listed,
+    connections: [
+      {
+        ...address("203.0.113.7"),
+        uri: origin("203.0.113.7").replace("https:", "http:"),
+      },
+    ],
+  };
+  const choice = choose(PLEX, itemsOf(PLEX, [plain]), "rented");
+  assert.deepEqual(choice?.origins, []);
+  assert.deepEqual(choice?.refused, { not_https: 1 });
+});
+
+test("a host that is not plex.direct, or only ends like it, is refused", () => {
+  const away = [
+    "https://203-0-113-7.example.com:32400",
+    `https://203-0-113-7.${OWN}.plex.direct.example.com:32400`,
+    `https://x.203-0-113-7.${OWN}.plex.direct:32400`,
+    `https://user:pass@203-0-113-7.${OWN}.plex.direct:32400`,
+  ];
+  for (const uri of away) {
+    const choice = choose(
+      PLEX,
+      itemsOf(PLEX, [
+        server("rented", false, [{ local: false, relay: false, uri }]),
+      ]),
+      "rented"
+    );
+    assert.deepEqual(choice?.origins, [], uri);
+  }
+});
+
+test("a host must match the pattern whole: an alternative that matches only a prefix is not enough", () => {
+  // Starts with ^ and ends with $, yet its first alternative is anchored at the start only.
+  const loose: Discovered = {
+    ...PLEX,
+    bounds: {
+      ...PLEX.bounds,
+      host: String.raw`^([0-9a-f-]+)\.([0-9a-f]{32})\.plex\.direct|$`,
+    },
+  };
+  const uri = `https://203-0-113-7.${OWN}.plex.direct.example.com:32400`;
+  const choice = choose(
+    loose,
+    itemsOf(loose, [
+      server("rented", false, [{ local: false, relay: false, uri }]),
+    ]),
+    "rented"
+  );
+  assert.deepEqual(choice?.origins, []);
+  assert.deepEqual(choice?.refused, { host: 1 });
+});
+
+test("an address naming another server's certificate is refused, and so is every address of a server whose addresses disagree", () => {
+  const borrowed = [
+    server("rented", false, [address("203.0.113.7", OTHER)]),
+    server("mine", true, [address("198.51.100.4", OTHER)]),
+  ];
+  assert.deepEqual(originsFor(borrowed), []);
+  assert.deepEqual(choose(PLEX, itemsOf(PLEX, borrowed), "rented")?.refused, {
+    certificate: 1,
+  });
+  const mixed = [
+    server("rented", false, [
+      address("203.0.113.7"),
+      address("203.0.113.8", OTHER),
+    ]),
+  ];
+  assert.deepEqual(originsFor(mixed), []);
+});
+
+test("loopback, link-local, unspecified, multicast and tailnet addresses are never used, even for a server the account owns", () => {
+  const never = [
+    "127.0.0.1",
+    // check-public: allow-next-line a link-local address, which every machine has
+    "169.254.10.1",
+    "0.0.0.0",
+    "224.0.0.1",
+    // check-public: allow-next-line the first address of the shared range (RFC 6598), standing for a tailnet
+    "100.64.0.1",
+    // check-public: allow-next-line an address in the shared range (RFC 6598), standing for a tailnet
+    "100.100.100.100",
+    "::1",
+    "fe80::1",
+    // 127.0.0.1 written as IPv6, as a dashed host can spell it.
+    "::ffff:7f00:1",
+  ];
+  for (const ip of never) {
+    assert.deepEqual(
+      originsFor([server("rented", true, [address(ip)])]),
+      [],
+      ip
+    );
+  }
+});
+
+test("private addresses and addresses marked local are used only for a server the account owns", () => {
+  // check-public: allow-next-line one address of each private range, standing for a home network
+  for (const ip of ["10.0.0.5", "172.16.3.4", "192.168.1.20", "fd00::5"]) {
+    assert.deepEqual(
+      originsFor([server("rented", false, [address(ip)])]),
+      [],
+      ip
+    );
+    assert.deepEqual(
+      originsFor([server("rented", true, [address(ip)])]),
+      [origin(ip)],
+      ip
+    );
+  }
+  const local = address("203.0.113.7", OWN, { nearby: true });
+  assert.deepEqual(originsFor([server("rented", false, [local])]), []);
+  assert.deepEqual(originsFor([server("rented", true, [local])]), [
+    origin("203.0.113.7"),
+  ]);
+});
+
+test("only an owned flag that is exactly true opens private addresses", () => {
+  for (const owned of ["1", "true"]) {
+    assert.deepEqual(
+      // check-public: allow-next-line a private-range address, standing for a home network
+      originsFor([server("rented", owned, [address("192.168.1.20")])]),
+      []
+    );
+  }
+});
+
+test("relays are tried after every direct address", () => {
+  const servers = [
+    server("rented", false, [
+      address("203.0.113.9", OWN, { relay: true }),
+      address("203.0.113.7"),
+    ]),
+  ];
+  assert.deepEqual(originsFor(servers), [
+    origin("203.0.113.7"),
+    origin("203.0.113.9"),
+  ]);
+});
+
+test("the answer that lists the servers never passes their tokens on, though the service does not name the field", () => {
+  const listed = Buffer.from(
+    JSON.stringify([server("rented", false, [address("203.0.113.7")])])
+  );
+  const { body } = answerOf(
+    service,
+    ["/api/v2/resources?includeHttps=1"],
+    listed,
+    "application/json"
+  );
+  assert.equal(JSON.stringify(body).includes("token-of-rented"), false);
+});
+
+test("a declaration connect cannot hold to its bounds is refused when the service registers", () => {
+  const declared = (bounds: Partial<Discovered["bounds"]>) => ({
+    ...service,
+    api: {
+      ...service.api,
+      discovered: { ...PLEX, bounds: { ...PLEX.bounds, ...bounds } },
+    },
+  });
+  assert.equal(whyNot(service), undefined);
+  assert.match(
+    whyNot(
+      declared({ host: String.raw`([0-9a-f-]+)\.([0-9a-f]{32})\.plex\.direct` })
+    ) ?? "",
+    /starts with \^/u
+  );
+  assert.match(whyNot(declared({ same_group: 3 })) ?? "", /groups/u);
+  assert.match(whyNot(declared({ address_group: 2 })) ?? "", /groups/u);
+  assert.match(whyNot(declared({ host: "^([$" })) ?? "", /regular expression/u);
+});
+
+interface Exchange {
+  readonly url: string;
+  readonly token: string | null;
+}
+
+/** connect's `sendToTarget` against plex.tv and servers that answer as `answer` says. */
+const world = (answer: (url: URL) => Response | "unreachable") => {
+  const exchanges: Exchange[] = [];
+  const fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    await Promise.resolve();
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    exchanges.push({
+      token: new Headers(init?.headers).get("x-plex-token"),
+      url: url.href,
+    });
+    const answered = answer(url);
+    if (answered === "unreachable") {
+      throw new TypeError("fetch failed");
+    }
+    return answered;
+  };
+  const credentials = Credentials.of({
+    broken: () => Effect.succeed("http://127.0.0.1:3111/connect"),
+    forget: () => Effect.die("not used"),
+    move: () => Effect.die("not used"),
+    save: () => Effect.die("not used"),
+    stored: () => Effect.succeed(Option.none()),
+    token: () => Effect.succeed(Redacted.make(ACCOUNT_TOKEN)),
+    trial: () => Effect.die("not used"),
+  });
+  const layer = Layer.mergeAll(
+    FetchHttpClient.layer.pipe(
+      Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))
+    ),
+    settings.of(defaults),
+    Layer.succeed(Credentials, credentials),
+    discoveryLive,
+    TestClock.layer(),
+    // What credentials need of the engine; the stand-in above asks nothing of them.
+    testLayer(),
+    Layer.succeed(Announce, { send: () => Effect.void }),
+    Layer.succeed(PublicUrl, { get: Effect.succeed("http://127.0.0.1:3111") })
+  );
+  const record: AccountRecord = {
+    account: "home",
+    connected_at: "2026-12-14T00:00:00.000Z",
+    identity: { id: "1", name: "someone" },
+    scopes: [],
+    service: "plex-tv",
+    status: "connected",
+  };
+  const run = async <A, E>(
+    effect: (
+      send: (target: string) => ReturnType<typeof sendToTarget>
+    ) => Effect.Effect<
+      A,
+      E,
+      Effect.Services<ReturnType<typeof sendToTarget>> | TestClock.TestClock
+    >
+  ) =>
+    await Effect.runPromiseExit(
+      effect((target) =>
+        sendToTarget(
+          service,
+          PLEX,
+          record,
+          { method: "GET", path: "/identity" },
+          target
+        )
+      ).pipe(Effect.provide(layer))
+    );
+  return { exchanges, run };
+};
+
+const LISTING = "https://clients.plex.tv/api/v2/resources?includeHttps=1";
+
+test("a request to a target goes to its address with its own token, and nothing of either token comes back", async () => {
+  const { exchanges, run } = world((url) =>
+    url.hostname === "clients.plex.tv"
+      ? Response.json([server("rented", false, [address("203.0.113.7")])])
+      : Response.json({
+          echoed: `token-of-rented-long-enough ${ACCOUNT_TOKEN}`,
+        })
+  );
+  const exit = await run((send) => send("rented"));
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exchanges, [
+    { token: ACCOUNT_TOKEN, url: LISTING },
+    {
+      token: "token-of-rented-long-enough",
+      url: `${origin("203.0.113.7")}/identity`,
+    },
+  ]);
+  const said = JSON.stringify(exit.value.body);
+  assert.equal(said.includes("token-of-rented"), false);
+  assert.equal(said.includes(ACCOUNT_TOKEN), false);
+});
+
+test("a target's redirect is never followed, to another origin or its own", async () => {
+  const { exchanges, run } = world((url) =>
+    url.hostname === "clients.plex.tv"
+      ? Response.json([server("rented", false, [address("203.0.113.7")])])
+      : new Response(null, {
+          headers: { location: "https://example.com/away" },
+          status: 302,
+        })
+  );
+  const exit = await run((send) => send("rented"));
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.status, 302);
+  assert.equal(exchanges.length, 2);
+});
+
+test("an address that does not answer gives way to the next, and the relay comes last", async () => {
+  const { exchanges, run } = world((url) => {
+    if (url.hostname === "clients.plex.tv") {
+      return Response.json([
+        server("rented", false, [
+          address("203.0.113.9", OWN, { relay: true }),
+          address("203.0.113.7"),
+        ]),
+      ]);
+    }
+    return url.hostname.startsWith("203-0-113-7")
+      ? "unreachable"
+      : Response.json({ ok: true });
+  });
+  const exit = await run((send) => send("rented"));
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(
+    exchanges.map(({ url }) => url),
+    [
+      LISTING,
+      `${origin("203.0.113.7")}/identity`,
+      `${origin("203.0.113.9")}/identity`,
+    ]
+  );
+});
+
+test("the list is kept for cache_seconds, then read again", async () => {
+  const { exchanges, run } = world((url) =>
+    url.hostname === "clients.plex.tv"
+      ? Response.json([server("rented", false, [address("203.0.113.7")])])
+      : Response.json({ ok: true })
+  );
+  const exit = await run((send) =>
+    Effect.gen(function* twice() {
+      yield* send("rented");
+      yield* send("rented");
+      yield* TestClock.adjust(`${PLEX.cache_seconds} seconds`);
+      yield* send("rented");
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exchanges.filter(({ url }) => url === LISTING).length, 2);
+});
+
+test("a target that refuses its token, or is missing from a kept list, has the list read again at once", async () => {
+  let listing = 0;
+  const { exchanges, run } = world((url) => {
+    if (url.hostname === "clients.plex.tv") {
+      listing += 1;
+      return Response.json([
+        server("rented", false, [address("203.0.113.7")]),
+        ...(listing > 1
+          ? [server("new", false, [address("203.0.113.20", "c".repeat(32))])]
+          : []),
+      ]);
+    }
+    return listing === 1
+      ? new Response(null, { status: 401 })
+      : Response.json({ ok: true });
+  });
+  const exit = await run((send) =>
+    Effect.gen(function* refusedThenNew() {
+      // The first read is fresh: its target's refusal is the answer.
+      const first = yield* send("rented");
+      assert.equal(first.status, 401);
+      // The kept list does not hold "new": it is read again, and holds it now.
+      const second = yield* send("new");
+      assert.equal(second.status, 200);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exchanges.filter(({ url }) => url === LISTING).length, 2);
+});
+
+test("a target the account does not reach is refused by name, without sending anything to it", async () => {
+  // check-public: allow-next-line a private-range address, standing for a home network
+  const athome = [server("rented", false, [address("10.0.0.5")])];
+  const { exchanges, run } = world((url) =>
+    url.hostname === "clients.plex.tv"
+      ? Response.json(athome)
+      : Response.json({ ok: true })
+  );
+  const missing = await run((send) => send("elsewhere"));
+  assert.ok(Exit.isFailure(missing));
+  assert.match(String(missing), /lists no elsewhere/u);
+  const fenced = await run((send) => send("rented"));
+  assert.ok(Exit.isFailure(fenced));
+  assert.match(String(fenced), /private 1/u);
+  assert.equal(
+    exchanges.every(({ url }) => url === LISTING),
+    true
+  );
+});

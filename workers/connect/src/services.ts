@@ -28,6 +28,7 @@ import {
   MOST_KEY_FIELDS,
 } from "./contracts.ts";
 import type { KeyField, Service } from "./contracts.ts";
+import { groupsIn } from "./discovered-bounds.ts";
 import { whyNotInputs } from "./inputs.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
 import { Operator } from "./operator.ts";
@@ -192,6 +193,43 @@ const whyNotCenter = (service: Service): string | undefined => {
   return undefined;
 };
 
+/**
+ * Why a discovered-origins declaration cannot be taken: its list is read from the service's own
+ * origin, its host pattern compiles and has the groups it names, and only a kind of sign-in that
+ * sends a token per request may use it.
+ */
+const whyNotDiscovered = ({ api, auth }: Service): string | undefined => {
+  const { discovered } = api;
+  if (discovered === undefined) {
+    return undefined;
+  }
+  if (auth.type !== "api_key" && auth.type !== "oauth2") {
+    return "api.discovered is for a service whose account sends a token with each request";
+  }
+  if (
+    !discovered.from.path.startsWith("/") ||
+    discovered.from.path.startsWith("//")
+  ) {
+    return "api.discovered.from.path is a path under api.base_url, such as /api/v2/resources";
+  }
+  const { address_group: address, host, same_group: same } = discovered.bounds;
+  const groups = groupsIn(host);
+  if (groups === undefined) {
+    return "api.discovered.bounds.host is not a regular expression";
+  }
+  if (!host.startsWith("^") || !host.endsWith("$")) {
+    return "api.discovered.bounds.host matches a whole host: it starts with ^ and ends with $";
+  }
+  if (same > groups || address > groups || same === address) {
+    return `api.discovered.bounds names groups ${same} and ${address}; host has ${groups}, and the two differ`;
+  }
+  return undefined;
+};
+
+/** Why a service's discovered origins or its inputs cannot be taken, if they cannot. */
+const whyNotDiscoveredOrInputs = (service: Service): string | undefined =>
+  whyNotDiscovered(service) ?? whyNotInputs(service);
+
 /** What the page asks a person for, for a service whose requests may carry their inputs. */
 const inputsOf = ({ api }: Service) =>
   api.inputs === undefined || api.inputs.length === 0
@@ -259,7 +297,7 @@ export const whyNot = (given: Service): string | undefined => {
     whyNotHeaderLists(service) ??
     whyNotSigned(service) ??
     whyNotCenter(service) ??
-    whyNotInputs(service) ??
+    whyNotDiscoveredOrInputs(service) ??
     whyNotKeyFields(service);
   if (badHeaders !== undefined) {
     return badHeaders;

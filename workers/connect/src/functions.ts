@@ -27,6 +27,7 @@ import {
   suiteOf,
   updateAccount,
 } from "./accounts.ts";
+import type { AccountRecord } from "./accounts.ts";
 import { sendAs } from "./api.ts";
 import { checkAccount as check, checkAll } from "./check.ts";
 import {
@@ -45,8 +46,10 @@ import {
   setDefaultAccount,
   signIn,
 } from "./contracts.ts";
+import type { Discovered, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
+import { sendToTarget } from "./discovered.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { shownTemplate } from "./path-template.ts";
 import { Roles, sendSigned } from "./signed.ts";
@@ -310,6 +313,21 @@ export const getAccountLive = implement(getAccount, (input) =>
   })
 );
 
+/** Where a request goes: signed as a role, to a discovered target, or to the API. */
+const routed = (
+  service: Service,
+  record: AccountRecord,
+  input: typeof request.input.Type,
+  discovered: Discovered | undefined
+) => {
+  if (input.sign !== undefined) {
+    return sendSigned(service, record, input, input.sign);
+  }
+  return input.target === undefined || discovered === undefined
+    ? sendAs(service, record, input)
+    : sendToTarget(service, discovered, record, input, input.target);
+};
+
 export const requestLive = implement(request, (input) =>
   Effect.gen(function* requestHandler() {
     const log = yield* EvlogLogger;
@@ -339,13 +357,25 @@ export const requestLive = implement(request, (input) =>
         reason: `${carried.name} does not sign requests as a role`,
       });
     }
+    if (input.target !== undefined && input.sign !== undefined) {
+      return yield* new RequestRefused({
+        reason: "a request goes to a target or is signed as a role, not both",
+      });
+    }
+    const { discovered } = carried.api;
+    if (input.target !== undefined && discovered === undefined) {
+      return yield* new RequestRefused({
+        reason: `${carried.name} declares no discovered origins, so a request names no target`,
+      });
+    }
     const { record, service } = yield* resolve(input);
-    // A signed request goes to the origin it names, as the role; the rest to the API, as the account.
-    const response =
-      input.sign === undefined
-        ? yield* sendAs(service, record, input)
-        : yield* sendSigned(service, record, input, input.sign);
+    // A signed request goes to the origin it names, as the role; one with a target to that
+    // item's address, with its token; the rest to the API, as the account.
+    const response = yield* routed(service, record, input, discovered);
     log.set({ connect: { status: response.status } });
+    if (input.target !== undefined) {
+      log.set({ connect: { target: input.target } });
+    }
     if (input.sign !== undefined) {
       log.set({ connect: { signed: input.sign.origin } });
     }

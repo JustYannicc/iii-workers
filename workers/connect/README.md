@@ -444,6 +444,44 @@ defineService({
 - **Signed requests.** With `sign: { origin, account_id, role, wait_seconds }`, the request goes to the `api.signed` origin named, signed with SigV4 for its `service` and `region` with the role's temporary keys (`GetRoleCredentials`). The keys stay in memory, per sign-in, account and role, until five minutes before they run out, and are dropped when the account is removed or signed in again; they are never stored or returned, and the exact keys are blanked in every answer and in the headers passed back. Connect waits `wait_seconds` (up to an hour) for the answer and never sends a signed request again by itself. A role the portal refuses comes back as status 403; a token it refuses is renewed once.
 - **What this does not cover.** The person behind a sign-in is not named (one sign-in per portal), and objects are not carried between S3 and iii's storage.
 
+### Origins an account discovers
+
+Some accounts reach places the service lists only once someone is signed in: the Plex servers shared with a person, each at addresses of its own and with a token of its own. `api.discovered` says where that list is and how far connect may trust it; `connect::request` with `target: "<item id>"` then sends to that item, and only connect ever holds its token.
+
+```ts
+api: {
+  base_url: "https://clients.plex.tv",
+  discovered: {
+    from: { path: "/api/v2/resources", query: { includeHttps: "1", includeRelay: "1" } },
+    items: "",                 // JSON pointers into that answer
+    id: "/clientIdentifier",
+    token: "/accessToken",
+    uris: "/connections",
+    uri: "/uri",
+    bounds: {
+      host: "^([0-9a-f-]+)\\.([0-9a-f]{32})\\.plex\\.direct$",
+      address_group: 1,       // the IP address, dashes in place of dots or colons
+      same_group: 2,          // the item's own certificate
+      private_if: "/owned",
+      local_if: "/local",
+      last_if: "/relay",
+    },
+    cache_seconds: 300,
+  },
+},
+```
+
+- **The list.** Connect reads `from` itself, with the account's token, at `api.base_url`, and follows no redirect. An answer that is not JSON fails the request, and an answer with no list there reaches no target. It is kept in memory for `cache_seconds`, and read again at once when a target is not in it, none of a target's addresses answers, or the target refuses its token. A refused account token is renewed once, as for any request. A worker that reads `from` through `connect::request` gets the list with each item's token field withheld, whether or not `api.withhold` names it.
+- **Which addresses may carry an item's token.** Only addresses that pass every one of these checks:
+  - one of that item's own, in the list connect read;
+  - `https`, with no user or password in it;
+  - its whole host matches `bounds.host`;
+  - every address of the item names the same `same_group` (plex.direct's certificate hash, so TLS completes only with that server), and no other item names it. When they disagree, none of the item's addresses is used.
+  - its `address_group` decodes to an IP address (dashes become dots, or colons) that is never loopback, unspecified, link-local, multicast, reserved or in the shared address space of RFC 6598 (where tailnets live), IPv4 written as IPv6 included;
+  - private ranges (RFC 1918, and RFC 4193 for IPv6), and addresses whose `local_if` flag is set, only for an item whose `private_if` flag is exactly `true`. Addresses whose `last_if` flag is set (relays) are tried after the rest.
+- **The request.** It goes to each allowed address in turn until one answers, with the item's token where the account's would go and none of the account's. It follows no redirect: a redirect is the answer. Both tokens are blanked in the answer and the headers passed back, and neither is on its wide event or a span. A failure names the target and how many of its addresses each check refused, never an address. `target` is refused together with `sign`, and for a service that declares no `api.discovered`. Registration refuses a declaration whose `host` is not a regular expression starting with `^` and ending with `$`, whose two groups are not distinct groups of it, or whose sign-in sends no token with each request.
+- **What this does not cover.** Where a host name really resolves is up to its DNS. Connect judges the address the name spells, and the certificate check is what makes another address useless.
+
 - `api.base_url` is the only origin the service's credential is sent to. `api.headers` are sent with every request, for an API that wants its version named; they may not carry a credential. `api.client_id_header` names a header that carries the client id of the OAuth app the account signed in with on every request, the who-am-I request included, as Twitch wants with `Client-Id`; it is only for a service signed in to with an OAuth app, and is refused where `api.headers` would refuse the name. `api.withhold` names fields removed from every answer that reads as JSON, whatever its content type, for an API that hands out a credential of its own. An entry `{ "path": "/api/v4/projects/*/variables", "fields": ["value"] }` removes them only from the answers of the endpoints the path names (every path that starts with its segments, `*` for any one segment), for a field that is a secret in one answer and harmless elsewhere, as GitLab's `value` is; it cannot reach into XML, CSV or JSONP, so a service that can answer those should not. Exactly what withholding covers: an answer that reads as JSON (after a byte order mark too, a number too large for a double read as `null`) has the fields blanked, and wherever an endpoint withholds a field what goes back, as JSON or as base64, is written from that parsed answer, never the service's own bytes, so a field given twice cannot slip through in its first copy. An answer meant as JSON or a page that is not JSON (truncated JSON, an HTML error page: its content type says JSON, `+json`, HTML or XHTML, or it begins with `{` or `[`) is not passed on there: the caller gets the service's status and content type, and `{"bytes": <its length>, "note": "an answer that could not be read, so nothing of it is passed on"}` in place of the body. An empty body stays `null`. What it does not cover: other answers pass as they are (a job's log, a raw file, an archive, an image, any other download), and a token in a plain-text or binary body is not seen. Withholding finds fields by name in JSON; a function that can hand back such a body is what a service marks `returnsCredential` or keeps from agents. `api.token_refused` is for an API that answers a refused token with 200 and says so in the body, as Slack does with `{"ok": false, "error": "invalid_auth"}`: `{ "field": "error", "values": ["invalid_auth", "token_revoked"] }` makes connect treat such an answer as a 401, so it renews the token or asks the person. `api.failed` is for an API that answers a failure with 200 and says so in the body, as Slack does with `{"ok": false, "error": "channel_not_found"}`: `{ "field": "ok", "equals": false }` makes connect answer such a reply with status 400, so the kit raises `ServiceRefused` with the service's reason. Connect asks for JSON unless `api.headers` names an `Accept`, or a call passes `accept` (such as GitHub's `application/vnd.github.raw`). It passes back the answer's `link`, `location`, `retry-after` and rate-limit headers as `headers`; page by cursor or by the next page's path, since a full next-page address is not a path.
 - `identity` says whose the credential is: `path`, a `GET` under `base_url`, or `url`, a full address for a suite whose services have no who-am-I of their own (Google's userinfo, which `suites.google` fills in). `id` and `name` name fields of its answer, dotted for nested ones (`user.emailAddress`). It names the account on the page, keeps two people apart, and is the health check. It is required for a sign-in. For a key it is optional; without it a key is linked untested and two accounts are told apart by where their keys are kept. In a suite every service's `id` must give the same value for one person. A `url` is bound to the account like `base_url`: if it moves, the account asks to be signed in again.
 - `auth.type: "api_key"`: `in` is `header` or `query`, `name` the header or parameter, `prefix` what goes before the key, such as `Bearer ` with its space. `in: "basic"` sends HTTP basic auth with the account's `user` and the key as the password, as Atlassian wants: the person gives the user (usually their email) when linking, and it is kept on the account. Zendesk's API tokens are basic auth too, with `email/token` as the user.
@@ -494,6 +532,7 @@ Anything connected to the engine can call `connect::request`, and so act as any 
 | `src/oauth.ts` | Discovery, client registration, the code exchange and renewal, on `oauth4webapi` |
 | `src/grant.ts`, `src/credentials.ts` | The sign-in as it is stored, keys, and the one place a credential is handed out and renewed |
 | `src/api.ts`, `src/request-headers.ts` | Requests as an account, pinned to the service's origin, and the protocol headers a service declares |
+| `src/discovered.ts`, `src/discovered-bounds.ts` | Origins an account discovers (`api.discovered`): the list connect reads and keeps, requests to a `target`, and the bounds on which addresses may carry an item's token |
 | `src/identity-center.ts`, `src/device-sign-in.ts`, `src/device-route.ts`, `src/signed.ts` | AWS IAM Identity Center: its OIDC and portal APIs, the device sign-in and its page, and requests signed as a role |
 | `src/sign-in.ts`, `src/keys.ts`, `src/routes.ts`, `src/pages.ts` | A sign-in from click to saved account, a key from reference to account, and the pages |
 | `src/check.ts` | The scheduled check, and recovery when the store changes |

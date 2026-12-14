@@ -13,7 +13,7 @@ import {
   protocolHeaders,
   statusOf,
   urlOf,
-  withheldAt,
+  withheldFor,
   withhold,
 } from "./api.ts";
 import { getAccount, request, RequestRefused } from "./contracts.ts";
@@ -191,7 +191,7 @@ export const withConnect = (
           body:
             at === undefined
               ? reply.body
-              : withhold(reply.body, withheldAt(at.api.withhold, one.path)),
+              : withhold(reply.body, withheldFor(at, one.path)),
           content_type: reply.content_type ?? null,
           headers: reply.headers ?? {},
           labels,
