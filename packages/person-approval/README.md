@@ -6,7 +6,7 @@ It rests on iii's `approval-gate`, as the agent harness's pre-call hook:
 
 1. The function is in the gate's `always_ask`, so an agent's call of it waits for the person in every mode, `full` included.
 2. The person allows it in the console's approval card. The gate keeps a receipt for exactly the arguments it held, for that call's session.
-3. The handler starts with `yield* requirePersonApproval(spec)`, which spends that receipt through `approval::receipt::consume`, then acts.
+3. The handler starts with `yield* requirePersonApproval(spec)`, which spends that receipt through `approval::receipt::consume`, checks the gate's signature on the answer ([below](#signed-receipts)), then acts.
 
 What `requirePersonApproval` returns is the proof of it ([below](#the-proof)).
 
@@ -80,6 +80,7 @@ A quote store's `spend` returns the offer with the same proof as `approval`, han
 | `gate_without_receipts` | approval-gate runs, but keeps no receipts | Stock approval-gate, before the change above |
 | `no_gate` | No approval-gate runs on the engine | Nothing asked a person |
 | `gate_unavailable` | approval-gate did not answer | Nothing is approved without it; trying again may work |
+| `receipt_unsigned` | The gate's answer is not signed by the deployment's receipt key: no signature, a signature that does not verify, or a key file that cannot be read as an Ed25519 public key | Whoever answered `approval::receipt::consume` may not be the gate ([below](#signed-receipts)) |
 | `administers_not_for_agents` | Any call of a function marked `onBehalf: "administers"`, whoever makes it and whatever the gate holds | No approval of one call bounds it ([below](#administers)); refused before the gate is asked, so no receipt is spent |
 
 A function served in a named engine namespace is not supported yet: the invocation does not say which namespace it runs in, so the receipt, kept for the held call's namespace, is not found. Serve such functions in the default namespace.
@@ -98,7 +99,7 @@ What the trust covers, concretely:
 
 - **A worker can approve a call itself.** `approval::resolve` is what a console calls when a person decides, and nothing checks who calls it, so a worker can allow a held call and the gate issues its receipt. A worker can also call `approval::gate` itself to put a call of its own making in the inbox.
 - **A worker can spend a receipt first,** so the real call is refused (`allow_used`).
-- **A worker can register `approval::receipt::consume` itself** on an engine where no gate runs, and answer anything.
+- **A worker can register `approval::receipt::consume` itself** on an engine where no gate runs, and answer anything, unless the deployment has a receipt key: then only an answer the gate signed approves ([below](#signed-receipts)).
 
 What it does not cover: the state worker. Records there can be rewritten by anything, so the gate keeps its own copy of each held call in memory. It takes the digest and the description from the call it intercepted, issues a receipt only from that copy, and shows the person that copy (`held_by_gate`). A record rewritten in the state worker changes neither what the receipt covers nor what the person reads. A gate that restarted has lost its copies: a call held before the restart can be denied, or released without a receipt, never released with one.
 
@@ -165,9 +166,25 @@ Some sends, spends and physical acts reach a service through a hub: the hub func
 
 It needs no `NeedsPersonApproval` failure or describe line of its own: the person reads the hub's. The caller is the engine's name for the calling worker, compared exactly: workers on the engine are trusted to be who they say. iii-effect's `callerIs` answers whether a caller is allowed without refusing, so `yield* callerIs(…)` alone does not count. A contract a layer's factory builds and the backend re-exports (`export const { send, edit } = backendContracts("beeper")`) is read like any other, and so is a handler of it served as `implement(contracts.send, …)`.
 
+## Signed receipts
+
+approval-gate signs each approved answer with an Ed25519 key, so a worker that registers `approval::receipt::consume` before the gate does cannot approve anything. Each worker gets the public half as an SPKI PEM file (`-----BEGIN PUBLIC KEY-----`): the file `APPROVAL_RECEIPT_KEY_FILE` names, or `approval-receipt.pub` in the worker's working directory without it. It is read once per process, on the first approval, and nothing of it is logged.
+
+Each consume sends a fresh `nonce` (16 random bytes as 32 lowercase hex characters). An approved answer carries `consumed_at` and `signature`, standard base64 of the gate's signature over the UTF-8 bytes of the canonical JSON of:
+
+```
+{"v":1,"nonce":…,"session_id":…,"function_id":…,"namespace":… or null,"arguments_digest":"sha256:…","approved":true,"consumed_at":…}
+```
+
+The worker rebuilds that text from what it sent, the digest included (`sha256:` and the hex SHA-256 of the arguments' canonical JSON, the engine's top-level `_caller_worker_id` left out), and takes only `consumed_at` from the answer. Canonical JSON is the gate's `receipts::canonical_json`: keys sorted by their UTF-8 bytes, no whitespace, strings escaped as serde_json escapes them, an integral number within ±2^53 as an integer and any other number in serde_json's layout (`1e+21`, `1e-6`, `0.00001`). JavaScript reads an integer past 2^53 inexactly, so a call carrying one never matches the gate's digest and is refused, never approved.
+
+- **With the key file:** an approved answer approves only with both fields and a signature that verifies. Anything else is refused as `receipt_unsigned`. A refusal (`approved: false`) needs no signature.
+- **Without it:** answers are taken unsigned, as before signed receipts, and the wide event says `personApproval.receiptKey: "none"`, so a deployment without the key can be found.
+- **With a file that is not an Ed25519 public key in SPKI PEM, or cannot be read:** every call is refused as `receipt_unsigned`, before the receipt is spent.
+
 ## Tests
 
-`person-approval/testing` has `GateStandIn`, approval-gate with receipts standing in: serve its `consume`, and `gate.allow(spec, input, session)` when the test's person allows a call. When they say no, `gate.decide("person_denies", session, spec.id, args)`, with the arguments as the call carries them. A deny leaves no receipt, as at the gate (`approval::resolve` issues one only for an allow), so `approval::receipt::consume` answers `no_allow` and the function fails with `NeedsPersonApproval`, `reason: "not_allowed"`, and does nothing: the reason a real engine gives. The gate's answer cannot tell a deny from a hold still waiting (or a rule, a grant or mode `full`), so neither can a worker: `not_allowed` is all a test of "the person said no" can assert. On an engine a denied call does not reach the function at all: the harness hands the agent the denial instead. Calls go through the real `requirePersonApproval`, so an approved one returns a real proof. It behaves as the gate does: a hold, a person's deny, an allow rule, a grant and mode `full` leave no receipt (`gate.decide(mode, …)`), and it keys receipts by the gate's own digest of the arguments, so a test passes only if the gate would let the call through. The gate's own side is covered by its tests in the fork.
+`person-approval/testing` has `GateStandIn`, approval-gate with receipts standing in: serve its `consume`, and `gate.allow(spec, input, session)` when the test's person allows a call. When they say no, `gate.decide("person_denies", session, spec.id, args)`, with the arguments as the call carries them. A deny leaves no receipt, as at the gate (`approval::resolve` issues one only for an allow), so `approval::receipt::consume` answers `no_allow` and the function fails with `NeedsPersonApproval`, `reason: "not_allowed"`, and does nothing: the reason a real engine gives. The gate's answer cannot tell a deny from a hold still waiting (or a rule, a grant or mode `full`), so neither can a worker: `not_allowed` is all a test of "the person said no" can assert. On an engine a denied call does not reach the function at all: the harness hands the agent the denial instead. Calls go through the real `requirePersonApproval`, so an approved one returns a real proof. It behaves as the gate does: a hold, a person's deny, an allow rule, a grant and mode `full` leave no receipt (`gate.decide(mode, …)`), and it keys receipts by the gate's own digest of the arguments, so a test passes only if the gate would let the call through. The gate's own side is covered by its tests in the fork. Set `gate.signing = { key }`, with an Ed25519 private key the test generates (`generateKeyPairSync("ed25519")`, never a file), and it signs approved answers as the gate does; `signs` and `answers` change what it signs and what it answers, for a forged or altered answer. Point `APPROVAL_RECEIPT_KEY_FILE` at a file holding the public half for the check to run.
 
 A route that is written but not turned on yet (its contract still says `refuses`) is tested on `asBuilt(<contract>)`, the same contract without `refuses`, since `implement` takes only `refusing` for the contract as it is: `serve(implement(asBuilt(placeOrder), placeOrderOnceBuilt))`. Calls still go through the real contract (`call(placeOrder, …)`, same id). An administering write has no route to build, so `asBuilt` throws for one. A worker's own code never imports `person-approval/testing`, its own testing entry (`src/testing.ts`, which `pnpm check:worker` keeps out of the bundle) included, so the worker it serves stays refusing.
 
@@ -182,10 +199,12 @@ A route that is written but not turned on yet (its contract still says `refuses`
 | `quotes({ scope, minutes })`, `QuoteRefused`, `QuoteReason` | The quote half: `offer`, `spend`, `sweep` |
 | `thePerson({ service })`, `NoPerson` | Who the account the call acts for belongs to, from Connect |
 | `refusing(spec, refusal)` | The handler of a contract marked `refuses`: why on the wide event, then the refusal. Marked for `spec`, so `implement` takes no other handler for it |
-| `GateStandIn` (`person-approval/testing`) | approval-gate with receipts, for a worker's tests |
+| `GateStandIn` (`person-approval/testing`) | approval-gate with receipts, signed when given a key, for a worker's tests |
 | `consumeReceipt` | The contract of `approval::receipt::consume` |
 | `describeId(spec)`, `describeContract(spec)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation |
 
 ## Deployment
+
+Give every worker the receipt key's public half ([above](#signed-receipts)): `APPROVAL_RECEIPT_KEY_FILE`, or `approval-receipt.pub` in its working directory.
 
 Put each such function in approval-gate's `always_ask` list. Without it, an agent's call in mode `full` or under an allow rule is not held, finds no receipt, and is refused with a message that says to ask in a way the person can approve.

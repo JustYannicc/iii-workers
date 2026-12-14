@@ -20,6 +20,8 @@ import type { FunctionSpec } from "iii-effect/contract";
  * - `no_gate`: no approval-gate runs on this engine.
  * - `gate_without_receipts`: approval-gate runs but keeps no receipts (stock, before the change).
  * - `gate_unavailable`: approval-gate did not answer; trying again may work.
+ * - `receipt_unsigned`: the gate's answer is not signed by the deployment's receipt key (or that
+ *   key's file cannot be read as one), so whoever answered may not be the gate.
  * - `not_allowed`: no person allowed this call (still waiting, or let through by a rule, a grant
  *   or mode `full`, none of which leave a receipt).
  * - `allow_used`: a person allowed it, and that allow was already spent by an earlier run.
@@ -37,6 +39,7 @@ export const Reason = Schema.Literals([
   "no_gate",
   "gate_without_receipts",
   "gate_unavailable",
+  "receipt_unsigned",
   "not_allowed",
   "allow_used",
   "arguments_changed",

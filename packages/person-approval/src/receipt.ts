@@ -12,13 +12,19 @@ export const consumeReceipt = defineFunction({
     arguments: Schema.Json,
     function_id: Schema.String,
     namespace: Schema.optionalKey(Schema.String),
+    /** A fresh random value per consume, which a signed answer repeats. */
+    nonce: Schema.optionalKey(Schema.String),
     session_id: Schema.String,
   }),
   output: Schema.Struct({
     approved: Schema.Boolean,
+    /** When the gate spent the receipt; part of what it signs. */
+    consumed_at: Schema.optionalKey(Schema.Int),
     decided_at: Schema.optionalKey(Schema.Int),
     refused: Schema.optionalKey(
       Schema.Literals(["no_allow", "used", "arguments_changed"])
     ),
+    /** Standard base64 of the gate's Ed25519 signature over the approved answer. */
+    signature: Schema.optionalKey(Schema.String),
   }),
 });

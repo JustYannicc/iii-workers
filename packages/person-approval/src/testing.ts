@@ -2,63 +2,45 @@
 // behaving as the gate does (approval-gate's
 // `receipts.rs` and `consume_receipt.rs`): only a person's allow of a held call leaves a receipt,
 // kept for the digest of exactly the arguments the gate held; a consume takes it once. A hold, an
-// allow rule, an "always allow" grant and mode `full` leave none. The digest is the gate's own
-// rule, ported here with its test vectors, so a mismatch between the two shows in these tests and
-// not first on an engine. The gate's own side is covered by its Rust tests.
-import { createHash } from "node:crypto";
+// allow rule, an "always allow" grant and mode `full` leave none. Given a key (`signing`), it signs
+// an approved answer as the gate does. The digest is the gate's own rule, ported with its test
+// vectors, so a mismatch between the two shows in these tests and not first on an engine. The
+// gate's own side is covered by its Rust tests.
+import { sign } from "node:crypto";
+import type { KeyObject } from "node:crypto";
 
 import { Effect, Schema } from "effect";
 import { defineFunction, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
+import { argumentsDigest } from "./canonical.ts";
+import { signedText } from "./receipt-key.ts";
+import type { Signed } from "./receipt-key.ts";
 import { consumeReceipt } from "./receipt.ts";
 
-/** The key the engine adds to every object payload it delivers; the gate leaves it out. */
-const ENGINE_CALLER_KEY = "_caller_worker_id";
-const EXACT_INTEGER_LIMIT = 2 ** 53;
+export { argumentsDigest, canonicalJson } from "./canonical.ts";
 
-const byBytes = (a: string, b: string) =>
-  Buffer.compare(Buffer.from(a, "utf-8"), Buffer.from(b, "utf-8"));
+/** When the stand-in spends a receipt, as the gate's clock would say it. */
+const CONSUMED_AT = 1_700_000_000_500;
 
 /**
- * The gate's canonical JSON: keys sorted by UTF-8 bytes, no whitespace, an integral number within
- * ±2^53 as an integer. Other numbers are written as JavaScript writes them with the exponent's `+`
- * dropped, which matches serde_json for the numbers a person approves; past 2^53 the two may
- * differ, which refuses, never approves.
+ * How the stand-in signs an approved answer: with `key`, an Ed25519 private key a test generates
+ * (`generateKeyPairSync("ed25519")`, never a file). `signs` changes what it signs and `answers`
+ * what it answers after signing, for a test of a forged or altered answer.
  */
-export const canonicalJson = (value: unknown): string => {
-  if (Array.isArray(value)) {
-    return `[${value.map(canonicalJson).join(",")}]`;
-  }
-  if (typeof value === "object" && value !== null) {
-    const entries = Object.entries(value).toSorted(([a], [b]) => byBytes(a, b));
-    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(",")}}`;
-  }
-  if (typeof value === "number") {
-    if (Number.isInteger(value) && Math.abs(value) <= EXACT_INTEGER_LIMIT) {
-      return String(value === 0 ? 0 : value);
-    }
-    return String(value).replace("e+", "e");
-  }
-  return JSON.stringify(value);
-};
+export interface Signing {
+  readonly key: KeyObject;
+  readonly signs?: (signed: Signed) => Signed;
+  readonly answers?: (answer: SignedAnswer) => SignedAnswer;
+}
 
-export const argumentsDigest = (args: unknown): string => {
-  let stripped = args;
-  if (
-    typeof args === "object" &&
-    args !== null &&
-    !Array.isArray(args) &&
-    ENGINE_CALLER_KEY in args
-  ) {
-    const { [ENGINE_CALLER_KEY]: _caller, ...rest } = args as Record<
-      string,
-      unknown
-    >;
-    stripped = rest;
-  }
-  return `sha256:${createHash("sha256").update(canonicalJson(stripped)).digest("hex")}`;
-};
+/** An approved answer as the gate signs it. */
+export interface SignedAnswer {
+  readonly approved: true;
+  readonly decided_at: number;
+  readonly consumed_at?: number;
+  readonly signature?: string;
+}
 
 /** What the gate did with an agent's call of a function. */
 export type Mode =
@@ -71,11 +53,17 @@ export type Mode =
 
 export class GateStandIn {
   readonly asked: unknown[] = [];
+  /** The nonce of each consume, in order. */
+  readonly nonces: (string | undefined)[] = [];
+  /** How approved answers are signed; unsigned without it, as a gate before signed receipts. */
+  signing: Signing | undefined;
   private readonly receipts = new Map<string, number>();
   private readonly spent = new Set<string>();
 
   clear() {
     this.asked.length = 0;
+    this.nonces.length = 0;
+    this.signing = undefined;
     this.receipts.clear();
     this.spent.clear();
   }
@@ -102,7 +90,7 @@ export class GateStandIn {
   decide(mode: Mode, session: string, functionId: string, args: unknown) {
     if (mode === "person_allows") {
       this.receipts.set(
-        `${session}/${functionId}/${argumentsDigest(args)}`,
+        `${session}/${functionId}/${argumentsDigest(Schema.decodeUnknownSync(Schema.Json)(args))}`,
         1_700_000_000_000
       );
     }
@@ -112,17 +100,46 @@ export class GateStandIn {
     return this.receipts.size;
   }
 
+  /** An approved answer, signed over exactly what the gate signs when `signing` is set. */
+  private signed(input: typeof consumeReceipt.input.Type, decided: number) {
+    const answer: SignedAnswer = { approved: true, decided_at: decided };
+    if (this.signing === undefined) {
+      return answer;
+    }
+    const {
+      key,
+      signs = (same: Signed) => same,
+      answers = (same: SignedAnswer) => same,
+    } = this.signing;
+    const text = signedText(
+      signs({
+        arguments: input.arguments,
+        consumed_at: CONSUMED_AT,
+        function_id: input.function_id,
+        namespace: input.namespace,
+        nonce: input.nonce ?? "",
+        session_id: input.session_id,
+      })
+    );
+    return answers({
+      ...answer,
+      consumed_at: CONSUMED_AT,
+      signature: sign(null, Buffer.from(text, "utf-8"), key).toString("base64"),
+    });
+  }
+
   /** `approval::receipt::consume`, as the gate serves it. */
   readonly consume = implement(consumeReceipt, (input) =>
     Effect.sync(() => {
       this.asked.push(input.arguments);
+      this.nonces.push(input.nonce);
       const prefix = `${input.session_id}/${input.function_id}/`;
       const key = `${prefix}${argumentsDigest(input.arguments)}`;
       const decided = this.receipts.get(key);
       if (decided !== undefined) {
         this.receipts.delete(key);
         this.spent.add(key);
-        return { approved: true, decided_at: decided };
+        return this.signed(input, decided);
       }
       if (this.spent.has(key)) {
         return { approved: false, refused: "used" as const };
