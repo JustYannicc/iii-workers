@@ -295,7 +295,8 @@ const tokenAnswer =
           error: "invalid_grant",
           error_description: `the answer held no token for the person under ${path ?? ""}`,
         },
-        { headers: response.headers, status: 400 }
+        // A body of its own, so none of the service's headers (its length, its encoding) go with it.
+        { status: 400 }
       );
     }
     // A renewal answered at the top, as Slack does for a person's token, still says "user".
@@ -317,7 +318,8 @@ const tokenAnswer =
           error,
           error_description: typeof described === "string" ? described : error,
         },
-        { headers: response.headers, status: 400 }
+        // A body of its own, so none of the service's headers (its length, its encoding) go with it.
+        { status: 400 }
       );
     }
     return new Response(text, answered);
