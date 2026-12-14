@@ -22,6 +22,9 @@ export const checkJob = schedule(
     description:
       "Reads again the accounts and roles of every sign-in not read for check_every_hours, raises aws::on-accounts-changed for what changed, and drops the approvals an earlier version prepared. Runs every hour; call it with {} to look now.",
     id: `${name}::accounts::check`,
+    // A look by hand is offered (its description says so) and harmless: it runs early what the
+    // schedule would run anyway.
+    manual: "allow",
     missed: { run: "once", scope: "aws" },
   },
   () =>

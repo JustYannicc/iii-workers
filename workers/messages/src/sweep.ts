@@ -77,6 +77,9 @@ export const sweep = schedule(
       "Deletes the files messages::attachments::get put into storage more than attachmentHours ago, and nothing else.",
     error: Refused,
     id: `${manifest.name}::attachments::sweep`,
+    // A look by hand is offered (its description says so) and harmless: it runs early what the
+    // schedule would run anyway.
+    manual: "allow",
   },
   () => sweepAttachments
 );

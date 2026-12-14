@@ -1,5 +1,3 @@
-// Cron jobs without an engine: the conversion to iii's expression, and the guards a tick passes
-// through, fired by calling the job's function with a tick as the cron worker would.
 import assert from "node:assert/strict";
 
 import type { Duration } from "effect";
@@ -32,6 +30,9 @@ import {
 } from "../src/schedule.ts";
 import type { Run } from "../src/schedule.ts";
 import { landLate, loseAnswer } from "./support/lost-answer.ts";
+// Cron jobs without an engine: the conversion to iii's expression, and the guards a tick passes
+// through, fired by calling the job's function with a tick as the cron worker would.
+import { fromCron } from "./support/schedule.ts";
 import { testWorker } from "./support/test-worker.ts";
 import { until } from "./support/wait.ts";
 
@@ -233,10 +234,50 @@ test("the job observes cron::on-tick with the converted expression", async () =>
   ]);
 });
 
-test("a call with {} runs the job now and says so on the wide event", async () => {
+test("a call with {} is refused unless the job allows a run by hand, and a tick not delivered always is", async () => {
   const runs: Run[] = [];
   const job = schedule(
     { cron: "*/2 * * * * *", description: "Test job.", id: "test::job" },
+    (run) =>
+      Effect.sync(() => {
+        runs.push(run);
+      })
+  );
+  const at = "2026-12-04T16:43:38+00:00";
+  const { events, result } = await withJob(
+    job.layer,
+    Effect.all([
+      call(job.spec, {}),
+      // A tick of the caller's own making, and one for another observer: neither is delivered.
+      call(job.spec, tick(at, job.conversion.expression)),
+      call(job.spec, tick(at, job.conversion.expression), {
+        metadata: { __test_observer: "someone-elses-observer" },
+      }),
+    ])
+  );
+  assert.deepEqual(
+    result.map((each) => each.skipped),
+    ["not delivered", "not delivered", "not delivered"]
+  );
+  assert.equal(runs.length, 0);
+  assert.equal(events.length, 3);
+  assert.deepEqual(events[0]?.cron, {
+    expression: job.conversion.expression,
+    manual: true,
+    scheduled: result[0]?.scheduled,
+    skipped: "not delivered",
+  });
+});
+
+test("a job that allows a run by hand runs on a call with {} and says so on the wide event", async () => {
+  const runs: Run[] = [];
+  const job = schedule(
+    {
+      cron: "*/2 * * * * *",
+      description: "Test job.",
+      id: "test::job",
+      manual: "allow",
+    },
     (run) =>
       Effect.sync(() => {
         runs.push(run);
@@ -263,7 +304,7 @@ test("a tick runs the job with its times on the wide event", async () => {
   const at = "2026-12-04T16:43:38+00:00";
   const { events, result } = await withJob(
     job.layer,
-    call(job.spec, tick(at, job.conversion.expression))
+    call(job.spec, tick(at, job.conversion.expression), fromCron(job))
   );
   assert.deepEqual(result, {
     ran: true,
@@ -294,10 +335,14 @@ test("a tick while the last run still runs is skipped", async () => {
     job.layer,
     Effect.gen(function* overlap() {
       const first = yield* Effect.forkChild(
-        call(job.spec, tick("2026-12-04T16:43:38+00:00"))
+        call(job.spec, tick("2026-12-04T16:43:38+00:00"), fromCron(job))
       );
       yield* Deferred.await(started);
-      const second = yield* call(job.spec, tick("2026-12-04T16:43:40+00:00"));
+      const second = yield* call(
+        job.spec,
+        tick("2026-12-04T16:43:40+00:00"),
+        fromCron(job)
+      );
       yield* Deferred.succeed(release, true);
       return { first: yield* Fiber.join(first), second };
     })
@@ -326,7 +371,10 @@ test("a second tick for the same scheduled time is ignored", async () => {
   const at = "2026-12-04T16:43:38+00:00";
   const { events, result } = await withJob(
     job.layer,
-    Effect.all([call(job.spec, tick(at)), call(job.spec, tick(at))])
+    Effect.all([
+      call(job.spec, tick(at), fromCron(job)),
+      call(job.spec, tick(at), fromCron(job)),
+    ])
   );
   assert.equal(runs, 1);
   assert.equal(result[0].ran, true);
@@ -351,8 +399,8 @@ test("a zoned job skips the superset's ticks that are not its own", async () => 
   const { result } = await withJob(
     job.layer,
     Effect.all([
-      call(job.spec, tick("2026-01-15T14:00:00+00:00")),
-      call(job.spec, tick("2026-01-15T15:00:00+00:00")),
+      call(job.spec, tick("2026-01-15T14:00:00+00:00"), fromCron(job)),
+      call(job.spec, tick("2026-01-15T15:00:00+00:00"), fromCron(job)),
     ])
   );
   assert.equal(result[0].skipped, "not a fire of the Cron");
@@ -379,7 +427,10 @@ test("with a claim, one of two copies runs each tick", async () => {
   const at = "2026-12-04T16:43:38+00:00";
   const { result } = await withJob(
     Layer.mergeAll(a.layer, b.layer),
-    Effect.all([call(a.spec, tick(at)), call(b.spec, tick(at))])
+    Effect.all([
+      call(a.spec, tick(at), fromCron(a)),
+      call(b.spec, tick(at), fromCron(b)),
+    ])
   );
   assert.equal(runs, 1);
   assert.deepEqual(
@@ -409,8 +460,8 @@ test("with a claim, a fire whose claim answer was lost runs once", async () => {
   const { result } = await withJob(
     Layer.mergeAll(a.layer, b.layer),
     Effect.all([
-      Effect.result(call(a.spec, tick(at))),
-      Effect.result(call(b.spec, tick(at))),
+      Effect.result(call(a.spec, tick(at), fromCron(a))),
+      Effect.result(call(b.spec, tick(at), fromCron(b))),
     ]),
     memoryState(),
     intercept
@@ -442,7 +493,7 @@ test("with a claim, a fire whose claim lands only after it was read back runs on
   const { intercept, seen } = landLate(stateSwap.id, stateGet.id);
   const { result } = await withJob(
     job.layer,
-    call(job.spec, tick("2026-12-04T16:43:38+00:00")),
+    call(job.spec, tick("2026-12-04T16:43:38+00:00"), fromCron(job)),
     memoryState(),
     intercept
   );
@@ -489,7 +540,10 @@ test("with a claim, a claim that timed out without landing is tried again, and o
   const at = "2026-12-04T16:43:38+00:00";
   const { result } = await withJob(
     Layer.mergeAll(a.layer, b.layer),
-    Effect.all([call(a.spec, tick(at)), call(b.spec, tick(at))]),
+    Effect.all([
+      call(a.spec, tick(at), fromCron(a)),
+      call(b.spec, tick(at), fromCron(b)),
+    ]),
     memoryState(),
     neverLands()
   );
@@ -517,7 +571,11 @@ test("with a claim, a fire an earlier version claimed as a bare time is not run 
   const at = "2026-12-04T16:43:38.000Z";
   const state = memoryState();
   state(stateSet.id, { key: "shared", scope: "test-claims", value: at });
-  const { result } = await withJob(job.layer, call(job.spec, tick(at)), state);
+  const { result } = await withJob(
+    job.layer,
+    call(job.spec, tick(at), fromCron(job)),
+    state
+  );
   assert.equal(result.skipped, "claimed by another copy");
   assert.equal(runs, 0);
 });
@@ -540,8 +598,8 @@ test("overlap queue leaves holding to the engine: max_in_flight 1, no local skip
     job.layer,
     Effect.all(
       [
-        call(job.spec, tick("2026-12-04T16:43:38+00:00")),
-        call(job.spec, tick("2026-12-04T16:43:40+00:00")),
+        call(job.spec, tick("2026-12-04T16:43:38+00:00"), fromCron(job)),
+        call(job.spec, tick("2026-12-04T16:43:40+00:00"), fromCron(job)),
       ],
       { concurrency: 2 }
     )
@@ -578,7 +636,7 @@ test("after a restart the first fire runs once for the fires it missed", async (
   // The first process handles 16:43:38, then stops; nothing to catch up on a first fire.
   const before = await withMissedJob(
     job.layer,
-    call(job.spec, tick("2026-12-04T16:43:38+00:00")),
+    call(job.spec, tick("2026-12-04T16:43:38+00:00"), fromCron(job)),
     state
   );
   assert.equal(missedOf(before.events[0]), undefined);
@@ -586,8 +644,8 @@ test("after a restart the first fire runs once for the fires it missed", async (
   const after = await withMissedJob(
     job.layer,
     Effect.all([
-      call(job.spec, tick("2026-12-04T16:43:46+00:00")),
-      call(job.spec, tick("2026-12-04T16:43:48+00:00")),
+      call(job.spec, tick("2026-12-04T16:43:46+00:00"), fromCron(job)),
+      call(job.spec, tick("2026-12-04T16:43:48+00:00"), fromCron(job)),
     ]),
     state
   );
@@ -613,13 +671,13 @@ test("after a gap of more fires than are counted, the catch-up is for the latest
   const job = missedJob(runs, "* * * * * *");
   await withMissedJob(
     job.layer,
-    call(job.spec, tick("2026-12-04T00:00:00+00:00")),
+    call(job.spec, tick("2026-12-04T00:00:00+00:00"), fromCron(job)),
     state
   );
   // 20,000 fires went unobserved, the latest at 05:33:20.
   const { events } = await withMissedJob(
     job.layer,
-    call(job.spec, tick("2026-12-04T05:33:21+00:00")),
+    call(job.spec, tick("2026-12-04T05:33:21+00:00"), fromCron(job)),
     state
   );
   assert.deepEqual(
@@ -642,7 +700,7 @@ test("a tick whose record answer was lost still catches up the fires before it, 
   const job = missedJob(runs);
   await withMissedJob(
     job.layer,
-    call(job.spec, tick("2026-12-04T16:43:38+00:00")),
+    call(job.spec, tick("2026-12-04T16:43:38+00:00"), fromCron(job)),
     state
   );
   // The next process's first compare-and-set is the tick's: its check at start finds nothing.
@@ -650,8 +708,8 @@ test("a tick whose record answer was lost still catches up the fires before it, 
   await withMissedJob(
     job.layer,
     Effect.all([
-      call(job.spec, tick("2026-12-04T16:43:46+00:00")),
-      call(job.spec, tick("2026-12-04T16:43:48+00:00")),
+      call(job.spec, tick("2026-12-04T16:43:46+00:00"), fromCron(job)),
+      call(job.spec, tick("2026-12-04T16:43:48+00:00"), fromCron(job)),
     ]),
     state,
     intercept
@@ -674,12 +732,12 @@ test("a tick whose record write timed out without landing writes it again and ca
   const job = missedJob(runs);
   await withMissedJob(
     job.layer,
-    call(job.spec, tick("2026-12-04T16:43:38+00:00")),
+    call(job.spec, tick("2026-12-04T16:43:38+00:00"), fromCron(job)),
     state
   );
   await withMissedJob(
     job.layer,
-    call(job.spec, tick("2026-12-04T16:43:46+00:00")),
+    call(job.spec, tick("2026-12-04T16:43:46+00:00"), fromCron(job)),
     state,
     neverLands()
   );
@@ -738,8 +796,8 @@ test("missed fires of a zoned Cron are Effect's own fires", async () => {
   const { events } = await withMissedJob(
     job.layer,
     Effect.all([
-      call(job.spec, tick("2026-01-14T15:00:00+00:00")),
-      call(job.spec, tick("2026-01-16T15:00:00+00:00")),
+      call(job.spec, tick("2026-01-14T15:00:00+00:00"), fromCron(job)),
+      call(job.spec, tick("2026-01-16T15:00:00+00:00"), fromCron(job)),
     ])
   );
   assert.deepEqual(missedOf(events[1]), {
@@ -754,12 +812,12 @@ test("without the state worker a fire runs and catches nothing up", async () => 
   const job = missedJob(runs);
   await withMissedJob(
     job.layer,
-    call(job.spec, tick("2026-12-04T16:43:38+00:00")),
+    call(job.spec, tick("2026-12-04T16:43:38+00:00"), fromCron(job)),
     real
   );
   const { events } = await withMissedJob(
     job.layer,
-    call(job.spec, tick("2026-12-04T16:43:46+00:00")),
+    call(job.spec, tick("2026-12-04T16:43:46+00:00"), fromCron(job)),
     (id, payload) => (id === "state::get" ? undefined : real(id, payload))
   );
   assert.equal(runs.length, 2);
@@ -786,12 +844,14 @@ test("a failing catch-up still lets the fire run, then fails the invocation", as
   );
   await withMissedJob(
     job.layer,
-    call(job.spec, tick("2026-12-04T16:43:38+00:00")),
+    call(job.spec, tick("2026-12-04T16:43:38+00:00"), fromCron(job)),
     state
   );
   const { result } = await withMissedJob(
     job.layer,
-    Effect.result(call(job.spec, tick("2026-12-04T16:43:46+00:00"))),
+    Effect.result(
+      call(job.spec, tick("2026-12-04T16:43:46+00:00"), fromCron(job))
+    ),
     state
   );
   assert.equal(result._tag, "Failure");
@@ -885,7 +945,12 @@ test("a worker back after a missed daily fire catches it up when it starts, once
   await onTestClock(
     Effect.gen(function* restart() {
       yield* setTime(DAY_1);
-      yield* process(job, state, [], call(job.spec, tick(DAY_1)));
+      yield* process(
+        job,
+        state,
+        [],
+        call(job.spec, tick(DAY_1), fromCron(job))
+      );
       // Down from before 04:00 on day 2 until 30 s after it.
       yield* setTime("2026-12-02T04:00:30Z");
       yield* process(
@@ -898,7 +963,7 @@ test("a worker back after a missed daily fire catches it up when it starts, once
           yield* setTime(DAY_3);
           // The check the day woke is answered first, so what follows sees only the tick.
           yield* settled;
-          yield* call(job.spec, tick(DAY_3));
+          yield* call(job.spec, tick(DAY_3), fromCron(job));
         })
       );
     })
@@ -924,7 +989,12 @@ test("a check whose answer was lost still runs the missed fire, once", async () 
   await onTestClock(
     Effect.gen(function* lostCheck() {
       yield* setTime(DAY_1);
-      yield* process(job, state, [], call(job.spec, tick(DAY_1)));
+      yield* process(
+        job,
+        state,
+        [],
+        call(job.spec, tick(DAY_1), fromCron(job))
+      );
       yield* setTime("2026-12-02T04:00:30Z");
       // The check at start claims day 2's fire and loses the answer; a second check finds nothing.
       yield* process(
@@ -959,7 +1029,7 @@ test("a worker that stayed up catches a missed fire up at its next check", async
         state,
         checks,
         Effect.gen(function* connected() {
-          yield* call(job.spec, tick(DAY_1));
+          yield* call(job.spec, tick(DAY_1), fromCron(job));
           // The engine restarts over day 2's 04:00: no tick comes.
           yield* setTime("2026-12-02T03:59:30Z");
           yield* settled;
@@ -996,7 +1066,7 @@ test("a check that finds nothing missed runs nothing and writes nothing", async 
           const none = yield* call(stateGet, record);
           yield* setTime(DAY_3);
           yield* settled;
-          yield* call(job.spec, tick(DAY_3));
+          yield* call(job.spec, tick(DAY_3), fromCron(job));
           yield* setTime("2026-12-03T23:00:00Z");
           yield* settled;
           const later = yield* call(job.spec, { catchUp: true });
@@ -1024,12 +1094,12 @@ test("a fire younger than the grace is left to its tick; one before the observer
         state,
         [],
         Effect.gen(function* stayedUp() {
-          yield* call(job.spec, tick(DAY_1));
+          yield* call(job.spec, tick(DAY_1), fromCron(job));
           // Up all along: 3 s after day 2's fire its tick is still on the way.
           yield* setTime("2026-12-02T04:00:03Z");
           yield* settled;
           const early = yield* call(job.spec, { catchUp: true });
-          yield* call(job.spec, tick(DAY_2));
+          yield* call(job.spec, tick(DAY_2), fromCron(job));
           return early;
         })
       );
@@ -1059,7 +1129,12 @@ const whileCatchingUp = async (overlap: "allow" | "skip") => {
   const outcome = await onTestClock(
     Effect.gen(function* concurrent() {
       yield* setTime(DAY_1);
-      yield* process(job, state, [], call(job.spec, tick(DAY_1)));
+      yield* process(
+        job,
+        state,
+        [],
+        call(job.spec, tick(DAY_1), fromCron(job))
+      );
       yield* setTime("2026-12-02T04:00:30Z");
       // The start check is running day 2's catch-up, and holds it until released.
       const catchingUp = until(
@@ -1073,11 +1148,14 @@ const whileCatchingUp = async (overlap: "allow" | "skip") => {
         [],
         Effect.gen(function* duringCatchUp() {
           const [lateTick, check] = yield* Effect.all(
-            [call(job.spec, tick(DAY_2)), call(job.spec, { catchUp: true })],
+            [
+              call(job.spec, tick(DAY_2), fromCron(job)),
+              call(job.spec, { catchUp: true }),
+            ],
             { concurrency: 2 }
           );
           yield* setTime(DAY_3);
-          const next = yield* call(job.spec, tick(DAY_3));
+          const next = yield* call(job.spec, tick(DAY_3), fromCron(job));
           yield* Deferred.succeed(hold, true);
           // The catch-up's invocation ends before the worker closes (its shutdown waits on the clock).
           yield* until("the catch-up to end", checksAnswered, () => checkCalls);
@@ -1130,7 +1208,12 @@ test("checks made while a catch-up runs leave one catch-up, for the latest fire 
   const later = await onTestClock(
     Effect.gen(function* pileUp() {
       yield* setTime(DAY_1);
-      yield* process(job, state, [], call(job.spec, tick(DAY_1)));
+      yield* process(
+        job,
+        state,
+        [],
+        call(job.spec, tick(DAY_1), fromCron(job))
+      );
       yield* setTime("2026-12-02T04:00:30Z");
       // The start check runs day 2's catch-up and holds it until released.
       const catchingUp = until(
@@ -1192,7 +1275,12 @@ test("a tick that meets a running run still has the fire it found missed run, on
   const fire = await onTestClock(
     Effect.gen(function* tickMeetsRun() {
       yield* setTime(DAY_1);
-      yield* process(job, state, [], call(job.spec, tick(DAY_1)));
+      yield* process(
+        job,
+        state,
+        [],
+        call(job.spec, tick(DAY_1), fromCron(job))
+      );
       yield* setTime("2026-12-02T04:00:30Z");
       const catchingUp = until(
         "the check at start to run the catch-up",
@@ -1206,7 +1294,9 @@ test("a tick that meets a running run still has the fire it found missed run, on
         Effect.gen(function* tickMeanwhile() {
           // Day 3 went by unseen; day 4's tick finds it missed while day 2's catch-up runs.
           yield* setTime(DAY_4);
-          const tickCall = yield* Effect.forkChild(call(job.spec, tick(DAY_4)));
+          const tickCall = yield* Effect.forkChild(
+            call(job.spec, tick(DAY_4), fromCron(job))
+          );
           yield* recordReaches("2026-12-04T04:00:00.000Z");
           yield* Deferred.succeed(hold, true);
           const answer = yield* Fiber.join(tickCall);
@@ -1262,7 +1352,7 @@ test("a tick that meets a check which finds nothing missed still runs its fire",
         state,
         [],
         Effect.gen(function* checkThenTick() {
-          yield* call(job.spec, tick(DAY_1));
+          yield* call(job.spec, tick(DAY_1), fromCron(job));
           yield* setTime(DAY_2);
           yield* settled;
           // The minute's check, at the moment of day 2's fire: nothing is missed yet.
@@ -1271,7 +1361,7 @@ test("a tick that meets a check which finds nothing missed still runs its fire",
             call(job.spec, { catchUp: true })
           );
           yield* Deferred.await(reading);
-          const fire = yield* call(job.spec, tick(DAY_2));
+          const fire = yield* call(job.spec, tick(DAY_2), fromCron(job));
           yield* Deferred.succeed(release, true);
           return { check: yield* Fiber.join(check), fire };
         }),
@@ -1316,12 +1406,12 @@ test("a tick that arrives while a check claims a missed fire runs, and the misse
         state,
         [],
         Effect.gen(function* claimThenTick() {
-          yield* call(job.spec, tick(DAY_1));
+          yield* call(job.spec, tick(DAY_1), fromCron(job));
           // The check the clock wakes on day 3 finds day 2 missed and is held as it claims it.
           armed = true;
           yield* setTime(DAY_3);
           yield* Deferred.await(claiming);
-          const fire = yield* call(job.spec, tick(DAY_3));
+          const fire = yield* call(job.spec, tick(DAY_3), fromCron(job));
           yield* Deferred.succeed(release, true);
           yield* settled;
           assert.equal(fire.ran, true);
@@ -1352,7 +1442,7 @@ test("an unreadable record counts as none, with one warning, and the fire runs",
         Effect.gen(function* withJunk() {
           yield* call(stateSet, { ...record, value: { version: 9 } });
           yield* call(job.spec, { catchUp: true });
-          yield* call(job.spec, tick(DAY_1));
+          yield* call(job.spec, tick(DAY_1), fromCron(job));
           assert.equal(
             yield* call(stateGet, record),
             "2026-12-01T04:00:00.000Z"

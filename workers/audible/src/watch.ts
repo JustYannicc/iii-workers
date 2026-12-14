@@ -5,7 +5,7 @@
 // that record and is raised again at the next check (src/raises.ts says how far).
 import { Clock, Effect, Result, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
-import { CurrentInvocation, EvlogLogger, implement, raise } from "iii-effect";
+import { EvlogLogger, implement, raise } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 
@@ -226,14 +226,6 @@ export const watch = schedule(
   () =>
     Effect.gen(function* tick() {
       const log = yield* EvlogLogger;
-      // Only a tick the engine delivered runs the check: its invocation names the cron observer,
-      // which no caller can. A direct call (an agent's included, with a tick of its own making)
-      // does nothing, since a check raises audible::on-purchase, and that starts copies.
-      const invocation = yield* CurrentInvocation;
-      if (invocation?.observer === undefined) {
-        log.set({ audible: { skipped: "not a tick the engine delivered" } });
-        return;
-      }
       const { checkEveryMinutes, watchAccounts } = yield* settings.get;
       if (checkEveryMinutes === 0) {
         log.set({ audible: { skipped: "off" } });

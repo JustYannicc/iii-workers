@@ -1,5 +1,6 @@
 // A job the engine runs on a cron: a served function observing `cron::on-tick`, so each run is an
-// invocation with a wide event and a trace, and calling the function by hand runs the job now.
+// invocation with a wide event and a trace. Only the engine's delivery runs it: a call by hand runs
+// the job only where the job allows it.
 import {
   Clock,
   Cron,
@@ -14,12 +15,14 @@ import {
   Semaphore,
 } from "effect";
 import {
+  CurrentInvocation,
   defineFunction,
   EvlogLogger,
   implement,
   observe,
   serve,
 } from "iii-effect";
+import type { Invocation } from "iii-effect";
 import type { WireSchema } from "iii-effect/contract";
 
 import { isFire, resolveCron, toIIIExpression } from "./cron-expression.ts";
@@ -43,7 +46,8 @@ export const Tick = Schema.Struct({
 });
 
 /**
- * What a job's function takes: the observer's envelope with the tick as `input`; `{}` to run now;
+ * What a job's function takes: the observer's envelope with the tick as `input`; `{}` to run now,
+ * where the job allows a run by hand;
  * `{ catchUp: true }` to run the latest missed fire if there is one (`missed: { run: "once" }`).
  */
 export const RunInput = Schema.Struct({
@@ -62,6 +66,7 @@ const SkipReason = Schema.Literals([
   "nothing missed",
   "state unavailable",
   "a waiting catch-up runs it",
+  "not delivered",
 ]);
 
 /** Whether the job ran, for which scheduled time, and why it was skipped. */
@@ -107,6 +112,12 @@ export interface ScheduleOptions<E> {
    */
   readonly overlap?: "skip" | "allow" | "queue";
   /**
+   * A call of the job's function with `{}`, a run by hand. Refused by default (`skipped: "not
+   * delivered"`): anyone who can reach the function could run the job at will, an agent among
+   * them. `"allow"` runs it, for a job an early run of which is harmless (a cache refresh).
+   */
+  readonly manual?: "refuse" | "allow";
+  /**
    * For copies of the job in other namespaces, which each observe the same ticks: each fire is claimed
    * with `state::compare-and-set` in this slot, and only the winner runs.
    */
@@ -141,6 +152,28 @@ const firstSight = (seen: Ref.Ref<readonly number[]>, at: number) =>
       : [true, [...times.slice(1 - REMEMBERED), at]]
   );
 
+/**
+ * Whether a run may go on. A tick counts only when the engine delivered it, its invocation naming
+ * the job's own observer; a run by hand only where the job allows one. A catch-up stays open to
+ * any caller: it runs only a fire the record says was missed, which the next check would run
+ * anyway.
+ */
+const mayRun = (run: {
+  readonly allowManual: boolean;
+  readonly catchingUp: boolean;
+  readonly invocation: Invocation | undefined;
+  readonly observerId: string;
+  readonly ticked: boolean;
+}) => {
+  if (run.invocation?.observer === run.observerId) {
+    return true;
+  }
+  if (run.ticked) {
+    return false;
+  }
+  return run.catchingUp || run.allowManual;
+};
+
 const zoneOf = (cron: Cron.Cron) =>
   Option.match(cron.tz, {
     onNone: () => "UTC",
@@ -151,7 +184,8 @@ const zoneOf = (cron: Cron.Cron) =>
  * A job the engine runs on `cron`. `layer` serves the function `id` and observes `cron::on-tick`
  * with the observer id `<id>@cron::on-tick` while it lives; each fire is one invocation, with
  * `cron.{expression, scheduled, actual, manual, skipped, missed}` on its wide event, and calling the
- * function with `{}` runs the job now.
+ * function with `{}` runs the job now where it allows a run by hand (`manual: "allow"`). A tick runs
+ * only when the engine delivered it to this observer; anything else is skipped as `"not delivered"`.
  *
  * A second copy of the job under another worker name fails to start (`OBSERVER_ID_CONFLICT`), and so
  * does a new name within ~30 s of a crash; the same name takes the observer over at once. Ticks for a
@@ -236,6 +270,10 @@ export const schedule = <E = never, R = never>(
     ...(options.error === undefined ? {} : { error: options.error }),
   });
   const once = missed === undefined || missed === "skip" ? undefined : missed;
+  // The observer this layer sets up: the engine gives its id to no other connection, and only the
+  // cron worker sends activations of it, so a run whose invocation names it is a fire the engine
+  // delivered. No caller can name it.
+  const observerId = `${options.id}@cron::on-tick`;
   const runMissed = (scheduled: Date, actual?: Date) =>
     run({
       ...(actual === undefined ? {} : { actual }),
@@ -319,6 +357,18 @@ export const schedule = <E = never, R = never>(
             log.set({ cron: { skipped } });
             return { ran: false, scheduled: scheduled.toISOString(), skipped };
           };
+          const invocation = yield* CurrentInvocation;
+          if (
+            !mayRun({
+              allowManual: options.manual === "allow",
+              catchingUp: checking === true,
+              invocation,
+              observerId,
+              ticked: tick !== undefined,
+            })
+          ) {
+            return skip("not delivered");
+          }
           if (tick === undefined && checking === true) {
             if (missing === undefined) {
               return skip("missed is not set");
@@ -404,7 +454,7 @@ export const schedule = <E = never, R = never>(
           },
           spec.id,
           {
-            id: `${spec.id}@cron::on-tick`,
+            id: observerId,
             ...(options.overlap === "queue" ? { max_in_flight: 1 } : {}),
           }
         ).pipe(

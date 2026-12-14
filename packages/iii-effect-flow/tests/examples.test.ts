@@ -7,6 +7,7 @@ import path from "node:path";
 import { Effect, Layer, Schema } from "effect";
 import { call, implement, memoryState, serve } from "iii-effect";
 import type { TestLayerOptions } from "iii-effect";
+import { fire as fireJob } from "iii-effect-adapters/testing/schedule";
 import { test } from "vitest";
 
 import * as morning from "../examples/briefing.ts";
@@ -94,11 +95,7 @@ test("a morning: gathered, picked, written, read aloud after a failure, delivere
   try {
     // 06:30 in Chicago on 8 December, as the cron worker sends it.
     const fire = "2026-12-08T12:30:00Z";
-    await app.run(
-      call(morning.job.spec, {
-        input: { actual_time: fire, expression: "", scheduled_time: fire },
-      })
-    );
+    await app.run(fireJob(morning.job, new Date(fire)));
     const key = "2026-12-08T12:30:00.000Z";
     await until(
       "the briefing delivered",
