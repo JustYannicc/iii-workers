@@ -111,6 +111,9 @@ const write = (conn: DatabaseSync, sql: string, params: readonly unknown[]) => {
       returned_rows: rows.map((row) => cells(row, true)),
     };
   }
+  // As bigints: a rowid past 2^53 (cluster's snowflake ids) is exact; as a number, run() rounds it
+  // on Node 24 and refuses it on Node 26.
+  statement.setReadBigInts(true);
   const { changes, lastInsertRowid } = statement.run(...bind(params));
   return {
     affected_rows: Number(changes),
