@@ -710,6 +710,7 @@ export const credentialsLive: Layer.Layer<
         return Effect.suspend(() => {
           remembered.delete(name);
           unsaved.delete(name);
+          lastStored.delete(name);
           cooling.delete(name);
           return store.remove(name);
         }).pipe(
@@ -730,9 +731,10 @@ export const credentialsLive: Layer.Layer<
             );
           if (grant !== undefined) {
             // Written under the new name before the old one goes: never in neither place.
+            const value = Redacted.make(encodeGrant(grant));
             const written = yield* store.write(
               name,
-              Redacted.make(encodeGrant(grant)),
+              value,
               yield* store.read(name)
             );
             if (!written) {
@@ -742,10 +744,12 @@ export const credentialsLive: Layer.Layer<
               });
             }
             remembered.set(name, grant);
+            lastStored.set(name, value);
           }
           yield* store.remove(old);
           cooling.delete(old);
           remembered.delete(old);
+          lastStored.delete(old);
           return unsaved.delete(old);
         }).pipe(
           Effect.catchTag("TokenStoreFailed", (failure) =>
