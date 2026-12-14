@@ -4,6 +4,7 @@
 import {
   Effect,
   Layer,
+  Logger,
   ManagedRuntime,
   Option,
   PubSub,
@@ -226,7 +227,17 @@ const makeLayer = (
     }),
     settings.of({ ...defaults, ...settingsOnly(changed) }),
     FetchHttpClient.layer,
-    Layer.sync(EvlogLogger, () => createLogger())
+    Layer.sync(EvlogLogger, () => createLogger()),
+    changed.onLog === undefined
+      ? Layer.empty
+      : Logger.layer(
+          [
+            Logger.make(({ logLevel, message }) => {
+              changed.onLog?.(logLevel, String(message));
+            }),
+          ],
+          { mergeWithExisting: true }
+        )
   );
   return amazonSignInsLive.pipe(
     Layer.provideMerge(deviceSignInsLive),
@@ -276,6 +287,8 @@ export type WorldOptions = Partial<Settings> & {
   readonly web_keepers?: readonly string[];
   /** Each wide event of a function served on the stand-in engine. */
   readonly onEvent?: TestLayerOptions["onEvent"];
+  /** Each line connect logs, fibers of its own included, with its level. */
+  readonly onLog?: (level: string, message: string) => void;
   /** Who calls from outside any invocation: another worker, or the console page (browser:…). */
   readonly caller?: { readonly worker: string };
   /** Where Identity Center's OIDC API is for a region: a stand-in's, in a test. */

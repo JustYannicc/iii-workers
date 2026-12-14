@@ -158,7 +158,7 @@ const addressOf = (dashed: string): string | undefined => {
 const kind = (address: string) => (isIP(address) === 6 ? "ipv6" : "ipv4");
 
 /** The address is never to be used, or only for an owned item: or neither. */
-const classOf = (address: string): "never" | "private" | "public" => {
+export const classOf = (address: string): "never" | "private" | "public" => {
   if (NEVER.check(address, kind(address))) {
     return "never";
   }
