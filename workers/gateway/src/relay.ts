@@ -1,6 +1,6 @@
-// The front door's relay: a request in, the same bytes to the proxy, the proxy's answer back
-// unchanged, and the facts of the turn when it ends. Plain Node streams: the bytes never pass
-// through Effect or the engine.
+// The front door's relay: a request in, a request the door builds for the proxy (upstream-request),
+// the proxy's answer back unchanged, and the facts of the turn when it ends. Plain Node streams:
+// the bytes never pass through Effect or the engine.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -14,6 +14,8 @@ import {
 
 import { callerOf, passOn, pathOf } from "./relay-headers.ts";
 import type { TurnFacts } from "./turn-contract.ts";
+import { framingHeaders, upstreamHeaders } from "./upstream-request.ts";
+import type { Framing } from "./upstream-request.ts";
 import { usageReader } from "./usage.ts";
 
 export { callerOf } from "./relay-headers.ts";
@@ -70,6 +72,7 @@ export const relayHttp = (
   req: IncomingMessage,
   res: ServerResponse,
   target: Target,
+  framing: Framing,
   done: (facts: TurnFacts) => void
 ) => {
   const started = performance.now();
@@ -114,10 +117,16 @@ export const relayHttp = (
   };
 
   const send = target.url.protocol === "https:" ? httpsRequest : httpRequest;
+  // A connection of its own for every request: nothing one caller sends can reach the proxy on a
+  // connection another caller's request uses.
   const upstream = send({
-    headers: passOn(req.rawHeaders, ["Host", target.url.host]),
+    agent: false,
+    headers: [
+      ...upstreamHeaders(req.rawHeaders, target.url.host),
+      ...framingHeaders(framing),
+    ],
     hostname: target.url.hostname,
-    method: req.method,
+    method: req.method === "POST" ? "POST" : "GET",
     path: req.url,
     port: target.url.port === "" ? undefined : Number(target.url.port),
   });
@@ -223,5 +232,10 @@ export const relayHttp = (
       finish("client-gone");
     }
   });
-  req.pipe(upstream);
+  if ("body" in framing && framing.body === "none") {
+    req.resume();
+    upstream.end();
+  } else {
+    req.pipe(upstream);
+  }
 };

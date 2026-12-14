@@ -9,6 +9,7 @@ import { test, vi } from "vitest";
 
 import { relayHttp } from "../src/relay.ts";
 import type { TurnFacts } from "../src/turn-contract.ts";
+import { framingOf } from "../src/upstream-request.ts";
 import { SSE, listen, responseOf, setUp, until } from "./relay-fixtures.ts";
 
 test("a WebSocket upgrade and its frames pass byte for byte", async () => {
@@ -105,6 +106,7 @@ test("an answer can wait past the idle limit for its first byte", async (context
         totalMs: 60_000,
         url: new URL(`http://127.0.0.1:${proxyPort}`),
       },
+      framingOf(req),
       recorded.resolve
     );
   });

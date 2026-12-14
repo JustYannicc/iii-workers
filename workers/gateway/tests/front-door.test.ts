@@ -147,7 +147,7 @@ test("the front door relays on its listen address, and shutting down does not wa
     res.end('{"data":[]}');
   });
   proxy.on("upgrade", (req, socket) => {
-    if (req.headers["x-fixture-split"] === "yes") {
+    if (req.url === "/v1/responses?split=yes") {
       finishSwitch = () => {
         socket.write(switchEnd);
       };
@@ -219,7 +219,7 @@ test("the front door relays on its listen address, and shutting down does not wa
           );
           const finished = socket(port, "127.0.0.1");
           finished.write(
-            "GET /v1/responses HTTP/1.1\r\nHost: door\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nX-Fixture-Split: yes\r\n\r\n"
+            "GET /v1/responses?split=yes HTTP/1.1\r\nHost: door\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
           );
           let answer = "";
           finished.on("data", (chunk: Buffer) => {

@@ -8,6 +8,7 @@ import { waitFor } from "iii-effect";
 
 import { relayHttp, relayUpgrade } from "../src/relay.ts";
 import type { TurnFacts } from "../src/turn-contract.ts";
+import { framingOf } from "../src/upstream-request.ts";
 
 export const until = async (what: string, done: () => boolean) => {
   await Effect.runPromise(waitFor(what, done));
@@ -57,7 +58,7 @@ export const setUp = async (
     url: new URL(`http://127.0.0.1:${proxyPort}`),
   };
   const door = createServer((req, res) => {
-    relayHttp(req, res, target, (f) => {
+    relayHttp(req, res, target, framingOf(req), (f) => {
       facts.push(f);
     });
   });

@@ -69,7 +69,7 @@ const standIn = () => {
       return;
     }
     const status =
-      req.headers["x-fixture-status"] === "426"
+      req.url === "/v1/responses?status=426"
         ? "426 Upgrade Required"
         : "401 Unauthorized";
     socket.write(
@@ -148,7 +148,7 @@ test("a request smuggled behind an upgrade never reaches the proxy, and a refuse
           async () =>
             await exchange(
               port,
-              `GET /v1/responses HTTP/1.1\r\nHost: door\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n${KEY}X-Fixture-Status: 426\r\n\r\n${SMUGGLED}`
+              `GET /v1/responses?status=426 HTTP/1.1\r\nHost: door\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n${KEY}\r\n${SMUGGLED}`
             )
         );
         assert.match(required, /^HTTP\/1\.1 426 /u);
@@ -241,6 +241,116 @@ test("the front door ends a request whose headers do not arrive in time, and hol
         yield* Effect.promise(async () => {
           await Promise.all([closed(first), closed(second)]);
         });
+      }).pipe(Effect.scoped)
+    );
+  } finally {
+    proxy.closeAllConnections();
+    proxy.close();
+  }
+});
+
+test("a body the caller frames so the proxy would read it as a second request is refused or sent framed by the front door", async () => {
+  const seen: { body: string; port: number; url: string }[] = [];
+  const proxy = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      seen.push({
+        body: Buffer.concat(chunks).toString(),
+        port: req.socket.remotePort ?? 0,
+        url: req.url ?? "",
+      });
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end("{}");
+    });
+  });
+  const proxyPort = await listenOn(proxy);
+  const port = await freePort();
+  const worker = frontDoorLayer.pipe(
+    Layer.provide(doorBeside(port, proxyPort))
+  );
+  const length = Buffer.byteLength(SMUGGLED);
+  const framed = (method: string, path: string, headers: string) =>
+    `${method} ${path} HTTP/1.1\r\nHost: door\r\nConnection: content-length\r\n${headers}\r\n${SMUGGLED}`;
+  try {
+    await Effect.runPromise(
+      Effect.gen(function* framing() {
+        yield* Layer.build(worker);
+        yield* waitFor(
+          "the front door to listen",
+          Effect.promise(async () => {
+            const answer = await exchange(
+              port,
+              "GET /v1/models HTTP/1.1\r\nHost: door\r\nConnection: close\r\n\r\n"
+            ).catch(() => "");
+            return answer.startsWith("HTTP/1.1 200");
+          })
+        );
+        // A body on a method that carries none: the front door's own refusal, nothing relayed.
+        for (const [method, status] of [
+          ["GET", 400],
+          ["DELETE", 405],
+          ["OPTIONS", 405],
+          ["HEAD", 405],
+        ] as const) {
+          const answer = yield* Effect.promise(
+            async () =>
+              await exchange(
+                port,
+                framed(method, "/v1/models", `Content-Length: ${length}\r\n`)
+              )
+          );
+          assert.match(
+            answer,
+            new RegExp(`^HTTP/1\\.1 ${status} `, "u"),
+            method
+          );
+        }
+        // Framing two ways at once is refused (by Node's parser or the front door).
+        const both = yield* Effect.promise(
+          async () =>
+            await exchange(
+              port,
+              framed(
+                "POST",
+                "/v1/messages",
+                `Content-Length: ${length}\r\nTransfer-Encoding: chunked\r\n`
+              )
+            )
+        );
+        assert.match(both, /^HTTP\/1\.1 400 /u);
+        // A POST whose body looks like a request: it goes on as that POST's body, framed by the
+        // front door, and the proxy reads no second request.
+        const posted = yield* Effect.promise(
+          async () =>
+            await exchange(
+              port,
+              framed("POST", "/v1/messages", `Content-Length: ${length}\r\n`)
+            )
+        );
+        assert.match(posted, /^HTTP\/1\.1 200 /u);
+        assert.ok(
+          seen.every((request) => !request.url.startsWith("/v0/")),
+          seen.map((request) => request.url).join(", ")
+        );
+        assert.deepEqual(
+          seen.filter((request) => request.url === "/v1/messages"),
+          [
+            {
+              body: SMUGGLED,
+              port: seen.find((request) => request.url === "/v1/messages")
+                ?.port,
+              url: "/v1/messages",
+            },
+          ]
+        );
+        // Every request reached the proxy on a connection of its own.
+        assert.equal(
+          new Set(seen.map((request) => request.port)).size,
+          seen.length
+        );
       }).pipe(Effect.scoped)
     );
   } finally {
