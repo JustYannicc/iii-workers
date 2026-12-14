@@ -34,6 +34,13 @@ export const spotify = {
     ],
     type: "oauth2",
   },
+  // Where whoever runs the engine registers the app, for the Connections page.
+  connecting: {
+    app_from: {
+      how: "Create app, tick Web API, and add the redirect address shown here. While the app is in development mode, add each person who signs in under User Management.",
+      url: "https://developer.spotify.com/dashboard",
+    },
+  },
   id: "spotify",
   // Spotify's user id names the person; display_name may be null, and connect then shows the id.
   // Spotify's API description marks the email address deprecated, so it is not asked for.
