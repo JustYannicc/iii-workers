@@ -1,0 +1,469 @@
+// A sign-in by a code (auth.type "pin"), as Plex's link is: connect asks the service for a code,
+// shows it with the service's link, and asks for the token in the background every few seconds
+// until the person confirms the code there, the code runs out, or the sign-in's time is up. The
+// token goes to the token store and nowhere else; one sign-in turns on every service of the suite.
+import {
+  Clock,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
+import type { Context as ContextType } from "effect";
+import { HttpClient, HttpClientRequest } from "effect/http";
+import { sayingChanges } from "iii-effect";
+
+import {
+  accountsOf,
+  announceConnected,
+  membersOf,
+  now,
+  originOf,
+  personConflict,
+  publicUrl,
+  saveAccount,
+  setDefault,
+  signInUrl,
+  suiteName,
+  suiteOf,
+} from "./accounts.ts";
+import type { AccountRecord, AccountsEnv } from "./accounts.ts";
+import {
+  identityBinding,
+  manual,
+  readCapped,
+  urlOf,
+  whoIs,
+  withClientId,
+} from "./api.ts";
+import { AnswerTooLarge, isPin, SignInFailed } from "./contracts.ts";
+import type { PinService, Service } from "./contracts.ts";
+import { Credentials } from "./credentials.ts";
+import { at, isNumber, textAt } from "./json-pointer.ts";
+import type { Json } from "./json-pointer.ts";
+import { collection } from "./records.ts";
+import { settings } from "./settings.ts";
+import type { CurrentSettings } from "./settings.ts";
+
+/** Where a sign-in by code is: waiting for the person, finished, or given up. */
+export type PinState =
+  | {
+      readonly _tag: "Waiting";
+      readonly name: string;
+      readonly code: string;
+      readonly link: string;
+    }
+  | {
+      readonly _tag: "Done";
+      readonly name: string;
+      readonly record: AccountRecord;
+    }
+  | { readonly _tag: "Failed"; readonly name: string; readonly reason: string };
+
+interface Attempt {
+  readonly expiresAt: number;
+  state: PinState;
+}
+
+/** Sign-ins by code in progress at once. */
+const MOST_ATTEMPTS = 50;
+/** Seconds between asks for the token, unless the service says: Plex asks for about one a second. */
+const POLL_SECONDS = 2;
+/** The largest answer to a code's start or poll that is read: these are a few hundred bytes. */
+const MOST_BYTES = 64 * 1024;
+
+/** The id connect sends as itself to services signed in to by code, made once per install. */
+const clients = collection("connect.pin_client", Schema.String);
+const CLIENT_KEY = "install";
+
+export interface PinSignInsCalls {
+  /** Start a sign-in and return its id, to read its state by. */
+  readonly begin: (
+    service: Service,
+    account: string
+  ) => Effect.Effect<string, SignInFailed, AccountsEnv | CurrentSettings>;
+  /** Where a sign-in is, or none when it is unknown or long finished. */
+  readonly state: (id: string) => Effect.Effect<PinState | undefined>;
+}
+
+export class PinSignIns extends Context.Service<PinSignIns, PinSignInsCalls>()(
+  "connect/PinSignIns"
+) {}
+
+const refused = (kind: SignInFailed["kind"], reason: string) =>
+  new SignInFailed({ kind, reason });
+
+const parseJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Json)
+);
+
+/** Fills a template's {name} placeholders, each value URL-encoded. */
+const fill = (template: string, values: Readonly<Record<string, string>>) =>
+  template.replaceAll(/\{(?<name>\w+)\}/gu, (whole, name: string) =>
+    Object.hasOwn(values, name) ? encodeURIComponent(values[name] ?? "") : whole
+  );
+
+/** One exchange with the service about the code: its status and its answer as JSON. */
+const exchange = Effect.fnUntraced(function* exchange(
+  service: PinService,
+  clientId: string,
+  method: "GET" | "POST",
+  path: string,
+  query: Readonly<Record<string, string>> | undefined
+) {
+  const client = yield* HttpClient.HttpClient;
+  // The code is asked for where the sign-in lives, which may be another origin than the API's.
+  const where: PinService =
+    service.auth.origin === undefined
+      ? service
+      : { ...service, api: { ...service.api, base_url: service.auth.origin } };
+  const url = yield* urlOf(where, { method, path, query });
+  const response = yield* manual(
+    client.execute(
+      HttpClientRequest.make(method)(url).pipe(
+        HttpClientRequest.setHeaders(
+          withClientId(service, clientId).api.headers ?? {}
+        ),
+        HttpClientRequest.acceptJson
+      )
+    )
+  ).pipe(Effect.timeout("30 seconds"));
+  const bytes = yield* readCapped(
+    response,
+    MOST_BYTES,
+    (size) =>
+      new AnswerTooLarge({ bytes: size, most: MOST_BYTES, service: service.id })
+  );
+  return {
+    json: Option.getOrUndefined(parseJson(bytes.toString("utf-8"))),
+    status: response.status,
+  };
+});
+
+export const pinSignInsLive: Layer.Layer<
+  PinSignIns,
+  never,
+  Credentials | HttpClient.HttpClient | AccountsEnv | CurrentSettings
+> = Layer.effect(
+  PinSignIns,
+  Effect.gen(function* pinSignIns() {
+    const credentials = yield* Credentials;
+    const http = yield* HttpClient.HttpClient;
+    const scope = yield* Effect.scope;
+    // The polls outlive the request that started them, so they run with the worker's own services.
+    const env: ContextType.Context<AccountsEnv | CurrentSettings> =
+      yield* Effect.context<AccountsEnv | CurrentSettings>();
+    const attempts = new Map<string, Attempt>();
+
+    const tidy = (moment: number) => {
+      for (const [id, attempt] of attempts) {
+        if (attempt.expiresAt <= moment) {
+          attempts.delete(id);
+        }
+      }
+    };
+
+    /** This install's client id: made by the first sign-in, kept in state, the same ever after. */
+    const clientId = Effect.gen(function* clientIdOf() {
+      const kept = yield* clients.get(CLIENT_KEY);
+      if (Option.isSome(kept)) {
+        return kept.value;
+      }
+      yield* clients.create(CLIENT_KEY, crypto.randomUUID());
+      const made = yield* clients.get(CLIENT_KEY);
+      return Option.isSome(made)
+        ? made.value
+        : yield* refused(
+            "store",
+            "Connect could not keep its id for this sign-in. Try again in a moment."
+          );
+    });
+
+    /** Save the account the person just confirmed, as an OAuth sign-in's is saved. */
+    const save = Effect.fnUntraced(function* save(
+      service: PinService,
+      account: string,
+      client: string,
+      token: Redacted.Redacted
+    ) {
+      const suite = suiteOf(service);
+      const name = suiteName(service);
+      // Every service of the suite signed in to the same way is turned on by this one sign-in.
+      const members = [
+        service,
+        ...(yield* membersOf(suite)).filter(
+          (member): member is PinService =>
+            isPin(member) && member.id !== service.id
+        ),
+      ];
+      const asked = members.find((member) => member.identity !== undefined);
+      const answer =
+        asked === undefined
+          ? Option.none()
+          : yield* whoIs(asked, token, client).pipe(
+              Effect.mapError(() =>
+                refused(
+                  "service",
+                  `${name} did not say who signed in. Nothing was saved.`
+                )
+              )
+            );
+      const identity = Option.getOrUndefined(answer)?.identity;
+      if (asked === undefined || identity === undefined) {
+        return yield* refused(
+          "service",
+          `${name} accepted the code but would not say who signed in. Nothing was saved.`
+        );
+      }
+      const others = yield* accountsOf(suite);
+      const existing = others.find((record) => record.account === account);
+      const conflict = personConflict(others, account, identity.id, undefined);
+      if (conflict?.kind === "wrong_person") {
+        return yield* refused(
+          "wrong_person",
+          `"${account}" is ${conflict.record.identity.name}, but the code was confirmed as ${identity.name}. Confirm it as ${conflict.record.identity.name}, or give this one a name of its own.`
+        );
+      }
+      if (conflict?.kind === "already_connected") {
+        return yield* refused(
+          "already_connected",
+          `${identity.name} is already connected as "${conflict.record.account}".`
+        );
+      }
+      const saved = yield* credentials
+        .save(
+          suite,
+          account,
+          client,
+          {
+            accessToken: token,
+            expiresIn: Option.none(),
+            refreshToken: Option.none(),
+            scopes: Option.none(),
+          },
+          false
+        )
+        .pipe(
+          Effect.mapError(() =>
+            refused(
+              "store",
+              "The sign-in worked but could not be saved here. Try again in a moment."
+            )
+          )
+        );
+      const connectedNow = yield* now;
+      const fresh: AccountRecord = {
+        account,
+        checked_at: connectedNow,
+        client_id: client,
+        connected_at: existing?.connected_at ?? connectedNow,
+        ...saved,
+        identity,
+        ...identityBinding(asked),
+        // Each service's token goes only to the address it was turned on for.
+        on: Object.fromEntries(
+          members.map((member) => [member.id, originOf(member.api.base_url)])
+        ),
+        renewed_at: connectedNow,
+        scopes: [],
+        service: suite,
+        status: "connected",
+      };
+      // A name signed in again keeps the labels a person gave it.
+      const record =
+        existing?.labels === undefined
+          ? fresh
+          : { ...fresh, labels: existing.labels };
+      yield* saveAccount(record);
+      if (others.length === 0) {
+        yield* setDefault(suite, account);
+      }
+      yield* announceConnected(name, record, connectedNow, "");
+      return record;
+    });
+
+    /** Ask for the token every few seconds until the person confirms the code or it runs out. */
+    const wait = (
+      attempt: Attempt,
+      service: PinService,
+      account: string,
+      client: string,
+      pin: { readonly id: string; readonly code: string },
+      seconds: number
+    ) =>
+      Effect.gen(function* waiting() {
+        const { auth } = service;
+        const query = Object.fromEntries(
+          Object.entries(auth.poll.query ?? {}).map(([key, value]) => [
+            key,
+            value.replaceAll("{code}", pin.code),
+          ])
+        );
+        const path = auth.poll.path.replaceAll(
+          "{id}",
+          encodeURIComponent(pin.id)
+        );
+        for (;;) {
+          yield* Effect.sleep(
+            `${auth.poll.every_seconds ?? POLL_SECONDS} seconds`
+          );
+          const polled = yield* exchange(
+            service,
+            client,
+            "GET",
+            path,
+            query
+          ).pipe(
+            Effect.provideService(HttpClient.HttpClient, http),
+            // A poll that does not get through is said once while it keeps failing the same way,
+            // and asked again; the code's time still counts.
+            sayingChanges(
+              `asking ${suiteName(service)} whether the code was confirmed`
+            ),
+            Effect.option
+          );
+          if (Option.isNone(polled)) {
+            continue;
+          }
+          const { json, status } = polled.value;
+          if (status === 404 || status === 410) {
+            return yield* refused(
+              "expired",
+              `The code ran out before it was confirmed at ${suiteName(service)}. Start the sign-in again.`
+            );
+          }
+          const token =
+            json === undefined ? undefined : textAt(json, auth.token);
+          if (status >= 200 && status < 300 && token !== undefined) {
+            return yield* save(service, account, client, Redacted.make(token));
+          }
+        }
+      }).pipe(
+        Effect.timeout(`${seconds} seconds`),
+        Effect.matchEffect({
+          onFailure: (failure) =>
+            Effect.sync(() => {
+              attempt.state = {
+                _tag: "Failed",
+                name: suiteName(service),
+                reason:
+                  failure._tag === "SignInFailed"
+                    ? failure.reason
+                    : `The code ran out before it was confirmed at ${suiteName(service)}. Start the sign-in again.`,
+              };
+            }),
+          onSuccess: (record) =>
+            Effect.sync(() => {
+              attempt.state = {
+                _tag: "Done",
+                name: suiteName(service),
+                record,
+              };
+            }),
+        })
+      );
+
+    return PinSignIns.of({
+      begin: Effect.fn("pinSignIn.begin")(function* begin(given, account) {
+        if (!isPin(given)) {
+          return yield* refused(
+            "not_set_up",
+            `${given.name} does not sign in with a code.`
+          );
+        }
+        const moment = yield* Clock.currentTimeMillis;
+        tidy(moment);
+        if (attempts.size >= MOST_ATTEMPTS) {
+          return yield* refused(
+            "busy",
+            "Too many sign-ins were started and not finished. Wait a few minutes and try again."
+          );
+        }
+        const client = yield* clientId;
+        const { auth } = given;
+        const unreachable = refused(
+          "service",
+          `${suiteName(given)} did not start the sign-in. Try again in a moment.`
+        );
+        const started = yield* exchange(
+          given,
+          client,
+          "POST",
+          auth.start.path,
+          auth.start.query
+        ).pipe(
+          Effect.provideService(HttpClient.HttpClient, http),
+          Effect.tapError((failure) =>
+            Effect.logWarning(`sign-in by code not started: ${failure._tag}`)
+          ),
+          Effect.mapError(() => unreachable)
+        );
+        const answer: Json | undefined = started.json;
+        const id = answer === undefined ? undefined : textAt(answer, auth.id);
+        const code =
+          answer === undefined ? undefined : textAt(answer, auth.code);
+        if (
+          started.status < 200 ||
+          started.status >= 300 ||
+          id === undefined ||
+          code === undefined
+        ) {
+          yield* Effect.logWarning(
+            `sign-in by code not started: status ${started.status}`
+          );
+          return yield* unreachable;
+        }
+        const lifetime =
+          auth.expires_in === undefined || answer === undefined
+            ? undefined
+            : at(answer, auth.expires_in);
+        const { sign_in_minutes: minutes } = yield* settings.get;
+        const seconds = Math.min(
+          minutes * 60,
+          isNumber(lifetime) && lifetime > 0 ? lifetime : minutes * 60
+        );
+        const attemptId = crypto.randomUUID();
+        const back = new URL(signInUrl(yield* publicUrl, given.id, account));
+        back.searchParams.set("pin", attemptId);
+        const attempt: Attempt = {
+          // Kept a while past the code's time, so a finished one can still be shown.
+          expiresAt: moment + Math.max(minutes * 60, seconds) * 1000,
+          state: {
+            _tag: "Waiting",
+            code,
+            link: fill(auth.link, {
+              client,
+              code,
+              product: auth.product,
+              return: back.href,
+            }),
+            name: suiteName(given),
+          },
+        };
+        attempts.set(attemptId, attempt);
+        yield* wait(
+          attempt,
+          given,
+          account,
+          client,
+          { code, id },
+          seconds
+        ).pipe(
+          Effect.provideService(HttpClient.HttpClient, http),
+          Effect.provideContext(env),
+          Effect.forkIn(scope)
+        );
+        return attemptId;
+      }),
+      state: (id) =>
+        Clock.currentTimeMillis.pipe(
+          Effect.map((moment) => {
+            tidy(moment);
+            return attempts.get(id)?.state;
+          })
+        ),
+    });
+  })
+);

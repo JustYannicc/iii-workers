@@ -34,6 +34,7 @@ import {
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import {
   isCenter,
+  isPin,
   ServiceUnavailable,
   SignInRequired,
   signsIn,
@@ -429,6 +430,13 @@ export const credentialsLive: Layer.Layer<
       clientId: string,
       refreshToken: Redacted.Redacted
     ) {
+      // A code's token is the whole sign-in: nothing renews it, so this is never asked of one.
+      if (isPin(service)) {
+        return yield* new OAuthRejected({
+          code: "no_renewal",
+          reason: "a sign-in by code is not renewed: the person signs in again",
+        });
+      }
       if (!isCenter(service)) {
         return yield* oauth.refresh({ clientId, refreshToken, service });
       }

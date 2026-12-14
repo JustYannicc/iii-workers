@@ -59,6 +59,7 @@ import { dropStaleInputs } from "./inputs.ts";
 import { linkKeyLive } from "./keys.ts";
 import { oauthLive } from "./oauth.ts";
 import { operatorLayer } from "./operator.ts";
+import { pinSignInsLive } from "./pin-sign-in.ts";
 import { reportAccountLive } from "./report.ts";
 import {
   callbackPageLive,
@@ -276,6 +277,7 @@ const recovery = Layer.effectDiscard(
 );
 
 const services = deviceSignInsLive.pipe(
+  Layer.provideMerge(pinSignInsLive),
   Layer.provideMerge(rolesLive),
   Layer.provideMerge(signInsLive),
   Layer.provideMerge(selfFetchLayer),

@@ -108,7 +108,8 @@ const whyNotHeaders = ({ api, auth }: Service): string | undefined => {
     name.toLowerCase() === "authorization" ||
     (auth.type === "api_key" &&
       auth.in === "header" &&
-      name.toLowerCase() === auth.name?.toLowerCase());
+      name.toLowerCase() === auth.name?.toLowerCase()) ||
+    (auth.type === "pin" && name.toLowerCase() === auth.name.toLowerCase());
   const header = Object.keys(api.headers ?? {}).find(carriesCredential);
   if (header !== undefined) {
     return `api.headers may not set ${header}`;
@@ -203,7 +204,11 @@ const whyNotDiscovered = ({ api, auth }: Service): string | undefined => {
   if (discovered === undefined) {
     return undefined;
   }
-  if (auth.type !== "api_key" && auth.type !== "oauth2") {
+  if (
+    auth.type !== "api_key" &&
+    auth.type !== "oauth2" &&
+    auth.type !== "pin"
+  ) {
     return "api.discovered is for a service whose account sends a token with each request";
   }
   if (
@@ -226,9 +231,64 @@ const whyNotDiscovered = ({ api, auth }: Service): string | undefined => {
   return undefined;
 };
 
-/** Why a service's discovered origins or its inputs cannot be taken, if they cannot. */
-const whyNotDiscoveredOrInputs = (service: Service): string | undefined =>
-  whyNotDiscovered(service) ?? whyNotInputs(service);
+/**
+ * Why a sign-in by code cannot be taken: the person confirms the code at an https address that
+ * shows it, connect asks for the token at a path that names the code's id, its three headers are
+ * distinct, it says whose the account is, and it has no site of its own and is delivered nowhere.
+ */
+const whyNotPin = (service: Service): string | undefined => {
+  const { auth } = service;
+  if (auth.type !== "pin") {
+    return undefined;
+  }
+  const sample = auth.link.replaceAll(
+    /\{(?<name>code|client|product|return)\}/gu,
+    "x"
+  );
+  if (
+    !auth.link.includes("{code}") ||
+    !safeAddress(sample) ||
+    !sample.startsWith("https:")
+  ) {
+    return "auth.link is an https address that holds {code}";
+  }
+  if (
+    auth.origin !== undefined &&
+    (!URL.canParse(auth.origin) ||
+      new URL(auth.origin).origin !== auth.origin ||
+      !auth.origin.startsWith("https:"))
+  ) {
+    return "auth.origin is an https origin (scheme and host), such as https://plex.tv";
+  }
+  if (!auth.start.path.startsWith("/") || !auth.poll.path.startsWith("/")) {
+    return "auth.start.path and auth.poll.path are paths under api.base_url";
+  }
+  if (!auth.poll.path.includes("{id}")) {
+    return "auth.poll.path holds {id}, the code's id";
+  }
+  const headers = [auth.name, auth.client_header, auth.product_header].map(
+    (name) => name.toLowerCase()
+  );
+  if (
+    new Set(headers).size !== headers.length ||
+    headers.some((name) => name === "" || name === "authorization")
+  ) {
+    return "auth.name, auth.client_header and auth.product_header are three different headers, none of them Authorization";
+  }
+  if (auth.product.trim() === "") {
+    return "auth.product names this connect to the service";
+  }
+  if (service.identity === undefined) {
+    return "a sign-in by code needs identity, to tell whose account it is";
+  }
+  return service.site === undefined && service.deliver === undefined
+    ? undefined
+    : "a sign-in by code has no site of its own and is delivered to no worker";
+};
+
+/** Why a service's discovered origins, its sign-in by code or its inputs cannot be taken, if one cannot. */
+const whyNotDiscoveredPinOrInputs = (service: Service): string | undefined =>
+  whyNotDiscovered(service) ?? whyNotPin(service) ?? whyNotInputs(service);
 
 /** What the page asks a person for, for a service whose requests may carry their inputs. */
 const inputsOf = ({ api }: Service) =>
@@ -297,7 +357,7 @@ export const whyNot = (given: Service): string | undefined => {
     whyNotHeaderLists(service) ??
     whyNotSigned(service) ??
     whyNotCenter(service) ??
-    whyNotDiscoveredOrInputs(service) ??
+    whyNotDiscoveredPinOrInputs(service) ??
     whyNotKeyFields(service);
   if (badHeaders !== undefined) {
     return badHeaders;

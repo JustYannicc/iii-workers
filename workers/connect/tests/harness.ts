@@ -25,6 +25,7 @@ import { discoveryLive } from "../src/discovered.ts";
 import { identityCenterLayer } from "../src/identity-center.ts";
 import { oauthLive } from "../src/oauth.ts";
 import { Operator } from "../src/operator.ts";
+import { pinSignInsLive } from "../src/pin-sign-in.ts";
 import { SelfFetch } from "../src/self-fetch.ts";
 import { defaults, settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
@@ -226,6 +227,7 @@ const makeLayer = (
     Layer.sync(EvlogLogger, () => createLogger())
   );
   return deviceSignInsLive.pipe(
+    Layer.provideMerge(pinSignInsLive),
     Layer.provideMerge(rolesLive),
     Layer.provideMerge(signInsLive),
     Layer.provideMerge(discoveryLive),

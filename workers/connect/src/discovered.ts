@@ -15,7 +15,14 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 
 import type { AccountRecord } from "./accounts.ts";
 import { AnswerNamesTrusted, readAnswerJson } from "./answer-json.ts";
-import { credential, manual, readCapped, send, urlOf } from "./api.ts";
+import {
+  credential,
+  manual,
+  readCapped,
+  send,
+  urlOf,
+  withClientId,
+} from "./api.ts";
 import type { ApiRequest, ApiResponse } from "./api.ts";
 import {
   AnswerTooLarge,
@@ -162,12 +169,14 @@ type Tried =
  */
 export const sendToTarget = Effect.fn("connect.sendToTarget")(
   function* sendToTarget(
-    service: Service,
+    given: Service,
     discovered: Discovered,
     record: AccountRecord,
     request: ApiRequest,
     target: string
   ) {
+    // The client id a sign-in by code (or an OAuth app) sends with every request goes here too.
+    const service = withClientId(given, record.client_id);
     // Only a path under the target goes there: never the identity address a request may name
     // instead, which would take the item's token past the bounds.
     if (request.url !== undefined) {

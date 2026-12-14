@@ -1,0 +1,240 @@
+// A sign-in by code (auth.type "pin"), as plex.tv's is, against a stand-in plex.tv on loopback:
+// the code and the link the person is shown, the asks until they confirm, the account saved for
+// every service of the suite, the token and this connect's id on each request, and a refused
+// token asking the person to sign in again.
+import assert from "node:assert/strict";
+
+import { Effect, Exit, Option, Redacted } from "effect";
+import { waitFor } from "iii-effect";
+import { onTestFinished, test } from "vitest";
+
+import { services, storedAccount } from "../src/accounts.ts";
+import type { Service } from "../src/contracts.ts";
+import { requestLive } from "../src/functions.ts";
+import { PinSignIns } from "../src/pin-sign-in.ts";
+import type { PinState } from "../src/pin-sign-in.ts";
+import { whyNot } from "../src/services.ts";
+import { tokenName, TokenStore } from "../src/token-store.ts";
+import { makeWorld, open, PUBLIC_URL } from "./harness.ts";
+import { CODE, describePin, startPinStandIn, TOKEN } from "./pin-stand-in.ts";
+
+const setUp = async () => {
+  const stand = await startPinStandIn();
+  const world = open(makeWorld());
+  onTestFinished(async () => {
+    await world.close();
+    await stand.close();
+  });
+  return {
+    discover: describePin(stand.url, "plex-discover"),
+    plex: describePin(stand.url),
+    stand,
+    ...world,
+  };
+};
+
+/** Start a sign-in for `account`, let the person confirm when `confirm` says, and wait for its end. */
+const signIn = (plex: Service, extra: readonly Service[], account = "home") =>
+  Effect.gen(function* signingIn() {
+    for (const service of [plex, ...extra]) {
+      yield* services.set(service.id, service);
+    }
+    const signIns = yield* PinSignIns;
+    const id = yield* signIns.begin(plex, account);
+    const first = yield* signIns.state(id);
+    return { first, id };
+  });
+
+const settled = (id: string) =>
+  Effect.gen(function* settle() {
+    const signIns = yield* PinSignIns;
+    let state: PinState | undefined;
+    yield* waitFor(
+      "the sign-in by code to finish",
+      signIns.state(id).pipe(
+        Effect.map((now) => {
+          state = now;
+          return now?._tag !== "Waiting";
+        })
+      ),
+      { seen: () => state }
+    );
+    return state;
+  });
+
+test("a sign-in by code is taken as plex.tv describes it, and one connect cannot hold to its rules is refused", async () => {
+  const stand = await startPinStandIn();
+  onTestFinished(stand.close);
+  const plex = describePin(stand.url);
+  assert.equal(whyNot(plex), undefined);
+  const { auth } = plex;
+  if (auth.type !== "pin") {
+    assert.fail("described as a sign-in by code");
+  }
+  const changed = (patch: Partial<typeof auth>) =>
+    whyNot({ ...plex, auth: { ...auth, ...patch } }) ?? "";
+  // check-public: allow-next-line a placeholder address; nothing is sent there
+  assert.match(
+    changed({ link: "http://app.example.com/auth#?code={code}" }),
+    /https address/u
+  );
+  // check-public: allow-next-line a placeholder address; nothing is sent there
+  assert.match(
+    changed({ link: "https://app.example.com/auth" }),
+    /holds \{code\}/u
+  );
+  assert.match(changed({ poll: { path: "/api/v2/pins" } }), /holds \{id\}/u);
+  assert.match(
+    changed({ client_header: "X-Plex-Token" }),
+    /three different headers/u
+  );
+  assert.match(
+    changed({ name: "Authorization" }),
+    /none of them Authorization/u
+  );
+  const { identity: _identity, ...anonymous } = plex;
+  assert.match(whyNot(anonymous) ?? "", /needs identity/u);
+  assert.match(
+    whyNot({
+      ...plex,
+      api: { ...plex.api, headers: { "X-Plex-Token": "x" } },
+    }) ?? "",
+    /api\.headers may not set/u
+  );
+});
+
+test("a sign-in by code shows the code and the link, asks until the person confirms, and saves one account for every service of the suite", async () => {
+  const { discover, plex, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* confirmed() {
+      const { first, id } = yield* signIn(plex, [discover]);
+      // Not yet: the person has not confirmed, and every ask so far found no token.
+      stand.confirmed = true;
+      const last = yield* settled(id);
+      const record = yield* storedAccount({ account: "home", service: "plex" });
+      const stored = yield* (yield* TokenStore).read(tokenName("plex", "home"));
+      return { first, id, last, record, stored };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { first, id, last, record, stored } = exit.value;
+  assert.ok(first?._tag === "Waiting", JSON.stringify(first));
+  assert.equal(first.code, CODE);
+  const link = new URL(first.link);
+  const params = new URLSearchParams(link.hash.slice(2));
+  const client = params.get("clientID") ?? "";
+  assert.match(client, /^[0-9a-f-]{36}$/u);
+  assert.equal(params.get("code"), CODE);
+  assert.equal(params.get("context[device][product]"), "iii");
+  const back = new URL(params.get("forwardUrl") ?? "");
+  assert.equal(back.origin, PUBLIC_URL);
+  assert.equal(back.searchParams.get("pin"), id);
+  assert.equal(last?._tag, "Done", JSON.stringify(last));
+  assert.ok(Option.isSome(record));
+  assert.deepEqual(record.value.identity, {
+    id: "plex-person-1",
+    name: "someone",
+  });
+  assert.equal(record.value.client_id, client);
+  assert.deepEqual(Object.keys(record.value.on ?? {}).toSorted(), [
+    "plex-discover",
+    "plex-tv",
+  ]);
+  assert.ok(Option.isSome(stored));
+  assert.ok(Redacted.value(stored.value).includes(TOKEN));
+  // Every exchange named this connect, and none before the sign-in carried a token.
+  const before = stand.seen.filter(({ what }) => what.includes("/pins"));
+  assert.equal(before[0]?.what, "POST /api/v2/pins?strong=true");
+  assert.ok(
+    before.every(
+      ({ client: sent, product, token }) =>
+        sent === client && product === "iii" && token === undefined
+    )
+  );
+  assert.ok(before.length >= 2, "it asked until the person confirmed");
+});
+
+test("a request as the account carries its token and this connect's id, never hands the token back, and a refused token asks the person to sign in again", async () => {
+  const { plex, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* requests() {
+      const { id } = yield* signIn(plex, []);
+      stand.confirmed = true;
+      yield* settled(id);
+      const answered = yield* requestLive.handler({
+        method: "GET",
+        path: "/api/v2/user",
+        service: "plex-tv",
+      });
+      const sent = stand.seen.at(-1);
+      // Plex no longer takes the token: there is nothing to renew it with.
+      stand.accepted = "signed-in-elsewhere";
+      const refused = yield* requestLive
+        .handler({ method: "GET", path: "/api/v2/user", service: "plex-tv" })
+        .pipe(Effect.flip);
+      const record = yield* storedAccount({ account: "home", service: "plex" });
+      return { answered, record, refused, sent };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { answered, record, refused, sent } = exit.value;
+  assert.equal(answered.status, 200);
+  assert.equal(JSON.stringify(answered.body).includes(TOKEN), false);
+  assert.equal(sent?.token, TOKEN);
+  assert.equal(sent?.product, "iii");
+  assert.ok(sent?.client !== undefined && sent.client !== "");
+  assert.equal(refused._tag, "SignInRequired");
+  assert.ok(Option.isSome(record));
+  assert.equal(record.value.status, "needs_sign_in");
+});
+
+test("this connect's id is made once and kept: a second sign-in names it again", async () => {
+  const { plex, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* twice() {
+      const one = yield* signIn(plex, [], "home");
+      const two = yield* signIn(plex, [], "other");
+      return [one.first, two.first];
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const clients = exit.value.map((state) =>
+    state?._tag === "Waiting"
+      ? new URLSearchParams(new URL(state.link).hash.slice(2)).get("clientID")
+      : undefined
+  );
+  assert.ok(clients[0] !== undefined && clients[0] !== null);
+  assert.equal(clients[0], clients[1]);
+  assert.equal(
+    stand.seen.filter(({ what }) => what.startsWith("POST")).length,
+    2
+  );
+});
+
+test("a sign-in started from a service whose API is elsewhere asks for the code where the sign-in lives", async () => {
+  const { plex, run, stand } = await setUp();
+  if (plex.auth.type !== "pin") {
+    assert.fail("described as a sign-in by code");
+  }
+  // check-public: allow-next-line a placeholder address; the sign-in never goes there
+  const elsewhere = "https://discover.example.com";
+  const discover: Service = {
+    ...plex,
+    api: { ...plex.api, base_url: elsewhere },
+    auth: { ...plex.auth, origin: stand.url },
+    id: "plex-discover",
+    // Who signed in is asked where the sign-in lives, as the real description does.
+    identity: { id: "uuid", name: "username", url: `${stand.url}/api/v2/user` },
+  };
+  const exit = await run(
+    Effect.gen(function* fromDiscover() {
+      const { first, id } = yield* signIn(discover, [plex]);
+      stand.confirmed = true;
+      return { first, last: yield* settled(id) };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.first?._tag, "Waiting");
+  assert.equal(exit.value.last?._tag, "Done", JSON.stringify(exit.value.last));
+  assert.equal(stand.seen[0]?.what, "POST /api/v2/pins?strong=true");
+});

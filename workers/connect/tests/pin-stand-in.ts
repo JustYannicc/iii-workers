@@ -1,0 +1,135 @@
+// A stand-in for plex.tv's sign-in by code, on loopback: it hands out a code (POST /api/v2/pins),
+// answers polls (GET /api/v2/pins/{id}) with no token until the person confirms, and says who the
+// token is (GET /api/v2/user). Every request must carry the client and product headers.
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+import { Schema } from "effect";
+
+import type { Service } from "../src/contracts.ts";
+
+const readPort = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Int }));
+
+export const TOKEN = "stand-in-plex-token-0123456789";
+export const CODE = "ABCD";
+const PIN_ID = "4242";
+
+export interface PinStandIn {
+  readonly url: string;
+  /** The person confirmed the code at the service: the next poll carries the token. */
+  confirmed: boolean;
+  /** The token the service accepts now; a sign-in elsewhere can revoke it. */
+  accepted: string | undefined;
+  /** Who confirms the code. */
+  person: { readonly uuid: string; readonly username: string };
+  /** Every request's method, path and the client and token headers it came with. */
+  readonly seen: {
+    readonly what: string;
+    readonly client: string | undefined;
+    readonly product: string | undefined;
+    readonly token: string | undefined;
+  }[];
+  readonly close: () => Promise<void>;
+}
+
+const header = (request: IncomingMessage, name: string) => {
+  const value = request.headers[name];
+  return Array.isArray(value) ? value[0] : value;
+};
+
+type Body = Readonly<Record<string, string | number | null>>;
+
+const json = (response: ServerResponse, status: number, body: Body) => {
+  response.writeHead(status, { "content-type": "application/json" });
+  response.end(JSON.stringify(body));
+};
+
+export const startPinStandIn = async (): Promise<PinStandIn> => {
+  const stand: Omit<PinStandIn, "close" | "url"> = {
+    accepted: TOKEN,
+    confirmed: false,
+    person: { username: "someone", uuid: "plex-person-1" },
+    seen: [],
+  };
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const client = header(request, "x-plex-client-identifier");
+    const product = header(request, "x-plex-product");
+    const token = header(request, "x-plex-token");
+    stand.seen.push({
+      client,
+      product,
+      token,
+      what: `${request.method} ${url.pathname}${url.search}`,
+    });
+    if (client === undefined || product === undefined) {
+      json(response, 400, { error: "client and product headers are required" });
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/v2/pins") {
+      json(response, 201, { code: CODE, expiresIn: 900, id: Number(PIN_ID) });
+      return;
+    }
+    if (request.method === "GET" && url.pathname === `/api/v2/pins/${PIN_ID}`) {
+      if (url.searchParams.get("code") !== CODE) {
+        json(response, 404, { error: "no such pin" });
+        return;
+      }
+      json(response, 200, {
+        authToken: stand.confirmed ? TOKEN : null,
+        code: CODE,
+        id: Number(PIN_ID),
+      });
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/v2/user") {
+      if (token === undefined || token !== stand.accepted) {
+        json(response, 401, { error: "unauthorized" });
+        return;
+      }
+      json(response, 200, { ...stand.person, authToken: token });
+      return;
+    }
+    json(response, 404, { error: "not found" });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = readPort(server.address());
+  return Object.assign(stand, {
+    close: async () => {
+      server.close();
+      await once(server, "close");
+    },
+    url: `http://127.0.0.1:${port}`,
+  });
+};
+
+/** plex.tv's account as a service signed in to by code, at the stand-in, in the suite plex. */
+export const describePin = (url: string, id = "plex-tv"): Service => ({
+  api: { base_url: url, withhold: ["authToken"] },
+  auth: {
+    client_header: "X-Plex-Client-Identifier",
+    code: "/code",
+    expires_in: "/expiresIn",
+    id: "/id",
+    in: "header",
+    // check-public: allow-next-line a placeholder address; the stand-in never serves it
+    link: "https://app.example.com/auth#?clientID={client}&code={code}&context%5Bdevice%5D%5Bproduct%5D={product}&forwardUrl={return}",
+    name: "X-Plex-Token",
+    poll: {
+      every_seconds: 1,
+      path: "/api/v2/pins/{id}",
+      query: { code: "{code}" },
+    },
+    product: "iii",
+    product_header: "X-Plex-Product",
+    start: { path: "/api/v2/pins", query: { strong: "true" } },
+    token: "/authToken",
+    type: "pin",
+  },
+  id,
+  identity: { id: "uuid", name: "username", path: "/api/v2/user" },
+  name: id === "plex-tv" ? "Plex" : "Plex Discover",
+  suite: { id: "plex", name: "Plex" },
+});

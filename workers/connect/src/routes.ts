@@ -38,6 +38,7 @@ import {
   SecretReference,
   startPage,
   isCenter,
+  isPin,
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { deliverAll, deliveryStates } from "./deliver.ts";
@@ -48,6 +49,7 @@ import { link } from "./keys.ts";
 import { operatorSet } from "./oauth.ts";
 import { notThroughHttp } from "./page-caller.ts";
 import * as pages from "./pages.ts";
+import { startPinSignIn } from "./pin-route.ts";
 import { mayRedirect, originOf, servedBy } from "./redirects.ts";
 import { liveServices } from "./service-owners.ts";
 import { settings } from "./settings.ts";
@@ -392,6 +394,10 @@ export const startPageLive = implement(
           headers["sec-fetch-site"] === "same-origin",
           query
         );
+      }
+      // A sign-in by code: the service's code and link, on this page.
+      if (isPin(service)) {
+        return yield* startPinSignIn(base, service, account, query);
       }
       // An Identity Center sign-in is a device sign-in: AWS's code and link, on this page.
       if (isCenter(service)) {
