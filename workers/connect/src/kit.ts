@@ -153,14 +153,16 @@ export const defineService = (service: Service) => {
       path: input.path,
       ...(input.query === undefined ? {} : { query: queryOf(input.query) }),
       service: service.id,
-      ...(input.target === undefined ? {} : { target: input.target }),
     };
+    // A request to a discovered target names it; any other goes as it always has.
+    const aimed =
+      input.target === undefined ? sent : { ...sent, target: input.target };
     // A plain path goes as it always has, with no params key at all.
     const response = yield* call(
       request,
       input.params === undefined
-        ? sent
-        : { ...sent, params: queryOf(input.params) }
+        ? aimed
+        : { ...aimed, params: queryOf(input.params) }
     ).pipe(
       Effect.catchTags({
         // Connect is not running, or did not answer in time: nothing a caller can fix, and the
