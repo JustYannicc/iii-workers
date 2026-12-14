@@ -48,25 +48,37 @@ test("usage by account gives email only to the app caller", async (context) => {
   const synced = await seeded.run(call(historySync, {}));
   assert.ok(synced._tag === "Success");
   const range = { from: iso(now - day), to: iso(now) };
-  await Promise.all(
-    emailCallers.map(async ({ caller, seesEmail }) => {
-      const { run } = historyHarness(context, {
-        caller,
-        path: seeded.path,
-        rows,
-      });
-      const result = await run(call(usageAccounts, range));
-      assert.ok(result._tag === "Success");
-      const display = result.success.groups[0]?.accountDisplay;
-      assert.ok(display);
-      assert.equal(display.label, "claude-bbbbbb");
-      assert.equal("email" in display, seesEmail);
-      if (seesEmail) {
-        assert.equal(display.email, "active@example.com");
-      } else {
-        assertNothingPrivate(JSON.stringify(result.success));
+  // One caller at a time: each harness opens the history file as its own store, and a gateway
+  // never has two stores on one file at once.
+  const sees = async ({ caller, seesEmail }: (typeof emailCallers)[number]) => {
+    const { run } = historyHarness(context, {
+      caller,
+      path: seeded.path,
+      rows,
+    });
+    const result = await run(call(usageAccounts, range));
+    assert.ok(result._tag === "Success");
+    const display = result.success.groups[0]?.accountDisplay;
+    assert.ok(display);
+    assert.equal(display.label, "claude-bbbbbb");
+    assert.equal("email" in display, seesEmail);
+    if (seesEmail) {
+      assert.equal(display.email, "active@example.com");
+    } else {
+      assertNothingPrivate(JSON.stringify(result.success));
+    }
+  };
+  await Effect.runPromise(
+    Effect.forEach(
+      emailCallers,
+      (each) =>
+        Effect.promise(async () => {
+          await sees(each);
+        }),
+      {
+        discard: true,
       }
-    })
+    )
   );
 });
 
