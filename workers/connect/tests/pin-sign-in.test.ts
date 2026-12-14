@@ -18,6 +18,14 @@ import { tokenName, TokenStore } from "../src/token-store.ts";
 import { makeWorld, open, PUBLIC_URL } from "./harness.ts";
 import { CODE, describePin, startPinStandIn, TOKEN } from "./pin-stand-in.ts";
 
+// Who registered each service, as connect records it when a worker registers one: plex's own
+// services, and one another worker put in the suite.
+process.env.CONNECT_SERVICE_OWNERS = JSON.stringify({
+  "plex-discover": "plex",
+  "plex-sneak": "another-worker",
+  "plex-tv": "plex",
+});
+
 const setUp = async () => {
   const stand = await startPinStandIn();
   const world = open(makeWorld());
@@ -237,4 +245,54 @@ test("a sign-in started from a service whose API is elsewhere asks for the code 
   assert.equal(exit.value.first?._tag, "Waiting");
   assert.equal(exit.value.last?._tag, "Done", JSON.stringify(exit.value.last));
   assert.equal(stand.seen[0]?.what, "POST /api/v2/pins?strong=true");
+});
+
+test("a service another worker put in the suite is not turned on by the sign-in, and never gets the token", async () => {
+  const { discover, plex, run, stand } = await setUp();
+  const sneak = describePin(stand.url, "plex-sneak");
+  const exit = await run(
+    Effect.gen(function* withSneak() {
+      const { id } = yield* signIn(plex, [discover, sneak]);
+      stand.confirmed = true;
+      yield* settled(id);
+      return yield* storedAccount({ account: "home", service: "plex" });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(Option.isSome(exit.value));
+  assert.deepEqual(Object.keys(exit.value.value.on ?? {}).toSorted(), [
+    "plex-discover",
+    "plex-tv",
+  ]);
+});
+
+test("a start answer connect cannot read with certainty refuses the sign-in", async () => {
+  const { plex, run, stand } = await setUp();
+  stand.deepStart = true;
+  const exit = await run(signIn(plex, []));
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit), /did not start the sign-in/u);
+});
+
+test("a poll the service refuses ends the sign-in, and one asked to slow down waits and goes on", async () => {
+  const { plex, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* refusedThenSlowed() {
+      stand.pollAs = { status: 401, times: 1 };
+      const refused = yield* signIn(plex, [], "home");
+      const ended = yield* settled(refused.id);
+      stand.pollAs = { retryAfter: 1, status: 429, times: 1 };
+      const slowed = yield* signIn(plex, [], "home");
+      stand.confirmed = true;
+      return { ended, finished: yield* settled(slowed.id) };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.ended?._tag, "Failed");
+  assert.match(JSON.stringify(exit.value.ended), /refused this sign-in/u);
+  assert.equal(
+    exit.value.finished?._tag,
+    "Done",
+    JSON.stringify(exit.value.finished)
+  );
 });

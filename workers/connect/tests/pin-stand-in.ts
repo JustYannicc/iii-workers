@@ -21,6 +21,10 @@ export interface PinStandIn {
   confirmed: boolean;
   /** The token the service accepts now; a sign-in elsewhere can revoke it. */
   accepted: string | undefined;
+  /** The start's answer nested past what connect reads with certainty. */
+  deepStart: boolean;
+  /** The status the next polls answer with, and its Retry-After, instead of the pin's state. */
+  pollAs: { status: number; retryAfter?: number; times: number } | undefined;
   /** Who confirms the code. */
   person: { readonly uuid: string; readonly username: string };
   /** Every request's method, path and the client and token headers it came with. */
@@ -49,6 +53,8 @@ export const startPinStandIn = async (): Promise<PinStandIn> => {
   const stand: Omit<PinStandIn, "close" | "url"> = {
     accepted: TOKEN,
     confirmed: false,
+    deepStart: false,
+    pollAs: undefined,
     person: { username: "someone", uuid: "plex-person-1" },
     seen: [],
   };
@@ -68,7 +74,29 @@ export const startPinStandIn = async (): Promise<PinStandIn> => {
       return;
     }
     if (request.method === "POST" && url.pathname === "/api/v2/pins") {
+      if (stand.deepStart) {
+        const levels = 600;
+        response.writeHead(201, { "content-type": "application/json" });
+        response.end(`${"[".repeat(levels)}{}${"]".repeat(levels)}`);
+        return;
+      }
       json(response, 201, { code: CODE, expiresIn: 900, id: Number(PIN_ID) });
+      return;
+    }
+    const forced = stand.pollAs;
+    if (
+      request.method === "GET" &&
+      url.pathname.startsWith("/api/v2/pins/") &&
+      forced !== undefined &&
+      forced.times > 0
+    ) {
+      forced.times -= 1;
+      response.setHeader("content-type", "application/json");
+      if (forced.retryAfter !== undefined) {
+        response.setHeader("retry-after", String(forced.retryAfter));
+      }
+      response.writeHead(forced.status);
+      response.end("{}");
       return;
     }
     if (request.method === "GET" && url.pathname === `/api/v2/pins/${PIN_ID}`) {
