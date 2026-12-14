@@ -13,6 +13,7 @@ import type { IIIWorker } from "iii-effect";
 import { BalanceTriggers } from "./balance-triggers.ts";
 import { DestinationNotAllowed } from "./destination-error.ts";
 import { AllowedDestinations, checkTrafficOrigin } from "./destinations.ts";
+import { isModelRoute, NOT_A_MODEL_ROUTE } from "./model-routes.ts";
 import { relayHttp, relayUpgrade } from "./relay.ts";
 import type { Target } from "./relay.ts";
 import { settings } from "./settings.ts";
@@ -166,6 +167,11 @@ export const frontDoorWith = (shutdownGraceMs: number) =>
           }
           const sockets = new Set<Duplex>();
           const next = createServer((req, res) => {
+            if (!isModelRoute(req.url)) {
+              res.writeHead(404, { "content-type": "application/json" });
+              res.end(NOT_A_MODEL_ROUTE);
+              return;
+            }
             if (
               target === undefined ||
               target instanceof DestinationNotAllowed
@@ -183,6 +189,12 @@ export const frontDoorWith = (shutdownGraceMs: number) =>
             });
           });
           next.on("upgrade", (req, socket, head) => {
+            if (!isModelRoute(req.url)) {
+              socket.end(
+                `HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(NOT_A_MODEL_ROUTE)}\r\n\r\n${NOT_A_MODEL_ROUTE}`
+              );
+              return;
+            }
             if (
               target === undefined ||
               target instanceof DestinationNotAllowed
