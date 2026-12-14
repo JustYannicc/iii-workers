@@ -89,6 +89,7 @@ import {
 import { webSessionLive } from "./web-session-custody.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Connects accounts of outside services by sign-in, keeps them renewed, and sends requests as them.",
   name: manifest.name,

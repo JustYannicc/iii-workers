@@ -19,6 +19,7 @@ import { DATABASE, migrate } from "./store.ts";
 import { syncLive, syncSchedule } from "./sync.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Health and body data from every source as one set of primitives, kept in the engine and synced, with samples, daily summaries, sleep, workouts and what changed since.",
   name: manifest.name,

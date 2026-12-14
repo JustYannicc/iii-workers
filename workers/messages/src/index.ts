@@ -13,6 +13,7 @@ import { settings } from "./settings.ts";
 import { sweep } from "./sweep.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "One door to a person's own chats on every network, with each network a backend behind it.",
   name: manifest.name,

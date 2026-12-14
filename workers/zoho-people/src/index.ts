@@ -67,6 +67,7 @@ import {
 } from "./timers.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Attendance, time logs, leave and holidays in Zoho People as functions, for any Zoho account connected through the connect worker.",
   name: manifest.name,

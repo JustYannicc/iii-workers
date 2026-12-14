@@ -13,6 +13,7 @@ import { settings } from "./settings.ts";
 import { watchingLive } from "./watching.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "A patron's Patreon memberships, tiers and the creators they support, as functions and behind the watching layer.",
   name: manifest.name,

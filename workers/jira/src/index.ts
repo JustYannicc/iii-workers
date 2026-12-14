@@ -9,6 +9,7 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Jira Cloud for any Atlassian account connected through connect. Issues, comments, worklogs, attachments, filters, boards, sprints, dashboards and projects, and every documented Jira and Jira Software operation as a typed function.",
   name: manifest.name,

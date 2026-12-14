@@ -15,6 +15,7 @@ import { SCOPE, watch } from "./watch.ts";
 import { websites } from "./web.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "A person's Audible library, listening progress, catalogue, wishlist, membership, credit balance, purchases and returns, playable copies of their books in storage, and events for new books and wishlist sales, for any Audible account connected through Connect.",
   name: manifest.name,

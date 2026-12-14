@@ -21,6 +21,7 @@ import { settings } from "./settings.ts";
 import { watching } from "./watch.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "One photo library for every caller, whatever library is behind it.",
   name: manifest.name,

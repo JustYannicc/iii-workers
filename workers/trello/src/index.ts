@@ -15,6 +15,7 @@ import {
 import { service } from "./service.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Trello boards, lists and cards as functions, for any Trello account connected through Connect.",
   name: manifest.name,

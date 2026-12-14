@@ -11,6 +11,7 @@ import { settings } from "./settings.ts";
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.
 // Its views are read from views/ in the folder it is started from (pnpm dev starts it here).
 const worker = layer({
+  connections: manifest.connections,
   description: "Proves a worker can register with the engine and be called.",
   name: manifest.name,
   version: manifest.version,

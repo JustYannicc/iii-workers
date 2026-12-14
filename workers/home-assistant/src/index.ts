@@ -14,6 +14,7 @@ import { settings } from "./settings.ts";
 
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Home Assistant as a backend of the home layer, over its WebSocket API.",
   name: manifest.name,

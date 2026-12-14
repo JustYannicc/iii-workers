@@ -11,6 +11,7 @@ import { settings } from "./settings.ts";
 
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Offers each app's functions that have a view to MCP hosts, one MCP address per app.",
   name: manifest.name,

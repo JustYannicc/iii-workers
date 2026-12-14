@@ -9,6 +9,7 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Reads a person's Google Meet conferences, recordings, transcripts and notes, and makes and manages meeting spaces, for any Google account connected through the connect worker.",
   name: manifest.name,

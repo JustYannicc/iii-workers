@@ -11,6 +11,7 @@ import { settings } from "./settings.ts";
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.
 // It serves no guard() of its own: it is what the guards ask.
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Rules a person can read, answering continue, deny or hold for a call about to run, as the policy of approval-gate for agents and of the guard for everyone else.",
   name: manifest.name,

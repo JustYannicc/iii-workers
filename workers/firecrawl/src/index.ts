@@ -10,6 +10,7 @@ import { settings } from "./settings.ts";
 import { extractLive, getCreditsLive, mapLive, searchLive } from "./web.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Searches the web, maps and crawls whole sites, and pulls structured data out of pages, through Firecrawl, for any Firecrawl key connected through connect.",
   name: manifest.name,

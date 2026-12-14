@@ -16,6 +16,7 @@ import { WORKER_DESCRIPTION } from "./refusals.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description: WORKER_DESCRIPTION,
   name: manifest.name,
   version: manifest.version,

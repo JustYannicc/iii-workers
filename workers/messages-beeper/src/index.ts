@@ -12,6 +12,7 @@ import { settings } from "./settings.ts";
 // It reaches Beeper Desktop through connect, as the connected Beeper account, so it runs
 // anywhere on the engine; it never holds Beeper's token.
 const worker = layer({
+  connections: manifest.connections,
   description:
     "A person's chats on every network Beeper connects, through the Beeper Desktop API, as a backend of messages.",
   name: manifest.name,

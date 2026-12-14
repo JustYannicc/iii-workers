@@ -31,5 +31,25 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "7.0.2"
+  },
+  "connections": {
+    "needs": [
+      {
+        "key": {
+          "setting": "managementKey"
+        }
+      },
+      {
+        "key": {
+          "setting": "history.adminKey"
+        }
+      },
+      {
+        "key": {
+          "env": "GATEWAY_HISTORY_ID_KEY",
+          "why": "Generated once on the machine (openssl rand -hex 32) to key usage history ids, and read before settings load; no account is behind it."
+        }
+      }
+    ]
   }
 }

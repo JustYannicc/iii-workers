@@ -12,6 +12,7 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "SimpleLogin email aliases as functions: an alias for a site in one call, aliases, contacts and reverse aliases, mailboxes, domains, settings and plan, for any SimpleLogin account connected through connect.",
   name: manifest.name,

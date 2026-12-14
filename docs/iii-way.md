@@ -424,6 +424,7 @@ Their checks run only in their repository, so every rule stays in `pnpm check:wo
 | README and skill name only functions the worker registers | iii's convention | "Before you ship" in `DOCUMENTATION_GUIDELINES.md`; not checked |
 | Inside a loop, a `call(…)` whose failure is swallowed (`Effect.ignore`, a bare `Effect.option`, a `catch…` handing back only a value) says it first or says why not (`scripts/swallowed-loops-scan.ts`) | ours only | a poll that fails on every turn and says nothing is never seen |
 | A file-level `oxlint-disable` is on line 1 | ours only | iii's Node workers use Biome |
+| `package.json`'s `connections.needs` says what the worker needs to be connected, matches its imports and settings, and reaches `layer()` (`scripts/connections-needs.ts`) | ours only | iii 0.27 has no worker-level metadata to carry it, so `layer()` serves it as `<worker>::connections`; held so a worker built is never missing from the Connections overview |
 
 ## Keeping this true
 

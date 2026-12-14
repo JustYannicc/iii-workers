@@ -9,6 +9,7 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Reads and writes a person's Google Sheets: cells, tabs, structure and developer metadata, for any Google account connected through connect.",
   name: manifest.name,

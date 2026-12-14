@@ -8,6 +8,7 @@ import { functions } from "./functions.ts";
 import { service } from "./service.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Spotify search, playlists and playback control as functions, for any Spotify account connected through connect.",
   name: manifest.name,

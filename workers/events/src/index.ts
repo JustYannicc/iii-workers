@@ -23,6 +23,7 @@ import { isRecorderData, recorderThread, runRecorderThread } from "./thread.ts";
 if (isMainThread) {
   // The worker's name is the package name; the engine address comes from III_URL, else the local default.
   const worker = layer({
+    connections: manifest.connections,
     description: "Makes the engine's wide events searchable by any field.",
     name: manifest.name,
     version: manifest.version,

@@ -28,6 +28,7 @@ import {
 } from "./tasks.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Todoist's tasks, projects, sections, labels and comments as functions.",
   name: manifest.name,

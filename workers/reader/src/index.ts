@@ -15,6 +15,7 @@ import { upstreamLive } from "./upstream.ts";
 
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Reads a link and returns what it says as text: pages, PDFs, office files, video and audio, posts on X.",
   name: manifest.name,

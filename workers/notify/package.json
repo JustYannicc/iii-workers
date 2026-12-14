@@ -22,5 +22,8 @@
     "@types/node": "^24.10.0",
     "person-approval": "workspace:*",
     "typescript": "7.0.2"
+  },
+  "connections": {
+    "needs": []
   }
 }

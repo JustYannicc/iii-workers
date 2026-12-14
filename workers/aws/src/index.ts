@@ -13,6 +13,7 @@ import { functions } from "./functions.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "AWS accounts through IAM Identity Center, with the account and role picker, production marks, AWS's managed MCP server on a person's word, and events for changed access, for a sign-in connected through Connect.",
   name: manifest.name,

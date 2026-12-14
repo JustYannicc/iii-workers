@@ -9,6 +9,7 @@ import { functions } from "./functions.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "A person's own SBB account: tickets, travelcards, buying a ticket and EasyRide.",
   name: manifest.name,

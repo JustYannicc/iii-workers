@@ -54,6 +54,7 @@ if (isMainThread) {
 
   // The worker's name is the package name; the engine address comes from III_URL, else the local default.
   const worker = layer({
+    connections: manifest.connections,
     description:
       "The model front door: relays model traffic to CLIProxyAPI and records each turn, reads its accounts with their limits, models and usage, and shows proposed shares of new conversations across accounts.",
     name: manifest.name,

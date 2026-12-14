@@ -11,6 +11,7 @@ import { library, service } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Google Photos behind the photos layer, and what only Google has, such as picking photos and videos, albums with enrichments and the person's Takeout archives, for any Google account connected through the connect worker.",
   name: manifest.name,

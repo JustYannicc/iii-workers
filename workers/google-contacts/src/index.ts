@@ -10,6 +10,7 @@ import { served } from "./served.ts";
 import { directory, service } from "./service.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Reads and changes the people a person keeps in Google Contacts, their groups and their organization's directory, for any Google account connected through the connect worker.",
   name: manifest.name,

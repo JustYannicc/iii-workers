@@ -16,6 +16,7 @@ import { settings } from "./settings.ts";
 import { watchingLive } from "./watching.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "A person's own Plex Media Server and Plex account, with On Deck, the watchlist, history, progress and plays as they happen.",
   name: manifest.name,

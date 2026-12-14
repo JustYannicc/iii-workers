@@ -9,6 +9,7 @@ import { grafana } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Grafana dashboards, data source queries, alerts and annotations as functions, for any Grafana connected through the connect worker.",
   name: manifest.name,

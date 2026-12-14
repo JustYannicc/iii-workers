@@ -9,6 +9,7 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Jira Service Management for any Atlassian account connected through connect, as a customer or an agent, with every operation of its REST API, Assets and Operations API as a typed function.",
   name: manifest.name,

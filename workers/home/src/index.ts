@@ -9,6 +9,7 @@ import { machineLayer } from "./machine.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "A home as functions, whatever runs it: areas, devices, states, actions, history, change events, scenes, media, vacuums and appliances, from every backend behind it.",
   name: manifest.name,

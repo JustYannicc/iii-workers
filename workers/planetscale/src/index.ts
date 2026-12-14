@@ -32,6 +32,7 @@ import {
 import { planetscale } from "./service.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "PlanetScale's organizations, databases, branches, metrics and Query Insights as functions, for any PlanetScale account connected through connect.",
   name: manifest.name,

@@ -11,6 +11,7 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Zendesk Support tickets, their conversations, views and search as functions, for any Zendesk account connected through the connect worker.",
   name: manifest.name,

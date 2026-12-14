@@ -12,6 +12,7 @@ import { settings } from "./settings.ts";
 import { uploadEvents } from "./watch.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Reads and changes a person's YouTube subscriptions, playlists and liked videos, and serves YouTube behind the watching layer, for any Google account connected through the connect worker.",
   name: manifest.name,

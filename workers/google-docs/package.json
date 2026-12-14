@@ -23,5 +23,10 @@
   "devDependencies": {
     "@types/node": "^24.10.0",
     "typescript": "7.0.2"
+  },
+  "connections": {
+    "needs": [
+      "account"
+    ]
   }
 }

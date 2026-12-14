@@ -17,6 +17,7 @@ import {
 import { vercel } from "./service.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Vercel projects, deployments and their build logs as functions, for any Vercel account connected through connect.",
   name: manifest.name,

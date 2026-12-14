@@ -35,6 +35,7 @@ import { searchLive } from "./search.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Searches and reads your past conversations with AI assistants; each assistant is a source worker behind it.",
   name: manifest.name,
