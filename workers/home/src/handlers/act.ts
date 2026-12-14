@@ -16,7 +16,7 @@ import {
 } from "../contracts/act.ts";
 import { NotFound, Refused } from "../contracts/errors.ts";
 import type { State } from "../contracts/shapes.ts";
-import { countsOf, kindOfId, text } from "../model.ts";
+import { countsOf, kindOfId, setWhenPresent, text } from "../model.ts";
 import { keptCall, offerCall, store, TOTAL } from "../quotes.ts";
 import { pageOf } from "../router.ts";
 import type { Judged } from "../sensitive.ts";
@@ -24,6 +24,7 @@ import {
   everyState,
   guardSensitive,
   judge,
+  judgedTargetOf,
   reachOf,
   runAction,
   stateById,
@@ -91,7 +92,7 @@ export const callActionLive = implement(callAction, (input) =>
       input.backend,
       input.data
     );
-    const response = yield* runAction(input);
+    const response = yield* runAction(input, reached);
     return { changed: yield* readBack(input.action, reached), response };
   })
 );
@@ -157,10 +158,13 @@ export const askActionLive = implement(askAction, (input) =>
       input.backend,
       input.data
     );
-    // The quote keeps the call as asked: only the fields the caller gave.
+    // The quote keeps the call as asked, with an area or a device as the entities judged in it
+    // now: what the person allows is what runs. The words say it as the caller asked.
+    const kept = { ...input };
+    setWhenPresent(kept, "target", judgedTargetOf(input.target, reached));
     const { expires, quote, words } = yield* offerCall(
       callSensitive,
-      input,
+      kept,
       wordsOf(input, reached)
     );
     return { expires, matched, quote, words };
@@ -190,14 +194,9 @@ export const callSensitiveLive = implement(callSensitive, ({ quote, words }) =>
       quoted.target,
       quoted.backend
     );
-    const response = yield* runAction(quoted);
-    return {
-      changed: yield* readBack(
-        quoted.action,
-        answers.flatMap(({ entities }) => entities)
-      ),
-      response,
-    };
+    const reached = answers.flatMap(({ entities }) => entities);
+    const response = yield* runAction(quoted, reached);
+    return { changed: yield* readBack(quoted.action, reached), response };
   })
 );
 
@@ -252,12 +251,15 @@ export const activateSceneLive = implement(
       yield* requireKind(scene, ["scene"]);
       // A scene is as sensitive as itself and what it sets.
       const target = { entities: [scene] };
-      yield* guardSensitive("scene.turn_on", target);
-      yield* runAction({
-        action: "scene.turn_on",
-        data: transition === undefined ? {} : { transition },
-        target,
-      });
+      const reached = yield* guardSensitive("scene.turn_on", target);
+      yield* runAction(
+        {
+          action: "scene.turn_on",
+          data: transition === undefined ? {} : { transition },
+          target,
+        },
+        reached
+      );
       return { activated: scene };
     })
 );
@@ -321,8 +323,8 @@ export const runAutomationLive = implement(
         state.kind === "script" ? "script.turn_on" : "automation.trigger";
       // Runs without asking only when the trusted setting lists it.
       const data = runData(state.kind, skipConditions, variables);
-      yield* guardSensitive(action, target, undefined, data);
-      yield* runAction({ action, data, target });
+      const reached = yield* guardSensitive(action, target, undefined, data);
+      yield* runAction({ action, data, target }, reached);
       return { ran: automation };
     })
 );
@@ -337,8 +339,8 @@ export const enableAutomationLive = implement(
       const action = enabled ? "automation.turn_on" : "automation.turn_off";
       const target = { entities: [automation] };
       // Turning an untrusted automation on or off (an alarm's, say) asks, as running it does.
-      yield* guardSensitive(action, target);
-      yield* runAction({ action, target });
+      const reached = yield* guardSensitive(action, target);
+      yield* runAction({ action, target }, reached);
       return { automation, enabled };
     })
 );

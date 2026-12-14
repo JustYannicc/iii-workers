@@ -29,18 +29,20 @@ export const reachLive = implement(reach, ({ action, target }) =>
     const groups = (target?.entities ?? []).filter(
       (entity) => domainOf(entity) === "group"
     );
-    const reached = [
-      ...new Set([
-        ...groups,
-        ...withMembers(touchedBy(reg, action, referenced, raw), raw),
-      ]),
-    ];
+    const touched = touchedBy(reg, action, referenced, raw);
+    const reached = [...new Set([...groups, ...withMembers(touched, raw)])];
+    // What the target resolves to, which the layer sends act by id: not a group's or a scene's
+    // members, which are judged only, nor a script an action runs by name (script.<name>).
+    const targeted = new Set([
+      ...groups,
+      ...touched.filter((entity) => entity !== action),
+    ]);
     const log = yield* EvlogLogger;
     log.set({
       home: { action, reached: reached.length, target: targetCounts(target) },
     });
     return {
-      entities: factsOf(reg, raw, reached),
+      entities: factsOf(reg, raw, reached, targeted),
       nobodyHome: nobodyHome(raw),
     };
   })

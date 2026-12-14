@@ -398,6 +398,8 @@ export const fakeBackend = (
                 hidden: false,
                 kind: kindOf(entity),
                 name: known?.name ?? null,
+                // What the target resolves to; members and a script run by name are judged only.
+                targeted: direct.includes(entity),
                 opaque: false,
                 siblings: [],
                 // The fake home measures in °C.

@@ -259,6 +259,48 @@ test("a failed report is logged and the next one still goes", async () => {
   assert.ok(reported.flat().some((c) => c.entity === "light.lounge"));
 });
 
+test("reports the layer refuses are said once, not for every batch", async () => {
+  const fake = newFake();
+  const reported: Change[][] = [];
+  const warnings: string[] = [];
+  const { result } = await run(
+    Effect.gen(function* changes() {
+      yield* call(areas, {});
+      // Three batches are refused, as a layer that does not name this backend refuses them all.
+      yield* waitFor("a report taken after three refused", () => {
+        fake.change("light.lounge", reported.length === 0 ? "off" : "on");
+        return reported.length >= 1;
+      });
+    }),
+    { failReports: 3, fake, reported, warnings }
+  );
+  assert.ok(result._tag === "Success");
+  const said = warnings.filter((line) =>
+    line.startsWith("reporting state changes to the home layer")
+  );
+  assert.deepEqual(said, [
+    "reporting state changes to the home layer failed: TIMEOUT",
+  ]);
+});
+
+test("with no account, asking Connect again says nothing more", async () => {
+  const fake = newFake();
+  const warnings: string[] = [];
+  const { result } = await run(
+    Effect.gen(function* asks() {
+      yield* waitFor("Connect asked twice", () => fake.asked.length >= 2);
+    }),
+    { fake, noAccount: true, warnings }
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    warnings.filter((line) => line.includes("Connect")),
+    [
+      "reading the Home Assistant account from Connect failed: needs_connect_account",
+    ]
+  );
+});
+
 test("after the connection drops, the worker connects again and keeps reporting", async () => {
   const fake = newFake();
   const reported: Change[][] = [];

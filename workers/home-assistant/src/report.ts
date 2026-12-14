@@ -5,10 +5,13 @@
 import { Effect, Layer, Stream } from "effect";
 import { reportChanges } from "home/provider";
 import type { Change } from "home/shapes";
-import { call } from "iii-effect";
+import { call, sayOnChange } from "iii-effect";
 
 import { HomeAssistant } from "./ha/backend.ts";
 import { changeOf } from "./model.ts";
+
+/** What the reporting stream says when it fails or works again, once per change. */
+const REPORTING = "reporting state changes to the home layer";
 
 const BATCH = 1000;
 const WINDOW = "200 millis";
@@ -27,13 +30,15 @@ export const reportStateChanges = Layer.effectDiscard(
           if (changes.length > 0) {
             yield* call(reportChanges, { changes });
           }
+          yield* sayOnChange(REPORTING, undefined);
         }).pipe(
-          // The reason by its code alone: a refusal's message may quote the changes.
+          // Said once per code, not for every batch: a layer that refuses (HOME_BACKENDS does not
+          // name this worker) or is down would otherwise log several lines a second. The code
+          // alone: a refusal's message may quote the changes.
           Effect.catch((error) =>
-            Effect.logWarning(
-              `${events.length} state changes were not reported to the home layer: ${
-                error._tag === "CallFailed" ? error.code : error.reason
-              }`
+            sayOnChange(
+              REPORTING,
+              error._tag === "CallFailed" ? error.code : error._tag
             )
           )
         )

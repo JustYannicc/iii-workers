@@ -16,12 +16,14 @@ import {
   deviceIn,
   fanOut,
   join,
+  split,
   splitTarget,
   stateIn,
   usable,
 } from "../router.ts";
 import type { InputOf } from "../router.ts";
 import { entriesFor, refuseSensitive, whatIsSensitive } from "../sensitive.ts";
+import type { Judged } from "../sensitive.ts";
 import { settings } from "../settings.ts";
 
 // A home's states in one or two pages; the layer reads them all before it filters.
@@ -279,20 +281,66 @@ export const judge = (
     };
   });
 
-/** Runs an action on each backend its target names; the answer of the last that gave one. */
-export const runAction = (input: {
-  readonly action: string;
-  readonly backend?: string | undefined;
-  readonly data?: Readonly<Record<string, Schema.Json>> | undefined;
-  readonly response?: boolean | undefined;
-  readonly target?: Target | undefined;
-}) =>
+/**
+ * What one backend's act is sent: entities named are sent as named; areas and devices become the
+ * entities that backend's reach reported as `targeted`, which is what the layer judged. An area
+ * resolved again at act could hold what was never judged (a garage door added a moment ago).
+ */
+export const judgedTarget = (
+  name: string,
+  part: LocalTarget | undefined,
+  reached: readonly Judged[]
+): LocalTarget | undefined =>
+  part === undefined ||
+  (part.areas?.length ?? 0) + (part.devices?.length ?? 0) === 0
+    ? part
+    : {
+        entities: reached.flatMap((each) =>
+          each.targeted && split(each.id).backend === name ? [each.entity] : []
+        ),
+      };
+
+/**
+ * A target as what it was judged to reach: unchanged when it names entities only, else the
+ * entities its backends reported as `targeted`, in layer ids. What a quote keeps, so the person's
+ * allow binds to what was judged when they were asked, not to an area resolved again later.
+ */
+export const judgedTargetOf = (
+  target: Target | undefined,
+  reached: readonly Judged[]
+): Target | undefined =>
+  target === undefined ||
+  (target.areas?.length ?? 0) + (target.devices?.length ?? 0) === 0
+    ? target
+    : {
+        entities: reached.flatMap((each) => (each.targeted ? [each.id] : [])),
+      };
+
+/**
+ * Runs an action on each backend its target names, on what was judged (`reached`, from the
+ * judge); the answer of the last that gave one. A backend whose areas and devices resolved to
+ * nothing judged is not asked.
+ */
+export const runAction = (
+  input: {
+    readonly action: string;
+    readonly backend?: string | undefined;
+    readonly data?: Readonly<Record<string, Schema.Json>> | undefined;
+    readonly response?: boolean | undefined;
+    readonly target?: Target | undefined;
+  },
+  reached: readonly Judged[]
+) =>
   Effect.gen(function* run() {
     const parts = yield* partsOf(input.target, input.backend);
     const answers = yield* Effect.forEach(
       [...parts],
-      ([name, part]) =>
-        ask(name, (home) => call(home.act, actInput(input, part))),
+      ([name, part]) => {
+        const target = judgedTarget(name, part, reached);
+        return target?.entities?.length === 0
+          ? Effect.succeed({ response: null })
+          : ask(name, (home) => call(home.act, actInput(input, target)));
+      },
       { concurrency: "unbounded" }
     );
     return (

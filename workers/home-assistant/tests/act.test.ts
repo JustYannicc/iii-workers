@@ -86,6 +86,11 @@ test("a template switch, an integration's scene, a script and an automation are 
   assert.equal(scene?.opaque, false);
   // A scene reaches what it sets.
   assert.deepEqual(ids(movie), ["light.lounge", "scene.movie"]);
+  // The scene is what act is sent; its member is judged only.
+  assert.deepEqual(
+    Object.fromEntries(movie.entities.map((e) => [e.entity, e.targeted])),
+    { "light.lounge": false, "scene.movie": true }
+  );
 });
 
 test("a script named as an action is reached, opaque, with no target", async () => {
@@ -101,6 +106,8 @@ test("a script named as an action is reached, opaque, with no target", async () 
       name: "Open gate",
       opaque: true,
       siblings: [],
+      // Judged only: the action runs it by name, no target names it.
+      targeted: false,
       unit: null,
     },
   ]);
@@ -114,6 +121,8 @@ test("a child device's cover is reached through its parent's area and through it
   const byArea = await reached("cover.open_cover", { areas: ["garage"] });
   assert.deepEqual(ids(byArea), ["cover.channel_one"]);
   const [channel] = byArea.entities;
+  // An area resolves to it: act is sent it by id.
+  assert.equal(channel?.targeted, true);
   assert.equal(channel?.deviceClass, "garage");
   assert.equal(channel?.deviceName, "Garage door channel");
   assert.deepEqual(channel?.siblings, [
