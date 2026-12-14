@@ -1,0 +1,23 @@
+[
+  {
+    "worker": "events",
+    "file": "src/recorder.ts",
+    "id": "engine::observers::get",
+    "mode": "read",
+    "why": "The engine builds the observer it answers and writes its field names plainly; its filters keep the keys the recorder wrote, which the recorder never reads."
+  },
+  {
+    "worker": "events",
+    "file": "src/recorder.ts",
+    "id": "engine::logs::list",
+    "mode": "caller",
+    "why": "The catch-up reads whole log records any worker wrote; the recorder checks each with unreadableKeyIn and skips one that fails, rather than lose the catch-up to it."
+  },
+  {
+    "worker": "events",
+    "file": "src/recorder.ts",
+    "id": "id",
+    "mode": "caller",
+    "why": "The on-log target receives one whole log record per delivery; the recorder checks it with unreadableKeyIn and skips it if it fails."
+  }
+]

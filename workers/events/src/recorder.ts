@@ -9,6 +9,7 @@ import {
   Context,
   Effect,
   Layer,
+  Option,
   Ref,
   Schedule,
   Schema,
@@ -23,6 +24,7 @@ import {
   observe,
   reconnects,
   serve,
+  unreadableKeyIn,
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -80,6 +82,8 @@ export const onLog = (id: string) =>
     input: Schema.Struct({ input: Schema.optional(Schema.Unknown) }),
     // An observer's target: default listings leave it out.
     internal: true,
+    // Each record is checked here, and one whose keys cannot be read reliably is skipped.
+    keyGuard: "caller",
     output: Schema.Struct({}),
   });
 
@@ -87,7 +91,10 @@ const logsList = defineFunction({
   description: "The engine's newest log records.",
   id: "engine::logs::list",
   input: Schema.Struct({ limit: Schema.Int }),
-  output: Schema.Struct({ logs: Schema.Array(Schema.Unknown) }),
+  // Each record is checked by the recorder, which skips one whose keys cannot be read reliably
+  // rather than lose the whole catch-up to it.
+  keyGuard: "caller",
+  output: Schema.Struct({ logs: Schema.Array(Schema.Json) }),
 });
 
 const observerGet = defineFunction({
@@ -185,12 +192,30 @@ export const recorder = (
         whileMore(intake.prune, PRUNE_EVERY, "removing old events failed")
       );
 
+      // A record whose keys this runtime cannot read reliably is skipped, said the first time.
+      let saidSkipping = false;
+      const readable = (record: typeof Schema.Json.Type): boolean => {
+        if (Option.isNone(unreadableKeyIn(record))) {
+          return true;
+        }
+        if (!saidSkipping) {
+          saidSkipping = true;
+          sayPlainly(
+            "skipped a record whose keys this runtime cannot read reliably (iii-effect's key self-test); others like it are skipped without a word"
+          );
+        }
+        return false;
+      };
+
       const target = onLog(`${options.name}::on-log`);
       yield* Layer.build(
         serve(
           implement(target, ({ input }) =>
             Effect.sync(() => {
-              intake.accept(input);
+              const asJson = Schema.decodeUnknownOption(Schema.Json)(input);
+              if (Option.isNone(asJson) || readable(asJson.value)) {
+                intake.accept(input);
+              }
               return {};
             })
           )
@@ -212,7 +237,7 @@ export const recorder = (
         );
         // A part at a time, so records arriving meanwhile are taken in between.
         for (let at = 0; at < logs.length; at += CATCH_UP_PART) {
-          intake.catchUp(logs.slice(at, at + CATCH_UP_PART));
+          intake.catchUp(logs.slice(at, at + CATCH_UP_PART).filter(readable));
           yield* Effect.yieldNow;
         }
       }).pipe(

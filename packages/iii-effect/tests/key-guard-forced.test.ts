@@ -2,9 +2,10 @@
 // checks for a contract that checks every key and for one that checks only the keys it reads.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Layer, Schema } from "effect";
+import { Effect, Exit, Layer, Option, Schema } from "effect";
 import { test } from "vitest";
 
+import { unreadableBy } from "../src/backslash-keys.ts";
 import {
   CallFailed,
   call,
@@ -14,6 +15,7 @@ import {
   keysGuarded,
   serve,
   testLayer,
+  unreadableKeyIn,
 } from "../src/index.ts";
 import type { IIIWorker } from "../src/index.ts";
 
@@ -150,4 +152,19 @@ test("a deep payload is walked once, each value looked at once", async () => {
   }
   const failed = refusal(await run(call(deep, { data })));
   assert.equal(failed.code, "invalid_input");
+});
+
+test("under read, what does not encode again (or not to JSON) is refused; under caller nothing is checked", () => {
+  assert.deepEqual(
+    unreadableBy("read", Option.some({ ok: 1 }), () => Option.none()),
+    Option.some("/")
+  );
+  assert.deepEqual(
+    unreadableBy("caller", Option.some({ "a\\b": 1 }), () => Option.none()),
+    Option.none()
+  );
+  assert.deepEqual(
+    unreadableKeyIn({ items: [{ "a\\b": 1 }] }),
+    Option.some("/{0}/0/{0}")
+  );
 });

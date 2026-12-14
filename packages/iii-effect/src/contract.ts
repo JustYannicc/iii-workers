@@ -112,7 +112,7 @@ export interface FunctionSpec<I, O, E> {
   /** Its answer carries a credential: who it is for, never an agent. See `defineFunction`. */
   readonly returnsCredential?: string | undefined;
   /** Which keys the key guard checks: `"read"`, only those its schemas read. See `defineFunction`. */
-  readonly keyGuard?: "read" | undefined;
+  readonly keyGuard?: "read" | "caller" | undefined;
 }
 
 /**
@@ -408,12 +408,16 @@ export const defineFunction = <I, O, E = never>(spec: {
    */
   readonly returnsCredential?: string | undefined;
   /**
-   * `"read"`: on a runtime that fails iii-effect's key self-test, check only the object keys its
-   * schemas read, not every key of the payload or the result: for a contract whose schemas read
-   * named fields (and maps they declare whole) of an answer that also holds keys it never looks at
-   * (`engine::observers::get`, whose filters keep the keys a worker wrote). Absent: every key.
+   * Which keys iii-effect's key guard checks, on a runtime that fails its self-test. Absent: every
+   * key of the payload or result. `"read"`: only the keys its schemas read (the schema's own
+   * encoding of what it decoded). It holds only for an answer the engine itself builds, whose
+   * named fields it never escapes: a sender that escapes a plain name can make an optional field
+   * vanish unseen, so `pnpm check:worker` allows it only for the callees listed in
+   * `scripts/key-guard-modes.json`. `"caller"`: none; the caller checks each item it keeps with
+   * `unreadableKeyIn` and skips one that fails, for a list read whole (the engine's log records);
+   * listed there too.
    */
-  readonly keyGuard?: "read" | undefined;
+  readonly keyGuard?: "read" | "caller" | undefined;
   /** How the function meets the guard; see `GuardDeclaration`. Absent: guarded, no facts. */
   readonly guard?: GuardDeclaration<NoInfer<I>>;
   /** The kept declaration of a contract spread into this one; `guard` replaces it. */

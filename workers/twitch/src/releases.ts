@@ -75,14 +75,11 @@ export type Walk = typeof Walk.Type;
 export const RELEASES_SCOPE = "twitch.releases";
 
 // State not answering only costs the cache: the walk is read again. Each failure is said once
-// when it starts or changes, and once when state answers again.
-const sayingGet = sayingChanges("reading the kept releases walk from state");
-const sayingSet = sayingChanges("keeping the releases walk in state");
-const sayingTake = sayingChanges("deleting the kept releases walk from state");
+// per account when it starts or changes, and once when state answers again.
 
 const keptFor = (account: string) =>
   call(stateGet, { key: account, scope: RELEASES_SCOPE }).pipe(
-    sayingGet,
+    sayingChanges(`reading the kept releases walk of ${account} from state`),
     Effect.map((stored) =>
       Option.getOrUndefined(Schema.decodeUnknownOption(Walk)(stored))
     ),
@@ -90,13 +87,13 @@ const keptFor = (account: string) =>
   );
 const keep = (account: string, kept: Walk) =>
   call(stateSet, { key: account, scope: RELEASES_SCOPE, value: kept }).pipe(
-    sayingSet,
+    sayingChanges(`keeping the releases walk of ${account} in state`),
     Effect.ignore
   );
 // A walk no longer kept (release_cache_seconds set to 0) is deleted rather than left in state.
 const forget = (account: string) =>
   call(stateTake, { key: account, scope: RELEASES_SCOPE }).pipe(
-    sayingTake,
+    sayingChanges(`deleting the kept releases walk of ${account} from state`),
     Effect.ignore
   );
 
