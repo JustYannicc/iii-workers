@@ -135,6 +135,51 @@ test("a site used through its own pages connects and reconnects like a sign-in",
   assert.equal(web[0]?.canName, true);
 });
 
+test("an Amazon device sign-in starts from one button, Sign in with Amazon, with nothing asked", () => {
+  const [audible] = suitesOf(
+    [
+      {
+        accounts: ["us"],
+        id: "audible-app",
+        name: "Audible",
+        sign_in_url: "https://engine.example.com:3111/connect#audible-app",
+        sign_in_with: "Amazon",
+        suite: "audible-app",
+        suite_name: "Audible",
+        takes: "sign_in",
+      },
+    ],
+    [
+      {
+        account: "us",
+        connected_at: "2026-01-01T00:00:00.000Z",
+        default: true,
+        identity: { id: "amzn1.account.A", name: "Ada" },
+        labels: [],
+        reason: "Amazon no longer accepts this device.",
+        scopes: [],
+        service: "audible-app",
+        services: ["audible-app"],
+        sign_in_url:
+          "https://engine.example.com:3111/connect/start?service=audible-app&account=us",
+        status: "needs_sign_in",
+      },
+    ]
+  );
+  assert.equal(audible?.signInWith, "Amazon");
+  assert.deepEqual(audible?.connect, {
+    input: { service: "audible-app" },
+    kind: "sign-in",
+  });
+  assert.equal(audible?.keyHere, undefined);
+  assert.equal(audible?.accounts[0]?.needsPerson, true);
+  assert.deepEqual(audible?.accounts[0]?.again, {
+    account: "us",
+    kind: "page",
+    url: "https://engine.example.com:3111/connect/start?service=audible-app&account=us",
+  });
+});
+
 test("a suite needs an app only while the instance has none for it; a key is given here when nothing else is asked", () => {
   const withApps = suitesOf(sample.services, sample.accounts, sample.clients);
   const of = (id: string) => withApps.find((each) => each.id === id);

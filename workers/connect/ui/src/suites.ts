@@ -125,6 +125,11 @@ export interface SuiteRow {
   /** The worker that reads this suite's key itself (auth.read_by owner), named on each account. */
   readonly readBy?: string;
   /**
+   * For a sign-in as a device of another company's account: whose, such as Amazon. The button
+   * says Sign in with Amazon, and an account that needs it says Sign in again.
+   */
+  readonly signInWith?: string;
+  /**
    * An account signed in elsewhere can be brought in here: the suite signs in with an OAuth app the
    * instance was given, the one an imported refresh token must have been issued to, and what its
    * site is called when apps are per site.
@@ -273,6 +278,9 @@ export const suitesOf = (
       }
       if (first.read_by_owner !== undefined) {
         row.readBy = first.read_by_owner;
+      }
+      if (first.sign_in_with !== undefined) {
+        row.signInWith = first.sign_in_with;
       }
       return row;
     })

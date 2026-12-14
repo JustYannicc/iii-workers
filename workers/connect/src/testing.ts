@@ -9,6 +9,7 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
 
+import { storeOrigin } from "./amazon-sites.ts";
 import {
   protocolHeaders,
   statusOf,
@@ -112,6 +113,26 @@ const sendsTo = Effect.fnUntraced(function* sendsTo(
     return yield* new RequestRefused({
       reason: `${service.name}: ${misplaced}`,
     });
+  }
+  if (input.site !== undefined) {
+    // A store a request names must be one the description lists, as connect requires.
+    if (service.auth.type !== "amazon_device") {
+      return yield* new RequestRefused({
+        reason: `${service.name} sends every request to its own address; it takes no site`,
+      });
+    }
+    if (!service.auth.sites.includes(input.site)) {
+      return yield* new RequestRefused({
+        reason: `${service.name} sends requests only to ${service.auth.sites.join(", ")}; ${input.site} is not one of them`,
+      });
+    }
+    return yield* urlOf(
+      {
+        ...service,
+        api: { ...service.api, base_url: storeOrigin(input.site) },
+      },
+      input
+    );
   }
   if (input.sign === undefined) {
     return yield* urlOf(service, input);

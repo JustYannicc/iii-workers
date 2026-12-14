@@ -16,7 +16,11 @@ import {
 import type { IIIWorker } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { accountDeviceLive } from "./account-device.ts";
 import { Announce, PublicUrl } from "./accounts.ts";
+import { isLoopbackHttp } from "./addresses.ts";
+import { amazonSignInsLive } from "./amazon-sign-in.ts";
+import { amazonLayer } from "./amazon.ts";
 import { authGetTokenLive } from "./auth-token.ts";
 import { recover, recoverKeys } from "./check.ts";
 import { consoleUiLayer, uiContentLive } from "./console-ui.ts";
@@ -167,6 +171,7 @@ const functions = serve(
   getAccountLive,
   linkKeyLive,
   reportAccountLive,
+  accountDeviceLive,
   setInputLive,
   removeInputLive,
   importLive,
@@ -277,7 +282,18 @@ const recovery = Layer.effectDiscard(
   })
 );
 
-const services = deviceSignInsLive.pipe(
+// A proof against a stand-in of Amazon on this machine sets CONNECT_AMAZON_API_URL: the host's
+// choice, never a caller's, taken only as plain HTTP to this machine. Unset, Amazon's own.
+const amazonStandIn = process.env.CONNECT_AMAZON_API_URL;
+const amazonApiOf =
+  amazonStandIn !== undefined &&
+  URL.canParse(amazonStandIn) &&
+  isLoopbackHttp(amazonStandIn)
+    ? () => new URL(amazonStandIn).origin
+    : undefined;
+
+const services = amazonSignInsLive.pipe(
+  Layer.provideMerge(deviceSignInsLive),
   Layer.provideMerge(pinSignInsLive),
   Layer.provideMerge(rolesLive),
   Layer.provideMerge(signInsLive),
@@ -285,6 +301,7 @@ const services = deviceSignInsLive.pipe(
   Layer.provideMerge(discoveryLive),
   Layer.provideMerge(credentialsLive),
   Layer.provideMerge(identityCenterLayer()),
+  Layer.provideMerge(amazonLayer(amazonApiOf)),
   Layer.provideMerge(oauthLive),
   Layer.provideMerge(
     Layer.mergeAll(engineTokenStore, announce, publicUrl, operatorLayer())

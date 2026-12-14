@@ -236,6 +236,69 @@ const IdentityCenter = Schema.Struct({
   type: Schema.Literal("aws_identity_center"),
 });
 
+/** The most stores an Amazon device sign-in may list. */
+export const MOST_AMAZON_SITES = 32;
+
+/**
+ * A sign-in as a device of the person's Amazon account, as Audible's apps register: connect asks
+ * Amazon for a code, the person enters it at Amazon, and connect registers a device for it. The
+ * device's refresh token, ADP token and private key stay in the token store; requests carry an
+ * access token of the hour in `header`, to one of `sites`.
+ */
+const AmazonDevice = Schema.Struct({
+  app_name: Schema.String.annotate({
+    description:
+      "The app the device registers as and renews its token for, such as Audible.",
+  }),
+  app_version: Schema.String.annotate({
+    description: "That app's version, such as 4.60.",
+  }),
+  device_model: Schema.String.annotate({
+    description: "The device model the registration names, such as iPhone.",
+  }),
+  device_name: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The name Amazon gives the device, a template it fills with the person's first name. The app's name when left out.",
+    })
+  ),
+  device_type: Schema.String.check(
+    Schema.isPattern(/^[A-Z0-9]{8,32}$/u)
+  ).annotate({
+    description:
+      "Amazon's id of the device family, such as A2CZJZGLK2JJVM for Audible for iPhone.",
+  }),
+  domain: Schema.optionalKey(
+    Schema.String.check(
+      Schema.isPattern(/^amazon(?:\.[a-z]{2,3}){1,2}$/u)
+    ).annotate({
+      description:
+        "The Amazon the device registers with and renews at, api.<domain>: amazon.com unless given.",
+    })
+  ),
+  header: Schema.String.annotate({
+    description:
+      "The header each request carries the access token in, such as x-amz-access-token.",
+  }),
+  os_version: Schema.String.annotate({
+    description: "The operating system version the registration names.",
+  }),
+  sites: Schema.Array(Schema.String).annotate({
+    description:
+      "The hosts requests may go to, such as api.audible.com and api.audible.de: a request's site must be one of them. api.base_url is one of them, where a request naming no site goes.",
+  }),
+  software_version: Schema.String.annotate({
+    description: "The app's build number the registration names.",
+  }),
+  type: Schema.Literal("amazon_device"),
+  user_agent: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The User-Agent of the code and registration requests, as the app sends them.",
+    })
+  ),
+});
+
 /** The most a file input may hold, whatever a service declares: 5 MiB. */
 export const MOST_INPUT_BYTES = 5 * 1024 * 1024;
 /** What a file input may hold when its service declares no less: 1 MiB. */
@@ -568,6 +631,7 @@ export const Service = Schema.Struct({
     WebSession,
     IdentityCenter,
     PinSignIn,
+    AmazonDevice,
   ]),
   deliver: Schema.optionalKey(
     Delivery.annotate({
@@ -663,10 +727,23 @@ export const isPin = (service: Service): service is PinService =>
   service.auth.type === "pin";
 export const isCenter = (service: Service): service is CenterService =>
   service.auth.type === "aws_identity_center";
-/** A service whose accounts hold a sign-in connect keeps: OAuth, Identity Center, or a code (pin). */
-export type SignedInService = OAuthService | CenterService | PinService;
+/** A service people sign in to as a device of their Amazon account. */
+export type AmazonService = Service & {
+  readonly auth: typeof AmazonDevice.Type;
+};
+export const isAmazon = (service: Service): service is AmazonService =>
+  service.auth.type === "amazon_device";
+/** Where an Amazon device registers and renews: api.<domain>, amazon.com unless given. */
+export const amazonDomain = (service: AmazonService): string =>
+  service.auth.domain ?? "amazon.com";
+/** A service whose accounts hold a sign-in connect keeps: OAuth, Identity Center, a code (pin) or an Amazon device. */
+export type SignedInService =
+  | OAuthService
+  | CenterService
+  | PinService
+  | AmazonService;
 export const signsIn = (service: Service): service is SignedInService =>
-  isOAuth(service) || isCenter(service) || isPin(service);
+  isOAuth(service) || isCenter(service) || isPin(service) || isAmazon(service);
 /** A service whose client gets its own tokens. */
 export type MachineService = Service & {
   readonly auth: typeof ClientCredentials.Type;
@@ -891,6 +968,12 @@ export const listServices = defineFunction({
         ),
         name: Schema.String,
         sign_in_url: Schema.String,
+        sign_in_with: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "For a sign-in as a device of another company's account: whose, such as Amazon. The page's button says Sign in with Amazon.",
+          })
+        ),
         site: Schema.optionalKey(
           Schema.String.annotate({
             description:
@@ -1145,9 +1228,38 @@ export class NotOwner extends Schema.TaggedError<NotOwner>()("NotOwner", {
   service: ServiceId,
 }) {
   override get message() {
-    return `Only the worker that registered ${this.service} may report on its accounts.`;
+    return `Only the worker that registered ${this.service} may ask this of its accounts.`;
   }
 }
+
+/**
+ * `connect::accounts::device`: the facts of the device an Amazon device sign-in registered as,
+ * which an Audible download's voucher is sealed for. With a voucher they open that book, so they
+ * go only to the worker that registered the service, never to an agent, and stay out of traces.
+ */
+export const accountDevice = defineFunction({
+  description:
+    "The device facts an Amazon device sign-in registered with: Amazon's customer id, the device type and serial number. Never its tokens or keys. Only the worker that registered the service may ask (NotOwner); not for agents.",
+  error: Schema.Union([
+    UnknownService,
+    AccountNotFound,
+    NotOwner,
+    RequestRefused,
+    SignInRequired,
+    ServiceUnavailable,
+  ]),
+  id: "connect::accounts::device",
+  input: Schema.Struct({
+    account: Schema.optionalKey(AccountLabel),
+    service: ServiceId,
+  }),
+  output: Schema.Struct({
+    customer_id: Schema.String,
+    device_serial_number: Schema.String,
+    device_type: Schema.String,
+  }),
+  readOnly: true,
+});
 
 export const reportAccount = defineFunction({
   description:
@@ -1389,6 +1501,12 @@ export const request = defineFunction({
       Schema.String.check(Schema.isMinLength(1)).annotate({
         description:
           "For a service whose api declares discovered origins: the id of the item (a server) to send to. Connect reads the account's items itself, sends to one of that item's addresses inside the declared bounds, with the item's own token, and follows no redirect. Not with sign.",
+      })
+    ),
+    site: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "For an Amazon device sign-in: the host the request goes to, one of the service's auth.sites, such as api.audible.de. Any other host is refused before the token is added. Without it, api.base_url.",
       })
     ),
     sign: Schema.optionalKey(

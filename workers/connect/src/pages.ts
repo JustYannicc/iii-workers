@@ -120,6 +120,7 @@ input:focus-visible,.button:focus-visible{outline:2px solid var(--accent);outlin
 .button.again:hover{background-image:${edge(ALERT, 1.5)}}
 a{color:var(--ink)}
 code{font:.9375rem ui-monospace,SFMono-Regular,Menlo,monospace}
+.code code{font-size:2rem;letter-spacing:.2em}
 `;
 
 const HEADERS = {
@@ -179,6 +180,8 @@ export interface SuiteView {
     readonly secret: string;
     readonly confirmed: boolean;
   }[];
+  /** For a sign-in as a device of another company's account: whose, such as Amazon. */
+  readonly signInWith?: string;
   /** For a service whose address is each account's own: what to ask for. */
   readonly site?: {
     readonly name: string;
@@ -271,7 +274,7 @@ const signInForm = (base: string, suite: SuiteView, more: boolean) => {
           )
           .join("")}</fieldset>`
       : "";
-  return `<form method="get" action="${escape(base)}/connect/start"><input type="hidden" name="service" value="${escape(first.id)}">${choices}${nameField(suite, more)}<button class="button" type="submit">Connect ${more ? "another " : ""}${escape(suite.name)}</button></form>`;
+  return `<form method="get" action="${escape(base)}/connect/start"><input type="hidden" name="service" value="${escape(first.id)}">${choices}${nameField(suite, more)}<button class="button" type="submit">${suite.signInWith === undefined ? `Connect ${more ? "another " : ""}${escape(suite.name)}` : `Sign in with ${escape(suite.signInWith)}`}</button></form>`;
 };
 
 // The key itself is never typed here: only the name it is kept under in the secret store.

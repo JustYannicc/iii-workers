@@ -81,6 +81,9 @@ export const DEFAULT_DENY: readonly string[] = [
   "connect::web-sessions::*",
   // An account's token or key, to the worker a person allowed it to: never through an agent.
   "auth::get_token",
+  // The device an Amazon sign-in registered as: with an Audible download's voucher it opens that
+  // book, so it is credential material, for the service's own worker alone.
+  "connect::accounts::device",
   "connect::accounts::remove",
   "connect::accounts::rename",
   "connect::accounts::set-default",

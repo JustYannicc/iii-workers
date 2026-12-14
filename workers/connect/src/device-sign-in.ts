@@ -2,7 +2,7 @@
 // device authorization for the account's access portal, shows the person AWS's link and code,
 // and asks AWS for the token in the background at the pace AWS sets until the person approves,
 // declines or runs out of time. One sign-in per access portal: its start URL names the account.
-import { Clock, Context, Effect, Layer } from "effect";
+import { Clock, Context, Effect, Layer, Redacted } from "effect";
 import type { Context as ContextType } from "effect";
 
 import {
@@ -125,14 +125,10 @@ export const deviceSignInsLive: Layer.Layer<
         );
       }
       const saved = yield* credentials
-        .save(
-          service.id,
-          account,
-          device.client.id,
-          tokens,
-          true,
-          device.client
-        )
+        .save(service.id, account, device.client.id, tokens, true, {
+          client_expires_at: device.client.expiresAt,
+          client_secret: Redacted.value(device.client.secret),
+        })
         .pipe(
           Effect.mapError(() =>
             refused(

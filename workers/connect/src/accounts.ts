@@ -10,6 +10,8 @@ import {
   Account,
   AccountLabel,
   AccountNotFound,
+  amazonDomain,
+  isAmazon,
   Service,
   ServiceId,
   UnknownService,
@@ -57,6 +59,9 @@ export const AccountRecord = Schema.Struct({
   on: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   // For an Identity Center sign-in: the region Identity Center lives in, beside the site.
   region: Schema.optionalKey(Schema.String),
+  // For an Amazon device sign-in: the hosts its token was connected for. A request's site must be
+  // one of them as well as one the description lists now.
+  sites: Schema.optionalKey(Schema.Array(Schema.String)),
   // Records written before suites: one service, one origin.
   origin: Schema.optionalKey(Schema.String),
   // For a web account: when web-sessions last checked it, by its own clock, so an older state of
@@ -127,6 +132,10 @@ export const linkOf = (base: string, record: AccountRecord): string =>
 export const signedInAt = (service: Service): string | undefined => {
   if (service.auth.type === "oauth2") {
     return signsInAt(service.auth);
+  }
+  // An Amazon device renews at api.<domain>: a domain changed since asks the person again.
+  if (isAmazon(service)) {
+    return `https://api.${amazonDomain(service)}`;
   }
   // Identity Center renews at its OIDC API, which connect alone names, at the account's region.
   return service.auth.type === "client_credentials"
@@ -274,7 +283,8 @@ export const takesOf = (
   }
   return service.auth.type === "oauth2" ||
     service.auth.type === "aws_identity_center" ||
-    service.auth.type === "pin"
+    service.auth.type === "pin" ||
+    service.auth.type === "amazon_device"
     ? "sign_in"
     : "key";
 };

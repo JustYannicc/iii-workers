@@ -18,6 +18,8 @@ import type { MemoryState, TestLayerOptions } from "iii-effect";
 import { stateKeys, stateList, stateTake } from "iii-effect/state";
 
 import { Announce, PublicUrl, services } from "../src/accounts.ts";
+import { amazonSignInsLive } from "../src/amazon-sign-in.ts";
+import { amazonLayer } from "../src/amazon.ts";
 import type { AccountEvent, Service } from "../src/contracts.ts";
 import { credentialsLive } from "../src/credentials.ts";
 import { deviceSignInsLive } from "../src/device-sign-in.ts";
@@ -226,13 +228,15 @@ const makeLayer = (
     FetchHttpClient.layer,
     Layer.sync(EvlogLogger, () => createLogger())
   );
-  return deviceSignInsLive.pipe(
+  return amazonSignInsLive.pipe(
+    Layer.provideMerge(deviceSignInsLive),
     Layer.provideMerge(pinSignInsLive),
     Layer.provideMerge(rolesLive),
     Layer.provideMerge(signInsLive),
     Layer.provideMerge(discoveryLive),
     Layer.provideMerge(credentialsLive),
     Layer.provideMerge(identityCenterLayer(changed.oidc)),
+    Layer.provideMerge(amazonLayer(changed.amazon)),
     Layer.provideMerge(oauthLive),
     Layer.provideMerge(base)
   );
@@ -276,9 +280,13 @@ export type WorldOptions = Partial<Settings> & {
   readonly caller?: { readonly worker: string };
   /** Where Identity Center's OIDC API is for a region: a stand-in's, in a test. */
   readonly oidc?: (region: string) => string;
+  /** Where Amazon's device API is for a domain: a stand-in's, in a test. */
+  readonly amazon?: (domain: string) => string;
 };
 
 const settingsOnly = ({
+  amazon: _amazon,
+  oidc: _oidc,
   allow_logins: _logins,
   deliver_to: _deliver,
   web_keepers: _keepers,

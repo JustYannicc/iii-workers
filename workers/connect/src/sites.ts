@@ -71,7 +71,7 @@ export const placeOf = (publicUrl: string): Place => {
 };
 
 /** Whether an address is connect's own: its host on any port, or, on this machine, its origin. */
-const isOwn = (address: string, place: Place): boolean => {
+export const isOwn = (address: string, place: Place): boolean => {
   const url = new URL(address);
   return url.hostname === place.host || url.origin === place.origin;
 };

@@ -28,6 +28,8 @@ import {
   updateAccount,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
+import { AmazonSignIns } from "./amazon-sign-in.ts";
+import { storeFor } from "./amazon-sites.ts";
 import { sendAs } from "./api.ts";
 import { checkAccount as check, checkAll } from "./check.ts";
 import {
@@ -37,6 +39,7 @@ import {
   getAccount,
   labelAccount,
   listAccounts,
+  isAmazon,
   NameTaken,
   NotRenamed,
   RequestRefused,
@@ -53,7 +56,7 @@ import { sendToTarget } from "./discovered.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { shownTemplate } from "./path-template.ts";
 import { Roles, sendSigned } from "./signed.ts";
-import { atSite } from "./sites.ts";
+import { atSite, placeOf } from "./sites.ts";
 import { webSites } from "./web-accounts.ts";
 import { syncWebSessions } from "./web-reconcile.ts";
 import {
@@ -177,7 +180,8 @@ const removed = Effect.fnUntraced(function* removed(
 
 export const removeAccountLive = implement(removeAccount, (input) =>
   Effect.gen(function* removeAccountHandler() {
-    const { name, record, suite } = yield* resolveAccount(input);
+    const log = yield* EvlogLogger;
+    const { name, record, service, suite } = yield* resolveAccount(input);
     // The sites of a web account's suite; none for any other account, which skips every step here.
     const sites = yield* sitesOf(suite);
     // A web account's session goes first, and nothing else goes when it cannot: a session that
@@ -198,6 +202,15 @@ export const removeAccountLive = implement(removeAccount, (input) =>
     // An Identity Center sign-in is signed out at AWS while its token still works, and its
     // roles' keys are dropped; whatever AWS answers, the account goes.
     yield* (yield* Roles).signOut(suite, record);
+    // An Amazon device is removed at Amazon, this device only; whatever Amazon answers, the
+    // account goes, and the wide event says whether the device went with it.
+    const deregistered = yield* (yield* AmazonSignIns).deregister(
+      service,
+      record
+    );
+    if (deregistered !== "none") {
+      log.set({ connect: { deregistered } });
+    }
     // Then the record: an account without a saved sign-in asks for a new one, while a saved
     // sign-in without an account would be a token nothing lists. A key the account pointed at is
     // the person's and stays where it is.
@@ -318,13 +331,14 @@ const routed = (
   service: Service,
   record: AccountRecord,
   input: typeof request.input.Type,
-  discovered: Discovered | undefined
+  discovered: Discovered | undefined,
+  store: string | undefined
 ) => {
   if (input.sign !== undefined) {
     return sendSigned(service, record, input, input.sign);
   }
   return input.target === undefined || discovered === undefined
-    ? sendAs(service, record, input)
+    ? sendAs(service, record, input, store)
     : sendToTarget(service, discovered, record, input, input.target);
 };
 
@@ -368,10 +382,34 @@ export const requestLive = implement(request, (input) =>
         reason: `${carried.name} declares no discovered origins, so a request names no target`,
       });
     }
+    if (input.site !== undefined && !isAmazon(carried)) {
+      return yield* new RequestRefused({
+        reason: `${carried.name} sends every request to its own address; it takes no site`,
+      });
+    }
     const { record, service } = yield* resolve(input);
+    // A store a request names is one of the fixed list, checked before any token is read.
+    const store =
+      input.site === undefined || !isAmazon(service)
+        ? undefined
+        : storeFor(service, record, input.site, placeOf(yield* publicUrl));
+    if (store?.ok === false) {
+      log.set({ connect: { refused: "site" } });
+      return yield* new RequestRefused({ reason: store.reason });
+    }
+    if (store !== undefined) {
+      log.set({ connect: { site: input.site } });
+    }
     // A signed request goes to the origin it names, as the role; one with a target to that
-    // item's address, with its token; the rest to the API, as the account.
-    const response = yield* routed(service, record, input, discovered);
+    // item's address, with its token; one with a site to that store; the rest to the API, as
+    // the account.
+    const response = yield* routed(
+      service,
+      record,
+      input,
+      discovered,
+      store?.origin
+    );
     log.set({ connect: { status: response.status } });
     if (input.target !== undefined) {
       log.set({ connect: { target: input.target } });

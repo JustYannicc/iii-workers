@@ -18,6 +18,7 @@ import {
   takesOf,
 } from "./accounts.ts";
 import { safeAddress } from "./addresses.ts";
+import { whyNotAmazon } from "./amazon-sites.ts";
 import {
   isOAuth,
   listClients,
@@ -115,7 +116,9 @@ const whyNotHeaders = ({ api, auth }: Service): string | undefined => {
     (auth.type === "api_key" &&
       auth.in === "header" &&
       name.toLowerCase() === auth.name?.toLowerCase()) ||
-    (auth.type === "pin" && name.toLowerCase() === auth.name.toLowerCase());
+    (auth.type === "pin" && name.toLowerCase() === auth.name.toLowerCase()) ||
+    (auth.type === "amazon_device" &&
+      name.toLowerCase() === auth.header.toLowerCase());
   const header = Object.keys(api.headers ?? {}).find(carriesCredential);
   if (header !== undefined) {
     return `api.headers may not set ${header}`;
@@ -296,6 +299,10 @@ const whyNotPin = (service: Service): string | undefined => {
 const whyNotDiscoveredPinOrInputs = (service: Service): string | undefined =>
   whyNotDiscovered(service) ?? whyNotPin(service) ?? whyNotInputs(service);
 
+/** Why a sign-in as a device (Identity Center's, or an Amazon device's) cannot be taken. */
+const whyNotDevice = (service: Service): string | undefined =>
+  whyNotCenter(service) ?? whyNotAmazon(service);
+
 /** What the page asks a person for, for a service whose requests may carry their inputs. */
 const inputsOf = ({ api }: Service) =>
   api.inputs === undefined || api.inputs.length === 0
@@ -335,6 +342,10 @@ interface KeyShown {
   read_by_owner?: string;
 }
 
+/** For an Amazon device sign-in: whose account the page's button signs in with. */
+const signInWithOf = (service: Service): { readonly sign_in_with?: string } =>
+  service.auth.type === "amazon_device" ? { sign_in_with: "Amazon" } : {};
+
 const keyOf = (service: Service, owner: string | undefined) => {
   const { auth } = service;
   const shown: KeyShown = {};
@@ -371,7 +382,7 @@ export const whyNot = (given: Service): string | undefined => {
     whyNotHeaders(service) ??
     whyNotHeaderLists(service) ??
     whyNotSigned(service) ??
-    whyNotCenter(service) ??
+    whyNotDevice(service) ??
     whyNotDiscoveredPinOrInputs(service) ??
     whyNotKeyFields(service);
   if (badHeaders !== undefined) {
@@ -568,6 +579,7 @@ export const listServicesLive = implement(listServices, () =>
           name: service.name,
           sign_in_url: signInUrl(base, service.id),
           ...(service.site === undefined ? {} : { site: service.site.name }),
+          ...signInWithOf(service),
           ...inputsOf(service),
           ...keyOf(service, owners.get(service.id)),
           suite: suiteOf(service),

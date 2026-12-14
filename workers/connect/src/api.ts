@@ -296,6 +296,10 @@ export const credential = (
   if (auth.type === "pin") {
     return HttpClientRequest.setHeader(auth.name, Redacted.value(token));
   }
+  // An Amazon device's access token goes in the header its description names.
+  if (auth.type === "amazon_device") {
+    return HttpClientRequest.setHeader(auth.header, Redacted.value(token));
+  }
   // A sign-in's token and a client's own token both go as a bearer token.
   if (auth.type !== "api_key") {
     return HttpClientRequest.bearerToken(token);
@@ -942,10 +946,20 @@ export const send = Effect.fn("connect.send")(function* send(
 export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   given: Service,
   record: AccountRecord,
-  request: ApiRequest
+  request: ApiRequest,
+  /**
+   * For an Amazon device sign-in: the store's origin the request goes to, one its list holds, in
+   * place of api.base_url. The token is still the account's, renewed where it signed in.
+   */
+  store?: string
 ) {
   const service = withClientId(given, record.client_id);
   const credentials = yield* Credentials;
+  // Where the request goes and the credential with it: the store, else the service's own address.
+  const target =
+    store === undefined
+      ? service
+      : { ...service, api: { ...service.api, base_url: store } };
   // The person's inputs the body names, filled in here or refused before anything is sent.
   const filled = yield* fillInputs(service, record, request);
   const answered = (response: ApiResponse) =>
@@ -953,12 +967,12 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       Effect.map((body) => ({ ...response, body }))
     );
   const token = yield* credentials.token(service, record);
-  const first = yield* send(service, token, filled.request, filled.secrets);
+  const first = yield* send(target, token, filled.request, filled.secrets);
   if (first.status !== 401 || !first.credentialed) {
     return yield* answered(first);
   }
   const renewed = yield* credentials.token(service, record, token);
-  const second = yield* send(service, renewed, filled.request, filled.secrets);
+  const second = yield* send(target, renewed, filled.request, filled.secrets);
   if (second.status !== 401 || !second.credentialed) {
     return yield* answered(second);
   }

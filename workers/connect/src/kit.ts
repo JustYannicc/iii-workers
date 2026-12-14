@@ -119,6 +119,11 @@ export interface ServiceCall {
    * to, at one of its own addresses with its own token, which connect keeps.
    */
   readonly target?: string | undefined;
+  /**
+   * For an Amazon device sign-in: the store the request goes to, one of the description's
+   * auth.sites, such as api.audible.de. Connect refuses any other before the token is added.
+   */
+  readonly site?: string | undefined;
 }
 
 /** A file or an image as the service answered it. */
@@ -154,9 +159,13 @@ export const defineService = (service: Service) => {
       ...(input.query === undefined ? {} : { query: queryOf(input.query) }),
       service: service.id,
     };
-    // A request to a discovered target names it; any other goes as it always has.
-    const aimed =
-      input.target === undefined ? sent : { ...sent, target: input.target };
+    // A request to a discovered target, or to one of an Amazon device sign-in's stores, names
+    // it; any other goes as it always has.
+    const aimed = {
+      ...sent,
+      ...(input.target === undefined ? {} : { target: input.target }),
+      ...(input.site === undefined ? {} : { site: input.site }),
+    };
     // A plain path goes as it always has, with no params key at all.
     const response = yield* call(
       request,
