@@ -87,7 +87,14 @@ export const signIn = defineFunction({
     state: Schema.Literals(["connected", "signing_in"]),
     tab: Schema.optionalKey(
       Schema.String.annotate({
-        description: "The browser tab the person finishes in",
+        description:
+          'The browser tab the person finishes in: its session id, which the console\'s Browser app selects from #/worker/browser/browser?context={"sessionId":"<tab>"}',
+      })
+    ),
+    expires_at: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "When the tab stops waiting (ISO 8601): the account turns needs_person if the person has not pressed Continue by then",
       })
     ),
   }),

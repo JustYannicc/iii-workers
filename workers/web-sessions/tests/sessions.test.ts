@@ -173,6 +173,7 @@ test("a second factor with no seed in the vault needs the person, then fails fas
       yield* call(register, describeStandIn(site.origin));
       // The vault holds the password but no seed: the person is needed and finishes in a tab.
       h.browser.person = async () => await Promise.resolve(false);
+      const asked = Date.now();
       const started = yield* call(signIn, {
         account: "personal",
         login,
@@ -180,6 +181,12 @@ test("a second factor with no seed in the vault needs the person, then fails fas
       });
       assert.equal(started.state, "signing_in");
       assert.ok(started.tab !== undefined);
+      // Until when the tab waits: sign_in_minutes (1 here) from the moment it opened.
+      const waitsUntil = Date.parse(started.expires_at ?? "");
+      assert.ok(
+        waitsUntil >= asked + 60_000 && waitsUntil <= Date.now() + 60_000,
+        String(started.expires_at)
+      );
       // The person never presses continue: the account needs them.
       const accounts = yield* until(
         "the account to need its person",
