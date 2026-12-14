@@ -17,6 +17,7 @@ import {
   decodePullRequest,
   decodeRuns,
   short,
+  START_A_RUN,
 } from "./land-decision.ts";
 import type { MergedTree } from "./land-decision.ts";
 
@@ -82,6 +83,24 @@ const proveMerge = (head: string): MergedTree => {
   } finally {
     succeeds("git", ["worktree", "remove", "--force", folder], process.cwd());
     rmSync(folder, { force: true, recursive: true });
+  }
+};
+
+/** Whether every commit of the head already has an equivalent on main, as after a rebase merge. */
+const landedAnyway = (head: string): boolean => {
+  try {
+    run("git", [
+      "fetch",
+      "--quiet",
+      "origin",
+      "+refs/heads/main:refs/remotes/origin/main",
+    ]);
+    const marks = run("git", ["cherry", "origin/main", head])
+      .split("\n")
+      .filter((line) => line !== "");
+    return marks.length > 0 && marks.every((line) => line.startsWith("-"));
+  } catch {
+    return false;
   }
 };
 
@@ -171,6 +190,10 @@ const main = (argv: readonly string[]): void => {
     mainTip,
     merged: proveMerge(pull.headRefOid),
     ontoRed,
+    tipAgeMinutes:
+      (Date.now() / 1000 -
+        Number(run("git", ["show", "-s", "--format=%ct", mainTip]))) /
+      60,
   });
   if (!decision.land) {
     console.error(`#${number} does not land:`);
@@ -195,6 +218,14 @@ const main = (argv: readonly string[]): void => {
     // Another merge can land between the proof and this one; GitHub then refuses with "Base branch
     // was modified". Running again proves the merge on the new tip.
     const said = error instanceof Error ? error.message : String(error);
+    // GitHub can carry the merge out and still answer with an error. Its commits are then on main,
+    // the pull request is left open, and no push event starts CI on main's tip.
+    if (landedAnyway(pull.headRefOid)) {
+      console.error(
+        `#${number}'s commits reached main although GitHub answered with an error, so it records no merge and starts no CI run. Close the pull request with a note of where it landed, and start a run on main: ${START_A_RUN}`
+      );
+      process.exit(1);
+    }
     console.error(
       /base branch was modified/iu.test(said)
         ? `#${number} did not land: main moved while it merged. Run pnpm land ${number} again.`

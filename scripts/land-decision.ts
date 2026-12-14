@@ -66,7 +66,20 @@ export interface Facts {
   readonly changedSinceRun: readonly string[];
   /** The red run on main that this pull request says it fixes (`--onto-red`). */
   readonly ontoRed: number | undefined;
+  /** Minutes since main's tip was committed. */
+  readonly tipAgeMinutes: number;
 }
+
+/**
+ * How long main's tip may go without a CI run before that is no longer CI starting late: GitHub
+ * starts none for some pushes (a merge it carried out but answered with an error, a push made with
+ * a workflow's own token).
+ */
+export const NO_RUN_AFTER_MINUTES = 10;
+
+/** What starts a CI run on main's tip when GitHub started none: an empty commit, pushed as itself. */
+export const START_A_RUN =
+  'git fetch origin main && git switch --detach origin/main && git commit --allow-empty -m "ci: run the checks on main\'s tip" && git push origin HEAD:main';
 
 export type Decision =
   | { readonly land: true; readonly ontoRed: number | undefined }
@@ -170,6 +183,11 @@ const mainReasons = (facts: Facts): string[] => {
   const stale =
     latest.headSha !== facts.mainTip &&
     !facts.changedSinceRun.every((file) => GENERATED_ON_MAIN.has(file));
+  if (stale && facts.tipAgeMinutes >= NO_RUN_AFTER_MINUTES) {
+    return [
+      `main's tip ${short(facts.mainTip)} has had no CI run for ${Math.floor(facts.tipAgeMinutes)} minutes, so GitHub started none for it: start one with ${START_A_RUN}, then run pnpm land again once it has passed`,
+    ];
+  }
   if (stale) {
     return [
       `main's tip ${short(facts.mainTip)} has no CI run yet (the newest is for ${short(latest.headSha)}, and more than the generated README changed since): wait for it`,

@@ -26,6 +26,7 @@ const green: Facts = {
   mainTip: TIP,
   merged: { kind: "passed" },
   ontoRed: undefined,
+  tipAgeMinutes: 1,
 };
 
 const redMain: Facts = {
@@ -276,4 +277,22 @@ test("a job left unexpanded by a cancelled run says nothing about the head", () 
   assert.deepEqual(reasonsOf({ ...green, checks: [unexpanded] }), [
     "no check has reported on its head yet: wait for CI",
   ]);
+});
+
+test("a tip with no run for ten minutes says how to start one instead of waiting", () => {
+  const behind: Facts = {
+    ...green,
+    changedSinceRun: ["scripts/land.ts"],
+    mainRun: {
+      conclusion: "success",
+      databaseId: RUN,
+      headSha: OLDER,
+      status: "completed",
+    },
+  };
+  const [early] = reasonsOf({ ...behind, tipAgeMinutes: 3 });
+  assert.match(early ?? "", /has no CI run yet/u);
+  const [late] = reasonsOf({ ...behind, tipAgeMinutes: 31 });
+  assert.match(late ?? "", /no CI run for 31 minutes/u);
+  assert.match(late ?? "", /git commit --allow-empty/u);
 });
