@@ -366,10 +366,54 @@ export const withheldAt = (
  * The fields withheld from the answer to a request for `path`: those the service names, and the
  * token field of its discovered items in the answer that lists them, which it need not name.
  */
+/** A file extension at the end of a path, such as .json or .xml. */
+const EXTENSION = /\.[a-z0-9]+$/iu;
+
+/** A segment's parameters, from the first `;`. */
+const PARAMETERS = /;.*$/u;
+
+/** A path's segments as the list is recognised by: any case, no parameters, the last without an extension. */
+const looseSegments = (path: string) => {
+  // A segment's parameters (`resources;x`) are left out: a server may ignore them.
+  const parts = segmentsOf(path).map((part) =>
+    part.replace(PARAMETERS, "").toLowerCase()
+  );
+  const lastPart = parts.at(-1);
+  return lastPart === undefined
+    ? parts
+    : [...parts.slice(0, -1), lastPart.replace(EXTENSION, "")];
+};
+
+/**
+ * Whether a request path asks for the list of a service's discovered items, however it is
+ * spelled: in another case, with an extension (.json, .xml), with more segments after it.
+ */
+export const asksForList = (service: Service, path: string): boolean => {
+  const { discovered } = service.api;
+  if (discovered === undefined) {
+    return false;
+  }
+  const wanted = looseSegments(discovered.from.path);
+  const asked = looseSegments(path);
+  return (
+    asked.length >= wanted.length &&
+    wanted.every((part, index) => part === asked[index])
+  );
+};
+
+/** Why a request for the list of discovered items cannot be sent as it is, if it cannot. */
+export const whyNotList = (
+  service: Service,
+  request: ApiRequest
+): string | undefined =>
+  asksForList(service, request.path) && request.accept !== undefined
+    ? `${service.name}'s list of what the account reaches is read as JSON only: it takes no accept`
+    : undefined;
+
 export const withheldFor = (service: Service, path: string): string[] => {
   const named = withheldAt(service.api.withhold, path);
   const { discovered } = service.api;
-  if (discovered === undefined || !names(discovered.from.path, path)) {
+  if (discovered === undefined || !asksForList(service, path)) {
     return named;
   }
   const tokenField = discovered.token
@@ -673,6 +717,8 @@ export const answerOf = (
   const fields = [
     ...new Set(paths.flatMap((path) => withheldFor(service, path))),
   ];
+  // The list of discovered items holds their tokens: only JSON is passed on from it.
+  const listing = paths.some((path) => asksForList(service, path));
   // JSON is read as JSON whatever type the service gave it, so a withheld field or a refusal in
   // the body is seen even under text/plain; text where nothing is withheld stays text.
   const read = readAnswerJson(text, trusted);
@@ -680,7 +726,7 @@ export const answerOf = (
     if (read.unread === "untrusted") {
       return { body: null, judged: null, untrusted: true };
     }
-    if (fields.length === 0 || !meantAsJsonOrPage(text, type)) {
+    if (fields.length === 0 || (!listing && !meantAsJsonOrPage(text, type))) {
       return { body: text, judged: text };
     }
     // Where something is withheld, an answer meant as JSON or a page that is not JSON (truncated
@@ -951,7 +997,9 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
    * For an Amazon device sign-in: the store's origin the request goes to, one its list holds, in
    * place of api.base_url. The token is still the account's, renewed where it signed in.
    */
-  store?: string
+  store?: string,
+  /** Credentials to blank from the answer beside the token: the list's item tokens. */
+  blank: readonly Redacted.Redacted[] = []
 ) {
   const service = withClientId(given, record.client_id);
   const credentials = yield* Credentials;
@@ -967,12 +1015,15 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       Effect.map((body) => ({ ...response, body }))
     );
   const token = yield* credentials.token(service, record);
-  const first = yield* send(target, token, filled.request, filled.secrets);
+  // Item tokens to blank ride with the person's inputs: blanked whatever their length, and with
+  // them no redirect is followed.
+  const secrets = [...filled.secrets, ...blank];
+  const first = yield* send(target, token, filled.request, secrets);
   if (first.status !== 401 || !first.credentialed) {
     return yield* answered(first);
   }
   const renewed = yield* credentials.token(service, record, token);
-  const second = yield* send(target, renewed, filled.request, filled.secrets);
+  const second = yield* send(target, renewed, filled.request, secrets);
   if (second.status !== 401 || !second.credentialed) {
     return yield* answered(second);
   }

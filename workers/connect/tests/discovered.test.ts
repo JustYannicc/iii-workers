@@ -11,7 +11,12 @@ import { test } from "vitest";
 
 import { Announce, PublicUrl } from "../src/accounts.ts";
 import type { AccountRecord } from "../src/accounts.ts";
-import { answerOf } from "../src/api.ts";
+import {
+  answerOf,
+  asksForList,
+  send as sendOnce,
+  whyNotList,
+} from "../src/api.ts";
 import type { Discovered, Service } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
 import { choose, itemsOf } from "../src/discovered-bounds.ts";
@@ -187,6 +192,13 @@ test("loopback, link-local, unspecified, multicast, tailnet, documentation and b
     "fe80::1",
     // 127.0.0.1 written as IPv6, as a dashed host can spell it.
     "::ffff:7f00:1",
+    // check-public: allow-next-line NAT64, 6to4, IPv4-compatible and site-local IPv6, and Tailscale's IPv6 range
+    "64:ff9b::7f00:1",
+    "2002:7f00:1::1",
+    "::7f00:1",
+    "fec0::1",
+    // check-public: allow-next-line an address in Tailscale's IPv6 range, standing for a tailnet
+    "fd7a:115c:a1e0::1",
     // check-public: allow-next-line documentation and benchmarking ranges (RFC 5737, 2544, 3849, 6890), where no server lives
     "192.0.2.10",
     "198.51.100.4",
@@ -461,7 +473,9 @@ test("a target that refuses its token, or is missing from a kept list, has the l
       // The first read is fresh: its target's refusal is the answer.
       const first = yield* send("rented");
       assert.equal(first.status, 401);
-      // The kept list does not hold "new": it is read again, and holds it now.
+      // Past the few seconds a read stands in for another, the kept list, which does not
+      // hold "new", is read again, and holds it now.
+      yield* TestClock.adjust("11 seconds");
       const second = yield* send("new");
       assert.equal(second.status, 200);
     })
@@ -541,4 +555,146 @@ test("a list nested past what connect reads with certainty is refused, not walke
     exchanges.map(({ url }) => url),
     [LISTING]
   );
+});
+
+test("the list is the list however it is asked for: in another case, with an extension or more segments", () => {
+  for (const path of [
+    "/api/v2/resources",
+    "/API/v2/Resources",
+    "/api/v2/resources.json",
+    "/api/v2/resources.xml",
+    "/api/v2/resources/",
+    "/api/v2/resources/x",
+    "/api/v2/resources;x",
+    "/api/v2;y/resources",
+  ]) {
+    assert.equal(asksForList(service, path), true, path);
+  }
+  assert.equal(asksForList(service, "/api/v2/user"), false);
+  assert.match(
+    whyNotList(service, {
+      accept: "application/xml",
+      method: "GET",
+      path: "/api/v2/resources",
+    }) ?? "",
+    /JSON only/u
+  );
+  assert.equal(
+    whyNotList(service, { method: "GET", path: "/api/v2/resources" }),
+    undefined
+  );
+});
+
+/** A service that hands an item token back in a plain-text answer. */
+const echoToken = async () => {
+  await Promise.resolve();
+  return new Response("token-of-rented-long-enough", {
+    headers: { "content-type": "text/plain" },
+  });
+};
+
+test("an answer to the list in anything but JSON passes nothing of it on, and kept item tokens are blanked whatever the form", async () => {
+  const xml = Buffer.from(
+    '<MediaContainer><Device clientIdentifier="rented" accessToken="token-of-rented-long-enough"/></MediaContainer>'
+  );
+  for (const path of ["/api/v2/resources", "/API/v2/resources.xml"]) {
+    const { body } = answerOf(service, [path], xml, "application/xml");
+    assert.equal(JSON.stringify(body).includes("token-of-rented"), false, path);
+  }
+  // Sent as connect sends it, the kept item token among what is blanked.
+  const exit = await Effect.runPromiseExit(
+    sendOnce(
+      service,
+      Redacted.make(ACCOUNT_TOKEN),
+      { method: "GET", path: "/api/v2/user" },
+      [Redacted.make("token-of-rented-long-enough")]
+    ).pipe(
+      Effect.provide(
+        Layer.merge(
+          FetchHttpClient.layer.pipe(
+            Layer.provide(Layer.succeed(FetchHttpClient.Fetch, echoToken))
+          ),
+          settings.of(defaults)
+        )
+      )
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(String(exit.value.body).includes("token-of-rented"), false);
+});
+
+test("a list naming one id twice is refused whole", async () => {
+  const { exchanges, run } = world((url) =>
+    url.hostname === "clients.plex.tv"
+      ? Response.json([
+          server("rented", false, [address("93.184.216.7", "c".repeat(32))]),
+          server("rented", true, [address("93.184.216.8")]),
+        ])
+      : Response.json({ ok: true })
+  );
+  const exit = await run((send) => send("rented"));
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit), /more than one item under the same id/u);
+  assert.deepEqual(
+    exchanges.map(({ url }) => url),
+    [LISTING]
+  );
+});
+
+test("the list is read without following a redirect", async () => {
+  const { exchanges, run } = world((url) =>
+    url.hostname === "clients.plex.tv"
+      ? new Response(null, {
+          headers: { location: "https://example.com/list" },
+          status: 302,
+        })
+      : Response.json({ ok: true })
+  );
+  const exit = await run((send) => send("rented"));
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit), /status 302/u);
+  assert.deepEqual(
+    exchanges.map(({ url }) => url),
+    [LISTING]
+  );
+});
+
+test("a target missing from a list read seconds ago does not have it read again", async () => {
+  const { exchanges, run } = world((url) =>
+    url.hostname === "clients.plex.tv"
+      ? Response.json([server("rented", false, [address("93.184.216.7")])])
+      : Response.json({ ok: true })
+  );
+  const exit = await run((send) =>
+    Effect.gen(function* twice() {
+      yield* send("elsewhere").pipe(Effect.flip);
+      yield* send("elsewhere").pipe(Effect.flip);
+      yield* send("another").pipe(Effect.flip);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exchanges.filter(({ url }) => url === LISTING).length, 1);
+});
+
+test("a server the account owns keeps its certificate though a server shared with it names the same one", () => {
+  const servers = [
+    server("shared", false, [address("93.184.216.9")]),
+    server("mine", true, [address("93.184.216.4")]),
+  ];
+  assert.deepEqual(originsFor(servers, "mine"), [origin("93.184.216.4")]);
+  assert.deepEqual(originsFor(servers, "shared"), []);
+});
+
+test("a host pattern that does not end in a fixed domain is refused when the service registers", () => {
+  const loose = {
+    ...service,
+    api: {
+      ...service.api,
+      discovered: {
+        ...PLEX,
+        bounds: { ...PLEX.bounds, host: String.raw`^(.*)\.(.*)$` },
+      },
+    },
+  };
+  assert.match(whyNot(loose) ?? "", /fixed domain/u);
 });

@@ -120,6 +120,16 @@ const NEVER = ranges([
   "::1/128",
   "fe80::/10",
   "ff00::/8",
+  // check-public: allow-next-line NAT64 (RFC 6052): an IPv4 address of any kind behind it
+  "64:ff9b::/96",
+  // check-public: allow-next-line 6to4 (RFC 3056): an IPv4 address of any kind behind it
+  "2002::/16",
+  // check-public: allow-next-line IPv4-compatible IPv6 (RFC 4291, deprecated)
+  "::/96",
+  // check-public: allow-next-line site-local IPv6 (RFC 3879, deprecated)
+  "fec0::/10",
+  // check-public: allow-next-line Tailscale's IPv6 range: a tailnet, never a server's address here
+  "fd7a:115c:a1e0::/48",
 ]);
 
 /** Used only for an item the account owns. */
@@ -242,9 +252,11 @@ export const choose = (
     }
   }
   const own = new Set(certificatesOf(host, bounds, item));
+  // A certificate another item names is refused, unless this item is owned and every item
+  // naming it is not: someone sharing a server cannot block the person's own.
   const othersNamed = new Set(
     items
-      .filter((other) => other !== item)
+      .filter((other) => other !== item && (!item.owned || other.owned))
       .flatMap((other) => certificatesOf(host, bounds, other))
   );
   const [only] = own;
