@@ -313,6 +313,7 @@ const world = (answer: (url: URL) => Response | "unreachable") => {
   };
   const credentials = Credentials.of({
     broken: () => Effect.succeed("http://127.0.0.1:3111/connect"),
+    device: () => Effect.die("not used"),
     forget: () => Effect.die("not used"),
     move: () => Effect.die("not used"),
     save: () => Effect.die("not used"),

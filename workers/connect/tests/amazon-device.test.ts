@@ -77,8 +77,25 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
 };
 
 /** A stand-in Amazon and a world whose Amazon device API is it. */
+/**
+ * The operator's stand-in mode for one test: CONNECT_AMAZON_API_URL at the stand-in, which lets a
+ * description list stores on this machine. Put back when the test ends.
+ */
+const inStandInMode = (stand: AmazonStandIn) => {
+  const before = process.env.CONNECT_AMAZON_API_URL;
+  process.env.CONNECT_AMAZON_API_URL = stand.url;
+  onTestFinished(() => {
+    if (before === undefined) {
+      delete process.env.CONNECT_AMAZON_API_URL;
+    } else {
+      process.env.CONNECT_AMAZON_API_URL = before;
+    }
+  });
+};
+
 const setUp = async () => {
   const stand = await startAmazonStandIn();
+  inStandInMode(stand);
   const world = makeWorld({ amazon: () => stand.url });
   const opened = open(world);
   onTestFinished(async () => {
@@ -120,6 +137,9 @@ test("the description is taken, and refuses stores, a base and a header it canno
   const stand = await startAmazonStandIn();
   onTestFinished(stand.close);
   const service = describe(stand);
+  // Outside the operator's stand-in mode, a store on this machine is refused.
+  assert.match(whyNot(service) ?? "", /auth\.sites/u);
+  inStandInMode(stand);
   assert.equal(whyNot(service), undefined);
   assert.equal(service.auth.type, "amazon_device");
   const { auth } = service;
@@ -156,6 +176,33 @@ test("the description is taken, and refuses stores, a base and a header it canno
   assert.match(
     whyNot({ ...service, suite: { id: "amazon", name: "Amazon" } }) ?? "",
     /suite of its own/u
+  );
+  // The refresh token goes only to one of Amazon's own marketplaces.
+  for (const domain of ["amazon.evil", "amazon.co.zz"]) {
+    assert.match(
+      withAuth({ domain }) ?? "",
+      /not one of Amazon's marketplaces/u,
+      domain
+    );
+  }
+  assert.equal(withAuth({ domain: "amazon.de" }), undefined);
+  // An input is bound to no store's path, so the kind takes none.
+  assert.match(
+    whyNot({
+      ...service,
+      api: {
+        ...service.api,
+        inputs: [
+          {
+            fills: [{ path: "/x", pointers: ["/note"] }],
+            kind: "text",
+            label: "Note",
+            name: "note",
+          },
+        ],
+      },
+    }) ?? "",
+    /takes no api\.inputs/u
   );
   // The real stores take the description as written.
   assert.equal(

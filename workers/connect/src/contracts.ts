@@ -240,6 +240,36 @@ const IdentityCenter = Schema.Struct({
 export const MOST_AMAZON_SITES = 32;
 
 /**
+ * Amazon's own marketplaces, the only places a device registers and its refresh token goes:
+ * every one Audible sells in (mkb79/Audible's locales) and Amazon's other storefronts.
+ */
+export const AMAZON_DOMAINS = [
+  "amazon.ae",
+  "amazon.ca",
+  "amazon.co.jp",
+  "amazon.co.uk",
+  "amazon.com",
+  "amazon.com.au",
+  "amazon.com.br",
+  "amazon.com.mx",
+  "amazon.com.tr",
+  "amazon.de",
+  "amazon.es",
+  "amazon.fr",
+  "amazon.in",
+  "amazon.it",
+  "amazon.nl",
+  "amazon.pl",
+  "amazon.sa",
+  "amazon.se",
+  "amazon.sg",
+] as const;
+const amazonDomains: ReadonlySet<string> = new Set(AMAZON_DOMAINS);
+/** Whether a domain is one of Amazon's marketplaces. */
+export const isAmazonDomain = (domain: string): boolean =>
+  amazonDomains.has(domain);
+
+/**
  * A sign-in as a device of the person's Amazon account, as Audible's apps register: connect asks
  * Amazon for a code, the person enters it at Amazon, and connect registers a device for it. The
  * device's refresh token, ADP token and private key stay in the token store; requests carry an
@@ -273,7 +303,7 @@ const AmazonDevice = Schema.Struct({
       Schema.isPattern(/^amazon(?:\.[a-z]{2,3}){1,2}$/u)
     ).annotate({
       description:
-        "The Amazon the device registers with and renews at, api.<domain>: amazon.com unless given.",
+        "The Amazon the device registers with and renews at, api.<domain>: amazon.com unless given. One of Amazon's marketplaces, such as amazon.de; any other is refused.",
     })
   ),
   header: Schema.String.annotate({
