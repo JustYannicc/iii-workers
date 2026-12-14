@@ -30,6 +30,13 @@ export const patreon = {
     token_endpoint: "https://www.patreon.com/api/oauth2/token",
     type: "oauth2",
   },
+  // Where whoever runs the engine registers the app, for connect's Connections page.
+  connecting: {
+    app_from: {
+      how: "Create Client, with the address shown here among its Redirect URIs; its client ID and secret show under the client once made.",
+      url: "https://www.patreon.com/portal/registration/register-clients",
+    },
+  },
   id: "patreon",
   // API v2 sends no attribute unless asked, so the name is asked for. It may be empty for a
   // person who hides it; connect then shows the id.

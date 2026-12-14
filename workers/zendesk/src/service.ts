@@ -54,6 +54,17 @@ export const service = defineService({
     token_endpoint: `${SITE}/oauth/tokens`,
     type: "oauth2",
   },
+  // Where whoever runs the engine registers the app and where an account's subdomain is found,
+  // for connect's Connections page.
+  connecting: {
+    app_from: {
+      how: "In Admin Center: Apps and integrations, then APIs, then OAuth clients, Add OAuth client, with the address shown here among its redirect URLs, and kind Confidential.",
+      url: "https://support.zendesk.com/hc/en-us/articles/4408845965210",
+    },
+    site_from: {
+      how: "The part of your Zendesk address before .zendesk.com.",
+    },
+  },
   id: "zendesk",
   // Who signed in: Zendesk's numeric user id, named by their email address.
   identity: {

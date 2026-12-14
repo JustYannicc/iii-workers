@@ -39,6 +39,13 @@ export const twitch = {
     token_endpoint: "https://id.twitch.tv/oauth2/token",
     type: "oauth2",
   },
+  // Where whoever runs the engine registers the app, for connect's Connections page.
+  connecting: {
+    app_from: {
+      how: "Register Your Application: OAuth Redirect URLs the address shown here, Client Type Confidential. Then Manage, New Secret.",
+      url: "https://dev.twitch.tv/console/apps",
+    },
+  },
   id: "twitch",
   // Twitch's token check needs no Client-Id, names the person, and is the check Twitch asks
   // every app to make; user_id is the id every Helix call about the person takes.

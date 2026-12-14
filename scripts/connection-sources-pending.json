@@ -1,15 +1,7 @@
 {
   "audible": ["audible-app"],
-  "gitlab": ["gitlab"],
   "home-assistant": ["home-assistant"],
   "luma": ["luma-api", "luma-feed"],
   "messages-beeper": ["beeper"],
-  "miro": ["miro"],
-  "patreon": ["patreon"],
-  "plex": ["plex", "plex-tv"],
-  "trello": ["trello"],
-  "twitch": ["twitch"],
-  "withings": ["withings"],
-  "zendesk": ["zendesk"],
-  "zoho-people": ["zoho-people"]
+  "plex": ["plex", "plex-tv"]
 }
