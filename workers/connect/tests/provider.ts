@@ -28,6 +28,8 @@ export interface Provider {
   rotates: boolean;
   /** The status a granted token answer comes with: 200, or 201 as Zendesk sends. */
   tokenStatus: number;
+  /** Fields a granted token answer carries beside the tokens. */
+  tokenExtra: Readonly<Record<string, number>>;
   /** Called on each renewal, before it is answered: for a test of what happens meanwhile. */
   onRefresh: (() => void) | undefined;
   registrations: number;
@@ -142,6 +144,7 @@ export const startProvider = async (): Promise<Provider> => {
     replays: 0,
     revoked: false,
     rotates: true,
+    tokenExtra: {},
     tokenStatus: 200,
     onRefresh: undefined as (() => void) | undefined,
   };
@@ -163,6 +166,7 @@ export const startProvider = async (): Promise<Provider> => {
       refresh_token: refresh,
       scope: state.scopeAsList ? scope.split(" ").filter(Boolean) : scope,
       token_type: "Bearer",
+      ...state.tokenExtra,
     };
   };
 
@@ -266,6 +270,7 @@ export const startProvider = async (): Promise<Provider> => {
           access_token: again.access,
           expires_in: state.lifetime,
           token_type: "Bearer",
+          ...state.tokenExtra,
         });
         return;
       }
@@ -382,6 +387,10 @@ export const startProvider = async (): Promise<Provider> => {
         received += String(chunk);
       }
       json(response, 200, { received });
+    },
+    // An answer with a field name holding a backslash.
+    "/api/backslash-name": (_request, response) => {
+      json(response, 200, { "odd\\name": 1, password: "kept-back" });
     },
     // A token made for the caller, in the answer, as a create-token endpoint hands one back.
     "/api/mint": (_request, response) => {

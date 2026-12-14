@@ -12,6 +12,7 @@ import type { HttpClientResponse } from "effect/http";
 
 import type { AccountRecord } from "./accounts.ts";
 import { isLoopbackHttp, safeAddress } from "./addresses.ts";
+import { AnswerNamesTrusted, readAnswerJson } from "./answer-json.ts";
 import {
   AnswerTooLarge,
   RequestRefused,
@@ -354,20 +355,6 @@ export const withhold = (body: unknown, fields: readonly string[]): unknown => {
   );
 };
 
-const parse = (text: string, contentType: string | undefined): unknown => {
-  if (text === "") {
-    return null;
-  }
-  if (contentType?.includes("json") === true) {
-    try {
-      return JSON.parse(text) as unknown;
-    } catch {
-      return text;
-    }
-  }
-  return text;
-};
-
 /**
  * The status an answer stands for. An API that answers everything with 200 (Slack) says in the
  * body that the token was refused (401) or that the request failed (400).
@@ -582,31 +569,45 @@ export const scrubAll = (
   return scrubbed;
 };
 
+/** What a call ends in when its answer is `untrusted`: nothing of it goes on. */
+export const untrustedAnswer = (service: Service) =>
+  new ServiceUnavailable({
+    reason: `${service.name} answered in a form connect cannot read with certainty, so nothing of the answer is passed on`,
+    service: service.id,
+  });
+
 /**
  * What an answer says, whatever it was asked for as. JSON is parsed and has the fields the
  * service names withheld; when that changed anything, the rewritten bytes go in place of the
- * originals, so a download cannot get around it.
+ * originals, so a download cannot get around it. JSON whose field names connect cannot trust
+ * (answer-json.ts) is `untrusted`, and its caller passes nothing of it on.
  */
 export const answerOf = (
   service: Service,
   paths: readonly string[],
   bytes: Buffer,
-  type: string | null
+  type: string | null,
+  trusted?: boolean
 ): {
   readonly body: unknown;
   readonly judged: unknown;
   readonly rewritten?: Buffer;
+  readonly untrusted?: true;
 } => {
   const text = bytes.toString("utf-8");
-  const body = parse(text, type ?? undefined);
+  if (text === "") {
+    return { body: null, judged: null };
+  }
   // JSON is read as JSON whatever type the service gave it, so a withheld field or a refusal in
   // the body is seen even under text/plain; text that held nothing to withhold stays text.
-  let json: unknown;
-  try {
-    json = JSON.parse(text) as unknown;
-  } catch {
-    return { body, judged: body };
+  const read = readAnswerJson(text, trusted);
+  if ("unread" in read) {
+    return read.unread === "untrusted_names"
+      ? { body: null, judged: null, untrusted: true }
+      : { body: text, judged: text };
   }
+  const { json } = read;
+  const body = type?.includes("json") === true ? json : text;
   // What the asked endpoint withholds, and the one a redirect within the service ended at.
   const fields = [
     ...new Set(paths.flatMap((path) => withheldAt(service.api.withhold, path))),
@@ -813,8 +814,12 @@ export const send = Effect.fn("connect.send")(function* send(
       service,
       [sentPath, `${at.pathname}${at.search}`],
       bytes,
-      type
+      type,
+      yield* AnswerNamesTrusted
     );
+    if (read.untrusted === true) {
+      return yield* untrustedAnswer(service);
+    }
     return {
       body:
         request.answer === "base64"
