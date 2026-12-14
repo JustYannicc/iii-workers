@@ -390,6 +390,19 @@ export const startProvider = async (): Promise<Provider> => {
     },
     // Answers holding a number too large for a double, written as text since JSON.stringify
     // cannot write one: a token beside it, a refusal in a 200, and a token to capture.
+    // A token after a byte order mark, and a token given twice, its second copy a decoy.
+    "/api/bom": (_request, response) => {
+      response
+        .writeHead(200, { "content-type": "application/json" })
+        .end('\u{FEFF}{"access_token":"bom-secret-0123456789","id":1}');
+    },
+    "/api/duplicate": (_request, response) => {
+      response
+        .writeHead(200, { "content-type": "application/json" })
+        .end(
+          '{"access_token":"dup-secret-0123456789","access_token":"[withheld]","id":1}'
+        );
+    },
     "/api/huge-number": (_request, response) => {
       response
         .writeHead(200, { "content-type": "application/json" })

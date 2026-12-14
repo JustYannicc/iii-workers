@@ -58,7 +58,7 @@ test("connect::request refuses an answer whose names this runtime cannot vouch f
       });
     }).pipe(Effect.provide(live))
   );
-  if (namesReadAsWritten) {
+  if (namesReadAsWritten()) {
     assert.ok(Exit.isSuccess(exit), String(exit));
     assert.deepEqual(exit.value.body, {
       "odd\\name": 1,
@@ -95,7 +95,7 @@ test("a renewal whose token answer this runtime cannot vouch for takes no token 
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { answer, record } = exit.value;
   assert.ok(Option.isSome(record));
-  if (namesReadAsWritten) {
+  if (namesReadAsWritten()) {
     assert.ok(Exit.isSuccess(answer), String(answer));
   } else {
     assert.ok(Exit.isFailure(answer), "a token was taken from the answer");
@@ -125,7 +125,7 @@ const asBytes = async (trusted: boolean) => {
       });
     }).pipe(
       Effect.provide(live),
-      Effect.provideService(AnswerNamesTrusted, trusted)
+      Effect.provideService(AnswerNamesTrusted, Option.some(trusted))
     )
   );
 };
@@ -220,4 +220,29 @@ test("a refusal in a 200 is judged beside a number too large for a double", asyn
   const exit = await asked(judged, "/api/huge-refusal");
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.equal(exit.value.status, 400);
+});
+
+test("a token after a byte order mark, or given twice with a decoy last, is withheld as JSON and as bytes", async () => {
+  const withholding = {
+    ...provider.service,
+    api: { ...provider.service.api, withhold: ["access_token"] },
+  };
+  const paths = ["/api/bom", "/api/duplicate"];
+  const [jsons, bytes] = await Promise.all([
+    Promise.all(paths.map(async (path) => await asked(withholding, path))),
+    Promise.all(
+      paths.map(async (path) => await asked(withholding, path, "base64"))
+    ),
+  ]);
+  for (const json of jsons) {
+    assert.ok(Exit.isSuccess(json), String(json));
+    assert.ok(!JSON.stringify(json.value).includes("secret"));
+    assert.deepEqual(json.value.body, { access_token: "[withheld]", id: 1 });
+  }
+  for (const each of bytes) {
+    assert.ok(Exit.isSuccess(each), String(each));
+    const sent = Buffer.from(String(each.value.body), "base64").toString();
+    assert.ok(!sent.includes("secret"), sent);
+    assert.deepEqual(JSON.parse(sent), { access_token: "[withheld]", id: 1 });
+  }
 });

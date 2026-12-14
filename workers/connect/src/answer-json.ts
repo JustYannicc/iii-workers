@@ -1,7 +1,7 @@
 // JSON as connect reads a service's answer. Connect withholds fields, judges refusals and keeps
 // captured secrets by their field's name, so whatever JSON.parse takes is read as JSON, and an
 // answer connect cannot read with certainty is refused instead of passed on.
-import { Context, Schema } from "effect";
+import { Context, Option, Schema } from "effect";
 import { keysGuarded } from "iii-effect";
 
 /** A JSON value, as JSON.parse makes one with its numbers finite. */
@@ -26,7 +26,10 @@ export const MOST_ANSWER_DEPTH = 512;
  * is. The SDK's guard sees function results, not an answer handed back as base64 bytes, so connect
  * refuses here too.
  */
-export const namesReadAsWritten = !keysGuarded();
+export const namesReadAsWritten = (): boolean => !keysGuarded();
+
+/** A byte order mark some services put before their JSON, which JSON.parse refuses. */
+const BOM = "\u{FEFF}";
 
 /** What a walk of a parsed answer found. */
 interface Walked {
@@ -94,11 +97,13 @@ export type AnswerJson =
  */
 export const readAnswerJson = (
   text: string,
-  trusted: boolean = namesReadAsWritten
+  trusted: boolean = namesReadAsWritten()
 ): AnswerJson => {
+  // JSON after a byte order mark is still JSON: read without it, so it is withheld like any other.
+  const json = text.startsWith(BOM) ? text.slice(BOM.length) : text;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(json);
   } catch {
     return { unread: "not_json" };
   }
@@ -107,7 +112,7 @@ export const readAnswerJson = (
     return { unread: "untrusted" };
   }
   // Read again with each non-finite number as null; its depth is known to be bounded now.
-  const read: unknown = first.nonFinite ? JSON.parse(text, finite) : parsed;
+  const read: unknown = first.nonFinite ? JSON.parse(json, finite) : parsed;
   const found = first.nonFinite ? walk({ depth: 0, value: read }) : first;
   if (found.tooDeep || (!trusted && found.backslashInNames) || !isJson(read)) {
     return { unread: "untrusted" };
@@ -116,10 +121,11 @@ export const readAnswerJson = (
 };
 
 /**
- * Whether connect trusts the field names this runtime reads: the runtime's own check, unless a
- * test provides another answer to prove the refusing path wherever it runs.
+ * Whether connect trusts the field names this runtime reads. Unset, the runtime's own check is
+ * asked at each read, so a check iii-effect turns on later reaches connect too; a test provides
+ * an answer to prove either path wherever it runs.
  */
-export const AnswerNamesTrusted = Context.Reference<boolean>(
+export const AnswerNamesTrusted = Context.Reference<Option.Option<boolean>>(
   "connect/AnswerNamesTrusted",
-  { defaultValue: () => namesReadAsWritten }
+  { defaultValue: Option.none }
 );
