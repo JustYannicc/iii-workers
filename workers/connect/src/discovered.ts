@@ -2,14 +2,24 @@
 // itself with the account's token, keeps it for cache_seconds, and sends to one of a target's
 // addresses inside the bounds (discovered-bounds.ts), with that item's own token. Neither token
 // is passed on, and no redirect is followed.
-import { Clock, Context, Effect, Layer, Redacted, Schema } from "effect";
+import {
+  Clock,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import type { AccountRecord } from "./accounts.ts";
+import { AnswerNamesTrusted, readAnswerJson } from "./answer-json.ts";
 import { credential, manual, readCapped, send, urlOf } from "./api.ts";
 import type { ApiRequest, ApiResponse } from "./api.ts";
 import {
   AnswerTooLarge,
+  RequestRefused,
   ServiceUnavailable,
   SignInRequired,
 } from "./contracts.ts";
@@ -17,6 +27,7 @@ import type { Discovered, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { choose, itemsOf } from "./discovered-bounds.ts";
 import type { Item, Refusal } from "./discovered-bounds.ts";
+import { namedInputs } from "./inputs.ts";
 import { settings } from "./settings.ts";
 
 /** One read of an account's items, and when it was made. */
@@ -63,10 +74,6 @@ export const discoveryLive: Layer.Layer<Discovery> = Layer.sync(
         ),
     });
   }
-);
-
-const parseJson = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Json)
 );
 
 /**
@@ -118,11 +125,20 @@ const readItems = Effect.fnUntraced(function* readItems(
       Effect.fail(unavailable(failure._tag))
     )
   );
-  const parsed = parseJson(bytes.toString("utf-8"));
-  if (parsed._tag === "None") {
-    return yield* unavailable("its answer is not JSON");
+  // Read as every service answer is: names that cannot be trusted, or nesting past the bound,
+  // and nothing of it is walked.
+  const read = readAnswerJson(
+    bytes.toString("utf-8"),
+    Option.getOrUndefined(yield* AnswerNamesTrusted)
+  );
+  if ("unread" in read) {
+    return yield* unavailable(
+      read.unread === "not_json"
+        ? "its answer is not JSON"
+        : "its answer cannot be read with certainty"
+    );
   }
-  return itemsOf(discovered, parsed.value);
+  return itemsOf(discovered, read.json);
 });
 
 /** Why no address of a target was used, as counts per bound: never the addresses themselves. */
@@ -152,6 +168,25 @@ export const sendToTarget = Effect.fn("connect.sendToTarget")(
     request: ApiRequest,
     target: string
   ) {
+    // Only a path under the target goes there: never the identity address a request may name
+    // instead, which would take the item's token past the bounds.
+    if (request.url !== undefined) {
+      return yield* new RequestRefused({
+        reason:
+          "a request to a target goes to a path of it, not to another address",
+      });
+    }
+    // An input fills only where its declaration says, at the service's own origin: a body that
+    // names one is refused here, not sent with the marker as it is.
+    const body = Schema.decodeUnknownOption(Schema.Json)(request.body);
+    if (
+      request.body !== undefined &&
+      (Option.isNone(body) || namedInputs(body.value).length > 0)
+    ) {
+      return yield* new RequestRefused({
+        reason: `${service.name}: a request to a target carries no input of the person's`,
+      });
+    }
     const credentials = yield* Credentials;
     const discovery = yield* Discovery;
     const key = `${service.id}\u0000${record.account}`;
