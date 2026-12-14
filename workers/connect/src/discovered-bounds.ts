@@ -122,7 +122,10 @@ const ranges = (cidrs: readonly string[]) => {
   return list;
 };
 
-/** Never used, whoever owns the item: this machine, no address, link-local, multicast, tailnets. */
+/**
+ * Never used, whoever owns the item: this machine, no address, link-local, multicast, tailnets,
+ * reserved, documentation and benchmarking ranges, where no real server lives.
+ */
 const NEVER = ranges([
   // check-public: allow-next-line "this network": no address at all
   "0.0.0.0/8",
@@ -136,6 +139,18 @@ const NEVER = ranges([
   "224.0.0.0/4",
   // check-public: allow-next-line reserved
   "240.0.0.0/4",
+  // check-public: allow-next-line IETF protocol assignments (RFC 6890)
+  "192.0.0.0/24",
+  // check-public: allow-next-line documentation (TEST-NET-1, RFC 5737): no server lives there
+  "192.0.2.0/24",
+  // check-public: allow-next-line documentation (TEST-NET-2, RFC 5737)
+  "198.51.100.0/24",
+  // check-public: allow-next-line documentation (TEST-NET-3, RFC 5737)
+  "203.0.113.0/24",
+  // check-public: allow-next-line benchmarking (RFC 2544)
+  "198.18.0.0/15",
+  // check-public: allow-next-line documentation for IPv6 (RFC 3849)
+  "2001:db8::/32",
   "::/128",
   "::1/128",
   "fe80::/10",
