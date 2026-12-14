@@ -208,6 +208,6 @@ pnpm --filter media test
 | `src/handlers.ts`, `src/jobs.ts`, `src/kept.ts` | The handlers; jobs that outlive their call; kept results |
 | `src/work.ts` | What each job does, and what it says when it cannot |
 | `src/programs.ts`, `src/speech.ts`, `src/captions.ts`, `src/tools.ts` | yt-dlp, speech to text, caption formats, the container |
-| `src/storage.ts`, `src/repeating.ts` | Files into and out of iii's storage worker, and the sweep; what a job that repeats says when it fails |
+| `src/storage.ts` | Files into and out of iii's storage worker, and the sweep |
 | `src/status.ts`, `src/settings.ts`, `src/host.ts` | `media::status` and `media::on-job`; settings; the host's environment |
 | `container/Containerfile` | The image |

@@ -1,5 +1,5 @@
-// The hourly sweeps say a failure once when it starts or changes and once when it is over, and
-// a delete that fails does not keep the others from going.
+// The hourly sweeps say a failure through iii-effect's sayOnChange, in words that stay the same
+// while it lasts (no count, no file), and a delete that fails does not keep the others from going.
 import assert from "node:assert/strict";
 import { chmod, mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,7 +12,6 @@ import { test } from "vitest";
 
 import { Host, HOST_DEFAULTS } from "../src/host.ts";
 import { storeLive } from "../src/kept.ts";
-import { toSay } from "../src/repeating.ts";
 import { settings } from "../src/settings.ts";
 import { deleteObject, listObjects, storageLive } from "../src/storage.ts";
 
@@ -66,26 +65,6 @@ const defaults = Schema.decodeUnknownSync(Schema.toCodecJson(settings.schema))(
   {}
 );
 
-test("a failure is said when it starts and when it changes, and its end once", () => {
-  const what = "the sweep";
-  const a = { key: "storage::listObjects TIMEOUT", text: "it timed out" };
-  const b = { key: "storage::listObjects FORBIDDEN", text: "it was refused" };
-  assert.equal(toSay(what, null, null), null);
-  assert.deepEqual(toSay(what, null, a), {
-    level: "warning",
-    text: "the sweep fails: it timed out",
-  });
-  assert.equal(toSay(what, a.key, a), null);
-  assert.deepEqual(toSay(what, a.key, b), {
-    level: "warning",
-    text: "the sweep fails: it was refused",
-  });
-  assert.deepEqual(toSay(what, b.key, null), {
-    level: "info",
-    text: "the sweep works again",
-  });
-});
-
 test("the downloads sweep says a delete that failed, and deletes the rest", async () => {
   const deleted: string[] = [];
   const storage = serve(
@@ -132,7 +111,7 @@ test("the downloads sweep says a delete that failed, and deletes the rest", asyn
   );
   assert.deepEqual(deleted, ["downloads/b/two.mp4"]);
   assert.deepEqual(logged.warn, [
-    "the hourly sweep of old downloads fails: 1 downloads past their time not deleted; the first: storage::deleteObject answered TIMEOUT: no answer",
+    "the hourly sweep of old downloads failed: downloads past their time are left: storage::deleteObject answered TIMEOUT",
   ]);
   assert.ok(logged.info.includes("deleted 1 downloads past their time"));
 });
@@ -157,7 +136,7 @@ test("the kept results sweep says a file it could not delete", async () => {
     assert.equal(logged.warn.length, 1);
     assert.match(
       logged.warn[0] ?? "",
-      /^the hourly sweep of kept texts fails: 1 past their time not deleted; the first: deleting kept text results: /u
+      /^the hourly sweep of kept texts failed: kept text results past their time are left: E[A-Z]+$/u
     );
     // A shelf with nothing kept yet has no folder, and that is no failure.
     assert.equal(

@@ -17,11 +17,9 @@ import {
   Schedule,
   Schema,
 } from "effect";
-import { call, defineFunction } from "iii-effect";
+import { call, defineFunction, sayOnChange } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 
-import { reporter } from "./repeating.ts";
-import type { Failed } from "./repeating.ts";
 import { settings } from "./settings.ts";
 import { Trouble } from "./trouble.ts";
 
@@ -132,11 +130,13 @@ const troubleOf =
 
 const SIGNED_SECONDS = 3600;
 
-/** A failed call to the storage worker as a sweep's failure: which call, and iii's code. */
-const failedCall = (failed: CallFailed): Failed => ({
-  key: `${failed.functionId} ${failed.code}`,
-  text: `${failed.functionId} answered ${failed.code}: ${failed.message}`,
-});
+/**
+ * A failed call to the storage worker as a sweep's failure: which call, and iii's code. Its
+ * message is left out: it can name the object, and a failure must read the same while it lasts
+ * for `sayOnChange` to say it once.
+ */
+const failedCall = (failed: CallFailed): string =>
+  `${failed.functionId} answered ${failed.code}`;
 
 export const storageLive = Layer.effect(
   Storage,
@@ -288,16 +288,14 @@ export const storageLive = Layer.effect(
       );
 
     // Downloads past their time are deleted every hour. A failure is said once when it starts
-    // or changes and once when it is over (repeating.ts); a delete that fails does not keep the
+    // or changes and once when it is over (sayOnChange); a delete that fails does not keep the
     // others from going.
-    const report = yield* reporter("the hourly sweep of old downloads");
     const sweepOnce = Effect.gen(function* deleteOldDownloads() {
       const current = yield* Effect.provideContext(settings.get, services);
       const oldest = Date.now() - current.keepFileHours * 3_600_000;
       let cursor: string | undefined;
       let deleted = 0;
-      let notDeleted = 0;
-      let failure: Failed | null = null;
+      let failure: string | undefined;
       do {
         const listed = yield* Effect.result(
           ask(
@@ -324,8 +322,7 @@ export const storageLive = Layer.effect(
             if (Result.isSuccess(gone)) {
               deleted += 1;
             } else {
-              notDeleted += 1;
-              failure ??= failedCall(gone.failure);
+              failure ??= `downloads past their time are left: ${failedCall(gone.failure)}`;
             }
           }
         }
@@ -334,14 +331,13 @@ export const storageLive = Layer.effect(
       if (deleted > 0) {
         yield* Effect.logInfo(`deleted ${deleted} downloads past their time`);
       }
-      return failure === null || notDeleted === 0
-        ? failure
-        : {
-            key: failure.key,
-            text: `${notDeleted} downloads past their time not deleted; the first: ${failure.text}`,
-          };
+      return failure;
     });
-    const sweep = sweepOnce.pipe(Effect.flatMap(report));
+    const sweep = sweepOnce.pipe(
+      Effect.flatMap((failure) =>
+        sayOnChange("the hourly sweep of old downloads", failure)
+      )
+    );
     yield* Effect.forkScoped(
       Effect.repeat(sweep, Schedule.spaced(Duration.hours(1)))
     );

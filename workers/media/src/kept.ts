@@ -25,10 +25,9 @@ import {
   Schedule,
   Schema,
 } from "effect";
+import { sayOnChange } from "iii-effect";
 
 import { Host } from "./host.ts";
-import { reporter } from "./repeating.ts";
-import type { Failed } from "./repeating.ts";
 import { settings } from "./settings.ts";
 
 /** A result as it is kept: when it was made, and the answer as its contract encodes it. */
@@ -89,11 +88,13 @@ const systemError = (cause: unknown): SystemError =>
     message: String(cause),
   }));
 
-/** A failed file operation as a failure: what it did, and the system's code for why. */
-const failedOn = (what: string, error: SystemError): Failed => ({
-  key: `${what} ${error.code}`,
-  text: `${what}: ${error.message}`,
-});
+/**
+ * A failed file operation as a sweep's failure: what it did, and the system's code for why. Its
+ * message is left out: it names the file, and a failure must read the same while it lasts for
+ * `sayOnChange` to say it once.
+ */
+const failedOn = (what: string, error: SystemError): string =>
+  `${what}: ${error.code}`;
 
 export const storeLive = Layer.effect(
   Store,
@@ -114,7 +115,7 @@ export const storeLive = Layer.effect(
     });
 
     // A file's age is read from the disk, so the sweep opens no file. A failure is said once
-    // when it starts or changes and once when it is over (repeating.ts).
+    // when it starts or changes and once when it is over (sayOnChange).
     const sweepShelf = (shelf: Shelf, hours: number) =>
       Effect.gen(function* deleteExpired() {
         const folder = folderOf(shelf);
@@ -130,11 +131,10 @@ export const storeLive = Layer.effect(
             `reading kept ${shelf} results`,
             listed.failure
           );
-          return failed.key.endsWith(" ENOENT") ? null : failed;
+          return failed.endsWith(": ENOENT") ? undefined : failed;
         }
         let deleted = 0;
-        let notDeleted = 0;
-        let failure: Failed | null = null;
+        let failure: string | undefined;
         for (const name of listed.success.filter((each) =>
           each.endsWith(".json")
         )) {
@@ -155,9 +155,8 @@ export const storeLive = Layer.effect(
             if (Result.isSuccess(gone)) {
               deleted += 1;
             } else {
-              notDeleted += 1;
               failure ??= failedOn(
-                `deleting kept ${shelf} results`,
+                `kept ${shelf} results past their time are left`,
                 gone.failure
               );
             }
@@ -168,21 +167,18 @@ export const storeLive = Layer.effect(
             `deleted ${deleted} kept ${shelf} results past their time`
           );
         }
-        return failure === null
-          ? null
-          : {
-              key: failure.key,
-              text: `${notDeleted} past their time not deleted; the first: ${failure.text}`,
-            };
+        return failure;
       });
-    const reports = {
-      files: yield* reporter("the hourly sweep of kept download answers"),
-      text: yield* reporter("the hourly sweep of kept texts"),
-    };
     const sweep = Effect.gen(function* sweepShelves() {
       const current = yield* settings.get;
-      yield* reports.text(yield* sweepShelf("text", current.keepTextHours));
-      yield* reports.files(yield* sweepShelf("files", current.keepFileHours));
+      yield* sayOnChange(
+        "the hourly sweep of kept texts",
+        yield* sweepShelf("text", current.keepTextHours)
+      );
+      yield* sayOnChange(
+        "the hourly sweep of kept download answers",
+        yield* sweepShelf("files", current.keepFileHours)
+      );
     });
     yield* Effect.forkScoped(
       Effect.repeat(sweep, Schedule.spaced(Duration.hours(1)))
