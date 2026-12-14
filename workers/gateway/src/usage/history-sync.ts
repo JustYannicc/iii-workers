@@ -3,6 +3,8 @@ import { call, EvlogLogger, implement } from "iii-effect";
 
 import { findInstance, requireKeyDestination } from "../destinations.ts";
 import { HistoryIdKey, HistoryPricesUrl } from "../environment.ts";
+import { sayFailure, sayRecovered } from "../failure-once.ts";
+import type { FailureMemory } from "../failure-once.ts";
 import { historySync } from "../history-contract.ts";
 import { settings } from "../settings.ts";
 import type { Instance } from "../settings.ts";
@@ -62,6 +64,7 @@ const finished = (jobs: typeof HistoryJobs.Service, key: string) =>
 export const historyStartupLayer = Layer.effectDiscard(
   Effect.gen(function* startHistory() {
     const jobs = yield* HistoryJobs;
+    const failures: FailureMemory = new Map();
     yield* settings.changes.pipe(
       Stream.runForEach(() => Queue.offer(jobs.wake, undefined)),
       Effect.forkScoped
@@ -105,7 +108,19 @@ export const historyStartupLayer = Layer.effectDiscard(
               { instance: instance.name, reconcile: true },
               { timeout: "24 hours" }
             ).pipe(
-              Effect.catch(() => finished(jobs, syncKey(instance, config)))
+              Effect.tap(() =>
+                sayRecovered(failures, instance.name, "the history sync")
+              ),
+              Effect.catchCause((cause) =>
+                sayFailure(
+                  failures,
+                  instance.name,
+                  "the history sync",
+                  cause
+                ).pipe(
+                  Effect.andThen(finished(jobs, syncKey(instance, config)))
+                )
+              )
             ),
           { concurrency: "unbounded", discard: true }
         );

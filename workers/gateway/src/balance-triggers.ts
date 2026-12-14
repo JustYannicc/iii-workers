@@ -14,6 +14,8 @@ import type { IIIWorker } from "iii-effect";
 
 import { balanceRun } from "./balance-contract.ts";
 import type { TriggerKind } from "./balance-contract.ts";
+import { sayFailure, sayRecovered } from "./failure-once.ts";
+import type { FailureMemory } from "./failure-once.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 
@@ -52,6 +54,7 @@ export const balanceTriggersLayer = (
       const scope = yield* Scope.Scope;
       const coalesce = Duration.fromInputUnsafe(options.coalesce ?? COALESCE);
       const instances = new Map<string, InstanceRuns>();
+      const failures: FailureMemory = new Map();
 
       const nudge = (
         instance: string,
@@ -93,8 +96,11 @@ export const balanceTriggersLayer = (
               state.timer = undefined;
             }
             const result = yield* call(balanceRun, { instance, trigger }).pipe(
-              Effect.catchCause(() =>
-                Effect.logWarning("The balance run failed.").pipe(
+              Effect.tap(() =>
+                sayRecovered(failures, instance, "the balance run")
+              ),
+              Effect.catchCause((cause) =>
+                sayFailure(failures, instance, "the balance run", cause).pipe(
                   Effect.as(undefined)
                 )
               )
