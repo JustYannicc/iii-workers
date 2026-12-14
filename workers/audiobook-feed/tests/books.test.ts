@@ -67,12 +67,15 @@ interface World {
   readonly failing: Set<string>;
   /** Books whose copy Audible refuses outright, not as a DownloadFailed. */
   readonly refusing: Set<string>;
+  /** Books the audible worker breaks on, so the call itself fails. */
+  readonly breaking: Set<string>;
   readonly library: string[];
   readonly stored: Set<string>;
   readonly deleted: string[];
 }
 
 const world = (extra: Partial<World> = {}): World => ({
+  breaking: new Set(),
   deleted: [],
   downloads: new Map(),
   failing: new Set(),
@@ -88,6 +91,9 @@ const worker = (state: World, options: Partial<typeof defaults> = {}) => {
     implement(downloadBook, ({ asin }) => {
       const count = (state.downloads.get(asin) ?? 0) + 1;
       state.downloads.set(asin, count);
+      if (state.breaking.has(asin)) {
+        return Effect.die(new Error("the audible worker broke"));
+      }
       if (state.refusing.has(asin)) {
         return Effect.fail(
           new ServiceRefused({
@@ -381,4 +387,27 @@ test("a purchase event for a book already in the feeds leaves it as it is", asyn
   assert.deepEqual(result.success.again, { started: false });
   assert.equal(result.success.listed.books[0]?.status, "ready");
   assert.equal(state.downloads.get("B000000041"), 1);
+});
+
+test("a sync whose audible worker does not answer records the book failed with why, never leaving it copying", async () => {
+  const state = world({
+    breaking: new Set(["B000000041"]),
+    library: ["B000000041"],
+  });
+  const run = worker(state, { copy: "all" });
+  const result = await run(
+    Effect.gen(function* syncing() {
+      const synced = yield* call(sync, {});
+      const { books } = yield* call(listBooks, {});
+      return { books, synced };
+    })
+  );
+  assert.ok(
+    result._tag === "Success",
+    String(result._tag === "Failure" && result.failure)
+  );
+  assert.deepEqual(result.success.synced.started, ["B000000041"]);
+  const [book] = result.success.books;
+  assert.equal(book?.status, "failed");
+  assert.match(book?.reason ?? "", /did not answer/u);
 });

@@ -105,12 +105,14 @@ Listing, adding and syncing are open to agents: they only copy books the person 
 
 Each function call and each route request is one wide event, with the ASIN and the copy's state (`copy.asin`, `copy.status`), or the route and its status.
 
+A copy that fails, the audible worker not answering included, is recorded on its book as `failed` with its `reason`, and a sync an hour later tries it again. What repeats (the five-minute check, the copies each sync starts, the copy a new book starts) says a failure as a warning on its wide event once, when it first happens or its reason changes, and once more when it works again; never the same failure on every repeat, and never nothing.
+
 ## Files
 
 | File | For |
 | --- | --- |
 | `src/contracts.ts` | The functions' contracts (`audiobook-feed/contracts`) |
-| `src/books.ts`, `src/copy.ts` | The functions; a copy through `audible::book::download` |
+| `src/books.ts`, `src/copy.ts`, `src/said.ts` | The functions; a copy through `audible::book::download`; a repeating call's failure said once per change |
 | `src/routes.ts`, `src/rss.ts` | The http routes; the feed's XML and chapters |
 | `src/access.ts` | Feed and file tokens, how a request presents one, and which addresses are private |
 | `src/store.ts`, `src/storage.ts` | The books' records and the tokens' hashes in `state`; the storage worker's functions |

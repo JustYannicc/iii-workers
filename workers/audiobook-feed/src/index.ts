@@ -20,6 +20,7 @@ import {
 } from "./books.ts";
 import { onNewBook, sync } from "./contracts.ts";
 import { routes } from "./routes.ts";
+import { sayingFailures } from "./said.ts";
 import { settings } from "./settings.ts";
 import { entries, SCOPE } from "./store.ts";
 
@@ -53,7 +54,7 @@ const tick = schedule(
         Date.now() - lastSync >= checkEveryMinutes * 60_000
       ) {
         lastSync = Date.now();
-        yield* call(sync, {}).pipe(Effect.catch(() => Effect.void));
+        yield* sayingFailures("audiobook-feed::sync", call(sync, {}));
       }
     })
 );

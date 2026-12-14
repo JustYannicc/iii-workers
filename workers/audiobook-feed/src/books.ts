@@ -21,6 +21,7 @@ import {
 import type { Entry } from "./contracts.ts";
 import { copy, now, withFeed } from "./copy.ts";
 import { bookFeedUrl, libraryFeedUrl } from "./routes.ts";
+import { sayingFailures } from "./said.ts";
 import { settings } from "./settings.ts";
 import { deleteObject, headObject } from "./storage.ts";
 import { entries, entry, forgetToken, keepToken, save } from "./store.ts";
@@ -181,10 +182,11 @@ export const syncLive = implement(sync, () =>
       });
     }
     const started = [...copying, ...fresh].map((each) => each.asin);
-    // Each call starts its copy, or looks at it, and answers at once.
+    // Each call starts its copy, or looks at it, and answers at once. A failure is on the book's
+    // record (copy() keeps it there), and said once per change on this sync's wide event.
     yield* Effect.forEach(
       started,
-      (asin) => copy(asin, 0, account).pipe(Effect.catch(() => Effect.void)),
+      (asin) => sayingFailures(`copy of ${asin}`, copy(asin, 0, account)),
       { concurrency: 4, discard: true }
     );
     const result = {
@@ -228,8 +230,11 @@ export const onNewBookLive = implement(onNewBook, ({ input }) =>
       title: input.title,
       tried_at: now(),
     });
-    yield* copy(input.asin, 0, input.account).pipe(
-      Effect.catch(() => Effect.void)
+    // A failure is on the book's record (copy() keeps it there) and said on this event's wide
+    // event; a sync an hour later tries the book again.
+    yield* sayingFailures(
+      `copy of ${input.asin}`,
+      copy(input.asin, 0, input.account)
     );
     return { started: true };
   })
