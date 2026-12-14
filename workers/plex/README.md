@@ -37,7 +37,7 @@ On the Accounts page in iii's console, under the service, give the key: the cons
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `poll_seconds` | `30` | How often the server is asked what plays now and what finished, while a Plex server account is connected in connect; `0` stops following. Without one nothing is asked and nothing is logged: the worker hears of a new one from connect's `connect::accounts::on-changed`. A server that does not answer is asked half as often after each miss, down to once every 30 minutes |
+| `poll_seconds` | `30` | How often the server is asked what plays now and what finished, while a Plex server account is connected in connect; `0` stops following. Without one nothing is asked and nothing is logged: the worker hears of a new one from connect's `connect::accounts::on-changed`. A server that does not answer is asked half as often after each miss, down to once every 30 minutes; a warning says when it starts failing (or fails otherwise) and one info line when it answers again |
 | `users` | `[]` | Whose plays are followed, by Plex user id or name (names are looked up in the server's accounts); empty for the server's owner only. Each user's plays stay apart in the history (`viewer` is the server's id and the user's) |
 | `account` | `""` | Which linked account's server is followed; empty for the default |
 | `catch_up_hours` | `24` | At start, how far back the server's history is read, for plays made while the worker was away; one look reads at most 5000 plays, and `watching::history::import` reads more |

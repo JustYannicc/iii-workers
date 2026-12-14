@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import type { Sent } from "connect/testing";
 import { Clock, Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
-import { call } from "iii-effect";
+import type { WideEvent } from "evlog";
+import { call, CallFailed } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
 import { test } from "vitest";
 import { listReleases } from "watching/contracts";
@@ -240,6 +241,57 @@ test("with release_cache_seconds at 0, a walk left in state is deleted", async (
   );
   assert.ok(result._tag === "Success");
   assert.equal(result.success, null);
+});
+
+test("state not answering costs only the cache, and is said once when it starts and once when it answers again", async () => {
+  let stateUp = false;
+  const events: WideEvent[] = [];
+  const { run, sent } = twitch(channelsWith({ now: [] }), {
+    intercept: (made, proceed) =>
+      made.functionId === stateGet.id && !stateUp
+        ? Effect.fail(
+            new CallFailed({
+              code: "TIMEOUT",
+              functionId: made.functionId,
+              message: "state did not answer",
+            })
+          )
+        : proceed,
+    onEvent: (event) => {
+      events.push(event);
+    },
+    settings: { release_cache_seconds: 300 },
+  });
+  const since = "2026-12-01T00:00:00Z";
+  const result = await run(
+    Effect.gen(function* stateAway() {
+      // Three calls that cannot read the kept walk each read Twitch again.
+      for (const _ of [1, 2, 3]) {
+        yield* call(watching.releases, { since });
+      }
+      stateUp = true;
+      yield* call(watching.releases, { since });
+      yield* call(watching.releases, { since });
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  // Each walk asks the followed channels once; the fourth found the third's walk kept.
+  assert.equal(
+    sent.filter(({ path }) => path === "/helix/channels/followed").length,
+    3
+  );
+  const logs = JSON.stringify(events.map((event) => event.requestLogs ?? []));
+  const count = (text: string) => logs.split(text).length - 1;
+  assert.equal(
+    count(
+      "reading the kept releases walk from state failed: state did not answer"
+    ),
+    1
+  );
+  assert.equal(
+    count("reading the kept releases walk from state answers again"),
+    1
+  );
 });
 
 test("a kept walk knows only what it read: a broadcast live or just ended then waits for a later walk", () => {

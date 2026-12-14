@@ -12,7 +12,7 @@ import {
 import type { Account } from "connect/contracts";
 import { Effect, Layer, Logger } from "effect";
 import { TestClock } from "effect/testing";
-import { call, implement, serve, testLayer } from "iii-effect";
+import { call, CallFailed, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
@@ -41,15 +41,17 @@ const home: Account = {
 /** Lets the forked loop and its calls run, without moving the clock. */
 const settle = Effect.yieldNow.pipe(Effect.repeat({ times: 49 }));
 
-/** The follower on a test worker: what it calls, when it looks, and every line it logs. */
 /** What connect says when an account of the server's changes. */
 const fire = (status: string) =>
   call(onAccountChanged, {
     input: { account: "home", service: "plex", status },
   }).pipe(Effect.orDie);
 
+/** The follower on a test worker: what it calls, when it looks, and every line it logs. */
 const follower = () => {
   const accounts: Account[] = [];
+  // Whether connect and the person's server answer; neither does until a test says so.
+  const up = { connect: true, server: false };
   const called: string[] = [];
   const looks: number[] = [];
   const logged: { readonly level: string; readonly message: string }[] = [];
@@ -62,11 +64,20 @@ const follower = () => {
       Effect.sync(() => ({ accounts: [...accounts] }))
     ),
     implement(getAccount, () => Effect.succeed(home)),
-    // The person's server does not answer.
+    // A server that answers has nothing playing and no history.
     implement(connectRequest, () =>
-      Effect.fail(
-        new ServiceUnavailable({ reason: "no answer", service: "plex" })
-      )
+      up.server
+        ? Effect.succeed({
+            account: "home",
+            body: { MediaContainer: { machineIdentifier: "m1" } },
+            content_type: "application/json",
+            headers: {},
+            labels: [],
+            status: 200,
+          })
+        : Effect.fail(
+            new ServiceUnavailable({ reason: "no answer", service: "plex" })
+          )
     )
   );
   const capture = Logger.layer([
@@ -95,6 +106,15 @@ const follower = () => {
           if (made.functionId === checkPlays.id) {
             looks.push(now);
           }
+          if (made.functionId === listAccounts.id && !up.connect) {
+            return Effect.fail(
+              new CallFailed({
+                code: "function_not_found",
+                functionId: made.functionId,
+                message: "connect is not running",
+              })
+            );
+          }
           return proceed;
         },
       })
@@ -122,8 +142,14 @@ const follower = () => {
       }).pipe(Effect.provide(live))
     );
   };
-  return { accounts, called, logged, looks, pass, run };
+  return { accounts, called, logged, looks, pass, run, up };
 };
+
+/** The lines logged at `level`. */
+const said = (
+  logged: readonly { readonly level: string; readonly message: string }[],
+  level: string
+) => logged.flatMap((line) => (line.level === level ? [line.message] : []));
 
 test("with no Plex server account connected, the follower asks the server nothing and logs nothing over many intervals", async () => {
   const { called, logged, pass, run } = follower();
@@ -155,16 +181,52 @@ test("a linked account starts following with one info line, a server that does n
     looks.map((at) => at - start),
     [0, 60, 180, 420, 900, 1860, 3660, 5460]
   );
-  const infos = logged.filter(({ level }) => level === "Info");
-  assert.deepEqual(
-    infos.map(({ message }) => message),
-    [`following plays on the Plex server every ${POLL_SECONDS} seconds`]
+  assert.deepEqual(said(logged, "Info"), [
+    `following plays on the Plex server every ${POLL_SECONDS} seconds`,
+  ]);
+  // Eight looks failed the same way: said once.
+  assert.deepEqual(said(logged, "Warn"), [
+    "checking the Plex server failed: plex could not be reached, and the saved sign-in was kept: no answer",
+  ]);
+});
+
+test("a server that answers again is said once, and failing again is said again", async () => {
+  const { accounts, logged, pass, run, up } = follower();
+  await run(
+    Effect.gen(function* recovering() {
+      accounts.push(home);
+      yield* fire("connected");
+      yield* settle;
+      // Looks at 0, 60 and 180 fail; the one at 420 finds the server back.
+      yield* pass(180);
+      up.server = true;
+      yield* pass(240 + POLL_SECONDS * 3);
+      up.server = false;
+      yield* pass(POLL_SECONDS * 3);
+    })
   );
-  const warnings = logged.filter(({ level }) => level === "Warn");
-  assert.equal(warnings.length, looks.length);
-  assert.ok(
-    warnings.every(({ message }) =>
-      message.startsWith("the Plex server could not be checked")
-    )
+  assert.deepEqual(said(logged, "Info"), [
+    `following plays on the Plex server every ${POLL_SECONDS} seconds`,
+    "checking the Plex server answers again",
+  ]);
+  assert.equal(said(logged, "Warn").length, 2);
+});
+
+test("connect not answering at start is said once over every retry, and once when it answers", async () => {
+  const { logged, pass, run, up } = follower();
+  up.connect = false;
+  await run(
+    Effect.gen(function* connectAway() {
+      // Retries at 2, 4, 8, 16, 32 and 64 seconds, then 128: all fail the same way.
+      yield* pass(240);
+      up.connect = true;
+      yield* pass(300);
+    })
   );
+  assert.deepEqual(said(logged, "Warn"), [
+    "asking connect for the Plex server account failed: connect is not running",
+  ]);
+  assert.deepEqual(said(logged, "Info"), [
+    "asking connect for the Plex server account answers again",
+  ]);
 });
