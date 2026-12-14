@@ -4,7 +4,7 @@
 
 The model front door for an iii engine, in front of CLIProxyAPI. [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)
 
-- **The front door** listens on an address of its own and relays model traffic to the proxy, byte for byte: any path, streams and WebSockets included. iii's `llm-router` providers, coding tools and other programs call it as they would call the proxy, so nothing on the engine signs in to a subscription itself. Each request is recorded as one call of `gateway::turn`, with the caller, model, outcome, timings and tokens, never the text.
+- **The front door** listens on an address of its own and relays model traffic to the proxy, byte for byte: the model routes (`/v1/…`, `/v1beta/…`), streams and WebSockets included, and nothing else the proxy serves. iii's `llm-router` providers, coding tools and other programs call it as they would call the proxy, so nothing on the engine signs in to a subscription itself. Each request is recorded as one call of `gateway::turn`, with the caller, model, outcome, timings and tokens, never the text.
 - **Reads** of the proxy's management API: the subscription accounts it holds, how much of every account's limits is used and when they reset, the models it serves, and the requests each account served. GET only; nothing here can change a proxy.
 
 - **Balancing** proposes shares of new conversations across each vendor's accounts based on what each has left and when it resets. The Models page shows the proposed shares and the current proxy weights. [Balancing](#balancing)
@@ -203,6 +203,7 @@ The gateway keeps the latest result for each instance and vendor at `latest/<ins
 
 It listens on `listen` and relays every request to the first instance's `trafficUrl` (else its `url`):
 
+- **Model routes only.** It relays a request whose path is a plain path under `/v1/` or `/v1beta/` (OpenAI's and Anthropic's routes, Gemini's), and answers anything else with 404 itself: the proxy's management API and page and its sign-in callbacks stay at the proxy's own address, so whoever reaches the front door reaches models and nothing more, even holding the proxy's management key. A path with a `.` or `..` segment, an empty segment or percent-encoding is refused too, so no spelling of another route gets through.
 - **Untouched.** Method, path, query, headers and body go to the proxy as they came, repeated headers kept; the answer comes back the same way, piece by piece as the proxy sends it. Only hop-by-hop headers (`Connection`, `Transfer-Encoding`, …) belong to each side's own connection, and `Host` names the proxy.
 - **WebSockets** are relayed as bytes after the handshake, in both directions.
 - **No key of its own.** The caller's key (`Authorization` or `x-api-key`) passes through and the proxy checks it. So a caller needs a client key of the proxy, as it would to call the proxy directly.
