@@ -42,7 +42,7 @@ Every setting changes while the worker runs, with `configuration::set` on the en
 | `copy` | `new` | `new`: copy each book `audible::on-purchase` reports. `all`: every book in the library, a large download the first time. `none`: only books added by hand |
 | `account` | empty | The Audible account copied from, by its name in connect; empty for the default |
 | `parallelCopies` | 2 | Books copied at a time; the rest wait for the next sync |
-| `checkEveryMinutes` | 60 | How often the sync runs; every five minutes while a copy is under way |
+| `checkEveryMinutes` | 60 | How often the sync runs; every five minutes while a copy is under way. The five-minute tick, the schedule's function, runs a sync only on a tick the engine delivered: a direct call does nothing, since agents are denied `audiobook-feed::sync` itself |
 | `title` | `Audiobooks` | The library feed's title |
 | `waitSeconds` | 20 | How long `audiobook-feed::books::add` waits before answering `copying` |
 
@@ -77,7 +77,7 @@ Every setting changes while the worker runs, with `configuration::set` on the en
 | `audiobook-feed::sync` | `{}` | `started`: books whose copy was started or looked at; `already`, `skipped` |
 | `audiobook-feed::feeds::mint` | `{ asin? }` | A new token for the library feed, or one book's, replacing the one before: `feed`, `address`, `token`, `with_token`, shown this once. Denied to agents |
 | `audiobook-feed::feeds::revoke` | `{ asin? }` | `{ feed, revoked }`: that feed opens for nobody until a new token is minted |
-| `audiobook-feed::on-new-book` | an observation of `audible::on-purchase` | Starts the copy of a new book when `copy` is not `none`; it is how `copy: new` works. Not private, because the engine delivers no observation to a private function; `iii-permissions.yaml` denies it |
+| `audiobook-feed::on-new-book` | an observation of `audible::on-purchase` | Starts the copy of a new book when `copy` is not `none`; it is how `copy: new` works. Not private, because the engine delivers no observation to a private function. It acts only on an activation of the feed's own observer, whose id the worker makes at start and the engine gives to no other connection: a direct call (an agent's included) copies nothing. `iii-permissions.yaml` denies it too |
 
 ### The routes
 

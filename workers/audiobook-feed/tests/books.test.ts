@@ -16,6 +16,7 @@ import { test } from "vitest";
 
 import {
   addBookLive,
+  NEW_BOOKS_OBSERVER,
   importBookLive,
   listBooksLive,
   onNewBookLive,
@@ -332,6 +333,9 @@ test("with copy all, a sync starts at most parallelCopies books and the rest wai
   assert.equal(state.downloads.has("B000000013"), false);
 });
 
+/** A call as the engine delivers audible::on-purchase to the feed's own observer. */
+const delivered = { metadata: { __test_observer: NEW_BOOKS_OBSERVER } };
+
 const purchase = (asin: string, kind: "owned" | "plus") => ({
   input: { account: "us", asin, authors: [], kind, title: `Book ${asin}` },
 });
@@ -341,8 +345,16 @@ test("a new book from Audible is copied at once, unless it is a Plus loan or cop
   const on = worker(state);
   const result = await on(
     Effect.gen(function* observing() {
-      const owned = yield* call(onNewBook, purchase("B000000021", "owned"));
-      const plus = yield* call(onNewBook, purchase("B000000022", "plus"));
+      const owned = yield* call(
+        onNewBook,
+        purchase("B000000021", "owned"),
+        delivered
+      );
+      const plus = yield* call(
+        onNewBook,
+        purchase("B000000022", "plus"),
+        delivered
+      );
       return { owned, plus };
     })
   );
@@ -353,7 +365,9 @@ test("a new book from Audible is copied at once, unless it is a Plus loan or cop
   });
 
   const off = worker(world(), { copy: "none" });
-  const none = await off(call(onNewBook, purchase("B000000023", "owned")));
+  const none = await off(
+    call(onNewBook, purchase("B000000023", "owned"), delivered)
+  );
   assert.ok(none._tag === "Success" && !none.success.started);
 });
 
@@ -362,7 +376,7 @@ test("any refusal from the audible worker marks the book failed with its reason,
   const run = worker(state);
   const result = await run(
     Effect.gen(function* observing() {
-      yield* call(onNewBook, purchase("B000000031", "owned"));
+      yield* call(onNewBook, purchase("B000000031", "owned"), delivered);
       return yield* call(listBooks, {});
     })
   );
@@ -378,7 +392,11 @@ test("a purchase event for a book already in the feeds leaves it as it is", asyn
   const result = await run(
     Effect.gen(function* observing() {
       yield* call(addBook, { asin: "B000000041" });
-      const again = yield* call(onNewBook, purchase("B000000041", "owned"));
+      const again = yield* call(
+        onNewBook,
+        purchase("B000000041", "owned"),
+        delivered
+      );
       const listed = yield* call(listBooks, {});
       return { again, listed };
     })
@@ -410,4 +428,24 @@ test("a sync whose audible worker does not answer records the book failed with w
   const [book] = result.success.books;
   assert.equal(book?.status, "failed");
   assert.match(book?.reason ?? "", /did not answer/u);
+});
+
+test("a direct call of on-new-book, or one for another observer, copies nothing", async () => {
+  const state = world();
+  const run = worker(state);
+  const result = await run(
+    Effect.gen(function* calling() {
+      const direct = yield* call(onNewBook, purchase("B000000061", "owned"));
+      const other = yield* call(onNewBook, purchase("B000000062", "owned"), {
+        metadata: { __test_observer: "someone-elses-observer" },
+      });
+      const { books } = yield* call(listBooks, {});
+      return { books, direct, other };
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.direct, { started: false });
+  assert.deepEqual(result.success.other, { started: false });
+  assert.deepEqual(result.success.books, []);
+  assert.equal(state.downloads.size, 0);
 });

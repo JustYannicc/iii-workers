@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { getAccount, request as connectRequest } from "connect/contracts";
 import { withConnect } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 import {
   CallFailed,
@@ -260,6 +261,9 @@ const watchingWhile = (
   );
 };
 
+/** A call as the engine delivers a cron tick: an activation of the cron observer. */
+const fromCron = { metadata: { __test_observer: "cron" } };
+
 /** Runs the scheduled check once per step, after the step changes what Audible answers. */
 const ticks = async (
   worker: ReturnType<typeof watchingWhile>,
@@ -272,11 +276,14 @@ const ticks = async (
         (step) =>
           Effect.suspend(() => {
             step();
-            return call(watch.spec, {});
+            // A check is due once its interval has passed since the last.
+            return TestClock.adjust("2 hours").pipe(
+              Effect.andThen(call(watch.spec, {}, fromCron))
+            );
           }),
         { discard: true }
       )
-    ).pipe(Effect.provide(worker))
+    ).pipe(Effect.provide(worker.pipe(Layer.provideMerge(TestClock.layer()))))
   );
 
 /** What each scheduled check said under `field` on its wide event. */
@@ -430,4 +437,37 @@ test("a refused raise stays due past eventAttempts and goes out once the engine 
     { asin: "B000000003", extra: [30, 14.99], id: "sale" },
   ]);
   assert.ok(said(events, "gave_up").every((ids) => ids === null));
+});
+
+test("a direct call of the check, a tick of the caller's own making included, does nothing", async () => {
+  raised.length = 0;
+  const state: Account = {
+    library: ["B000000001"],
+    preorders: [],
+    wishlist: {},
+  };
+  const tried: string[] = [];
+  const events: WideEvent[] = [];
+  const worker = watchingWhile(state, () => {}, tried, events);
+  const result = await Effect.runPromise(
+    Effect.result(
+      Effect.all([
+        call(watch.spec, {}),
+        call(watch.spec, {
+          input: {
+            actual_time: "2026-12-14T00:00:00.000Z",
+            expression: "0 */5 * * * *",
+            scheduled_time: "2026-12-14T00:00:00.000Z",
+          },
+        }),
+      ])
+    ).pipe(Effect.provide(worker))
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(tried, []);
+  assert.deepEqual(raised, []);
+  assert.deepEqual(said(events, "audible"), [
+    { skipped: "not a tick the engine delivered" },
+    { skipped: "not a tick the engine delivered" },
+  ]);
 });

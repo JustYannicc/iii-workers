@@ -16,7 +16,8 @@
 # creating, adding to or emptying a collection change the person's account: approval too.
 # audible::on-config-change is the settings reload hook and the events are raised by this worker
 # alone: agents may call none of them. audible::watch, the schedule's function, is not listed, so
-# an agent's call to run a check now needs approval.
+# an agent's call to run a check needs approval; the function itself runs a check only on a tick
+# the engine delivered, and a direct call does nothing.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.

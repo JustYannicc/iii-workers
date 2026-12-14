@@ -1,9 +1,17 @@
 // The functions: what is in the feeds, adding and taking out a book, bringing in files already in
 // storage, the sync, and the observer that copies a book the moment Audible says it is new.
 
+import { randomUUID } from "node:crypto";
+
 import { listLibrary } from "audible/contracts";
 import { Effect } from "effect";
-import { call, EvlogLogger, implement, saidOnce } from "iii-effect";
+import {
+  call,
+  CurrentInvocation,
+  EvlogLogger,
+  implement,
+  saidOnce,
+} from "iii-effect";
 
 import { hashOf, LIBRARY, mintToken as newToken } from "./access.ts";
 import {
@@ -205,9 +213,25 @@ export const syncLive = implement(sync, () =>
   })
 );
 
+/**
+ * The id this worker observes audible::on-purchase under, made at start: the engine gives an
+ * observer's id to no other connection, and lets nobody but the worker serving the event send an
+ * activation of it.
+ */
+export const NEW_BOOKS_OBSERVER = `audiobook-feed-new-books-${randomUUID()}`;
+
 export const onNewBookLive = implement(onNewBook, ({ input }) =>
   Effect.gen(function* newBook() {
     const log = yield* EvlogLogger;
+    // Only an activation of this worker's own observer copies: a direct call (an agent's
+    // included) does nothing, so the agents' denial of this function is a second lock.
+    const invocation = yield* CurrentInvocation;
+    if (invocation?.observer !== NEW_BOOKS_OBSERVER) {
+      log.set({
+        new_book: { ignored: "not an activation of the feed's own observer" },
+      });
+      return { started: false };
+    }
     const current = yield* settings.get;
     const wanted =
       current.copy !== "none" &&

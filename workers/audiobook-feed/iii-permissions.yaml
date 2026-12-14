@@ -7,7 +7,8 @@
 # downloads: both are allowed, since they only copy books the person already owns. Taking a book
 # out (and deleting its files) and importing files are left out, so they need approval.
 # audiobook-feed::on-config-change is the settings reload hook
-# and audiobook-feed::on-new-book the observer of audible::on-purchase: agents may call neither.
+# and audiobook-feed::on-new-book the observer of audible::on-purchase: agents may call neither,
+# and on-new-book itself acts only on its own observer's activation, so a direct call copies nothing.
 # The http routes (audiobook-feed::http::*) are for podcast apps, and each asks for a token.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
