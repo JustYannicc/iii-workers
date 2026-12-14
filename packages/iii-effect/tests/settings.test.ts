@@ -21,7 +21,7 @@ import { isRecord } from "../src/is-record.ts";
 import { fromClient } from "../src/sdk-client.ts";
 import { IIIWorker } from "../src/service.ts";
 import { decodeSettings, settingsFormat } from "../src/settings-entry.ts";
-import { at, withoutKeyGuard } from "./events.ts";
+import { at, guarded } from "./events.ts";
 import { fakeSdk } from "./fake-sdk.ts";
 
 const settings = defineSettings({
@@ -453,9 +453,7 @@ test("the reload function has typed input and output", async () => {
     "array"
   );
   // As iii's own workers mark theirs: default listings leave the hook out.
-  assert.deepEqual(withoutKeyGuard(at(registered, "metadata")), {
-    internal: true,
-  });
+  assert.deepEqual(at(registered, "metadata"), guarded({ internal: true }));
 });
 
 test("a second settings declaration in one worker fails at start, saying why", async () => {

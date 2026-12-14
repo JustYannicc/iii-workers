@@ -16,6 +16,7 @@ import {
   call,
   defineFunction,
   implement,
+  keysGuarded,
   NoSuchView,
   serve,
   testLayer,
@@ -27,7 +28,7 @@ import { fromClient } from "../src/sdk-client.ts";
 import { IIIWorker as Worker } from "../src/service.ts";
 import type { ViewWindow } from "../src/view-client.ts";
 import { withViewClient } from "../src/view.ts";
-import { withoutKeyGuard } from "./events.ts";
+import { guarded } from "./events.ts";
 import { fakeSdk } from "./fake-sdk.ts";
 
 const field = (value: unknown, key: string): unknown =>
@@ -123,24 +124,38 @@ test("a view, a visibility, a read-only and an internal mark become the function
     echo(hook),
     echo(spends)
   );
-  const metadata = (id: string) =>
-    withoutKeyGuard(field(seen.get(id), "metadata"));
-  assert.deepEqual(metadata("test::show"), {
-    read_only: true,
-    ui: {
-      resourceUri: "ui://test-worker/board.html",
-      visibility: ["model", "app"],
-    },
-    ui_read: "test-worker::ui-read",
-  });
-  assert.deepEqual(metadata("test::save"), { ui: { visibility: ["app"] } });
-  assert.equal(metadata("test::plain"), undefined);
-  assert.deepEqual(metadata("test::hook"), { internal: true });
-  assert.deepEqual(metadata("test::spends"), {
-    approval_describe: "test::spends::describe",
-    on_behalf: "spends",
-  });
-  assert.deepEqual(metadata("test-worker::ui-read"), { internal: true });
+  const metadata = (id: string) => field(seen.get(id), "metadata");
+  assert.deepEqual(
+    metadata("test::show"),
+    guarded({
+      read_only: true,
+      ui: {
+        resourceUri: "ui://test-worker/board.html",
+        visibility: ["model", "app"],
+      },
+      ui_read: "test-worker::ui-read",
+    })
+  );
+  assert.deepEqual(
+    metadata("test::save"),
+    guarded({ ui: { visibility: ["app"] } })
+  );
+  assert.deepEqual(
+    metadata("test::plain"),
+    keysGuarded ? { keys_guarded: true } : undefined
+  );
+  assert.deepEqual(metadata("test::hook"), guarded({ internal: true }));
+  assert.deepEqual(
+    metadata("test::spends"),
+    guarded({
+      approval_describe: "test::spends::describe",
+      on_behalf: "spends",
+    })
+  );
+  assert.deepEqual(
+    metadata("test-worker::ui-read"),
+    guarded({ internal: true })
+  );
 });
 
 test("a worker without views registers no ui-read", async () => {
