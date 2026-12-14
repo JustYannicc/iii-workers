@@ -17,12 +17,14 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { findService } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { isRegion, safeAddress } from "./addresses.ts";
+import { AnswerNamesTrusted } from "./answer-json.ts";
 import {
   answerOf,
   passedOn,
   protocolHeaders,
   readCapped,
   scrubAll,
+  untrustedAnswer,
   statusOf,
   urlOf,
 } from "./api.ts";
@@ -346,7 +348,16 @@ export const sendSigned = Effect.fn("connect.sendSigned")(function* sendSigned(
       yield* readCapped(response, most, tooLarge),
       secrets
     );
-    const read = answerOf(service, [url.pathname], bytes, type);
+    const read = answerOf(
+      service,
+      [url.pathname],
+      bytes,
+      type,
+      yield* AnswerNamesTrusted
+    );
+    if (read.untrusted === true) {
+      return yield* untrustedAnswer(service);
+    }
     return {
       body:
         request.answer === "base64"

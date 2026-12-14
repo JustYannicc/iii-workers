@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import { EvlogLogger } from "evlog/effect";
 import { call } from "iii-effect/client";
 
+import { readAnswerJson } from "./answer-json.ts";
 import { getAccount, registerService, request } from "./contracts.ts";
 import type { Service, Withheld } from "./contracts.ts";
 import {
@@ -59,13 +60,14 @@ export const queryOf = (query: Query): Record<string, string> =>
 export const given = (fields: Readonly<Record<string, unknown>>) =>
   pipe(fields, Record.filter(Predicate.isNotUndefined));
 
-// A refusal fetched as bytes is usually JSON all the same.
+// A refusal fetched as bytes is usually JSON all the same; one that cannot be read with
+// certainty says nothing.
 const readRefusal = (text: string): unknown => {
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
+  const answer = readAnswerJson(text);
+  if ("json" in answer) {
+    return answer.json;
   }
+  return answer.unread === "not_json" ? text : "";
 };
 
 const reasonOf = (body: unknown): string => {

@@ -6,6 +6,7 @@ import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { isRegion } from "./addresses.ts";
+import { readAnswerJson } from "./answer-json.ts";
 import { OAuthRejected, OAuthUnavailable } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
 
@@ -17,8 +18,14 @@ const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 const TIMEOUT = "30 seconds";
 
 /** A JSON answer read with its schema; none when it is not that. */
-const reading = <A>(schema: Schema.Codec<A, A>) =>
-  Schema.decodeUnknownOption(Schema.fromJsonString(schema));
+/** An AWS answer read as `schema`, through connect's reader of service answers: none when it cannot be. */
+const reading = <A>(schema: Schema.Codec<A, A>) => {
+  const decode = Schema.decodeUnknownOption(schema);
+  return (text: string): Option.Option<A> => {
+    const answer = readAnswerJson(text);
+    return "unread" in answer ? Option.none() : decode(answer.json);
+  };
+};
 
 const readRegistered = reading(
   Schema.Struct({

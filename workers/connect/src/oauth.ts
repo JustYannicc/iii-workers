@@ -7,6 +7,7 @@ import * as oauth from "oauth4webapi";
 
 import { signedInAt, suiteName, suiteOf } from "./accounts.ts";
 import { isLoopbackHttp } from "./addresses.ts";
+import { readAnswerJson } from "./answer-json.ts";
 import type { MachineService, OAuthService as Service } from "./contracts.ts";
 import { collection } from "./records.ts";
 import { keyName, TokenStore } from "./token-store.ts";
@@ -231,6 +232,27 @@ const spacedScope = (body: object): object => {
     : body;
 };
 
+/**
+ * A token answer connect did not read: text that is not JSON goes on for oauth4webapi to refuse,
+ * and one connect cannot read with certainty is no token, a refusal to try again later, which
+ * leaves the sign-in as it was.
+ */
+const unreadTokenAnswer = (
+  unread: "not_json" | "untrusted_names",
+  read: string,
+  response: Response
+) =>
+  unread === "not_json"
+    ? new Response(read, response)
+    : Response.json(
+        {
+          error: "server_error",
+          error_description:
+            "the token answer could not be read with certainty",
+        },
+        { headers: response.headers, status: 400 }
+      );
+
 const tokenAnswer =
   (path: string | undefined) =>
   async (
@@ -239,12 +261,11 @@ const tokenAnswer =
   ) => {
     const response = await fetch(url, options);
     const read = await response.text();
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(read);
-    } catch {
-      return new Response(read, response);
+    const answer = readAnswerJson(read);
+    if ("unread" in answer) {
+      return unreadTokenAnswer(answer.unread, read, response);
     }
+    const parsed = answer.json;
     if (typeof parsed !== "object" || parsed === null) {
       return new Response(read, response);
     }
