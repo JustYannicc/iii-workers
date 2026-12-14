@@ -225,6 +225,8 @@ Picking the key is meant to be a search of the person's secret store with a clic
 - `<worker>::sign-in::cancel { account, sign_in_id }` stops one in progress; `<worker>::sign-in::forget { account }` signs the account out where it is kept.
 - Each is internal, never observable (a step's input can hold a password), and marked `nobody_else`. The worker imports `iii-effect/private`, puts the three ids in agent-guard's `DEFAULT_DENY` and denies them in its `iii-permissions.yaml`. A network unreachable for now is `StepUnavailable`.
 
+**What the Connections page tells a person (`connecting`).** A description says where a person gets everything its sign-in asks for, so no row shows a form nobody can fill: `connecting.key_from` for a key, `app_from` for an OAuth app whoever runs the engine registers, `site_from` for an address each account gives, `fields_from.<name>` for a plain field without a default, each `{ url?, how? }` (an https page with no user in it, what to do there in plain words, or both). A service that cannot be connected yet says `connecting.not_yet` with what it waits for, and the page offers no form. `connecting.part_of: "<service id>"` draws it on another service's row, when both are one thing to a person (a store's website beside its app); `connect::services::list` keeps it only when both services are the same worker's. `pnpm check:worker` fails a service that asks for something it gives no source for; the services from before that rule wait in `scripts/connection-sources-pending.json`, which only shrinks.
+
 ## How a sign-in stays alive
 
 - **Before a request.** A token within `renew_ahead_seconds` of running out is renewed first, one renewal at a time per account however many calls wait.

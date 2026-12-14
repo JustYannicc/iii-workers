@@ -23,6 +23,16 @@ export const service = defineService({
     prefix: "Bearer ",
     type: "api_key",
   },
+  // What the Connections page tells a person: where the key is made (an https page, what to do
+  // there, or both). A sign-in through an OAuth app whoever runs the engine registers says
+  // app_from, an address each account gives says site_from; one that cannot be connected yet says
+  // not_yet with what it waits for, and the page offers no form.
+  connecting: {
+    key_from: {
+      how: "Settings, then API keys, then Create key.",
+      url: "https://example.com/settings/keys",
+    },
+  },
   ...named,
   // A request that says whose the key is. It is how connect tells two accounts apart and checks
   // that a key still works. Leave it out for an API that has none: the key is then linked

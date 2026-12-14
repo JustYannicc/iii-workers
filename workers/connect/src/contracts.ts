@@ -41,6 +41,68 @@ export const OAuthClient = Schema.Union([
   }),
 ]);
 
+/** The longest sentence a description gives a person about connecting. */
+export const MOST_CONNECTING_TEXT = 300;
+
+const ConnectingText = (description: string) =>
+  Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MOST_CONNECTING_TEXT)
+  ).annotate({ description });
+
+/** Where a person gets something a sign-in asks for: an https page, what to do there, or both. */
+export const GetIt = Schema.Struct({
+  how: Schema.optionalKey(
+    ConnectingText(
+      "What to do, in plain words: Settings, then API keys, then Create key."
+    )
+  ),
+  url: Schema.optionalKey(
+    ConnectingText(
+      "The https page where it is made or found, such as the service's API keys page."
+    )
+  ),
+});
+
+/**
+ * What the Connections page tells a person about connecting this service: where each thing it asks
+ * for comes from, that it cannot be connected yet and why, or the service whose row it belongs on.
+ */
+export const Connecting = Schema.Struct({
+  app_from: Schema.optionalKey(
+    GetIt.annotate({
+      description:
+        "For a sign-in through an OAuth app whoever runs the engine registers: where it is registered.",
+    })
+  ),
+  fields_from: Schema.optionalKey(
+    Schema.Record(slug("A field's name."), GetIt).annotate({
+      description:
+        "For each plain field asked beside a key: where it is found.",
+    })
+  ),
+  key_from: Schema.optionalKey(
+    GetIt.annotate({ description: "For a key: where it is made." })
+  ),
+  not_yet: Schema.optionalKey(
+    ConnectingText(
+      "Why it cannot be connected yet, and what it waits for, in plain words. The page offers no form while it is set."
+    )
+  ),
+  part_of: Schema.optionalKey(
+    ServiceId.annotate({
+      description:
+        "The service whose row this one is drawn on, when both are one thing to a person (a store's website beside its app). Only a service of the same worker.",
+    })
+  ),
+  site_from: Schema.optionalKey(
+    GetIt.annotate({
+      description:
+        "For an address each account gives: where the person finds theirs.",
+    })
+  ),
+});
+
 /** A reference to a secret in the engine's secret store, never the value. */
 export const SecretReference = Schema.String.check(
   Schema.isPattern(/^secret:\/\/[A-Za-z_][A-Za-z0-9_.-]{0,127}$/u)
@@ -730,6 +792,7 @@ export const Service = Schema.Struct({
         "For a service whose address is each account's own: its addresses write {site} where the account's value goes, such as https://{site}.zendesk.com. The person gives it when connecting; the account keeps it.",
     })
   ),
+  connecting: Schema.optionalKey(Connecting),
   suite: Schema.optionalKey(
     Schema.Struct({
       id: ServiceId,
@@ -983,6 +1046,12 @@ export const listServices = defineFunction({
         accounts: Schema.Array(AccountLabel).annotate({
           description: "The accounts this service is turned on for.",
         }),
+        connecting: Schema.optionalKey(
+          Connecting.annotate({
+            description:
+              "What the Connections page tells a person about connecting it; part_of only when both services are one worker's.",
+          })
+        ),
         id: ServiceId,
         fields: Schema.optionalKey(
           Schema.Array(KeyField).annotate({

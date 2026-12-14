@@ -31,6 +31,11 @@ import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
 import { DEFAULT_DENY } from "../workers/agent-guard/src/settings.ts";
 import { administersProblems } from "./administers.ts";
 import { offeredToAgents } from "./approved-by.ts";
+import {
+  connectionSourceProblems,
+  readPendingSources,
+  servicesOf,
+} from "./connection-sources.ts";
 import { connectionsProblems } from "./connections-needs.ts";
 import { tsFiles } from "./contract-imports.ts";
 import {
@@ -255,6 +260,8 @@ const REQUIRED = [
 const baseline = readBaseline();
 // The private workers whose request paths still hold values, until they move to params.
 const pending = readPending(root);
+// The services that do not yet say where a person gets what they ask for.
+const pendingSources = readPendingSources();
 // The files where a call's failure was swallowed inside a loop before the rule, by how many.
 const swallowedListed = readList(root);
 // The contracts allowed to narrow iii-effect's key guard, each with why.
@@ -634,6 +641,10 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       )
     ),
     ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
+    ...connectionSourceProblems(
+      await servicesOf(dir),
+      pendingSources[folder] ?? []
+    ),
     ...connectionsProblems({
       declared: pkg.connections,
       dependencies: isRecord(pkg.dependencies)
