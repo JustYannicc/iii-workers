@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
 import type { KeyObject } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -252,3 +252,44 @@ for (const [what, contents] of [
     assert.equal(gate.size, 1);
   });
 }
+
+// The gate's own pinned receipt (approval-gate's README, "Signed receipts"): a key made from the
+// bytes 0x00 to 0x1f, its public half only here. What this package rebuilds and checks must be,
+// byte for byte, what the gate signed.
+test("a receipt the gate signed verifies here, rebuilt from this package's own values", () => {
+  const publicKey = createPublicKey(
+    [
+      "-----BEGIN PUBLIC KEY-----",
+      "MCowBQYDK2VwAyEAA6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+      "-----END PUBLIC KEY-----",
+    ].join("\n")
+  );
+  const digest = argumentsDigest({ amount: 10, to: "a" });
+  assert.equal(
+    digest,
+    "sha256:7c56e729164a8d612635682801cc7c48cbc87bb7684483b483d4d329c68de502"
+  );
+  const text = canonicalJson({
+    approved: true,
+    arguments_digest: digest,
+    consumed_at: 1_765_400_000_000,
+    function_id: "pay::send",
+    namespace: null,
+    nonce: "n0nce_fixture-0123456789",
+    session_id: "s_1",
+    v: 1,
+  });
+  assert.equal(
+    text,
+    '{"approved":true,"arguments_digest":"sha256:7c56e729164a8d612635682801cc7c48cbc87bb7684483b483d4d329c68de502","consumed_at":1765400000000,"function_id":"pay::send","namespace":null,"nonce":"n0nce_fixture-0123456789","session_id":"s_1","v":1}'
+  );
+  const signature = Buffer.from(
+    "4rW8DG0FZT/jpxJf21DoG91KAzPRliHcVe6AKie8sO4VL8D6e2iJsHNiD/pVmU8hYUUdWbeYqaZZiuc4Vrc2CA==",
+    "base64"
+  );
+  assert.equal(verify(null, Buffer.from(text), publicKey, signature), true);
+  assert.equal(
+    verify(null, Buffer.from(text.replace("s_1", "s_2")), publicKey, signature),
+    false
+  );
+});
