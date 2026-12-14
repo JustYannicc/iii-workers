@@ -2,7 +2,7 @@
 // What the worker offers: ids, typed input and output, typed failures. The engine shows the JSON
 // Schemas derived from these, and a service worker imports this file to call `connect::request`.
 import * as Schema from "effect/Schema";
-import { defineFunction } from "iii-effect/contract";
+import { defineFunction, Need } from "iii-effect/contract";
 
 import {
   AccountLabel,
@@ -1033,6 +1033,30 @@ export const removeService = defineFunction({
   onBehalf: "nobody_else",
   input: Schema.Struct({ service: ServiceId }),
   output: Schema.Struct({ service: ServiceId }),
+});
+
+/**
+ * What every installed worker says it needs to be connected (its `<worker>::connections`), for the
+ * Connections page: an account through connect, a sign-in by hand, a key of its own, or nothing. A
+ * worker that does not answer in time is left out.
+ */
+export const listConnections = defineFunction({
+  callers: "app",
+  description:
+    "What each installed worker needs to be connected, as it declares it: an account through connect, a sign-in by hand, a key of its own, or nothing. For connect's Connections page.",
+  id: "connect::connections::list",
+  input: Schema.Struct({}),
+  internal: true,
+  output: Schema.Struct({
+    workers: Schema.Array(
+      Schema.Struct({
+        needs: Schema.Array(Need),
+        worker: Schema.String.annotate({ description: "The worker's name." }),
+      })
+    ),
+  }),
+  readOnly: true,
+  visibility: ["app"],
 });
 
 export const listServices = defineFunction({

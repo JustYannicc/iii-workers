@@ -71,10 +71,10 @@ export { consolePage, uiContent, UiAssetMissing } from "./console-page.ts";
 export { configChangeId, connectionsId, uiContentId } from "./ids.ts";
 export {
   Connections,
-  connectionsContract,
   Need,
-  servedConnections,
-} from "./connections.ts";
+  connectionsContract,
+} from "./connections-contract.ts";
+export { servedConnections } from "./connections.ts";
 export {
   VIEW_MIME,
   ViewMeta,
