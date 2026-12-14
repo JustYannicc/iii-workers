@@ -205,9 +205,9 @@ Part of #2697. The schema declared `trace_id`, `span_id` and the instrumentation
 
 ### Say what `engine::logs::list` no longer holds
 
-Status: **pr** to iii-hq/iii (`engine/src/workers/observability/otel.rs`, `mod.rs`).
+Status: **filed** [iii-hq/iii#2762](https://github.com/iii-hq/iii/pull/2762), open.
 
-Part of #2697. The response gives the timestamp of the oldest record still held, or a count of evicted records, so a full window can be told apart from a complete answer.
+Part of #2697. The response counts the records the store evicted or cleared (`evicted`) and gives the newest timestamp among them (`newest_evicted_unix_nano`): an answer whose `start_time` is after it lost nothing the store received, whatever order records arrived in. The oldest record still held would not show that, since capacity evicts by arrival order.
 
 ### A cursor on `engine::logs::list`
 
