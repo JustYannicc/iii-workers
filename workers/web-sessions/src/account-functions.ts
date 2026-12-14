@@ -364,7 +364,10 @@ export const signInLive = implement(signIn, ({ account, login, site: id }) =>
       ),
       Effect.catchTag("RouteUnavailable", undo)
     );
+    // The wait starts as the tab opens: until then the person can finish in it.
+    const until = (yield* Clock.currentTimeMillis) + s.sign_in_minutes * 60_000;
     return {
+      expires_at: new Date(until).toISOString(),
       how: `Open iii's Browser app: a private tab on ${site.name} waits for the person to sign in and press Continue on its banner, for up to ${s.sign_in_minutes} minutes.`,
       state: "signing_in" as const,
       tab,
