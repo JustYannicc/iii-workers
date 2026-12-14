@@ -2,7 +2,12 @@
 // following three made-up channels. No real account, channel or key.
 import { getAccount, request as connectRequest } from "connect/contracts";
 import { withConnect } from "connect/testing";
-import type { Answer, ConnectFailure, Sent } from "connect/testing";
+import type {
+  Answer,
+  ConnectFailure,
+  Sent,
+  StandInOptions,
+} from "connect/testing";
 import { Effect, Layer } from "effect";
 import type { Schema } from "effect";
 import { implement, serve } from "iii-effect";
@@ -168,9 +173,11 @@ export const twitch = (
     settings?: Partial<Settings>;
     scopes?: readonly string[];
     extra?: readonly Served[];
-  } = {}
+  } & Pick<StandInOptions, "intercept" | "onEvent"> = {}
 ) => {
   forgetPace();
+  // What the in-memory engine takes from the test (intercept, onEvent), passed on as given.
+  const { extra, scopes, settings: changed, ...engine } = options;
   return withConnect(
     serve(
       ...replaced(
@@ -186,17 +193,18 @@ export const twitch = (
           ...watchingLive,
           gate.consume,
         ],
-        options.extra ?? []
+        extra ?? []
       )
-    ).pipe(Layer.provide(settings.of({ ...SETTINGS, ...options.settings }))),
+    ).pipe(Layer.provide(settings.of({ ...SETTINGS, ...changed }))),
     answer,
     {
       account: {
         identity: { id: VIEWER, name: "viewer" },
-        scopes: options.scopes ?? SCOPES,
+        scopes: scopes ?? SCOPES,
       },
       // A call made from the test stands for the agent harness releasing a held call.
       caller: { worker: "harness" },
+      ...engine,
       service: service.service,
     }
   );

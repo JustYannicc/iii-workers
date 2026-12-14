@@ -10,6 +10,7 @@ import { Clock, Effect, Option, Schema } from "effect";
 import { call } from "iii-effect";
 import { stateGet, stateSet, stateTake } from "iii-effect/state";
 
+import { sayingChanges } from "./said.ts";
 import { settings } from "./settings.ts";
 import { Stream, Video } from "./shapes.ts";
 import type { VideoType } from "./shapes.ts";
@@ -74,9 +75,15 @@ export type Walk = typeof Walk.Type;
 
 export const RELEASES_SCOPE = "twitch.releases";
 
-// State not answering only costs the cache: the walk is read again.
+// State not answering only costs the cache: the walk is read again. Each failure is said once
+// when it starts or changes, and once when state answers again.
+const sayingGet = sayingChanges("reading the kept releases walk from state");
+const sayingSet = sayingChanges("keeping the releases walk in state");
+const sayingTake = sayingChanges("deleting the kept releases walk from state");
+
 const keptFor = (account: string) =>
   call(stateGet, { key: account, scope: RELEASES_SCOPE }).pipe(
+    sayingGet,
     Effect.map((stored) =>
       Option.getOrUndefined(Schema.decodeUnknownOption(Walk)(stored))
     ),
@@ -84,11 +91,15 @@ const keptFor = (account: string) =>
   );
 const keep = (account: string, kept: Walk) =>
   call(stateSet, { key: account, scope: RELEASES_SCOPE, value: kept }).pipe(
+    sayingSet,
     Effect.ignore
   );
 // A walk no longer kept (release_cache_seconds set to 0) is deleted rather than left in state.
 const forget = (account: string) =>
-  call(stateTake, { key: account, scope: RELEASES_SCOPE }).pipe(Effect.ignore);
+  call(stateTake, { key: account, scope: RELEASES_SCOPE }).pipe(
+    sayingTake,
+    Effect.ignore
+  );
 
 interface Who {
   readonly account: string;

@@ -2,12 +2,14 @@
 // is connected in connect. Whether one is, connect is asked once at start, again when it says an
 // account changed (connect::accounts::on-changed) and when the engine connection comes back;
 // never on the interval. Without one, nothing is asked and nothing is logged. A server that does
-// not answer is looked at less often, doubling up to the cap changes() uses.
+// not answer is looked at less often, doubling up to the cap changes() uses. Each of these calls
+// repeats, so each says a failure once when it starts or changes, and once when it answers again.
 import { accountChanged, listAccounts } from "connect/contracts";
 import { Duration, Effect, Latch, Layer, Schedule, Stream } from "effect";
 import { call, implement, observe, reconnects } from "iii-effect";
 
 import { checkPlays, onAccountChanged } from "./contracts.ts";
+import { sayingChanges } from "./said.ts";
 import { server } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -31,6 +33,7 @@ export const makePolling = () => {
 
   /** Asks connect once whether a Plex server account is connected, and opens or closes the latch. */
   const learn = call(listAccounts, { service: server.id }).pipe(
+    sayingChanges("asking connect for the Plex server account"),
     Effect.map(({ accounts }) =>
       accounts.some(({ status }) => status === "connected")
     ),
@@ -40,7 +43,8 @@ export const makePolling = () => {
   const accountChangedLive = implement(onAccountChanged, ({ input }) =>
     input.service === server.id
       ? learn.pipe(
-          // connect did not answer: what was known stands, and the next change asks again.
+          // connect did not answer (said by learn): what was known stands, and the next change
+          // asks again.
           Effect.catch(() => Effect.succeed(connected.isOpen())),
           Effect.map((following) => ({ following }))
         )
@@ -64,19 +68,18 @@ export const makePolling = () => {
       onAccountChanged,
       { id: onAccountChanged.id }
     ).pipe(
-      Effect.tapError(({ message }) =>
-        Effect.logDebug(
-          `connect's account changes are not heard yet: ${message}`
-        )
-      ),
+      sayingChanges("observing connect's account changes"),
       Effect.retry(quietly)
     );
-    // An account linked before the observer was active, or while the engine was away.
+    // An account linked before the observer was active, or while the engine was away. learn says
+    // its failures; the retry never ends, and a reconnect's failure waits for the next change.
     yield* learn.pipe(Effect.retry(quietly), Effect.ignore);
     yield* Effect.forkScoped(
       reconnects.pipe(Stream.runForEach(() => Effect.ignore(learn)))
     );
   });
+
+  const look = sayingChanges("checking the Plex server");
 
   const loop = Effect.gen(function* poll() {
     let following = false;
@@ -100,16 +103,11 @@ export const makePolling = () => {
         );
       }
       const looked = yield* call(checkPlays, {}, { timeout: "5 minutes" }).pipe(
+        look,
         Effect.result
       );
       failures = looked._tag === "Success" ? 0 : failures + 1;
-      const wait = nextWait(Duration.seconds(poll_seconds), failures);
-      if (looked._tag === "Failure") {
-        yield* Effect.logWarning(
-          `the Plex server could not be checked: ${looked.failure.message}; next look in ${Duration.format(wait)}`
-        );
-      }
-      yield* Effect.sleep(wait);
+      yield* Effect.sleep(nextWait(Duration.seconds(poll_seconds), failures));
     }
   });
 
