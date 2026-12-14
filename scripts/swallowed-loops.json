@@ -3,9 +3,7 @@
   "packages/iii-effect-adapters/src/lock.ts": 1,
   "workers/asvz/src/timetable.ts": 1,
   "workers/asvz/src/watch.ts": 1,
-  "workers/chat-history/src/embedder.ts": 1,
   "workers/connect/src/self-fetch.ts": 1,
-  "workers/events/src/recorder.ts": 1,
   "workers/media/src/storage.ts": 1,
   "workers/messages-beeper/src/events.ts": 1,
   "workers/messages-beeper/src/raising.ts": 1,
@@ -14,6 +12,6 @@
   "workers/photos/src/versions.ts": 1,
   "workers/photos/src/watch-record.ts": 1,
   "workers/photos/src/watch.ts": 1,
-  "workers/web-sessions/src/account-functions.ts": 3,
+  "workers/web-sessions/src/account-functions.ts": 1,
   "workers/youtube/src/watch.ts": 1
 }
