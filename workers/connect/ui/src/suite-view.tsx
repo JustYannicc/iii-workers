@@ -124,6 +124,16 @@ const NoAccount = ({
   give: Give;
   onStart: Start;
 }) => {
+  // Nobody can connect it yet: what it waits for, and no form.
+  if (suite.notYet !== undefined) {
+    return (
+      <div className="connect-ui-account connect-ui-account-none">
+        <span className="connect-ui-quiet">
+          Not connectable yet. {suite.notYet}
+        </span>
+      </div>
+    );
+  }
   if (suite.needsApp !== undefined) {
     return null;
   }
@@ -427,18 +437,23 @@ export const SuiteView = ({
         {servicesText !== suite.name && (
           <span className="connect-ui-quiet">{servicesText}</span>
         )}
-        {suite.needsApp !== undefined && (
+        {suite.notYet !== undefined && (
+          <Badge variant="default">Not connectable yet</Badge>
+        )}
+        {suite.notYet === undefined && suite.needsApp !== undefined && (
           <Badge variant="warn">Needs an app</Badge>
         )}
       </div>
       <Card>
-        <AppNeeded
-          field={give.field}
-          onSave={(app) => {
-            give.saveApp(suite, app);
-          }}
-          suite={suite}
-        />
+        {suite.notYet === undefined && (
+          <AppNeeded
+            field={give.field}
+            onSave={(app) => {
+              give.saveApp(suite, app);
+            }}
+            suite={suite}
+          />
+        )}
         {suite.accounts.length === 0 ? (
           <NoAccount give={give} onStart={onStart} suite={suite} />
         ) : (
@@ -478,7 +493,9 @@ export const SuiteView = ({
             {problem}
           </p>
         )}
-        <AddAccount manage={manage} onStart={onStart} suite={suite} />
+        {suite.notYet === undefined && (
+          <AddAccount manage={manage} onStart={onStart} suite={suite} />
+        )}
       </Card>
     </section>
   );

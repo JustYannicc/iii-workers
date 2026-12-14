@@ -7,7 +7,7 @@ import { test } from "vitest";
 import type { AccountEvent } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
 import { secretName, suitesOf, tidyName } from "../ui/src/suites.ts";
-import type { Account, SuiteRow } from "../ui/src/suites.ts";
+import type { Account, ServiceEntry, SuiteRow } from "../ui/src/suites.ts";
 import {
   accountOf,
   nameWaiting,
@@ -344,4 +344,60 @@ test("a key service asking for plain fields shows them on its form and on each a
   assert.deepEqual(row.accounts[0]?.details, [
     { label: "Vault", value: "iii secrets" },
   ]);
+});
+
+/** The fixture's key service Notes, with what its description says about connecting. */
+const notesWith = (connecting: ServiceEntry["connecting"] & object) =>
+  sample.services.map((each) =>
+    each.id === "notes" ? { ...each, connecting } : each
+  );
+
+test("a key's row says where the key and its address come from", () => {
+  const notes = suitesOf(
+    notesWith({
+      key_from: {
+        how: "Settings, then API keys.",
+        url: "https://notes.example.com/keys",
+      },
+    }),
+    []
+  ).find((each) => each.id === "notes");
+  assert.deepEqual(notes?.keyHere?.keyFrom, {
+    how: "Settings, then API keys.",
+    url: "https://notes.example.com/keys",
+  });
+  assert.equal(notes?.notYet, undefined);
+});
+
+test("a suite nobody can connect yet says what it waits for, and only when every service of it waits", () => {
+  const notes = suitesOf(
+    notesWith({ not_yet: "It waits for the service to offer keys." }),
+    []
+  ).find((each) => each.id === "notes");
+  assert.equal(notes?.notYet, "It waits for the service to offer keys.");
+});
+
+test("a service drawn on another's row joins that row's suite", () => {
+  const services = [
+    ...sample.services,
+    {
+      accounts: [],
+      connecting: { part_of: "notes" },
+      id: "notes-web",
+      name: "Notes website",
+      sign_in_url: "https://engine.example.com:3111/connect#notes-web",
+      suite: "notes-web",
+      suite_name: "Notes website",
+      takes: "web" as const,
+    },
+  ];
+  const rows = suitesOf(services, []);
+  assert.equal(
+    rows.some((each) => each.id === "notes-web"),
+    false
+  );
+  assert.deepEqual(
+    rows.find((each) => each.id === "notes")?.services.map(({ id }) => id),
+    ["notes", "notes-web"]
+  );
 });

@@ -255,7 +255,7 @@ export const AccountsPage = ({
         description="Outside services your workers act as"
         icon={<Plug />}
         onClose={onRequestClose}
-        title="Accounts"
+        title="Connections"
       />
       <PageMain className="connect-ui-main">
         <div className="connect-ui-content">

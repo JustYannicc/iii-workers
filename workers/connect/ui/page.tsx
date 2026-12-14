@@ -22,6 +22,6 @@ export default function setup(host: Host) {
         <AccountsPage {...props} secretField={secretField} />
       </ConsolePage>
     ),
-    title: "Accounts",
+    title: "Connections",
   });
 }

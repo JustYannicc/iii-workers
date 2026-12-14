@@ -8,6 +8,7 @@ import { useId, useState } from "react";
 import type { ComponentType, SubmitEvent } from "react";
 
 import { inputSecret } from "../../src/input-names.ts";
+import { GetIt } from "./get-it.tsx";
 import { secretName, tidyName } from "./suites.ts";
 import type { InputRow, Mutable, SuiteRow } from "./suites.ts";
 
@@ -27,6 +28,7 @@ const SecretInput = ({
   name,
   value,
   onChange,
+  keysUrl,
 }: {
   field: SecretField;
   id: string;
@@ -34,11 +36,22 @@ const SecretInput = ({
   name: string;
   value: string | undefined;
   onChange: (next: string | undefined) => void;
+  /** Where the key is made, which the console's field links to. */
+  keysUrl?: string | undefined;
 }) => {
   if (Field !== undefined) {
-    return (
+    return keysUrl === undefined ? (
       <Field
         consumers={READERS}
+        label={label}
+        name={name}
+        onChange={onChange}
+        value={value}
+      />
+    ) : (
+      <Field
+        consumers={READERS}
+        keysUrl={keysUrl}
         label={label}
         name={name}
         onChange={onChange}
@@ -136,6 +149,7 @@ export const AppNeeded = ({
         Register one at {suite.name} with this redirect address, then give its
         client ID and secret here.
       </p>
+      <GetIt from={needs.from} what="the app" />
       <code className="connect-ui-redirect">{needs.redirect}</code>
       <label className="connect-ui-label" htmlFor={`${id}-client`}>
         Client ID
@@ -248,6 +262,7 @@ export const KeyForm = ({
             {siteName}
           </label>
           <Input id={`${id}-site`} onChange={setSite} value={site} />
+          <GetIt from={suite.keyHere?.siteFrom} what="the address" />
         </>
       )}
       {asked.map((each) => (
@@ -262,16 +277,19 @@ export const KeyForm = ({
             }}
             value={values[each.name] ?? ""}
           />
+          <GetIt from={each.from} what={`the ${each.label}`} />
         </div>
       ))}
       <SecretInput
         field={field}
         id={`${id}-secret`}
         label={`${suite.name} key`}
+        keysUrl={suite.keyHere?.keyFrom?.url}
         name={secretName(suite.keyHere?.service ?? suite.id, account, "key")}
         onChange={setSecret}
         value={secret}
       />
+      <GetIt from={suite.keyHere?.keyFrom} what="the key" />
       <div className="connect-ui-add-row">
         <Button size="sm" type="submit" variant="primary">
           Connect {suite.name}

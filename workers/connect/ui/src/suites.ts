@@ -88,11 +88,19 @@ export interface InputRow {
   readonly given: boolean;
 }
 
+/** Where a person gets something a sign-in asks for: an https page, what to do there, or both. */
+export interface GetItRow {
+  readonly url?: string;
+  readonly how?: string;
+}
+
 /** A plain field the key form asks beside the key, such as a 1Password vault's name. */
 export interface KeyFieldRow {
   readonly name: string;
   readonly label: string;
   readonly default?: string;
+  /** Where the person finds it. */
+  readonly from?: GetItRow;
 }
 
 /** A key service whose key is given on the page: its site and plain fields, when it has them. */
@@ -100,6 +108,10 @@ export interface KeyHere {
   readonly service: string;
   readonly site?: string;
   readonly fields?: readonly KeyFieldRow[];
+  /** Where the key is made. */
+  readonly keyFrom?: GetItRow;
+  /** Where the person finds the site's address. */
+  readonly siteFrom?: GetItRow;
 }
 
 export interface SuiteRow {
@@ -116,7 +128,16 @@ export interface SuiteRow {
    * The OAuth app nobody can sign in without, while the instance has none: where the app sends
    * people back, to register at the service, and the site it belongs to when apps are per site.
    */
-  readonly needsApp?: { readonly redirect: string; readonly site?: string };
+  readonly needsApp?: {
+    readonly redirect: string;
+    readonly site?: string;
+    /** Where the app is registered. */
+    readonly from?: GetItRow;
+  };
+  /**
+   * Why nobody can connect it yet and what it waits for: the row offers no form while it is set.
+   */
+  readonly notYet?: string;
   /**
    * A key service whose key can be given here, with its site when it has one: what the site is
    * called, such as "Plex server address".
@@ -207,13 +228,68 @@ const accountRow = (
   };
 };
 
+/** Why nobody can connect a suite yet: only when every service of it waits for something. */
+const notYetOf = (members: readonly ServiceEntry[]): string | undefined => {
+  const waits = members.map((member) => member.connecting?.not_yet);
+  const [first] = waits;
+  return first !== undefined && waits.every((each) => each !== undefined)
+    ? first
+    : undefined;
+};
+
+/** The OAuth app a suite needs: where it sends people back, its site, and where it is registered. */
+const needsAppOf = (
+  first: ServiceEntry,
+  redirect: string
+): NonNullable<SuiteRow["needsApp"]> => {
+  const needsApp: Mutable<NonNullable<SuiteRow["needsApp"]>> = { redirect };
+  if (first.site !== undefined) {
+    needsApp.site = first.site;
+  }
+  if (first.connecting?.app_from !== undefined) {
+    needsApp.from = first.connecting.app_from;
+  }
+  return needsApp;
+};
+
+/** A key service's form: its site, its plain fields, and where each thing comes from. */
+const keyHereOf = (first: ServiceEntry): KeyHere => {
+  const keyHere: Mutable<KeyHere> = { service: first.id };
+  if (first.site !== undefined) {
+    keyHere.site = first.site;
+  }
+  if (first.fields !== undefined && first.fields.length > 0) {
+    const from = first.connecting?.fields_from ?? {};
+    keyHere.fields = first.fields.map((field): KeyFieldRow => {
+      const found = from[field.name];
+      return found === undefined ? field : { ...field, from: found };
+    });
+  }
+  if (first.connecting?.key_from !== undefined) {
+    keyHere.keyFrom = first.connecting.key_from;
+  }
+  if (first.connecting?.site_from !== undefined) {
+    keyHere.siteFrom = first.connecting.site_from;
+  }
+  return keyHere;
+};
+
 /** The suites to show, by name, each with its accounts: the default first, then by name. */
 export const suitesOf = (
   services: readonly ServiceEntry[],
   accounts: readonly Account[],
   clients: readonly ClientEntry[] = []
 ): readonly SuiteRow[] => {
-  const bySuite = Map.groupBy(services, (service) => service.suite);
+  // A service drawn on another's row (connecting.part_of, which connect keeps only for one
+  // worker's services) joins that service's suite here.
+  const suiteById = new Map(services.map(({ id, suite }) => [id, suite]));
+  const bySuite = Map.groupBy(services, (service) => {
+    const parent = service.connecting?.part_of;
+    return (
+      (parent === undefined ? undefined : suiteById.get(parent)) ??
+      service.suite
+    );
+  });
   const needed = new Map(
     clients.flatMap((client) =>
       client.state === "needed" ? [[client.suite, client.redirect_uri]] : []
@@ -252,12 +328,13 @@ export const suitesOf = (
         })),
         takes: first.takes,
       };
+      const notYet = notYetOf(sorted);
+      if (notYet !== undefined) {
+        row.notYet = notYet;
+      }
       const redirect = needed.get(id);
       if (redirect !== undefined) {
-        row.needsApp =
-          first.site === undefined
-            ? { redirect }
-            : { redirect, site: first.site };
+        row.needsApp = needsAppOf(first, redirect);
       }
       const clientId = given.get(id);
       if (clientId !== undefined && first.takes === "sign_in") {
@@ -267,14 +344,7 @@ export const suitesOf = (
             : { clientId, site: first.site };
       }
       if (first.takes === "key") {
-        const keyHere: Mutable<KeyHere> = { service: first.id };
-        if (first.site !== undefined) {
-          keyHere.site = first.site;
-        }
-        if (first.fields !== undefined && first.fields.length > 0) {
-          keyHere.fields = first.fields;
-        }
-        row.keyHere = keyHere;
+        row.keyHere = keyHereOf(first);
       }
       if (first.read_by_owner !== undefined) {
         row.readBy = first.read_by_owner;
