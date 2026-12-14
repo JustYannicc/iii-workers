@@ -193,9 +193,9 @@ The write-up is [below](#logs-filter-by-attribute-keep-more-than-1000); it is al
 
 ### Filter `engine::logs::list` by attribute and service name
 
-Status: **filed** [iii-hq/iii#2736](https://github.com/iii-hq/iii/pull/2736), open.
+Status: **filed** [iii-hq/iii#2736](https://github.com/iii-hq/iii/pull/2736), merged.
 
-Part of #2697. `engine::logs::list` takes `attributes` (`[key, value]` pairs, all must match), `exclude_attributes` and `service_name`, as `engine::traces::list` does. A dotted key reaches into an object attribute, so `log.data.order_id` finds what an SDK `Logger` logged. Lets a worker find a wide event by its business key without a store of its own.
+Part of #2697. `engine::logs::list` takes `attributes` (`[key, value]` pairs, all must match), `exclude_attributes` and `service_name`, as `engine::traces::list` does. A key that names no attribute exactly is a filter path without a root, so `log\.data.order_id` finds what an SDK `Logger` logged. Lets a worker find a wide event by its business key without a store of its own.
 
 ### Allow `null` in the `observability::on-log` schema
 
