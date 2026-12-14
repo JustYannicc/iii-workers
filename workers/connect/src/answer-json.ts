@@ -26,7 +26,7 @@ export const MOST_ANSWER_DEPTH = 512;
  * is. The SDK's guard sees function results, not an answer handed back as base64 bytes, so connect
  * refuses here too.
  */
-export const namesReadAsWritten = !keysGuarded;
+export const namesReadAsWritten = !keysGuarded();
 
 /** What a walk of a parsed answer found. */
 interface Walked {
