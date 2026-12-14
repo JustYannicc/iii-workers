@@ -82,7 +82,7 @@ A video does not fit in an answer: iii's messages stop at 64 MiB, and an hour of
 - **As a link** with `storage::presignUrl` (`method: "GET"`). On a local bucket the link answers `Range`, so a player can seek; it is reachable from other hosts when the storage worker's `public_url` is. A local bucket signs with a key the storage worker makes at each start, so **a signed link stops working when the storage worker restarts** (it answers 401): ask `storage::presignUrl` again for a new one. Keep the `file` (`bucket`, `key`), not the link.
 - **In pieces** through the engine, with `storage::getObject` and `{ offset, length }` up to 10 MiB each, from any host.
 
-Downloads are deleted `keepFileHours` after they were made (24 by default), by an hourly sweep of `downloads/` only. Anything else in the bucket is left alone. `media::transcript` with a `file` reads an object from the buckets of the `fileBuckets` setting (`media` by default), up to `maxDownloadMb`; a file elsewhere fails with `refused`, so an agent allowed to ask for transcripts cannot read every recording in storage.
+Downloads are deleted `keepFileHours` after they were made (24 by default), by an hourly sweep of `downloads/` only. Anything else in the bucket is left alone. A sweep that cannot list or delete says so in the worker's log once when it starts failing, again when the failure changes, and once when it works again; one file it cannot delete does not keep the others from going. The sweep of kept results does the same. `media::transcript` with a `file` reads an object from the buckets of the `fileBuckets` setting (`media` by default), up to `maxDownloadMb`; a file elsewhere fails with `refused`, so an agent allowed to ask for transcripts cannot read every recording in storage.
 
 Video is fetched as MP4 where the site offers it, so most of it is merged without being encoded again; `max_height` picks the largest picture up to that height. Audio is taken as the site serves it, M4A where it can. Formats the site says are larger than `maxDownloadMb` are passed over for smaller ones; a stream whose size the site does not say is measured once it is down and refused if larger. Only a whole file is handed out: if a part was too large, the job fails with `too_large`, never with the other part alone.
 
@@ -208,6 +208,6 @@ pnpm --filter media test
 | `src/handlers.ts`, `src/jobs.ts`, `src/kept.ts` | The handlers; jobs that outlive their call; kept results |
 | `src/work.ts` | What each job does, and what it says when it cannot |
 | `src/programs.ts`, `src/speech.ts`, `src/captions.ts`, `src/tools.ts` | yt-dlp, speech to text, caption formats, the container |
-| `src/storage.ts` | Files into and out of iii's storage worker, and the sweep |
+| `src/storage.ts`, `src/repeating.ts` | Files into and out of iii's storage worker, and the sweep; what a job that repeats says when it fails |
 | `src/status.ts`, `src/settings.ts`, `src/host.ts` | `media::status` and `media::on-job`; settings; the host's environment |
 | `container/Containerfile` | The image |

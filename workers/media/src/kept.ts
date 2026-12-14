@@ -21,11 +21,14 @@ import {
   Effect,
   Layer,
   Option,
+  Result,
   Schedule,
   Schema,
 } from "effect";
 
 import { Host } from "./host.ts";
+import { reporter } from "./repeating.ts";
+import type { Failed } from "./repeating.ts";
 import { settings } from "./settings.ts";
 
 /** A result as it is kept: when it was made, and the answer as its contract encodes it. */
@@ -72,6 +75,26 @@ const load = (file: string) =>
     Effect.option
   );
 
+/** What a failed file operation says: Node's code for why, such as ENOENT or EACCES. */
+const SystemError = Schema.Struct({
+  code: Schema.String,
+  message: Schema.String,
+});
+type SystemError = typeof SystemError.Type;
+
+/** The reason a file operation rejected with, read at the boundary where it rejected. */
+const systemError = (cause: unknown): SystemError =>
+  Option.getOrElse(Schema.decodeUnknownOption(SystemError)(cause), () => ({
+    code: "unknown",
+    message: String(cause),
+  }));
+
+/** A failed file operation as a failure: what it did, and the system's code for why. */
+const failedOn = (what: string, error: SystemError): Failed => ({
+  key: `${what} ${error.code}`,
+  text: `${what}: ${error.message}`,
+});
+
 export const storeLive = Layer.effect(
   Store,
   Effect.gen(function* makeStore() {
@@ -90,25 +113,54 @@ export const storeLive = Layer.effect(
       });
     });
 
-    // A file's age is read from the disk, so the sweep opens no file.
+    // A file's age is read from the disk, so the sweep opens no file. A failure is said once
+    // when it starts or changes and once when it is over (repeating.ts).
     const sweepShelf = (shelf: Shelf, hours: number) =>
       Effect.gen(function* deleteExpired() {
         const folder = folderOf(shelf);
-        const names = yield* Effect.tryPromise(
-          async () => await readdir(folder)
-        ).pipe(Effect.orElseSucceed((): string[] => []));
+        const listed = yield* Effect.result(
+          Effect.tryPromise({
+            catch: systemError,
+            try: async () => await readdir(folder),
+          })
+        );
+        if (Result.isFailure(listed)) {
+          // A shelf nothing was kept on yet has no folder: there is nothing to sweep.
+          const failed = failedOn(
+            `reading kept ${shelf} results`,
+            listed.failure
+          );
+          return failed.key.endsWith(" ENOENT") ? null : failed;
+        }
         let deleted = 0;
-        for (const name of names.filter((each) => each.endsWith(".json"))) {
+        let notDeleted = 0;
+        let failure: Failed | null = null;
+        for (const name of listed.success.filter((each) =>
+          each.endsWith(".json")
+        )) {
           const file = path.join(folder, name);
           const written = yield* Effect.tryPromise(async () => {
             const info = await stat(file);
             return info.mtime.toISOString();
           }).pipe(Effect.option);
           if (Option.isSome(written) && !isGood(written.value, hours)) {
-            yield* Effect.tryPromise(async () => {
-              await unlink(file);
-            }).pipe(Effect.ignore);
-            deleted += 1;
+            const gone = yield* Effect.result(
+              Effect.tryPromise({
+                catch: systemError,
+                try: async () => {
+                  await unlink(file);
+                },
+              })
+            );
+            if (Result.isSuccess(gone)) {
+              deleted += 1;
+            } else {
+              notDeleted += 1;
+              failure ??= failedOn(
+                `deleting kept ${shelf} results`,
+                gone.failure
+              );
+            }
           }
         }
         if (deleted > 0) {
@@ -116,11 +168,21 @@ export const storeLive = Layer.effect(
             `deleted ${deleted} kept ${shelf} results past their time`
           );
         }
+        return failure === null
+          ? null
+          : {
+              key: failure.key,
+              text: `${notDeleted} past their time not deleted; the first: ${failure.text}`,
+            };
       });
+    const reports = {
+      files: yield* reporter("the hourly sweep of kept download answers"),
+      text: yield* reporter("the hourly sweep of kept texts"),
+    };
     const sweep = Effect.gen(function* sweepShelves() {
       const current = yield* settings.get;
-      yield* sweepShelf("text", current.keepTextHours);
-      yield* sweepShelf("files", current.keepFileHours);
+      yield* reports.text(yield* sweepShelf("text", current.keepTextHours));
+      yield* reports.files(yield* sweepShelf("files", current.keepFileHours));
     });
     yield* Effect.forkScoped(
       Effect.repeat(sweep, Schedule.spaced(Duration.hours(1)))
