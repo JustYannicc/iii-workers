@@ -342,6 +342,32 @@ const routed = (
     : sendToTarget(service, discovered, record, input, input.target);
 };
 
+/** Why a request cannot go to this service the way it asks to, before any account is read. */
+const whyNotSent = (
+  carried: Service,
+  input: typeof request.input.Type
+): string | undefined => {
+  if (carried.auth.type === "mcp") {
+    return `${carried.name} is an MCP server: call its tools through mcp-client`;
+  }
+  if (carried.auth.type === "web_session") {
+    return `${carried.name} is used through its own pages: call its worker's functions, which go through web-sessions`;
+  }
+  if (input.sign !== undefined && carried.auth.type !== "aws_identity_center") {
+    return `${carried.name} does not sign requests as a role`;
+  }
+  if (input.target !== undefined && input.sign !== undefined) {
+    return "a request goes to a target or is signed as a role, not both";
+  }
+  if (input.target !== undefined && carried.api.discovered === undefined) {
+    return `${carried.name} declares no discovered origins, so a request names no target`;
+  }
+  if (input.site !== undefined && !isAmazon(carried)) {
+    return `${carried.name} sends every request to its own address; it takes no site`;
+  }
+  return undefined;
+};
+
 export const requestLive = implement(request, (input) =>
   Effect.gen(function* requestHandler() {
     const log = yield* EvlogLogger;
@@ -353,40 +379,11 @@ export const requestLive = implement(request, (input) =>
       },
     });
     const carried = yield* findService(input.service);
-    if (carried.auth.type === "mcp") {
-      return yield* new RequestRefused({
-        reason: `${carried.name} is an MCP server: call its tools through mcp-client`,
-      });
-    }
-    if (carried.auth.type === "web_session") {
-      return yield* new RequestRefused({
-        reason: `${carried.name} is used through its own pages: call its worker's functions, which go through web-sessions`,
-      });
-    }
-    if (
-      input.sign !== undefined &&
-      carried.auth.type !== "aws_identity_center"
-    ) {
-      return yield* new RequestRefused({
-        reason: `${carried.name} does not sign requests as a role`,
-      });
-    }
-    if (input.target !== undefined && input.sign !== undefined) {
-      return yield* new RequestRefused({
-        reason: "a request goes to a target or is signed as a role, not both",
-      });
+    const refused = whyNotSent(carried, input);
+    if (refused !== undefined) {
+      return yield* new RequestRefused({ reason: refused });
     }
     const { discovered } = carried.api;
-    if (input.target !== undefined && discovered === undefined) {
-      return yield* new RequestRefused({
-        reason: `${carried.name} declares no discovered origins, so a request names no target`,
-      });
-    }
-    if (input.site !== undefined && !isAmazon(carried)) {
-      return yield* new RequestRefused({
-        reason: `${carried.name} sends every request to its own address; it takes no site`,
-      });
-    }
     const { record, service } = yield* resolve(input);
     // A store a request names is one of the fixed list, checked before any token is read.
     const store =

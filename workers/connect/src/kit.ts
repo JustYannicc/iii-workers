@@ -161,11 +161,10 @@ export const defineService = (service: Service) => {
     };
     // A request to a discovered target, or to one of an Amazon device sign-in's stores, names
     // it; any other goes as it always has.
-    const aimed = {
-      ...sent,
-      ...(input.target === undefined ? {} : { target: input.target }),
-      ...(input.site === undefined ? {} : { site: input.site }),
-    };
+    const targeted =
+      input.target === undefined ? sent : { ...sent, target: input.target };
+    const aimed =
+      input.site === undefined ? targeted : { ...targeted, site: input.site };
     // A plain path goes as it always has, with no params key at all.
     const response = yield* call(
       request,
