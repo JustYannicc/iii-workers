@@ -2,10 +2,20 @@
 // (it may: a worker creates a secret with itself as the only reader), checks the record says this
 // worker keeps it, reads it back, rotates it, reads it again, deletes it, and waits until every
 // 1Password item made for it is gone. The values are random and never leave this function.
+// Each run spends about six 1Password requests, so only `iii call` runs it (the name the CLI
+// registers under by default, `iii-cli:…`), one run at a time, and a run that fails part way
+// deletes its probe before it answers.
 import { randomBytes } from "node:crypto";
 
 import { Data, Duration, Effect, Schema } from "effect";
-import { call, defineFunction, EvlogLogger, implement } from "iii-effect";
+import {
+  call,
+  callerIs,
+  CurrentInvocation,
+  defineFunction,
+  EvlogLogger,
+  implement,
+} from "iii-effect";
 
 import { probeItems } from "./backend.ts";
 import { ROUND_TRIP_NAME, roundTrip } from "./contracts.ts";
@@ -14,6 +24,14 @@ const SECRET = `secret://${ROUND_TRIP_NAME}`;
 const WORKER = "onepassword";
 /** How long the items made for the probe may take to go, once the secret is deleted. */
 const ITEMS_GONE_WITHIN = Duration.seconds(20);
+/** The name `iii call` registers under by default: `iii-cli:` and the command. */
+const CLI_PREFIX = "iii-cli:";
+
+/**
+ * Whether a run is going. One process serves this function, so a flag here is the whole lock: a
+ * second call while one runs is answered `busy`, spending nothing.
+ */
+let running = false;
 
 const getSecret = defineFunction({
   description: "A secret's metadata, or null.",
@@ -86,67 +104,107 @@ const itemsLeft = Effect.gen(function* waitForItems() {
   return probeItems.size;
 });
 
+/**
+ * The steps, then the probe deleted if a step failed after it may have been made (a delete of a
+ * name with nothing stored is a no-op), then the wait for its items.
+ */
+const once = Effect.gen(function* runOnce() {
+  const log = yield* EvlogLogger;
+  probeItems.clear();
+  const steps = Effect.gen(function* steps() {
+    // A probe an interrupted run left is this worker's to delete: it is its only reader.
+    const left = yield* call(getSecret, { name: ROUND_TRIP_NAME }).pipe(
+      Effect.mapError(failed("clear"))
+    );
+    if (left !== null) {
+      yield* call(deleteSecret, { name: ROUND_TRIP_NAME }).pipe(
+        Effect.mapError(failed("clear"))
+      );
+    }
+    const first = probeValue();
+    const created = yield* call(compareAndSet, {
+      consumers: [WORKER],
+      expected: null,
+      name: ROUND_TRIP_NAME,
+      value: first,
+    }).pipe(Effect.mapError(failed("create")));
+    yield* expect("create", created.swapped);
+    const record = yield* call(getSecret, { name: ROUND_TRIP_NAME }).pipe(
+      Effect.mapError(failed("kept-by"))
+    );
+    yield* expect("kept-by", record?.backend === WORKER);
+    const read = yield* call(resolveSecret, { ref: SECRET }).pipe(
+      Effect.mapError(failed("read"))
+    );
+    yield* expect("read", read.value === first);
+    const second = probeValue();
+    const rotated = yield* call(compareAndSet, {
+      consumers: [WORKER],
+      expected: first,
+      name: ROUND_TRIP_NAME,
+      value: second,
+    }).pipe(Effect.mapError(failed("rotate")));
+    yield* expect("rotate", rotated.swapped);
+    const reread = yield* call(resolveSecret, { ref: SECRET }).pipe(
+      Effect.mapError(failed("read-rotated"))
+    );
+    yield* expect("read-rotated", reread.value === second);
+    const gone = yield* call(deleteSecret, { name: ROUND_TRIP_NAME }).pipe(
+      Effect.mapError(failed("delete"))
+    );
+    yield* expect("delete", gone.deleted);
+  });
+  const outcome = yield* steps.pipe(
+    Effect.map((): Outcome => ({ step: "done" })),
+    Effect.catchTag("StepFailed", ({ code, step }) =>
+      Effect.succeed<Outcome>({ code, step })
+    )
+  );
+  if (outcome.step !== "done") {
+    const cleared = yield* call(deleteSecret, { name: ROUND_TRIP_NAME }).pipe(
+      Effect.map(({ deleted }) => (deleted ? "deleted" : "none")),
+      Effect.catchTag("CallFailed", (failure) => Effect.succeed(failure.code))
+    );
+    log.set({ round_trip: { cleanup: cleared } });
+  }
+  const remaining = yield* itemsLeft;
+  const ok = outcome.step === "done" && remaining === 0;
+  const step =
+    outcome.step === "done" && remaining > 0 ? "items-gone" : outcome.step;
+  log.set({ round_trip: { items_left: remaining, ok, step } });
+  const answer = { itemsLeft: remaining, ok, step };
+  return outcome.code === undefined
+    ? answer
+    : { ...answer, code: outcome.code };
+});
+
 export const roundTripLive = implement(roundTrip, () =>
   Effect.gen(function* run() {
     const log = yield* EvlogLogger;
-    probeItems.clear();
-    const steps = Effect.gen(function* steps() {
-      // A probe an interrupted run left is this worker's to delete: it is its only reader.
-      const left = yield* call(getSecret, { name: ROUND_TRIP_NAME }).pipe(
-        Effect.mapError(failed("clear"))
-      );
-      if (left !== null) {
-        yield* call(deleteSecret, { name: ROUND_TRIP_NAME }).pipe(
-          Effect.mapError(failed("clear"))
-        );
-      }
-      const first = probeValue();
-      const created = yield* call(compareAndSet, {
-        consumers: [WORKER],
-        expected: null,
-        name: ROUND_TRIP_NAME,
-        value: first,
-      }).pipe(Effect.mapError(failed("create")));
-      yield* expect("create", created.swapped);
-      const record = yield* call(getSecret, { name: ROUND_TRIP_NAME }).pipe(
-        Effect.mapError(failed("kept-by"))
-      );
-      yield* expect("kept-by", record?.backend === WORKER);
-      const read = yield* call(resolveSecret, { ref: SECRET }).pipe(
-        Effect.mapError(failed("read"))
-      );
-      yield* expect("read", read.value === first);
-      const second = probeValue();
-      const rotated = yield* call(compareAndSet, {
-        consumers: [WORKER],
-        expected: first,
-        name: ROUND_TRIP_NAME,
-        value: second,
-      }).pipe(Effect.mapError(failed("rotate")));
-      yield* expect("rotate", rotated.swapped);
-      const reread = yield* call(resolveSecret, { ref: SECRET }).pipe(
-        Effect.mapError(failed("read-rotated"))
-      );
-      yield* expect("read-rotated", reread.value === second);
-      const gone = yield* call(deleteSecret, { name: ROUND_TRIP_NAME }).pipe(
-        Effect.mapError(failed("delete"))
-      );
-      yield* expect("delete", gone.deleted);
-    });
-    const outcome = yield* steps.pipe(
-      Effect.map((): Outcome => ({ step: "done" })),
-      Effect.catchTag("StepFailed", ({ code, step }) =>
-        Effect.succeed<Outcome>({ code, step })
-      )
+    const fromCli = yield* callerIs((worker) => worker.startsWith(CLI_PREFIX));
+    if (!fromCli) {
+      const named = (yield* CurrentInvocation)?.caller?.worker;
+      log.set({ round_trip: { refused: named ?? "unnamed" } });
+      return {
+        code: "CALLER_REFUSED",
+        itemsLeft: 0,
+        ok: false,
+        step: "caller",
+      };
+    }
+    if (running) {
+      log.set({ round_trip: { step: "busy" } });
+      return { itemsLeft: 0, ok: false, step: "busy" };
+    }
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => {
+        running = true;
+      }),
+      () => once,
+      () =>
+        Effect.sync(() => {
+          running = false;
+        })
     );
-    const remaining = yield* itemsLeft;
-    const ok = outcome.step === "done" && remaining === 0;
-    const step =
-      outcome.step === "done" && remaining > 0 ? "items-gone" : outcome.step;
-    log.set({ round_trip: { items_left: remaining, ok, step } });
-    const answer = { itemsLeft: remaining, ok, step };
-    return outcome.code === undefined
-      ? answer
-      : { ...answer, code: outcome.code };
   })
 );
