@@ -444,6 +444,33 @@ defineService({
 - **Signed requests.** With `sign: { origin, account_id, role, wait_seconds }`, the request goes to the `api.signed` origin named, signed with SigV4 for its `service` and `region` with the role's temporary keys (`GetRoleCredentials`). The keys stay in memory, per sign-in, account and role, until five minutes before they run out, and are dropped when the account is removed or signed in again; they are never stored or returned, and the exact keys are blanked in every answer and in the headers passed back. Connect waits `wait_seconds` (up to an hour) for the answer and never sends a signed request again by itself. A role the portal refuses comes back as status 403; a token it refuses is renewed once.
 - **What this does not cover.** The person behind a sign-in is not named (one sign-in per portal), and objects are not carried between S3 and iii's storage.
 
+### A sign-in by code
+
+Some services sign a device in with a short code the person confirms on the service's own site, as Plex's link does, instead of an OAuth app. `auth.type: "pin"` describes one:
+
+```ts
+auth: {
+  type: "pin",
+  start: { path: "/api/v2/pins", query: { strong: "true" } }, // POST under api.base_url
+  id: "/id", code: "/code", expires_in: "/expiresIn",           // JSON pointers into its answer
+  poll: { path: "/api/v2/pins/{id}", query: { code: "{code}" }, every_seconds: 2 },
+  token: "/authToken",                                          // in a poll's answer, once confirmed
+  link: "https://app.plex.tv/auth#?clientID={client}&code={code}&context%5Bdevice%5D%5Bproduct%5D={product}&forwardUrl={return}",
+  origin: "https://plex.tv",                                     // where start and poll go, when not api.base_url
+  in: "header", name: "X-Plex-Token",
+  client_header: "X-Plex-Client-Identifier",
+  product: "iii", product_header: "X-Plex-Product",
+},
+identity: { path: "/api/v2/user", id: "uuid", name: "username" },
+```
+
+- **Where the code is asked for.** `start` and `poll` go to `api.base_url`, or to `origin` when given (https, a bare origin): every service of a suite that signs in at plex.tv says `origin: "https://plex.tv"`, so a sign-in started from any of them asks plex.tv.
+- **What the person does.** **Sign in** on connect's page asks the service for a code and shows it, large, with a button to the service's `link`. That address is filled in with the code, this connect's id, the product's name and `{return}`, connect's own page for this sign-in, each URL-encoded. They sign in there and allow it. The page updates by itself while connect asks for the token every `every_seconds` (2 when left out), until the poll's answer has it, the service says the code is gone (404 or 410), or the code's `expires_in` or the `sign_in_minutes` setting, whichever is sooner, runs out. Nobody registers an app.
+- **The account.** Connect asks the service who signed in (`identity`, required), applies the same rules as any sign-in (an account keeps its person, a person has one account per suite), and keeps the token in the token store like an OAuth sign-in's. One sign-in turns on every service of the suite that signs in by code. The token is never shown or returned, and `api.withhold` keeps it out of the service's own answers (Plex puts it in `authToken`).
+- **This connect's id.** `client_header` names connect to the service on every request, the code's start and polls included, with `product` in `product_header`. Connect makes the id once, keeps it in state (`connect.pin_client`) and puts it on the account. It is no secret.
+- **Requests.** `connect::request` sends the token in the `name` header, beside the two above. Nothing renews such a token: when the service refuses it, the account needs the person to sign in again, as a key that stops working does.
+- **What connect refuses at registration.** A `link` that is not an https address holding `{code}`, a poll path without `{id}`, start or poll paths that are not paths, the same header twice or `Authorization` among them, no `identity`, a site, or a delivery. `api.headers` may not set the token's header.
+
 ### Origins an account discovers
 
 Some accounts reach places the service lists only once someone is signed in: the Plex servers shared with a person, each at addresses of its own and with a token of its own. `api.discovered` says where that list is and how far connect may trust it; `connect::request` with `target: "<item id>"` then sends to that item, and only connect ever holds its token.
@@ -532,6 +559,7 @@ Anything connected to the engine can call `connect::request`, and so act as any 
 | `src/oauth.ts` | Discovery, client registration, the code exchange and renewal, on `oauth4webapi` |
 | `src/grant.ts`, `src/credentials.ts` | The sign-in as it is stored, keys, and the one place a credential is handed out and renewed |
 | `src/api.ts`, `src/request-headers.ts` | Requests as an account, pinned to the service's origin, and the protocol headers a service declares |
+| `src/pin-sign-in.ts`, `src/pin-route.ts`, `src/json-pointer.ts` | A sign-in by code (`auth.type: "pin"`): the code, the asks for the token and the saved account, its page, and reading an answer by JSON pointer |
 | `src/discovered.ts`, `src/discovered-bounds.ts` | Origins an account discovers (`api.discovered`): the list connect reads and keeps, requests to a `target`, and the bounds on which addresses may carry an item's token |
 | `src/identity-center.ts`, `src/device-sign-in.ts`, `src/device-route.ts`, `src/signed.ts` | AWS IAM Identity Center: its OIDC and portal APIs, the device sign-in and its page, and requests signed as a role |
 | `src/sign-in.ts`, `src/keys.ts`, `src/routes.ts`, `src/pages.ts` | A sign-in from click to saved account, a key from reference to account, and the pages |

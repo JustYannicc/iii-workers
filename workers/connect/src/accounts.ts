@@ -273,7 +273,8 @@ export const takesOf = (
     return "web";
   }
   return service.auth.type === "oauth2" ||
-    service.auth.type === "aws_identity_center"
+    service.auth.type === "aws_identity_center" ||
+    service.auth.type === "pin"
     ? "sign_in"
     : "key";
 };

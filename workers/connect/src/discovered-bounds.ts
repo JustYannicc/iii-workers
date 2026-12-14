@@ -2,9 +2,9 @@
 // connect itself got, judged here and nowhere else. Pure, so every bound has a test of its own.
 import { BlockList, isIP } from "node:net";
 
-import { Schema } from "effect";
-
 import type { Discovered } from "./contracts.ts";
+import { at, isList, isText, textAt } from "./json-pointer.ts";
+import type { Json } from "./json-pointer.ts";
 
 /** One item of the answer: its id, its own token, whether it is the account's, its addresses. */
 export interface Item {
@@ -37,44 +37,9 @@ export interface Choice {
   readonly refused: Readonly<Partial<Record<Refusal, number>>>;
 }
 
-type Json = Schema.Json;
-
-const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
-const isList = Schema.is(Schema.Array(Schema.Json));
-const isText = Schema.is(Schema.NonEmptyString);
-const isNumber = Schema.is(Schema.Finite);
-
-/** The value at a JSON pointer (RFC 6901), or undefined where there is none. */
-export const at = (value: Json, pointer: string): Json | undefined => {
-  if (pointer === "") {
-    return value;
-  }
-  let current: Json | undefined = value;
-  for (const raw of pointer.slice(1).split("/")) {
-    const part = raw.replaceAll("~1", "/").replaceAll("~0", "~");
-    if (isList(current)) {
-      const index = Number(part);
-      current = Number.isInteger(index) ? current[index] : undefined;
-    } else if (isObject(current) && Object.hasOwn(current, part)) {
-      current = current[part];
-    } else {
-      return undefined;
-    }
-  }
-  return current;
-};
-
 /** A flag is set only when it is exactly true: "1", 1 or "true" do not open a bound. */
 const flag = (value: Json, pointer: string | undefined) =>
   pointer !== undefined && at(value, pointer) === true;
-
-const textAt = (value: Json, pointer: string) => {
-  const found = at(value, pointer);
-  if (isText(found)) {
-    return found;
-  }
-  return isNumber(found) ? String(found) : undefined;
-};
 
 /** The items an answer lists, as the declaration points to them; none when it lists none. */
 export const itemsOf = (discovered: Discovered, answer: Json): Item[] => {

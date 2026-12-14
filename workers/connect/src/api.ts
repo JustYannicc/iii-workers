@@ -216,13 +216,28 @@ export const identityBound = (service: Service, record: AccountRecord) =>
   identityOrigin(service) === record.identity_origin;
 
 /**
- * The description with the OAuth app's client id in the header the API wants it in
- * (api.client_id_header), as Twitch wants Client-Id on every request. A client id is no secret.
+ * The description with the client id in the header the API wants it in: the OAuth app's
+ * (api.client_id_header), as Twitch wants Client-Id on every request, or the one connect made for
+ * a sign-in by code (auth.client_header), as Plex wants X-Plex-Client-Identifier, with the
+ * product's name beside it. A client id is no secret.
  */
 export const withClientId = (
   service: Service,
   clientId: string | undefined
 ): Service => {
+  if (service.auth.type === "pin" && clientId !== undefined) {
+    return {
+      ...service,
+      api: {
+        ...service.api,
+        headers: {
+          ...service.api.headers,
+          [service.auth.client_header]: clientId,
+          [service.auth.product_header]: service.auth.product,
+        },
+      },
+    };
+  }
   const name = service.api.client_id_header;
   return name === undefined || clientId === undefined
     ? service
@@ -276,6 +291,10 @@ export const credential = (
       "x-amz-sso_bearer_token",
       Redacted.value(token)
     );
+  }
+  // A code's token goes in the header the service names, as it is.
+  if (auth.type === "pin") {
+    return HttpClientRequest.setHeader(auth.name, Redacted.value(token));
   }
   // A sign-in's token and a client's own token both go as a bearer token.
   if (auth.type !== "api_key") {

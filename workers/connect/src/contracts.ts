@@ -362,6 +362,71 @@ const Pointer = (description: string) =>
   });
 
 /**
+ * A sign-in by a code the person confirms at the service, as Plex's link does: connect asks the
+ * service for a code, shows it with the service's link, and asks for the token until the person
+ * has confirmed it there or the code runs out. The token is kept by connect, like any sign-in's.
+ */
+export const PinSignIn = Schema.Struct({
+  client_header: Schema.String.annotate({
+    description:
+      "The header that names this connect to the service on every request, such as X-Plex-Client-Identifier. Connect makes the value once and keeps it; it is no secret.",
+  }),
+  code: Pointer("Where the code is in the answer to start."),
+  expires_in: Schema.optionalKey(
+    Pointer("Where the code's lifetime in seconds is in that answer.")
+  ),
+  id: Pointer("Where the code's id is in that answer, for poll's {id}."),
+  in: Schema.Literal("header"),
+  origin: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Where start and poll go, when that is not api.base_url: an https origin, the same for every service of a suite that signs in there, such as plex.tv's own origin.",
+    })
+  ),
+  link: Schema.String.annotate({
+    description:
+      "Where the person confirms the code: an https address in which connect fills {code}, {client}, {product} and {return} (connect's own page, to come back to), each URL-encoded.",
+  }),
+  name: Schema.String.annotate({
+    description:
+      "The header the token goes in on each request, such as X-Plex-Token.",
+  }),
+  poll: Schema.Struct({
+    every_seconds: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ maximum: 30, minimum: 1 })).annotate({
+        description: "Seconds between asks; 2 when left out.",
+      })
+    ),
+    path: Schema.String.annotate({
+      description:
+        "Where connect asks whether the code was confirmed, under api.base_url, with {id}: /api/v2/pins/{id}.",
+    }),
+    query: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.String).annotate({
+        description: "Sent with each poll; a value may be {code}.",
+      })
+    ),
+  }),
+  product: Schema.String.annotate({
+    description:
+      "The name the service shows for this connect among the person's devices, such as iii.",
+  }),
+  product_header: Schema.String.annotate({
+    description: "The header that carries product, such as X-Plex-Product.",
+  }),
+  start: Schema.Struct({
+    path: Schema.String.annotate({
+      description: "Where connect asks for a code, by POST under api.base_url.",
+    }),
+    query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  }),
+  token: Pointer(
+    "Where the token is in a poll's answer, once the person confirmed the code; empty or null until then."
+  ),
+  type: Schema.Literal("pin"),
+});
+
+/**
  * Origins an account reaches beyond the service's own, found in an answer of the service read by
  * connect itself: each item of it (a server, a workspace) has an id, a token of its own and the
  * addresses it answers at. `connect::request` with `target` sends to one of an item's addresses
@@ -502,6 +567,7 @@ export const Service = Schema.Struct({
     McpServer,
     WebSession,
     IdentityCenter,
+    PinSignIn,
   ]),
   deliver: Schema.optionalKey(
     Delivery.annotate({
@@ -591,12 +657,16 @@ export const isOAuth = (service: Service): service is OAuthService =>
 export type CenterService = Service & {
   readonly auth: typeof IdentityCenter.Type;
 };
+/** A service people sign in to with a code they confirm at the service (Plex). */
+export type PinService = Service & { readonly auth: typeof PinSignIn.Type };
+export const isPin = (service: Service): service is PinService =>
+  service.auth.type === "pin";
 export const isCenter = (service: Service): service is CenterService =>
   service.auth.type === "aws_identity_center";
-/** A service whose accounts hold a sign-in connect renews: OAuth, or Identity Center. */
-export type SignedInService = OAuthService | CenterService;
+/** A service whose accounts hold a sign-in connect keeps: OAuth, Identity Center, or a code (pin). */
+export type SignedInService = OAuthService | CenterService | PinService;
 export const signsIn = (service: Service): service is SignedInService =>
-  isOAuth(service) || isCenter(service);
+  isOAuth(service) || isCenter(service) || isPin(service);
 /** A service whose client gets its own tokens. */
 export type MachineService = Service & {
   readonly auth: typeof ClientCredentials.Type;
