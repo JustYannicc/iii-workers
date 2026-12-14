@@ -24,6 +24,8 @@
     "typescript": "7.0.2"
   },
   "connections": {
-    "needs": []
+    "needs": [
+      "account"
+    ]
   }
 }
