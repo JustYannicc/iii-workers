@@ -3,7 +3,7 @@
 // cannot approve anything. Nothing of the key is ever logged.
 import { createPublicKey, randomBytes, verify } from "node:crypto";
 import type { KeyObject } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { Effect, Schema } from "effect";
@@ -50,9 +50,10 @@ const Missing = Schema.Struct({ code: Schema.Literal("ENOENT") });
 const isMissing = Schema.is(Missing);
 
 // A missing file means no key only where nobody named one: a file the environment names and that
-// is not there (a typo, a volume not mounted yet) refuses rather than turning the check off.
+// is not there (a typo, a volume not mounted yet) refuses rather than turning the check off. Read
+// synchronously: a few hundred bytes, and no wait that a handler on a test clock could miss.
 const load = (file: string, named: boolean): Effect.Effect<ReceiptKey> =>
-  Effect.tryPromise(async () => await readFile(file, "utf-8")).pipe(
+  Effect.try(() => readFileSync(file, "utf-8")).pipe(
     Effect.flatMap(parse),
     Effect.catchTag("UnknownError", (unreadable) =>
       Effect.succeed(isMissing(unreadable.cause) && !named ? NONE : UNUSABLE)
