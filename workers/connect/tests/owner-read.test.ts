@@ -8,12 +8,12 @@ import { Effect, Exit, Option } from "effect";
 import { CurrentInvocation } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
-import { storedAccount } from "../src/accounts.ts";
+import { services, storedAccount } from "../src/accounts.ts";
 import { authGetTokenLive } from "../src/auth-token.ts";
 import type { Service } from "../src/contracts.ts";
 import { link } from "../src/keys.ts";
 import { reportAccountLive } from "../src/report.ts";
-import { PinnedOwners } from "../src/service-owners.ts";
+import { claim, PinnedOwners } from "../src/service-owners.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { makeWorld, open } from "./harness.ts";
 
@@ -319,4 +319,24 @@ test("a plain field beside a key is never named like a secret", async () => {
   );
   assert.ok(Exit.isSuccess(shipping), String(shipping));
   assert.ok(Exit.isSuccess(shipping.value), String(shipping.value));
+});
+
+test("a description stored before the registration rule, first taken by another worker, reads nothing", async () => {
+  const { run } = world(["vaultkeeper"]);
+  const exit = await run(
+    Effect.gen(function* stored() {
+      // As before the rule: gateway took the id first, and the description was kept as it came.
+      yield* claim("vaultkeeper").pipe(as("gateway"));
+      yield* services.set("vaultkeeper", vault);
+      yield* link({
+        secret: "secret://VAULTKEEPER_MAIN_KEY",
+        service: "vaultkeeper",
+      });
+      return yield* authGetTokenLive
+        .handler({ provider: "vaultkeeper" })
+        .pipe(as("gateway"));
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value, null);
 });
