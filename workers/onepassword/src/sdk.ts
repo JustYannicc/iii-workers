@@ -1,7 +1,9 @@
 // The store over 1Password's JavaScript SDK, signed in with a service account token from the
 // worker's environment, or from a file the environment names. Each secret is one Password item:
 // its title is the secret's name, its value the item's built-in concealed `password` field.
-import { readFileSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
 
 import { createClient, ItemCategory, ItemFieldType } from "@1password/sdk";
 import type { Client, ItemField } from "@1password/sdk";
@@ -58,6 +60,29 @@ export const portOver = (client: SdkClient): Port => ({
   },
 });
 
+/** Whether bit `bit` (0o002, 0o020, …) is set in a file mode. */
+const hasBit = (mode: number, bit: number) => Math.floor(mode / bit) % 2 === 1;
+
+/**
+ * Whether only this process's user can read or replace the token file: a regular file, not a
+ * symbolic link, owned by this user with no group or other rights, in a folder owned by this user
+ * that no one else may write to (so the file cannot be swapped).
+ */
+const ownedAlone = (filePath: string) => {
+  const uid = process.getuid?.();
+  const file = lstatSync(filePath);
+  const folder = statSync(path.dirname(filePath));
+  return (
+    file.isFile() &&
+    !file.isSymbolicLink() &&
+    (uid === undefined || (file.uid === uid && folder.uid === uid)) &&
+    // The low six bits of a mode are the group's and others' rights.
+    file.mode % 0o100 === 0 &&
+    !hasBit(folder.mode, 0o020) &&
+    !hasBit(folder.mode, 0o002)
+  );
+};
+
 /** The token, or why there is none. */
 export type TokenRead =
   | { readonly token: string }
@@ -84,11 +109,7 @@ export const tokenFrom =
       return { problem: "token_missing" };
     }
     try {
-      // The low six bits of a mode are the group's and others' rights.
-      if (
-        process.platform !== "win32" &&
-        statSync(file.value).mode % 0o100 !== 0
-      ) {
+      if (process.platform !== "win32" && !ownedAlone(file.value)) {
         return { problem: "token_file_exposed" };
       }
       const [line = ""] = readFileSync(file.value, "utf-8").split(/\r?\n/u);
@@ -115,7 +136,7 @@ export const layer = (version: string) =>
       const file = yield* Config.option(
         Config.String("OP_SERVICE_ACCOUNT_TOKEN_FILE")
       ).pipe(
-        Effect.map(Option.filter((path) => path.trim() !== "")),
+        Effect.map(Option.filter((named) => named.trim() !== "")),
         Effect.orElseSucceed(() => Option.none<string>())
       );
       const read = tokenFrom(given, file);
@@ -146,6 +167,13 @@ export const layer = (version: string) =>
         const now = read();
         return !("token" in now) || now.token !== signedInWith;
       };
-      return storeOver(connect, state, stale);
+      // Never the token: a hash of it, enough to tell one token from the next.
+      const tag = () => {
+        const now = read();
+        return "token" in now
+          ? createHash("sha256").update(now.token).digest("hex").slice(0, 16)
+          : "";
+      };
+      return storeOver(connect, state, stale, tag);
     })
   );

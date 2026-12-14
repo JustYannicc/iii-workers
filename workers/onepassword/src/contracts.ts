@@ -67,6 +67,8 @@ export const get = defineFunction({
     "The secrets worker's vault backend: reads a secret's value from the 1Password item at `reference`. Answers only the secrets worker.",
   id: "onepassword::secrets::get",
   readOnly: true,
+  returnsCredential:
+    "the secrets worker, which hands a value only to that secret's readers; never an agent, and this function answers no caller but secrets",
   input: Schema.Struct({ name, reference, ...stamped }),
   output: Schema.Union([
     Schema.Struct({

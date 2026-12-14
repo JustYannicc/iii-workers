@@ -42,12 +42,12 @@ Entry `onepassword` in iii's configuration worker. A change applies on the next 
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `vault` | empty | The vault new items go to, by name or id. Required. An item already stored stays in the vault it was created in |
+| `vault` | empty | The vault new items go to, by name or id. Required. Items are read and deleted only in this vault: a reference into any other is refused, so changing it strands the items made before until it is changed back. The vault it names is remembered for 10 minutes, so a put does not list vaults each time |
 
 | Environment | What it is |
 | --- | --- |
 | `OP_SERVICE_ACCOUNT_TOKEN` | The 1Password service account token. Never a setting, and never a secret of `secrets`, whose values this worker keeps |
-| `OP_SERVICE_ACCOUNT_TOKEN_FILE` | A file holding the token on its first line, used when `OP_SERVICE_ACCOUNT_TOKEN` is unset or blank, and only while no other user may read it (owner-only, mode 600; `status` says `token_file_exposed` otherwise). It is read again on every call, so a token put there after the worker started is used on the next call, and a replaced one makes the worker sign in again with it. A token 1Password refuses (revoked, expired) is not kept: the call fails with `BACKEND_AUTH_FAILED`, and the next one signs in again with whatever token is there by then |
+| `OP_SERVICE_ACCOUNT_TOKEN_FILE` | A file holding the token on its first line, used when `OP_SERVICE_ACCOUNT_TOKEN` is unset or blank, and only while no other user may read or replace it: a regular file, not a symbolic link, owned by this user with mode 600, in a folder this user owns and no one else may write to (`status` says `token_file_exposed` otherwise). It is read again on every call, so a token put there after the worker started is used on the next call, and a replaced one makes the worker sign in again with it. A token 1Password refuses (revoked, expired) is not kept: the call fails with `BACKEND_AUTH_FAILED`, and the next one signs in again with whatever token is there by then |
 
 The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for its own process, whatever the environment says, so the SDK never copies a value into the engine's traces.
 
@@ -58,7 +58,7 @@ The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for its own process, whatever the
 | `onepassword::secrets::put` | Stores `{name, value}` as a new item, always: a rotation in `secrets` is a new item, and the old one is deleted once `secrets` has saved the switch | `{reference}` |
 | `onepassword::secrets::get` | Reads the value of the item at `reference` | `{value}` |
 | `onepassword::secrets::delete` | Deletes the item at `reference` | `{deleted}`, false when it was gone |
-| `onepassword::status` | Whether a usable token is there, a vault is configured, and that vault is reachable. The vault's answer is reused for 15 seconds, so polling it does not cost a 1Password request each time; a changed token or `vault` setting is asked about at once | `{token, vault, reachable, reason}` |
+| `onepassword::status` | Whether a usable token is there, a vault is configured, and that vault is reachable. The vault's answer is reused for 15 seconds, so polling it does not cost a 1Password request each time. It is remembered by a hash of the token and the `vault` setting, so a new token or setting is asked about at once, and forgotten when 1Password refuses the token on any call | `{token, vault, reachable, reason}` |
 | `onepassword::caller-check` | Proves the `secrets` worker refuses a worker that is not one of its managers: asks `secrets::access` to share the reserved name `IIIVERIFY_CALLER_CHECK_PROBE`, which no secret has, and reports the answer. A `secrets` with caller checks refuses; a `secrets` without this check answers `SECRET_NOT_FOUND`. Nothing is written either way, and nothing is tried while that name exists | `{refused, code}` |
 
 The first three are the `secrets` worker's backend contract (see its README, "Worker backends"). They are registered `observable: false` and hidden from the engine's default listing. A failure is the reply `{"error": {"code", "message"}}`, with a fixed message that never quotes a value or what 1Password said:
@@ -76,11 +76,17 @@ The first three are the `secrets` worker's backend contract (see its README, "Wo
 
 `status` gives the same causes as `reason`: `ok`, `token_missing`, `token_file_exposed`, `vault_not_set`, `auth_failed`, `vault_not_found`, `vault_ambiguous`, `permission_denied`, `rate_limited` or `unreachable`. It names no item and no value, and anyone may call it.
 
-## Writes
+## Writes and limits
 
-1Password refuses simultaneous writes to one vault ("data conflict occurred on the server"; with the SDK 0.5, three of four simultaneous creates failed). The worker therefore creates and deletes items one at a time, and a write that still meets a conflict, from another client writing the vault, is tried again up to three times, 250 ms later each time. After that the call answers `ONEPASSWORD_UNAVAILABLE`, and `secrets` keeps the item and logs it, so nothing that may still be in use is lost.
+1Password limits service accounts: per token, 1,000 reads and 100 writes an hour on Individual, Families and Teams (10,000 and 1,000 on Business), and per account 1,000 requests a day on Individual and Families, 5,000 on Teams, 50,000 on Business. A call over a limit answers `RATE_LIMITED`. This worker asks only what a call needs (the vault is remembered, `status` reused), and the `secrets` worker reads each item once and keeps the value in memory, so a model request or an API call does not cost a 1Password request.
+
+
+1Password also refuses simultaneous writes to one vault ("data conflict occurred on the server"; with the SDK 0.5, three of four simultaneous creates failed). The worker therefore creates and deletes items one at a time, and a write that still meets a conflict, from another client writing the vault, is tried again up to three times, 250 ms later each time. After that the call answers `ONEPASSWORD_UNAVAILABLE`, and `secrets` keeps the item and logs it, so nothing that may still be in use is lost.
 
 ## Items
+
+The service account token is never kept in a `secrets` store whose backend is this worker: it would be stored in the vault it unlocks. It comes from this worker's environment or its token file only.
+
 
 Each secret is a Password item titled with the secret's name, its value in the item's concealed `password` field, tagged `iii-secret`, with a note saying `secrets` keeps it. The reference `secrets` stores is `<vault id>/<item id>`. The worker reads and deletes only items that carry the tag, and never writes over one, so a reference cannot reach another item the service account sees. Editing the value in 1Password works (the next `secrets::resolve` returns it), but `secrets` fingerprints the value it stored, so change values through `secrets::set`.
 
