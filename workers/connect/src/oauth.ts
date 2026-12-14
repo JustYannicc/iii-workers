@@ -234,11 +234,11 @@ const spacedScope = (body: object): object => {
 
 /**
  * A token answer connect did not read: text that is not JSON goes on for oauth4webapi to refuse,
- * and one connect cannot read with certainty is no token, a refusal to try again later, which
- * leaves the sign-in as it was.
+ * and one connect cannot read with certainty (field names it may misread, or nested too deep) is
+ * no token: a refusal to try again later, which leaves the sign-in as it was.
  */
 const unreadTokenAnswer = (
-  unread: "not_json" | "untrusted_names",
+  unread: "not_json" | "untrusted",
   read: string,
   response: Response
 ) =>
@@ -250,7 +250,8 @@ const unreadTokenAnswer = (
           error_description:
             "the token answer could not be read with certainty",
         },
-        { headers: response.headers, status: 400 }
+        // A body of its own, so none of the service's headers (its length, its encoding) go with it.
+        { status: 400 }
       );
 
 const tokenAnswer =

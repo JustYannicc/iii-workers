@@ -10,6 +10,7 @@ import { test } from "vitest";
 import { services, storedAccount } from "../src/accounts.ts";
 import {
   AnswerNamesTrusted,
+  MOST_ANSWER_DEPTH,
   namesReadAsWritten,
   readAnswerJson,
 } from "../src/answer-json.ts";
@@ -22,12 +23,12 @@ const provider = await startProvider();
 
 test("where field names cannot be trusted, an answer naming a field with a backslash is not read", () => {
   assert.deepEqual(readAnswerJson('{"a":{"b\\\\c":1}}', false), {
-    unread: "untrusted_names",
+    unread: "untrusted",
   });
   assert.deepEqual(
     readAnswerJson('[{"ok":true,"list":[{"x\\\\":0}]}]', false),
     {
-      unread: "untrusted_names",
+      unread: "untrusted",
     }
   );
   // Escapes in values say nothing about names.
@@ -141,4 +142,82 @@ test("an answer asked for as base64 is refused before its bytes go back, whereve
     JSON.parse(Buffer.from(String(read.value.body), "base64").toString()),
     { "odd\\name": 1, password: "[withheld]" }
   );
+});
+
+test("a number too large for a double is read as null, and the answer stays JSON", () => {
+  assert.deepEqual(
+    readAnswerJson(
+      '{"access_token":"SECRET","n":1e400,"m":-1e400,"l":[1e999]}'
+    ),
+    { json: { access_token: "SECRET", l: [null], m: null, n: null } }
+  );
+  // JSON has no literal for NaN, so no answer parses to one.
+  assert.deepEqual(readAnswerJson('{"n":NaN}'), { unread: "not_json" });
+});
+
+/** Arrays nested `depth` deep, as JSON text. */
+const nested = (depth: number) => `${"[".repeat(depth)}${"]".repeat(depth)}`;
+
+test("an answer nested deeper than connect reads is refused, however deep, without exhausting the stack", () => {
+  assert.ok("json" in readAnswerJson(nested(MOST_ANSWER_DEPTH)));
+  for (const depth of [MOST_ANSWER_DEPTH + 2, 100_000]) {
+    assert.deepEqual(readAnswerJson(nested(depth)), { unread: "untrusted" });
+  }
+});
+
+/** connect::request against one of the stand-in's paths, for a service described as `described`. */
+const asked = async (
+  described: typeof provider.service,
+  path: string,
+  answer?: "base64"
+) => {
+  const world = makeWorld();
+  const live = serve(requestLive).pipe(Layer.provideMerge(world.layer));
+  return await Effect.runPromiseExit(
+    Effect.gen(function* ask() {
+      yield* services.set(described.id, described);
+      yield* connect(provider, "main", described);
+      const base = { method: "GET" as const, path, service: described.id };
+      return yield* call(
+        request,
+        answer === undefined ? base : { ...base, answer }
+      );
+    }).pipe(Effect.provide(live))
+  );
+};
+
+test("a field the service withholds is withheld beside a number too large for a double, as JSON and as bytes", async () => {
+  const withholding = {
+    ...provider.service,
+    api: { ...provider.service.api, withhold: ["access_token"] },
+  };
+  const json = await asked(withholding, "/api/huge-number");
+  assert.ok(Exit.isSuccess(json), String(json));
+  assert.deepEqual(json.value.body, {
+    access_token: "[withheld]",
+    m: null,
+    n: null,
+  });
+  const bytes = await asked(withholding, "/api/huge-number", "base64");
+  assert.ok(Exit.isSuccess(bytes), String(bytes));
+  const sent = Buffer.from(String(bytes.value.body), "base64").toString();
+  assert.ok(!sent.includes("huge-secret"), sent);
+  assert.deepEqual(JSON.parse(sent), {
+    access_token: "[withheld]",
+    m: null,
+    n: null,
+  });
+});
+
+test("a refusal in a 200 is judged beside a number too large for a double", async () => {
+  const judged = {
+    ...provider.service,
+    api: {
+      ...provider.service.api,
+      failed: { equals: false, field: "ok" },
+    },
+  };
+  const exit = await asked(judged, "/api/huge-refusal");
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.status, 400);
 });
