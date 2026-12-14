@@ -1,5 +1,14 @@
-import { Clock, Context, Effect, Layer, Queue, Result, Stream } from "effect";
-import { call, EvlogLogger, implement, sayingChanges } from "iii-effect";
+import {
+  Clock,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Queue,
+  Result,
+  Stream,
+} from "effect";
+import { call, EvlogLogger, implement, saidOnce } from "iii-effect";
 
 import { findInstance, requireKeyDestination } from "../destinations.ts";
 import { HistoryIdKey, HistoryPricesUrl } from "../environment.ts";
@@ -105,11 +114,14 @@ export const historyStartupLayer = Layer.effectDiscard(
               { instance: instance.name, reconcile: true },
               { timeout: "24 hours" }
             ).pipe(
-              sayingChanges(`the history sync of ${instance.name}`, {
-                say: "kind",
-              }),
-              // Said above; the next sync waits its usual time instead of retrying at once.
-              Effect.catchCause(() => finished(jobs, syncKey(instance, config)))
+              // A failure, a defect included, is said once per change; the next sync then waits
+              // its usual time instead of retrying at once.
+              saidOnce(`the history sync of ${instance.name}`, { say: "kind" }),
+              Effect.flatMap((synced) =>
+                Option.isSome(synced)
+                  ? Effect.void
+                  : finished(jobs, syncKey(instance, config))
+              )
             ),
           { concurrency: "unbounded", discard: true }
         );
