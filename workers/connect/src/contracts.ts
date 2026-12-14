@@ -108,7 +108,7 @@ export const KeyField = Schema.Struct({
       description: "What the form fills in, such as iii secrets.",
     })
   ),
-  label: Schema.String.annotate({
+  label: Schema.String.check(Schema.isMaxLength(MOST_FIELD_LENGTH)).annotate({
     description: "What the person is asked for, such as Vault.",
   }),
   name: slug("What the account keeps it under, such as vault."),

@@ -103,6 +103,10 @@ const ownerRead = Effect.fnUntraced(function* ownerRead(
     return Option.none<Issued | null>();
   }
   const suite = suiteOf(service);
+  // A key its own worker reads is the key of its own accounts, never a suite's it joined.
+  if (suite !== service.id) {
+    return Option.some(null);
+  }
   const account =
     split === -1
       ? yield* accountFor(suite, undefined).pipe(Effect.option)
