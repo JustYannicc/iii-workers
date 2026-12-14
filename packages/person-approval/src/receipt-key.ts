@@ -20,8 +20,10 @@ const SIGNATURE_BYTES = 64;
 const NONCE_BYTES = 16;
 
 /**
- * `none`: no key file, so answers are taken unsigned, as before signed receipts. `unusable`: a file
- * that is not an Ed25519 public key in SPKI PEM, or cannot be read, so nothing is approved.
+ * `none`: no `approval-receipt.pub` in the working directory and no `APPROVAL_RECEIPT_KEY_FILE`, so
+ * answers are taken unsigned, as before signed receipts. `unusable`: a file that is not an Ed25519
+ * public key in SPKI PEM, cannot be read, or is named by `APPROVAL_RECEIPT_KEY_FILE` and missing, so
+ * nothing is approved.
  */
 export type ReceiptKey =
   | { readonly _tag: "none" }
@@ -47,26 +49,36 @@ const parse = (pem: string): Effect.Effect<ReceiptKey> =>
 const Missing = Schema.Struct({ code: Schema.Literal("ENOENT") });
 const isMissing = Schema.is(Missing);
 
-const load = (file: string): Effect.Effect<ReceiptKey> =>
+// A missing file means no key only where nobody named one: a file the environment names and that
+// is not there (a typo, a volume not mounted yet) refuses rather than turning the check off.
+const load = (file: string, named: boolean): Effect.Effect<ReceiptKey> =>
   Effect.tryPromise(async () => await readFile(file, "utf-8")).pipe(
     Effect.flatMap(parse),
     Effect.catchTag("UnknownError", (unreadable) =>
-      Effect.succeed(isMissing(unreadable.cause) ? NONE : UNUSABLE)
+      Effect.succeed(isMissing(unreadable.cause) && !named ? NONE : UNUSABLE)
     )
   );
 
-// Read once per process for each path the environment names: a deployment names one.
+// A key, or an unusable file, is kept for the process, per path: a deployment names one and
+// restarts its workers when it changes the key. No key is never kept, so one written later is read.
 const loaded = new Map<string, ReceiptKey>();
 
 /** The receipt key this process checks the gate's answers with, read on first use. */
 export const receiptKey: Effect.Effect<ReceiptKey> = Effect.suspend(() => {
-  const file = path.resolve(process.env[RECEIPT_KEY_ENV] ?? RECEIPT_KEY_FILE);
+  const named = process.env[RECEIPT_KEY_ENV];
+  const file = path.resolve(named ?? RECEIPT_KEY_FILE);
   const known = loaded.get(file);
   if (known !== undefined) {
     return Effect.succeed(known);
   }
-  return load(file).pipe(
-    Effect.tap((key) => Effect.sync(() => loaded.set(file, key)))
+  return load(file, named !== undefined).pipe(
+    Effect.tap((key) =>
+      Effect.sync(() => {
+        if (key._tag !== "none") {
+          loaded.set(file, key);
+        }
+      })
+    )
   );
 });
 

@@ -11,7 +11,12 @@ import { onTestFinished, test } from "vitest";
 
 import { NeedsPersonApproval, requirePersonApproval } from "../src/index.ts";
 import type { Reason } from "../src/index.ts";
-import { RECEIPT_KEY_ENV } from "../src/receipt-key.ts";
+import {
+  RECEIPT_KEY_ENV,
+  RECEIPT_KEY_FILE,
+  signedText,
+  verifies,
+} from "../src/receipt-key.ts";
 import {
   argumentsDigest,
   canonicalJson,
@@ -48,15 +53,15 @@ const pem = (key: KeyObject) =>
   key.export({ format: "pem", type: "spki" }).toString();
 
 /**
- * The receipt key's file for one test: `contents`, no file at all, or (`folder`) a folder in its
- * place, which exists and cannot be read as a file.
+ * The receipt key's file for one test, named by the environment: `contents`, (`missing`) no file at
+ * that name, or (`folder`) a folder in its place, which exists and cannot be read as a file.
  */
-const keyFile = (contents: string | undefined | { folder: true }) => {
+const keyFile = (contents: string | { missing: true } | { folder: true }) => {
   const folder = mkdtempSync(path.join(tmpdir(), "receipt-key-"));
-  const file = path.join(folder, "approval-receipt.pub");
+  const file = path.join(folder, RECEIPT_KEY_FILE);
   if (Predicate.isString(contents)) {
     writeFileSync(file, contents);
-  } else if (contents !== undefined) {
+  } else if ("folder" in contents) {
     mkdirSync(file);
   }
   process.env[RECEIPT_KEY_ENV] = file;
@@ -121,17 +126,33 @@ test("the arguments' digest matches the gate's, byte for byte", () => {
   );
 });
 
-test("floats are written as serde_json writes them", () => {
+// The gate digests what this worker sends, `JSON.stringify` of the same value, so each expected
+// form is the gate's `canonical_json` (serde_json 1.0.157 with float_roundtrip) of that text.
+test("floats are written as the gate writes what this worker sends", () => {
   const floats = json(
     '{"f": [1.5e-7, 1e21, 0.1, 1e16, -2.5e-5, 1e-5, 1e-6, 1.2345678901234567e19, 5e-324, 123456789012.25, 2.0, -0.0]}'
   );
   assert.equal(
     canonicalJson(floats),
-    '{"f":[1.5e-7,1e+21,0.1,1e+16,-0.000025,0.00001,1e-6,1.2345678901234567e+19,5e-324,123456789012.25,2,0]}'
+    '{"f":[1.5e-7,1e+21,0.1,10000000000000000,-0.000025,0.00001,1e-6,12345678901234567000,5e-324,123456789012.25,2,0]}'
   );
   assert.equal(
     argumentsDigest(floats),
-    "sha256:1f0c5a4bba6f29259fb8cb8f81986ed851d2abbc83e7fe8e8937a0465791ea5c"
+    "sha256:7397e51e8a98c201a6da2f39222dc75ad53f8e640af6893c269d35399d951bb9"
+  );
+});
+
+test("an integer past 2^53 is written as the digits it is sent as while they fit 64 bits", () => {
+  const integers = json(
+    '{"id": 10000000000000000, "u": 18446744073709551615, "n": -9223372036854775808, "s": 9007199254740993, "t": 9007199254740994}'
+  );
+  assert.equal(
+    canonicalJson(integers),
+    '{"id":10000000000000000,"n":-9.223372036854776e+18,"s":9007199254740992,"t":9007199254740994,"u":1.8446744073709552e+19}'
+  );
+  assert.equal(
+    argumentsDigest(integers),
+    "sha256:dd370658da5e76a866b80c2d725db566f1d5b8740349801b3592967bdfa65a83"
   );
 });
 
@@ -225,7 +246,8 @@ test("with a key file, a refusal needs no signature and keeps its own reason", a
 });
 
 test("without a key file, an unsigned approval is taken, and the event says there was no key", async () => {
-  keyFile(undefined);
+  // No file named, and none in the working directory, the package's folder.
+  Reflect.deleteProperty(process.env, RECEIPT_KEY_ENV);
   allowed();
   gate.signing = undefined;
   const { placedNow, receiptKey, result } = await placeMilk();
@@ -234,9 +256,34 @@ test("without a key file, an unsigned approval is taken, and the event says ther
   assert.equal(receiptKey, "none");
 });
 
+test("no key is not kept: a key written later, where the worker looks, is read on the next approval", async () => {
+  Reflect.deleteProperty(process.env, RECEIPT_KEY_ENV);
+  const folder = mkdtempSync(path.join(tmpdir(), "receipt-cwd-"));
+  const home = process.cwd();
+  process.chdir(folder);
+  onTestFinished(() => {
+    process.chdir(home);
+    rmSync(folder, { force: true, recursive: true });
+  });
+  allowed();
+  gate.signing = undefined;
+  const before = await placeMilk();
+  assert.equal(before.receiptKey, "none");
+  writeFileSync(path.join(folder, RECEIPT_KEY_FILE), pem(gateKey.publicKey));
+  allowed();
+  gate.signing = undefined;
+  const unsigned = await placeMilk();
+  assert.equal(unsigned.reason, "receipt_unsigned");
+  allowed();
+  const signed = await placeMilk();
+  assert.ok(signed.result._tag === "Success", JSON.stringify(signed.result));
+  assert.equal(signed.receiptKey, "signed");
+});
+
 for (const [what, contents] of [
   ["text that is no key", "not a key\n"],
   ["nothing readable (a folder)", { folder: true }],
+  ["nothing: the file it names is not there", { missing: true }],
   [
     "an RSA public key",
     pem(generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey),
@@ -269,27 +316,35 @@ test("a receipt the gate signed verifies here, rebuilt from this package's own v
     digest,
     "sha256:7c56e729164a8d612635682801cc7c48cbc87bb7684483b483d4d329c68de502"
   );
-  const text = canonicalJson({
-    approved: true,
-    arguments_digest: digest,
+  const signed = {
+    arguments: { amount: 10, to: "a" },
     consumed_at: 1_765_400_000_000,
     function_id: "pay::send",
-    namespace: null,
+    namespace: undefined,
     nonce: "n0nce_fixture-0123456789",
     session_id: "s_1",
-    v: 1,
-  });
+  };
+  const text = signedText(signed);
   assert.equal(
     text,
     '{"approved":true,"arguments_digest":"sha256:7c56e729164a8d612635682801cc7c48cbc87bb7684483b483d4d329c68de502","consumed_at":1765400000000,"function_id":"pay::send","namespace":null,"nonce":"n0nce_fixture-0123456789","session_id":"s_1","v":1}'
   );
-  const signature = Buffer.from(
-    "4rW8DG0FZT/jpxJf21DoG91KAzPRliHcVe6AKie8sO4VL8D6e2iJsHNiD/pVmU8hYUUdWbeYqaZZiuc4Vrc2CA==",
-    "base64"
-  );
-  assert.equal(verify(null, Buffer.from(text), publicKey, signature), true);
+  const signature =
+    "4rW8DG0FZT/jpxJf21DoG91KAzPRliHcVe6AKie8sO4VL8D6e2iJsHNiD/pVmU8hYUUdWbeYqaZZiuc4Vrc2CA==";
   assert.equal(
-    verify(null, Buffer.from(text.replace("s_1", "s_2")), publicKey, signature),
+    verify(
+      null,
+      Buffer.from(text),
+      publicKey,
+      Buffer.from(signature, "base64")
+    ),
+    true
+  );
+  assert.equal(Effect.runSync(verifies(publicKey, signed, signature)), true);
+  assert.equal(
+    Effect.runSync(
+      verifies(publicKey, { ...signed, session_id: "s_2" }, signature)
+    ),
     false
   );
 });

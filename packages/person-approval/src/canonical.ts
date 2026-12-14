@@ -9,6 +9,10 @@ import type * as Schema from "effect/Schema";
 /** The key the engine adds to every object payload it delivers; the gate leaves it out. */
 const ENGINE_CALLER_KEY = "_caller_worker_id";
 const EXACT_INTEGER_LIMIT = 2 ** 53;
+/** serde_json reads integer digits from -2^63 to 2^64 - 1 as an integer and writes them back as such. */
+const SMALLEST_INTEGER = -(2n ** 63n);
+const LARGEST_INTEGER = 2n ** 64n - 1n;
+const PLAIN_INTEGER = /^-?\d+$/u;
 /** serde_json (ryu) writes a number with more integer digits than this in exponent form. */
 const PLAIN_DIGITS = 16;
 /** ...and one whose first digit sits further right of the point than this in exponent form. */
@@ -58,18 +62,27 @@ const number = (value: number): string => {
   if (Number.isInteger(value) && Math.abs(value) <= EXACT_INTEGER_LIMIT) {
     return String(value === 0 ? 0 : value);
   }
+  // A larger integral value is sent as the plain digits `String` gives (`JSON.stringify` writes the
+  // same), which the gate reads as an i64 or u64 and writes back unchanged while they fit one.
+  const digits = String(value);
+  if (PLAIN_INTEGER.test(digits)) {
+    const integer = BigInt(digits);
+    if (integer >= SMALLEST_INTEGER && integer <= LARGEST_INTEGER) {
+      return digits;
+    }
+  }
   return float(value);
 };
 
 /**
  * The gate's canonical JSON: keys sorted by UTF-8 bytes, no whitespace, strings escaped as
  * serde_json escapes them (`JSON.stringify` escapes the same characters the same way), an integral
- * number within ±2^53 as an integer and every other number in serde_json's layout.
+ * number within ±2^53 as an integer, a larger one as the digits it is sent as while they fit a 64-bit
+ * integer, and every other number in serde_json's layout.
  *
- * It reads a parsed value, so an integer past 2^53 has already lost its last digits to JavaScript
- * and is written as a float: the gate, which reads it exactly, writes other bytes, and the digest
- * or signature over it fails, which refuses the call. A string holding a lone surrogate fails the
- * same way.
+ * The gate digests the arguments as the worker sent them, which is this value serialized, so the two
+ * agree. A string holding a lone surrogate cannot reach the gate (serde_json refuses it), and its
+ * digest fails, which refuses the call.
  */
 export const canonicalJson = (value: Schema.Json): string => {
   if (value === null) {
