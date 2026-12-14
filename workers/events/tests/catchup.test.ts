@@ -3,7 +3,13 @@
 import assert from "node:assert/strict";
 
 import { Effect, Layer, PubSub, Schema, Stream } from "effect";
-import { defineFunction, implement, serve, testLayer } from "iii-effect";
+import {
+  defineFunction,
+  forceKeyGuard,
+  implement,
+  serve,
+  testLayer,
+} from "iii-effect";
 import { test } from "vitest";
 
 import { Recorder, recorder } from "../src/recorder.ts";
@@ -23,13 +29,33 @@ const logsList = defineFunction({
   input: Schema.Struct({ limit: Schema.Int }),
   output: Schema.Struct({ logs: Schema.Array(Schema.Unknown) }),
 });
+// The key guard on, as on a runtime that fails iii-effect's key self-test.
+forceKeyGuard();
+
+// The engine answers the whole observer: its filters keep the keys the recorder wrote, one with
+// a backslash (recorder.ts), which a runtime that fails iii-effect's key self-test checks.
 const observerGet = defineFunction({
   description: "One observer, with what the engine dropped for it.",
   id: "engine::observers::get",
   input: Schema.Struct({ id: Schema.String }),
-  output: Schema.Struct({
-    dropped: Schema.Record(Schema.String, Schema.Int),
-  }),
+  output: Schema.Json,
+});
+const observerAnswer = (dropped: Record<string, number>) => ({
+  capture: ["input"],
+  created_at_ms: NOON,
+  dropped,
+  filters: {
+    $and: [{ "input.attributes.evlog\\.wide_event": { $eq: true } }],
+  },
+  fires: 0,
+  fires_on: ["success"],
+  function_id: "observability::on-log",
+  id: "events",
+  max_in_flight: 64,
+  namespace: "default",
+  state: "active",
+  target: { function_id: "events::record", namespace: "default" },
+  worker: { worker_id: "w-1", worker_name: "events" },
 });
 
 const wide = (n: number) => logRecord({ n, spanId: `s${n}` }, NOON - n * 1000);
@@ -64,7 +90,7 @@ test("the recorder reads the engine's logs at its start and again when the conne
               })
             ),
             implement(observerGet, () =>
-              Effect.sync(() => ({ dropped: engine.dropped }))
+              Effect.sync(() => observerAnswer(engine.dropped))
             )
           )
         ),
@@ -145,7 +171,7 @@ test("when the engine reports drops for the observer, the recorder reads its log
                 })
               ),
               implement(observerGet, () =>
-                Effect.succeed({ dropped: { INACTIVE: 4, OVERFLOW: 12 } })
+                Effect.succeed(observerAnswer({ INACTIVE: 4, OVERFLOW: 12 }))
               )
             )
           ),

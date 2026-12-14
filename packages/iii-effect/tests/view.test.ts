@@ -142,7 +142,7 @@ test("a view, a visibility, a read-only and an internal mark become the function
   );
   assert.deepEqual(
     metadata("test::plain"),
-    keysGuarded ? { keys_guarded: true } : undefined
+    keysGuarded() ? { keys_guarded: true } : undefined
   );
   assert.deepEqual(metadata("test::hook"), guarded({ internal: true }));
   assert.deepEqual(

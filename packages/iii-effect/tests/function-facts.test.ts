@@ -49,7 +49,7 @@ const registered = async () => {
 test("a function fact set before serve is on every function's metadata, beside what the function says", async () => {
   assert.deepEqual(
     await registered(),
-    keysGuarded ? { keys_guarded: true } : undefined
+    keysGuarded() ? { keys_guarded: true } : undefined
   );
   setFunctionFact("receipt_key", "signed");
   assert.deepEqual(await registered(), guarded({ receipt_key: "signed" }));

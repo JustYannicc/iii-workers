@@ -16,4 +16,4 @@ export const at = (value: unknown, dotted: string): unknown => {
  * runtime that fails iii-effect's key self-test.
  */
 export const guarded = <M extends object>(metadata: M) =>
-  keysGuarded ? { ...metadata, keys_guarded: true } : metadata;
+  keysGuarded() ? { ...metadata, keys_guarded: true } : metadata;

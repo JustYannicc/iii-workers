@@ -141,7 +141,7 @@ const connection = (options: WorkerOptions) =>
       // engine that is away never keeps the worker from starting. The gate gives a notice when
       // it gives up on an open connection; one the engine has not taken is noticed here, unless
       // the engine refused the worker outright, which the watch below reports.
-      if (keysGuarded) {
+      if (keysGuarded()) {
         yield* Effect.logWarning(
           `${options.name}: Node ${process.version} fails iii-effect's key self-test, so a payload whose object key cannot be read reliably on this runtime is refused`
         );

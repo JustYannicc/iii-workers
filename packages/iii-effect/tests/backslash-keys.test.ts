@@ -92,7 +92,7 @@ const refusal = <A, E>(exit: Exit.Exit<A, E>) => {
 };
 
 test("the self-test's answer is reported, so a run that never refuses is visible", () => {
-  console.info(`${process.version}: keys guarded: ${keysGuarded}`);
+  console.info(`${process.version}: keys guarded: ${keysGuarded()}`);
 });
 
 for (const key of ["\t", "\n", '"', "a\n"]) {
@@ -100,7 +100,7 @@ for (const key of ["\t", "\n", '"', "a\n"]) {
     kept.length = 0;
     const { read, sent } = readAsTheSelfTest(key, "x");
     const exit = await run(call(keep, read));
-    if (keysGuarded && JSON.stringify(read) !== JSON.stringify(sent)) {
+    if (keysGuarded() && JSON.stringify(read) !== JSON.stringify(sent)) {
       assert.equal(refusal(exit).code, "invalid_input");
       assert.deepEqual(kept, [], "the handler ran");
       return;
@@ -118,7 +118,7 @@ test("a key with a backslash in it, at any depth, is refused only on a runtime t
   const deep = await run(
     call(take, { data: [1, { a: [{ b: { "x\\t": null } }] }] })
   );
-  if (keysGuarded) {
+  if (keysGuarded()) {
     const failed = refusal(flat);
     assert.equal(failed.code, "invalid_input");
     assert.match(failed.message, / at \/\{0\}\/\{1\}:/u);
@@ -140,7 +140,7 @@ test("a backslash in a value is no key, and goes through on any runtime", async 
 
 test('a call result with the key "\\t": refused on a runtime that fails the self-test, else exactly as answered', async () => {
   const exit = await run(call(answer, { key: "\t" }));
-  if (keysGuarded) {
+  if (keysGuarded()) {
     assert.equal(refusal(exit).code, "invalid_output");
     return;
   }

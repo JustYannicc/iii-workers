@@ -80,7 +80,7 @@ for (const key of ["\t", "\n", '"']) {
     const { read, sent } = readAsTheSelfTest(key);
     gate.allow(order, sent, "s_1");
     const result = await place(read);
-    if (keysGuarded && JSON.stringify(read) !== JSON.stringify(sent)) {
+    if (keysGuarded() && JSON.stringify(read) !== JSON.stringify(sent)) {
       assert.ok(result._tag === "Failure", "placed");
       assert.ok(result.failure instanceof CallFailed, String(result.failure));
       assert.equal(result.failure.code, "invalid_input");
