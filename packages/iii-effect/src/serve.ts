@@ -5,6 +5,7 @@ import type { Scope } from "effect";
 import type { RequestLogger } from "evlog";
 import { EvlogLogger, set } from "evlog/effect";
 
+import { keysGuarded } from "./backslash-keys.ts";
 import { appOnlyGuard } from "./caller.ts";
 import { registration } from "./contract.ts";
 import type { AnySpec, FunctionSpec } from "./contract.ts";
@@ -35,6 +36,13 @@ import {
 } from "./view.ts";
 import { asUnit, asWideEvent } from "./wide-event.ts";
 import { decodeInput, encodeOutput, wireError } from "./wire.ts";
+
+// On a runtime that fails the key self-test every function says so in its metadata, so a
+// listing of the engine's functions shows which workers run guarded.
+const withKeyGuard = (
+  metadata: Record<string, unknown> | undefined
+): Record<string, unknown> | undefined =>
+  keysGuarded ? { ...metadata, keys_guarded: true } : metadata;
 
 /** Runs after the input decoded and before the handler: may refuse the call by failing. */
 export type Guard = (
@@ -309,9 +317,11 @@ export function serve(
           handle(servable),
           registration(
             servable.spec,
-            servable === reader
-              ? { internal: true }
-              : viewMetadata(servable.spec, worker.name)
+            withKeyGuard(
+              servable === reader
+                ? { internal: true }
+                : viewMetadata(servable.spec, worker.name)
+            )
           )
         );
       }

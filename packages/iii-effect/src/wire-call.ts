@@ -2,9 +2,15 @@
 // why): reading the envelope a callee's failure arrives in, and encoding input and decoding output
 // with the callee's contract. It needs no Node, so a page in a browser calls functions with it.
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
+import {
+  KEY_NOT_READABLE,
+  payloadJson,
+  unreadableKey,
+} from "./backslash-keys.ts";
 import type { FunctionSpec } from "./contract.ts";
 import { CallFailed } from "./failures.ts";
 import { isRecord } from "./is-record.ts";
@@ -126,12 +132,25 @@ export const encodeInput = <I>(
     )
   );
 
-/** Decode a call's result; a result that breaks the callee's output schema fails the call. */
+/**
+ * Decode a call's result; a result that breaks the callee's output schema fails the call, as does
+ * one whose object key cannot be read reliably on this runtime (backslash-keys.ts).
+ */
 export const decodeOutput = <O>(
   spec: FunctionSpec<unknown, O, unknown>,
   value: unknown
-) =>
-  Schema.decodeUnknownEffect(spec.json.output)(value).pipe(
+): Effect.Effect<O, CallFailed> => {
+  const unreadable = unreadableKey(payloadJson(value));
+  if (Option.isSome(unreadable)) {
+    return Effect.fail(
+      new CallFailed({
+        code: "invalid_output",
+        functionId: spec.id,
+        message: `${spec.id} result at ${unreadable.value || "/"}: ${KEY_NOT_READABLE}`,
+      })
+    );
+  }
+  return Schema.decodeUnknownEffect(spec.json.output)(value).pipe(
     Effect.mapError(
       (issue) =>
         new CallFailed({
@@ -141,3 +160,4 @@ export const decodeOutput = <O>(
         })
     )
   );
+};

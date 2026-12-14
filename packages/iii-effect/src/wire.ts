@@ -7,6 +7,11 @@
 // (the caller's half, which needs no Node) are the whole of it.
 import { Cause, Data, Effect, Option, Schema } from "effect";
 
+import {
+  KEY_NOT_READABLE,
+  payloadJson,
+  unreadableKey,
+} from "./backslash-keys.ts";
 import type { AnySpec, FunctionSpec } from "./contract.ts";
 import { messageOf, nameOf, stackOf } from "./errors.ts";
 import { cleanPaths } from "./host-paths.ts";
@@ -129,16 +134,28 @@ export const wireError = (
   return wireDefect(Cause.squash(cause));
 };
 
-/** Decode a payload as the spec's input, failing with `InvalidInput`. */
+/**
+ * Decode a payload as the spec's input, failing with `InvalidInput`. A payload whose object key
+ * cannot be read reliably on this runtime fails too, before its schema is read (backslash-keys.ts).
+ */
 export const decodeInput = <I>(
   spec: FunctionSpec<I, unknown, unknown>,
   payload: unknown
-) =>
-  Schema.decodeUnknownEffect(spec.json.input)(payload).pipe(
+): Effect.Effect<I, InvalidInput> => {
+  const unreadable = unreadableKey(payloadJson(payload));
+  if (Option.isSome(unreadable)) {
+    return Effect.fail(
+      new InvalidInput({
+        message: `${spec.id} input at ${unreadable.value || "/"}: ${KEY_NOT_READABLE}`,
+      })
+    );
+  }
+  return Schema.decodeUnknownEffect(spec.json.input)(payload).pipe(
     Effect.mapError(
       (issue) => new InvalidInput({ message: invalidInput(spec.id, issue) })
     )
   );
+};
 
 /** Encode a handler's result for the wire; a result that breaks the output schema is a defect. */
 export const encodeOutput = <O>(

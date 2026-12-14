@@ -27,6 +27,7 @@ import { fromClient } from "../src/sdk-client.ts";
 import { IIIWorker as Worker } from "../src/service.ts";
 import type { ViewWindow } from "../src/view-client.ts";
 import { withViewClient } from "../src/view.ts";
+import { withoutKeyGuard } from "./events.ts";
 import { fakeSdk } from "./fake-sdk.ts";
 
 const field = (value: unknown, key: string): unknown =>
@@ -122,7 +123,8 @@ test("a view, a visibility, a read-only and an internal mark become the function
     echo(hook),
     echo(spends)
   );
-  const metadata = (id: string) => field(seen.get(id), "metadata");
+  const metadata = (id: string) =>
+    withoutKeyGuard(field(seen.get(id), "metadata"));
   assert.deepEqual(metadata("test::show"), {
     read_only: true,
     ui: {
