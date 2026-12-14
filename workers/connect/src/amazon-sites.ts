@@ -3,7 +3,8 @@
 // names one as `site`; anything not on the list, the description's now and the account's when it
 // was connected, is refused before the token is added.
 import type { AccountRecord } from "./accounts.ts";
-import { MOST_AMAZON_SITES } from "./contracts.ts";
+import { isLoopbackHttp } from "./addresses.ts";
+import { isAmazonDomain, MOST_AMAZON_SITES } from "./contracts.ts";
 import type { AmazonService, Service } from "./contracts.ts";
 import { isOwn } from "./sites.ts";
 import type { Place } from "./sites.ts";
@@ -17,9 +18,27 @@ const NUMERIC = /^[0-9.]+$/u;
 const LOOPBACK = /^(?:127\.0\.0\.1|localhost):[1-9][0-9]{0,4}$/u;
 const LONGEST_HOST = 253;
 
-/** Whether a store may be listed: a public host name in lowercase, or this machine with a port. */
+/**
+ * The stand-in of Amazon's device API a proof on this machine runs against: CONNECT_AMAZON_API_URL,
+ * the host's choice and never a caller's, taken only as plain HTTP to this machine. While it is
+ * set, a description may list stores on this machine too; unset, only HTTPS host names.
+ */
+export const amazonStandIn = (): string | undefined => {
+  const given = process.env.CONNECT_AMAZON_API_URL;
+  return given !== undefined && URL.canParse(given) && isLoopbackHttp(given)
+    ? new URL(given).origin
+    : undefined;
+};
+
+/** Whether a store is this machine with a port, which only a proof's stand-in mode takes. */
+const onThisMachine = (site: string): boolean => LOOPBACK.test(site);
+
+/**
+ * Whether a store may be listed: a public host name in lowercase, or, in a proof's stand-in mode,
+ * this machine with a port.
+ */
 const isStoreHost = (site: string): boolean =>
-  LOOPBACK.test(site) ||
+  (onThisMachine(site) && amazonStandIn() !== undefined) ||
   (site.length <= LONGEST_HOST &&
     site.includes(".") &&
     !NUMERIC.test(site) &&
@@ -30,13 +49,8 @@ const isStoreHost = (site: string): boolean =>
 export const storeOrigin = (site: string): string =>
   LOOPBACK.test(site) ? `http://${site}` : `https://${site}`;
 
-/** Why an Amazon device description cannot be taken, if it cannot. */
-export const whyNotAmazon = (service: Service): string | undefined => {
-  const { api, auth } = service;
-  if (auth.type !== "amazon_device") {
-    return undefined;
-  }
-  const { sites } = auth;
+/** Why the stores and the base a description names cannot be taken, if they cannot. */
+const whyNotStores = (service: Service, sites: readonly string[]) => {
   if (sites.length === 0 || sites.length > MOST_AMAZON_SITES) {
     return `auth.sites lists the stores requests go to: 1 to ${MOST_AMAZON_SITES} hosts`;
   }
@@ -48,13 +62,49 @@ export const whyNotAmazon = (service: Service): string | undefined => {
   if (twice !== undefined) {
     return `auth.sites names ${twice} twice`;
   }
-  const base = URL.canParse(api.base_url) ? new URL(api.base_url) : undefined;
-  if (
-    base === undefined ||
-    base.pathname !== "/" ||
-    !sites.some((site) => storeOrigin(site) === base.origin)
-  ) {
-    return "api.base_url is the store a request naming no site goes to: one of auth.sites, as https://<site>";
+  const base = URL.canParse(service.api.base_url)
+    ? new URL(service.api.base_url)
+    : undefined;
+  const isStore =
+    base !== undefined &&
+    base.pathname === "/" &&
+    sites.some((site) => storeOrigin(site) === base.origin);
+  return isStore
+    ? undefined
+    : "api.base_url is the store a request naming no site goes to: one of auth.sites, as https://<site>";
+};
+
+/** Why the rest of a description cannot sit beside an Amazon device sign-in, if it cannot. */
+const whyNotBeside = (service: Service) => {
+  const { api } = service;
+  if (service.site !== undefined) {
+    return "an Amazon device sign-in lists its stores in auth.sites; it takes no site";
+  }
+  if (service.identity !== undefined) {
+    return "an Amazon device sign-in is named by Amazon's customer; it takes no identity";
+  }
+  if ((api.inputs?.length ?? 0) > 0 || (api.captures?.length ?? 0) > 0) {
+    return "an Amazon device sign-in takes no api.inputs or api.captures: its requests go to stores whose paths an input is not bound to";
+  }
+  return service.suite !== undefined || service.deliver !== undefined
+    ? "an Amazon device sign-in is a suite of its own and is delivered to no worker"
+    : undefined;
+};
+
+/** Why an Amazon device description cannot be taken, if it cannot. */
+export const whyNotAmazon = (service: Service): string | undefined => {
+  const { auth } = service;
+  if (auth.type !== "amazon_device") {
+    return undefined;
+  }
+  // The refresh token goes to api.<domain>: one of Amazon's own marketplaces, never a pattern.
+  const domain = auth.domain ?? "amazon.com";
+  if (!isAmazonDomain(domain)) {
+    return `auth.domain ${domain} is not one of Amazon's marketplaces, such as amazon.com or amazon.de`;
+  }
+  const stores = whyNotStores(service, auth.sites);
+  if (stores !== undefined) {
+    return stores;
   }
   if (!/^[A-Za-z0-9-]{1,64}$/u.test(auth.header)) {
     return `auth.header ${auth.header} is not a header name`;
@@ -66,15 +116,7 @@ export const whyNotAmazon = (service: Service): string | undefined => {
   ) {
     return `${auth.header} cannot carry a token`;
   }
-  if (service.site !== undefined) {
-    return "an Amazon device sign-in lists its stores in auth.sites; it takes no site";
-  }
-  if (service.identity !== undefined) {
-    return "an Amazon device sign-in is named by Amazon's customer; it takes no identity";
-  }
-  return service.suite !== undefined || service.deliver !== undefined
-    ? "an Amazon device sign-in is a suite of its own and is delivered to no worker"
-    : undefined;
+  return whyNotBeside(service);
 };
 
 /**
@@ -95,6 +137,12 @@ export const storeFor = (
     return {
       ok: false,
       reason: `${service.name} sends requests only to ${service.auth.sites.join(", ")}; ${site} is not one of them`,
+    };
+  }
+  if (onThisMachine(site) && amazonStandIn() === undefined) {
+    return {
+      ok: false,
+      reason: `${site} is on this machine, which a store is only in a proof against a stand-in`,
     };
   }
   const origin = storeOrigin(site);
