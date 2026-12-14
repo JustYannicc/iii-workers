@@ -203,8 +203,9 @@ export const onNewBook = defineFunction({
   id: "audiobook-feed::on-new-book",
   input: Schema.Struct({ input: Purchase }),
   output: Schema.Struct({ started: Schema.Boolean }),
-  // Not private: the engine refuses to deliver an observation to a private function. Agents are
-  // denied it in iii-permissions.yaml.
+  // Not private: the engine refuses to deliver an observation to a private function. Its handler
+  // acts only on an activation of the feed's own observer (src/books.ts), so a direct call copies
+  // nothing; denying it to agents is a second lock.
 });
 
 const feedInput = Schema.Struct({

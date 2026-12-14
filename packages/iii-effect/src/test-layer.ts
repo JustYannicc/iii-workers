@@ -1,6 +1,6 @@
 // A worker without an engine, for tests: functions served on it are called in memory, with the
 // same failure path, wide events, caller and trace as on a real engine.
-import { Duration, Effect, Layer, Option, Stream } from "effect";
+import { Duration, Effect, Layer, Option, Schema, Stream } from "effect";
 import type { WideEvent } from "evlog";
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
 
@@ -15,6 +15,19 @@ import type {
   Request,
 } from "./service.ts";
 import { memoryState } from "./state.ts";
+
+/**
+ * In tests only: a call whose metadata names `__test_observer` arrives as an activation of that
+ * observer, as the engine's would (a cron tick, an observed event), so a test can tell a handler
+ * that acts only on the engine's delivery from one called directly. On an engine only the engine
+ * sets an invocation's observer.
+ */
+const TestObserver = Schema.Struct({ __test_observer: Schema.String });
+const observerOf = (metadata: Request["metadata"]) =>
+  Schema.decodeUnknownOption(TestObserver)(metadata).pipe(
+    Option.map((named) => named.__test_observer),
+    Option.getOrUndefined
+  );
 
 export interface TestLayerOptions {
   /** The worker's name; `test-worker` when absent. */
@@ -147,6 +160,7 @@ const inMemory = (options: TestLayerOptions) =>
             functionId: request.functionId,
             invocationId: `test-${invocations}`,
             metadata: request.metadata,
+            observer: observerOf(request.metadata),
             within: undefined,
           },
           parent: span.pipe(

@@ -3,9 +3,9 @@
 // and raise an event per change. The first check of an account only records what is there, so
 // turning the worker on raises nothing for books bought long ago. A raise that fails stays due in
 // that record and is raised again at the next check (src/raises.ts says how far).
-import { Effect, Result, Schema } from "effect";
+import { Clock, Effect, Result, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
-import { EvlogLogger, implement, raise } from "iii-effect";
+import { CurrentInvocation, EvlogLogger, implement, raise } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 
@@ -223,11 +223,19 @@ export const watch = schedule(
       "Checks the watched Audible accounts for new books, released pre-orders and wishlist sales, and raises audible::on-purchase, on-preorder-arrived and on-wishlist-sale.",
     id: "audible::watch",
   },
-  ({ manual }) =>
+  () =>
     Effect.gen(function* tick() {
       const log = yield* EvlogLogger;
+      // Only a tick the engine delivered runs the check: its invocation names the cron observer,
+      // which no caller can. A direct call (an agent's included, with a tick of its own making)
+      // does nothing, since a check raises audible::on-purchase, and that starts copies.
+      const invocation = yield* CurrentInvocation;
+      if (invocation?.observer === undefined) {
+        log.set({ audible: { skipped: "not a tick the engine delivered" } });
+        return;
+      }
       const { checkEveryMinutes, watchAccounts } = yield* settings.get;
-      if (checkEveryMinutes === 0 && !manual) {
+      if (checkEveryMinutes === 0) {
         log.set({ audible: { skipped: "off" } });
         return;
       }
@@ -237,16 +245,16 @@ export const watch = schedule(
         last === undefined
           ? 0
           : Date.parse(Schema.decodeUnknownSync(CheckedJson)(last).checked_at);
-      if (
-        !manual &&
-        Date.now() - lastAt < checkEveryMinutes * 60_000 - 30_000
-      ) {
+      const nowAt = yield* Clock.currentTimeMillis;
+      if (nowAt - lastAt < checkEveryMinutes * 60_000 - 30_000) {
         log.set({ audible: { skipped: "not due" } });
         return;
       }
       yield* store.set(
         "checked",
-        Schema.encodeSync(CheckedJson)({ checked_at: new Date().toISOString() })
+        Schema.encodeSync(CheckedJson)({
+          checked_at: new Date(nowAt).toISOString(),
+        })
       );
       const names = watchAccounts.length === 0 ? [""] : watchAccounts;
       // One account failing (signed out, Audible away) is its own wide event's business; the
