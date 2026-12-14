@@ -35,6 +35,13 @@ const parse = (reference: string) => {
     : Effect.succeed({ item, vault });
 };
 
+/** How long the vault a name resolved to is remembered, so a put does not list vaults each time. */
+export const VAULT_REMEMBERED_MS = 10 * 60_000;
+const vaultFound = new WeakMap<
+  object,
+  { readonly at: number; readonly name: string; readonly vault: Vault }
+>();
+
 /** The vault the `vault` setting names: by id, else by its one exact name. */
 const vaultNamed = (wanted: string) =>
   Effect.gen(function* resolveVault() {
@@ -42,6 +49,23 @@ const vaultNamed = (wanted: string) =>
     if (name === "") {
       return yield* new Refused({ problem: "vault_not_set" });
     }
+    const store = yield* OnePassword;
+    const known = vaultFound.get(store);
+    if (
+      known !== undefined &&
+      known.name === name &&
+      Date.now() - known.at < VAULT_REMEMBERED_MS
+    ) {
+      return known.vault;
+    }
+    const found = yield* listedVault(name);
+    vaultFound.set(store, { at: Date.now(), name, vault: found });
+    return found;
+  });
+
+/** The vault named `name` among those the service account sees. */
+const listedVault = (name: string) =>
+  Effect.gen(function* listVaults() {
     const store = yield* OnePassword;
     const vaults = yield* store.vaults.pipe(
       Effect.mapError(refusedBy("vault_not_found"))
@@ -59,6 +83,19 @@ const vaultNamed = (wanted: string) =>
       return yield* new Refused({ problem: "vault_ambiguous" });
     }
     return only satisfies Vault;
+  });
+
+/**
+ * Refuses a reference into any vault but the one the `vault` setting names: a reference that
+ * reached another vault the service account sees would read or delete an item there.
+ */
+const inConfiguredVault = (vaultId: string) =>
+  Effect.gen(function* sameVault() {
+    const { vault: wanted } = yield* settings.get;
+    const configured = yield* vaultNamed(wanted);
+    if (configured.id !== vaultId) {
+      return yield* new Refused({ problem: "reference_invalid" });
+    }
   });
 
 /** The item at the reference, when it is one this worker created; anything else is not found. */
@@ -100,6 +137,12 @@ const answer = <A, R>(
       Effect.gen(function* refuse() {
         const [code, message] = PROBLEMS[problem];
         const log = yield* EvlogLogger;
+        // A token 1Password refuses now: what status and the vault lookup kept is no longer true.
+        if (problem === "auth_failed") {
+          const store = yield* OnePassword;
+          recentStatus.delete(store);
+          vaultFound.delete(store);
+        }
         log.set({ secret: { code } });
         if (cause !== undefined) {
           log.set({ onepassword: { cause } });
@@ -137,6 +180,8 @@ export const getLive = implement(get, (input) =>
     Effect.gen(function* read() {
       const at = yield* parse(input.reference);
       const found = yield* ownItem(at.vault, at.item);
+      // Read, but answered only from the configured vault.
+      yield* inConfiguredVault(at.vault);
       const value = yield* Option.match(found.value, {
         onNone: () => Effect.fail(new Refused({ problem: "value_missing" })),
         onSome: Effect.succeed,
@@ -163,6 +208,10 @@ export const removeLive = implement(remove, (input) =>
           () => Effect.succeed(false)
         )
       );
+      // Deleted only in the configured vault.
+      if (owned) {
+        yield* inConfiguredVault(at.vault);
+      }
       const deleted = owned
         ? yield* op.remove(at.vault, at.item).pipe(
             Effect.as(true),
@@ -212,7 +261,7 @@ export const statusLive = implement(status, () =>
     const { vault: wanted } = yield* settings.get;
     const vault = wanted.trim() !== "";
     const tokenState = store.token();
-    const key = `${tokenState}|${wanted.trim()}`;
+    const key = `${tokenState}|${store.tokenTag()}|${wanted.trim()}`;
     const cached = recentStatus.get(store);
     const fresh =
       cached !== undefined &&

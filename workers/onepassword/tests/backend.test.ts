@@ -484,3 +484,83 @@ test("the backend functions are registered unobservable and unlisted; status is 
   }
   assert.equal(status.observable, undefined);
 });
+
+test("a reference into another vault is neither read nor deleted", async () => {
+  const vaults = [
+    { id: "v1", title: "Secrets" },
+    { id: "v2", title: "Other" },
+  ];
+  const { items, port } = standIn(vaults);
+  items.set("i1", { tags: [TAG], title: "A", value: VALUE, vaultId: "v2" });
+  const { result } = await run(
+    Effect.gen(function* elsewhere() {
+      const read = yield* call(get, {
+        _caller_worker_id: SECRETS,
+        name: "A",
+        reference: "v2/i1",
+      });
+      const dropped = yield* call(remove, {
+        _caller_worker_id: SECRETS,
+        name: "A",
+        reference: "v2/i1",
+      });
+      return { dropped, read };
+    }),
+    { port, vault: "Secrets" }
+  );
+  const answers = success(result);
+  assert.ok("error" in answers.read);
+  assert.equal(answers.read.error.code, "REFERENCE_INVALID");
+  assert.equal(JSON.stringify(answers).includes(VALUE), false);
+  assert.ok("error" in answers.dropped);
+  assert.equal(items.get("i1")?.value, VALUE, "the item is still there");
+});
+
+test("the vault is looked up once, not at every put", async () => {
+  const { port, state } = standIn();
+  const { result } = await run(
+    Effect.gen(function* twoPuts() {
+      yield* call(put, { _caller_worker_id: SECRETS, name: "A", value: VALUE });
+      const afterFirst = state.calls;
+      yield* call(put, { _caller_worker_id: SECRETS, name: "B", value: VALUE });
+      return state.calls - afterFirst;
+    }),
+    { port }
+  );
+  assert.equal(success(result), 1, "the second put only creates");
+});
+
+test("a token 1Password refuses is not answered from what status remembered", async () => {
+  const { port, state } = standIn();
+  const { result } = await run(
+    Effect.gen(function* refusedLater() {
+      const first = yield* call(status, {});
+      state.fail = new Error("invalid service account token");
+      yield* call(get, {
+        _caller_worker_id: SECRETS,
+        name: "A",
+        reference: "v1/i1",
+      });
+      const second = yield* call(status, {});
+      return { first, second };
+    }),
+    { port }
+  );
+  const answers = success(result);
+  assert.equal(answers.first.reason, "ok");
+  assert.equal(answers.second.reason, "auth_failed");
+});
+
+test("1Password's request limit is answered as such", async () => {
+  const { port, state } = standIn();
+  state.fail = new Error(
+    "(429) Too Many Requests: You've reached the maximum number of this type of requests this service account is allowed to make"
+  );
+  const { result } = await run(
+    call(get, { _caller_worker_id: SECRETS, name: "A", reference: "v1/i1" }),
+    { port }
+  );
+  const answer = success(result);
+  assert.ok("error" in answer);
+  assert.equal(answer.error.code, "RATE_LIMITED");
+});

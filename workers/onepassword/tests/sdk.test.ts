@@ -1,7 +1,13 @@
 // What the port asks of 1Password's SDK, over a stand-in client: the item it creates, reads and
 // deletes; and where the service account token is read from.
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -152,6 +158,16 @@ test("the token comes from the environment, else the first line of an owner-only
       assert.deepEqual(fromFile(), { problem: "token_file_exposed" });
       chmodSync(file, 0o600);
       assert.deepEqual(fromFile(), { token: "ops_file" });
+      // A folder others may write to: the file could be swapped.
+      chmodSync(folder, 0o770);
+      assert.deepEqual(fromFile(), { problem: "token_file_exposed" });
+      chmodSync(folder, 0o700);
+      // A symbolic link to a token file is not used either.
+      const link = path.join(folder, "link");
+      symlinkSync(file, link);
+      assert.deepEqual(tokenFrom(Option.none(), Option.some(link))(), {
+        problem: "token_file_exposed",
+      });
     }
   } finally {
     rmSync(folder, { force: true, recursive: true });

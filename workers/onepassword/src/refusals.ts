@@ -40,7 +40,7 @@ export const PROBLEMS = {
   ],
   token_file_exposed: [
     "BACKEND_AUTH_FAILED",
-    "The file OP_SERVICE_ACCOUNT_TOKEN_FILE names can be read by other users, so its token is not used; make it owner-only (chmod 600).",
+    "The file OP_SERVICE_ACCOUNT_TOKEN_FILE names could be read or replaced by another user (a symbolic link, another owner, group or other rights on it, or a folder others may write to), so its token is not used; make it this user's own, mode 600, in a folder only this user writes to.",
   ],
   token_missing: [
     "BACKEND_AUTH_FAILED",

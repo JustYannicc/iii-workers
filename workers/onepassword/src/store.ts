@@ -60,6 +60,8 @@ export interface Port {
 export interface ItemStore {
   /** Whether a usable token is there, asked again each time: a token file may appear or change. */
   readonly token: () => TokenState;
+  /** A short hash of the token in use now, "" without one: what status remembers its answer by. */
+  readonly tokenTag: () => string;
   readonly vaults: Effect.Effect<readonly Vault[], StoreFailed>;
   readonly create: (item: {
     readonly vaultId: string;
@@ -108,7 +110,14 @@ const BY_PHRASE: readonly (readonly [FailureKind, readonly string[]])[] = [
   ],
   ["not_found", ["not found", "doesn't exist", "does not exist"]],
   ["permission", ["permission", "forbidden"]],
-  ["rate_limited", ["rate limit"]],
+  [
+    "rate_limited",
+    [
+      "rate limit",
+      "too many requests",
+      "maximum number of this type of requests",
+    ],
+  ],
   ["conflict", ["data conflict"]],
 ];
 
@@ -164,7 +173,8 @@ export const storeOver = (
   connect: (() => Promise<Port>) | undefined,
   state: () => TokenState = () =>
     connect === undefined ? "token_missing" : "present",
-  stale: () => boolean = () => false
+  stale: () => boolean = () => false,
+  tag: () => string = () => ""
 ): ItemStore => {
   let client: Promise<Port> | undefined;
   const port = async (): Promise<Port> => {
@@ -258,6 +268,7 @@ export const storeOver = (
         });
       }),
     token: state,
+    tokenTag: tag,
     vaults: use(async (each) => await each.vaults()),
   };
 };

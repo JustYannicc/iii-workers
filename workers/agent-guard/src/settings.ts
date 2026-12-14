@@ -10,6 +10,9 @@ import { defineSettings } from "iii-effect";
 export const DEFAULT_DENY: readonly string[] = [
   // Read, grant, write or delete a stored secret: access checks no caller.
   "secrets::*",
+  // The secrets worker's 1Password backend: get answers a secret's value. It answers only the
+  // secrets worker anyway; an agent is not even asked.
+  "onepassword::secrets::*",
   // The ide worker: commands and files on the host.
   "shell::*",
   "coder::*",
