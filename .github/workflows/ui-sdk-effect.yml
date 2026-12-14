@@ -31,7 +31,7 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: pnpm
           cache-dependency-path: packages/ui-sdk-effect/pnpm-lock.yaml
       # Its own pnpm-workspace.yaml makes this folder a workspace of its own.
