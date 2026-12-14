@@ -201,6 +201,7 @@ Function metadata the engine stores and lists (`engine::functions::list`), a con
 | `ui_read` | a function with a view | The function that hands out the view: `<worker>::ui-read`. |
 | `read_only` | a function with `readOnly: true` | `true`. Doors pass it on as MCP's `readOnlyHint`. |
 | `returns_credential` | a function with `returnsCredential` | Who its answer's credential is for. No agent may call it: `pnpm check:worker` holds it to agent-guard's default deny list and to a `!` rule in its worker's `iii-permissions.yaml`. |
+| `approved_by` | a backend's write with `approvedBy` | The hub function that asks the person for it, so a listing of the engine's functions tells a write asked at its hub from one that skips the person. |
 
 `serve` adds `<worker>::ui-read` (marked `internal`, so default listings hide it) when any function it serves has a view: given `{ uri }`, it answers `{ uri, mimeType: "text/html;profile=mcp-app", text, _meta? }`, with `iiiView()` in the text and the view's resource fields in `_meta.ui`, or fails with `NoSuchView`. Its contract is `viewReader(worker)`. A worker serves all its views from one `serve` call; a second with views stops the worker at start, as does a view whose file is missing.
 

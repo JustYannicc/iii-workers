@@ -88,7 +88,13 @@ export const viewMetadata = (
     spec.returnsCredential === undefined
       ? metadata
       : { ...metadata, returns_credential: spec.returnsCredential };
-  return Object.keys(marked).length === 0 ? undefined : marked;
+  // A backend's write names the hub function that asks the person for it, so a listing of the
+  // engine's functions tells a write asked at its hub from one that skips the person.
+  const approved =
+    spec.approvedBy === undefined
+      ? marked
+      : { ...marked, approved_by: spec.approvedBy };
+  return Object.keys(approved).length === 0 ? undefined : approved;
 };
 
 // `pnpm pack-worker` replaces this name with the worker's views, read from `views/` at build.
