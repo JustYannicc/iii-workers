@@ -75,6 +75,16 @@ const spends = defineFunction({
   input: Text,
   output: Text,
 });
+const backendSend = defineFunction({
+  approvalDescribe: "test::backend-send::describe",
+  approvedBy: "hub::send",
+  description: "A backend's send; its hub asks the person.",
+  id: "test::backend-send",
+  input: Text,
+  internal: true,
+  onBehalf: "sends",
+  output: Text,
+});
 const echo = (spec: typeof show) =>
   implement(spec, (input) => Effect.succeed({ text: input.text }));
 
@@ -116,13 +126,14 @@ const onTestLayer = async <A, E>(
     )
   );
 
-test("a view, a visibility, a read-only and an internal mark become the function's metadata", async () => {
+test("a view, a visibility, a read-only, an internal mark and a backend's hub become the function's metadata", async () => {
   const seen = await registrations(
     echo(show),
     echo(save),
     echo(plain),
     echo(hook),
-    echo(spends)
+    echo(spends),
+    echo(backendSend)
   );
   const metadata = (id: string) => field(seen.get(id), "metadata");
   assert.deepEqual(
@@ -150,6 +161,15 @@ test("a view, a visibility, a read-only and an internal mark become the function
     guarded({
       approval_describe: "test::spends::describe",
       on_behalf: "spends",
+    })
+  );
+  assert.deepEqual(
+    metadata("test::backend-send"),
+    guarded({
+      approval_describe: "test::backend-send::describe",
+      approved_by: "hub::send",
+      internal: true,
+      on_behalf: "sends",
     })
   );
   assert.deepEqual(
