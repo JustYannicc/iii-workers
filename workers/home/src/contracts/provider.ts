@@ -11,6 +11,8 @@
 // only backends that answer the version it speaks, and lists the others with the reason.
 //
 // What the layer relies on, which every backend does:
+// - `act` is sent the entities `reach` reported as `targeted`, by id, never the areas or devices
+//   the call named: an area resolved again at `act` could hold what the layer never judged.
 // - `act`, `reach` and `image` start with `fromLayer()` (`home/backend`): any caller but the worker
 //   `home` is refused, so nothing reaches the home around the layer's rules. `image` receives a
 //   signed PUT address from that caller, so it must not be callable around the layer.
@@ -45,7 +47,9 @@ import {
 export const LAYER = "home";
 
 /** The version of the provider contract this layer speaks. */
-export const CONTRACT = 1;
+// 2: `reach` says which entities the target itself resolves to (`targeted`), and `act` is sent
+// exactly those, so what the layer judged is what runs.
+export const CONTRACT = 2;
 
 /** The operations, by the part of their id after `<backend>::home::`. */
 export const OPERATIONS = [
@@ -120,6 +124,10 @@ export const Reached = Schema.Struct({
     })
   ).annotate({
     description: "The other entities on its device: id, kind and device class.",
+  }),
+  targeted: Schema.Boolean.annotate({
+    description:
+      "Whether the call's target itself resolves to it (an entity it names, or one in an area or device it names, that the action applies to), which act is then sent by id. False for what is reported only to be judged: a group's or a scene's members, a script an action runs by name.",
   }),
 });
 export type Reached = typeof Reached.Type;
@@ -273,7 +281,10 @@ const make = (backend: string) => {
         mimeType: Schema.String,
         size: Schema.Int.annotate({ description: "Bytes put." }),
       }),
-      readOnly: true,
+      // A write: it PUTs the picture to the address it is given. That address is the layer's own
+      // storage, signed by home for this picture, and fromLayer() refuses every other caller, so
+      // the picture reaches the person's own bucket and nobody else.
+      onBehalf: "nobody_else",
     }),
     info: defineFunction({
       ...shared,

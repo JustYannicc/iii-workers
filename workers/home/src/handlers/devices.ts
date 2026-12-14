@@ -104,31 +104,40 @@ export const cleanLive = implement(clean, ({ areas, fanSpeed, vacuum }) =>
     const target = { entities: [vacuum] };
     const mower = kindOf(vacuum) === "lawn_mower";
     const action = startAction(mower, areas !== undefined);
-    yield* guardSensitive(action, target);
+    const reached = yield* guardSensitive(action, target);
     if (areas !== undefined && !before.canCleanAreas) {
       return yield* new Refused({
         reason: `${vacuum} does not clean by area here; call home::actions::list for its integration's own room or segment action`,
       });
     }
     if (fanSpeed !== undefined && !mower) {
-      yield* guardSensitive("vacuum.set_fan_speed", target, undefined, {
-        fan_speed: fanSpeed,
-      });
-      yield* runAction({
-        action: "vacuum.set_fan_speed",
-        data: { fan_speed: fanSpeed },
+      const speedReached = yield* guardSensitive(
+        "vacuum.set_fan_speed",
         target,
-      });
+        undefined,
+        { fan_speed: fanSpeed }
+      );
+      yield* runAction(
+        {
+          action: "vacuum.set_fan_speed",
+          data: { fan_speed: fanSpeed },
+          target,
+        },
+        speedReached
+      );
     }
-    yield* runAction({
-      action,
-      // The areas in the vacuum's backend's own ids.
-      data:
-        areas === undefined
-          ? {}
-          : { cleaning_area_id: areas.map((area) => split(area).local) },
-      target,
-    });
+    yield* runAction(
+      {
+        action,
+        // The areas in the vacuum's backend's own ids.
+        data:
+          areas === undefined
+            ? {}
+            : { cleaning_area_id: areas.map((area) => split(area).local) },
+        target,
+      },
+      reached
+    );
     return { vacuum: yield* robot(vacuum) };
   })
 );
@@ -162,8 +171,8 @@ export const commandVacuumLive = implement(
       }
       const action = `${mower ? "lawn_mower" : "vacuum"}.${service}`;
       const target = { entities: [vacuum] };
-      yield* guardSensitive(action, target);
-      yield* runAction({ action, target });
+      const reached = yield* guardSensitive(action, target);
+      yield* runAction({ action, target }, reached);
       return { vacuum: yield* robot(vacuum) };
     })
 );

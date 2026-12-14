@@ -18,7 +18,7 @@ Connect lets a service's own worker read its key only when whoever runs the engi
 
 ```sh
 iii call home::backends::list
-# { "backends": [ { "backend": "home-assistant", "connected": false, "usable": false, "contract": 1, "version": null, "entities": 0, "reason": "needs_connect_account: …" } ], "contract": 1 }
+# { "backends": [ { "backend": "home-assistant", "connected": false, "usable": false, "contract": 2, "version": null, "entities": 0, "reason": "needs_connect_account: …" } ], "contract": 2 }
 ```
 
 Until a person links Home Assistant on Connect's Accounts page, every call fails with `BackendFailed` and code `needs_connect_account`, and `home::backends::list` shows that code. Once linked, the worker connects within a minute, without a restart. Agents and other workers call `home::…`, and the layer finds this worker by its function ids:
@@ -108,10 +108,10 @@ Through an API: 19 rows. Another route: 8. Not possible: 2.
 
 ## Permissions
 
-`iii-permissions.yaml` denies agents every `home-assistant::home::…` function, and agent-guard denies `home-assistant::*` by default: `act` runs any action, a lock's included, and only the layer judges a call first. Neither is the only defence: `act` and `reach` refuse every caller but `home` themselves. `home-assistant::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
+`iii-permissions.yaml` denies agents every `home-assistant::home::…` function, and agent-guard denies `home-assistant::*` by default: `act` runs any action, a lock's included, and only the layer judges a call first. Neither is the only defence: `act`, `reach` and `image` refuse every caller but `home` themselves (`fromLayer()`), and `act` runs only the entities the layer judged, by id: the layer sends it what `reach` resolved an area or a device to, never the area or device to resolve again. That check is a name: the engine's name for the calling worker. While `home` is not running, another process the engine lets in (a worker of the same user, say) can register as `home` and pass it; it holds as far as the engine's workers are trusted to be who they say. `home-assistant::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
 
 ## Observability
 
 Each invocation is one wide event in the engine's logs, with an `act` action and the counts of targeted entities, devices and areas, never their ids or its data, which may hold a code. List, history, search and browse calls log result counts. The worker imports `iii-effect/private` before anything else, so every function's input and output, and with them what a home holds, stays out of the engine's traces.
 
-A state change during a reconnect gap, such as while Home Assistant restarts or the connection drops, is never reported. `home::states::list` and `home::history` are the record; `home::on-change` is a signal of the moment. Unreadable WebSocket messages, invalid `state_changed` events and changes displaced by buffer overflow are counted on a wide event as `dropped_unreadable_message`, `dropped_bad_change` and `dropped_overflow`. The change buffer keeps the newest changes when it fills. A failed report logs its count and failure code, then reporting continues.
+A state change during a reconnect gap, such as while Home Assistant restarts or the connection drops, is never reported. `home::states::list` and `home::history` are the record; `home::on-change` is a signal of the moment. Unreadable WebSocket messages, invalid `state_changed` events and changes displaced by buffer overflow are counted on a wide event as `dropped_unreadable_message`, `dropped_bad_change` and `dropped_overflow`. The change buffer keeps the newest changes when it fills. A report the layer refuses (`HOME_BACKENDS` does not name this worker, or `home` is down), a connection that fails and Connect answering no account are each logged once per reason, by its code, and once when they work again, never at every batch or attempt; reporting and connecting go on.

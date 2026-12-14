@@ -35,6 +35,7 @@ const reached = (entity: string, facts: Partial<Reached> = {}) => ({
   opaque: false,
   siblings: [],
   unit: null,
+  targeted: true,
   ...facts,
 });
 

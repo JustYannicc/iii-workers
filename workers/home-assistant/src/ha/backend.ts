@@ -17,6 +17,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import { BackendFailed, NotFound, Unavailable } from "home/errors";
+import { sayOnChange } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { BACKEND } from "../contracts.ts";
@@ -192,6 +193,10 @@ const fetchRegistry = (connection: Connection) =>
   );
 
 const MAX_BACKOFF_SECONDS = 60;
+
+/** What the repeating connection says, each once per change (sayOnChange). */
+const ACCOUNT = "reading the Home Assistant account from Connect";
+const CONNECTING = "connecting to Home Assistant";
 const HEARTBEAT_SECONDS = 30;
 
 /** Why the connection is given up when a ping goes unanswered. */
@@ -280,6 +285,7 @@ export const homeAssistantLayer = ({
         Effect.scoped(
           Effect.gen(function* connect() {
             const endpoint = yield* connector.account;
+            yield* sayOnChange(ACCOUNT, undefined);
             // Connect has an account: calls wait for the connection from here, not fail for want of one.
             yield* SubscriptionRef.set(noAccount, Option.none());
             const opened = yield* connector.open(
@@ -373,8 +379,11 @@ export const homeAssistantLayer = ({
       const keepConnected = (config: Settings) =>
         Effect.gen(function* keep() {
           const wait = yield* Ref.make(1);
-          // Connected: the backoff starts over.
-          const reset = Ref.set(wait, 1);
+          // Connected: the backoff starts over, and a failure said before is said to be over.
+          const reset = Effect.andThen(
+            Ref.set(wait, 1),
+            sayOnChange(CONNECTING, undefined)
+          );
           return yield* connectOnce(config, reset).pipe(
             // No account yet: calls fail at once, and Connect is asked again on the same backoff,
             // since a person may link one at any time.
@@ -388,9 +397,8 @@ export const homeAssistantLayer = ({
                 const seconds = yield* Ref.getAndUpdate(wait, (s) =>
                   Math.min(s * 2, MAX_BACKOFF_SECONDS)
                 );
-                yield* Effect.logWarning(
-                  `Home Assistant: ${NEEDS_ACCOUNT}; Connect asked again in ${seconds}s`
-                );
+                // Said once, not at every ask: an engine with no account linked stays quiet.
+                yield* sayOnChange(ACCOUNT, NEEDS_ACCOUNT);
                 yield* Effect.sleep(`${seconds} seconds`);
               })
             ),
@@ -400,9 +408,8 @@ export const homeAssistantLayer = ({
                 const seconds = yield* Ref.getAndUpdate(wait, (s) =>
                   Math.min(s * 2, MAX_BACKOFF_SECONDS)
                 );
-                yield* Effect.logWarning(
-                  `Home Assistant: ${error.reason}; again in ${seconds}s`
-                );
+                // Said when it starts failing or fails otherwise, not at every attempt.
+                yield* sayOnChange(CONNECTING, error.reason);
                 yield* Effect.sleep(`${seconds} seconds`);
               })
             ),

@@ -167,7 +167,9 @@ const siblingsOf = (
 export const factsOf = (
   registry: Registry,
   states: readonly RawState[],
-  reached: readonly string[]
+  reached: readonly string[],
+  /** What the target itself resolves to: act is sent these, the rest is judged only. */
+  targeted: ReadonlySet<string>
 ): Reached[] => {
   const byId = new Map(states.map((state) => [state.entity_id, state]));
   return reached.map((entity) => {
@@ -184,6 +186,7 @@ export const factsOf = (
       name: nameOf(byId, known, entity),
       opaque: isOpaque(registry, entity),
       siblings: siblingsOf(registry, byId, entity, known?.device_id ?? null),
+      targeted: targeted.has(entity),
       // A heater's or a tank's setpoint is in the unit Home Assistant keeps temperatures in.
       unit: MEASURED.has(domainOf(entity)) ? registry.temperatureUnit : null,
     };

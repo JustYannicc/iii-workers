@@ -134,7 +134,9 @@ export const playLive = implement(play, (input) =>
     // Each action is judged as it is sent, whatever drives the players.
     const send = (action: string, data: Record<string, Schema.Json>) =>
       guardSensitive(action, target, undefined, data).pipe(
-        Effect.andThen(runAction({ action, data, target }))
+        Effect.flatMap((reached) =>
+          runAction({ action, data, target }, reached)
+        )
       );
     // A media type that speaks a command to an assistant is judged with the data it is sent in.
     const type = guessType(input.media, input.type);
@@ -323,13 +325,14 @@ export const controlLive = implement(
       };
       const action = `media_player.${service}`;
       // Joining reaches the players it adds as much as the leader.
-      yield* guardSensitive(
+      const reached = yield* guardSensitive(
         action,
         { entities: [...entities, ...joining] },
         undefined,
         data
       );
-      yield* runAction({ action, data, target });
+      // Entities named are sent as named: the leader, with the players it adds in its data.
+      yield* runAction({ action, data, target }, reached);
       return { players: yield* readPlayers([...entities, ...joining]) };
     })
 );

@@ -7,6 +7,7 @@ import {
   Deferred,
   Effect,
   Layer,
+  Logger,
   Queue,
   Redacted,
   Schema,
@@ -767,6 +768,8 @@ export const run = async <A, E>(
     timeoutSeconds?: number;
     /** Every batch home::changes::report received. */
     reported?: Change[][];
+    /** Every warning the worker logs, collected here. */
+    warnings?: string[];
     /** How many reports fail before the stand-in takes them. */
     failReports?: number;
     /** Holds reports until the test releases them. */
@@ -840,9 +843,32 @@ export const run = async <A, E>(
       })
     )
   );
+  // The warnings the worker logs, when the test reads them, beside the loggers already there.
+  const { warnings } = options;
+  const logged =
+    warnings === undefined
+      ? worker
+      : worker.pipe(
+          Layer.provide(
+            Logger.layer(
+              [
+                Logger.make(({ logLevel, message }) => {
+                  if (logLevel === "Warn") {
+                    warnings.push(
+                      Array.isArray(message)
+                        ? message.join(" ")
+                        : String(message)
+                    );
+                  }
+                }),
+              ],
+              { mergeWithExisting: true }
+            )
+          )
+        );
   const result = await Effect.runPromise(
     Effect.result(caller === null ? effect : fromInside(effect)).pipe(
-      Effect.provide(worker)
+      Effect.provide(logged)
     )
   );
   return { events, fake, reported, result };
