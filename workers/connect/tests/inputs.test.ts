@@ -38,6 +38,7 @@ const tasks: OAuthService = {
       { field: "token", input: "minted", path: "/api/mint" },
       { field: "token", input: "minted", path: "/api/mint-object" },
       { field: "token", input: "minted", path: "/api/mint-text" },
+      { field: "token", input: "minted", path: "/api/mint-huge" },
     ],
     inputs: [
       {
@@ -544,4 +545,28 @@ const long = (name: string) =>
 test("an input whose secret name could pass the console's 128 characters is refused at registration", () => {
   assert.match(long("a-much-too-long-input-name-here"), /longer than the 128/u);
   assert.equal(long("pw"), "");
+});
+
+test("a capture is kept beside a number too large for a double, and the answer passed on as JSON", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* huge() {
+      yield* ready(made);
+      return yield* call(request, {
+        method: "POST",
+        path: "/api/mint-huge",
+        service: "tasks",
+      });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value.body, {
+    id: "t-3",
+    n: null,
+    token: { $input: "minted" },
+  });
+  assert.equal(
+    made.secrets.get(inputSecret("tasks", "main", "minted")),
+    "minted-secret-0123456789"
+  );
 });

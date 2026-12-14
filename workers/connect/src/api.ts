@@ -602,7 +602,7 @@ export const answerOf = (
   // the body is seen even under text/plain; text that held nothing to withhold stays text.
   const read = readAnswerJson(text, trusted);
   if ("unread" in read) {
-    return read.unread === "untrusted_names"
+    return read.unread === "untrusted"
       ? { body: null, judged: null, untrusted: true }
       : { body: text, judged: text };
   }

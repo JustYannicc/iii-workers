@@ -388,6 +388,23 @@ export const startProvider = async (): Promise<Provider> => {
       }
       json(response, 200, { received });
     },
+    // Answers holding a number too large for a double, written as text since JSON.stringify
+    // cannot write one: a token beside it, a refusal in a 200, and a token to capture.
+    "/api/huge-number": (_request, response) => {
+      response
+        .writeHead(200, { "content-type": "application/json" })
+        .end('{"access_token":"huge-secret-0123456789","n":1e400,"m":-1e400}');
+    },
+    "/api/huge-refusal": (_request, response) => {
+      response
+        .writeHead(200, { "content-type": "application/json" })
+        .end('{"ok":false,"error":"invalid_auth","n":1e400}');
+    },
+    "/api/mint-huge": (_request, response) => {
+      response
+        .writeHead(201, { "content-type": "application/json" })
+        .end('{"id":"t-3","token":"minted-secret-0123456789","n":1e400}');
+    },
     // An answer with a field name holding a backslash.
     "/api/backslash-name": (_request, response) => {
       json(response, 200, { "odd\\name": 1, password: "kept-back" });
