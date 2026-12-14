@@ -366,7 +366,7 @@ const startCodeSignIn = (
 ) => {
   // A sign-in by code: the service's code and link, on this page.
   if (isPin(service)) {
-    return startPinSignIn(base, service, account, query);
+    return startPinSignIn(base, service, account, query, sameOrigin);
   }
   // An Amazon device sign-in: Amazon's code and page, on this page, and nothing typed.
   if (isAmazon(service)) {

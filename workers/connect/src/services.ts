@@ -1,5 +1,7 @@
 // Services and the OAuth apps they sign in with: a service worker registers its description, and
 // whoever runs the engine gives connect an app for a suite that cannot register one itself.
+import { isIP } from "node:net";
+
 import { Effect, Option } from "effect";
 import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
@@ -29,7 +31,7 @@ import {
   MOST_KEY_FIELDS,
 } from "./contracts.ts";
 import type { KeyField, Service } from "./contracts.ts";
-import { groupsIn } from "./discovered-bounds.ts";
+import { classOf, groupsIn } from "./discovered-bounds.ts";
 import { whyNotInputs } from "./inputs.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
 import { Operator } from "./operator.ts";
@@ -248,6 +250,19 @@ const whyNotDiscovered = ({ api, auth }: Service): string | undefined => {
   return undefined;
 };
 
+/** Names that only reach this machine, a home network or a tailnet. */
+const NEAR_NAMES =
+  /(?:^|\.)(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/iu;
+
+/** Whether a host is one on the internet: a public address, or a name not kept for near hosts. */
+const publicHost = (hostname: string): boolean => {
+  const bare = hostname.replace(/^\[(?<inside>.*)\]$/u, "$<inside>");
+  if (isIP(bare) !== 0) {
+    return classOf(bare) === "public";
+  }
+  return !NEAR_NAMES.test(bare) && bare.includes(".");
+};
+
 /**
  * Why a sign-in by code cannot be taken: the person confirms the code at an https address that
  * shows it, connect asks for the token at a path that names the code's id, its three headers are
@@ -276,6 +291,9 @@ const whyNotPin = (service: Service): string | undefined => {
       !auth.origin.startsWith("https:"))
   ) {
     return "auth.origin is an https origin (scheme and host), such as https://plex.tv";
+  }
+  if (auth.origin !== undefined && !publicHost(new URL(auth.origin).hostname)) {
+    return "auth.origin is a public host: not this machine, a home network or a tailnet";
   }
   if (!auth.start.path.startsWith("/") || !auth.poll.path.startsWith("/")) {
     return "auth.start.path and auth.poll.path are paths under api.base_url";

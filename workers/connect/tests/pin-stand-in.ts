@@ -13,7 +13,7 @@ const readPort = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Int }));
 
 export const TOKEN = "stand-in-plex-token-0123456789";
 export const CODE = "ABCD";
-const PIN_ID = "4242";
+export const PIN_ID = "4242";
 
 export interface PinStandIn {
   readonly url: string;
@@ -21,6 +21,8 @@ export interface PinStandIn {
   confirmed: boolean;
   /** The token the service accepts now; a sign-in elsewhere can revoke it. */
   accepted: string | undefined;
+  /** Polls whose connection is dropped before any answer, as a network that fails would. */
+  dropPolls: number;
   /** The start's answer nested past what connect reads with certainty. */
   deepStart: boolean;
   /** The status the next polls answer with, and its Retry-After, instead of the pin's state. */
@@ -49,11 +51,37 @@ const json = (response: ServerResponse, status: number, body: Body) => {
   response.end(JSON.stringify(body));
 };
 
+/** A poll answered as the test asked instead of with the pin's state: whether it was. */
+const misbehaves = (
+  stand: Pick<PinStandIn, "dropPolls" | "pollAs">,
+  request: IncomingMessage,
+  response: ServerResponse
+): boolean => {
+  if (stand.dropPolls > 0) {
+    stand.dropPolls -= 1;
+    request.socket.destroy();
+    return true;
+  }
+  const forced = stand.pollAs;
+  if (forced === undefined || forced.times <= 0) {
+    return false;
+  }
+  forced.times -= 1;
+  response.setHeader("content-type", "application/json");
+  if (forced.retryAfter !== undefined) {
+    response.setHeader("retry-after", String(forced.retryAfter));
+  }
+  response.writeHead(forced.status);
+  response.end("{}");
+  return true;
+};
+
 export const startPinStandIn = async (): Promise<PinStandIn> => {
   const stand: Omit<PinStandIn, "close" | "url"> = {
     accepted: TOKEN,
     confirmed: false,
     deepStart: false,
+    dropPolls: 0,
     pollAs: undefined,
     person: { username: "someone", uuid: "plex-person-1" },
     seen: [],
@@ -83,20 +111,11 @@ export const startPinStandIn = async (): Promise<PinStandIn> => {
       json(response, 201, { code: CODE, expiresIn: 900, id: Number(PIN_ID) });
       return;
     }
-    const forced = stand.pollAs;
     if (
       request.method === "GET" &&
       url.pathname.startsWith("/api/v2/pins/") &&
-      forced !== undefined &&
-      forced.times > 0
+      misbehaves(stand, request, response)
     ) {
-      forced.times -= 1;
-      response.setHeader("content-type", "application/json");
-      if (forced.retryAfter !== undefined) {
-        response.setHeader("retry-after", String(forced.retryAfter));
-      }
-      response.writeHead(forced.status);
-      response.end("{}");
       return;
     }
     if (request.method === "GET" && url.pathname === `/api/v2/pins/${PIN_ID}`) {

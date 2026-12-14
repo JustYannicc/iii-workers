@@ -55,8 +55,12 @@ export type PinState =
   | {
       readonly _tag: "Waiting";
       readonly name: string;
+      /** The service the sign-in started from, as the person reads it. */
+      readonly service: string;
       readonly code: string;
       readonly link: string;
+      /** Where the code is confirmed: the link's origin. */
+      readonly address: string;
     }
   | {
       readonly _tag: "Done";
@@ -67,6 +71,8 @@ export type PinState =
 
 interface Attempt {
   readonly expiresAt: number;
+  /** The suite and account it signs in, so one account has one code waiting at a time. */
+  readonly key: string;
   state: PinState;
 }
 
@@ -341,8 +347,11 @@ export const pinSignInsLive: Layer.Layer<
             Effect.provideService(HttpClient.HttpClient, http),
             // A poll that does not get through is said once while it keeps failing the same way,
             // and asked again; the code's time still counts.
+            // Said by kind only: a failure's message can hold the poll's address, which holds the
+            // code's id and the code.
             sayingChanges(
-              `asking ${suiteName(service)} whether the code was confirmed`
+              `asking ${suiteName(service)} whether the code was confirmed`,
+              { say: "kind" }
             ),
             Effect.option
           );
@@ -408,6 +417,13 @@ export const pinSignInsLive: Layer.Layer<
         }
         const moment = yield* Clock.currentTimeMillis;
         tidy(moment);
+        // One code waits per account: starting again shows the one already waiting.
+        const key = `${suiteOf(given)}\u0000${account}`;
+        for (const [id, waiting] of attempts) {
+          if (waiting.key === key && waiting.state._tag === "Waiting") {
+            return id;
+          }
+        }
         if (attempts.size >= MOST_ATTEMPTS) {
           return yield* refused(
             "busy",
@@ -463,8 +479,10 @@ export const pinSignInsLive: Layer.Layer<
         const attempt: Attempt = {
           // Kept a while past the code's time, so a finished one can still be shown.
           expiresAt: moment + Math.max(minutes * 60, seconds) * 1000,
+          key,
           state: {
             _tag: "Waiting",
+            address: new URL(auth.link).origin,
             code,
             link: fill(auth.link, {
               client,
@@ -473,6 +491,7 @@ export const pinSignInsLive: Layer.Layer<
               return: back.href,
             }),
             name: suiteName(given),
+            service: given.name,
           },
         };
         attempts.set(attemptId, attempt);

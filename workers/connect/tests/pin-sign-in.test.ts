@@ -11,12 +11,19 @@ import { onTestFinished, test } from "vitest";
 import { services, storedAccount } from "../src/accounts.ts";
 import type { Service } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
+import { startPinSignIn } from "../src/pin-route.ts";
 import { PinSignIns } from "../src/pin-sign-in.ts";
 import type { PinState } from "../src/pin-sign-in.ts";
 import { whyNot } from "../src/services.ts";
 import { tokenName, TokenStore } from "../src/token-store.ts";
 import { makeWorld, open, PUBLIC_URL } from "./harness.ts";
-import { CODE, describePin, startPinStandIn, TOKEN } from "./pin-stand-in.ts";
+import {
+  CODE,
+  describePin,
+  PIN_ID,
+  startPinStandIn,
+  TOKEN,
+} from "./pin-stand-in.ts";
 
 // Who registered each service, as connect records it when a worker registers one: plex's own
 // services, and one another worker put in the suite.
@@ -28,13 +35,21 @@ process.env.CONNECT_SERVICE_OWNERS = JSON.stringify({
 
 const setUp = async () => {
   const stand = await startPinStandIn();
-  const world = open(makeWorld());
+  const logged: string[] = [];
+  const world = open(
+    makeWorld({
+      onLog: (level, message) => {
+        logged.push(`${level} ${message}`);
+      },
+    })
+  );
   onTestFinished(async () => {
     await world.close();
     await stand.close();
   });
   return {
     discover: describePin(stand.url, "plex-discover"),
+    logged,
     plex: describePin(stand.url),
     stand,
     ...world,
@@ -294,5 +309,97 @@ test("a poll the service refuses ends the sign-in, and one asked to slow down wa
     exit.value.finished?._tag,
     "Done",
     JSON.stringify(exit.value.finished)
+  );
+});
+
+test("a poll that fails is said by its kind: the log holds neither the code's id nor the code", async () => {
+  const { logged, plex, run, stand } = await setUp();
+  stand.dropPolls = 2;
+  const exit = await run(
+    Effect.gen(function* dropped() {
+      const { id } = yield* signIn(plex, []);
+      stand.confirmed = true;
+      return yield* settled(id);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value?._tag, "Done", JSON.stringify(exit.value));
+  const said = logged.filter((line) =>
+    line.includes("whether the code was confirmed")
+  );
+  assert.ok(said.length > 0, "the failing poll was said");
+  for (const line of logged) {
+    assert.equal(line.includes(CODE), false, line);
+    assert.equal(line.includes(PIN_ID), false, line);
+  }
+});
+
+test("a sign-in started by a link from another site is shown first, and asks the service nothing", async () => {
+  const { plex, run, stand } = await setUp();
+  if (plex.auth.type !== "pin") {
+    assert.fail("described as a sign-in by code");
+  }
+  const pinService = { ...plex, auth: plex.auth };
+  const exit = await run(
+    Effect.gen(function* elsewhere() {
+      yield* services.set(plex.id, plex);
+      return yield* startPinSignIn(PUBLIC_URL, pinService, "home", {}, false);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.match(JSON.stringify(exit.value), /app\.example\.com/u);
+  assert.deepEqual(stand.seen, []);
+});
+
+test("one code waits per account: starting again shows the one waiting, and the page names the service and where to go", async () => {
+  const { plex, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* twice() {
+      const first = yield* signIn(plex, [], "home");
+      const again = yield* signIn(plex, [], "home");
+      return { again, first };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.first.id, exit.value.again.id);
+  assert.equal(
+    stand.seen.filter(({ what }) => what.startsWith("POST")).length,
+    1
+  );
+  const { first } = exit.value.first;
+  assert.ok(first?._tag === "Waiting");
+  assert.equal(first.service, "Plex");
+  // check-public: allow-next-line a placeholder address; the stand-in never serves it
+  assert.equal(first.address, "https://app.example.com");
+});
+
+test("a sign-in that asks for its code anywhere but a public host is refused when the service registers", async () => {
+  const stand = await startPinStandIn();
+  onTestFinished(stand.close);
+  const plex = describePin(stand.url);
+  if (plex.auth.type !== "pin") {
+    assert.fail("described as a sign-in by code");
+  }
+  const { auth } = plex;
+  // check-public: allow-next-line this machine, a home network and a tailnet: what auth.origin may not be
+  for (const origin of [
+    "https://localhost",
+    // check-public: allow-next-line a home-network address, which auth.origin may not be
+    "https://10.0.0.1",
+    "https://[::1]",
+    // check-public: allow-next-line a made-up tailnet name, which auth.origin may not be
+    "https://box.example.ts.net",
+    // check-public: allow-next-line a made-up home-network name, which auth.origin may not be
+    "https://nas.local",
+  ]) {
+    assert.match(
+      whyNot({ ...plex, auth: { ...auth, origin } }) ?? "",
+      /public host/u,
+      origin
+    );
+  }
+  assert.equal(
+    whyNot({ ...plex, auth: { ...auth, origin: "https://plex.tv" } }),
+    undefined
   );
 });
