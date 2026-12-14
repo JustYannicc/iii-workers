@@ -37,6 +37,7 @@ import {
 import type { SettingsRead, Target } from "./delivery-rules.ts";
 import { fingerprintOf, holdsOurs } from "./delivery-secrets.ts";
 import { collection } from "./records.ts";
+import { saidOnce } from "./said-once.ts";
 import { atSite } from "./sites.ts";
 import { secretRef, TokenStore } from "./token-store.ts";
 
@@ -360,7 +361,10 @@ export const deliverAll = Effect.fn("connect.deliverAll")(
     const known = yield* services.list;
     // The engine's settings, read once for every delivery in this run.
     const read = Option.getOrUndefined(
-      yield* readSettings().pipe(Effect.option)
+      yield* saidOnce(
+        "Reading the engine's settings for deliveries",
+        readSettings()
+      )
     );
     yield* Effect.forEach(
       allowed,

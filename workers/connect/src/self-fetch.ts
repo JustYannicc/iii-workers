@@ -35,6 +35,7 @@ import { functionsList, webFetch } from "./callees.ts";
 import { markerPage } from "./contracts.ts";
 import { Operator } from "./operator.ts";
 import { notThroughHttp } from "./page-caller.ts";
+import { causeText, saidOnce, sayOnChange } from "./said-once.ts";
 
 /** Why deliveries are off: a code a person or a log can match, and the reason in words. */
 export interface SelfFetchRefusal {
@@ -185,17 +186,41 @@ const unknown = (why: string): Option.Option<SelfFetchRefusal> =>
 
 type Verdict = "reached" | "refused" | "unknown";
 
-/** What web::fetch does with one address. */
+/** What a web::fetch call's end says: its verdict, and what to say when it is "unknown". */
+interface Asked {
+  readonly verdict: Verdict;
+  readonly failure?: string;
+}
+
+const verdictOf = (
+  exit: Exit.Exit<typeof webFetch.output.Type, unknown>
+): Asked => {
+  if (Exit.isFailure(exit)) {
+    return { failure: causeText(exit.cause), verdict: "unknown" };
+  }
+  if (exit.value.ok) {
+    return { verdict: "reached" };
+  }
+  if (exit.value.error === "blocked_host") {
+    return { verdict: "refused" };
+  }
+  return {
+    failure: `it answered ${exit.value.error ?? "no error"}`,
+    verdict: "unknown",
+  };
+};
+
+/**
+ * What web::fetch does with one address. A call that fails, or an answer that says neither, is
+ * "unknown", and what it was is said once per change.
+ */
 const askWeb = (url: string) =>
-  call(webFetch, { ...PROBE, url }).pipe(
-    Effect.map((answer): Verdict => {
-      if (answer.ok) {
-        return "reached";
-      }
-      return answer.error === "blocked_host" ? "refused" : "unknown";
-    }),
-    Effect.orElseSucceed((): Verdict => "unknown")
-  );
+  Effect.gen(function* ask() {
+    const exit = yield* Effect.exit(call(webFetch, { ...PROBE, url }));
+    const verdict = verdictOf(exit);
+    yield* sayOnChange(`Asking web::fetch about ${url}`, verdict.failure);
+    return verdict.verdict;
+  });
 
 const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/u;
 
@@ -238,7 +263,10 @@ const exposedAt = (machine: Machine, httpAddress: string) =>
 /** Whether web::fetch can reach the http worker, asked only while deliveries are on. */
 const selfFetching = (machine: Machine, httpAddress: string) =>
   Effect.gen(function* webReaches() {
-    const listed = yield* call(functionsList, {}).pipe(Effect.option);
+    const listed = yield* saidOnce(
+      "Listing the engine's functions",
+      call(functionsList, {})
+    );
     if (Option.isNone(listed)) {
       return unknown("the engine did not list its functions");
     }

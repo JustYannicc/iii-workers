@@ -8,6 +8,7 @@ import { configurationGet, configurationList } from "./callees.ts";
 import type { Service } from "./contracts.ts";
 import { operatorClients } from "./oauth.ts";
 import { Operator } from "./operator.ts";
+import { saidOnce } from "./said-once.ts";
 import { keyName, secretRef } from "./token-store.ts";
 
 /** What a delivery hands over: whose sign-in, to whom, under which name. */
@@ -89,12 +90,14 @@ export const readSettings = Effect.fn("connect.readSettings")(
     const read = yield* Effect.forEach(
       configurations,
       ({ id }) =>
-        call(configurationGet, { id, raw: true }).pipe(
-          Effect.map(({ value }) => ({
-            id,
-            text: JSON.stringify(value ?? null),
-          })),
-          Effect.option
+        saidOnce(
+          `Reading the settings entry ${id}`,
+          call(configurationGet, { id, raw: true }).pipe(
+            Effect.map(({ value }) => ({
+              id,
+              text: JSON.stringify(value ?? null),
+            }))
+          )
         ),
       { concurrency: 8 }
     );
