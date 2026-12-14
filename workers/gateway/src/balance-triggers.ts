@@ -9,13 +9,11 @@ import {
   Scope,
   Stream,
 } from "effect";
-import { call } from "iii-effect";
+import { call, sayingChanges } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { balanceRun } from "./balance-contract.ts";
 import type { TriggerKind } from "./balance-contract.ts";
-import { sayFailure, sayRecovered } from "./failure-once.ts";
-import type { FailureMemory } from "./failure-once.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 
@@ -54,7 +52,6 @@ export const balanceTriggersLayer = (
       const scope = yield* Scope.Scope;
       const coalesce = Duration.fromInputUnsafe(options.coalesce ?? COALESCE);
       const instances = new Map<string, InstanceRuns>();
-      const failures: FailureMemory = new Map();
 
       const nudge = (
         instance: string,
@@ -96,14 +93,9 @@ export const balanceTriggersLayer = (
               state.timer = undefined;
             }
             const result = yield* call(balanceRun, { instance, trigger }).pipe(
-              Effect.tap(() =>
-                sayRecovered(failures, instance, "the balance run")
-              ),
-              Effect.catchCause((cause) =>
-                sayFailure(failures, instance, "the balance run", cause).pipe(
-                  Effect.as(undefined)
-                )
-              )
+              sayingChanges(`the balance run of ${instance}`, { say: "kind" }),
+              // Said above; a failed run backs off below.
+              Effect.catchCause(() => Effect.succeed(undefined))
             );
             const finishedAt = yield* Clock.currentTimeMillis;
             state.lastRun = finishedAt;
