@@ -44,7 +44,7 @@ import { decodeInput, encodeOutput, wireError } from "./wire.ts";
 type Metadata = Parameters<typeof registration>[1];
 const withProcessFacts = (metadata: Metadata): Metadata => {
   const facts = functionFacts();
-  const guard = keysGuarded ? { keys_guarded: true } : undefined;
+  const guard = keysGuarded() ? { keys_guarded: true } : undefined;
   if (Object.keys(facts).length === 0 && guard === undefined) {
     return metadata;
   }

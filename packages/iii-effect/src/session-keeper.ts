@@ -179,6 +179,9 @@ export const keepSessions = (options: {
     const first = yield* Effect.exit(sweep.pipe(Effect.timeout(FIRST_SWEEP)));
     if (first._tag === "Failure") {
       yield* sweep.pipe(
+        Effect.tapError(({ message }) =>
+          Effect.logWarning(`${name} sessions not swept yet: ${message}`)
+        ),
         Effect.retry(
           Schedule.min([
             Schedule.exponential("1 second"),

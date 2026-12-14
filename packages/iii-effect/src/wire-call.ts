@@ -8,8 +8,9 @@ import * as Schema from "effect/Schema";
 
 import {
   KEY_NOT_READABLE,
+  keysGuarded,
   payloadJson,
-  unreadableKey,
+  unreadableBy,
 } from "./backslash-keys.ts";
 import type { FunctionSpec } from "./contract.ts";
 import { CallFailed } from "./failures.ts";
@@ -139,18 +140,8 @@ export const encodeInput = <I>(
 export const decodeOutput = <O>(
   spec: FunctionSpec<unknown, O, unknown>,
   value: unknown
-): Effect.Effect<O, CallFailed> => {
-  const unreadable = unreadableKey(payloadJson(value));
-  if (Option.isSome(unreadable)) {
-    return Effect.fail(
-      new CallFailed({
-        code: "invalid_output",
-        functionId: spec.id,
-        message: `${spec.id} result at ${unreadable.value || "/"}: ${KEY_NOT_READABLE}`,
-      })
-    );
-  }
-  return Schema.decodeUnknownEffect(spec.json.output)(value).pipe(
+): Effect.Effect<O, CallFailed> =>
+  Schema.decodeUnknownEffect(spec.json.output)(value).pipe(
     Effect.mapError(
       (issue) =>
         new CallFailed({
@@ -158,6 +149,28 @@ export const decodeOutput = <O>(
           functionId: spec.id,
           message: issue.message,
         })
+    ),
+    Effect.flatMap((decoded) =>
+      Option.match(
+        keysGuarded()
+          ? unreadableBy(spec.keyGuard, payloadJson(value), () =>
+              Option.flatMap(
+                Schema.encodeUnknownOption(spec.json.output)(decoded),
+                payloadJson
+              )
+            )
+          : Option.none(),
+        {
+          onNone: () => Effect.succeed(decoded),
+          onSome: (at) =>
+            Effect.fail(
+              new CallFailed({
+                code: "invalid_output",
+                functionId: spec.id,
+                message: `${spec.id} result at ${at}: ${KEY_NOT_READABLE}`,
+              })
+            ),
+        }
+      )
     )
   );
-};

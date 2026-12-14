@@ -111,6 +111,8 @@ export interface FunctionSpec<I, O, E> {
   readonly internal?: boolean | undefined;
   /** Its answer carries a credential: who it is for, never an agent. See `defineFunction`. */
   readonly returnsCredential?: string | undefined;
+  /** Which keys the key guard checks: `"read"`, only those its schemas read. See `defineFunction`. */
+  readonly keyGuard?: "read" | undefined;
 }
 
 /**
@@ -405,6 +407,13 @@ export const defineFunction = <I, O, E = never>(spec: {
    * the worker's iii-permissions.yaml, and the worker keeps payloads off traces.
    */
   readonly returnsCredential?: string | undefined;
+  /**
+   * `"read"`: on a runtime that fails iii-effect's key self-test, check only the object keys its
+   * schemas read, not every key of the payload or the result: for a contract whose schemas read
+   * named fields (and maps they declare whole) of an answer that also holds keys it never looks at
+   * (`engine::observers::get`, whose filters keep the keys a worker wrote). Absent: every key.
+   */
+  readonly keyGuard?: "read" | undefined;
   /** How the function meets the guard; see `GuardDeclaration`. Absent: guarded, no facts. */
   readonly guard?: GuardDeclaration<NoInfer<I>>;
   /** The kept declaration of a contract spread into this one; `guard` replaces it. */
@@ -459,9 +468,13 @@ export const defineFunction = <I, O, E = never>(spec: {
     spec.approvedBy === undefined
       ? credential
       : { ...credential, approvedBy: spec.approvedBy };
-  return spec.refuses === undefined
-    ? approved
-    : { ...approved, refuses: spec.refuses };
+  const refusing =
+    spec.refuses === undefined
+      ? approved
+      : { ...approved, refuses: spec.refuses };
+  return spec.keyGuard === undefined
+    ? refusing
+    : { ...refusing, keyGuard: spec.keyGuard };
 };
 
 /** "Anything but null": how Effect writes a struct without fields, with any annotations beside. */

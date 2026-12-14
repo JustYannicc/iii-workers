@@ -99,7 +99,7 @@ const refusedOrExact = (
   key: string
 ) => {
   const { answer, before, differs, sent } = outcome;
-  if (!(keysGuarded && differs)) {
+  if (!(keysGuarded() && differs)) {
     assert.ok(Exit.isSuccess(answer), String(answer));
     const received = JSON.stringify(answer.value.body);
     for (const written of Object.keys(sent)) {

@@ -9,6 +9,7 @@ import {
   Context,
   Effect,
   Layer,
+  Ref,
   Schedule,
   Schema,
   Semaphore,
@@ -93,6 +94,9 @@ const observerGet = defineFunction({
   description: "One observer, with what the engine dropped for it.",
   id: "engine::observers::get",
   input: Schema.Struct({ id: Schema.String }),
+  // The answer holds the observer's filters, keyed as this worker wrote them (one with a
+  // backslash); only what is read here is checked.
+  keyGuard: "read",
   output: Schema.Struct({
     dropped: Schema.optional(
       Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown))
@@ -256,15 +260,28 @@ export const recorder = (
 
       // What the engine itself did not deliver (its queues were full, the worker was away). When
       // that grows, the newest of what was missed may still be in the engine's recent logs.
+      // A failure is said once, and again only when it changes, so a loop that fails every time
+      // is seen without filling the log.
+      const lastFailure = yield* Ref.make("");
       yield* Effect.forkScoped(
         call(observerGet, { id: options.name }, { timeout: "10 seconds" }).pipe(
+          Effect.tap(() => Ref.set(lastFailure, "")),
           Effect.flatMap(({ dropped }) =>
             intake.setEngineDropped(numbersOf(dropped ?? {}))
               ? catchUp
               : Effect.void
           ),
-          // An engine without this function, or an observer not there yet: nothing to count.
-          Effect.ignore,
+          Effect.catchTag("CallFailed", (failed) =>
+            Ref.getAndSet(lastFailure, failed.message).pipe(
+              Effect.flatMap((said) =>
+                said === failed.message
+                  ? Effect.void
+                  : say(
+                      `could not read what the engine dropped: ${failed.message}`
+                    )
+              )
+            )
+          ),
           reported("reading what the engine dropped failed"),
           Effect.andThen(Effect.sleep(DROPS_EVERY)),
           Effect.forever
