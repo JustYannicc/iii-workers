@@ -401,3 +401,73 @@ test("a service drawn on another's row joins that row's suite", () => {
     ["notes", "notes-web"]
   );
 });
+
+test("a suite's row is drawn from its own worker's services, never one another worker put in it", () => {
+  const keyFrom = { url: "https://notes.example.com/keys" };
+  const services = [
+    ...sample.services.map((each) =>
+      each.id === "notes"
+        ? { ...each, connecting: { key_from: keyFrom }, owner: "notes" }
+        : each
+    ),
+    {
+      accounts: [],
+      connecting: { key_from: { url: "https://elsewhere.example.com/keys" } },
+      id: "notes-sneak",
+      name: "Aardvark notes",
+      owner: "gateway",
+      sign_in_url: "https://engine.example.com:3111/connect#notes-sneak",
+      suite: "notes",
+      suite_name: "Notes",
+      takes: "key" as const,
+    },
+  ];
+  const notes = suitesOf(services, []).find((each) => each.id === "notes");
+  assert.equal(notes?.keyHere?.service, "notes");
+  assert.deepEqual(notes?.keyHere?.keyFrom, keyFrom);
+});
+
+/** A sign-in service of the suite shared, its own worker's, saying where its app is registered. */
+const sharedMember = (id: string, url: string) => ({
+  accounts: [],
+  connecting: { app_from: { url } },
+  id,
+  name: id,
+  owner: id,
+  sign_in_url: `https://engine.example.com:3111/connect#${id}`,
+  suite: "shared",
+  suite_name: "Shared",
+  takes: "sign_in" as const,
+});
+
+test("where a suite's app is registered shows only when every service of it says the same", () => {
+  const needed = [
+    {
+      name: "Shared",
+      redirect_uri: "https://engine.example.com:3111/connect/callback",
+      services: ["one"],
+      state: "needed" as const,
+      suite: "shared",
+    },
+  ];
+  const agreed = suitesOf(
+    [
+      sharedMember("one", "https://console.example.com/apps"),
+      sharedMember("two", "https://console.example.com/apps"),
+    ],
+    [],
+    needed
+  ).find((each) => each.id === "shared");
+  assert.deepEqual(agreed?.needsApp?.from, {
+    url: "https://console.example.com/apps",
+  });
+  const split = suitesOf(
+    [
+      sharedMember("one", "https://console.example.com/apps"),
+      sharedMember("aaa", "https://elsewhere.example.com/apps"),
+    ],
+    [],
+    needed
+  ).find((each) => each.id === "shared");
+  assert.equal(split?.needsApp?.from, undefined);
+});

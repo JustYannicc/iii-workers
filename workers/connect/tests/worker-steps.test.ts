@@ -10,6 +10,7 @@ import { test } from "vitest";
 import {
   fromConnect,
   MOST_ASKED,
+  shownLink,
   StepAnswer,
   workerSteps,
 } from "../src/worker-steps.ts";
@@ -118,4 +119,27 @@ test("a step takes at most as many answers as it may ask for", () => {
       input({ account: "main", input: { field: "x".repeat(600) } })
     )
   );
+});
+
+/** The listed origin with a user written into its address. */
+const withUser = new URL("https://link.example.com/pair");
+withUser.username = "me";
+
+test("a code's link is drawn only as an https address at an origin the service lists", () => {
+  const origins = ["https://link.example.com"];
+  assert.equal(
+    shownLink("https://link.example.com/pair?code=AB12", origins),
+    "https://link.example.com/pair?code=AB12"
+  );
+  for (const link of [
+    "http://link.example.com/pair",
+    "https://elsewhere.example.com/pair",
+    withUser.href,
+    "data:text/html,hello",
+    "not an address",
+    undefined,
+  ]) {
+    assert.equal(shownLink(link, origins), undefined, String(link));
+  }
+  assert.equal(shownLink("https://link.example.com/pair", []), undefined);
 });

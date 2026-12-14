@@ -1,7 +1,7 @@
 // Where a person gets something a sign-in asks for, under the field that asks for it: what to do
 // there in the service's own words, and its https page, opened in a new tab. Connect took both at
 // registration (an https page with no user in it, words with no address), and the link is drawn
-// only for an https address.
+// only for an https address, its host written beside it so the person sees where it goes.
 import type { GetItRow } from "./suites.ts";
 
 const isHttps = (url: string) =>
@@ -26,7 +26,7 @@ export const GetIt = ({
       {from.how !== undefined && link !== undefined && " "}
       {link !== undefined && (
         <a href={link} rel="noopener noreferrer" target="_blank">
-          Where to get {what}
+          Where to get {what} ({new URL(link).host})
         </a>
       )}
     </p>

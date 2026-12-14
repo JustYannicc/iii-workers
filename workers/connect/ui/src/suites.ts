@@ -240,16 +240,52 @@ const notYetOf = (members: readonly ServiceEntry[]): string | undefined => {
 /** The OAuth app a suite needs: where it sends people back, its site, and where it is registered. */
 const needsAppOf = (
   first: ServiceEntry,
-  redirect: string
+  redirect: string,
+  own: readonly ServiceEntry[]
 ): NonNullable<SuiteRow["needsApp"]> => {
   const needsApp: Mutable<NonNullable<SuiteRow["needsApp"]>> = { redirect };
   if (first.site !== undefined) {
     needsApp.site = first.site;
   }
-  if (first.connecting?.app_from !== undefined) {
-    needsApp.from = first.connecting.app_from;
+  const from = agreedAppFrom(own);
+  if (from !== undefined) {
+    needsApp.from = from;
   }
   return needsApp;
+};
+
+/**
+ * Where a suite's app is registered, only when every service that says says the same: a suite of
+ * several workers (Google) shows no link one of them alone chose.
+ */
+const agreedAppFrom = (own: readonly ServiceEntry[]): GetItRow | undefined => {
+  const said = own.flatMap(({ connecting }) =>
+    connecting?.app_from === undefined ? [] : [connecting.app_from]
+  );
+  const [one] = said;
+  return one !== undefined &&
+    said.every((each) => JSON.stringify(each) === JSON.stringify(one))
+    ? one
+    : undefined;
+};
+
+/**
+ * The services a suite's row is drawn from: those of the worker that owns the suite (the owner of
+ * the service named like the suite, or the worker named like it), or every service when no worker
+ * does, as for a suite several workers share.
+ */
+const ownServices = (
+  sorted: readonly ServiceEntry[],
+  suite: string
+): readonly ServiceEntry[] => {
+  const owner =
+    sorted.find((member) => member.id === suite)?.owner ??
+    (sorted.some((member) => member.owner === suite) ? suite : undefined);
+  const own =
+    owner === undefined
+      ? sorted
+      : sorted.filter((member) => member.owner === owner);
+  return own.length === 0 ? sorted : own;
 };
 
 /** A key service's form: its site, its plain fields, and where each thing comes from. */
@@ -305,7 +341,10 @@ export const suitesOf = (
   return [...bySuite.entries()]
     .map(([id, members]): SuiteRow | undefined => {
       const sorted = members.toSorted((a, b) => a.name.localeCompare(b.name));
-      const [first] = sorted;
+      // The row's forms, links and sign-in come from the suite's own worker's services only: a
+      // service another worker put in the suite is listed, never the one the row is drawn from.
+      const own = ownServices(sorted, id);
+      const [first] = own;
       if (first === undefined) {
         return undefined;
       }
@@ -334,7 +373,7 @@ export const suitesOf = (
       }
       const redirect = needed.get(id);
       if (redirect !== undefined) {
-        row.needsApp = needsAppOf(first, redirect);
+        row.needsApp = needsAppOf(first, redirect, own);
       }
       const clientId = given.get(id);
       if (clientId !== undefined && first.takes === "sign_in") {

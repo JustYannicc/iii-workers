@@ -174,6 +174,20 @@ export const credentialsLive: Layer.Layer<
     // Renewed grants the store has not taken. They are newer than the store, so they are used
     // and offered to it again on every call, and once more when the worker stops.
     const unsaved = new Map<string, Grant>();
+    // The value last read from or written to the store per name, exactly as stored: what a write
+    // is conditional on when the store cannot be read (its backend away), so a renewal still lands.
+    const lastStored = new Map<string, Redacted.Redacted>();
+    /** The store's value under `name`, remembered as read. */
+    const readStored = (name: string) =>
+      store.read(name).pipe(
+        Effect.tap((value) =>
+          Effect.sync(() => {
+            if (Option.isSome(value)) {
+              lastStored.set(name, value.value);
+            }
+          })
+        )
+      );
     const locks = new Map<string, Semaphore.Semaphore>();
     const lockOf = (name: string) => {
       const existing = locks.get(name);
@@ -194,7 +208,21 @@ export const credentialsLive: Layer.Layer<
       Effect.gen(function* persistGrant() {
         const value = Redacted.make(encodeGrant(grant));
         const write = Effect.gen(function* overwrite() {
-          return yield* store.write(name, value, yield* store.read(name));
+          // A store that cannot be read is written against the value last seen there: the write
+          // still lands only if nothing else replaced it meanwhile.
+          const expected = yield* readStored(name).pipe(
+            Effect.catchTag("TokenStoreFailed", (failure) => {
+              const last = lastStored.get(name);
+              return last === undefined
+                ? Effect.fail(failure)
+                : Effect.succeed(Option.some(last));
+            })
+          );
+          const written = yield* store.write(name, value, expected);
+          if (written) {
+            lastStored.set(name, value);
+          }
+          return written;
         });
         // The write is conditional on what was just read; losing twice means a third writer.
         const written = (yield* write) || (yield* write);
@@ -545,9 +573,18 @@ export const credentialsLive: Layer.Layer<
       const known = remembered.get(name);
       const grant =
         pending === undefined
-          ? (yield* store
-              .read(name)
-              .pipe(Effect.mapError(unavailable(service.id)))).pipe(
+          ? (yield* readStored(name).pipe(
+              // The store's backend away (secrets restarted while 1Password is down): renew from
+              // the grant held here, which the write then checks against what was last stored.
+              Effect.catchTag("TokenStoreFailed", (failure) =>
+                known === undefined
+                  ? Effect.fail(failure)
+                  : Effect.succeed(
+                      Option.some(Redacted.make(encodeGrant(known)))
+                    )
+              ),
+              Effect.mapError(unavailable(service.id))
+            )).pipe(
               Option.flatMap((value) => decodeGrant(Redacted.value(value))),
               Option.map((stored) =>
                 known?.refresh_token !== undefined &&

@@ -578,6 +578,12 @@ export const registerServiceLive = implement(registerService, (service) =>
   })
 );
 
+/** The worker that registered a service, when connect knows it. */
+const ownedBy = (id: string, owners: ReadonlyMap<string, string>) => {
+  const owner = owners.get(id);
+  return owner === undefined ? {} : { owner };
+};
+
 /**
  * What the page tells a person about connecting a service, with `part_of` kept only when that
  * service is the same worker's: another worker cannot draw its service on someone else's row.
@@ -631,6 +637,7 @@ export const listServicesLive = implement(listServices, () =>
           ...inputsOf(service),
           ...keyOf(service, owners.get(service.id)),
           ...connectingOf(service, owners),
+          ...ownedBy(service.id, owners),
           suite: suiteOf(service),
           suite_name: suiteName(service),
           takes: takesOf(service),

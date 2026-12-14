@@ -299,6 +299,27 @@ test("a store that refuses a renewed sign-in does not lose it", async () => {
   });
 });
 
+test("a renewal lands while the store cannot be read, written against the value last seen there", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* readsAway() {
+      yield* connect(provider, "main");
+      const name = tokenName("tasks", "main");
+      const stored = world.secrets.get(name);
+      provider.expireAccessToken();
+      // The store's backend is away for reads; the service replaces the refresh token.
+      world.readsDown = true;
+      const { status } = yield* get("/api/me");
+      world.readsDown = false;
+      return { saved: world.secrets.get(name) !== stored, status };
+    })
+  );
+  world.readsDown = false;
+  await close();
+  assert.deepEqual(exit, Exit.succeed({ saved: true, status: 200 }));
+});
+
 test("a sign-in changed in the store is picked up once connect is told", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
