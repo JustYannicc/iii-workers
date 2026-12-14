@@ -1,0 +1,88 @@
+// The start page's part in an Amazon device sign-in: starting it, then the page that shows the
+// code and Amazon's page to enter it at, and updates by itself until the device is registered or
+// the sign-in is given up. Nothing is typed here: the code is entered at Amazon.
+import { Effect } from "effect";
+import { EvlogLogger } from "iii-effect";
+
+import { publicAccount, signInUrl } from "./accounts.ts";
+import { AmazonSignIns } from "./amazon-sign-in.ts";
+import type { AmazonState } from "./amazon-sign-in.ts";
+import type { AmazonService } from "./contracts.ts";
+import * as pages from "./pages.ts";
+import type { PageResponse } from "./pages.ts";
+
+/** Seconds between the waiting page's own reloads. */
+const RELOAD_SECONDS = 3;
+
+/** The page while Amazon waits for the person: the code, large, and Amazon's page to enter it at. */
+const waitingPage = (
+  base: string,
+  state: Extract<AmazonState, { readonly _tag: "Waiting" }>
+): PageResponse =>
+  pages.page(
+    200,
+    `Sign in with Amazon for ${state.name}`,
+    `<h1>Sign in with Amazon</h1><p>Open Amazon's page, sign in there, and enter this code to let ${pages.escape(state.name)} use your account:</p><p class="code"><code>${pages.escape(state.code)}</code></p><p class="actions"><a class="button" href="${pages.escape(state.link)}" target="_blank" rel="noopener noreferrer">Open Amazon's page</a><a class="button again" href="${pages.escape(base)}/connect">Cancel</a></p><p class="muted">Waiting for Amazon. This page updates by itself once the code is entered.</p>`,
+    { refresh: String(RELOAD_SECONDS) }
+  );
+
+const stateOf = Effect.fnUntraced(function* stateOf(
+  base: string,
+  service: AmazonService,
+  account: string,
+  id: string
+) {
+  const again = {
+    href: signInUrl(base, service.id, account),
+    label: "Sign in again",
+  };
+  const state = yield* (yield* AmazonSignIns).state(id);
+  if (state === undefined) {
+    return pages.failedPage(
+      base,
+      410,
+      "This sign-in is over or was never started here. Start it again.",
+      again
+    );
+  }
+  if (state._tag === "Waiting") {
+    return waitingPage(base, state);
+  }
+  if (state._tag === "Failed") {
+    return pages.failedPage(base, 400, state.reason, again);
+  }
+  return pages.connectedPage(
+    base,
+    state.name,
+    yield* publicAccount(state.record)
+  );
+});
+
+/** Start an Amazon device sign-in, or show the one an `amazon` id names. */
+export const startAmazonSignIn = Effect.fnUntraced(function* startAmazonSignIn(
+  base: string,
+  service: AmazonService,
+  account: string,
+  query: Readonly<Record<string, string>>
+) {
+  const log = yield* EvlogLogger;
+  if (query.amazon !== undefined) {
+    return yield* stateOf(base, service, account, query.amazon);
+  }
+  return yield* (yield* AmazonSignIns).begin(service, account).pipe(
+    Effect.map((id) => {
+      const url = new URL(signInUrl(base, service.id, account));
+      url.searchParams.set("amazon", id);
+      return pages.redirect(url.href);
+    }),
+    Effect.catch((error) =>
+      Effect.sync(() => {
+        log.set({ connect: { refused: error.kind } });
+        return pages.failedPage(base, 502, error.reason, {
+          href: signInUrl(base, service.id, account),
+          label: "Try again",
+        });
+      })
+    )
+  );
+});

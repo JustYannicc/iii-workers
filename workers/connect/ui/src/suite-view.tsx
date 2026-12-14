@@ -160,7 +160,9 @@ const NoAccount = ({
         variant="primary"
       >
         <NewTab />
-        Connect {suite.name}
+        {suite.signInWith === undefined
+          ? `Connect ${suite.name}`
+          : `Sign in with ${suite.signInWith}`}
       </Button>
     </div>
   );
@@ -217,7 +219,9 @@ const AccountItem = ({
           variant={row.needsPerson ? "primary" : "secondary"}
         >
           <NewTab />
-          Reconnect
+          {suite.signInWith !== undefined && row.needsPerson
+            ? "Sign in again"
+            : "Reconnect"}
         </Button>
         <AccountMenu manage={manage} row={row} suite={suite} />
       </div>

@@ -32,7 +32,10 @@ import {
   updateAccount,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
+import { Amazon, profileOf } from "./amazon.ts";
 import {
+  amazonDomain,
+  isAmazon,
   isCenter,
   isPin,
   ServiceUnavailable,
@@ -40,10 +43,15 @@ import {
   signsIn,
 } from "./contracts.ts";
 import type { MachineService, Service, SignedInService } from "./contracts.ts";
-import { decodeGrant, encodeGrant, expiry, grantOf } from "./grant.ts";
-import type { Grant } from "./grant.ts";
+import {
+  decodeGrant,
+  encodeGrant,
+  expiry,
+  extrasOf,
+  grantOf,
+} from "./grant.ts";
+import type { Grant, GrantExtras } from "./grant.ts";
 import { IdentityCenter } from "./identity-center.ts";
-import type { Client } from "./identity-center.ts";
 import { OAuth, OAuthRejected } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
 import { settings } from "./settings.ts";
@@ -51,23 +59,16 @@ import type { CurrentSettings } from "./settings.ts";
 import { isSite, placeOf } from "./sites.ts";
 import { keyName, tokenName, TokenStore } from "./token-store.ts";
 
-/** Whether a service replaces its refresh token at every renewal. Identity Center's keeps it. */
+/**
+ * Whether a service replaces its refresh token at every renewal. Identity Center's and an Amazon
+ * device's keep it.
+ */
 const rotates = (service: SignedInService) =>
   service.auth.type === "oauth2" &&
   service.auth.rotating_refresh_tokens === true;
 
-/** The Identity Center client a grant carries, to keep it through a renewal. */
-const clientOf = (
-  grant: Grant
-): Pick<Grant, "client_secret" | "client_expires_at"> => {
-  const { client_expires_at: until, client_secret: secret } = grant;
-  if (secret === undefined) {
-    return {};
-  }
-  return until === undefined
-    ? { client_secret: secret }
-    : { client_expires_at: until, client_secret: secret };
-};
+/** The facts of the device an Amazon device sign-in registered as. */
+export type DeviceFacts = NonNullable<Grant["device"]>;
 
 const unavailable =
   (service: string) => (failure: { readonly message: string }) =>
@@ -108,9 +109,17 @@ export interface CredentialsShape {
     tokens: Tokens,
     /** The service keeps its refresh token: a sign-in that returns none keeps the stored one. */
     keeps: boolean,
-    /** For an Identity Center sign-in: the client registered for it, kept with its tokens. */
-    client?: Client
+    /**
+     * Kept with the tokens: an Identity Center sign-in's client, or an Amazon device's keys and
+     * facts.
+     */
+    extras?: GrantExtras
   ) => Effect.Effect<{ readonly expires_at?: string }, ServiceUnavailable>;
+  /** The device an account's stored sign-in registered as, for an Amazon device sign-in. */
+  readonly device: (
+    service: string,
+    account: string
+  ) => Effect.Effect<Option.Option<DeviceFacts>, ServiceUnavailable>;
   /** Whether a sign-in is stored for the account, and the OAuth client it says it belongs to. */
   readonly stored: (
     service: string,
@@ -152,13 +161,14 @@ export class Credentials extends Context.Service<
 export const credentialsLive: Layer.Layer<
   Credentials,
   never,
-  OAuth | TokenStore | IdentityCenter
+  OAuth | TokenStore | IdentityCenter | Amazon
 > = Layer.effect(
   Credentials,
   Effect.gen(function* credentials() {
     const store = yield* TokenStore;
     const oauth = yield* OAuth;
     const center = yield* IdentityCenter;
+    const amazon = yield* Amazon;
     // The last grant read or written per name, so a request does not read the store each time.
     const remembered = new Map<string, Grant>();
     // Renewed grants the store has not taken. They are newer than the store, so they are used
@@ -420,8 +430,9 @@ export const credentialsLive: Layer.Layer<
     };
 
     /**
-     * New tokens for a refresh token: from the OAuth server, or from Identity Center with the
-     * client registered for this sign-in, while its secret lasts.
+     * New tokens for a refresh token: from the OAuth server, from Amazon for a registered
+     * device, or from Identity Center with the client registered for this sign-in, while its
+     * secret lasts.
      */
     const refreshed = Effect.fnUntraced(function* refreshed(
       service: SignedInService,
@@ -435,6 +446,13 @@ export const credentialsLive: Layer.Layer<
         return yield* new OAuthRejected({
           code: "no_renewal",
           reason: "a sign-in by code is not renewed: the person signs in again",
+        });
+      }
+      if (isAmazon(service)) {
+        return yield* amazon.refresh({
+          domain: amazonDomain(service),
+          profile: profileOf(service),
+          refreshToken,
         });
       }
       if (!isCenter(service)) {
@@ -585,9 +603,13 @@ export const credentialsLive: Layer.Layer<
             times: 1,
             while: (failure) => failure._tag === "OAuthUnavailable",
           }),
+          // A refusal that lasts asks the person, and is never asked again by itself: for an
+          // Amazon device, the device was removed at Amazon or its sign-in ended there.
           Effect.catchTag("OAuthRejected", ({ code, reason }) =>
             fail(
-              `${service.name} no longer accepts the saved sign-in.`,
+              isAmazon(service)
+                ? `Amazon no longer accepts this device for ${service.name}: it was removed at Amazon, or its sign-in ended there. Sign in again.`
+                : `${service.name} no longer accepts the saved sign-in.`,
               `${code}: ${reason}`
             )
           ),
@@ -612,7 +634,7 @@ export const credentialsLive: Layer.Layer<
             rotates: rotates(service),
             scopes: grant.value.scopes,
           }),
-          ...clientOf(grant.value),
+          ...extrasOf(grant.value),
         };
         // The store holds what gets a sign-in going again: the refresh token. When that did
         // not change, the new access token lives in memory only and the store is left alone, so
@@ -699,6 +721,27 @@ export const credentialsLive: Layer.Layer<
           Semaphore.withPermits(lockOf(old < name ? name : old), 1)
         );
       },
+      device: (service, account) => {
+        const name = tokenName(service, account);
+        const kept = unsaved.get(name) ?? remembered.get(name);
+        if (kept !== undefined) {
+          return Effect.succeed(Option.fromUndefinedOr(kept.device));
+        }
+        return store
+          .read(name)
+          .pipe(
+            Effect.map(
+              Option.flatMap((value) =>
+                decodeGrant(Redacted.value(value)).pipe(
+                  Option.flatMap((grant) =>
+                    Option.fromUndefinedOr(grant.device)
+                  )
+                )
+              )
+            ),
+            Effect.mapError(unavailable(service))
+          );
+      },
       stored: (service, account) =>
         store.read(tokenName(service, account)).pipe(
           Effect.map(
@@ -713,7 +756,7 @@ export const credentialsLive: Layer.Layer<
           ),
           Effect.mapError(unavailable(service))
         ),
-      save: (service, account, clientId, tokens, keeps, client) => {
+      save: (service, account, clientId, tokens, keeps, extras) => {
         const name = tokenName(service, account);
         return Effect.gen(function* save() {
           // A service that keeps its refresh token may not send it again when the same person
@@ -741,13 +784,7 @@ export const credentialsLive: Layer.Layer<
               : undefined
           );
           const grant: Grant =
-            client === undefined
-              ? plain
-              : {
-                  ...plain,
-                  client_expires_at: client.expiresAt,
-                  client_secret: Redacted.value(client.secret),
-                };
+            extras === undefined ? plain : { ...plain, ...extras };
           // A renewal the store has not taken yet outlives a sign-in that cannot be saved.
           const prior = unsaved.get(name);
           yield* persist(name, grant);

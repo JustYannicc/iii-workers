@@ -1,0 +1,104 @@
+// The stores an Amazon device sign-in's requests go to: a fixed list of hosts in the description
+// (api.audible.com, api.audible.de, ...), never an origin built from a caller's input. A request
+// names one as `site`; anything not on the list, the description's now and the account's when it
+// was connected, is refused before the token is added.
+import type { AccountRecord } from "./accounts.ts";
+import { MOST_AMAZON_SITES } from "./contracts.ts";
+import type { AmazonService, Service } from "./contracts.ts";
+import { isOwn } from "./sites.ts";
+import type { Place } from "./sites.ts";
+
+// One part of a host name, as DNS allows it.
+const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+// Names that would reach this machine or another on its network rather than a service.
+const PRIVATE = /^(?:localhost|.+\.local|.+\.internal|.+\.localhost)$/u;
+const NUMERIC = /^[0-9.]+$/u;
+// This machine with a port: a stand-in in a test or a proof, sent plain HTTP as everywhere in connect.
+const LOOPBACK = /^(?:127\.0\.0\.1|localhost):[1-9][0-9]{0,4}$/u;
+const LONGEST_HOST = 253;
+
+/** Whether a store may be listed: a public host name in lowercase, or this machine with a port. */
+const isStoreHost = (site: string): boolean =>
+  LOOPBACK.test(site) ||
+  (site.length <= LONGEST_HOST &&
+    site.includes(".") &&
+    !NUMERIC.test(site) &&
+    !PRIVATE.test(site) &&
+    site.split(".").every((label) => LABEL.test(label)));
+
+/** The origin a store's requests go to. */
+export const storeOrigin = (site: string): string =>
+  LOOPBACK.test(site) ? `http://${site}` : `https://${site}`;
+
+/** Why an Amazon device description cannot be taken, if it cannot. */
+export const whyNotAmazon = (service: Service): string | undefined => {
+  const { api, auth } = service;
+  if (auth.type !== "amazon_device") {
+    return undefined;
+  }
+  const { sites } = auth;
+  if (sites.length === 0 || sites.length > MOST_AMAZON_SITES) {
+    return `auth.sites lists the stores requests go to: 1 to ${MOST_AMAZON_SITES} hosts`;
+  }
+  const bad = sites.find((site) => !isStoreHost(site));
+  if (bad !== undefined) {
+    return `auth.sites takes host names only, in lowercase, such as api.audible.com; not ${bad}`;
+  }
+  const twice = sites.find((site, at) => sites.indexOf(site) !== at);
+  if (twice !== undefined) {
+    return `auth.sites names ${twice} twice`;
+  }
+  const base = URL.canParse(api.base_url) ? new URL(api.base_url) : undefined;
+  if (
+    base === undefined ||
+    base.pathname !== "/" ||
+    !sites.some((site) => storeOrigin(site) === base.origin)
+  ) {
+    return "api.base_url is the store a request naming no site goes to: one of auth.sites, as https://<site>";
+  }
+  if (!/^[A-Za-z0-9-]{1,64}$/u.test(auth.header)) {
+    return `auth.header ${auth.header} is not a header name`;
+  }
+  if (
+    ["cookie", "host", "content-type", "content-length"].includes(
+      auth.header.toLowerCase()
+    )
+  ) {
+    return `${auth.header} cannot carry a token`;
+  }
+  if (service.site !== undefined) {
+    return "an Amazon device sign-in lists its stores in auth.sites; it takes no site";
+  }
+  if (service.identity !== undefined) {
+    return "an Amazon device sign-in is named by Amazon's customer; it takes no identity";
+  }
+  return service.suite !== undefined || service.deliver !== undefined
+    ? "an Amazon device sign-in is a suite of its own and is delivered to no worker"
+    : undefined;
+};
+
+/**
+ * Where a request naming `site` goes: the store's origin, or why it may not go there. Only a host
+ * the description lists now, and the account was connected for, and never connect's own.
+ */
+export const storeFor = (
+  service: AmazonService,
+  record: AccountRecord,
+  site: string,
+  place: Place
+):
+  | { readonly ok: true; readonly origin: string }
+  | { readonly ok: false; readonly reason: string } => {
+  const listed = service.auth.sites.includes(site);
+  const connected = record.sites === undefined || record.sites.includes(site);
+  if (!listed || !connected) {
+    return {
+      ok: false,
+      reason: `${service.name} sends requests only to ${service.auth.sites.join(", ")}; ${site} is not one of them`,
+    };
+  }
+  const origin = storeOrigin(site);
+  return isOwn(origin, place)
+    ? { ok: false, reason: `${site} is connect's own address` }
+    : { ok: true, origin };
+};

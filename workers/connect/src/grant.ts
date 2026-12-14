@@ -18,8 +18,54 @@ export const Grant = Schema.Struct({
   refresh_token: Schema.optionalKey(Schema.String),
   /** What the sign-in covers: with it, a lost account record knows which services were on. */
   scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** For an Amazon device sign-in: the device's ADP token, which signs requests. Never answered. */
+  adp_token: Schema.optionalKey(Schema.String),
+  /** For an Amazon device sign-in: the device's private key. Never answered. */
+  device_private_key: Schema.optionalKey(Schema.String),
+  /** For an Amazon device sign-in: the device registered, as connect::accounts::device answers it. */
+  device: Schema.optionalKey(
+    Schema.Struct({
+      customer_id: Schema.String,
+      serial: Schema.String,
+      type: Schema.String,
+    })
+  ),
 });
 export type Grant = typeof Grant.Type;
+
+/**
+ * What a grant carries besides its tokens, kept through every renewal: an Identity Center
+ * sign-in's client, or an Amazon device's keys and facts.
+ */
+export type GrantExtras = Pick<
+  Grant,
+  | "client_secret"
+  | "client_expires_at"
+  | "adp_token"
+  | "device_private_key"
+  | "device"
+>;
+
+/** A grant's extras, to keep them through a renewal. */
+export const extrasOf = (grant: Grant): GrantExtras => {
+  const extras: { -readonly [K in keyof GrantExtras]: GrantExtras[K] } = {};
+  if (grant.client_secret !== undefined) {
+    extras.client_secret = grant.client_secret;
+    if (grant.client_expires_at !== undefined) {
+      extras.client_expires_at = grant.client_expires_at;
+    }
+  }
+  if (grant.adp_token !== undefined) {
+    extras.adp_token = grant.adp_token;
+  }
+  if (grant.device_private_key !== undefined) {
+    extras.device_private_key = grant.device_private_key;
+  }
+  if (grant.device !== undefined) {
+    extras.device = grant.device;
+  }
+  return extras;
+};
 const GrantJson = Schema.fromJsonString(Grant);
 export const decodeGrant = Schema.decodeUnknownOption(GrantJson);
 export const encodeGrant = Schema.encodeSync(GrantJson);

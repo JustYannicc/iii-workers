@@ -1,0 +1,544 @@
+// An Amazon device sign-in against a stand-in Amazon on loopback: the code, waiting, the
+// registration; the device's secrets kept in the token store and in no answer; renewal at
+// /auth/token; a device removed elsewhere asking the person once; removal at Amazon, this device
+// only; requests only to the listed stores; and the device facts for the service's own worker.
+import assert from "node:assert/strict";
+
+import { Effect, Exit, Option, Redacted } from "effect";
+import { createLogger } from "evlog";
+import { CurrentInvocation, EvlogLogger } from "iii-effect";
+import { onTestFinished, test } from "vitest";
+
+import { accountDeviceLive } from "../src/account-device.ts";
+import { storedAccount } from "../src/accounts.ts";
+import { AmazonSignIns } from "../src/amazon-sign-in.ts";
+import type { AmazonState } from "../src/amazon-sign-in.ts";
+import type { Service } from "../src/contracts.ts";
+import {
+  checkAccountLive,
+  getAccountLive,
+  listAccountsLive,
+  removeAccountLive,
+  requestLive,
+} from "../src/functions.ts";
+import { startPageLive } from "../src/routes.ts";
+import { registerServiceLive, whyNot } from "../src/services.ts";
+import { tokenName, TokenStore } from "../src/token-store.ts";
+import {
+  ADP_TOKEN,
+  CUSTOMER_ID,
+  CUSTOMER_NAME,
+  PRIVATE_CODE,
+  PRIVATE_KEY,
+  PUBLIC_CODE,
+  REFRESH_TOKEN,
+  startAmazonStandIn,
+} from "./amazon-stand-in.ts";
+import type { AmazonStandIn } from "./amazon-stand-in.ts";
+import { makeWorld, open } from "./harness.ts";
+
+const SERVICE = "audible-app";
+const OWNER = "audible";
+
+/** A description shaped like the audible worker's, at the stand-in: two names for it as stores. */
+const describe = (stand: AmazonStandIn): Service => ({
+  api: { base_url: stand.url, headers: { "X-ADP-SW": "46000856" } },
+  auth: {
+    app_name: "Audible",
+    app_version: "4.60",
+    device_model: "iPhone",
+    device_type: "A2CZJZGLK2JJVM",
+    header: "x-amz-access-token",
+    os_version: "26.2",
+    sites: [stand.host, stand.host.replace("127.0.0.1", "localhost")],
+    software_version: "46000856",
+    type: "amazon_device",
+  },
+  id: SERVICE,
+  name: "Audible",
+});
+
+/** Runs `effect` as if `worker` called it. */
+const as =
+  (worker: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.provideService(effect, CurrentInvocation, {
+      caller: { function: undefined, invocation: undefined, worker },
+      functionId: "test",
+      invocationId: "test",
+      within: undefined,
+    });
+
+const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
+  assert.ok(Exit.isFailure(exit), "expected a failure");
+  const [reason] = exit.cause.reasons;
+  assert.ok(reason !== undefined && reason._tag === "Fail");
+  return reason.error;
+};
+
+/** A stand-in Amazon and a world whose Amazon device API is it. */
+const setUp = async () => {
+  const stand = await startAmazonStandIn();
+  const world = makeWorld({ amazon: () => stand.url });
+  const opened = open(world);
+  onTestFinished(async () => {
+    await opened.close();
+    await stand.close();
+  });
+  return { service: describe(stand), stand, world, ...opened };
+};
+
+/** Wait until the sign-in no longer waits for the person, and say where it ended. */
+const settled = (id: string) =>
+  Effect.gen(function* settle() {
+    const signIns = yield* AmazonSignIns;
+    let state: AmazonState | undefined = yield* signIns.state(id);
+    while (state?._tag === "Waiting") {
+      yield* Effect.yieldNow;
+      state = yield* signIns.state(id);
+    }
+    return state;
+  });
+
+/** Register the service as its worker, then sign `account` in, the person entering the code. */
+const signIn = (service: Service, account = "us") =>
+  Effect.gen(function* signingIn() {
+    yield* registerServiceLive.handler(service).pipe(as(OWNER));
+    const signIns = yield* AmazonSignIns;
+    const id = yield* signIns.begin(service, account);
+    const first = yield* signIns.state(id);
+    return { first, last: yield* settled(id) };
+  });
+
+const read = (path = "/1.0/library") => ({
+  method: "GET" as const,
+  path,
+  service: SERVICE,
+});
+
+test("the description is taken, and refuses stores, a base and a header it cannot hold to", async () => {
+  const stand = await startAmazonStandIn();
+  onTestFinished(stand.close);
+  const service = describe(stand);
+  assert.equal(whyNot(service), undefined);
+  assert.equal(service.auth.type, "amazon_device");
+  const { auth } = service;
+  const withAuth = (change: Partial<typeof auth>) =>
+    whyNot({ ...service, auth: { ...auth, ...change } });
+  for (const site of [
+    // check-public: allow-next-line an address the test proves is refused
+    "10.0.0.1",
+    // check-public: allow-next-line a name the test proves is refused
+    "printer.local",
+    "API.AUDIBLE.COM",
+    "https://api.audible.com",
+    "api.audible.com/x",
+  ]) {
+    assert.match(withAuth({ sites: [site] }) ?? "", /auth\.sites/u, site);
+  }
+  assert.match(withAuth({ sites: [] }) ?? "", /auth\.sites/u);
+  assert.match(
+    withAuth({ sites: ["api.audible.com", "api.audible.de"] }) ?? "",
+    /api\.base_url is the store/u
+  );
+  assert.match(withAuth({ header: "cookie" }) ?? "", /cannot carry/u);
+  assert.match(
+    whyNot({
+      ...service,
+      api: { ...service.api, headers: { "x-amz-access-token": "mine" } },
+    }) ?? "",
+    /api\.headers may not set/u
+  );
+  assert.match(
+    whyNot({ ...service, identity: { id: "id", path: "/me" } }) ?? "",
+    /takes no identity/u
+  );
+  assert.match(
+    whyNot({ ...service, suite: { id: "amazon", name: "Amazon" } }) ?? "",
+    /suite of its own/u
+  );
+  // The real stores take the description as written.
+  assert.equal(
+    whyNot({
+      ...service,
+      api: { base_url: "https://api.audible.com" },
+      auth: { ...auth, sites: ["api.audible.com", "api.audible.de"] },
+    }),
+    undefined
+  );
+});
+
+test("a sign-in shows Amazon's code and page, waits, and saves the account Amazon registered", async () => {
+  const { run, service, stand, world } = await setUp();
+  stand.pending = 1;
+  const exit = await run(
+    Effect.gen(function* signingIn() {
+      const { first, last } = yield* signIn(service);
+      const record = yield* storedAccount({ account: "us", service: SERVICE });
+      const stored = yield* (yield* TokenStore).read(tokenName(SERVICE, "us"));
+      return { first, last, record, stored };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { first, last, record, stored } = exit.value;
+  assert.ok(first?._tag === "Waiting");
+  assert.equal(first.code, PUBLIC_CODE);
+  assert.equal(first.link, "https://www.amazon.com/a/code");
+  assert.equal(last?._tag, "Done", JSON.stringify(last));
+  // Asked once while waiting, then registered: the same pair both times.
+  assert.equal(stand.registrations.length, 2);
+  // The code pair and the registration name the same new device: 40 letters and digits.
+  assert.deepEqual(
+    stand.codePairs.map(({ code_data: data, code_properties: lasting }) => ({
+      data: { ...data, device_serial: data.device_serial.length },
+      lasting,
+    })),
+    [
+      {
+        data: {
+          device_serial: 40,
+          device_type: "A2CZJZGLK2JJVM",
+          domain: "Device",
+        },
+        lasting: { code_duration: "600", code_length: "5" },
+      },
+    ]
+  );
+  const paired = stand.codePairs[0]?.code_data.device_serial;
+  assert.match(paired ?? "", /^[A-Za-z0-9]{40}$/u);
+  assert.deepEqual(
+    stand.registrations.map((ask) => ask.registration_data.device_serial),
+    [paired, paired]
+  );
+  assert.ok(JSON.stringify(stand.registrations[0]).includes(PRIVATE_CODE));
+  assert.ok(Option.isSome(record));
+  assert.equal(record.value.status, "connected");
+  assert.deepEqual(record.value.identity, {
+    id: CUSTOMER_ID,
+    name: CUSTOMER_NAME,
+  });
+  assert.deepEqual(
+    record.value.sites,
+    service.auth.type === "amazon_device" ? service.auth.sites : []
+  );
+  assert.equal(record.value.signed_in_at, "https://api.amazon.com");
+  // The device's secrets are in the token store, never in the record connect keeps in state.
+  assert.ok(Option.isSome(stored));
+  const grant = Redacted.value(stored.value);
+  for (const secret of [REFRESH_TOKEN, ADP_TOKEN, PRIVATE_KEY]) {
+    assert.ok(grant.includes(JSON.stringify(secret).slice(1, -1)));
+  }
+  const kept = JSON.stringify(world.records("connect.accounts"));
+  for (const secret of [
+    REFRESH_TOKEN,
+    ADP_TOKEN,
+    PRIVATE_KEY,
+    ...stand.tokens,
+  ]) {
+    assert.ok(!kept.includes(secret), "a secret is in the account's record");
+  }
+});
+
+test("the start page sends the person to the code and Amazon's page, with nothing to type", async () => {
+  const { run, service, stand } = await setUp();
+  stand.pending = 1;
+  const exit = await run(
+    Effect.gen(function* page() {
+      yield* registerServiceLive.handler(service).pipe(as(OWNER));
+      const started = yield* startPageLive.handler({
+        headers: {},
+        query_params: { account: "us", service: SERVICE },
+      });
+      const location = started.headers.location ?? "";
+      const waiting = yield* startPageLive.handler({
+        headers: {},
+        query_params: Object.fromEntries(new URL(location).searchParams),
+      });
+      return { location, started, waiting };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { location, started, waiting } = exit.value;
+  assert.equal(started.status_code, 302);
+  assert.match(location, /[?&]amazon=/u);
+  assert.equal(waiting.status_code, 200);
+  assert.ok(waiting.body.includes(PUBLIC_CODE));
+  assert.ok(waiting.body.includes("https://www.amazon.com/a/code"));
+  assert.match(waiting.body, /Waiting for Amazon/u);
+  assert.ok(!waiting.body.includes("<input"), "nothing is typed here");
+  assert.ok(!waiting.body.includes(PRIVATE_CODE));
+});
+
+test("no function answers the device's refresh token, ADP token, private key or access token", async () => {
+  const { run, service, stand, world } = await setUp();
+  const exit = await run(
+    Effect.gen(function* answers() {
+      yield* signIn(service);
+      return [
+        yield* listAccountsLive.handler({}),
+        yield* getAccountLive.handler({ service: SERVICE }),
+        yield* checkAccountLive.handler({ service: SERVICE }),
+        yield* requestLive.handler(read()),
+        yield* accountDeviceLive.handler({ service: SERVICE }).pipe(as(OWNER)),
+      ];
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const answered = JSON.stringify([exit.value, world.events]);
+  assert.ok(stand.tokens.length > 0);
+  for (const secret of [
+    REFRESH_TOKEN,
+    ADP_TOKEN,
+    PRIVATE_KEY,
+    ...stand.tokens,
+  ]) {
+    assert.ok(!answered.includes(secret), "a secret came back");
+  }
+});
+
+test("requests carry the access token in the description's header, renewed at /auth/token when near its end or refused", async () => {
+  const { run, service, stand } = await setUp();
+  // Shorter than renew_ahead_seconds: the first request renews before it goes.
+  stand.lifetime = "60";
+  const exit = await run(
+    Effect.gen(function* renewing() {
+      yield* signIn(service);
+      const first = yield* requestLive.handler(read());
+      const afterFirst = stand.renewals.length;
+      const usedFirst = stand.lastToken;
+      // Amazon stops taking the token: connect renews it once and asks again.
+      for (const token of stand.tokens) {
+        stand.deadTokens.add(token);
+      }
+      const second = yield* requestLive.handler(read());
+      return { afterFirst, first, second, usedFirst };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { afterFirst, first, second, usedFirst } = exit.value;
+  assert.equal(first.status, 200);
+  assert.equal(afterFirst, 1, "renewed before the first request");
+  assert.equal(usedFirst, stand.tokens[1]);
+  assert.equal(second.status, 200);
+  assert.equal(stand.renewals.length, 2);
+  assert.equal(stand.lastToken, stand.tokens.at(-1));
+  assert.deepEqual(stand.renewals[0], {
+    app_name: "Audible",
+    app_version: "4.60",
+    requested_token_type: "access_token",
+    source_token: REFRESH_TOKEN,
+    source_token_type: "refresh_token",
+  });
+});
+
+test("a device removed elsewhere makes the account need a sign-in, once, with no renewal loop", async () => {
+  const { run, service, stand, world } = await setUp();
+  const exit = await run(
+    Effect.gen(function* removedElsewhere() {
+      yield* signIn(service);
+      // The device was removed in Amazon's device list: its tokens stop working, and Amazon
+      // refuses to renew it.
+      for (const token of stand.tokens) {
+        stand.deadTokens.add(token);
+      }
+      stand.refuseRenewal = {
+        body: {
+          response: {
+            error: { code: "InvalidToken", message: "Token is invalid" },
+          },
+        },
+        status: 400,
+      };
+      const first = yield* requestLive.handler(read()).pipe(Effect.exit);
+      const renewals = stand.renewals.length;
+      const second = yield* requestLive.handler(read()).pipe(Effect.exit);
+      const record = yield* storedAccount({ account: "us", service: SERVICE });
+      return { first, record, renewals, second };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { first, record, renewals, second } = exit.value;
+  const refusal = failure(first);
+  assert.equal(refusal._tag, "SignInRequired");
+  assert.match(refusal.message, /removed at Amazon/u);
+  assert.equal(failure(second)._tag, "SignInRequired");
+  // The second call asked Amazon nothing: the account waits for the person.
+  assert.equal(stand.renewals.length, renewals);
+  assert.equal(renewals, 1);
+  assert.ok(Option.isSome(record));
+  assert.equal(record.value.status, "needs_sign_in");
+  assert.equal(
+    world.events.filter((event) => event.status === "needs_sign_in").length,
+    1
+  );
+});
+
+test("removing the account removes this device at Amazon, and forgets it here when Amazon does not answer", async () => {
+  const { run, service, stand } = await setUp();
+  const removedOnce = createLogger();
+  const removedFailing = createLogger();
+  const exit = await run(
+    Effect.gen(function* removing() {
+      yield* signIn(service, "us");
+      yield* removeAccountLive
+        .handler({ account: "us", service: SERVICE })
+        .pipe(Effect.provideService(EvlogLogger, removedOnce));
+      const gone = yield* storedAccount({ account: "us", service: SERVICE });
+      const stored = yield* (yield* TokenStore).read(tokenName(SERVICE, "us"));
+      return { gone, stored };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(Option.isNone(exit.value.gone));
+  assert.ok(Option.isNone(exit.value.stored));
+  assert.equal(stand.deregisters.length, 1);
+  assert.deepEqual(stand.deregisters[0]?.body, {
+    deregister_all_existing_accounts: false,
+  });
+  assert.ok(stand.tokens.includes(stand.deregisters[0]?.token ?? ""));
+  assert.deepEqual(removedOnce.getContext().connect, {
+    account: "us",
+    deregistered: "deregistered",
+    service: SERVICE,
+  });
+
+  // Amazon does not answer: the account goes all the same, and the wide event says so.
+  const again = await setUp();
+  again.stand.deregisterFails = true;
+  const failing = await again.run(
+    Effect.gen(function* removingAnyway() {
+      yield* signIn(again.service, "us");
+      yield* removeAccountLive
+        .handler({ account: "us", service: SERVICE })
+        .pipe(Effect.provideService(EvlogLogger, removedFailing));
+      return yield* storedAccount({ account: "us", service: SERVICE });
+    })
+  );
+  assert.ok(Exit.isSuccess(failing), String(failing));
+  assert.ok(Option.isNone(failing.value));
+  assert.equal(again.stand.deregisters.length, 1);
+  assert.deepEqual(removedFailing.getContext().connect, {
+    account: "us",
+    deregistered: "failed",
+    service: SERVICE,
+  });
+});
+
+test("removing an account whose renewal Amazon refuses forgets it without announcing a sign-in first", async () => {
+  const { run, service, stand, world } = await setUp();
+  // Due for renewal at once, and Amazon refuses to renew it.
+  stand.lifetime = "60";
+  const exit = await run(
+    Effect.gen(function* removing() {
+      yield* signIn(service);
+      stand.refuseRenewal = { body: { error: "invalid_grant" }, status: 400 };
+      yield* removeAccountLive.handler({ account: "us", service: SERVICE });
+      return yield* storedAccount({ account: "us", service: SERVICE });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(Option.isNone(exit.value));
+  // No working token, so nothing was sent to deregister, and nobody was told to sign in.
+  assert.equal(stand.deregisters.length, 0);
+  assert.deepEqual(
+    world.events.map((event) => event.status),
+    ["connected", "removed"]
+  );
+});
+
+test("a request goes only to a listed store, and any other site is refused before a token is added", async () => {
+  const { run, service, stand } = await setUp();
+  const other = stand.host.replace("127.0.0.1", "localhost");
+  const exit = await run(
+    Effect.gen(function* stores() {
+      yield* signIn(service);
+      const listed = yield* requestLive.handler({ ...read(), site: other });
+      const before = stand.seen.length;
+      const renewals = stand.renewals.length;
+      const refused = yield* Effect.all(
+        [
+          "api.audible.de",
+          "evil.example.com",
+          `${stand.host}@evil.example.com`,
+        ].map((site) =>
+          requestLive.handler({ ...read(), site }).pipe(Effect.exit)
+        )
+      );
+      return { before, listed, refused, renewals };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { before, listed, refused, renewals } = exit.value;
+  assert.equal(listed.status, 200);
+  assert.deepEqual(listed.body, { host: other, items: [] });
+  for (const each of refused) {
+    const why = failure(each);
+    assert.equal(why._tag, "RequestRefused");
+    assert.match(why.message, /sends requests only to/u);
+  }
+  // Nothing went anywhere for the refused ones, and no token was renewed for them.
+  assert.equal(stand.seen.length, before);
+  assert.equal(stand.renewals.length, renewals);
+});
+
+test("a site is refused for a service that does not sign in as an Amazon device", async () => {
+  const { run } = await setUp();
+  const notes: Service = {
+    api: { base_url: "https://api.notes.example.com" },
+    auth: { in: "header", name: "x-api-key", type: "api_key" },
+    id: "notes",
+    name: "Notes",
+  };
+  const exit = await run(
+    Effect.gen(function* keyed() {
+      yield* registerServiceLive.handler(notes).pipe(as("notes"));
+      return yield* requestLive
+        .handler({
+          method: "GET",
+          path: "/v1/notes",
+          service: "notes",
+          site: "api.notes.example.com",
+        })
+        .pipe(Effect.exit);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.match(failure(exit.value).message, /takes no site/u);
+});
+
+test("connect::accounts::device answers the service's own worker the device facts, and refuses anyone else", async () => {
+  const { run, service } = await setUp();
+  const exit = await run(
+    Effect.gen(function* device() {
+      yield* signIn(service);
+      const owner = yield* accountDeviceLive
+        .handler({ service: SERVICE })
+        .pipe(as(OWNER));
+      const other = yield* accountDeviceLive
+        .handler({ service: SERVICE })
+        .pipe(as("someone-else"), Effect.exit);
+      const unnamed = yield* accountDeviceLive
+        .handler({ service: SERVICE })
+        .pipe(Effect.exit);
+      const record = yield* storedAccount({ account: "us", service: SERVICE });
+      return { other, owner, record, unnamed };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { other, owner, record, unnamed } = exit.value;
+  assert.deepEqual(Object.keys(owner).toSorted(), [
+    "customer_id",
+    "device_serial_number",
+    "device_type",
+  ]);
+  assert.equal(owner.customer_id, CUSTOMER_ID);
+  assert.equal(owner.device_type, "A2CZJZGLK2JJVM");
+  assert.match(owner.device_serial_number, /^[A-Za-z0-9]{40}$/u);
+  assert.ok(Option.isSome(record));
+  assert.equal(
+    record.value.client_id,
+    Buffer.from(`${owner.device_serial_number}#A2CZJZGLK2JJVM`).toString("hex")
+  );
+  assert.equal(failure(other)._tag, "NotOwner");
+  assert.equal(failure(unnamed)._tag, "NotOwner");
+});

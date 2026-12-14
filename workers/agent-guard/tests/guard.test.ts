@@ -191,6 +191,7 @@ test("the default list covers every known way around step A", () => {
     "connect::accounts::remove",
     "connect::accounts::rename",
     "connect::accounts::set-default",
+    "connect::accounts::device",
     "tailscale::state::compare-and-set",
     "harness::state::get",
     "audiobook-feed::feeds::mint",

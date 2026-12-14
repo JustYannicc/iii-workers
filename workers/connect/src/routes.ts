@@ -20,6 +20,7 @@ import {
   takesOf,
 } from "./accounts.ts";
 import type { AccountRecord, Move } from "./accounts.ts";
+import { startAmazonSignIn } from "./amazon-route.ts";
 import {
   mcpLoginComplete,
   webSignIn,
@@ -37,6 +38,7 @@ import {
   pickPage,
   SecretReference,
   startPage,
+  isAmazon,
   isCenter,
   isPin,
 } from "./contracts.ts";
@@ -125,6 +127,7 @@ export const homePageLive = implement(homePage, ({ headers }) =>
           ...(yield* deliveriesOf(members, read)),
           ...keyUserOf(first),
           ...(first?.site === undefined ? {} : { site: siteView(first.site) }),
+          ...signInWithOf(first),
           takes: first === undefined ? ("sign_in" as const) : takesOf(first),
         };
         const mcpState = mcpStateOf(first, mcp);
@@ -165,6 +168,12 @@ const deliveriesOf = Effect.fnUntraced(function* deliveriesOf(
 });
 
 const isLabel = Schema.is(AccountLabel);
+
+/** For an Amazon device sign-in: whose account the button signs in with. */
+const signInWithOf = (
+  service: Service | undefined
+): { readonly signInWith?: string } =>
+  service !== undefined && isAmazon(service) ? { signInWith: "Amazon" } : {};
 
 /** What the page calls the user a key goes with: an email for basic auth, a client id for a client. */
 const keyUserOf = (
@@ -398,6 +407,10 @@ export const startPageLive = implement(
       // A sign-in by code: the service's code and link, on this page.
       if (isPin(service)) {
         return yield* startPinSignIn(base, service, account, query);
+      }
+      // An Amazon device sign-in: Amazon's code and page, on this page, and nothing typed.
+      if (isAmazon(service)) {
+        return yield* startAmazonSignIn(base, service, account, query);
       }
       // An Identity Center sign-in is a device sign-in: AWS's code and link, on this page.
       if (isCenter(service)) {

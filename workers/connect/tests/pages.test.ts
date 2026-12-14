@@ -118,6 +118,35 @@ test("a suite nobody can sign in to yet says so instead of offering a button", (
   assert.doesNotMatch(body, /connect\/start/u);
 });
 
+test("an Amazon device sign-in is one button, and an account that needs it says sign in again", () => {
+  const { body } = homePage(
+    BASE,
+    [
+      {
+        accounts: [
+          account({
+            account: "us",
+            reason: "Amazon no longer accepts this device.",
+            service: "audible-app",
+            services: ["audible-app"],
+            status: "needs_sign_in",
+          }),
+        ],
+        id: "audible-app",
+        name: "Audible",
+        needsSetUp: false,
+        services: [{ id: "audible-app", name: "Audible" }],
+        signInWith: "Amazon",
+        takes: "sign_in",
+      },
+    ],
+    false
+  );
+  assert.match(body, />Sign in with Amazon</u);
+  assert.match(body, />Sign in again</u);
+  assert.doesNotMatch(body, /name="secret"/u);
+});
+
 test("a service that takes a key asks where the key is kept, never for the key", () => {
   const { body } = homePage(
     BASE,
