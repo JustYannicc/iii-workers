@@ -1090,6 +1090,12 @@ export const listServices = defineFunction({
           })
         ),
         name: Schema.String,
+        owner: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "The worker that registered it: a suite's row takes its forms and links from its own worker's services.",
+          })
+        ),
         sign_in_url: Schema.String,
         sign_in_with: Schema.optionalKey(
           Schema.String.annotate({

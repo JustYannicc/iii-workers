@@ -175,3 +175,23 @@ export const fromConnect = Effect.gen(function* fromConnectCheck() {
     ? undefined
     : yield* new NotConnect({ caller: caller ?? "no worker" });
 });
+
+/**
+ * A code's link as connect may draw it: only an https address at one of the origins the service's
+ * description lists, checked before anything shows it. Anything else is shown as no link at all.
+ */
+export const shownLink = (
+  link: string | undefined,
+  origins: readonly string[]
+): string | undefined => {
+  if (link === undefined || !URL.canParse(link)) {
+    return undefined;
+  }
+  const url = new URL(link);
+  return url.protocol === "https:" &&
+    url.username === "" &&
+    url.password === "" &&
+    origins.includes(url.origin)
+    ? url.href
+    : undefined;
+};

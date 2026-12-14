@@ -61,6 +61,8 @@ type Scope = (typeof SCOPES)[number];
 export interface World {
   /** The token store refuses writes while this is set. */
   storeDown: boolean;
+  /** The token store refuses reads while this is set, as one whose backend is away would. */
+  readsDown: boolean;
   /** The token store refuses the next write only. */
   failNextWrite: boolean;
   /** Runs after the token store deleted a name, as what happens right after would. */
@@ -99,6 +101,7 @@ type StoreWorld = Pick<
   | "openSecrets"
   | "reads"
   | "storeDown"
+  | "readsDown"
   | "writes"
 >;
 
@@ -115,12 +118,18 @@ const makeLayer = (
   const store = Layer.succeed(TokenStore, {
     changes: Stream.fromPubSub(changes),
     read: (name) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         world.reads += 1;
-        return Option.map(
-          Option.fromNullishOr(secrets.get(name)),
-          Redacted.make
-        );
+        return world.readsDown
+          ? Effect.fail(
+              new TokenStoreFailed({
+                operation: "read a sign-in",
+                reason: "down",
+              })
+            )
+          : Effect.succeed(
+              Option.map(Option.fromNullishOr(secrets.get(name)), Redacted.make)
+            );
       }),
     // As iii's secrets worker keeps them: readers set when a secret is written, gone with it.
     readersOf: (name) =>
@@ -324,6 +333,7 @@ export const makeWorld = (
     readersOf: new Map<string, readonly string[]>(),
     openSecrets: new Set<string>(),
     storeDown: false,
+    readsDown: false,
     writes: 0,
   };
   const changes = Effect.runSync(PubSub.unbounded<string>());
