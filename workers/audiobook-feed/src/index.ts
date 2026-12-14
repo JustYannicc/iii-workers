@@ -3,7 +3,7 @@
 import "iii-effect/private";
 import { onPurchase } from "audible/contracts";
 import { Effect, Layer, Result } from "effect";
-import { call, layer, observe, runMain, serve } from "iii-effect";
+import { call, layer, observe, runMain, saidOnce, serve } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 
@@ -20,7 +20,6 @@ import {
 } from "./books.ts";
 import { onNewBook, sync } from "./contracts.ts";
 import { routes } from "./routes.ts";
-import { sayingFailures } from "./said.ts";
 import { settings } from "./settings.ts";
 import { entries, SCOPE } from "./store.ts";
 
@@ -54,7 +53,10 @@ const tick = schedule(
         Date.now() - lastSync >= checkEveryMinutes * 60_000
       ) {
         lastSync = Date.now();
-        yield* sayingFailures("audiobook-feed::sync", call(sync, {}));
+        yield* call(sync, {}).pipe(
+          saidOnce("audiobook-feed::sync"),
+          Effect.asVoid
+        );
       }
     })
 );

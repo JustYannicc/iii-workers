@@ -207,7 +207,7 @@ test("a server that answers again is said once, and failing again is said again"
   );
   assert.deepEqual(said(logged, "Info"), [
     `following plays on the Plex server every ${POLL_SECONDS} seconds`,
-    "checking the Plex server answers again",
+    "checking the Plex server works again",
   ]);
   assert.equal(said(logged, "Warn").length, 2);
 });
@@ -227,6 +227,6 @@ test("connect not answering at start is said once over every retry, and once whe
     "asking connect for the Plex server account failed: connect is not running",
   ]);
   assert.deepEqual(said(logged, "Info"), [
-    "asking connect for the Plex server account answers again",
+    "asking connect for the Plex server account works again",
   ]);
 });

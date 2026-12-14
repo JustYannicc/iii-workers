@@ -243,7 +243,7 @@ test("with release_cache_seconds at 0, a walk left in state is deleted", async (
   assert.equal(result.success, null);
 });
 
-test("state not answering costs only the cache, and is said once when it starts and once when it answers again", async () => {
+test("state not answering costs only the cache, and is said once when it starts and once when it works again", async () => {
   let stateUp = false;
   const events: WideEvent[] = [];
   const { run, sent } = twitch(channelsWith({ now: [] }), {
@@ -289,7 +289,7 @@ test("state not answering costs only the cache, and is said once when it starts 
     1
   );
   assert.equal(
-    count("reading the kept releases walk from state answers again"),
+    count("reading the kept releases walk from state works again"),
     1
   );
 });

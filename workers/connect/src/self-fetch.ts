@@ -28,14 +28,19 @@ import {
   Ref,
   Schedule,
 } from "effect";
-import { call, implement } from "iii-effect";
+import {
+  call,
+  failureText,
+  implement,
+  saidOnce,
+  sayOnChange,
+} from "iii-effect";
 
 import { publicUrl } from "./accounts.ts";
 import { functionsList, webFetch } from "./callees.ts";
 import { markerPage } from "./contracts.ts";
 import { Operator } from "./operator.ts";
 import { notThroughHttp } from "./page-caller.ts";
-import { causeText, saidOnce, sayOnChange } from "./said-once.ts";
 
 /** Why deliveries are off: a code a person or a log can match, and the reason in words. */
 export interface SelfFetchRefusal {
@@ -196,7 +201,7 @@ const verdictOf = (
   exit: Exit.Exit<typeof webFetch.output.Type, unknown>
 ): Asked => {
   if (Exit.isFailure(exit)) {
-    return { failure: causeText(exit.cause), verdict: "unknown" };
+    return { failure: failureText(exit.cause), verdict: "unknown" };
   }
   if (exit.value.ok) {
     return { verdict: "reached" };
@@ -263,9 +268,8 @@ const exposedAt = (machine: Machine, httpAddress: string) =>
 /** Whether web::fetch can reach the http worker, asked only while deliveries are on. */
 const selfFetching = (machine: Machine, httpAddress: string) =>
   Effect.gen(function* webReaches() {
-    const listed = yield* saidOnce(
-      "Listing the engine's functions",
-      call(functionsList, {})
+    const listed = yield* call(functionsList, {}).pipe(
+      saidOnce("Listing the engine's functions")
     );
     if (Option.isNone(listed)) {
       return unknown("the engine did not list its functions");

@@ -12,6 +12,7 @@ import {
   implement,
   isObserved,
   serve,
+  sayOnChange,
 } from "iii-effect";
 import { stateTake } from "iii-effect/state";
 
@@ -252,8 +253,6 @@ export const changes = <C extends Change, R = never, RE = never>(
       const loop = Effect.gen(function* loop() {
         let failures = 0;
         let wait = MIN_EVERY;
-        // What the last failed tick said, so a failure that repeats is said once.
-        let lastFailure = "";
         for (;;) {
           yield* Effect.sleep(wait);
           const every = yield* interval;
@@ -274,7 +273,7 @@ export const changes = <C extends Change, R = never, RE = never>(
           ).pipe(Effect.result);
           if (result._tag === "Success") {
             failures = 0;
-            lastFailure = "";
+            yield* sayOnChange(`${event.id}: a poll`, undefined);
             // The service has more right now: read on, a second apart.
             wait = result.success.more ? MORE_AFTER : every;
             continue;
@@ -294,11 +293,8 @@ export const changes = <C extends Change, R = never, RE = never>(
           }
           // Otherwise the call itself failed (the engine away, an answer refused): said once
           // while it repeats, then tried again at the next tick.
-          if (error._tag !== "PollFailed" && error.message !== lastFailure) {
-            lastFailure = error.message;
-            yield* Effect.logWarning(
-              `${event.id}: a poll failed: ${error.message}`
-            );
+          if (error._tag !== "PollFailed") {
+            yield* sayOnChange(`${event.id}: a poll`, error.message);
           }
         }
       });

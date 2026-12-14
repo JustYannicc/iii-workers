@@ -3,11 +3,10 @@
 import assert from "node:assert/strict";
 
 import { Effect, Logger, Schema } from "effect";
-import { call } from "iii-effect";
+import { call, sayOnChange } from "iii-effect";
 import { afterAll, test } from "vitest";
 
 import { register, signIn } from "../src/contracts.ts";
-import { sayOnChange, wentWell } from "../src/said-once.ts";
 import { harness, sweepNow } from "./harness.ts";
 import {
   describeStandIn,
@@ -84,11 +83,15 @@ test("a key that went well in between is said again on its next failure", async 
       yield* sayOnChange("k", "down");
       yield* sayOnChange("k", "down");
       yield* sayOnChange("k", "slow");
-      yield* wentWell("k");
+      yield* sayOnChange("k", undefined);
       yield* sayOnChange("k", "slow");
     }).pipe(Effect.provide(Logger.layer([counted])))
   );
-  assert.deepEqual(warnings, ["k: down", "k: slow", "k: slow"]);
+  assert.deepEqual(warnings, [
+    "k failed: down",
+    "k failed: slow",
+    "k failed: slow",
+  ]);
 });
 
 afterAll(async () => {

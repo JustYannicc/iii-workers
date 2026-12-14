@@ -7,10 +7,9 @@
 // again. A walk with Twitch's limit, an outage or an answer it cannot read in it fails and is not
 // kept.
 import { Clock, Effect, Option, Schema } from "effect";
-import { call } from "iii-effect";
+import { call, sayingChanges } from "iii-effect";
 import { stateGet, stateSet, stateTake } from "iii-effect/state";
 
-import { sayingChanges } from "./said.ts";
 import { settings } from "./settings.ts";
 import { Stream, Video } from "./shapes.ts";
 import type { VideoType } from "./shapes.ts";
