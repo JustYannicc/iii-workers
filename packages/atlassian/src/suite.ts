@@ -46,6 +46,13 @@ export const atlassian = (product: {
     token_endpoint: `${auth}/oauth/token`,
     type: "oauth2",
   },
+  // Where whoever runs the engine registers the one Atlassian app, for the Connections page.
+  connecting: {
+    app_from: {
+      how: "Create, then OAuth 2.0 integration. Under Permissions add the Jira and Confluence APIs with the scopes each product's README lists; under Authorization set the callback address shown here; then Settings for its client ID and secret.",
+      url: "https://developer.atlassian.com/console/myapps/",
+    },
+  },
   id: product.id,
   // The Atlassian account behind the sign-in, the same for every product.
   identity: {

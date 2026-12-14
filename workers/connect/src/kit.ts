@@ -340,6 +340,13 @@ export const suites = {
       token_endpoint: "https://oauth2.googleapis.com/token",
       type: "oauth2",
     },
+    // Where whoever runs the engine registers the one Google app, for the Connections page.
+    connecting: {
+      app_from: {
+        how: "Google Cloud, APIs and Services, Credentials: Create credentials, OAuth client ID, Web application, with the redirect address shown here. Enable each Google service's API you turn on, and while the consent screen is in testing add yourself as a test user.",
+        url: "https://console.cloud.google.com/apis/credentials",
+      },
+    },
     id: service.id,
     identity: {
       id: "sub",
