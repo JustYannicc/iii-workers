@@ -422,6 +422,7 @@ Their checks run only in their repository, so every rule stays in `pnpm check:wo
 | `skills/SKILL.md` lists every function | iii's convention | `DOCUMENTATION_GUIDELINES.md`; not checked (it needs the registered functions) |
 | README: `# <worker>`, `## Install` with `iii call compose::add worker=<worker>`, a quickstart, `## Configuration`; no link out of the worker folder | iii's convention | `worker-readme.md`; warned by #2178 |
 | README and skill name only functions the worker registers | iii's convention | "Before you ship" in `DOCUMENTATION_GUIDELINES.md`; not checked |
+| Inside a loop, a `call(…)` whose failure is swallowed (`Effect.ignore`, a bare `Effect.option`, a `catch…` handing back only a value) says it first or says why not (`scripts/swallowed-loops-scan.ts`) | ours only | a poll that fails on every turn and says nothing is never seen |
 | A file-level `oxlint-disable` is on line 1 | ours only | iii's Node workers use Biome |
 
 ## Keeping this true
