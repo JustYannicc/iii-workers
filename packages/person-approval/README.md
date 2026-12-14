@@ -168,7 +168,7 @@ It needs no `NeedsPersonApproval` failure or describe line of its own: the perso
 
 ## Signed receipts
 
-approval-gate signs each approved answer with an Ed25519 key, so a worker that registers `approval::receipt::consume` before the gate does cannot approve anything. Each worker gets the public half as an SPKI PEM file (`-----BEGIN PUBLIC KEY-----`): the file `APPROVAL_RECEIPT_KEY_FILE` names, or `approval-receipt.pub` in the worker's working directory without it. A key, or a file that is no key, is read once per process, on the first approval, so a new key takes a restart; while there is no file it is looked for again on each approval. Nothing of it is logged.
+approval-gate signs each approved answer with an Ed25519 key, so a worker that registers `approval::receipt::consume` before the gate does cannot approve anything, unless it can read the gate's private key. Each worker gets the public half as an SPKI PEM file (`-----BEGIN PUBLIC KEY-----`): the file `APPROVAL_RECEIPT_KEY_FILE` names, or `approval-receipt.pub` in the worker's working directory without it. A key, or a file that is no key, is read once per process, on the first approval, so a new key takes a restart; while there is no file it is looked for again on each approval. Nothing of it is logged.
 
 Each consume sends a fresh `nonce` (16 random bytes as 32 lowercase hex characters). An approved answer carries `consumed_at` and `signature`, standard base64 of the gate's signature over the UTF-8 bytes of the canonical JSON of:
 
@@ -178,7 +178,7 @@ Each consume sends a fresh `nonce` (16 random bytes as 32 lowercase hex characte
 
 The worker rebuilds that text from what it sent, the digest included (`sha256:` and the hex SHA-256 of the arguments' canonical JSON, the engine's top-level `_caller_worker_id` left out), and takes only `consumed_at` from the answer. `decided_at` is not signed, so the proof's `decidedAt` is the answerer's word. Canonical JSON is the gate's `receipts::canonical_json`: keys sorted by their UTF-8 bytes, no whitespace, strings escaped as serde_json escapes them, an integral number within ±2^53 as an integer, a larger one as the plain digits JavaScript sends while they fit a 64-bit integer (`10000000000000000`), and any other number in serde_json's layout (`1e+21`, `1e-6`, `0.00001`).
 
-- **With the key file:** an approved answer approves only with both fields and a signature that verifies. Anything else is refused as `receipt_unsigned`. A refusal (`approved: false`) needs no signature.
+- **With the key file:** an approved answer approves only with both fields and a signature that verifies. Anything else is refused as `receipt_unsigned`. A refusal (`approved: false`) needs no signature. The consume also says `signed_only`, so a gate that cannot sign (started without its key) refuses as `unsigned` before it takes the receipt, and the person's allow is kept; a gate from before `signed_only` takes it and answers unsigned, which is refused the same.
 - **Without it** (no `APPROVAL_RECEIPT_KEY_FILE`, and no `approval-receipt.pub` in the working directory): answers are taken unsigned, as before signed receipts, and the wide event says `personApproval.receiptKey: "none"`, so a deployment without the key can be found.
 - **With a file that is not an Ed25519 public key in SPKI PEM, cannot be read, or is named by `APPROVAL_RECEIPT_KEY_FILE` and not there:** every call is refused as `receipt_unsigned`, before the receipt is spent.
 

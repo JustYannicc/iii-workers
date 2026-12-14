@@ -228,19 +228,49 @@ for (const [how, signing] of forged) {
   });
 }
 
-test("with a key file, an unsigned approval is refused as receipt_unsigned", async () => {
+test("with a key file, a gate that cannot sign refuses as receipt_unsigned and keeps the person's receipt", async () => {
   keyFile(pem(gateKey.publicKey));
   allowed();
   gate.signing = undefined;
   const { placedNow, reason } = await placeMilk();
   assert.equal(reason, "receipt_unsigned");
   assert.deepEqual(placedNow, []);
+  assert.equal(gate.size, 1, "the receipt was spent");
+});
+
+test("with a key file, a gate from before signed_only that answers unsigned is still refused", async () => {
+  keyFile(pem(gateKey.publicKey));
+  allowed();
+  gate.signing = undefined;
+  gate.readsSignedOnly = false;
+  const { placedNow, reason } = await placeMilk();
+  assert.equal(reason, "receipt_unsigned");
+  assert.deepEqual(placedNow, []);
+});
+
+test("with a key file a signing gate approves, and without one an unsigned gate still does", async () => {
+  keyFile(pem(gateKey.publicKey));
+  allowed();
+  const signedOnly = await placeMilk();
+  assert.ok(
+    signedOnly.result._tag === "Success",
+    JSON.stringify(signedOnly.result)
+  );
+  Reflect.deleteProperty(process.env, RECEIPT_KEY_ENV);
+  allowed();
+  gate.signing = undefined;
+  const without = await placeMilk();
+  assert.ok(
+    without.result._tag === "Success",
+    "no key: an unsigned gate still approves"
+  );
 });
 
 test("with a key file, a refusal needs no signature and keeps its own reason", async () => {
   keyFile(pem(gateKey.publicKey));
   allowed();
   gate.clear();
+  gate.signing = { key: gateKey.privateKey };
   const { reason } = await placeMilk();
   assert.equal(reason, "not_allowed");
 });

@@ -15,6 +15,8 @@ export const consumeReceipt = defineFunction({
     /** A fresh random value per consume, which a signed answer repeats. */
     nonce: Schema.optionalKey(Schema.String),
     session_id: Schema.String,
+    /** Only a signed answer is taken: a gate that cannot sign refuses as `unsigned`, keeping the receipt. */
+    signed_only: Schema.optionalKey(Schema.Boolean),
   }),
   output: Schema.Struct({
     approved: Schema.Boolean,
@@ -22,7 +24,7 @@ export const consumeReceipt = defineFunction({
     consumed_at: Schema.optionalKey(Schema.Int),
     decided_at: Schema.optionalKey(Schema.Int),
     refused: Schema.optionalKey(
-      Schema.Literals(["no_allow", "used", "arguments_changed"])
+      Schema.Literals(["no_allow", "used", "arguments_changed", "unsigned"])
     ),
     /** Standard base64 of the gate's Ed25519 signature over the approved answer. */
     signature: Schema.optionalKey(Schema.String),

@@ -146,9 +146,13 @@ export const shownInFull = (value: unknown, depth = 0): boolean => {
   return true;
 };
 
-const REFUSED: Record<"no_allow" | "used" | "arguments_changed", Reason> = {
+const REFUSED: Record<
+  "no_allow" | "used" | "arguments_changed" | "unsigned",
+  Reason
+> = {
   arguments_changed: "arguments_changed",
   no_allow: "not_allowed",
+  unsigned: "receipt_unsigned",
   used: "allow_used",
 };
 
@@ -233,6 +237,7 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
         function_id: spec.id,
         nonce,
         session_id: session,
+        signed_only: key._tag === "key",
       },
       { timeout: "2 seconds" }
     ).pipe(
