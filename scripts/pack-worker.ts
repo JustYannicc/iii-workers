@@ -18,7 +18,11 @@ import { build } from "esbuild";
 import type { Plugin } from "esbuild";
 
 import { pollId } from "../packages/iii-effect-adapters/src/changes.ts";
-import { configChangeId, uiContentId } from "../packages/iii-effect/src/ids.ts";
+import {
+  configChangeId,
+  connectionsId,
+  uiContentId,
+} from "../packages/iii-effect/src/ids.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
 import { tarball } from "./tarball.ts";
 import { TEMPLATES } from "./templates.ts";
@@ -141,6 +145,8 @@ const built = textFiles("src").flatMap((file) =>
 );
 const added = [
   configChangeId(name),
+  // layer() serves what the worker needs to be connected, from package.json.
+  connectionsId(name),
   viewReaderId(name),
   // consolePage serves a ui/ page through it.
   ...(existsSync(path.join(dir, "ui")) ? [uiContentId(name)] : []),
