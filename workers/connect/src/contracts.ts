@@ -355,8 +355,75 @@ const Delivery = Schema.Struct({
 });
 
 /** How a service signs people in and where its API lives. A service worker registers one. */
+/** A JSON pointer into an answer, such as /connections; "" is the answer itself. */
+const Pointer = (description: string) =>
+  Schema.String.check(Schema.isPattern(/^(?:\/[^/]*)*$/u)).annotate({
+    description,
+  });
+
+/**
+ * Origins an account reaches beyond the service's own, found in an answer of the service read by
+ * connect itself: each item of it (a server, a workspace) has an id, a token of its own and the
+ * addresses it answers at. `connect::request` with `target` sends to one of an item's addresses
+ * with that item's token, inside these bounds, which only connect evaluates; the token is never
+ * passed on.
+ */
+export const Discovered = Schema.Struct({
+  from: Schema.Struct({
+    path: Schema.String.annotate({
+      description:
+        "The path under api.base_url whose answer lists the items, read by connect with the account's token.",
+    }),
+    query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  }),
+  items: Pointer("Where the list of items is in that answer."),
+  id: Pointer(
+    "Where an item's id is: what a request names as its target. Shown to callers."
+  ),
+  token: Pointer(
+    "Where an item's own token is. Withheld from every answer of from.path, scrubbed from every other answer, never passed on."
+  ),
+  uris: Pointer("Where an item's list of addresses is."),
+  uri: Pointer("Where an address is in each entry of that list."),
+  bounds: Schema.Struct({
+    host: Schema.String.annotate({
+      description:
+        "A regular expression the whole host must match, such as ^([0-9a-f-]+)\\.([0-9a-f]{32})\\.plex\\.direct$. Every address is https besides.",
+    }),
+    same_group: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+      description:
+        "The capture group of host that names the item's own certificate, such as plex.direct's hash: the same in all of an item's addresses, and in no other item's.",
+    }),
+    address_group: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+      description:
+        "The capture group of host that holds the IP address it resolves to, dashes in place of dots or colons. Loopback, link-local, unspecified, multicast and shared (RFC 6598, where tailnets live) addresses are never used; private ones only as private_if allows.",
+    }),
+    private_if: Pointer(
+      "Where in an item the flag is that allows private addresses (RFC 1918, and RFC 4193 for IPv6) and addresses marked local: an item the account owns."
+    ),
+    local_if: Schema.optionalKey(
+      Pointer(
+        "Where in an address's entry the flag is that marks it local: treated as a private address."
+      )
+    ),
+    last_if: Schema.optionalKey(
+      Pointer(
+        "Where in an address's entry the flag is that puts it last, such as a relay."
+      )
+    ),
+  }),
+  cache_seconds: Schema.Int.check(
+    Schema.isBetween({ maximum: 3600, minimum: 1 })
+  ).annotate({
+    description:
+      "How long a read of from.path is used before it is read again. It is read again sooner when a target is not in it, none of its addresses answers, or the target refuses its token.",
+  }),
+});
+export type Discovered = typeof Discovered.Type;
+
 export const Service = Schema.Struct({
   api: Schema.Struct({
+    discovered: Schema.optionalKey(Discovered),
     base_url: Schema.String.annotate({
       description:
         "The only origin connect::request sends this service's tokens to: https://api.todoist.com for Todoist.",
@@ -1248,6 +1315,12 @@ export const request = defineFunction({
     }),
     query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     service: ServiceId,
+    target: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1)).annotate({
+        description:
+          "For a service whose api declares discovered origins: the id of the item (a server) to send to. Connect reads the account's items itself, sends to one of that item's addresses inside the declared bounds, with the item's own token, and follows no redirect. Not with sign.",
+      })
+    ),
     sign: Schema.optionalKey(
       Schema.Struct({
         account_id: Schema.String.check(Schema.isPattern(/^\d{12}$/u)).annotate(

@@ -21,6 +21,7 @@ import { Announce, PublicUrl, services } from "../src/accounts.ts";
 import type { AccountEvent, Service } from "../src/contracts.ts";
 import { credentialsLive } from "../src/credentials.ts";
 import { deviceSignInsLive } from "../src/device-sign-in.ts";
+import { discoveryLive } from "../src/discovered.ts";
 import { identityCenterLayer } from "../src/identity-center.ts";
 import { oauthLive } from "../src/oauth.ts";
 import { Operator } from "../src/operator.ts";
@@ -227,6 +228,7 @@ const makeLayer = (
   return deviceSignInsLive.pipe(
     Layer.provideMerge(rolesLive),
     Layer.provideMerge(signInsLive),
+    Layer.provideMerge(discoveryLive),
     Layer.provideMerge(credentialsLive),
     Layer.provideMerge(identityCenterLayer(changed.oidc)),
     Layer.provideMerge(oauthLive),

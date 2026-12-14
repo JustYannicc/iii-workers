@@ -37,6 +37,7 @@ import {
 import { credentialsLive } from "./credentials.ts";
 import { deliverAllowPageLive, deliverPageLive } from "./deliver-page.ts";
 import { deviceSignInsLive } from "./device-sign-in.ts";
+import { discoveryLive } from "./discovered.ts";
 import {
   accountChangedLive,
   checkAccountLive,
@@ -278,6 +279,7 @@ const services = deviceSignInsLive.pipe(
   Layer.provideMerge(rolesLive),
   Layer.provideMerge(signInsLive),
   Layer.provideMerge(selfFetchLayer),
+  Layer.provideMerge(discoveryLive),
   Layer.provideMerge(credentialsLive),
   Layer.provideMerge(identityCenterLayer()),
   Layer.provideMerge(oauthLive),

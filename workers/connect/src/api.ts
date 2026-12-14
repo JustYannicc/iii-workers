@@ -263,7 +263,7 @@ export interface WhoAnswer {
 }
 
 /** The token as the service wants it: a bearer token, or a key in a header or the query. */
-const credential = (
+export const credential = (
   service: Service,
   token: Redacted.Redacted
 ): ((
@@ -339,6 +339,26 @@ export const withheldAt = (
     return names(entry.path, path) ? [...entry.fields] : [];
   });
 
+/**
+ * The fields withheld from the answer to a request for `path`: those the service names, and the
+ * token field of its discovered items in the answer that lists them, which it need not name.
+ */
+export const withheldFor = (service: Service, path: string): string[] => {
+  const named = withheldAt(service.api.withhold, path);
+  const { discovered } = service.api;
+  if (discovered === undefined || !names(discovered.from.path, path)) {
+    return named;
+  }
+  const tokenField = discovered.token
+    .split("/")
+    .at(-1)
+    ?.replaceAll("~1", "/")
+    .replaceAll("~0", "~");
+  return tokenField === undefined || tokenField === ""
+    ? named
+    : [...named, tokenField];
+};
+
 /** A copy of an answer without the fields a service says never to pass on, at any depth. */
 export const withhold = (body: unknown, fields: readonly string[]): unknown => {
   if (fields.length === 0 || typeof body !== "object" || body === null) {
@@ -397,7 +417,7 @@ const valueAt = (body: unknown, path: string): unknown => {
 const MOST_HOPS = 5;
 
 // fetch follows redirects itself unless told not to, and would take the credential along.
-const manual = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+export const manual = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.provideService(effect, FetchHttpClient.RequestInit, {
     redirect: "manual",
   });
@@ -628,7 +648,7 @@ export const answerOf = (
   }
   // What the asked endpoint withholds, and the one a redirect within the service ended at.
   const fields = [
-    ...new Set(paths.flatMap((path) => withheldAt(service.api.withhold, path))),
+    ...new Set(paths.flatMap((path) => withheldFor(service, path))),
   ];
   // JSON is read as JSON whatever type the service gave it, so a withheld field or a refusal in
   // the body is seen even under text/plain; text where nothing is withheld stays text.

@@ -114,6 +114,11 @@ export interface ServiceCall {
     | undefined;
   /** The Accept header, for an API that picks what to send by it. JSON unless given. */
   readonly accept?: string | undefined;
+  /**
+   * For a service whose api declares discovered origins: the id of the item (a server) to send
+   * to, at one of its own addresses with its own token, which connect keeps.
+   */
+  readonly target?: string | undefined;
 }
 
 /** A file or an image as the service answered it. */
@@ -148,6 +153,7 @@ export const defineService = (service: Service) => {
       path: input.path,
       ...(input.query === undefined ? {} : { query: queryOf(input.query) }),
       service: service.id,
+      ...(input.target === undefined ? {} : { target: input.target }),
     };
     // A plain path goes as it always has, with no params key at all.
     const response = yield* call(

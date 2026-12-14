@@ -1,0 +1,251 @@
+// Requests to an origin an account discovers (api.discovered): connect reads the list of items
+// itself with the account's token, keeps it for cache_seconds, and sends to one of a target's
+// addresses inside the bounds (discovered-bounds.ts), with that item's own token. Neither token
+// is passed on, and no redirect is followed.
+import { Clock, Context, Effect, Layer, Redacted, Schema } from "effect";
+import { HttpClient, HttpClientRequest } from "effect/http";
+
+import type { AccountRecord } from "./accounts.ts";
+import { credential, manual, readCapped, send, urlOf } from "./api.ts";
+import type { ApiRequest, ApiResponse } from "./api.ts";
+import {
+  AnswerTooLarge,
+  ServiceUnavailable,
+  SignInRequired,
+} from "./contracts.ts";
+import type { Discovered, Service } from "./contracts.ts";
+import { Credentials } from "./credentials.ts";
+import { choose, itemsOf } from "./discovered-bounds.ts";
+import type { Item, Refusal } from "./discovered-bounds.ts";
+import { settings } from "./settings.ts";
+
+/** One read of an account's items, and when it was made. */
+interface Read {
+  readonly at: number;
+  readonly items: readonly Item[];
+}
+
+export interface DiscoveryCalls {
+  /** The account's items as last read, if that read is younger than `seconds`. */
+  readonly kept: (
+    key: string,
+    seconds: number
+  ) => Effect.Effect<Read | undefined>;
+  readonly keep: (key: string, items: readonly Item[]) => Effect.Effect<Read>;
+}
+
+/** What connect has read of each account's items, in memory only: a restart reads them again. */
+export class Discovery extends Context.Service<Discovery, DiscoveryCalls>()(
+  "connect/Discovery"
+) {}
+
+export const discoveryLive: Layer.Layer<Discovery> = Layer.sync(
+  Discovery,
+  () => {
+    const reads = new Map<string, Read>();
+    return Discovery.of({
+      keep: (key, items) =>
+        Clock.currentTimeMillis.pipe(
+          Effect.map((at) => {
+            const read = { at, items };
+            reads.set(key, read);
+            return read;
+          })
+        ),
+      kept: (key, seconds) =>
+        Clock.currentTimeMillis.pipe(
+          Effect.map((now) => {
+            const read = reads.get(key);
+            return read !== undefined && now - read.at < seconds * 1000
+              ? read
+              : undefined;
+          })
+        ),
+    });
+  }
+);
+
+const parseJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Json)
+);
+
+/**
+ * The account's items, read from `from` with its token: an answer that is not a readable list is
+ * a failure, never an empty list. A refused token comes back as `refused`.
+ */
+const readItems = Effect.fnUntraced(function* readItems(
+  service: Service,
+  discovered: Discovered,
+  token: Redacted.Redacted
+) {
+  const client = yield* HttpClient.HttpClient;
+  const url = yield* urlOf(service, {
+    method: "GET",
+    path: discovered.from.path,
+    query: discovered.from.query,
+  });
+  const unavailable = (reason: string) =>
+    new ServiceUnavailable({
+      reason: `${service.name} did not list what the account reaches: ${reason}`,
+      service: service.id,
+    });
+  const { most_answer_megabytes: megabytes } = yield* settings.get;
+  const most = Math.floor(megabytes * 1024 * 1024);
+  const response = yield* manual(
+    client.execute(
+      HttpClientRequest.get(url).pipe(
+        HttpClientRequest.setHeaders(service.api.headers ?? {}),
+        credential(service, token),
+        HttpClientRequest.acceptJson
+      )
+    )
+  ).pipe(
+    Effect.timeout("30 seconds"),
+    Effect.mapError((failure) => unavailable(failure._tag))
+  );
+  if (response.status === 401) {
+    return "refused" as const;
+  }
+  if (response.status < 200 || response.status >= 300) {
+    return yield* unavailable(`status ${response.status}`);
+  }
+  const bytes = yield* readCapped(
+    response,
+    most,
+    (size) => new AnswerTooLarge({ bytes: size, most, service: service.id })
+  ).pipe(
+    Effect.catchTag("HttpClientError", (failure) =>
+      Effect.fail(unavailable(failure._tag))
+    )
+  );
+  const parsed = parseJson(bytes.toString("utf-8"));
+  if (parsed._tag === "None") {
+    return yield* unavailable("its answer is not JSON");
+  }
+  return itemsOf(discovered, parsed.value);
+});
+
+/** Why no address of a target was used, as counts per bound: never the addresses themselves. */
+const summary = (refused: Readonly<Partial<Record<Refusal, number>>>) => {
+  const parts = Object.entries(refused).map(
+    ([why, count]) => `${why} ${count}`
+  );
+  return parts.length === 0 ? "it lists none" : parts.join(", ");
+};
+
+type Tried =
+  | { readonly _tag: "Answered"; readonly response: ApiResponse }
+  | { readonly _tag: "TokenRefused"; readonly response: ApiResponse }
+  | { readonly _tag: "NoneAnswered"; readonly reason: string }
+  | { readonly _tag: "NotListed" };
+
+/**
+ * Send to a target as an account: its addresses one after another until one answers, with the
+ * item's token and nothing of the account's. The list is read again, once, when the target is
+ * not in it, none of its addresses answers, or the target refuses its token.
+ */
+export const sendToTarget = Effect.fn("connect.sendToTarget")(
+  function* sendToTarget(
+    service: Service,
+    discovered: Discovered,
+    record: AccountRecord,
+    request: ApiRequest,
+    target: string
+  ) {
+    const credentials = yield* Credentials;
+    const discovery = yield* Discovery;
+    const key = `${service.id}\u0000${record.account}`;
+
+    // The list as the account's token reads it: a refused token is renewed once, as for any request.
+    const fresh = Effect.gen(function* freshRead() {
+      const token = yield* credentials.token(service, record);
+      const first = yield* readItems(service, discovered, token);
+      if (first !== "refused") {
+        return { items: yield* discovery.keep(key, first), token };
+      }
+      const renewed = yield* credentials.token(service, record, token);
+      const second = yield* readItems(service, discovered, renewed);
+      if (second !== "refused") {
+        return { items: yield* discovery.keep(key, second), token: renewed };
+      }
+      const reason = `${service.name} refused a sign-in that had just been renewed.`;
+      return yield* new SignInRequired({
+        account: record.account,
+        reason,
+        service: record.service,
+        sign_in_url: yield* credentials.broken(service, record, reason),
+      });
+    });
+
+    const attempt = (items: readonly Item[], accountToken: Redacted.Redacted) =>
+      Effect.gen(function* attemptTarget() {
+        const item = items.find(({ id }) => id === target);
+        const choice = choose(discovered, items, target);
+        if (item === undefined || choice === undefined) {
+          return { _tag: "NotListed" } satisfies Tried;
+        }
+        if (item.token === undefined || choice.origins.length === 0) {
+          return {
+            _tag: "NoneAnswered",
+            reason:
+              item.token === undefined
+                ? "it comes with no token"
+                : `no address of it may carry its token (${summary(choice.refused)})`,
+          } satisfies Tried;
+        }
+        const token = Redacted.make(item.token);
+        let last = "";
+        for (const origin of choice.origins) {
+          const at: Service = {
+            ...service,
+            api: { ...service.api, base_url: origin },
+          };
+          // The account's token is handed as a filled secret: blanked in the answer, and with it
+          // no redirect is followed, so nothing goes past the address the bounds chose.
+          const sent = yield* send(at, token, request, [accountToken]).pipe(
+            Effect.catchTag("ServiceUnavailable", (failure) =>
+              Effect.succeed({ unavailable: failure.reason })
+            )
+          );
+          if ("unavailable" in sent) {
+            last = sent.unavailable;
+          } else {
+            return sent.status === 401
+              ? ({ _tag: "TokenRefused", response: sent } satisfies Tried)
+              : ({ _tag: "Answered", response: sent } satisfies Tried);
+          }
+        }
+        return {
+          _tag: "NoneAnswered",
+          reason: `none of its ${choice.origins.length} addresses answered: ${last}`,
+        } satisfies Tried;
+      });
+
+    const kept = yield* discovery.kept(key, discovered.cache_seconds);
+    const known =
+      kept === undefined
+        ? yield* fresh
+        : { items: kept, token: yield* credentials.token(service, record) };
+    const first = yield* attempt(known.items.items, known.token);
+    if (first._tag === "Answered") {
+      return first.response;
+    }
+    // What a read made just now says is final; an older read is read again first.
+    const final =
+      kept === undefined
+        ? first
+        : yield* fresh.pipe(
+            Effect.flatMap(({ items, token }) => attempt(items.items, token))
+          );
+    if (final._tag === "Answered" || final._tag === "TokenRefused") {
+      return final.response;
+    }
+    return yield* new ServiceUnavailable({
+      reason:
+        final._tag === "NotListed"
+          ? `${service.name} lists no ${target} for this account`
+          : `${service.name}: ${target}: ${final.reason}`,
+      service: service.id,
+    });
+  }
+);
