@@ -11,12 +11,12 @@ This worker is a backend of the `home` layer. It keeps a connection to Home Assi
 ## When to Use
 
 - Never directly: read and control the home through `home::…` (`home::states::list`, `home::actions::call`, `home::media::play`).
-- `home::backends::list` shows whether this backend is connected and, when it is not, why: `needs_connect_account` until Connect offers an account for Home Assistant, else an unreachable host or a refused token.
+- `home::backends::list` shows whether this backend is connected and, when it is not, why: `needs_connect_account` until a person links Home Assistant on Connect's Accounts page, else an unreachable host or a refused token.
 
 ## Boundaries
 
 - Every function here is denied to agents, and `act` and `reach` refuse every caller but the `home` layer themselves: `act` runs any action, a lock's included, with none of the layer's checks.
-- Home Assistant's address and token belong to a Connect account; the worker reads no secret and no setting changes the address. Until Connect offers that account, every call fails with `BackendFailed` code `needs_connect_account`.
+- Home Assistant's address and token belong to a Connect account, which a person links; no setting changes the address. Until then, every call fails with `BackendFailed` code `needs_connect_account`.
 - It does not add devices or change Home Assistant's configuration; do that in Home Assistant.
 
 ## Functions

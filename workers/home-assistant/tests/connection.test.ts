@@ -47,13 +47,66 @@ test("with no Connect account every call fails with needs_connect_account, and i
     assert.equal(result.failure.code, NEEDS_ACCOUNT);
     assert.equal(result.failure.backend, "home-assistant");
     assert.equal(fake.connections, 0);
+    // Connect was asked, for this service, and answered no account.
+    assert.ok(fake.asked.includes("home-assistant"));
   }
-  const { result } = await run(call(info, {}), { noAccount: true });
+  // Once Connect has answered (a call failed for it), info says why.
+  const { result } = await run(
+    Effect.gen(function* afterAnAnswer() {
+      yield* Effect.result(call(areas, {}));
+      return yield* call(info, {});
+    }),
+    { noAccount: true }
+  );
   assert.ok(result._tag === "Success");
   assert.equal(result.success.connected, false);
   assert.equal(result.success.entities, 0);
   assert.equal(result.success.version, null);
   assert.match(result.success.reason ?? "", /^needs_connect_account: /u);
+});
+
+test("the address and token come from Connect's owner read, asked for home-assistant", async () => {
+  const { events, fake, result } = await run(call(info, {}), {
+    fromConnect: true,
+  });
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.connected, true);
+  assert.ok(fake.asked.length > 0);
+  assert.ok(fake.asked.every((provider) => provider === "home-assistant"));
+  // What Connect answered, and only that, opened the connection; neither is on a wide event.
+  assert.deepEqual(fake.urls, [HA_URL]);
+  assert.deepEqual(fake.tokens, [TOKEN]);
+  const logged = JSON.stringify(events);
+  assert.ok(!logged.includes(TOKEN));
+  assert.ok(!logged.includes("ha.example.org"));
+});
+
+test("an account linked in Connect later is used without a restart", async () => {
+  const fake = newFake();
+  const account = { linked: false };
+  const { result } = await run(
+    Effect.gen(function* linkLater() {
+      const before = yield* Effect.result(call(areas, {}));
+      account.linked = true;
+      // A connection is opened only once Connect has answered the account.
+      yield* waitFor(
+        "a connection opened once linked",
+        () => fake.connections >= 1
+      );
+      const after = yield* call(areas, {});
+      return { after, before };
+    }),
+    { account, fake }
+  );
+  assert.ok(result._tag === "Success");
+  const { after, before } = result.success;
+  assert.ok(
+    before._tag === "Failure" &&
+      before.failure._tag === "BackendFailed" &&
+      before.failure.code === NEEDS_ACCOUNT
+  );
+  assert.ok(after.areas.length > 0);
+  assert.deepEqual(fake.urls, [HA_URL]);
 });
 
 test("the token travels only over https or to this machine", async () => {
