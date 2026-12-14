@@ -58,6 +58,7 @@ import { dropStaleInputs } from "./inputs.ts";
 import { linkKeyLive } from "./keys.ts";
 import { oauthLive } from "./oauth.ts";
 import { operatorLayer } from "./operator.ts";
+import { reportAccountLive } from "./report.ts";
 import {
   callbackPageLive,
   homePageLive,
@@ -162,6 +163,7 @@ const functions = serve(
   labelAccountLive,
   getAccountLive,
   linkKeyLive,
+  reportAccountLive,
   setInputLive,
   removeInputLive,
   importLive,

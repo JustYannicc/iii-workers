@@ -91,7 +91,9 @@ export const PinnedOwners = Context.Reference<Readonly<Record<string, string>>>(
 );
 
 /** Who owns an id: the operator's pin, else the first worker that registered it. */
-const ownerOf = Effect.fn("connect.ownerOf")(function* ownerOf(id: string) {
+export const ownerOf = Effect.fn("connect.ownerOf")(function* ownerOf(
+  id: string
+) {
   const pinned = (yield* PinnedOwners)[id];
   return pinned === undefined
     ? (yield* owners.get(id)).pipe(Option.map((owner) => owner.worker))

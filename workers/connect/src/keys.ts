@@ -146,6 +146,44 @@ const givenKey = Effect.fnUntraced(function* givenKey(secret: string) {
   return kept;
 });
 
+/**
+ * The plain fields a key service asks beside its key, as given, else as the account had them, else
+ * each field's default: a name the service does not ask for is refused, and so is a field left
+ * empty with no default. Ready to spread on the account.
+ */
+const fieldsOf = Effect.fnUntraced(function* fieldsOf(
+  service: Service,
+  given: Readonly<Record<string, string>> | undefined,
+  existing: AccountRecord | undefined
+) {
+  const before = existing?.fields;
+  const asked =
+    service.auth.type === "api_key" ? (service.auth.fields ?? []) : [];
+  const unknown = Object.keys(given ?? {}).find(
+    (name) => !asked.some((field) => field.name === name)
+  );
+  if (unknown !== undefined) {
+    return yield* refused(`${service.name} asks for no field ${unknown}`);
+  }
+  if (asked.length === 0) {
+    return {};
+  }
+  const fields: Record<string, string> = {};
+  for (const field of asked) {
+    const value = (
+      given?.[field.name] ??
+      before?.[field.name] ??
+      field.default ??
+      ""
+    ).trim();
+    if (value === "") {
+      return yield* refused(`Give the ${field.label} for ${service.name}.`);
+    }
+    fields[field.name] = value;
+  }
+  return { fields };
+});
+
 /** Link the key the secret store holds under `secret` as an account of the service's suite. */
 export const link = (input: typeof linkKey.input.Type) =>
   Effect.gen(function* linkKeyHandler() {
@@ -174,6 +212,7 @@ export const link = (input: typeof linkKey.input.Type) =>
     );
     const service = atSite(given, site);
     const user = yield* userOf(service, input.user ?? existing?.user);
+    const kept = yield* fieldsOf(service, input.fields, existing);
     const at = yield* now;
     const trial: AccountRecord = {
       account,
@@ -192,6 +231,7 @@ export const link = (input: typeof linkKey.input.Type) =>
       ...(site === undefined ? {} : { site }),
       status: "connected",
       ...(user === undefined ? {} : { user }),
+      ...kept,
     };
     const identity = yield* whoseKey(service, trial, input.secret);
     // The same rules as a sign-in: an account keeps its person, and a person has one account.

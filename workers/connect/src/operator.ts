@@ -13,6 +13,8 @@
 //                      http://127.0.0.1:3111, the http worker's default.
 // CONNECT_WEB_SESSION_KEEPERS The workers that keep a web account's session, by the engine's
 //                      name for them, separated by spaces or commas. Unset: web-sessions.
+// CONNECT_OWNER_READS  The key services whose own worker may read their key (auth.read_by: owner),
+//                      by service id, separated by spaces or commas. Unset: none.
 import { Context, Layer, Schema } from "effect";
 
 export interface OperatorChoices {
@@ -22,6 +24,7 @@ export interface OperatorChoices {
   /** null when CONNECT_HTTP_ADDRESS is set to something that is not an address. */
   readonly httpAddress: string | null;
   readonly webKeepers: readonly string[];
+  readonly ownerReads: readonly string[];
 }
 
 const HTTP_ADDRESS = "http://127.0.0.1:3111";
@@ -80,6 +83,7 @@ export const operatorFromEnv = (
     deliverTo,
     httpAddress: httpAddressOf(env.CONNECT_HTTP_ADDRESS),
     httpWorker: httpWorker === "" ? "http" : httpWorker,
+    ownerReads: listOf(env.CONNECT_OWNER_READS),
     webKeepers: keepers.length === 0 ? ["web-sessions"] : keepers,
   };
 };

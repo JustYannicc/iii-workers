@@ -25,13 +25,15 @@ import {
   registerService,
   ServiceRejected,
   setClient,
+  MOST_KEY_FIELDS,
 } from "./contracts.ts";
-import type { Service } from "./contracts.ts";
+import type { KeyField, Service } from "./contracts.ts";
 import { whyNotInputs } from "./inputs.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
+import { Operator } from "./operator.ts";
 import { whyNotHeaderLists } from "./request-headers.ts";
 import { SelfFetch } from "./self-fetch.ts";
-import { claim, liveServices, servesSite } from "./service-owners.ts";
+import { claim, liveServices, ownerOf, servesSite } from "./service-owners.ts";
 import { whyNotSigned } from "./signed.ts";
 import { atSite, isSite, sampleRegion, whyNotSite, placeOf } from "./sites.ts";
 import { keyName } from "./token-store.ts";
@@ -200,6 +202,41 @@ const inputsOf = ({ api }: Service) =>
         ),
       };
 
+/** Why a key service's plain fields cannot be taken, if they cannot. */
+const whyNotKeyFields = ({ auth }: Service): string | undefined => {
+  if (auth.type !== "api_key" || auth.fields === undefined) {
+    return undefined;
+  }
+  if (auth.fields.length > MOST_KEY_FIELDS) {
+    return `auth.fields names ${auth.fields.length} fields; at most ${MOST_KEY_FIELDS}`;
+  }
+  const names = auth.fields.map(({ name }) => name);
+  const twice = names.find((name, at) => names.indexOf(name) !== at);
+  return twice === undefined ? undefined : `auth.fields names ${twice} twice`;
+};
+
+/** What the page asks beside a key, and who reads the key when its own worker does. */
+/** What the services list shows of a key service's key: the fields beside it, and who reads it. */
+interface KeyShown {
+  fields?: readonly KeyField[];
+  read_by_owner?: string;
+}
+
+const keyOf = (service: Service, owner: string | undefined) => {
+  const { auth } = service;
+  const shown: KeyShown = {};
+  if (auth.type !== "api_key") {
+    return shown;
+  }
+  if (auth.fields !== undefined) {
+    shown.fields = auth.fields;
+  }
+  if (auth.read_by === "owner" && owner !== undefined) {
+    shown.read_by_owner = owner;
+  }
+  return shown;
+};
+
 /** Why a service's description cannot be taken, if it cannot. */
 export const whyNot = (given: Service): string | undefined => {
   const badSite = whyNotSite(given);
@@ -222,7 +259,8 @@ export const whyNot = (given: Service): string | undefined => {
     whyNotHeaderLists(service) ??
     whyNotSigned(service) ??
     whyNotCenter(service) ??
-    whyNotInputs(service);
+    whyNotInputs(service) ??
+    whyNotKeyFields(service);
   if (badHeaders !== undefined) {
     return badHeaders;
   }
@@ -340,6 +378,17 @@ export const registerServiceLive = implement(registerService, (service) =>
         reason: `${service.id} is a service of the site ${auth.site}: only the worker ${auth.site} (or the one CONNECT_SERVICE_OWNERS names for it) registers its services`,
       });
     }
+    // A key its own worker reads leaves connect: only for a service whoever runs the engine
+    // listed, whatever the description says.
+    if (
+      auth.type === "api_key" &&
+      auth.read_by === "owner" &&
+      !(yield* Operator).ownerReads.includes(service.id)
+    ) {
+      return yield* new ServiceRejected({
+        reason: `${service.id} asks that its own worker read its key (auth.read_by: owner), which only a service named in CONNECT_OWNER_READS may`,
+      });
+    }
     yield* claim(service.id);
     yield* services.set(service.id, service);
     return {
@@ -355,6 +404,16 @@ export const listServicesLive = implement(listServices, () =>
     const records = yield* accountsOf();
     // Only what a person can use now: a service whose worker has gone is not offered.
     const known = yield* liveServices(yield* services.list);
+    // Who reads each key its own worker reads, named on the account.
+    const owners = new Map<string, string>();
+    for (const service of known) {
+      if (service.auth.type === "api_key" && service.auth.read_by === "owner") {
+        const owner = yield* ownerOf(service.id);
+        if (Option.isSome(owner)) {
+          owners.set(service.id, owner.value);
+        }
+      }
+    }
     const off = yield* SelfFetch.use((self) => self.last);
     const listed = {
       services: known
@@ -372,6 +431,7 @@ export const listServicesLive = implement(listServices, () =>
           sign_in_url: signInUrl(base, service.id),
           ...(service.site === undefined ? {} : { site: service.site.name }),
           ...inputsOf(service),
+          ...keyOf(service, owners.get(service.id)),
           suite: suiteOf(service),
           suite_name: suiteName(service),
           takes: takesOf(service),
