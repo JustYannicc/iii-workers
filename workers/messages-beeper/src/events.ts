@@ -13,7 +13,7 @@
 // event, so the order observers see is not promised. Events are recorded once and delivered at
 // least once: an observer deduplicates on event_id.
 import { Clock, Duration, Effect, Layer, Option } from "effect";
-import { call, implement } from "iii-effect";
+import { call, implement, saidOnce } from "iii-effect";
 
 import { given } from "./beeper.ts";
 import * as c from "./contracts.ts";
@@ -27,8 +27,6 @@ import {
   Waiting,
 } from "./followed.ts";
 import type { FollowedRecord, Found } from "./followed.ts";
-import { lastFailure, reportLook } from "./look-failures.ts";
-import type { LookFailure } from "./look-failures.ts";
 import { raiseInTurn, readRecord } from "./raising.ts";
 import { networks, readStretch } from "./reading.ts";
 import { settings } from "./settings.ts";
@@ -183,27 +181,18 @@ export const lookLive = (() => {
 
 /**
  * While events are switched on, a look every `pollSeconds`. A failed one is tried at the next, and
- * reported once each time what it fails with changes (`reportLook`), never swallowed.
+ * said once each time what it fails with changes (iii-effect's `saidOnce`), never swallowed.
  */
 export const events = Layer.effectDiscard(
-  Effect.gen(function* timer() {
-    const last = yield* lastFailure();
-    yield* Effect.forkScoped(
-      Effect.forever(
-        Effect.gen(function* polling() {
-          const { events: on, pollSeconds } = yield* settings.get;
-          if (on) {
-            const failure = yield* call(c.look, {}).pipe(
-              Effect.match({
-                onFailure: (failed): LookFailure | undefined => failed,
-                onSuccess: (): LookFailure | undefined => undefined,
-              })
-            );
-            yield* reportLook(last, failure);
-          }
-          yield* Effect.sleep(Duration.seconds(pollSeconds));
-        })
-      )
-    );
-  })
+  Effect.forkScoped(
+    Effect.forever(
+      Effect.gen(function* polling() {
+        const { events: on, pollSeconds } = yield* settings.get;
+        if (on) {
+          yield* call(c.look, {}).pipe(saidOnce("messages-beeper look"));
+        }
+        yield* Effect.sleep(Duration.seconds(pollSeconds));
+      })
+    )
+  )
 );

@@ -1,3 +1,5 @@
+import type { Redacted } from "effect";
+import { Clock, Effect, Option, Schema } from "effect";
 // A service a stock worker carries, such as iii's slack or github: the stock worker takes its
 // credential by reference in its own settings (secret://NAME), and connect keeps that secret
 // holding the account's current token or key. The stock worker never learns connect is there.
@@ -11,8 +13,7 @@
 // This holds a description to what a person allowed. It cannot stop a worker that calls connect's
 // functions itself: on an engine whose port is open to every worker, any of them can also make
 // itself a reader of a secret. That boundary is the engine's.
-import type { Redacted } from "effect";
-import { Clock, Effect, Option, Schema } from "effect";
+import { saidOnce } from "iii-effect";
 
 import {
   accountsOf,
@@ -37,7 +38,6 @@ import {
 import type { SettingsRead, Target } from "./delivery-rules.ts";
 import { fingerprintOf, holdsOurs } from "./delivery-secrets.ts";
 import { collection } from "./records.ts";
-import { saidOnce } from "./said-once.ts";
 import { atSite } from "./sites.ts";
 import { secretRef, TokenStore } from "./token-store.ts";
 
@@ -361,9 +361,8 @@ export const deliverAll = Effect.fn("connect.deliverAll")(
     const known = yield* services.list;
     // The engine's settings, read once for every delivery in this run.
     const read = Option.getOrUndefined(
-      yield* saidOnce(
-        "Reading the engine's settings for deliveries",
-        readSettings()
+      yield* readSettings().pipe(
+        saidOnce("Reading the engine's settings for deliveries")
       )
     );
     yield* Effect.forEach(

@@ -3,7 +3,7 @@
 
 import { listLibrary } from "audible/contracts";
 import { Effect } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { call, EvlogLogger, implement, saidOnce } from "iii-effect";
 
 import { hashOf, LIBRARY, mintToken as newToken } from "./access.ts";
 import {
@@ -21,7 +21,6 @@ import {
 import type { Entry } from "./contracts.ts";
 import { copy, now, withFeed } from "./copy.ts";
 import { bookFeedUrl, libraryFeedUrl } from "./routes.ts";
-import { sayingFailures } from "./said.ts";
 import { settings } from "./settings.ts";
 import { deleteObject, headObject } from "./storage.ts";
 import { entries, entry, forgetToken, keepToken, save } from "./store.ts";
@@ -186,7 +185,8 @@ export const syncLive = implement(sync, () =>
     // record (copy() keeps it there), and said once per change on this sync's wide event.
     yield* Effect.forEach(
       started,
-      (asin) => sayingFailures(`copy of ${asin}`, copy(asin, 0, account)),
+      (asin) =>
+        copy(asin, 0, account).pipe(saidOnce(`copy of ${asin}`), Effect.asVoid),
       { concurrency: 4, discard: true }
     );
     const result = {
@@ -232,9 +232,9 @@ export const onNewBookLive = implement(onNewBook, ({ input }) =>
     });
     // A failure is on the book's record (copy() keeps it there) and said on this event's wide
     // event; a sync an hour later tries the book again.
-    yield* sayingFailures(
-      `copy of ${input.asin}`,
-      copy(input.asin, 0, input.account)
+    yield* copy(input.asin, 0, input.account).pipe(
+      saidOnce(`copy of ${input.asin}`),
+      Effect.asVoid
     );
     return { started: true };
   })

@@ -1,7 +1,7 @@
 // The account functions: list, sign in (from the vault, else by the person in a tab), check,
 // forget, and the job that keeps every connected session alive.
 import { Clock, Deferred, Effect, Option } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { EvlogLogger, implement, sayOnChange } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
 
 import manifest from "../package.json" with { type: "json" };
@@ -45,13 +45,18 @@ import {
 import type { Account } from "./records.ts";
 import { noteAccount } from "./registry.ts";
 import { ownPage } from "./rules.ts";
-import { causeOf, sayOnChange, wentWell } from "./said-once.ts";
 import { empty } from "./saved.ts";
 import { capture, FIX } from "./session.ts";
 import { settings } from "./settings.ts";
 import { isSignedIn } from "./signing.ts";
 import { Sessions } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
+
+/** What a failure says, without anything it carries beyond its tag and message. */
+const causeOf = (failure: {
+  readonly _tag?: string;
+  readonly message?: string;
+}) => `${failure._tag ?? "failure"}: ${failure.message ?? ""}`.trim();
 
 /** The event others observe; calling it is how web-sessions announces a change. */
 export const changedLive = implement(changed, ({ site }) =>
@@ -101,7 +106,10 @@ const needs = (
           causeOf(failure)
         ),
       onSuccess: () =>
-        wentWell(`marking ${rec.site}/${rec.account} needs_person`),
+        sayOnChange(
+          `marking ${rec.site}/${rec.account} needs_person`,
+          undefined
+        ),
     })
   );
 
@@ -436,7 +444,7 @@ export const sweepDue = Effect.gen(function* sweep() {
       )
     );
     if (state !== "unavailable") {
-      yield* wentWell(`checking ${rec.site}/${rec.account}`);
+      yield* sayOnChange(`checking ${rec.site}/${rec.account}`, undefined);
     }
     if (state === "unroutable") {
       unroutable += 1;

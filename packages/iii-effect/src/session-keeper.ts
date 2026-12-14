@@ -13,6 +13,7 @@ import {
 } from "effect";
 
 import { engineName } from "./engine-name.ts";
+import { saidOnce, sayingChanges } from "./said-once.ts";
 import { CurrentInvocation, IIIWorker } from "./service.ts";
 import { emitSession, reportDropped } from "./session-event.ts";
 import { runLane } from "./session-lane.ts";
@@ -170,18 +171,12 @@ export const keepSessions = (options: {
         })
       )
     );
-    const sweepOrWarn = sweep.pipe(
-      Effect.catch(({ message }) =>
-        Effect.logWarning(`${name} sessions not swept: ${message}`)
-      )
-    );
+    const sweepOrWarn = sweep.pipe(saidOnce(`${name} sessions sweep`));
     // At start until it works once (the engine may be away), then after every reconnect.
     const first = yield* Effect.exit(sweep.pipe(Effect.timeout(FIRST_SWEEP)));
     if (first._tag === "Failure") {
       yield* sweep.pipe(
-        Effect.tapError(({ message }) =>
-          Effect.logWarning(`${name} sessions not swept yet: ${message}`)
-        ),
+        sayingChanges(`${name} sessions sweep`),
         Effect.retry(
           Schedule.min([
             Schedule.exponential("1 second"),

@@ -1,14 +1,13 @@
 // What a service may have handed to a stock worker, and what stands in the way. A service only
 // proposes a delivery; these are the rules a person's allow is checked against, each time.
 import { Effect, Option, Schema } from "effect";
-import { call } from "iii-effect";
+import { call, saidOnce } from "iii-effect";
 
 import { accountFor, accountsOf, suiteName, suiteOf } from "./accounts.ts";
 import { configurationGet, configurationList } from "./callees.ts";
 import type { Service } from "./contracts.ts";
 import { operatorClients } from "./oauth.ts";
 import { Operator } from "./operator.ts";
-import { saidOnce } from "./said-once.ts";
 import { keyName, secretRef } from "./token-store.ts";
 
 /** What a delivery hands over: whose sign-in, to whom, under which name. */
@@ -90,15 +89,14 @@ export const readSettings = Effect.fn("connect.readSettings")(
     const read = yield* Effect.forEach(
       configurations,
       ({ id }) =>
-        saidOnce(
-          `Reading the settings entry ${id}`,
-          call(configurationGet, { id, raw: true }).pipe(
+        call(configurationGet, { id, raw: true })
+          .pipe(
             Effect.map(({ value }) => ({
               id,
               text: JSON.stringify(value ?? null),
             }))
           )
-        ),
+          .pipe(saidOnce(`Reading the settings entry ${id}`)),
       { concurrency: 8 }
     );
     return {
