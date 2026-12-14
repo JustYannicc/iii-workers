@@ -80,13 +80,11 @@ The first three are the `secrets` worker's backend contract (see its README, "Wo
 
 1Password limits service accounts: per token, 1,000 reads and 100 writes an hour on Individual, Families and Teams (10,000 and 1,000 on Business), and per account 1,000 requests a day on Individual and Families, 5,000 on Teams, 50,000 on Business. A call over a limit answers `RATE_LIMITED`. This worker asks only what a call needs (the vault is remembered, `status` reused), and the `secrets` worker reads each item once and keeps the value in memory, so a model request or an API call does not cost a 1Password request.
 
-
 1Password also refuses simultaneous writes to one vault ("data conflict occurred on the server"; with the SDK 0.5, three of four simultaneous creates failed). The worker therefore creates and deletes items one at a time, and a write that still meets a conflict, from another client writing the vault, is tried again up to three times, 250 ms later each time. After that the call answers `ONEPASSWORD_UNAVAILABLE`, and `secrets` keeps the item and logs it, so nothing that may still be in use is lost.
 
 ## Items
 
 The service account token is never kept in a `secrets` store whose backend is this worker: it would be stored in the vault it unlocks. It comes from this worker's environment or its token file only.
-
 
 Each secret is a Password item titled with the secret's name, its value in the item's concealed `password` field, tagged `iii-secret`, with a note saying `secrets` keeps it. The reference `secrets` stores is `<vault id>/<item id>`. The worker reads and deletes only items that carry the tag, and never writes over one, so a reference cannot reach another item the service account sees. Editing the value in 1Password works (the next `secrets::resolve` returns it), but `secrets` fingerprints the value it stored, so change values through `secrets::set`.
 
