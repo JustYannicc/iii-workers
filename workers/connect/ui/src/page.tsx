@@ -15,6 +15,8 @@ import {
   StatusPanel,
 } from "@iii-dev/console-ui";
 import type { PageRenderProps } from "@iii-dev/console-ui";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   useAtom,
   useAtomRefresh,
@@ -26,12 +28,15 @@ import { useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
 
 import type { SecretField } from "./give.tsx";
+import { InstalledView } from "./installed-view.tsx";
+import { installedOf } from "./installed.ts";
 import type { Manage } from "./manage.tsx";
 import type { Opener } from "./sign-in-tab.ts";
 import {
   announcement as said,
   checkImportHere,
   forgetInput,
+  installed,
   giveInput,
   importHere,
   labelHere,
@@ -166,6 +171,10 @@ export const AccountsPage = ({
   secretField?: SecretField;
 }) => {
   const { data, error } = useAtomValue(shown);
+  // Every installed worker and what it needs, shown once read; a failed read shows nothing of it.
+  const declared = Option.getOrUndefined(
+    AsyncResult.value(useAtomValue(installed))
+  );
   const refresh = useAtomRefresh(shown);
   const [{ waiting }, dispatch] = useAtom(waitState);
   const problems = useAtomValue(suiteProblems);
@@ -270,6 +279,9 @@ export const AccountsPage = ({
             refresh={refresh}
             waiting={waiting}
           />
+          {declared !== undefined && (
+            <InstalledView installed={installedOf(declared)} />
+          )}
         </div>
       </PageMain>
       <LiveRegion announcement={announcement} />

@@ -2,6 +2,11 @@
 // view or an app can import its worker's own contracts and call its functions with them. Every
 // export here is also on `iii-effect`; a worker's `src/contracts.ts` imports from here.
 export { defineFunction, Facts } from "./contract.ts";
+export {
+  Connections,
+  connectionsContract,
+  Need,
+} from "./connections-contract.ts";
 export type {
   AnySpec,
   Callers,

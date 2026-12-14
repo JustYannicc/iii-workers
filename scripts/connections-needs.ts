@@ -7,7 +7,7 @@ import path from "node:path";
 
 import { Option, Schema } from "effect";
 
-import { Connections } from "../packages/iii-effect/src/connections.ts";
+import { Connections } from "../packages/iii-effect/src/connections-contract.ts";
 
 /** A file of the worker's `src/`, its path relative to the worker. */
 export interface SourceFile {

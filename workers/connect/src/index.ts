@@ -23,6 +23,7 @@ import { amazonStandIn } from "./amazon-sites.ts";
 import { amazonLayer } from "./amazon.ts";
 import { authGetTokenLive } from "./auth-token.ts";
 import { recover, recoverKeys } from "./check.ts";
+import { listConnectionsLive } from "./connections-list.ts";
 import { consoleUiLayer, uiContentLive } from "./console-ui.ts";
 import {
   accountChanged,
@@ -160,6 +161,7 @@ const functions = serve(
   registerServiceLive,
   removeServiceLive,
   listServicesLive,
+  listConnectionsLive,
   listAccountsLive,
   signInLive,
   checkAccountLive,

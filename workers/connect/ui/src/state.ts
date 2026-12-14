@@ -22,6 +22,7 @@ import {
   linkKey,
   listAccounts,
   listClients,
+  listConnections,
   listServices,
   registerService,
   removeAccount,
@@ -92,6 +93,11 @@ export const snapshot = consoleRuntime.atom((get) => {
     })
   );
 });
+
+/** What every installed worker needs to be connected, read when the page opens. */
+export const installed = consoleRuntime.atom(
+  call(listConnections, {}, READ).pipe(Effect.map(({ workers }) => workers))
+);
 
 /** Why a read failed, in words. */
 const failureText = <A, E>(
