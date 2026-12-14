@@ -73,6 +73,11 @@ jobs:
         env:
           BASE: ${{ github.base_ref }}
         run: node scripts/request-paths-pending.ts --since "origin/$BASE"
+      # Nor does it add a file to the list of swallowed failures in loops, or raise a count on it.
+      - if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: node scripts/swallowed-loops.ts --since "origin/$BASE"
       - run: pnpm check:public
       # Every worker keeps the shape docs/iii-way.md agrees on.
       - run: pnpm check:worker

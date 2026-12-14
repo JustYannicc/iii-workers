@@ -70,6 +70,12 @@ import { refusingMarkProblems } from "./refusing-rule.ts";
 import { PENDING_FILE, readPending } from "./request-paths-pending.ts";
 import { requestPathProblems } from "./request-paths.ts";
 import { importsOf as importsIn } from "./source-tree.ts";
+import {
+  goneUnits,
+  packageProblems,
+  readList,
+  swallowedLoopProblems,
+} from "./swallowed-loops.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
 import { tracePayloadProblems } from "./trace-payloads.ts";
 import { jsonWriteProblems } from "./web-json.ts";
@@ -239,6 +245,8 @@ const REQUIRED = [
 const baseline = readBaseline();
 // The private workers whose request paths still hold values, until they move to params.
 const pending = readPending(root);
+// The files where a call's failure was swallowed inside a loop before the rule, by how many.
+const swallowedListed = readList(root);
 // Answer fields named like a credential that are none, each with why; and every such field found,
 // by function id, to tell which entries are stale.
 const allowedRead = existsSync(path.join(root, ALLOW_FILE))
@@ -633,6 +641,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...baselineProblems(unmarkedWrites(acts), listedIn(baseline, folder)),
     ...tracePayloadProblems(sources),
     ...requestPathProblems(name, sources, pending.get(name)),
+    ...swallowedLoopProblems(`workers/${folder}`, sources, swallowedListed),
     ...pathTemplateProblems(
       sources,
       testSources(dir),
@@ -730,6 +739,13 @@ const problems = [
               ]
         ),
         ...listProblems(LISTED, layers),
+        ...packageProblems(root, swallowedListed),
+        ...goneUnits(swallowedListed, [
+          ...folders.map((folder) => `workers/${folder}`),
+          ...readdirSync(path.join(root, "packages")).map(
+            (name) => `packages/${name}`
+          ),
+        ]),
         ...(Option.isSome(allowedRead)
           ? []
           : [
