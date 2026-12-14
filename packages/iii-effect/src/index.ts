@@ -46,6 +46,7 @@ export { CurrentInvocation } from "./service.ts";
 export { appCaller, callerIs, CONSOLE_PREFIX, VIEW_DOOR } from "./caller.ts";
 /** Whether this runtime failed the key self-test, so a payload whose object key cannot be read reliably here is refused. */
 export { keysGuarded } from "./backslash-keys.ts";
+export { functionFacts, setFunctionFact } from "./function-facts.ts";
 export { CallFailed, ObserveFailed } from "./failures.ts";
 export { EvlogLogger } from "evlog/effect";
 export { defineSession } from "./session.ts";

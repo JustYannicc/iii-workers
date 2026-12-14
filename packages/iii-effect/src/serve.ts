@@ -10,6 +10,7 @@ import { appOnlyGuard } from "./caller.ts";
 import { registration } from "./contract.ts";
 import type { AnySpec, FunctionSpec } from "./contract.ts";
 import { engineName } from "./engine-name.ts";
+import { functionFacts } from "./function-facts.ts";
 import { admission, Guarding } from "./guard.ts";
 import { checkOwnership } from "./ownership.ts";
 import {
@@ -38,10 +39,17 @@ import { asUnit, asWideEvent } from "./wide-event.ts";
 import { decodeInput, encodeOutput, wireError } from "./wire.ts";
 
 // On a runtime that fails the key self-test every function says so in its metadata, so a
-// listing of the engine's functions shows which workers run guarded.
+// listing of the engine's functions shows which workers run guarded; and so does whatever a
+// package the worker runs says about the process (function-facts.ts).
 type Metadata = Parameters<typeof registration>[1];
-const withKeyGuard = (metadata: Metadata): Metadata =>
-  keysGuarded ? { ...metadata, keys_guarded: true } : metadata;
+const withProcessFacts = (metadata: Metadata): Metadata => {
+  const facts = functionFacts();
+  const guard = keysGuarded ? { keys_guarded: true } : undefined;
+  if (Object.keys(facts).length === 0 && guard === undefined) {
+    return metadata;
+  }
+  return { ...metadata, ...facts, ...guard };
+};
 
 /** Runs after the input decoded and before the handler: may refuse the call by failing. */
 export type Guard = (
@@ -316,7 +324,7 @@ export function serve(
           handle(servable),
           registration(
             servable.spec,
-            withKeyGuard(
+            withProcessFacts(
               servable === reader
                 ? { internal: true }
                 : viewMetadata(servable.spec, worker.name)
