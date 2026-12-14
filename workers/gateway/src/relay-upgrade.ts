@@ -3,7 +3,12 @@ import { connect as netConnect } from "node:net";
 import type { Duplex } from "node:stream";
 import { connect as tlsConnect } from "node:tls";
 
-import { PRIORITY_HEADER, callerOf, pathOf } from "./relay-headers.ts";
+import {
+  FORWARDING,
+  PRIORITY_HEADER,
+  callerOf,
+  pathOf,
+} from "./relay-headers.ts";
 import type { Target } from "./relay.ts";
 import type { TurnFacts } from "./turn-contract.ts";
 
@@ -81,7 +86,11 @@ export const relayUpgrade = (
     const raw = req.rawHeaders;
     for (let i = 0; i + 1 < raw.length; i += 2) {
       const name = (raw[i] ?? "").toLowerCase();
-      if (name !== "host" && name !== PRIORITY_HEADER) {
+      if (
+        name !== "host" &&
+        name !== PRIORITY_HEADER &&
+        !FORWARDING.has(name)
+      ) {
         lines.push(`${raw[i]}: ${raw[i + 1]}`);
       }
     }

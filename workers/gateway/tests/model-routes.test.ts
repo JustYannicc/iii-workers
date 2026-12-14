@@ -25,6 +25,9 @@ test("only plain paths under /v1/ and /v1beta/ are model routes", () => {
     "/v1/responses",
     "/v1/chat/completions",
     "/v1/realtime",
+    "/v1/realtime/calls",
+    "/v1/responses/compact",
+    "/v1/messages/count_tokens",
     "/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse",
   ];
   const refused = [
@@ -32,7 +35,18 @@ test("only plain paths under /v1/ and /v1beta/ are model routes", () => {
     "/v0/management/config",
     "/v0/management/api-keys",
     "/management.html",
+    // The proxy's routes that take no key: its page, health and sign-in callbacks.
+    "/healthz",
     "/anthropic/callback?code=x",
+    "/codex/callback",
+    "/antigravity/callback",
+    "/google-ultra/callback",
+    "/callback",
+    "/devin/callback",
+    // Its other API prefixes.
+    "/backend-api/codex/responses",
+    "/openai/v1/videos",
+    "/muse-code/config",
     "/api/hello",
     "/v1",
     "/v1/",
@@ -44,6 +58,15 @@ test("only plain paths under /v1/ and /v1beta/ are model routes", () => {
     "/v1\\..\\v0/management",
     "/v2/models",
     "/v1beta",
+    "/v1/tunnel",
+    "/v1/tunnel/peer",
+    "/v1/realtime/client_secrets",
+    "/v1/realtime/translations/client_secrets",
+    "/v1/realtime/sessions",
+    "/v1/realtime/transcription_sessions",
+    "http://127.0.0.1:8317/v1/models",
+    "//proxy.example.com/v1/models",
+    "*",
   ];
   for (const path of relayed) {
     assert.equal(isModelRoute(path), true, path);
@@ -73,14 +96,19 @@ const freePort = async () => {
  * One request written as raw bytes, so its path reaches the door exactly as spelled (`fetch`
  * would resolve `..` and `%2e%2e` first), and the whole answer as text.
  */
-const raw = async (port: number, path: string, headers = "") => {
+const raw = async (
+  port: number,
+  path: string,
+  headers = "",
+  method = "GET"
+) => {
   const client = connect(port, "127.0.0.1");
   const data: Buffer[] = [];
   client.on("data", (chunk: Buffer) => {
     data.push(chunk);
   });
   client.write(
-    `GET ${path} HTTP/1.1\r\nHost: door\r\nConnection: close\r\n${headers}\r\n`
+    `${method} ${path} HTTP/1.1\r\nHost: door\r\nConnection: close\r\n${headers}\r\n`
   );
   await once(client, "end");
   client.destroy();
@@ -94,13 +122,16 @@ const statusOf = (answer: string) =>
 
 test("the front door relays model routes and answers 404 to the proxy's other routes, which never reach it", async () => {
   const reached: string[] = [];
+  const seen: string[][] = [];
   const proxy = createServer((req, res) => {
     reached.push(req.url ?? "");
+    seen.push(req.rawHeaders);
     res.writeHead(200, { "content-type": "application/json" });
     res.end('{"data":[]}');
   });
   proxy.on("upgrade", (req, socket) => {
     reached.push(req.url ?? "");
+    seen.push(req.rawHeaders);
     socket.destroy();
   });
   const proxyPort = await listenOn(proxy);
@@ -150,6 +181,10 @@ test("the front door relays model routes and answers 404 to the proxy's other ro
           })
         );
         for (const path of [
+          "/",
+          "/healthz",
+          "/anthropic/callback?code=x&state=y",
+          "/codex/callback?code=x&state=y",
           "/v0/management/config",
           "/management.html",
           "/v1/../v0/management/config",
@@ -170,9 +205,56 @@ test("the front door relays model routes and answers 404 to the proxy's other ro
             )
         );
         assert.match(refusedUpgrade, /^HTTP\/1\.1 404 /u);
+        // A tunnel to another host, and a target in absolute form naming the proxy itself.
+        const tunnel = yield* Effect.promise(
+          async () => await raw(port, `127.0.0.1:${proxyPort}`, "", "CONNECT")
+        );
+        assert.equal(statusOf(tunnel), 404);
+        const absolute = yield* Effect.promise(
+          async () =>
+            await raw(
+              port,
+              `http://127.0.0.1:${proxyPort}/v0/management/config`
+            )
+        );
+        assert.equal(statusOf(absolute), 404);
+        // A model route is relayed, but none of the caller's say on where it came from or was
+        // meant for, over HTTP and on a WebSocket upgrade alike.
+        const steer =
+          "X-Forwarded-For: 127.0.0.1\r\nX-Forwarded-Host: localhost\r\nX-Real-IP: 127.0.0.1\r\nForwarded: for=127.0.0.1;host=localhost\r\nX-Original-URL: /v0/management/config\r\n";
+        const steered = yield* Effect.promise(
+          async () => await raw(port, "/v1/models", steer)
+        );
+        assert.equal(statusOf(steered), 200);
+        yield* Effect.promise(
+          async () =>
+            await raw(
+              port,
+              "/v1/responses",
+              `${steer}Upgrade: websocket\r\nConnection: Upgrade\r\n`
+            )
+        );
+        const forwarding =
+          /^(?:forwarded|x-forwarded-.*|x-real-ip|x-original-url)$/iu;
+        for (const headers of seen) {
+          const names = headers.filter((_, i) => i % 2 === 0);
+          assert.ok(
+            !names.some((name) => forwarding.test(name)),
+            names.join(", ")
+          );
+          assert.equal(
+            headers[
+              names.findIndex((name) => name.toLowerCase() === "host") * 2 + 1
+            ],
+            `127.0.0.1:${proxyPort}`
+          );
+        }
+        assert.ok(seen.length > 0);
         assert.ok(reached.length > 0);
         assert.ok(
-          reached.every((url) => url === "/v1/models"),
+          reached.every(
+            (url) => url === "/v1/models" || url === "/v1/responses"
+          ),
           reached.join(", ")
         );
       }).pipe(Effect.scoped)

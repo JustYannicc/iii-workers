@@ -13,6 +13,23 @@ const HOP_BY_HOP = new Set([
   "host",
 ]);
 
+// Headers a server may take as where a request came from or was meant for. The front door is the
+// only client the proxy sees, so a caller's own say on these is never passed on.
+export const FORWARDING = new Set([
+  "forwarded",
+  "x-forwarded-for",
+  "x-forwarded-host",
+  "x-forwarded-port",
+  "x-forwarded-prefix",
+  "x-forwarded-proto",
+  "x-forwarded-server",
+  "x-host",
+  "x-original-host",
+  "x-original-url",
+  "x-real-ip",
+  "x-rewrite-url",
+]);
+
 const hash = (text: string, length: number) =>
   createHash("sha256").update(text).digest("hex").slice(0, length);
 
@@ -29,7 +46,7 @@ export const passOn = (
   extra: readonly string[] = []
 ) => {
   // Headers the Connection header names are hop-by-hop too.
-  const named = new Set([...HOP_BY_HOP, PRIORITY_HEADER]);
+  const named = new Set([...HOP_BY_HOP, ...FORWARDING, PRIORITY_HEADER]);
   for (let i = 0; i + 1 < raw.length; i += 2) {
     if ((raw[i] ?? "").toLowerCase() === "connection") {
       for (const token of (raw[i + 1] ?? "").split(",")) {

@@ -182,6 +182,12 @@ export const frontDoorWith = (shutdownGraceMs: number) =>
             arrived(target.instance);
             relayHttp(req, res, target, record);
           });
+          // A CONNECT asks for a tunnel to another host: never relayed.
+          next.on("connect", (_req, socket: Duplex) => {
+            socket.end(
+              `HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(NOT_A_MODEL_ROUTE)}\r\n\r\n${NOT_A_MODEL_ROUTE}`
+            );
+          });
           next.on("connection", (socket: Duplex) => {
             sockets.add(socket);
             socket.once("close", () => {
