@@ -160,3 +160,44 @@ test("a watch turned off forgets, so turning it on again only remembers", async 
   success(again.result);
   assert.equal(again.raised.length, 0);
 });
+
+const quiet = () => ({ json: { results: [], total_count: 0 } });
+
+test("a watch turned off forgets once, not at every tick", async () => {
+  const state = memoryState();
+  // Watching on first, so this test starts from a watch that has not been forgotten.
+  await run(
+    watchOnce(true),
+    quiet,
+    { watch_disruptions_minutes: 5 },
+    { state }
+  );
+  const off = { watch_disruptions_minutes: 0 };
+  const first = await run(watchOnce(false), quiet, off, { state });
+  const second = await run(watchOnce(false), quiet, off, { state });
+  assert.equal(first.stateDeletes.length, 1);
+  assert.equal(second.stateDeletes.length, 0);
+});
+
+test("forgetting that fails is tried again at the next tick, until it works", async () => {
+  const state = memoryState();
+  await run(
+    watchOnce(true),
+    quiet,
+    { watch_disruptions_minutes: 5 },
+    { state }
+  );
+  const off = { watch_disruptions_minutes: 0 };
+  const failing = { failStateDeletes: true, state };
+  const first = await run(watchOnce(false), quiet, off, failing);
+  const second = await run(watchOnce(false), quiet, off, failing);
+  const third = await run(watchOnce(false), quiet, off, { state });
+  const fourth = await run(watchOnce(false), quiet, off, { state });
+  assert.deepEqual(
+    [first, second, third, fourth].map((each) => each.stateDeletes.length),
+    [1, 1, 1, 0]
+  );
+  for (const each of [first, second, third, fourth]) {
+    success(each.result);
+  }
+});
