@@ -57,6 +57,11 @@ export class GateStandIn {
   readonly nonces: (string | undefined)[] = [];
   /** How approved answers are signed; unsigned without it, as a gate before signed receipts. */
   signing: Signing | undefined;
+  /**
+   * Whether it reads `signed_only`, refusing as `unsigned` and keeping the receipt when it cannot
+   * sign; false stands in for a gate from before, which spends the receipt and answers unsigned.
+   */
+  readsSignedOnly = true;
   private readonly receipts = new Map<string, number>();
   private readonly spent = new Set<string>();
 
@@ -64,6 +69,7 @@ export class GateStandIn {
     this.asked.length = 0;
     this.nonces.length = 0;
     this.signing = undefined;
+    this.readsSignedOnly = true;
     this.receipts.clear();
     this.spent.clear();
   }
@@ -133,6 +139,11 @@ export class GateStandIn {
     Effect.sync(() => {
       this.asked.push(input.arguments);
       this.nonces.push(input.nonce);
+      const cannotSign =
+        this.signing === undefined || input.nonce === undefined;
+      if (input.signed_only === true && this.readsSignedOnly && cannotSign) {
+        return { approved: false, refused: "unsigned" as const };
+      }
       const prefix = `${input.session_id}/${input.function_id}/`;
       const key = `${prefix}${argumentsDigest(input.arguments)}`;
       const decided = this.receipts.get(key);
