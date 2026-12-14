@@ -131,6 +131,9 @@ export const watchJob = schedule(
     description:
       "Looks at the watched accounts' orders, cart and slot watches and raises migros::on-order-changed, migros::on-slot-opened and migros::on-cart-unavailable for what changed. Runs every 15 minutes, skipping until the watchMinutes setting has passed; call it with {} to look now (still not within watchMinutes of the last look).",
     id: "migros::watch::check",
+    // A look by hand is offered (its description says so) and harmless: it runs early what the
+    // schedule would run anyway.
+    manual: "allow",
   },
   () =>
     Effect.gen(function* lookNow() {

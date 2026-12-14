@@ -3,16 +3,7 @@
 import "iii-effect/private";
 import { onPurchase } from "audible/contracts";
 import { Effect, Layer, Result } from "effect";
-import {
-  call,
-  CurrentInvocation,
-  EvlogLogger,
-  layer,
-  observe,
-  runMain,
-  saidOnce,
-  serve,
-} from "iii-effect";
+import { call, layer, observe, runMain, saidOnce, serve } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 
@@ -53,16 +44,6 @@ const tick = schedule(
   },
   () =>
     Effect.gen(function* ticking() {
-      // Only a tick the engine delivered runs a sync: its invocation names the cron observer,
-      // which no caller can. A direct call (an agent's included, with a tick of its own making)
-      // does nothing, since agents are denied audiobook-feed::sync itself.
-      const invocation = yield* CurrentInvocation;
-      if (invocation?.observer === undefined) {
-        (yield* EvlogLogger).set({
-          tick: { skipped: "not a tick the engine delivered" },
-        });
-        return;
-      }
       const { checkEveryMinutes } = yield* settings.get;
       const copying = (yield* entries).some(
         (each) => each.status === "copying"

@@ -17,6 +17,7 @@ import {
   testLayer,
 } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
+import { fire } from "iii-effect-adapters/testing/schedule";
 import { test } from "vitest";
 
 import {
@@ -261,9 +262,6 @@ const watchingWhile = (
   );
 };
 
-/** A call as the engine delivers a cron tick: an activation of the cron observer. */
-const fromCron = { metadata: { __test_observer: "cron" } };
-
 /** Runs the scheduled check once per step, after the step changes what Audible answers. */
 const ticks = async (
   worker: ReturnType<typeof watchingWhile>,
@@ -278,7 +276,7 @@ const ticks = async (
             step();
             // A check is due once its interval has passed since the last.
             return TestClock.adjust("2 hours").pipe(
-              Effect.andThen(call(watch.spec, {}, fromCron))
+              Effect.andThen(fire(watch))
             );
           }),
         { discard: true }
@@ -464,10 +462,10 @@ test("a direct call of the check, a tick of the caller's own making included, do
     ).pipe(Effect.provide(worker))
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    result.success.map((each) => each.skipped),
+    ["not delivered", "not delivered"]
+  );
   assert.deepEqual(tried, []);
   assert.deepEqual(raised, []);
-  assert.deepEqual(said(events, "audible"), [
-    { skipped: "not a tick the engine delivered" },
-    { skipped: "not a tick the engine delivered" },
-  ]);
 });

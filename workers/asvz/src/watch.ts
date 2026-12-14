@@ -411,6 +411,9 @@ export const checkJob = schedule(
     cron: "30 * * * * *",
     description: CHECK_DESCRIPTION,
     id: checkFollowsNow.id,
+    // A look by hand is offered (its description says so) and harmless: it runs early what the
+    // schedule would run anyway.
+    manual: "allow",
   },
   () => checkFollows
 );

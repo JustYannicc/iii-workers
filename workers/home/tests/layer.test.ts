@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
+import { fire } from "iii-effect-adapters/testing/schedule";
 import { stateGet } from "iii-effect/state";
 import { test } from "vitest";
 
@@ -377,7 +378,7 @@ test("the scheduled sweep deletes only recorded pictures past pictures.minutes",
       yield* TestClock.adjust("4 minutes");
       const fresh = yield* call(image, { entity: "fake:camera.door" });
       yield* TestClock.adjust("2 minutes");
-      const sweep = yield* call(picturesSweep.spec, {});
+      const sweep = yield* fire(picturesSweep);
       return { fresh, old, sweep };
     })
   );
