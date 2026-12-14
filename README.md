@@ -49,7 +49,6 @@ Layers and tools beside iii's own workers.
 | [gateway](workers/gateway) | The model front door in front of CLIProxyAPI. Relays model traffic and records each turn, and reads accounts with their limits, models and usage. |
 | [health](workers/health) | Health and body data from every source as one set of primitives, kept in the engine and synced, with samples, daily summaries, sleep, workouts and what changed since. |
 | [home](workers/home) | One place for a home whatever runs it (areas, devices, states, actions, history, change events, scenes, media, vacuums, appliances), with backends such as home-assistant behind it. |
-| [home-assistant](workers/home-assistant) | Home Assistant as a backend of the home layer, over its WebSocket API. |
 | [mcp-apps](workers/mcp-apps) | Offers each app's functions that have a view to MCP hosts, one MCP address per app. |
 | [media](workers/media) | Gets video and audio from a link - its details, the file, its captions and its speech put into words. |
 | [messages](workers/messages) | One door to a person's own chats on every network, with each network a backend behind it. |
@@ -106,6 +105,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [gitlab](workers/gitlab) | GitLab merge requests, pipelines and job logs, issues, repositories and search as functions, for any GitLab instance and account connected through Connect. |
 | [google-maps](workers/google-maps) | Everything a person does in Google Maps as functions - places, reviews, photos, addresses, routes with traffic, tolls and fares, weather and air quality through the Maps Platform API, the rest named with its route. |
 | [grafana](workers/grafana) | Grafana dashboards, data source queries, alerts and annotations as functions, for any Grafana instance connected through the connect worker. |
+| [home-assistant](workers/home-assistant) | Home Assistant as a backend of the home layer, over its WebSocket API. |
 | [linkedin](workers/linkedin) | A person's own LinkedIn profile, read and edited through their own signed-in web session. |
 | [luma](workers/luma) | Luma events from both sides, as a guest and as a host - events, registrations, tickets, guests, check-in, and changes raised as events - for any Luma account connected through Connect. |
 | [messages-beeper](workers/messages-beeper) | A person's chats on every network Beeper connects, through the Beeper Desktop API, as a backend of messages. |
