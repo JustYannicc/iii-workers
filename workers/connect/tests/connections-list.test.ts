@@ -16,14 +16,14 @@ import { test } from "vitest";
 import { workersList } from "../src/callees.ts";
 import { listConnectionsLive } from "../src/connections-list.ts";
 
-/** The engine lists these workers; `greeter` and `exa` declare, `configuration` serves none. */
+/** The engine lists these workers; `reader` and `exa` declare, `configuration` serves none. */
 const engine = Layer.mergeAll(
   serve(
     implement(workersList, () =>
       Effect.succeed({
         workers: [
           { name: "exa", status: "connected" },
-          { name: "greeter", status: "connected" },
+          { name: "reader", status: "connected" },
           { name: "configuration", status: "available" },
           { name: null, status: "connected" },
         ],
@@ -36,7 +36,7 @@ const engine = Layer.mergeAll(
     )
   ),
   serve(
-    implement(connectionsContract("greeter"), () =>
+    implement(connectionsContract("reader"), () =>
       Effect.succeed({ needs: [] })
     )
   )
@@ -57,7 +57,7 @@ test("each installed worker's declaration is listed, and a worker that serves no
   assert.deepEqual(exit.value, {
     workers: [
       { needs: ["account"], worker: "exa" },
-      { needs: [], worker: "greeter" },
+      { needs: [], worker: "reader" },
     ],
   });
 });
