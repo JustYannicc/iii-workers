@@ -569,6 +569,26 @@ export const scrubAll = (
   return scrubbed;
 };
 
+// A content type that says JSON (application/json, anything +json) or a page (HTML, XHTML).
+const JSON_OR_PAGE =
+  /^(?:application\/(?:[\w.+-]*\+)?json|text\/html|application\/xhtml\+xml)\b/iu;
+// JSON's first character after any byte order mark and space: an object or a list.
+const JSON_START = /^\u{FEFF}?\s*[[{]/u;
+
+/**
+ * Whether an answer was meant as JSON or a page: its content type says so, or it begins as JSON
+ * does, whatever its type says. Logs, raw files, archives, images and other downloads were not.
+ */
+const meantAsJsonOrPage = (text: string, type: string | null) =>
+  JSON_OR_PAGE.test(type?.trim() ?? "") || JSON_START.test(text);
+
+/**
+ * What stands in for an answer meant as JSON or a page that is not JSON, where its endpoint
+ * withholds a field.
+ */
+export const UNREAD_NOTE =
+  "an answer that could not be read, so nothing of it is passed on";
+
 /** What a call ends in when its answer is `untrusted`: nothing of it goes on. */
 export const untrustedAnswer = (service: Service) =>
   new ServiceUnavailable({
@@ -576,10 +596,22 @@ export const untrustedAnswer = (service: Service) =>
     service: service.id,
   });
 
+/** What answerOf makes of an answer. */
+interface Answered {
+  /** What the caller gets in place of the body. */
+  readonly body: unknown;
+  /** What a refusal in the body is judged on (statusOf). */
+  readonly judged: unknown;
+  /** The bytes to send back in place of the service's own, when they are not to go back. */
+  readonly rewritten?: Buffer;
+  /** The answer is not to be read: nothing of it goes on. */
+  readonly untrusted?: true;
+}
+
 /**
  * What an answer says, whatever it was asked for as. JSON is parsed and has the fields the
- * service names withheld; when that changed anything, the rewritten bytes go in place of the
- * originals, so a download cannot get around it. JSON whose field names connect cannot trust
+ * service names withheld; where anything is withheld, the bytes written from the parsed answer
+ * go in place of the originals, so a download cannot get around it. JSON whose field names connect cannot trust
  * (answer-json.ts) is `untrusted`, and its caller passes nothing of it on.
  */
 export const answerOf = (
@@ -588,29 +620,38 @@ export const answerOf = (
   bytes: Buffer,
   type: string | null,
   trusted?: boolean
-): {
-  readonly body: unknown;
-  readonly judged: unknown;
-  readonly rewritten?: Buffer;
-  readonly untrusted?: true;
-} => {
+): Answered => {
   const text = bytes.toString("utf-8");
+  // An empty body holds nothing to withhold or read: it goes back as none.
   if (text === "") {
     return { body: null, judged: null };
   }
-  // JSON is read as JSON whatever type the service gave it, so a withheld field or a refusal in
-  // the body is seen even under text/plain; text where nothing is withheld stays text.
-  const read = readAnswerJson(text, trusted);
-  if ("unread" in read) {
-    return read.unread === "untrusted"
-      ? { body: null, judged: null, untrusted: true }
-      : { body: text, judged: text };
-  }
-  const { json } = read;
   // What the asked endpoint withholds, and the one a redirect within the service ended at.
   const fields = [
     ...new Set(paths.flatMap((path) => withheldAt(service.api.withhold, path))),
   ];
+  // JSON is read as JSON whatever type the service gave it, so a withheld field or a refusal in
+  // the body is seen even under text/plain; text where nothing is withheld stays text.
+  const read = readAnswerJson(text, trusted);
+  if ("unread" in read) {
+    if (read.unread === "untrusted") {
+      return { body: null, judged: null, untrusted: true };
+    }
+    if (fields.length === 0 || !meantAsJsonOrPage(text, type)) {
+      return { body: text, judged: text };
+    }
+    // Where something is withheld, an answer meant as JSON or a page that is not JSON (truncated
+    // JSON, an error page) cannot be searched with certainty for what to withhold, so nothing of
+    // it goes on: a note and the body's length stand in its place, the service's status and
+    // content type beside them.
+    const unread = { bytes: bytes.length, note: UNREAD_NOTE };
+    return {
+      body: unread,
+      judged: unread,
+      rewritten: Buffer.from(JSON.stringify(unread), "utf-8"),
+    };
+  }
+  const { json } = read;
   if (fields.length === 0) {
     return {
       body: type?.includes("json") === true ? json : text,

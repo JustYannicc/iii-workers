@@ -3,7 +3,7 @@
 // through connect::request, rather than passed on with a field it could not tell for certain.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Layer, Option } from "effect";
+import { Effect, Exit, Layer, Option, Schema } from "effect";
 import { call, serve } from "iii-effect";
 import { test } from "vitest";
 
@@ -245,4 +245,81 @@ test("a token after a byte order mark, or given twice with a decoy last, is with
     assert.ok(!sent.includes("secret"), sent);
     assert.deepEqual(JSON.parse(sent), { access_token: "[withheld]", id: 1 });
   }
+});
+
+/** A service withholding access_token on every path, as gitlab, zendesk and others do. */
+const everywhere = {
+  ...provider.service,
+  api: { ...provider.service.api, withhold: ["access_token"] },
+};
+
+const UNREAD =
+  "an answer that could not be read, so nothing of it is passed on";
+
+/** What connect hands back in place of an answer it could not read. */
+const noteOf = Schema.decodeUnknownSync(
+  Schema.Struct({ bytes: Schema.Int, note: Schema.String })
+);
+
+test("an answer meant as JSON or a page that is not JSON is replaced by a note, as text and as bytes", async () => {
+  const paths = [
+    "/api/truncated-json",
+    "/api/truncated-text",
+    "/api/truncated-bytes",
+    "/api/error-page",
+  ];
+  const [texts, bytes] = await Promise.all([
+    Promise.all(paths.map(async (path) => await asked(everywhere, path))),
+    Promise.all(
+      paths.map(async (path) => await asked(everywhere, path, "base64"))
+    ),
+  ]);
+  for (const [index, text] of texts.entries()) {
+    assert.ok(Exit.isSuccess(text), String(text));
+    assert.ok(!JSON.stringify(text.value).includes("secret"), paths[index]);
+    assert.equal(noteOf(text.value.body).note, UNREAD);
+  }
+  for (const each of bytes) {
+    assert.ok(Exit.isSuccess(each), String(each));
+    const sent = Buffer.from(String(each.value.body), "base64").toString();
+    assert.ok(!sent.includes("secret"), sent);
+    assert.equal(noteOf(JSON.parse(sent)).note, UNREAD);
+  }
+  // The service's status and content type still say what it answered.
+  const page = texts.at(-1);
+  assert.ok(page !== undefined && Exit.isSuccess(page));
+  assert.equal(page.value.status, 502);
+  assert.match(page.value.content_type ?? "", /text\/html/u);
+});
+
+test("JSON labelled as text is read as JSON and withheld", async () => {
+  const exit = await asked(everywhere, "/api/json-as-text");
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value.body, { access_token: "[withheld]", id: 1 });
+});
+
+test("a job's log, a zip and an empty body pass as they are where a field is withheld", async () => {
+  const [log, archive, empty, emptyBytes] = await Promise.all([
+    asked(everywhere, "/api/job-log"),
+    asked(everywhere, "/api/archive", "base64"),
+    asked(everywhere, "/api/empty"),
+    asked(everywhere, "/api/empty", "base64"),
+  ]);
+  assert.ok(Exit.isSuccess(log), String(log));
+  assert.equal(
+    log.value.body,
+    "Running job 7\nexport access_token=$CI_JOB_TOKEN\nJob succeeded\n"
+  );
+  assert.ok(Exit.isSuccess(archive), String(archive));
+  assert.equal(
+    archive.value.body,
+    Buffer.from([
+      0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00, 0xff, 0xfe,
+      0x00,
+    ]).toString("base64")
+  );
+  assert.ok(Exit.isSuccess(empty), String(empty));
+  assert.equal(empty.value.body, null);
+  assert.ok(Exit.isSuccess(emptyBytes), String(emptyBytes));
+  assert.equal(emptyBytes.value.body, "");
 });
