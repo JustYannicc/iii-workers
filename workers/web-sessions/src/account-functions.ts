@@ -45,6 +45,7 @@ import {
 import type { Account } from "./records.ts";
 import { noteAccount } from "./registry.ts";
 import { ownPage } from "./rules.ts";
+import { causeOf, sayOnChange, wentWell } from "./said-once.ts";
 import { empty } from "./saved.ts";
 import { capture, FIX } from "./session.ts";
 import { settings } from "./settings.ts";
@@ -92,7 +93,16 @@ const needs = (
     Effect.flatMap((checked_at) =>
       saveAccount({ ...rec, checked_at, fix, state: "needs_person", why })
     ),
-    Effect.ignore
+    // The mark is told, not kept, when it cannot be saved: said once per change, never dropped.
+    Effect.matchEffect({
+      onFailure: (failure) =>
+        sayOnChange(
+          `marking ${rec.site}/${rec.account} needs_person`,
+          causeOf(failure)
+        ),
+      onSuccess: () =>
+        wentWell(`marking ${rec.site}/${rec.account} needs_person`),
+    })
   );
 
 /** Opens the account and asks the site whether it is signed in; renews from the vault if not. */
@@ -399,6 +409,7 @@ export const sweepDue = Effect.gen(function* sweep() {
   );
   let lapsed = 0;
   let unroutable = 0;
+  let unavailable = 0;
   for (const rec of due) {
     const site = yield* siteOf(rec.site).pipe(Effect.option);
     if (Option.isNone(site)) {
@@ -417,17 +428,33 @@ export const sweepDue = Effect.gen(function* sweep() {
       Effect.catchTag("RouteUnavailable", () =>
         Effect.succeed("unroutable" as const)
       ),
-      Effect.catch(() => Effect.succeed("unavailable" as const))
+      // Said once per change for each account, never swallowed: the keep-alive runs every hour.
+      Effect.catch((error) =>
+        sayOnChange(`checking ${rec.site}/${rec.account}`, causeOf(error)).pipe(
+          Effect.as("unavailable" as const)
+        )
+      )
     );
+    if (state !== "unavailable") {
+      yield* wentWell(`checking ${rec.site}/${rec.account}`);
+    }
     if (state === "unroutable") {
       unroutable += 1;
+    }
+    if (state === "unavailable") {
+      unavailable += 1;
     }
     if (state === "needs_person") {
       lapsed += 1;
     }
   }
   log.set({
-    web: { checked: due.length - unroutable, needs_person: lapsed, unroutable },
+    web: {
+      checked: due.length - unroutable,
+      needs_person: lapsed,
+      unavailable,
+      unroutable,
+    },
   });
   return { checked: due.length - unroutable, unroutable };
 });
