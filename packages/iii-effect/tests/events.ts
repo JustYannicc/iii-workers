@@ -1,3 +1,4 @@
+import { keysGuarded } from "../src/backslash-keys.ts";
 // Reading wide events in tests, whose fields are `unknown`.
 import { isRecord } from "../src/is-record.ts";
 
@@ -11,13 +12,8 @@ export const at = (value: unknown, dotted: string): unknown => {
 };
 
 /**
- * A function's registered metadata without the field a runtime that fails iii-effect's key
- * self-test adds to every function (`keys_guarded`), so a test asserts the rest on any runtime.
+ * A function's expected metadata as `serve` registers it: with `keys_guarded: true` added on a
+ * runtime that fails iii-effect's key self-test.
  */
-export const withoutKeyGuard = (metadata: unknown): unknown => {
-  if (!isRecord(metadata) || !("keys_guarded" in metadata)) {
-    return metadata;
-  }
-  const { keys_guarded: _guarded, ...rest } = metadata;
-  return Object.keys(rest).length === 0 ? undefined : rest;
-};
+export const guarded = <M extends object>(metadata: M) =>
+  keysGuarded ? { ...metadata, keys_guarded: true } : metadata;

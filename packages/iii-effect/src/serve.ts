@@ -39,9 +39,8 @@ import { decodeInput, encodeOutput, wireError } from "./wire.ts";
 
 // On a runtime that fails the key self-test every function says so in its metadata, so a
 // listing of the engine's functions shows which workers run guarded.
-const withKeyGuard = (
-  metadata: Record<string, unknown> | undefined
-): Record<string, unknown> | undefined =>
+type Metadata = Parameters<typeof registration>[1];
+const withKeyGuard = (metadata: Metadata): Metadata =>
   keysGuarded ? { ...metadata, keys_guarded: true } : metadata;
 
 /** Runs after the input decoded and before the handler: may refuse the call by failing. */
