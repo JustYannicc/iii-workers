@@ -181,6 +181,8 @@ export interface KeyInput {
   readonly account: string;
   readonly secret: string;
   readonly site?: string;
+  /** The plain fields beside the key, by name. */
+  readonly fields?: Readonly<Record<string, string>>;
 }
 
 /** A key service's first key, given here: a name for the account and the key's reference. */
@@ -196,10 +198,15 @@ export const KeyForm = ({
   const [name, setName] = useState("main");
   const [secret, setSecret] = useState<string | undefined>(undefined);
   const [site, setSite] = useState("");
+  const asked = suite.keyHere?.fields ?? [];
+  const [values, setValues] = useState<Readonly<Record<string, string>>>(() =>
+    Object.fromEntries(asked.map((each) => [each.name, each.default ?? ""]))
+  );
   const [problem, setProblem] = useState<string | null>(null);
   const id = useId();
   const account = tidyName(name);
   const siteName = suite.keyHere?.site;
+  const empty = asked.find((each) => (values[each.name] ?? "").trim() === "");
   const given = site.trim().toLowerCase();
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -208,6 +215,8 @@ export const KeyForm = ({
       why = "Give it a name, such as main or work.";
     } else if (siteName !== undefined && given === "") {
       why = `Give the ${siteName}.`;
+    } else if (empty !== undefined) {
+      why = `Give the ${empty.label}.`;
     } else if (secret === undefined || !REFERENCE.test(secret)) {
       why = `Give the ${suite.name} key.`;
     }
@@ -215,11 +224,16 @@ export const KeyForm = ({
     if (why !== null || secret === undefined) {
       return;
     }
-    onLink(
-      siteName === undefined
-        ? { account, secret }
-        : { account, secret, site: given }
-    );
+    const key: Mutable<KeyInput> = { account, secret };
+    if (siteName !== undefined) {
+      key.site = given;
+    }
+    if (asked.length > 0) {
+      key.fields = Object.fromEntries(
+        asked.map((each) => [each.name, (values[each.name] ?? "").trim()])
+      );
+    }
+    onLink(key);
     setSecret(undefined);
   };
   return (
@@ -236,6 +250,20 @@ export const KeyForm = ({
           <Input id={`${id}-site`} onChange={setSite} value={site} />
         </>
       )}
+      {asked.map((each) => (
+        <div className="connect-ui-field" key={each.name}>
+          <label className="connect-ui-label" htmlFor={`${id}-${each.name}`}>
+            {each.label}
+          </label>
+          <Input
+            id={`${id}-${each.name}`}
+            onChange={(next) => {
+              setValues({ ...values, [each.name]: next });
+            }}
+            value={values[each.name] ?? ""}
+          />
+        </div>
+      ))}
       <SecretInput
         field={field}
         id={`${id}-secret`}

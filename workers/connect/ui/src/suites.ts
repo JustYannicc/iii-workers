@@ -57,6 +57,11 @@ export interface AccountRow {
   readonly account: string;
   /** Words the person put on it, such as personal or work. */
   readonly labels: readonly string[];
+  /** The plain fields given with its key, each with what the form called it. */
+  readonly details: readonly {
+    readonly label: string;
+    readonly value: string;
+  }[];
   /** Who it is at the service: an email, a user name. */
   readonly who: string;
   readonly isDefault: boolean;
@@ -83,6 +88,20 @@ export interface InputRow {
   readonly given: boolean;
 }
 
+/** A plain field the key form asks beside the key, such as a 1Password vault's name. */
+export interface KeyFieldRow {
+  readonly name: string;
+  readonly label: string;
+  readonly default?: string;
+}
+
+/** A key service whose key is given on the page: its site and plain fields, when it has them. */
+export interface KeyHere {
+  readonly service: string;
+  readonly site?: string;
+  readonly fields?: readonly KeyFieldRow[];
+}
+
 export interface SuiteRow {
   readonly id: string;
   readonly name: string;
@@ -102,7 +121,9 @@ export interface SuiteRow {
    * A key service whose key can be given here, with its site when it has one: what the site is
    * called, such as "Plex server address".
    */
-  readonly keyHere?: { readonly service: string; readonly site?: string };
+  readonly keyHere?: KeyHere;
+  /** The worker that reads this suite's key itself (auth.read_by owner), named on each account. */
+  readonly readBy?: string;
   /**
    * An account signed in elsewhere can be brought in here: the suite signs in with an OAuth app the
    * instance was given, the one an imported refresh token must have been issued to, and what its
@@ -160,6 +181,13 @@ const accountRow = (
         service: member.id,
       })),
     who: account.identity.name,
+    details: Object.entries(account.fields ?? {}).map(([name, value]) => ({
+      label:
+        members
+          .flatMap((member) => member.fields ?? [])
+          .find((field) => field.name === name)?.label ?? name,
+      value,
+    })),
     inputs: on.flatMap((member) =>
       (member.inputs ?? []).map((input) => ({
         given: (account.inputs ?? []).includes(`${member.id}:${input.name}`),
@@ -234,10 +262,17 @@ export const suitesOf = (
             : { clientId, site: first.site };
       }
       if (first.takes === "key") {
-        row.keyHere =
-          first.site === undefined
-            ? { service: first.id }
-            : { service: first.id, site: first.site };
+        const keyHere: Mutable<KeyHere> = { service: first.id };
+        if (first.site !== undefined) {
+          keyHere.site = first.site;
+        }
+        if (first.fields !== undefined && first.fields.length > 0) {
+          keyHere.fields = first.fields;
+        }
+        row.keyHere = keyHere;
+      }
+      if (first.read_by_owner !== undefined) {
+        row.readBy = first.read_by_owner;
       }
       return row;
     })

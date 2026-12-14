@@ -96,7 +96,44 @@ const OAuth2 = Schema.Struct({
 });
 
 /** A key the person already has, kept in the secret store and named by reference. */
+/** The longest a plain field beside a key may be. */
+export const MOST_FIELD_LENGTH = 200;
+/** The most plain fields a key service may ask for. */
+export const MOST_KEY_FIELDS = 4;
+
+/** A plain field asked beside a key, such as a 1Password vault's name: never a secret. */
+export const KeyField = Schema.Struct({
+  default: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(MOST_FIELD_LENGTH)).annotate({
+      description: "What the form fills in, such as iii secrets.",
+    })
+  ),
+  label: Schema.String.annotate({
+    description: "What the person is asked for, such as Vault.",
+  }),
+  name: slug("What the account keeps it under, such as vault."),
+});
+export type KeyField = typeof KeyField.Type;
+
 const ApiKey = Schema.Struct({
+  checked_by: Schema.optionalKey(
+    Schema.Literal("worker").annotate({
+      description:
+        "The service's own worker checks the key and reports it (connect::accounts::report), for a key no HTTP request can test: connect links it untested and shows the worker's report.",
+    })
+  ),
+  fields: Schema.optionalKey(
+    Schema.Array(KeyField).annotate({
+      description:
+        "Plain fields asked beside the key and kept on the account, at most 4, each a short text that is never a secret.",
+    })
+  ),
+  read_by: Schema.optionalKey(
+    Schema.Literal("owner").annotate({
+      description:
+        "The service's own worker reads the key itself, through auth::get_token, for a key only its SDK can use (a 1Password service account's). Taken only for a service whoever runs the engine lists in CONNECT_OWNER_READS; the Accounts page says so on the account.",
+    })
+  ),
   in: Schema.Literals(["header", "query", "basic"]).annotate({
     description:
       "Where the key goes on each request: a header, a query parameter, or HTTP basic auth with the account's user (an email, given when the key is linked) and the key as the password, as Atlassian wants.",
@@ -541,6 +578,12 @@ export const Account = Schema.Struct({
         "The inputs the person has given for this account, each as service:name, such as gmail:smime-pkcs12.",
     })
   ),
+  fields: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.String).annotate({
+      description:
+        "For a key service that asks for plain fields beside the key: what was given, such as { vault: iii secrets }.",
+    })
+  ),
   service: ServiceId.annotate({
     description:
       "The sign-in the account belongs to: a suite such as google, or the service itself.",
@@ -697,6 +740,18 @@ export const listServices = defineFunction({
           description: "The accounts this service is turned on for.",
         }),
         id: ServiceId,
+        fields: Schema.optionalKey(
+          Schema.Array(KeyField).annotate({
+            description:
+              "For a key service: the plain fields the page asks for beside the key.",
+          })
+        ),
+        read_by_owner: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "For a key its service's own worker reads itself: that worker, which the Accounts page names on the account.",
+          })
+        ),
         name: Schema.String,
         sign_in_url: Schema.String,
         site: Schema.optionalKey(
@@ -926,6 +981,15 @@ export const linkKey = defineFunction({
           "For a service whose address is each account's own, such as a Zendesk subdomain: this account's.",
       })
     ),
+    fields: Schema.optionalKey(
+      Schema.Record(
+        Schema.String,
+        Schema.String.check(Schema.isMaxLength(MOST_FIELD_LENGTH))
+      ).annotate({
+        description:
+          "For a service that asks for plain fields beside its key (its auth.fields): each by name, such as { vault: iii secrets }. A field left out takes its default.",
+      })
+    ),
     user: Schema.optionalKey(
       Schema.String.check(
         Schema.isMinLength(1),
@@ -935,6 +999,35 @@ export const linkKey = defineFunction({
           "For a service that takes the key as basic auth: the user it goes with, such as the email of the account. Not secret.",
       })
     ),
+  }),
+  output: Account,
+});
+
+/** A call that only a service's own worker may make, from another. */
+export class NotOwner extends Schema.TaggedError<NotOwner>()("NotOwner", {
+  service: ServiceId,
+}) {
+  override get message() {
+    return `Only the worker that registered ${this.service} may report on its accounts.`;
+  }
+}
+
+export const reportAccount = defineFunction({
+  description:
+    "A service's own worker says whether one of its accounts works, for a key only it can test (auth.checked_by: worker): not ok sets the account to needs a sign-in with the reason, which the Accounts page shows; ok sets it connected. Only the worker that registered the service may call it.",
+  error: Schema.Union([UnknownService, AccountNotFound, NotOwner]),
+  id: "connect::accounts::report",
+  onBehalf: "nobody_else",
+  input: Schema.Struct({
+    account: AccountLabel,
+    ok: Schema.Boolean,
+    reason: Schema.optionalKey(
+      Schema.String.check(Schema.isMaxLength(300)).annotate({
+        description:
+          "Why it does not work, in plain words a person reads, such as the vault iii secrets was not found. Never a value.",
+      })
+    ),
+    service: ServiceId,
   }),
   output: Account,
 });
@@ -1331,6 +1424,18 @@ export const IssuedCredential = Schema.Struct({
   api_key: Schema.optionalKey(Schema.String),
   password: Schema.optionalKey(Schema.String),
   username: Schema.optionalKey(Schema.String),
+  fields: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.String).annotate({
+      description:
+        "For a key read by its service's own worker: the plain fields given beside it.",
+    })
+  ),
+  origin: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "For a key read by its service's own worker: the account's address (scheme, host and port), for a connection connect cannot carry (a WebSocket).",
+    })
+  ),
   expires_at: Schema.optionalKey(
     Schema.Int.annotate({
       description: "When the access token ends, in Unix seconds.",

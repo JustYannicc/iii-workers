@@ -256,3 +256,47 @@ test("a click that names its account waits for that account", () => {
     account: "work",
   });
 });
+
+test("a key service asking for plain fields shows them on its form and on each account, and names who reads its key", () => {
+  const [row] = suitesOf(
+    [
+      {
+        accounts: ["main"],
+        fields: [{ default: "iii secrets", label: "Vault", name: "vault" }],
+        id: "vaultkeeper",
+        name: "Vault keeper",
+        read_by_owner: "vaultkeeper",
+        sign_in_url:
+          "https://engine.example.com:3111/connect/start?service=vaultkeeper",
+        suite: "vaultkeeper",
+        suite_name: "Vault keeper",
+        takes: "key",
+      },
+    ],
+    [
+      {
+        account: "main",
+        connected_at: "2026-12-14T09:00:00Z",
+        default: true,
+        fields: { vault: "iii secrets" },
+        identity: { id: "k", name: "main" },
+        labels: [],
+        scopes: [],
+        service: "vaultkeeper",
+        services: ["vaultkeeper"],
+        sign_in_url:
+          "https://engine.example.com:3111/connect/start?service=vaultkeeper&account=main",
+        status: "connected",
+      },
+    ]
+  );
+  assert.ok(row !== undefined);
+  assert.deepEqual(row.keyHere, {
+    fields: [{ default: "iii secrets", label: "Vault", name: "vault" }],
+    service: "vaultkeeper",
+  });
+  assert.equal(row.readBy, "vaultkeeper");
+  assert.deepEqual(row.accounts[0]?.details, [
+    { label: "Vault", value: "iii secrets" },
+  ]);
+});

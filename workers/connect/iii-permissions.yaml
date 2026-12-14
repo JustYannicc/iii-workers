@@ -29,6 +29,8 @@ rules:
   - "!connect::clients::set"
   # For whoever runs the engine: forgetting the description of a service no worker serves.
   - "!connect::services::remove"
+  # A service's own worker says whether its account works; it refuses every other caller.
+  - "!connect::accounts::report"
   # The pages a browser opens through iii's http worker. Called as a function, the caller sets
   # every header itself, so a page also refuses any caller but the http worker.
   - "!connect::pages::*"

@@ -348,22 +348,30 @@ export interface KeyGiven {
   readonly secret: string;
   /** For a service whose address is each account's own: where this one is. */
   readonly site?: string;
+  /** The plain fields beside the key, by name. */
+  readonly fields?: Readonly<Record<string, string>>;
 }
 
 /** Connects an account of a key service by its key's reference (connect::accounts::link). */
 export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
-  ({ account, secret, service, site, suite }) =>
-    forSuite(
+  ({ account, fields, secret, service, site, suite }) => {
+    const key: Mutable<typeof linkKey.input.Type> = {
+      account,
+      secret,
+      service,
+    };
+    if (site !== undefined) {
+      key.site = site;
+    }
+    if (fields !== undefined) {
+      key.fields = fields;
+    }
+    return forSuite(
       suite,
-      call(
-        linkKey,
-        site === undefined
-          ? { account, secret, service }
-          : { account, secret, service, site },
-        { timeout: WRITE_TIMEOUT }
-      ),
+      call(linkKey, key, { timeout: WRITE_TIMEOUT }),
       `${suite.name} (${account}) is connected.`
-    ),
+    );
+  },
   { concurrent: true }
 );
 

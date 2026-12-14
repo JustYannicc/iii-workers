@@ -212,6 +212,7 @@ const makeLayer = (
       deliverTo: changed.deliver_to ?? {},
       httpAddress: "http://127.0.0.1:3111",
       httpWorker: "http",
+      ownerReads: changed.owner_reads ?? [],
       webKeepers: changed.web_keepers ?? ["web-sessions"],
     }),
     // Nothing fetches the engine's own address unless a test says so.
@@ -262,6 +263,8 @@ export type Intercept = NonNullable<
 export type WorldOptions = Partial<Settings> & {
   readonly deliver_to?: Readonly<Record<string, readonly string[]>>;
   readonly allow_logins?: readonly string[];
+  /** The key services whose own worker may read their key (CONNECT_OWNER_READS). */
+  readonly owner_reads?: readonly string[];
   readonly web_keepers?: readonly string[];
   /** Each wide event of a function served on the stand-in engine. */
   readonly onEvent?: TestLayerOptions["onEvent"];
@@ -275,6 +278,7 @@ const settingsOnly = ({
   allow_logins: _logins,
   deliver_to: _deliver,
   web_keepers: _keepers,
+  owner_reads: _ownerReads,
   ...rest
 }: WorldOptions): Partial<Settings> => rest;
 

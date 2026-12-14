@@ -222,6 +222,18 @@ const AccountItem = ({
         <AccountMenu manage={manage} row={row} suite={suite} />
       </div>
     </div>
+    {row.details.length > 0 && (
+      <p className="connect-ui-quiet">
+        {row.details
+          .map(({ label, value }) => `${label}: ${value}`)
+          .join(" · ")}
+      </p>
+    )}
+    {suite.readBy !== undefined && (
+      <p className="connect-ui-quiet">
+        Its key is read by its own worker, {suite.readBy}, and by no other.
+      </p>
+    )}
     <p className="connect-ui-who">
       {row.who}
       {suite.services.length > 1 && row.on.length > 0
