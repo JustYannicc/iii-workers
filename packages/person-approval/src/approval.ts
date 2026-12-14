@@ -7,6 +7,7 @@ import { NeedsPersonApproval } from "./contract.ts";
 import type { describeContract, Reason } from "./contract.ts";
 import { approvedArguments, issue } from "./proofs/person-approved.ts";
 import type { ApprovalSpec } from "./proofs/person-approved.ts";
+import { freshNonce, receiptKey, verifies } from "./receipt-key.ts";
 import { consumeReceipt } from "./receipt.ts";
 
 /** The worker name the engine gives the agent harness's connection. */
@@ -29,6 +30,8 @@ const WORDS: Record<Reason, string> = {
     "approval-gate shows a person an excerpt of a call (strings up to 256 characters, 64 levels deep, values under credential names hidden), and this call holds more than it shows, so the person could not have seen what they would allow. Ask with shorter, plainer arguments.",
   gate_unavailable:
     "approval-gate did not answer, so nothing is approved; try again.",
+  receipt_unsigned:
+    "The gate's answer is not signed by the deployment's receipt key (or that key's file cannot be read as one), so whoever answered may not be approval-gate and nothing is approved.",
   gate_without_receipts:
     "This deployment's approval-gate keeps no approval receipts (approval::receipt::consume is missing), so nothing can be approved this way; it needs an approval-gate with receipts.",
   no_gate:
@@ -212,9 +215,25 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
     if (Option.isNone(approved)) {
       return yield* refuse("arguments_unreadable");
     }
+    // Read before the receipt is taken, so a key file that cannot be used spends nothing.
+    const key = yield* receiptKey;
+    if (key._tag === "unusable") {
+      log.set({ personApproval: { receiptKey: "unusable" } });
+      return yield* refuse("receipt_unsigned");
+    }
+    if (key._tag === "none") {
+      // Unsigned answers are taken as before; the event says so, so it can be seen.
+      log.set({ personApproval: { receiptKey: "none" } });
+    }
+    const nonce = yield* freshNonce;
     const answer = yield* call(
       consumeReceipt,
-      { arguments: payload.value, function_id: spec.id, session_id: session },
+      {
+        arguments: payload.value,
+        function_id: spec.id,
+        nonce,
+        session_id: session,
+      },
       { timeout: "2 seconds" }
     ).pipe(
       Effect.catch((error) =>
@@ -231,6 +250,29 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
     if (!answer.approved) {
       // A gate that says nothing more answered "no allow".
       return yield* refuse(REFUSED[answer.refused ?? "no_allow"]);
+    }
+    if (key._tag === "key") {
+      // Rebuilt from what this call sent, never from the answer: only the consumed time is the
+      // gate's, and it is signed too.
+      const signed =
+        answer.signature !== undefined &&
+        answer.consumed_at !== undefined &&
+        (yield* verifies(
+          key.key,
+          {
+            arguments: payload.value,
+            consumed_at: answer.consumed_at,
+            function_id: spec.id,
+            namespace: undefined,
+            nonce,
+            session_id: session,
+          },
+          answer.signature
+        ));
+      if (!signed) {
+        return yield* refuse("receipt_unsigned");
+      }
+      log.set({ personApproval: { receiptKey: "signed" } });
     }
     log.set({ personApproval: { approved: true, session } });
     return issue(spec, {

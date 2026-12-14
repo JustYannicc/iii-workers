@@ -621,6 +621,10 @@ Status: **pr** to iii-hq/workers (`approval-gate`, and the console's approval ca
 
 Status: **pr** to iii-hq. _Security_: held for a private report; nothing about it is written here.
 
+### `harness`: a held call's release, reported privately
+
+Status: **pr** to iii-hq/workers (`harness`). _Security_: held for a private report; nothing about it is written here.
+
 ### `iii-browser-sdk`: a page connects under a name its host chooses
 
 Status: **pr** to iii-hq/iii (`sdk/packages/browser`, engine registration).

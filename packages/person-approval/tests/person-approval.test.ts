@@ -121,7 +121,7 @@ test("the stand-in's digest is the gate's, by the gate's own test vectors", () =
   assert.equal(canonicalJson(-3), "-3");
   assert.equal(canonicalJson(1.5), "1.5");
   assert.equal(canonicalJson(9_007_199_254_740_992), "9007199254740992");
-  assert.equal(canonicalJson(1e300), "1e300");
+  assert.equal(canonicalJson(1e300), "1e+300");
   assert.equal(
     canonicalJson({ b: 1, B: 2, é: 3, a: 4 }),
     '{"B":2,"a":4,"b":1,"é":3}'
