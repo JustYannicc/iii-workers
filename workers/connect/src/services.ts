@@ -1,7 +1,7 @@
 // Services and the OAuth apps they sign in with: a service worker registers its description, and
 // whoever runs the engine gives connect an app for a suite that cannot register one itself.
 import { Effect, Option } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
 import {
   accountsOf,
@@ -33,7 +33,13 @@ import { operatorClients, operatorSet } from "./oauth.ts";
 import { Operator } from "./operator.ts";
 import { whyNotHeaderLists } from "./request-headers.ts";
 import { SelfFetch } from "./self-fetch.ts";
-import { claim, liveServices, ownerOf, servesSite } from "./service-owners.ts";
+import {
+  claim,
+  liveServices,
+  ownerOf,
+  PinnedOwners,
+  servesSite,
+} from "./service-owners.ts";
 import { whyNotSigned } from "./signed.ts";
 import { atSite, isSite, sampleRegion, whyNotSite, placeOf } from "./sites.ts";
 import { keyName } from "./token-store.ts";
@@ -202,6 +208,10 @@ const inputsOf = ({ api }: Service) =>
         ),
       };
 
+/** Field names that read as a credential. */
+const SECRET_LIKE =
+  /password|passwd|token|secret|credential|(?:^|[-_])(?:key|pin)(?:[-_]|$)/iu;
+
 /** Why a key service's plain fields cannot be taken, if they cannot. */
 const whyNotKeyFields = ({ auth }: Service): string | undefined => {
   if (auth.type !== "api_key" || auth.fields === undefined) {
@@ -211,6 +221,11 @@ const whyNotKeyFields = ({ auth }: Service): string | undefined => {
     return `auth.fields names ${auth.fields.length} fields; at most ${MOST_KEY_FIELDS}`;
   }
   const names = auth.fields.map(({ name }) => name);
+  // A plain field is shown and kept as it is typed: a secret goes in the key, never beside it.
+  const secretLike = names.find((name) => SECRET_LIKE.test(name));
+  if (secretLike !== undefined) {
+    return `auth.fields names ${secretLike}, which reads as a secret; a plain field is never one, and the secret is the key`;
+  }
   const twice = names.find((name, at) => names.indexOf(name) !== at);
   return twice === undefined ? undefined : `auth.fields names ${twice} twice`;
 };
@@ -362,6 +377,25 @@ const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(
     : `${service.name} signs in differently from ${differs.name}, which is in the same suite: a suite has one sign-in`;
 });
 
+/**
+ * Why a service whose own worker reads its key cannot be registered by this caller, if it cannot:
+ * the first worker to register an id owns it, so only the worker named exactly like the id (or the
+ * one whoever runs the engine pins in CONNECT_SERVICE_OWNERS) may, and its accounts are its own,
+ * never a suite's another worker's keys are in.
+ */
+const whyNotOwnerRead = Effect.fnUntraced(function* whyNotOwnerRead(
+  service: Service
+) {
+  if (suiteOf(service) !== service.id) {
+    return `${service.id} has its own worker read its key, so it keeps a suite of its own; it names ${suiteOf(service)}`;
+  }
+  const caller = (yield* CurrentInvocation)?.caller?.worker;
+  const reader = (yield* PinnedOwners)[service.id] ?? service.id;
+  return caller === reader
+    ? undefined
+    : `${service.id} has its own worker read its key, which only the worker ${reader} may register`;
+});
+
 export const registerServiceLive = implement(registerService, (service) =>
   Effect.gen(function* registerServiceHandler() {
     const log = yield* EvlogLogger;
@@ -388,6 +422,12 @@ export const registerServiceLive = implement(registerService, (service) =>
       return yield* new ServiceRejected({
         reason: `${service.id} asks that its own worker read its key (auth.read_by: owner), which only a service named in CONNECT_OWNER_READS may`,
       });
+    }
+    if (auth.type === "api_key" && auth.read_by === "owner") {
+      const why = yield* whyNotOwnerRead(service);
+      if (why !== undefined) {
+        return yield* new ServiceRejected({ reason: why });
+      }
     }
     yield* claim(service.id);
     yield* services.set(service.id, service);

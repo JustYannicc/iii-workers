@@ -20,6 +20,13 @@ import {
 import { NotOwner, reportAccount } from "./contracts.ts";
 import { ownerOf } from "./service-owners.ts";
 
+/** Words, numbers and plain punctuation, no slash, at sign or anything that reads as a domain. */
+const PLAIN = /^[\p{L}\p{N} .,;:'()!?-]+$/u;
+const DOMAIN_LIKE = /\.\p{L}{2,}/u;
+
+const isPlainReason = (reason: string) =>
+  PLAIN.test(reason) && !DOMAIN_LIKE.test(reason) && reason.trim() !== "";
+
 export const reportAccountLive = implement(reportAccount, (input) =>
   Effect.gen(function* report() {
     const log = yield* EvlogLogger;
@@ -39,14 +46,24 @@ export const reportAccountLive = implement(reportAccount, (input) =>
     ) {
       return yield* new NotOwner({ service: service.id });
     }
+    // Only a key its own worker checks, in a suite of its own: another worker's new id in an
+    // existing suite would otherwise set the state of that suite's accounts.
     const suite = suiteOf(service);
+    if (
+      service.auth.type !== "api_key" ||
+      service.auth.checked_by !== "worker" ||
+      suite !== service.id
+    ) {
+      return yield* new NotOwner({ service: service.id });
+    }
+    // What the person reads, on the page and in the announcement: plain words, never an address.
+    const reason =
+      input.reason !== undefined && isPlainReason(input.reason)
+        ? input.reason
+        : `${service.name} says it does not work.`;
     const record = yield* findAccount(suite, input.account, service.id);
     if (!input.ok) {
-      yield* needsSignIn(
-        record,
-        suiteName(service),
-        input.reason ?? `${service.name} says it does not work.`
-      );
+      yield* needsSignIn(record, suiteName(service), reason);
     } else if (
       record.status === "needs_sign_in" ||
       record.reason !== undefined

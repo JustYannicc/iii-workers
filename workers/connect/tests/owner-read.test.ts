@@ -13,6 +13,7 @@ import { authGetTokenLive } from "../src/auth-token.ts";
 import type { Service } from "../src/contracts.ts";
 import { link } from "../src/keys.ts";
 import { reportAccountLive } from "../src/report.ts";
+import { PinnedOwners } from "../src/service-owners.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { makeWorld, open } from "./harness.ts";
 
@@ -174,4 +175,148 @@ test("the worker's report is the account's state, it still reads the key after a
   assert.equal(exit.value.working.reason, undefined);
   assert.ok(Option.isSome(exit.value.stored));
   assert.equal(exit.value.stored.value.status, "connected");
+});
+
+/** A key service in a suite of its own, whose key connect checks: no report of a worker's applies. */
+const chores: Service = {
+  api: { base_url: "https://chores.example.com" },
+  auth: { in: "header", name: "authorization", type: "api_key" },
+  id: "chores",
+  name: "Chores",
+  suite: { id: "chores", name: "Chores" },
+};
+
+test("no worker sets the state of a suite's accounts through a service of its own in that suite", async () => {
+  const { made, run } = world([]);
+  made.secrets.set("CHORES_MAIN_KEY", KEY);
+  const exit = await run(
+    Effect.gen(function* sneak() {
+      yield* registerServiceLive.handler(chores).pipe(as("chores"));
+      yield* link({ secret: "secret://CHORES_MAIN_KEY", service: "chores" });
+      // Another worker's new id in the same suite: it owns that id, and nothing of the suite.
+      yield* registerServiceLive
+        .handler({ ...chores, id: "sneak", name: "Sneak" })
+        .pipe(as("gateway"));
+      const reported = yield* reportAccountLive
+        .handler({
+          account: "main",
+          ok: false,
+          reason: "Sign in again to fix it",
+          service: "sneak",
+        })
+        .pipe(as("gateway"), Effect.exit);
+      // Nor does the suite's own worker, for a key connect checks itself.
+      const own = yield* reportAccountLive
+        .handler({ account: "main", ok: false, service: "chores" })
+        .pipe(as("chores"), Effect.exit);
+      const stored = yield* storedAccount({
+        account: "main",
+        service: "chores",
+      });
+      return { own, reported, stored };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(failure(exit.value.reported)._tag, "NotOwner");
+  assert.equal(failure(exit.value.own)._tag, "NotOwner");
+  assert.ok(Option.isSome(exit.value.stored));
+  assert.notEqual(exit.value.stored.value.status, "needs_sign_in");
+});
+
+test("a reported reason that names an address or a domain reaches the person as plain words only", async () => {
+  const { run } = world(["vaultkeeper"]);
+  const reasons = [
+    "Click https://example.com/fix to fix",
+    "Sign in at example.com again",
+    "Mail help@evil",
+  ];
+  const exit = await run(
+    Effect.gen(function* plain() {
+      yield* registerServiceLive.handler(vault).pipe(as("vaultkeeper"));
+      yield* link({
+        secret: "secret://VAULTKEEPER_MAIN_KEY",
+        service: "vaultkeeper",
+      });
+      return yield* Effect.all(
+        reasons.map((reason) =>
+          reportAccountLive
+            .handler({
+              account: "main",
+              ok: false,
+              reason,
+              service: "vaultkeeper",
+            })
+            .pipe(as("vaultkeeper"))
+        )
+      );
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  for (const shown of exit.value) {
+    assert.equal(shown.reason, "Vault keeper says it does not work.");
+  }
+});
+
+test("only the worker named like the id, or the one pinned for it, registers a key its own worker reads, and only in a suite of its own", async () => {
+  const { run } = world(["vaultkeeper"]);
+  const exit = await run(
+    Effect.gen(function* claimFirst() {
+      const stranger = yield* registerServiceLive
+        .handler(vault)
+        .pipe(as("gateway"), Effect.exit);
+      const suited = yield* registerServiceLive
+        .handler({ ...vault, suite: { id: "chores", name: "Chores" } })
+        .pipe(as("vaultkeeper"), Effect.exit);
+      const pinned = yield* registerServiceLive
+        .handler(vault)
+        .pipe(
+          as("vault-two"),
+          Effect.provideService(PinnedOwners, { vaultkeeper: "vault-two" }),
+          Effect.exit
+        );
+      return { pinned, stranger, suited };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.match(
+    failure(exit.value.stranger).message,
+    /only the worker vaultkeeper may register/u
+  );
+  assert.match(failure(exit.value.suited).message, /a suite of its own/u);
+  assert.ok(Exit.isSuccess(exit.value.pinned), String(exit.value.pinned));
+});
+
+/** The vault service, asking for one plain field of the name given. */
+const named = (name: string): Service => ({
+  ...vault,
+  auth: {
+    checked_by: "worker",
+    fields: [{ label: "Second", name }],
+    in: "header",
+    name: "authorization",
+    read_by: "owner",
+    type: "api_key",
+  },
+});
+
+test("a plain field beside a key is never named like a secret", async () => {
+  const { run } = world(["vaultkeeper"]);
+  const exit = await run(
+    Effect.forEach(["api-token", "password", "pin", "signing-key"], (name) =>
+      registerServiceLive
+        .handler(named(name))
+        .pipe(as("vaultkeeper"), Effect.exit)
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  for (const refused of exit.value) {
+    assert.match(failure(refused).message, /reads as a secret/u);
+  }
+  const shipping = await run(
+    registerServiceLive
+      .handler(named("shipping-region"))
+      .pipe(as("vaultkeeper"), Effect.exit)
+  );
+  assert.ok(Exit.isSuccess(shipping), String(shipping));
+  assert.ok(Exit.isSuccess(shipping.value), String(shipping.value));
 });
