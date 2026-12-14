@@ -99,6 +99,11 @@ const json = (response: ServerResponse, status: number, body: unknown) => {
   response.end(JSON.stringify(body));
 };
 
+/** The start of a zip archive: its local file header, then bytes that are no text. */
+const ZIP = Buffer.from([
+  0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00, 0xff, 0xfe, 0x00,
+]);
+
 /** The file the stand-in API serves: every byte value once, then a PNG's signature. */
 export const FILE = Buffer.concat([
   Buffer.from(Array.from({ length: 256 }, (_, index) => index)),
@@ -390,6 +395,48 @@ export const startProvider = async (): Promise<Provider> => {
     },
     // Answers holding a number too large for a double, written as text since JSON.stringify
     // cannot write one: a token beside it, a refusal in a 200, and a token to capture.
+    // Answers that are not JSON: truncated JSON under three types, JSON labelled as text, an error
+    // page, a job's log, a zip and an empty body.
+    "/api/truncated-json": (_request, response) => {
+      response
+        .writeHead(200, { "content-type": "application/json" })
+        .end('{"access_token":"cut-secret-0123456789","id":');
+    },
+    "/api/truncated-text": (_request, response) => {
+      response
+        .writeHead(200, { "content-type": "text/plain" })
+        .end('  {"access_token":"cut-secret-0123456789","id":');
+    },
+    "/api/truncated-bytes": (_request, response) => {
+      response
+        .writeHead(200, { "content-type": "application/octet-stream" })
+        .end('\u{FEFF}[{"access_token":"cut-secret-0123456789"');
+    },
+    "/api/json-as-text": (_request, response) => {
+      response
+        .writeHead(200, { "content-type": "text/plain; charset=utf-8" })
+        .end('{"access_token":"plain-secret-0123456789","id":1}');
+    },
+    "/api/error-page": (_request, response) => {
+      response
+        .writeHead(502, { "content-type": "text/html; charset=utf-8" })
+        .end(
+          "<html><body>Bad gateway: access_token=page-secret-0123456789</body></html>"
+        );
+    },
+    "/api/job-log": (_request, response) => {
+      response
+        .writeHead(200, { "content-type": "text/plain" })
+        .end(
+          "Running job 7\nexport access_token=$CI_JOB_TOKEN\nJob succeeded\n"
+        );
+    },
+    "/api/archive": (_request, response) => {
+      response.writeHead(200, { "content-type": "application/zip" }).end(ZIP);
+    },
+    "/api/empty": (_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" }).end();
+    },
     // A token after a byte order mark, and a token given twice, its second copy a decoy.
     "/api/bom": (_request, response) => {
       response
