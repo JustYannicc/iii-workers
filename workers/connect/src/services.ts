@@ -19,6 +19,7 @@ import {
 } from "./accounts.ts";
 import { safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
+import { whyNotConnecting } from "./connecting.ts";
 import {
   isOAuth,
   listClients,
@@ -317,6 +318,10 @@ const inputsOf = ({ api }: Service) =>
 const SECRET_LIKE =
   /password|passwd|token|secret|credential|(?:^|[-_])(?:key|pin)(?:[-_]|$)/iu;
 
+/** Why a key service's plain fields, or what it tells a person about connecting, cannot be taken. */
+const whyNotKeyFieldsOrConnecting = (service: Service): string | undefined =>
+  whyNotKeyFields(service) ?? whyNotConnecting(service);
+
 /** Why a key service's plain fields cannot be taken, if they cannot. */
 const whyNotKeyFields = ({ auth }: Service): string | undefined => {
   if (auth.type !== "api_key" || auth.fields === undefined) {
@@ -384,7 +389,7 @@ export const whyNot = (given: Service): string | undefined => {
     whyNotSigned(service) ??
     whyNotDevice(service) ??
     whyNotDiscoveredPinOrInputs(service) ??
-    whyNotKeyFields(service);
+    whyNotKeyFieldsOrConnecting(service);
   if (badHeaders !== undefined) {
     return badHeaders;
   }
@@ -547,20 +552,37 @@ export const registerServiceLive = implement(registerService, (service) =>
   })
 );
 
+/**
+ * What the page tells a person about connecting a service, with `part_of` kept only when that
+ * service is the same worker's: another worker cannot draw its service on someone else's row.
+ */
+const connectingOf = (
+  { connecting, id }: Service,
+  owners: ReadonlyMap<string, string>
+) => {
+  if (connecting === undefined) {
+    return {};
+  }
+  const { part_of: parent, ...rest } = connecting;
+  const owner = owners.get(id);
+  const sameWorker =
+    parent !== undefined && owner !== undefined && owners.get(parent) === owner;
+  return { connecting: sameWorker ? connecting : rest };
+};
+
 export const listServicesLive = implement(listServices, () =>
   Effect.gen(function* listServicesHandler() {
     const base = yield* publicUrl;
     const records = yield* accountsOf();
     // Only what a person can use now: a service whose worker has gone is not offered.
     const known = yield* liveServices(yield* services.list);
-    // Who reads each key its own worker reads, named on the account.
+    // Each service's worker: it names who reads a key its own worker reads, and a row another
+    // service is drawn on must be the same worker's.
     const owners = new Map<string, string>();
     for (const service of known) {
-      if (service.auth.type === "api_key" && service.auth.read_by === "owner") {
-        const owner = yield* ownerOf(service.id);
-        if (Option.isSome(owner)) {
-          owners.set(service.id, owner.value);
-        }
+      const owner = yield* ownerOf(service.id);
+      if (Option.isSome(owner)) {
+        owners.set(service.id, owner.value);
       }
     }
     const off = yield* SelfFetch.use((self) => self.last);
@@ -582,6 +604,7 @@ export const listServicesLive = implement(listServices, () =>
           ...signInWithOf(service),
           ...inputsOf(service),
           ...keyOf(service, owners.get(service.id)),
+          ...connectingOf(service, owners),
           suite: suiteOf(service),
           suite_name: suiteName(service),
           takes: takesOf(service),
