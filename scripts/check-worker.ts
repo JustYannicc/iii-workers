@@ -22,11 +22,16 @@ import {
   jsonFormat,
   registration,
 } from "../packages/iii-effect/src/contract.ts";
-import { configChangeId, uiContentId } from "../packages/iii-effect/src/ids.ts";
+import {
+  configChangeId,
+  connectionsId,
+  uiContentId,
+} from "../packages/iii-effect/src/ids.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
 import { DEFAULT_DENY } from "../workers/agent-guard/src/settings.ts";
 import { administersProblems } from "./administers.ts";
 import { offeredToAgents } from "./approved-by.ts";
+import { connectionsProblems } from "./connections-needs.ts";
 import { tsFiles } from "./contract-imports.ts";
 import {
   ALLOW_FILE,
@@ -563,6 +568,8 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   }));
   const hooks = [
     ...(reloadHook === undefined ? [] : [reloadHook]),
+    // layer() serves what the worker needs to be connected, from package.json.
+    connectionsId(name),
     ...(usesChanges
       ? specs.flatMap((spec) =>
           spec.private && isEventId(spec.id)
@@ -627,6 +634,13 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       )
     ),
     ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
+    ...connectionsProblems({
+      declared: pkg.connections,
+      dependencies: isRecord(pkg.dependencies)
+        ? Object.keys(pkg.dependencies)
+        : [],
+      sources,
+    }),
     ...projects.flatMap((project) =>
       tsconfigProblems(project, chainOf(dir, project), {
         base: "tsconfig.base.json",

@@ -11,8 +11,6 @@ import {
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import { registerWorker } from "iii-sdk";
 
-// The worker connection: the SDK client, tracing and wide events, as one scoped Layer, and the
-// watch that tells the worker when the engine refused it or the connection came back.
 import { keysGuarded } from "./backslash-keys.ts";
 import {
   GateNotices,
@@ -22,6 +20,10 @@ import {
   nameGateEvents,
   reconnectsOf,
 } from "./connection-name.ts";
+// The worker connection: the SDK client, tracing and wide events, as one scoped Layer, and the
+// watch that tells the worker when the engine refused it or the connection came back.
+import { servedConnections } from "./connections.ts";
+import type { ConnectionsGiven } from "./connections.ts";
 import { engineDrain } from "./event-record.ts";
 import type { EngineLogs } from "./event-record.ts";
 import { payloadsOffTraces } from "./payloads-off.ts";
@@ -97,6 +99,11 @@ export interface WorkerOptions {
    * where a span or an event per activation would double what the engine keeps. Default `true`.
    */
   readonly telemetry?: boolean;
+  /**
+   * What the worker needs to be connected, its package.json `connections` (`{ needs: [...] }`),
+   * served as `<worker>::connections` for the Connections overview. Checked at start.
+   */
+  readonly connections?: ConnectionsGiven;
 }
 
 const connection = (options: WorkerOptions) =>
@@ -237,10 +244,18 @@ const traced = (options: WorkerOptions) =>
  * invocation is one evlog wide event sent to the engine's logs, and `Effect.log*` lands on it.
  * Closing the layer flushes the events and leaves the engine.
  */
-export const layer = (options: WorkerOptions): Layer.Layer<IIIWorker> =>
-  Layer.merge(
+export const layer = (options: WorkerOptions): Layer.Layer<IIIWorker> => {
+  const worker = Layer.merge(
     options.telemetry === false
       ? untraced(options)
       : nameGateEvents(options.name).pipe(Layer.provideMerge(traced(options))),
     queryRedaction
   );
+  return options.connections === undefined
+    ? worker
+    : servedConnections(options.connections).pipe(
+        // A declaration check:worker would refuse: the worker does not start.
+        Layer.orDie,
+        Layer.provideMerge(worker)
+      );
+};
