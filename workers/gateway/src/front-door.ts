@@ -13,8 +13,16 @@ import type { IIIWorker } from "iii-effect";
 import { BalanceTriggers } from "./balance-triggers.ts";
 import { DestinationNotAllowed } from "./destination-error.ts";
 import { AllowedDestinations, checkTrafficOrigin } from "./destinations.ts";
-import { isModelRoute, NOT_A_MODEL_ROUTE } from "./model-routes.ts";
-import { relayHttp, relayUpgrade } from "./relay.ts";
+import {
+  DOOR_LIMITS,
+  isModelRoute,
+  NOT_A_MODEL_ROUTE,
+  NOT_A_WEBSOCKET,
+  refuseSocket,
+} from "./model-routes.ts";
+import type { DoorLimits } from "./model-routes.ts";
+import { isWebSocketHandshake, relayUpgrade } from "./relay-upgrade.ts";
+import { relayHttp } from "./relay.ts";
 import type { Target } from "./relay.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings, Instance } from "./settings.ts";
@@ -106,8 +114,14 @@ const drain = (door: Door, graceMs: number) =>
     });
   });
 
-/** The front door; `shutdownGraceMs` is how long open connections get when it stops. */
-export const frontDoorWith = (shutdownGraceMs: number) =>
+/**
+ * The front door; `shutdownGraceMs` is how long open connections get when it stops, `limits`
+ * what it holds a caller to.
+ */
+export const frontDoorWith = (
+  shutdownGraceMs: number,
+  limits: DoorLimits = DOOR_LIMITS
+) =>
   Layer.effectDiscard(
     Effect.gen(function* frontDoor() {
       const context = yield* Effect.context<IIIWorker | CurrentSettings>();
@@ -166,27 +180,32 @@ export const frontDoorWith = (shutdownGraceMs: number) =>
             return;
           }
           const sockets = new Set<Duplex>();
-          const next = createServer((req, res) => {
-            if (!isModelRoute(req.url)) {
-              res.writeHead(404, { "content-type": "application/json" });
-              res.end(NOT_A_MODEL_ROUTE);
-              return;
+          const next = createServer(
+            {
+              connectionsCheckingInterval: limits.checkEveryMs,
+              headersTimeout: limits.headersMs,
+              requestTimeout: limits.requestMs,
+            },
+            (req, res) => {
+              if (!isModelRoute(req.url)) {
+                res.writeHead(404, { "content-type": "application/json" });
+                res.end(NOT_A_MODEL_ROUTE);
+                return;
+              }
+              if (
+                target === undefined ||
+                target instanceof DestinationNotAllowed
+              ) {
+                refuse(res, target);
+                return;
+              }
+              arrived(target.instance);
+              relayHttp(req, res, target, record);
             }
-            if (
-              target === undefined ||
-              target instanceof DestinationNotAllowed
-            ) {
-              refuse(res, target);
-              return;
-            }
-            arrived(target.instance);
-            relayHttp(req, res, target, record);
-          });
+          );
           // A CONNECT asks for a tunnel to another host: never relayed.
           next.on("connect", (_req, socket: Duplex) => {
-            socket.end(
-              `HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(NOT_A_MODEL_ROUTE)}\r\n\r\n${NOT_A_MODEL_ROUTE}`
-            );
+            refuseSocket(socket, "404 Not Found", NOT_A_MODEL_ROUTE);
           });
           next.on("connection", (socket: Duplex) => {
             sockets.add(socket);
@@ -196,27 +215,28 @@ export const frontDoorWith = (shutdownGraceMs: number) =>
           });
           next.on("upgrade", (req, socket, head) => {
             if (!isModelRoute(req.url)) {
-              socket.end(
-                `HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(NOT_A_MODEL_ROUTE)}\r\n\r\n${NOT_A_MODEL_ROUTE}`
-              );
+              refuseSocket(socket, "404 Not Found", NOT_A_MODEL_ROUTE);
+              return;
+            }
+            if (!isWebSocketHandshake(req)) {
+              refuseSocket(socket, "400 Bad Request", NOT_A_WEBSOCKET);
               return;
             }
             if (
               target === undefined ||
               target instanceof DestinationNotAllowed
             ) {
-              const body = refusalBody(target);
-              socket.end(
-                `HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`
+              refuseSocket(
+                socket,
+                "503 Service Unavailable",
+                refusalBody(target)
               );
               return;
             }
             arrived(target.instance);
             relayUpgrade(req, socket, head, target, record);
           });
-          // No request or header timeout of Node's own: the relay's limits decide.
-          next.requestTimeout = 0;
-          next.headersTimeout = 0;
+          next.maxConnections = limits.maxConnections;
           next.once("error", failed);
           try {
             next.listen(port, host, () => {

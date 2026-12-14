@@ -28,6 +28,11 @@ export const FORWARDING = new Set([
   "x-original-url",
   "x-real-ip",
   "x-rewrite-url",
+  "x-client-ip",
+  "true-client-ip",
+  "cf-connecting-ip",
+  "x-cluster-client-ip",
+  "fastly-client-ip",
 ]);
 
 const hash = (text: string, length: number) =>

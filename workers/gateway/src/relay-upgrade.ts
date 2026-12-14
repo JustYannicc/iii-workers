@@ -1,7 +1,7 @@
+import { request as httpRequest } from "node:http";
 import type { IncomingMessage } from "node:http";
-import { connect as netConnect } from "node:net";
+import { request as httpsRequest } from "node:https";
 import type { Duplex } from "node:stream";
-import { connect as tlsConnect } from "node:tls";
 
 import {
   FORWARDING,
@@ -12,11 +12,88 @@ import {
 import type { Target } from "./relay.ts";
 import type { TurnFacts } from "./turn-contract.ts";
 
-const MAX_STATUS_LINE_BYTES = 1024;
+/** How much of a refused handshake's answer is passed back to the caller. */
+const MAX_REFUSAL_BYTES = 64 * 1024;
+
+/** A WebSocket key: 16 bytes, base64 (RFC 6455 4.1). */
+const WEBSOCKET_KEY = /^[A-Za-z0-9+/]{22}==$/u;
+
+const one = (value: string | string[] | undefined) =>
+  Array.isArray(value) ? undefined : value;
 
 /**
- * Relay a WebSocket upgrade: the handshake and every frame both ways, byte for byte. One turn's
- * facts for the whole socket when it closes; frames are not read.
+ * Whether an upgrade is a WebSocket handshake and nothing else: a GET without a body, asking for
+ * `websocket` alone, with its key and version. Any other upgrade would make the relay a pipe to
+ * the proxy for whatever the caller sends next.
+ */
+export const isWebSocketHandshake = (req: IncomingMessage): boolean =>
+  req.method === "GET" &&
+  one(req.headers.upgrade)?.toLowerCase() === "websocket" &&
+  WEBSOCKET_KEY.test(one(req.headers["sec-websocket-key"]) ?? "") &&
+  one(req.headers["sec-websocket-version"]) !== undefined &&
+  req.headers["transfer-encoding"] === undefined &&
+  (req.headers["content-length"] === undefined ||
+    req.headers["content-length"] === "0");
+
+// Hop-by-hop headers and the handshake's own, which the relay writes itself.
+const NOT_PASSED = new Set([
+  "connection",
+  "content-length",
+  "host",
+  "keep-alive",
+  "proxy-connection",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+  PRIORITY_HEADER,
+]);
+
+/** The caller's handshake headers for the proxy, as a raw list, the upgrade written out. */
+const handshakeHeaders = (raw: readonly string[], host: string) => {
+  const kept = ["Host", host, "Connection", "Upgrade", "Upgrade", "websocket"];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const name = (raw[i] ?? "").toLowerCase();
+    if (!NOT_PASSED.has(name) && !FORWARDING.has(name)) {
+      kept.push(raw[i] ?? "", raw[i + 1] ?? "");
+    }
+  }
+  return kept;
+};
+
+/** An answer's head as it goes back to the caller: status line, headers, blank line. */
+const headOf = (status: number, message: string, raw: readonly string[]) => {
+  const lines = [`HTTP/1.1 ${status} ${message}`];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    lines.push(`${raw[i]}: ${raw[i + 1]}`);
+  }
+  return `${lines.join("\r\n")}\r\n\r\n`;
+};
+
+/** A refused handshake's headers for the caller: its own, its length, and the end of it. */
+const closingHeaders = (raw: readonly string[], length: number) => {
+  const kept: string[] = [];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const name = (raw[i] ?? "").toLowerCase();
+    if (
+      name !== "connection" &&
+      name !== "content-length" &&
+      name !== "transfer-encoding" &&
+      name !== "keep-alive"
+    ) {
+      kept.push(raw[i] ?? "", raw[i + 1] ?? "");
+    }
+  }
+  kept.push("Content-Length", String(length), "Connection", "close");
+  return kept;
+};
+
+/**
+ * Relay a WebSocket upgrade. The handshake goes to the proxy on a connection of its own; nothing
+ * the caller sends is passed on until the proxy has answered 101, and then every frame goes both
+ * ways, byte for byte. Any other answer goes back to the caller with `Connection: close`, and both
+ * connections end, so nothing sent after the handshake reaches the proxy. One turn's facts for the
+ * whole socket when it closes; frames are not read.
  */
 export const relayUpgrade = (
   req: IncomingMessage,
@@ -27,26 +104,40 @@ export const relayUpgrade = (
 ) => {
   const started = performance.now();
   const secure = target.url.protocol === "https:";
-  const defaultPort = secure ? 443 : 80;
-  const port = target.url.port === "" ? defaultPort : Number(target.url.port);
-  const upstream = secure
-    ? tlsConnect({
-        host: target.url.hostname,
-        port,
-        servername: target.url.hostname,
-      })
-    : netConnect({ host: target.url.hostname, port });
   let closed = false;
   let status: number | undefined;
   let idle: ReturnType<typeof setTimeout> | undefined;
+  let upstream: Duplex | undefined;
+  // Nothing of the caller's is read until the proxy has switched protocols.
+  socket.pause();
+  const outgoing = (secure ? httpsRequest : httpRequest)({
+    agent: false,
+    headers: handshakeHeaders(req.rawHeaders, target.url.host),
+    host: target.url.hostname,
+    method: "GET",
+    path: req.url ?? "/",
+    port: target.url.port === "" ? undefined : Number(target.url.port),
+    servername: secure ? target.url.hostname : undefined,
+  });
+  // The same limits as an HTTP answer, on traffic in either direction.
+  const timers = {
+    connecting: setTimeout(() => {
+      close("timed-out");
+    }, target.connectMs),
+    total: setTimeout(() => {
+      close("timed-out");
+    }, target.totalMs),
+  };
   const close = (outcome: TurnFacts["outcome"]) => {
     if (closed) {
       return;
     }
     closed = true;
     clearTimeout(idle);
-    clearTimeout(total);
-    upstream.destroy();
+    clearTimeout(timers.total);
+    clearTimeout(timers.connecting);
+    upstream?.destroy();
+    outgoing.destroy();
     socket.destroy();
     const turn: TurnFacts = {
       ...callerOf(req),
@@ -63,79 +154,84 @@ export const relayUpgrade = (
       done(facts);
     });
   };
-  // The same limits as an HTTP answer, on traffic in either direction.
-  const total = setTimeout(() => {
-    close("timed-out");
-  }, target.totalMs);
   const touch = () => {
     clearTimeout(idle);
     idle = setTimeout(() => {
       close("timed-out");
     }, target.idleMs);
   };
-  upstream.setTimeout(target.connectMs, () => {
-    close("timed-out");
-  });
-  upstream.once(secure ? "secureConnect" : "connect", () => {
-    upstream.setTimeout(0);
+  outgoing.on("upgrade", (answer, proxied, proxiedHead) => {
+    clearTimeout(timers.connecting);
+    status = answer.statusCode;
+    upstream = proxied;
     touch();
-    const lines = [
-      `${req.method ?? "GET"} ${req.url ?? "/"} HTTP/1.1`,
-      `Host: ${target.url.host}`,
-    ];
-    const raw = req.rawHeaders;
-    for (let i = 0; i + 1 < raw.length; i += 2) {
-      const name = (raw[i] ?? "").toLowerCase();
-      if (
-        name !== "host" &&
-        name !== PRIORITY_HEADER &&
-        !FORWARDING.has(name)
-      ) {
-        lines.push(`${raw[i]}: ${raw[i + 1]}`);
-      }
-    }
-    upstream.write(`${lines.join("\r\n")}\r\n\r\n`);
-    if (head.length > 0) {
-      upstream.write(head);
-    }
-    // The status line can span chunks. Bound the copy and relay every byte unchanged.
-    let statusLine = "";
-    const readStatus = (chunk: Buffer) => {
-      statusLine += chunk.toString(
-        "latin1",
-        0,
-        MAX_STATUS_LINE_BYTES - statusLine.length
-      );
-      const end = statusLine.indexOf("\r\n");
-      if (end !== -1) {
-        const code = /^HTTP\/1\.[01] (?<code>\d{3})(?: |$)/u.exec(
-          statusLine.slice(0, end)
-        )?.groups?.code;
-        status = code === undefined ? undefined : Number(code);
-      }
-      if (end !== -1 || statusLine.length === MAX_STATUS_LINE_BYTES) {
-        upstream.off("data", readStatus);
-      }
-    };
-    upstream.on("data", readStatus);
-    upstream.on("data", touch);
-    socket.on("data", touch);
-    upstream.pipe(socket);
-    socket.pipe(upstream);
-  });
-  const ended = () => {
-    close(
-      status === undefined || status === 101 ? "completed" : "upstream-failed"
+    socket.write(
+      headOf(
+        101,
+        answer.statusMessage ?? "Switching Protocols",
+        answer.rawHeaders
+      )
     );
-  };
-  upstream.on("error", () => {
+    if (proxiedHead.length > 0) {
+      socket.write(proxiedHead);
+    }
+    if (head.length > 0) {
+      proxied.write(head);
+    }
+    proxied.on("data", touch);
+    socket.on("data", touch);
+    proxied.pipe(socket);
+    socket.pipe(proxied);
+    socket.resume();
+    proxied.on("error", () => {
+      close("upstream-failed");
+    });
+    proxied.on("close", () => {
+      close("completed");
+    });
+  });
+  // Not switched: the answer goes back whole (bounded), and the connection ends with it.
+  outgoing.on("response", (answer) => {
+    clearTimeout(timers.connecting);
+    status = answer.statusCode;
+    touch();
+    const body: Buffer[] = [];
+    let size = 0;
+    answer.on("data", (chunk: Buffer) => {
+      touch();
+      if (size < MAX_REFUSAL_BYTES) {
+        body.push(chunk.subarray(0, MAX_REFUSAL_BYTES - size));
+        size += chunk.length;
+      }
+    });
+    answer.once("end", () => {
+      const kept = Buffer.concat(body);
+      socket.write(
+        headOf(
+          answer.statusCode ?? 502,
+          answer.statusMessage ?? "",
+          closingHeaders(answer.rawHeaders, kept.length)
+        )
+      );
+      socket.write(kept, () => {
+        close("upstream-failed");
+      });
+    });
+    answer.once("error", () => {
+      close("upstream-failed");
+    });
+  });
+  outgoing.on("error", () => {
     close("upstream-failed");
   });
-  upstream.on("close", ended);
-  // A caller that ends its side has closed the socket: both sides go.
-  socket.on("end", ended);
+  outgoing.end();
+  // A caller that leaves ends both sides.
+  const left = () => {
+    close(status === 101 ? "completed" : "client-gone");
+  };
+  socket.on("end", left);
+  socket.on("close", left);
   socket.on("error", () => {
     close("client-gone");
   });
-  socket.on("close", ended);
 };

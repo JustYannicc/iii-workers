@@ -24,8 +24,6 @@ test("only plain paths under /v1/ and /v1beta/ are model routes", () => {
     "/v1/messages?beta=true",
     "/v1/responses",
     "/v1/chat/completions",
-    "/v1/realtime",
-    "/v1/realtime/calls",
     "/v1/responses/compact",
     "/v1/messages/count_tokens",
     "/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse",
@@ -64,6 +62,11 @@ test("only plain paths under /v1/ and /v1beta/ are model routes", () => {
     "/v1/realtime/translations/client_secrets",
     "/v1/realtime/sessions",
     "/v1/realtime/transcription_sessions",
+    "/v1/realtime",
+    "/v1/realtime/calls",
+    "/v1/realtime/translations",
+    "/v1/live",
+    "/v1/live/call-1",
     "http://127.0.0.1:8317/v1/models",
     "//proxy.example.com/v1/models",
     "*",
@@ -231,7 +234,7 @@ test("the front door relays model routes and answers 404 to the proxy's other ro
             await raw(
               port,
               "/v1/responses",
-              `${steer}Upgrade: websocket\r\nConnection: Upgrade\r\n`
+              `${steer}Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n`
             )
         );
         const forwarding =
