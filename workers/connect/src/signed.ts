@@ -353,7 +353,7 @@ export const sendSigned = Effect.fn("connect.sendSigned")(function* sendSigned(
       [url.pathname],
       bytes,
       type,
-      yield* AnswerNamesTrusted
+      Option.getOrUndefined(yield* AnswerNamesTrusted)
     );
     if (read.untrusted === true) {
       return yield* untrustedAnswer(service);

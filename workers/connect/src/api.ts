@@ -599,7 +599,7 @@ export const answerOf = (
     return { body: null, judged: null };
   }
   // JSON is read as JSON whatever type the service gave it, so a withheld field or a refusal in
-  // the body is seen even under text/plain; text that held nothing to withhold stays text.
+  // the body is seen even under text/plain; text where nothing is withheld stays text.
   const read = readAnswerJson(text, trusted);
   if ("unread" in read) {
     return read.unread === "untrusted"
@@ -607,15 +607,20 @@ export const answerOf = (
       : { body: text, judged: text };
   }
   const { json } = read;
-  const body = type?.includes("json") === true ? json : text;
   // What the asked endpoint withholds, and the one a redirect within the service ended at.
   const fields = [
     ...new Set(paths.flatMap((path) => withheldAt(service.api.withhold, path))),
   ];
-  const kept = withhold(json, fields);
-  if (JSON.stringify(kept) === JSON.stringify(json)) {
-    return { body: typeof body === "string" ? body : kept, judged: kept };
+  if (fields.length === 0) {
+    return {
+      body: type?.includes("json") === true ? json : text,
+      judged: json,
+    };
   }
+  // Where something is withheld, what goes back is always written from the parsed value, never
+  // the service's own bytes: those may hold a field twice, the first copy unwithheld, or a byte
+  // order mark, and a comparison of the parsed values would not see either.
+  const kept = withhold(json, fields);
   return {
     body: kept,
     judged: kept,
@@ -815,7 +820,7 @@ export const send = Effect.fn("connect.send")(function* send(
       [sentPath, `${at.pathname}${at.search}`],
       bytes,
       type,
-      yield* AnswerNamesTrusted
+      Option.getOrUndefined(yield* AnswerNamesTrusted)
     );
     if (read.untrusted === true) {
       return yield* untrustedAnswer(service);

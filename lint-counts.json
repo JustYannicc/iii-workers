@@ -575,7 +575,7 @@
     "workers/chat-history-chatgpt/tests/import.test.ts": 1,
     "workers/chat-history/src/tables.ts": 6,
     "workers/confluence/tests/attachments.test.ts": 1,
-    "workers/connect/src/api.ts": 8,
+    "workers/connect/src/api.ts": 7,
     "workers/connect/src/kit.ts": 5,
     "workers/connect/src/oauth.ts": 11,
     "workers/connect/src/service-owners.ts": 2,
