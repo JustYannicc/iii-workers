@@ -1,0 +1,64 @@
+// What the front door's tests share: a free port, and the door in front of a stand-in proxy.
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { Server } from "node:http";
+
+import { Layer, Schema } from "effect";
+import { testLayer } from "iii-effect";
+
+import { balanceDefaults } from "../src/balance-settings.ts";
+import {
+  AllowedDestinations,
+  decodeDestinations,
+} from "../src/destinations.ts";
+import { settings } from "../src/settings.ts";
+import { historyDefaults } from "../src/usage/history-settings.ts";
+
+const Bound = Schema.Struct({ port: Schema.Int });
+
+export const listenOn = async (server: Server) => {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return Schema.decodeUnknownSync(Bound)(server.address()).port;
+};
+
+/** A port free a moment ago, for the front door's listen setting. */
+export const freePort = async () => {
+  const probe = createServer();
+  const port = await listenOn(probe);
+  probe.close();
+  await once(probe, "close");
+  return port;
+};
+
+/** What a front door layer needs to listen on `port` and relay to a stand-in on `proxyPort`. */
+export const doorBeside = (port: number, proxyPort: number) =>
+  Layer.mergeAll(
+    Layer.succeed(AllowedDestinations)(
+      decodeDestinations(
+        JSON.stringify({
+          main: { trafficOrigin: `http://127.0.0.1:${proxyPort}` },
+        })
+      )
+    ),
+    settings.of({
+      ...historyDefaults,
+      balance: balanceDefaults,
+      connectSeconds: 5,
+      instances: [
+        {
+          labels: {},
+          managementKey: "secret://UNUSED",
+          name: "main",
+          trafficUrl: `http://127.0.0.1:${proxyPort}`,
+          url: "https://management.example.com",
+        },
+      ],
+      listen: `127.0.0.1:${port}`,
+      requestSeconds: 5,
+      streamIdleSeconds: 60,
+      streamTotalMinutes: 25,
+      timeZone: "UTC",
+    }),
+    testLayer()
+  );

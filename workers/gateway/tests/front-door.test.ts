@@ -120,7 +120,7 @@ test("HTTP and WebSocket client keys stay at the front door when the traffic ori
             data.push(chunk);
           });
           client.write(
-            "GET /v1/responses HTTP/1.1\r\nHost: door\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nAuthorization: Bearer fixture-client-key\r\n\r\n"
+            "GET /v1/responses HTTP/1.1\r\nHost: door\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nAuthorization: Bearer fixture-client-key\r\n\r\n"
           );
           await once(client, "end");
           client.destroy();
@@ -208,7 +208,7 @@ test("the front door relays on its listen address, and shutting down does not wa
             wsClosed = true;
           });
           client.write(
-            "GET /v1/responses HTTP/1.1\r\nHost: door\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n"
+            "GET /v1/responses HTTP/1.1\r\nHost: door\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
           );
           let received = "";
           client.on("data", (chunk: Buffer) => {
@@ -219,16 +219,19 @@ test("the front door relays on its listen address, and shutting down does not wa
           );
           const finished = socket(port, "127.0.0.1");
           finished.write(
-            "GET /v1/responses HTTP/1.1\r\nHost: door\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nX-Fixture-Split: yes\r\n\r\n"
+            "GET /v1/responses HTTP/1.1\r\nHost: door\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nX-Fixture-Split: yes\r\n\r\n"
           );
           let answer = "";
           finished.on("data", (chunk: Buffer) => {
             answer += chunk.toString();
           });
+          // Half a status line from the proxy is no answer yet: nothing goes back to the caller
+          // until the proxy has switched.
           yield* waitFor(
-            "the first chunk of the status line",
-            () => answer === switchStart
+            "the proxy's first chunk",
+            () => finishSwitch !== undefined
           );
+          assert.equal(answer, "");
           assert.ok(finishSwitch);
           finishSwitch();
           yield* waitFor(

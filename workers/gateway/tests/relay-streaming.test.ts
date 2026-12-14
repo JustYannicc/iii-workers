@@ -25,7 +25,7 @@ test("a WebSocket upgrade and its frames pass byte for byte", async () => {
     const client = connect(doorPort, "127.0.0.1");
     await once(client, "connect");
     client.write(
-      "GET /v1/responses HTTP/1.1\r\nHost: door\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGVzdA==\r\nSec-WebSocket-Version: 13\r\nsession-id: s-1\r\n\r\n"
+      "GET /v1/responses HTTP/1.1\r\nHost: door\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nsession-id: s-1\r\n\r\n"
     );
     let received = Buffer.alloc(0);
     client.on("data", (chunk: Buffer) => {
