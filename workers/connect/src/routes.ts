@@ -356,6 +356,28 @@ const startMcpSignIn = (
     );
   });
 
+/** A sign-in the person finishes with a code this page shows, or undefined for any other kind. */
+const startCodeSignIn = (
+  base: string,
+  service: Service,
+  account: string,
+  query: Readonly<Record<string, string>>,
+  sameOrigin: boolean
+) => {
+  // A sign-in by code: the service's code and link, on this page.
+  if (isPin(service)) {
+    return startPinSignIn(base, service, account, query);
+  }
+  // An Amazon device sign-in: Amazon's code and page, on this page, and nothing typed.
+  if (isAmazon(service)) {
+    return startAmazonSignIn(base, service, account, query);
+  }
+  // An Identity Center sign-in is a device sign-in: AWS's code and link, on this page.
+  return isCenter(service)
+    ? startDeviceSignIn(base, service, account, query, sameOrigin)
+    : undefined;
+};
+
 export const startPageLive = implement(
   startPage,
   ({ headers, query_params: query }) =>
@@ -404,23 +426,16 @@ export const startPageLive = implement(
           query
         );
       }
-      // A sign-in by code: the service's code and link, on this page.
-      if (isPin(service)) {
-        return yield* startPinSignIn(base, service, account, query);
-      }
-      // An Amazon device sign-in: Amazon's code and page, on this page, and nothing typed.
-      if (isAmazon(service)) {
-        return yield* startAmazonSignIn(base, service, account, query);
-      }
-      // An Identity Center sign-in is a device sign-in: AWS's code and link, on this page.
-      if (isCenter(service)) {
-        return yield* startDeviceSignIn(
-          base,
-          service,
-          account,
-          query,
-          headers["sec-fetch-site"] === "same-origin"
-        );
+      // A sign-in shown as a code on this page: a service's, Amazon's or AWS's.
+      const byCode = startCodeSignIn(
+        base,
+        service,
+        account,
+        query,
+        headers["sec-fetch-site"] === "same-origin"
+      );
+      if (byCode !== undefined) {
+        return yield* byCode;
       }
       // Services to turn on come from this page's own form only, never from a link.
       const fromThisPage = headers["sec-fetch-site"] === "same-origin";
