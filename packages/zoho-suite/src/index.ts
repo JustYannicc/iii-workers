@@ -66,6 +66,17 @@ export const zoho = (product: {
     token_endpoint: "https://accounts.{site}/oauth/v2/token",
     type: "oauth2",
   },
+  // Where whoever runs the engine registers the one Zoho client and where an account's data centre
+  // is found, for connect's Connections page.
+  connecting: {
+    app_from: {
+      how: "On the API console of your data centre (api-console.zoho.eu for Europe): Add Client, Server-based Applications, with the address shown here as redirect URI, then Settings, Multi-DC.",
+      url: "https://api-console.zoho.com/",
+    },
+    site_from: {
+      how: "The Zoho domain you sign in at: zoho.com in the US, zoho.eu in Europe, zoho.in in India, and so on.",
+    },
+  },
   id: product.id,
   identity: {
     id: "ZUID",

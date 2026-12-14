@@ -30,6 +30,13 @@ export const service = defineService({
     token_path: "body",
     type: "oauth2",
   },
+  // Where whoever runs the engine registers the app, for connect's Connections page.
+  connecting: {
+    app_from: {
+      how: "Create an application in the Withings developer dashboard, with the address shown here as its callback; it gives the client ID and secret.",
+      url: "https://developer.withings.com/dashboard/",
+    },
+  },
   id: "withings",
   name: "Withings",
 });

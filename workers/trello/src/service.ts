@@ -39,6 +39,13 @@ export const service = defineService({
     ],
     type: "oauth2",
   },
+  // Where whoever runs the engine registers the app, for connect's Connections page.
+  connecting: {
+    app_from: {
+      how: "Open or create an app, then its OAuth 2.0 tab: make the client confidential, add the address shown here as a callback, and allow read:member:trello, read:board:trello and write:board:trello.",
+      url: "https://trello.com/apps/admin",
+    },
+  },
   id: "trello",
   identity: { id: "id", name: "username", path: "/1/members/me" },
   name: "Trello",

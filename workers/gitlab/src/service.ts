@@ -130,6 +130,17 @@ export const service = defineService({
     token_endpoint: "https://{site}/oauth/token",
     type: "oauth2",
   },
+  // Where whoever runs the engine registers the app and where an account's address is found, for
+  // connect's Connections page.
+  connecting: {
+    app_from: {
+      how: "On the GitLab you sign in to: your avatar, Edit profile, Access, Applications, Add new application, with the address shown here as Redirect URI, Confidential ticked, and the api scope.",
+      url: "https://docs.gitlab.com/integration/oauth_provider/",
+    },
+    site_from: {
+      how: "gitlab.com, or the address of your own GitLab without the https part.",
+    },
+  },
   identity: { id: "id", name: "username", path: `${API}/user` },
   site: {
     example: "gitlab.com",
