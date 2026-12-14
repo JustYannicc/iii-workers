@@ -49,8 +49,17 @@ export interface DiscoveryCalls {
     key: string,
     seconds: number
   ) => Effect.Effect<Read | undefined>;
+  /** The account's items as last read, however long ago. */
+  readonly last: (key: string) => Effect.Effect<Read | undefined>;
   readonly keep: (key: string, items: readonly Item[]) => Effect.Effect<Read>;
 }
+
+/** How long a read stands in for a new one, whatever asks: a caller naming targets at random costs one read of the list per this, not one per call. */
+const MOST_READS_EVERY_MS = 10_000;
+
+/** What the reads of an account's items are kept under. */
+export const discoveryKey = (service: Service, record: AccountRecord) =>
+  `${service.id}\u0000${record.account}`;
 
 /** What connect has read of each account's items, in memory only: a restart reads them again. */
 export class Discovery extends Context.Service<Discovery, DiscoveryCalls>()(
@@ -70,6 +79,7 @@ export const discoveryLive: Layer.Layer<Discovery> = Layer.sync(
             return read;
           })
         ),
+      last: (key) => Effect.sync(() => reads.get(key)),
       kept: (key, seconds) =>
         Clock.currentTimeMillis.pipe(
           Effect.map((now) => {
@@ -82,6 +92,15 @@ export const discoveryLive: Layer.Layer<Discovery> = Layer.sync(
     });
   }
 );
+
+/** The tokens of an account's items as last read: blanked from any answer to the list. */
+export const keptTokens = (service: Service, record: AccountRecord) =>
+  Effect.gen(function* tokens() {
+    const read = yield* (yield* Discovery).last(discoveryKey(service, record));
+    return (read?.items ?? []).flatMap(({ token }) =>
+      token === undefined ? [] : [Redacted.make(token)]
+    );
+  });
 
 /**
  * The account's items, read from `from` with its token: an answer that is not a readable list is
@@ -145,7 +164,14 @@ const readItems = Effect.fnUntraced(function* readItems(
         : "its answer cannot be read with certainty"
     );
   }
-  return itemsOf(discovered, read.json);
+  const items = itemsOf(discovered, read.json);
+  // Two items under one id cannot be told apart: whichever came first would get the other's
+  // requests. Such a list is refused whole.
+  const ids = new Set(items.map(({ id }) => id));
+  if (ids.size !== items.length) {
+    return yield* unavailable("it lists more than one item under the same id");
+  }
+  return items;
 });
 
 /** Why no address of a target was used, as counts per bound: never the addresses themselves. */
@@ -198,7 +224,7 @@ export const sendToTarget = Effect.fn("connect.sendToTarget")(
     }
     const credentials = yield* Credentials;
     const discovery = yield* Discovery;
-    const key = `${service.id}\u0000${record.account}`;
+    const key = discoveryKey(service, record);
 
     // The list as the account's token reads it: a refused token is renewed once, as for any request.
     const fresh = Effect.gen(function* freshRead() {
@@ -265,18 +291,27 @@ export const sendToTarget = Effect.fn("connect.sendToTarget")(
         } satisfies Tried;
       });
 
-    const kept = yield* discovery.kept(key, discovered.cache_seconds);
+    // A read within cache_seconds is used; so is one from the last few seconds, which is also
+    // final: a missing or silent target is not a reason to read the list again so soon.
+    const now = yield* Clock.currentTimeMillis;
+    const last = yield* discovery.last(key);
+    const recent =
+      last !== undefined && now - last.at < MOST_READS_EVERY_MS
+        ? last
+        : undefined;
+    const usable =
+      (yield* discovery.kept(key, discovered.cache_seconds)) ?? recent;
     const known =
-      kept === undefined
+      usable === undefined
         ? yield* fresh
-        : { items: kept, token: yield* credentials.token(service, record) };
+        : { items: usable, token: yield* credentials.token(service, record) };
     const first = yield* attempt(known.items.items, known.token);
     if (first._tag === "Answered") {
       return first.response;
     }
     // What a read made just now says is final; an older read is read again first.
     const final =
-      kept === undefined
+      usable === undefined || recent !== undefined
         ? first
         : yield* fresh.pipe(
             Effect.flatMap(({ items, token }) => attempt(items.items, token))

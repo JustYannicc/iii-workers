@@ -203,6 +203,9 @@ const whyNotCenter = (service: Service): string | undefined => {
   return undefined;
 };
 
+/** What follows a host pattern's last group: a literal domain of two labels or more, then $. */
+const FIXED_DOMAIN = /^(?:\\\.[a-z0-9-]+){2,}\$$/iu;
+
 /**
  * Why a discovered-origins declaration cannot be taken: its list is read from the service's own
  * origin, its host pattern compiles and has the groups it names, and only a kind of sign-in that
@@ -233,6 +236,11 @@ const whyNotDiscovered = ({ api, auth }: Service): string | undefined => {
   }
   if (!host.startsWith("^") || !host.endsWith("$")) {
     return "api.discovered.bounds.host matches a whole host: it starts with ^ and ends with $";
+  }
+  // After the last group only a fixed domain of two labels or more: no pattern can reach any
+  // host it likes.
+  if (!FIXED_DOMAIN.test(host.slice(host.lastIndexOf(")") + 1))) {
+    return "api.discovered.bounds.host ends in a fixed domain after its last group, such as \\.plex\\.direct$";
   }
   if (same > groups || address > groups || same === address) {
     return `api.discovered.bounds names groups ${same} and ${address}; host has ${groups}, and the two differ`;

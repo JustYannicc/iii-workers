@@ -30,7 +30,7 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import { AmazonSignIns } from "./amazon-sign-in.ts";
 import { storeFor } from "./amazon-sites.ts";
-import { sendAs } from "./api.ts";
+import { asksForList, sendAs, whyNotList } from "./api.ts";
 import { checkAccount as check, checkAll } from "./check.ts";
 import {
   accountChanged,
@@ -52,7 +52,7 @@ import {
 import type { Discovered, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
-import { sendToTarget } from "./discovered.ts";
+import { keptTokens, sendToTarget } from "./discovered.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { shownTemplate } from "./path-template.ts";
 import { Roles, sendSigned } from "./signed.ts";
@@ -337,9 +337,27 @@ const routed = (
   if (input.sign !== undefined) {
     return sendSigned(service, record, input, input.sign);
   }
-  return input.target === undefined || discovered === undefined
-    ? sendAs(service, record, input, store)
-    : sendToTarget(service, discovered, record, input, input.target);
+  if (input.target !== undefined && discovered !== undefined) {
+    return sendToTarget(service, discovered, record, input, input.target);
+  }
+  if (!asksForList(service, input.path)) {
+    return sendAs(service, record, input, store);
+  }
+  // The list of discovered items holds their tokens: it is read as JSON only, with every item
+  // token connect has kept for the account blanked, whatever form the answer comes in.
+  return Effect.gen(function* list() {
+    const refusal = whyNotList(service, input);
+    if (refusal !== undefined) {
+      return yield* new RequestRefused({ reason: refusal });
+    }
+    return yield* sendAs(
+      service,
+      record,
+      input,
+      store,
+      yield* keptTokens(service, record)
+    );
+  });
 };
 
 /** Why a request cannot go to this service the way it asks to, before any account is read. */
