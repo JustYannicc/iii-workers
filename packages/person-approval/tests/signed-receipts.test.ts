@@ -6,12 +6,20 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { Effect, Layer, Option, Predicate, Schema } from "effect";
-import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
+import {
+  call,
+  defineFunction,
+  functionFacts,
+  implement,
+  serve,
+  testLayer,
+} from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { NeedsPersonApproval, requirePersonApproval } from "../src/index.ts";
 import type { Reason } from "../src/index.ts";
 import {
+  keyId,
   RECEIPT_KEY_ENV,
   RECEIPT_KEY_FILE,
   signedText,
@@ -286,7 +294,7 @@ test("without a key file, an unsigned approval is taken, and the event says ther
   assert.equal(receiptKey, "none");
 });
 
-test("no key is not kept: a key written later, where the worker looks, is read on the next approval", async () => {
+test("the key is read once: a key written later, where the worker looks, is not read until the worker restarts", async () => {
   Reflect.deleteProperty(process.env, RECEIPT_KEY_ENV);
   const folder = mkdtempSync(path.join(tmpdir(), "receipt-cwd-"));
   const home = process.cwd();
@@ -302,12 +310,27 @@ test("no key is not kept: a key written later, where the worker looks, is read o
   writeFileSync(path.join(folder, RECEIPT_KEY_FILE), pem(gateKey.publicKey));
   allowed();
   gate.signing = undefined;
-  const unsigned = await placeMilk();
-  assert.equal(unsigned.reason, "receipt_unsigned");
-  allowed();
-  const signed = await placeMilk();
-  assert.ok(signed.result._tag === "Success", JSON.stringify(signed.result));
-  assert.equal(signed.receiptKey, "signed");
+  const after = await placeMilk();
+  assert.ok(after.result._tag === "Success", JSON.stringify(after.result));
+  assert.equal(after.receiptKey, "none");
+});
+
+test("every function the worker registers says which receipt key it read at start", () => {
+  // At load the tests name no file and the package's folder holds none.
+  assert.equal(functionFacts().receipt_key, "none");
+  assert.equal(functionFacts().receipt_key_id, undefined);
+});
+
+test("a key's id is the start of the SHA-256 of its SPKI DER, as openssl gives it", () => {
+  const pinned = createPublicKey(
+    [
+      "-----BEGIN PUBLIC KEY-----",
+      "MCowBQYDK2VwAyEAA6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+      "-----END PUBLIC KEY-----",
+    ].join("\n")
+  );
+  // openssl pkey -pubin -in approval-receipt.pub -outform DER | sha256sum | cut -c1-16
+  assert.equal(keyId(pinned), "a050837d85070582");
 });
 
 for (const [what, contents] of [

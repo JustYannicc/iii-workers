@@ -1,12 +1,13 @@
 // The deployment's receipt key: the public half of the Ed25519 key approval-gate signs its
 // receipt answers with, so a worker that answers `approval::receipt::consume` in the gate's place
 // cannot approve anything. Nothing of the key is ever logged.
-import { createPublicKey, randomBytes, verify } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import type { KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { Effect, Schema } from "effect";
+import { setFunctionFact } from "iii-effect";
 
 import { argumentsDigest, canonicalJson } from "./canonical.ts";
 
@@ -18,6 +19,7 @@ export const RECEIPT_KEY_FILE = "approval-receipt.pub";
 const PEM_HEADER = "-----BEGIN PUBLIC KEY-----";
 const SIGNATURE_BYTES = 64;
 const NONCE_BYTES = 16;
+const KEY_ID_CHARS = 16;
 
 /**
  * `none`: no `approval-receipt.pub` in the working directory and no `APPROVAL_RECEIPT_KEY_FILE`, so
@@ -60,11 +62,12 @@ const load = (file: string, named: boolean): Effect.Effect<ReceiptKey> =>
     )
   );
 
-// A key, or an unusable file, is kept for the process, per path: a deployment names one and
-// restarts its workers when it changes the key. No key is never kept, so one written later is read.
+// Read once per process and kept, per path: a deployment names one and restarts its workers when it
+// changes the key, and every function's metadata says what was read (`receipt_key`, below), so a
+// worker still holding an old half, or none, shows in a listing of the engine's functions.
 const loaded = new Map<string, ReceiptKey>();
 
-/** The receipt key this process checks the gate's answers with, read on first use. */
+/** The receipt key this process checks the gate's answers with, read when the package loads. */
 export const receiptKey: Effect.Effect<ReceiptKey> = Effect.suspend(() => {
   const named = process.env[RECEIPT_KEY_ENV];
   const file = path.resolve(named ?? RECEIPT_KEY_FILE);
@@ -75,9 +78,7 @@ export const receiptKey: Effect.Effect<ReceiptKey> = Effect.suspend(() => {
   return load(file, named !== undefined).pipe(
     Effect.tap((key) =>
       Effect.sync(() => {
-        if (key._tag !== "none") {
-          loaded.set(file, key);
-        }
+        loaded.set(file, key);
       })
     )
   );
@@ -131,3 +132,24 @@ export const verifies = (
     verify(null, Buffer.from(signedText(signed), "utf-8"), key, bytes)
   ).pipe(Effect.orElseSucceed(() => false));
 };
+
+const FACT: Record<ReceiptKey["_tag"], string> = {
+  key: "signed",
+  none: "none",
+  unusable: "unusable",
+};
+
+/** The first 16 hex characters of the SHA-256 of a public key's SPKI DER: which key, never the key. */
+export const keyId = (key: KeyObject): string =>
+  createHash("sha256")
+    .update(key.export({ format: "der", type: "spki" }))
+    .digest("hex")
+    .slice(0, KEY_ID_CHARS);
+
+// Read at start, so every function the worker registers says on its metadata which receipt key it
+// checks with: `signed` (and `receipt_key_id`, which key), `none` or `unusable`.
+const atStart = Effect.runSync(receiptKey);
+setFunctionFact("receipt_key", FACT[atStart._tag]);
+if (atStart._tag === "key") {
+  setFunctionFact("receipt_key_id", keyId(atStart.key));
+}
