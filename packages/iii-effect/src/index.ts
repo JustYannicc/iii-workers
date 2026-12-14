@@ -68,7 +68,13 @@ export { defineSettings, SecretRef } from "./settings.ts";
 export type { Settings } from "./settings.ts";
 export { NoSuchView, viewFiles, viewReader, ViewResource } from "./view.ts";
 export { consolePage, uiContent, UiAssetMissing } from "./console-page.ts";
-export { configChangeId, uiContentId } from "./ids.ts";
+export { configChangeId, connectionsId, uiContentId } from "./ids.ts";
+export {
+  Connections,
+  connectionsContract,
+  Need,
+  servedConnections,
+} from "./connections.ts";
 export {
   VIEW_MIME,
   ViewMeta,

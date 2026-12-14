@@ -6,3 +6,6 @@ export const configChangeId = (worker: string) => `${worker}::on-config-change`;
 
 /** The function iii's console reads a worker's page through. */
 export const uiContentId = (worker: string) => `${worker}::ui-content`;
+
+/** The function that says what a worker needs to be connected, for the Connections overview. */
+export const connectionsId = (worker: string) => `${worker}::connections`;
