@@ -6,7 +6,7 @@
 // starts the same way.
 import { Effect, Option, Result, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
-import { EvlogLogger, raise as raiseEvent } from "iii-effect";
+import { EvlogLogger, raise as raiseEvent, saidOnce } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 
@@ -58,16 +58,9 @@ const raise = <A, R>(
   event: Effect.Effect<A, { readonly message: string }, R>,
   what: string
 ) =>
-  event.pipe(
-    Effect.matchEffect({
-      onFailure: (failure) =>
-        Effect.as(
-          Effect.logWarning(`${what} was not raised: ${failure.message}`),
-          false
-        ),
-      onSuccess: () => Effect.succeed(true),
-    })
-  );
+  // An item whose event was not raised is tried again at the next check: its failure is said
+  // once per change, not at every check.
+  event.pipe(saidOnce(`raising ${what}`), Effect.map(Option.isSome));
 
 /**
  * One check: what is current, what of it is new, raised, and then remembered. An item is
@@ -139,7 +132,13 @@ const due = (kind: Kind, minutes: number, now: number, manual: boolean) =>
   minutes > 0 &&
   (manual || now - lastChecked[kind] >= minutes * 60_000 - 30_000);
 
-/** One kind: forgotten while off; checked when due, and again at the next tick if it failed. */
+/** Which kinds were forgotten since watching them was turned off, so forgetting runs once. */
+const forgotten = { disruptions: false, warnings: false };
+
+/**
+ * One kind: forgotten once after watching it is turned off (tried again at each tick until it
+ * works); checked when due, and again at the next tick if it failed.
+ */
 const watchKind = <E extends { readonly message: string }, R>(
   kind: Kind,
   minutes: number,
@@ -148,18 +147,27 @@ const watchKind = <E extends { readonly message: string }, R>(
 ) =>
   Effect.gen(function* watchKindOnce() {
     if (minutes === 0) {
-      yield* forget(kind).pipe(Effect.ignore);
+      if (!forgotten[kind]) {
+        const forgot = yield* forget(kind).pipe(
+          saidOnce(`forgetting the ${kind} seen`)
+        );
+        if (Option.isSome(forgot)) {
+          forgotten[kind] = true;
+        }
+      }
       return null;
     }
+    forgotten[kind] = false;
     const now = Date.now();
     if (!due(kind, minutes, now, manual)) {
       return null;
     }
-    const raised = yield* run.pipe(
-      Effect.tap(() => Effect.sync(() => (lastChecked[kind] = now))),
-      Effect.catch((error) => Effect.as(Effect.logWarning(error.message), -1))
-    );
-    return raised;
+    const raised = yield* run.pipe(saidOnce(`checking ${kind}`));
+    if (Option.isNone(raised)) {
+      return -1;
+    }
+    lastChecked[kind] = now;
+    return raised.value;
   });
 
 /**

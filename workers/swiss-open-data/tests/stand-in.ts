@@ -91,6 +91,8 @@ export const run = async <A, E>(
     readonly webMaxBytes?: number;
     /** Every event the worker raises fails with this code: the engine away, or refusing it. */
     readonly failRaises?: "TIMEOUT" | "FORBIDDEN";
+    /** Every key the worker deletes from the state worker fails, as when it does not answer. */
+    readonly failStateDeletes?: boolean;
   } = {}
 ) => {
   const state = options.state ?? memoryState();
@@ -100,6 +102,8 @@ export const run = async <A, E>(
   const raised: { readonly id: string; readonly payload: unknown }[] = [];
   // Every event the worker tried to raise, whether or not it got through.
   const tried: string[] = [];
+  // Every delete the worker asked of the state worker, whether or not it went through.
+  const stateDeletes: unknown[] = [];
   const worker = serve(...functions).pipe(
     // Every name resolves to a documentation address, except one that stands for the machine.
     Layer.provideMerge(
@@ -113,6 +117,19 @@ export const run = async <A, E>(
     Layer.provideMerge(
       testLayer({
         intercept: ({ dispatch, functionId, payload }, proceed) => {
+          if (functionId === "state::delete") {
+            stateDeletes.push(payload);
+            if (options.failStateDeletes === true) {
+              return Effect.fail(
+                new CallFailed({
+                  code: "TIMEOUT",
+                  functionId,
+                  message: "the state worker did not answer",
+                })
+              );
+            }
+            return proceed;
+          }
           if (functionId.startsWith("swiss-open-data::on-")) {
             // A raise always goes through the engine, even to a function this worker hosts.
             assert.equal(dispatch, "remote");
@@ -172,7 +189,7 @@ export const run = async <A, E>(
   const result = await Effect.runPromise(
     Effect.result(effect).pipe(Effect.provide(worker))
   );
-  return { events, raised, result, sent, tried };
+  return { events, raised, result, sent, stateDeletes, tried };
 };
 
 /** The value of a successful result, or a failed assertion naming the failure. */
