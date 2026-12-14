@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v5
         with:
-          node-version: 24
+          node-version-file: .node-version
           # Nothing to install, so nothing to cache (its cache would look for pnpm).
           package-manager-cache: false
       # Passed through the environment, never into the script: the description is untrusted text.

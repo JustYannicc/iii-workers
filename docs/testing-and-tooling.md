@@ -72,7 +72,7 @@ So `testLayer` should ignore it: there is nothing to sit on or beside. `testLaye
 | `vp pack` | tsdown 0.23 on Rolldown; executables through tsdown's experimental `exe`, Node 25.7 or later ([guide](https://viteplus.dev/guide/pack)) | tsdown is pre-1.0 | esbuild 0.27, one `build()` call in `scripts/pack-worker.ts` |
 | `vp build` | Vite 8.4 (Rolldown 1.4) for apps | in 1.0 | nothing: workers have no web app; views are single HTML files |
 | `vp run` | Vite Task: workspace tasks with caching | in 1.0 | `pnpm -r` scripts, no cache |
-| `vp env` | manages the Node version and the package manager | in 1.0 | `packageManager: pnpm@12.26.0`, `engines.node >=24.11` |
+| `vp env` | manages the Node version and the package manager | in 1.0 | `packageManager: pnpm@12.26.0`; Node 26.15.0 from `.node-version` and `devEngines.runtime`, `engines.node ^24.22.1 \|\| >=26.12.1` |
 
 Weighed one part at a time:
 
