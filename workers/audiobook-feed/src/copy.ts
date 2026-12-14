@@ -42,10 +42,11 @@ export const copy = (asin: string, wait: number, account?: string) =>
       wait_seconds: wait,
       ...(who === undefined ? {} : { account: who }),
     }).pipe(
-      // Any failure the audible worker answers with (Audible refusing, a sign-in that needs the
-      // person, connect away) is recorded on the book with its reason, so the book shows failed
-      // and why, and stops taking a place among the copies under way. Only the call itself
-      // failing (the audible worker not running) is passed on as it is.
+      // Any failure is recorded on the book with its reason, so the book shows failed and why,
+      // stops taking a place among the copies under way, and a sync an hour later tries it again: what
+      // the audible worker answers with (Audible refusing, a sign-in that needs the person,
+      // connect away) as CopyFailed, and the call itself failing (the audible worker not
+      // running) passed on as it is, which would otherwise leave the book copying with no reason.
       Effect.catch(
         (
           error
@@ -54,19 +55,24 @@ export const copy = (asin: string, wait: number, account?: string) =>
           CallFailed | CopyFailed,
           KeyValueStore.KeyValueStore
         > =>
-          error instanceof CallFailed
-            ? Effect.fail(error)
-            : save({
-                asin,
-                reason: error.message,
-                status: "failed",
-                title: known?.title ?? asin,
-                tried_at: now(),
-              }).pipe(
-                Effect.andThen(
-                  Effect.fail(new CopyFailed({ asin, reason: error.message }))
-                )
+          save({
+            asin,
+            reason:
+              error instanceof CallFailed
+                ? `the audible worker did not answer: ${error.message}`
+                : error.message,
+            status: "failed",
+            title: known?.title ?? asin,
+            tried_at: now(),
+          }).pipe(
+            Effect.andThen(
+              Effect.fail(
+                error instanceof CallFailed
+                  ? error
+                  : new CopyFailed({ asin, reason: error.message })
               )
+            )
+          )
       )
     );
     log.set({ copy: { asin, status: answer.status } });
