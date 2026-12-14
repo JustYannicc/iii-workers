@@ -10,6 +10,7 @@ import { settings } from "./settings.ts";
 import { workflowLayer } from "./workflows.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Everything a person does in Gmail, for any Google account connected through the connect worker. Search, read, organise, snooze, block, write, schedule and send, and manage filters, labels and settings.",
   name: manifest.name,

@@ -16,6 +16,7 @@ import {
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Brings your ChatGPT conversations into chat-history from ChatGPT's data export.",
   name: manifest.name,

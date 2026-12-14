@@ -9,6 +9,7 @@ import { exa } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Exa's web search, answers with citations and page contents as functions, for any Exa key connected through connect.",
   name: manifest.name,

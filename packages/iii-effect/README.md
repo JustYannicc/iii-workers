@@ -417,7 +417,8 @@ The session lives in iii's state worker (scope `sessions.<worker>.<name>`, with 
 | `implement` | Pairs a contract with an Effect handler; `.handler` is the typed handler. A contract that says `refuses` takes only person-approval's `refusing` for it: any other handler throws, naming the function and the fix. |
 | `markRefusing` (`iii-effect/refusing-mark`) | How person-approval's `refusing` marks the handler it builds for a contract, so `implement` knows it. It is not on the main entry: only person-approval imports `iii-effect/refusing-mark` (`pnpm check:worker` fails a worker that names `markRefusing` or imports the entry, `pnpm check:imports` any other package). It stops a mistake, not code that means to get past it. |
 | `serve` | A Layer that registers implementations for as long as it lives, and needs what their handlers need. It fails for an implementation of a `refuses` contract that `implement` did not build. |
-| `layer` | The worker connection, tracing and wide events, as one scoped Layer; its calls wait until the engine knows the worker's name (see [Connecting](#connecting)). Options: `name`, `version`, `description`, `url`, `shutdownGrace`, `telemetry`. |
+| `layer` | The worker connection, tracing and wide events, as one scoped Layer; its calls wait until the engine knows the worker's name (see [Connecting](#connecting)). Options: `name`, `version`, `description`, `url`, `shutdownGrace`, `telemetry`, `connections` (see [What a worker needs to be connected](#what-a-worker-needs-to-be-connected)). |
+| `connectionsContract`, `connectionsId`, `Connections`, `Need`, `servedConnections` | The contract of `<worker>::connections`, its id, its answer and one need; the layer that serves a declaration on its own. See [What a worker needs to be connected](#what-a-worker-needs-to-be-connected). |
 | `runMain` | Runs a Layer until SIGINT or SIGTERM, then closes it. Exits 1 when it fails, or when the engine refuses the worker. |
 | `call` | Calls a function by its contract: `Effect<Output, Failure \| CallFailed, IIIWorker>`. Options: `timeout`, `metadata`, `namespace`, `dispatch`. |
 | `CurrentInvocation`, `Invocation` (type) | The call a handler is serving: its caller (`worker`, `function`), the observer it came through, and the per-call `metadata` the caller attached (the agent harness puts `{"__harness_session": "<id>"}` there). A handler reads it with `yield* CurrentInvocation`; it is `undefined` outside a handler. |
@@ -479,6 +480,16 @@ A worker's calls wait until the engine knows its name. The engine runs a connect
 - **Where it says so.** Each time calls go on without the name, one wide event at `warn`, `action: "iii-effect::connection"`, with `iii.name_gate`: `unlisted` (not listed within 3 seconds of the connection opening), `refused` (the list denied), `unavailable` (the installed `iii-sdk` no longer keeps the connection count the gate reads, so nothing is held at all), or `unanswered` (the engine had not taken the connection when the layer stopped waiting at start; calls stay held). It goes through the drain like any other event, so `iii.name_gate` finds it in the engine's logs. A worker without telemetry sends no events, and prints it on stderr instead, one JSON line, as it prints a failed invocation. A worker the engine refuses outright says nothing here: the connection's watch reports the refusal.
 
 On engine 0.27.1, a fresh layer's first call arrived without the name 29 times in 60 without the hold, and 0 times in 100 with it; calls made every 10 ms while the engine was restarted under the worker arrived unnamed 3 times in 1,587 without it, and 0 times in 1,484 with it. The cause is the engine's, and the fix belongs there: [docs/upstream.md](../../docs/upstream.md#the-first-call-on-a-new-connection-arrives-without-its-callers-name).
+
+## What a worker needs to be connected
+
+`layer({ connections })` serves the worker's declaration of what it needs to be connected as `<worker>::connections`, read-only, internal and unguarded (it names a kind of credential, never one), for the Connections overview to read from the engine. A worker passes its `package.json`'s `connections` as it is (`connections: manifest.connections`), which `pnpm check:worker` holds to the worker's imports and settings:
+
+```json
+"connections": { "needs": ["account", { "key": { "setting": "managementKey" } }] }
+```
+
+A need is `"account"` (an account signed in or a key linked through connect), `"sign_in_by_hand"` (a site signed in by hand through web-sessions), `{ "key": { "setting": "<name>" } }` (a `SecretRef` setting of its own, a nested one by its path), or `{ "key": { "env": "<NAME>", "why": "…" } }` (a key read from its environment, with why it is not a setting); `[]` needs nothing. The declaration is decoded when the layer is built, and one that is not a declaration stops the worker. `servedConnections(given)` is the same layer on its own, its failure typed.
 
 ## Shutdown
 

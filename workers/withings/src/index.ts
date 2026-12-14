@@ -7,6 +7,7 @@ import { functions } from "./functions.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Withings sleep mats, scales and watches as functions, and the Withings source of the health worker, for any Withings account connected through the connect worker.",
   name: manifest.name,

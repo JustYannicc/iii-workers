@@ -8,6 +8,7 @@ import { hook, preCallLive, statusLive } from "./guard.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description: "Keeps every agent session away from the functions on its list.",
   name: manifest.name,
   version: manifest.version,

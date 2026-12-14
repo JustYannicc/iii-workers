@@ -23,5 +23,10 @@
     "@types/node": "^24.10.0",
     "iii-sdk": "0.27.1",
     "typescript": "7.0.2"
+  },
+  "connections": {
+    "needs": [
+      "account"
+    ]
   }
 }

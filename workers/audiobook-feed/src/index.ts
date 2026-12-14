@@ -34,6 +34,7 @@ import { settings } from "./settings.ts";
 import { entries, SCOPE } from "./store.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Your audiobooks as private podcast feeds, one per book and one for the whole library, served from the engine and kept up to date.",
   name: manifest.name,

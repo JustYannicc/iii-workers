@@ -14,6 +14,7 @@ import { watch } from "./watch.ts";
 // The worker's name is the package name; the engine address comes from III_URL, else the local
 // default.
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Switzerland's public data: open-data catalogues, public transport in real time, weather and warnings, addresses, holidays and waste collection.",
   name: manifest.name,

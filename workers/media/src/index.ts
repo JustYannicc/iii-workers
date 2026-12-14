@@ -21,6 +21,7 @@ import { toolsLive } from "./tools.ts";
 
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Gets video and audio from a link - its details, the file, its captions and its speech put into words.",
   name: manifest.name,

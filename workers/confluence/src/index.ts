@@ -9,6 +9,7 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Every operation of Confluence Cloud's REST APIs as a function, with pages, blog posts and comments read and written as text, for any Atlassian account connected through connect.",
   name: manifest.name,

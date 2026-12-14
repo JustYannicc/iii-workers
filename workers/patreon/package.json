@@ -27,5 +27,10 @@
     "iii-sdk": "0.27.1",
     "typescript": "7.0.2",
     "ws": "8.23.1"
+  },
+  "connections": {
+    "needs": [
+      "account"
+    ]
   }
 }

@@ -16,6 +16,7 @@ import { settings } from "./settings.ts";
 import { lookerLive } from "./watch.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Migros's online shop as functions, from catalogue and the usual items through cart, slots and checkout behind approval to orders and Cumulus.",
   name: manifest.name,

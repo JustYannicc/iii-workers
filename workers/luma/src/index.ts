@@ -14,6 +14,7 @@ import { settings } from "./settings.ts";
 import { ignoredOrigin, luma } from "./site.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Luma events from both sides, as a guest and as a host - events, registrations, tickets, guests, check-in, and changes raised as events - for any Luma account connected through Connect.",
   name: manifest.name,

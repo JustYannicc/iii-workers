@@ -9,6 +9,7 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Finds, reads and manages files in a person's Google Drive (sharing, comments, approvals, versions, shared drives), across every Google account connected through the connect worker.",
   name: manifest.name,

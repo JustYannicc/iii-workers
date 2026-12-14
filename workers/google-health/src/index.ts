@@ -9,6 +9,7 @@ import { SERVICES } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Fitbit and other data in Google's health platform as functions to read and log, and that source of the health worker, for any Google account connected through the connect worker.",
   name: manifest.name,

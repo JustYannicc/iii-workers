@@ -16,6 +16,7 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Sample Service's items as functions, for any Sample Service account connected through the connect worker.",
   name: manifest.name,

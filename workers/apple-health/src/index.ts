@@ -10,6 +10,7 @@ import { exportReadsLayer } from "./scan.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Imports an Apple Health export into the health worker and reads what the layer has no kind for from the export.",
   name: manifest.name,

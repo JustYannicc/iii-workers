@@ -9,6 +9,7 @@ import { airQuality, geocoding, places, routes, weather } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Everything a person does in Google Maps as functions: places, reviews, photos, addresses, routes, weather and air quality through the Maps Platform API, the rest named with its route.",
   name: manifest.name,

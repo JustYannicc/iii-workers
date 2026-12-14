@@ -12,6 +12,7 @@ import { settings } from "./settings.ts";
 import { ignoredOrigin, registered } from "./site.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "A person's own LinkedIn profile, read and edited through their own signed-in web session.",
   name: manifest.name,

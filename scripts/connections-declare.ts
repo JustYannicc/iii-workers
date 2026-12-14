@@ -134,15 +134,8 @@ const declare = (folder: string): Declared | undefined => {
   }
   const needs = needsOf(sources);
   if (!checking) {
-    // After the package's identity, before what it runs: the same place in every worker.
-    const entries = Object.entries(pkg);
-    const before = entries.findIndex(([key]) => key === "exports");
-    const at = before === -1 ? entries.length : before;
-    const written = Object.fromEntries([
-      ...entries.slice(0, at),
-      ["connections", { needs }],
-      ...entries.slice(at),
-    ]);
+    // Last, where the formatter keeps a key package.json's own order does not name.
+    const written = { ...pkg, connections: { needs } };
     writeFileSync(file, `${JSON.stringify(written, null, 2)}\n`);
   }
   return { envKeys, folder, needs, wired };

@@ -119,6 +119,7 @@ The page calls `sample-service::items::list` and nothing else, and carries no ot
 | Convention | Where |
 | --- | --- |
 | A service described once for connect: its address, how it signs in, whose a key is | `src/service.ts` |
+| What it needs to be connected, said in `package.json` and served by `layer()` for the Connections overview: an account through connect (`"account"`), which `check:worker` requires of a worker that imports `connect/service` | `package.json` (`connections`), `src/index.ts` (`connections: manifest.connections`) |
 | A secret by reference: a person picks the key's `secret://` place on connect's page; no key is ever pasted or held here | `src/service.ts`, Configuration above |
 | One request through connect per function, decoded with the contract's schema | `src/functions.ts` |
 | Numbers as `Schema.Int` with bounds, an optional `account` that defaults | `src/contracts.ts` |

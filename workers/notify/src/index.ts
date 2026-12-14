@@ -7,6 +7,7 @@ import manifest from "../package.json" with { type: "json" };
 import { notifyLive } from "./send.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Tells the person something on a chat they already read, with a title, a body, how urgent it is, a link and actions.",
   name: manifest.name,

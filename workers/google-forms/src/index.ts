@@ -8,6 +8,7 @@ import { functions } from "./functions.ts";
 import { service } from "./service.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Reads, creates and changes a person's Google Forms, publishes or closes them and reads their answers, for any Google account connected through the connect worker.",
   name: manifest.name,

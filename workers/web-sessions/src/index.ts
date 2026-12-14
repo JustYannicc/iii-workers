@@ -22,6 +22,7 @@ import { pace } from "./pace.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Acts as a person on a website that has no API for their account, in a browser already signed in, without any caller holding the login.",
   name: manifest.name,

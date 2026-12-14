@@ -13,6 +13,7 @@ import { sendsLive, socialLive } from "./social.ts";
 import { watchingLive } from "./watching.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Followed channels, who is live, new broadcasts, clips and sending chat from a person's own Twitch account, behind the watching layer.",
   name: manifest.name,

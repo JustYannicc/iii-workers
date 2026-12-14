@@ -14,6 +14,7 @@ import { settings } from "./settings.ts";
 
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Keeps the values of iii's secrets worker as 1Password items, as its vault backend.",
   name: manifest.name,

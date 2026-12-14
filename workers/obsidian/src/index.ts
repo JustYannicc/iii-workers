@@ -14,6 +14,7 @@ import { writes } from "./writes.ts";
 // The worker's name is the package name; the engine address comes from III_URL, else the local
 // default. It runs where the vault's folder is, and needs the `git` binary (2.38 or later).
 const worker = layer({
+  connections: manifest.connections,
   description:
     "An Obsidian vault as a Git repository the engine holds, with search, links, tags, writes, history and device sync.",
   name: manifest.name,

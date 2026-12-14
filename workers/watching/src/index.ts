@@ -11,6 +11,7 @@ import { settings } from "./settings.ts";
 import { migrate } from "./store.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "One place for everything a person watches across services, with their lists, subscriptions, what is new, progress and a watch history of their own.",
   name: manifest.name,

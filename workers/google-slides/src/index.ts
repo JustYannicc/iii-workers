@@ -9,6 +9,7 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Reads and edits a person's Google Slides presentations, for any Google account connected through the connect worker.",
   name: manifest.name,

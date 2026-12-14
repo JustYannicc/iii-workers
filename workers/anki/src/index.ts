@@ -15,6 +15,7 @@ import { settings } from "./settings.ts";
 // default. It runs where its collection's folder is, and needs a Python with Anki's own library
 // (the python setting; by default uv fetches it).
 const worker = layer({
+  connections: manifest.connections,
   description:
     "Anki flashcards kept by the engine, with decks, notes, cards, reviews, media, stats and sync with your own Anki sync server.",
   name: manifest.name,
