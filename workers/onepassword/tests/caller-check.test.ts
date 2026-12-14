@@ -61,7 +61,7 @@ test("a secrets worker that checks callers refuses, and the check says so", asyn
   assert.match(asked[1] ?? "", new RegExp(PROBE_NAME, "u"));
 });
 
-test("stock, which checks nobody, is reported as not refusing", async () => {
+test("a secrets worker without this check is reported as not refusing", async () => {
   const asked: string[] = [];
   assert.deepEqual(await run({ access: "missing", asked, stored: false }), {
     code: "SECRET_NOT_FOUND",

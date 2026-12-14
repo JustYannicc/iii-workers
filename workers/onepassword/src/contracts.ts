@@ -139,7 +139,7 @@ export const PROBE_NAME = "IIIVERIFY_CALLER_CHECK_PROBE";
 
 export const callerCheck = defineFunction({
   description:
-    "Proves the secrets worker refuses a worker that is not one of its managers: asks secrets::access to share a reserved name no secret has, and reports what secrets answered. A secrets worker that checks callers refuses (SECRET_FORBIDDEN); stock iii secrets answers SECRET_NOT_FOUND. Nothing is written either way, and nothing is tried while that name exists.",
+    "Proves the secrets worker refuses a worker that is not one of its managers: asks secrets::access to share a reserved name no secret has, and reports what secrets answered. A secrets worker that checks callers refuses (SECRET_FORBIDDEN); a secrets worker without this check answers SECRET_NOT_FOUND. Nothing is written either way, and nothing is tried while that name exists.",
   id: "onepassword::caller-check",
   input: Schema.Struct({}),
   output: Schema.Struct({

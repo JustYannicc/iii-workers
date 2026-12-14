@@ -59,7 +59,7 @@ The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for its own process, whatever the
 | `onepassword::secrets::get` | Reads the value of the item at `reference` | `{value}` |
 | `onepassword::secrets::delete` | Deletes the item at `reference` | `{deleted}`, false when it was gone |
 | `onepassword::status` | Whether a token is set, a vault is configured, and that vault is reachable now | `{token, vault, reachable, reason}` |
-| `onepassword::caller-check` | Proves the `secrets` worker refuses a worker that is not one of its managers: asks `secrets::access` to share the reserved name `IIIVERIFY_CALLER_CHECK_PROBE`, which no secret has, and reports the answer. A `secrets` with caller checks refuses; stock answers that the name does not exist. Nothing is written either way, and nothing is tried while that name exists | `{refused, code}` |
+| `onepassword::caller-check` | Proves the `secrets` worker refuses a worker that is not one of its managers: asks `secrets::access` to share the reserved name `IIIVERIFY_CALLER_CHECK_PROBE`, which no secret has, and reports the answer. A `secrets` with caller checks refuses; a `secrets` without this check answers `SECRET_NOT_FOUND`. Nothing is written either way, and nothing is tried while that name exists | `{refused, code}` |
 
 The first three are the `secrets` worker's backend contract (see its README, "Worker backends"). They are registered `observable: false` and hidden from the engine's default listing. A failure is the reply `{"error": {"code", "message"}}`, with a fixed message that never quotes a value or what 1Password said:
 

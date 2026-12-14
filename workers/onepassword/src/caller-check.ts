@@ -1,7 +1,7 @@
 // The caller check, proved on the engine: this worker is not one of the secrets worker's
 // managers, so `secrets::access` on a name must be refused before the secrets worker looks the
-// name up. The name is reserved and never stored, so stock (which checks nobody) answers that it
-// does not exist and writes nothing; a refusal can only come from the caller check.
+// name up. The name is reserved and never stored, so a secrets worker without this check answers
+// SECRET_NOT_FOUND and writes nothing; a refusal can only come from the caller check.
 import { Effect, Option, Schema } from "effect";
 import { call, defineFunction, EvlogLogger, implement } from "iii-effect";
 
