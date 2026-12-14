@@ -109,7 +109,8 @@ export const backfillLive = Layer.effect(
     const state = yield* Ref.make({ again: false, running: false });
     // One batch after another until none is left. A failing batch is tried again three times,
     // a minute apart and longer, then the drain stops until the next import, settings change or
-    // start; each failure is on its batch's wide event, and status shows what is left.
+    // start, and says why; a failure inside a batch is on its wide event too, and status shows
+    // what is left.
     const drainOnce = Effect.gen(function* drain() {
       for (;;) {
         const done = yield* call(embed, {}).pipe(
@@ -122,6 +123,13 @@ export const backfillLive = Layer.effect(
               failure.reason.startsWith(ROUTER_FAILED),
           }),
           Effect.map((reply) => reply.embedded === 0 || reply.remaining === 0),
+          Effect.tapError((failure) =>
+            Effect.logWarning(
+              `chat-history: the backlog stopped after its retries: ${
+                failure._tag === "CallFailed" ? failure.message : failure.reason
+              }`
+            )
+          ),
           Effect.orElseSucceed(() => true)
         );
         if (done) {
