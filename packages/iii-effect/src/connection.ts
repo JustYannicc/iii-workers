@@ -1,5 +1,3 @@
-// The worker connection: the SDK client, tracing and wide events, as one scoped Layer, and the
-// watch that tells the worker when the engine refused it or the connection came back.
 import {
   Config,
   Context,
@@ -13,6 +11,9 @@ import {
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import { registerWorker } from "iii-sdk";
 
+// The worker connection: the SDK client, tracing and wide events, as one scoped Layer, and the
+// watch that tells the worker when the engine refused it or the connection came back.
+import { keysGuarded } from "./backslash-keys.ts";
 import {
   GateNotices,
   NAMED_WITHIN,
@@ -140,6 +141,11 @@ const connection = (options: WorkerOptions) =>
       // engine that is away never keeps the worker from starting. The gate gives a notice when
       // it gives up on an open connection; one the engine has not taken is noticed here, unless
       // the engine refused the worker outright, which the watch below reports.
+      if (keysGuarded) {
+        yield* Effect.logWarning(
+          `${options.name}: Node ${process.version} fails iii-effect's key self-test, so a payload whose object key cannot be read reliably on this runtime is refused`
+        );
+      }
       const named = yield* nameGate(client);
       if (
         !(yield* named.ready(NAMED_WITHIN)) &&
