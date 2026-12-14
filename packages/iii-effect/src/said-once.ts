@@ -110,11 +110,20 @@ export const sayingChanges =
 
 /**
  * `effect`, its failure said once per change and its recovery once, under `what`, then answered
- * as none: for a repeating call whose loop goes on after a failure.
+ * as none: for a repeating call whose loop goes on after a failure. A defect is said and answered
+ * as none too, so it does not stop the loop for good; an interruption still passes.
  */
 export const saidOnce =
   (what: string, saying: Saying = {}) =>
   <A, E, R>(
     effect: Effect.Effect<A, E, R>
   ): Effect.Effect<Option.Option<A>, never, R> =>
-    effect.pipe(sayingChanges(what, saying), Effect.option);
+    effect.pipe(
+      sayingChanges(what, saying),
+      Effect.map((value) => Option.some(value)),
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.succeed(Option.none<A>())
+      )
+    );

@@ -2,7 +2,7 @@
 // goes on as it was.
 import assert from "node:assert/strict";
 
-import { Data, Effect, Logger, Option } from "effect";
+import { Cause, Data, Effect, Exit, Logger, Option } from "effect";
 import { test } from "vitest";
 
 import { saidOnce, sayingChanges } from "../src/index.ts";
@@ -85,4 +85,16 @@ test("a failure said by its kind only names its tag, never its message", async (
   const kind = saidOnce("private", { say: "kind" });
   const { lines } = await said(answers(["the person's address"]).pipe(kind));
   assert.deepEqual(lines, ["Warn: private failed: Away"]);
+});
+
+test("saidOnce says a defect and answers none, so the loop goes on; an interruption still passes", async () => {
+  const once = saidOnce("defect");
+  const died = await said(Effect.die(new Error("broke")).pipe(once));
+  assert.ok(died.result._tag === "Success");
+  assert.deepEqual(died.result.success, Option.none());
+  assert.deepEqual(died.lines, ["Warn: defect failed: broke"]);
+  const exit = await Effect.runPromiseExit(
+    Effect.interrupt.pipe(saidOnce("cut"))
+  );
+  assert.ok(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause));
 });

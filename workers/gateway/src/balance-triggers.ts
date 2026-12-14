@@ -6,10 +6,11 @@ import {
   Effect,
   Fiber,
   Layer,
+  Option,
   Scope,
   Stream,
 } from "effect";
-import { call, sayingChanges } from "iii-effect";
+import { call, saidOnce } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { balanceRun } from "./balance-contract.ts";
@@ -92,10 +93,10 @@ export const balanceTriggersLayer = (
               yield* Fiber.interrupt(state.timer);
               state.timer = undefined;
             }
+            // A failed run, a defect included, is said once per change and backs off below.
             const result = yield* call(balanceRun, { instance, trigger }).pipe(
-              sayingChanges(`the balance run of ${instance}`, { say: "kind" }),
-              // Said above; a failed run backs off below.
-              Effect.catchCause(() => Effect.succeed(undefined))
+              saidOnce(`the balance run of ${instance}`, { say: "kind" }),
+              Effect.map(Option.getOrUndefined)
             );
             const finishedAt = yield* Clock.currentTimeMillis;
             state.lastRun = finishedAt;
