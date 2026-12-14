@@ -58,6 +58,8 @@ The pages and selectors in `src/web.ts` follow Audible's help pages (Account det
 
 ### Accounts
 
+**Not connectable yet.** Connect has no Amazon device sign-in, so the worker registers neither its service nor its website with Connect or web-sessions for now: an Accounts row could only ask for a store address and a key nobody can give. It registers again once Connect can sign in to Amazon.
+
 **The service id in Connect is `audible-app`**, not `audible` as before: the id `audible` is the website's `web_session` service (above), and Connect keeps a suite all web sessions or none. An account connected under `audible` before has to be connected again under `audible-app`.
 
 Each Audible store is its own address and its own account in connect: `api.audible.com` (us), `api.audible.co.uk` (uk), `api.audible.de` (de), and `.fr`, `.ca`, `.com.au`, `.in`, `.it`, `.es`, `.co.jp`, `.com.br`. One Amazon sign-in serves every store, so a person with books in two stores connects two accounts named for them.
