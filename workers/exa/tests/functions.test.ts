@@ -304,6 +304,12 @@ test("the description connect keeps sends the key in x-api-key to Exa's API only
   assert.deepEqual(exa.service, {
     api: { base_url: "https://api.exa.ai" },
     auth: { in: "header", name: "x-api-key", type: "api_key" },
+    connecting: {
+      key_from: {
+        how: "In Exa's dashboard, API Keys, then Create key.",
+        url: "https://dashboard.exa.ai/api-keys",
+      },
+    },
     id: "exa",
     identity: { id: "id", name: "name", path: "/websets/v0/teams/me" },
     name: "Exa",
