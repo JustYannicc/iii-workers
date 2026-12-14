@@ -10,6 +10,10 @@ export const PROBLEMS = {
     "BACKEND_AUTH_FAILED",
     "1Password refused the service account token: it is wrong, expired or revoked.",
   ],
+  conflict: [
+    "ONEPASSWORD_UNAVAILABLE",
+    "1Password refused the write: another change to the vault was made at the same moment. Try again.",
+  ],
   caller_unknown: [
     "CALLER_LOOKUP_FAILED",
     "Could not identify the calling worker: engine::workers::list failed.",
@@ -74,6 +78,7 @@ export class Refused extends Data.TaggedError("Refused")<{
 
 const BY_KIND: Readonly<Record<FailureKind, Problem>> = {
   auth: "auth_failed",
+  conflict: "conflict",
   not_found: "secret_not_found",
   other: "unreachable",
   permission: "permission_denied",
