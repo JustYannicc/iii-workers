@@ -28,6 +28,7 @@ import { settings } from "./settings.ts";
 import type { CurrentSettings, Instance } from "./settings.ts";
 import { turn } from "./turn-contract.ts";
 import type { TurnFacts } from "./turn-contract.ts";
+import { framingOf } from "./upstream-request.ts";
 
 type Current = typeof settings.schema.Type;
 
@@ -199,8 +200,19 @@ export const frontDoorWith = (
                 refuse(res, target);
                 return;
               }
+              const framing = framingOf(req);
+              if ("refused" in framing) {
+                res.writeHead(framing.status, {
+                  connection: "close",
+                  "content-type": "application/json",
+                });
+                res.end(
+                  JSON.stringify({ error: `front door: ${framing.refused}` })
+                );
+                return;
+              }
               arrived(target.instance);
-              relayHttp(req, res, target, record);
+              relayHttp(req, res, target, framing, record);
             }
           );
           // A CONNECT asks for a tunnel to another host: never relayed.

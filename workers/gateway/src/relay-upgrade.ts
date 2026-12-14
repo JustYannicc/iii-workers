@@ -3,14 +3,10 @@ import type { IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { Duplex } from "node:stream";
 
-import {
-  FORWARDING,
-  PRIORITY_HEADER,
-  callerOf,
-  pathOf,
-} from "./relay-headers.ts";
+import { callerOf, pathOf } from "./relay-headers.ts";
 import type { Target } from "./relay.ts";
 import type { TurnFacts } from "./turn-contract.ts";
+import { upstreamHeaders } from "./upstream-request.ts";
 
 /** How much of a refused handshake's answer is passed back to the caller. */
 const MAX_REFUSAL_BYTES = 64 * 1024;
@@ -35,31 +31,14 @@ export const isWebSocketHandshake = (req: IncomingMessage): boolean =>
   (req.headers["content-length"] === undefined ||
     req.headers["content-length"] === "0");
 
-// Hop-by-hop headers and the handshake's own, which the relay writes itself.
-const NOT_PASSED = new Set([
-  "connection",
-  "content-length",
-  "host",
-  "keep-alive",
-  "proxy-connection",
-  "te",
-  "trailer",
-  "transfer-encoding",
-  "upgrade",
-  PRIORITY_HEADER,
-]);
-
-/** The caller's handshake headers for the proxy, as a raw list, the upgrade written out. */
-const handshakeHeaders = (raw: readonly string[], host: string) => {
-  const kept = ["Host", host, "Connection", "Upgrade", "Upgrade", "websocket"];
-  for (let i = 0; i + 1 < raw.length; i += 2) {
-    const name = (raw[i] ?? "").toLowerCase();
-    if (!NOT_PASSED.has(name) && !FORWARDING.has(name)) {
-      kept.push(raw[i] ?? "", raw[i + 1] ?? "");
-    }
-  }
-  return kept;
-};
+/** The handshake for the proxy: the allowlisted headers, and the upgrade written out by the door. */
+const handshakeHeaders = (raw: readonly string[], host: string) => [
+  ...upstreamHeaders(raw, host, true),
+  "Connection",
+  "Upgrade",
+  "Upgrade",
+  "websocket",
+];
 
 /** An answer's head as it goes back to the caller: status line, headers, blank line. */
 const headOf = (status: number, message: string, raw: readonly string[]) => {

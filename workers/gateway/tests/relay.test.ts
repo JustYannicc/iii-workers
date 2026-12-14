@@ -6,6 +6,7 @@ import { test } from "vitest";
 
 import { relayHttp } from "../src/relay.ts";
 import type { TurnFacts } from "../src/turn-contract.ts";
+import { framingOf } from "../src/upstream-request.ts";
 import { SSE, listen, responseOf, setUp, until } from "./relay-fixtures.ts";
 
 const KEY = "client-key-that-must-not-leak";
@@ -126,6 +127,7 @@ test("a proxy that cannot be reached is a 502 and an upstream-failed turn", asyn
         totalMs: 60_000,
         url: new URL(`http://127.0.0.1:${port}`),
       },
+      framingOf(req),
       (f) => {
         facts.push(f);
       }
