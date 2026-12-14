@@ -13,6 +13,13 @@ export const service = defineService({
     prefix: "Bearer ",
     type: "api_key",
   },
+  // Where a person gets the key, for connect's Connections page.
+  connecting: {
+    key_from: {
+      how: "In Firecrawl's dashboard, API Keys; copy the key that starts with fc-.",
+      url: "https://www.firecrawl.dev/app/api-keys",
+    },
+  },
   id: "firecrawl",
   // No identity: Firecrawl has no request that says whose a key is, so a key is linked untested
   // and two accounts are told apart by where their keys are kept. A refused key shows on the

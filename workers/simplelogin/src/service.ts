@@ -25,6 +25,13 @@ const kit = defineService({
   },
   // The API key from SimpleLogin's API Keys page, sent as it is in the Authentication header.
   auth: { in: "header", name: "Authentication", type: "api_key" },
+  // Where a person gets the key, for connect's Connections page.
+  connecting: {
+    key_from: {
+      how: "Sign in to SimpleLogin, then API Keys, then Create, with a name such as iii.",
+      url: "https://app.simplelogin.io/dashboard/api_key",
+    },
+  },
   id: "simplelogin",
   // SimpleLogin's who-am-I has no id; the account's email address is unique there.
   identity: { id: "email", name: "email", path: "/api/user_info" },

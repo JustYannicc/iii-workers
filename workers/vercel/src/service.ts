@@ -26,6 +26,14 @@ export const vercel = defineService({
     prefix: "Bearer ",
     type: "api_key",
   },
+  // Where a person gets the token, for connect's Connections page. A project-scoped token cannot
+  // be linked: Vercel refuses it the user lookup connect checks a token with.
+  connecting: {
+    key_from: {
+      how: "Switch the dashboard to your personal account, then Account Settings, Tokens, Create. Scope: Full Account, or one team with All Projects; not a single project.",
+      url: "https://vercel.com/account/tokens",
+    },
+  },
   id: "vercel",
   // Whose the key is, and the health check. Vercel answers a bad or expired token with 403.
   identity: { id: "user.id", name: "user.email", path: "/v2/user" },
