@@ -9,7 +9,7 @@ import { installedOf } from "../ui/src/installed.ts";
 test("every installed worker that needs something is named with each need in words, and the rest are counted", () => {
   assert.deepEqual(
     installedOf([
-      { needs: [], worker: "greeter" },
+      { needs: [], worker: "reader" },
       { needs: ["account", "sign_in_by_hand"], worker: "migros" },
       {
         needs: [
