@@ -1,3 +1,4 @@
+import { authGetToken } from "connect/contracts";
 // A small Home Assistant behind the Transport seam, reached through a Connector handed its address: the registries and states of a flat, the
 // actions it is asked to run, and state changes a test pushes. It answers the WebSocket messages
 // the worker sends the way Home Assistant 2026.12 does (checked against a demo instance).
@@ -350,6 +351,8 @@ export interface FakeHa {
   /** Tokens and addresses the worker signed in with. */
   readonly tokens: string[];
   readonly urls: string[];
+  /** Every provider the worker asked Connect's auth::get_token for. */
+  readonly asked: string[];
   /** Pushes a state change, as Home Assistant's state_changed event. */
   change: (
     entity: string,
@@ -699,6 +702,7 @@ export const newFake = (): FakeHa => ({
   sent: [],
   tokens: [],
   urls: [],
+  asked: [],
 });
 
 /**
@@ -711,14 +715,18 @@ export const backendLayer = (
   options: {
     timeoutSeconds?: number;
     noAccount?: boolean;
+    fromConnect?: boolean;
+    account?: { linked: boolean };
     buffer?: number;
   } = {}
 ) => {
   const current = settings.of({ timeoutSeconds: options.timeoutSeconds ?? 2 });
-  // As the worker runs today, with no Connect account; else handed the fake's address.
+  // As the worker runs, asking Connect (run's stand-in answers), or handed the fake's address.
   const connector =
-    options.noAccount === true
-      ? connectAccount
+    options.noAccount === true ||
+    options.fromConnect === true ||
+    options.account !== undefined
+      ? connectAccount.pipe(Layer.provide(fakeTransport(fake)))
       : connectorAt({
           token: Redacted.make(TOKEN),
           url: Redacted.make(HA_URL),
@@ -750,8 +758,12 @@ export const run = async <A, E>(
      * invocation at all.
      */
     caller?: string | null;
-    /** The connector the worker runs with: no Connect account, so every call fails. */
+    /** The worker's own connector, and Connect answers it no account: every call fails. */
     noAccount?: boolean;
+    /** The worker's own connector, and Connect answers it the fake's address and token. */
+    fromConnect?: boolean;
+    /** The worker's own connector, and Connect answers the account once `linked` turns true. */
+    account?: { linked: boolean };
     timeoutSeconds?: number;
     /** Every batch home::changes::report received. */
     reported?: Change[][];
@@ -774,6 +786,20 @@ export const run = async <A, E>(
       Effect.sync(() => {
         reported.push([...changes]);
         return { raised: changes.length };
+      })
+    ),
+    // Connect's owner read, as it answers the service's own worker: the account's origin and key.
+    implement(authGetToken, ({ provider }) =>
+      Effect.sync(() => {
+        fake.asked.push(provider);
+        return options.fromConnect === true || options.account?.linked === true
+          ? {
+              api_key: TOKEN,
+              origin: HA_URL,
+              type: "api_key" as const,
+              username: "Home",
+            }
+          : null;
       })
     )
   );

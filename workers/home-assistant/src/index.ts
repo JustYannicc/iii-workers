@@ -7,7 +7,9 @@ import manifest from "../package.json" with { type: "json" };
 import { functions } from "./functions.ts";
 import { homeAssistantLive } from "./ha/backend.ts";
 import { connectAccount } from "./ha/connect.ts";
+import { webSocketTransport } from "./ha/wire.ts";
 import { reportStateChanges } from "./report.ts";
+import { homeAssistant } from "./service.ts";
 import { settings } from "./settings.ts";
 
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.
@@ -18,11 +20,15 @@ const worker = layer({
   version: manifest.version,
 });
 
-// Connect cannot connect a Home Assistant account: every call fails with needs_connect_account.
-const backend = homeAssistantLive.pipe(Layer.provide(connectAccount));
+// Home Assistant's address and token come from Connect, read at every connection; until a person
+// links an account, every call fails with needs_connect_account.
+const backend = homeAssistantLive.pipe(
+  Layer.provide(connectAccount),
+  Layer.provide(webSocketTransport)
+);
 
 runMain(
-  Layer.mergeAll(functions, reportStateChanges).pipe(
+  Layer.mergeAll(functions, reportStateChanges, homeAssistant.registered).pipe(
     Layer.provide(backend),
     Layer.provide(settings.layer),
     Layer.provide(worker)

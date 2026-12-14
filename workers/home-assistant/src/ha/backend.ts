@@ -279,7 +279,11 @@ export const homeAssistantLayer = ({
       const connectOnce = (config: Settings, reset: Effect.Effect<void>) =>
         Effect.scoped(
           Effect.gen(function* connect() {
+            const endpoint = yield* connector.account;
+            // Connect has an account: calls wait for the connection from here, not fail for want of one.
+            yield* SubscriptionRef.set(noAccount, Option.none());
             const opened = yield* connector.open(
+              endpoint,
               config.timeoutSeconds,
               recordUnreadableMessage
             );
@@ -369,19 +373,25 @@ export const homeAssistantLayer = ({
       const keepConnected = (config: Settings) =>
         Effect.gen(function* keep() {
           const wait = yield* Ref.make(1);
+          // Connected: the backoff starts over.
           const reset = Ref.set(wait, 1);
           return yield* connectOnce(config, reset).pipe(
+            // No account yet: calls fail at once, and Connect is asked again on the same backoff,
+            // since a person may link one at any time.
             Effect.catchTag("NeedsAccount", (missing) =>
-              Effect.gen(function* giveUp() {
+              Effect.gen(function* noAccountYet() {
                 yield* SubscriptionRef.set(
                   noAccount,
                   Option.some(missing.reason)
                 );
                 yield* Ref.set(reason, `${NEEDS_ACCOUNT}: ${missing.reason}`);
-                yield* Effect.logWarning(
-                  `Home Assistant: ${NEEDS_ACCOUNT}: ${missing.reason}`
+                const seconds = yield* Ref.getAndUpdate(wait, (s) =>
+                  Math.min(s * 2, MAX_BACKOFF_SECONDS)
                 );
-                return yield* Effect.never;
+                yield* Effect.logWarning(
+                  `Home Assistant: ${NEEDS_ACCOUNT}; Connect asked again in ${seconds}s`
+                );
+                yield* Effect.sleep(`${seconds} seconds`);
               })
             ),
             Effect.catch((error: Unavailable) =>

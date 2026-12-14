@@ -5,10 +5,12 @@ Home Assistant as a backend of the [`home`](https://github.com/JustYannicc/iii-w
 ## Install
 
 ```sh
-iii call compose::add worker=home-assistant worker=home
+iii call compose::add worker=home-assistant worker=home worker=connect
 ```
 
-It needs a reachable Home Assistant that answers the WebSocket command `extract_from_target` (Home Assistant 2026.12 does).
+It needs a Home Assistant that answers the WebSocket command `extract_from_target` (Home Assistant 2026.12 does), served over HTTPS at an address Connect takes as a site (a public host name, or a device of Connect's own tailnet with a port), and [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), which keeps its address and token.
+
+Connect lets a service's own worker read its key only when whoever runs the engine names the service, so set `CONNECT_OWNER_READS=home-assistant` in the environment of the `connect` worker (add it to the ids already there). Without it, Connect refuses the description this worker registers, and the worker stays at `needs_connect_account`.
 
 `home` takes only the backends its machine names, so set `HOME_BACKENDS=home-assistant` in the environment of the `home` worker (add it to the names already there, comma-separated).
 
@@ -19,7 +21,7 @@ iii call home::backends::list
 # { "backends": [ { "backend": "home-assistant", "connected": false, "usable": false, "contract": 1, "version": null, "entities": 0, "reason": "needs_connect_account: …" } ], "contract": 1 }
 ```
 
-With no connected account, every call fails with `BackendFailed` and code `needs_connect_account`, and `home::backends::list` shows that code. Agents and other workers call `home::…`, and the layer finds this worker by its function ids:
+Until a person links Home Assistant on Connect's Accounts page, every call fails with `BackendFailed` and code `needs_connect_account`, and `home::backends::list` shows that code. Once linked, the worker connects within a minute, without a restart. Agents and other workers call `home::…`, and the layer finds this worker by its function ids:
 
 ```sh
 iii call home::states::list --json '{"kind":"light"}'
@@ -38,7 +40,12 @@ Where Home Assistant is, and its token, are not settings: anyone who can change 
 
 ### Connecting
 
-Connect carries a service's requests for a worker. It cannot carry Home Assistant's WebSocket, which stays open as a socket, so no Home Assistant account can be connected. The worker reads no secret, takes no address from a setting, and every call fails with `BackendFailed` code `needs_connect_account`; `home::backends::list` shows that code. The worker runs with a connector that has no account (`connectAccount`), and its tests use a fake Home Assistant through the same seam.
+Home Assistant is a service in Connect (`src/service.ts`): a key at each account's own address, whose key this worker reads itself (`auth.read_by: "owner"`), because Connect carries HTTP requests and Home Assistant's API here is a WebSocket that stays open.
+
+- **A person links it** on Connect's Accounts page: the Home Assistant address (HTTPS) and a long-lived access token, made in Home Assistant under the profile's Security tab. Connect tests the token once with `GET /api/config` and names the account after the home's `location_name`. Make the token as a dedicated Home Assistant user who is not an administrator, so a token that leaks cannot reach what only an administrator may change.
+- **Connect keeps the token** like every other key: in the secret store, Connect its only reader, the account holding only its `secret://` reference. The Accounts page says on the account that its key is read by its own worker, home-assistant, and by no other.
+- **This worker reads it** at every connection with `auth::get_token { provider: "home-assistant" }`. Connect answers the service's owner alone, by the engine's name for the caller, with the account's origin and key, and every other caller `null`; agents are denied `auth::get_token`. An address that no longer fits Connect's site rules answers `null` too. The worker opens `wss://<origin>/api/websocket` with the token and keeps neither past the connection: not in a setting, not on a wide event, not in a failure, and its payloads stay out of the engine's traces.
+- **Until then**, and while Connect answers no account, every call fails with `BackendFailed` code `needs_connect_account`, and the worker asks Connect again from once a second up to once a minute, so an account linked later, or a token changed in the store, is used without a restart.
 
 The worker connects to one Home Assistant. An engine runs one worker per name, so an engine reaches one Home Assistant; a second home needs its own engine.
 
