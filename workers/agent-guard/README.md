@@ -29,6 +29,7 @@ Entry `agent-guard` (under Compose, `<namespace>-agent-guard`):
 | `deny` | the globs in [What it denies by default](#what-it-denies-by-default) | Functions no agent may call, in every mode. `*` is any run of characters; a bare pattern matches the id in every namespace; `namespace/pattern` in one namespace only. Other glob characters (`?`, `[`, `{`) are taken literally here, while the harness's own lists treat them as glob syntax: keep to `*`. |
 | `readOnlyOnly` | `["mcp::*"]` | Functions an agent may call only when they are marked read-only. See [MCP tools, by their mark](#mcp-tools-by-their-mark). `deny` is checked first; in mode `default_deny` the mark only ever refuses. |
 | `trustedMcpServers` | `[]` | MCP servers (mcp-client's server names) whose own read-only marks `readOnlyOnly` believes. A tool of any other server is refused as unmarked, since a server can mark a writing tool read-only; a newly imported server is not believed until a person names it here. mcp-client's own reads of a server (resources, instructions, views) need no trust. |
+| `rateLimits` | `judge::evaluate`: 20 a minute, 500 a day | How often agents may call a function, a minute and a day: see [Limits on agents' calls](#limits-on-agents-calls). A function no entry names has no limit. |
 | `mode` | `list` | `list`: an agent may call whatever `deny` does not name. `default_deny`: see [Default deny](#default-deny). |
 | `reviewedWorkers` | `[]` | Workers whose marks the deployment reviewed, as `name` or `name@version` (the version `engine::workers::list` reports; with one, only that version is trusted). In mode `default_deny` their marked functions need no classification. |
 | `reads` | `[]` | Functions of other workers the deployment reviewed as reads, by exact id or `namespace/id`. |
@@ -54,6 +55,17 @@ In mode `default_deny` the guard decides each call from what is registered, not 
 **Which version.** The version is the string the worker reports when it connects, not the package version a deployment pinned: the guard cannot see Compose's lock. So a choice lapses when that string changes, not on every package move, and a `name@version` entry in `reviewedWorkers` names the reported string; a deployment whose own workers only move through its definition can list them by bare name. iii's stock workers report one release behind the release they ship in (the binary of harness 1.22.0 reports 1.21.0), so a stock worker one release behind in `engine::workers::list` is the current one, not a stale binary.
 
 **Reads that reach any session.** The session manager's reads (`session::read-attachment`, `session::messages-tail`, `session::get` and the rest) take any `session_id`. The guard sees only a call's function and namespaces, never its arguments, so it cannot keep an agent to its own session: classifying one of them `reads` lets an agent read every conversation's entries or attachments through it. The harness tells agents to call `session::read-attachment` for every file a person attaches, and a side chat reads its conversation with `session::messages-tail` and `session::get`, so those three are the ones agents need.
+
+## Limits on agents' calls
+
+`rateLimits` bounds how often agents may call a function, in either mode: entries of `{ functions, perMinute?, perDay? }`, `functions` a function id or a glob like `deny`'s; the first entry that matches a call is its limit.
+
+- A call counts when the guard lets it through, after every other rule has: one the guard refuses does not count, and one that then fails does. A call one limit refuses gives back what another counted.
+- The counts are per engine, kept in iii's state beside the person's choices (`rate/minute/<glob>` and `rate/day/<glob>`), so a restart of the guard keeps the day's count. A minute and a day are UTC: the day starts at 00:00 UTC.
+- Past a limit the call is refused with a fixed phrase naming the function, the limit, the entry and when it resets ("…reached its limit of 500 calls a day for agents (agent-guard rateLimits: judge::evaluate); it resets at 00:00 UTC.").
+- When the count cannot be read or written (the state worker away), the limited call is refused; a function no limit names goes on as before.
+
+The default limits `judge::evaluate` to 20 calls a minute and 500 a day. One evaluation is one model request over the state it is given, paid from the operator's model accounts: a typical judgment is about a hundred tokens in and ten out, and the hub allows up to 8 MiB and five minutes. Someone who has agents use TypeSafe for every bounded judgment makes dozens an hour on a busy day, a few hundred at most; 20 a minute and 500 a day leave that alone and stop a runaway loop within a minute. It is a setting: change it on the settings page.
 
 ## What it denies by default
 

@@ -29,6 +29,10 @@ export const readClasses = Effect.gen(function* readAll() {
   const keys = yield* kv.keys;
   const classes = new Map<string, Choice>();
   for (const key of keys) {
+    // The rate counters share the scope (src/rates.ts): they are no choice.
+    if (key.startsWith("rate/")) {
+      continue;
+    }
     const stored = decodeStored(yield* kv.get(key));
     if (stored._tag === "Some") {
       classes.set(key, {

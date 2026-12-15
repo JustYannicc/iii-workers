@@ -420,6 +420,7 @@ const runWorker = async <A, E>(
     ),
     Layer.provide(
       settings.of({
+        rateLimits: [],
         asks,
         deny: DEFAULT_DENY,
         mode: "default_deny",

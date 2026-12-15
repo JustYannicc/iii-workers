@@ -2,7 +2,7 @@
 // `list` it denies a function on its list; in mode `default_deny` it also denies every function
 // nobody classified for agents (src/decide.ts). It reads only the function's id and namespaces:
 // the hook is registered asking for those fields, so a call's arguments never reach this worker.
-import { Effect, Layer, Ref, Schema } from "effect";
+import { Clock, Effect, Layer, Ref, Schema } from "effect";
 import {
   call,
   defineFunction,
@@ -18,6 +18,7 @@ import type { Basis, Known, Verdict } from "./decide.ts";
 import { gateHolds, PAGE_SESSION } from "./gate.ts";
 import { firstMatch } from "./globs.ts";
 import { markOfFunction } from "./marks.ts";
+import { admit } from "./rates.ts";
 import type { RegistryRef } from "./registry.ts";
 import { settings } from "./settings.ts";
 
@@ -123,10 +124,33 @@ export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
       }
       // A function judged by its mark (an MCP server's tools): open only when it says it reads,
       // as the engine has it now. In mode default_deny this only ever refuses.
-      const { readOnlyOnly, trustedMcpServers } = yield* settings.get;
+      const { rateLimits, readOnlyOnly, trustedMcpServers } =
+        yield* settings.get;
+      // A call that would go on counts against its limit, if one names it (src/rates.ts). A count
+      // that cannot be read refuses the call.
+      const admitted = Effect.gen(function* count() {
+        const now = new Date(yield* Clock.currentTimeMillis);
+        const why = yield* admit(
+          rateLimits,
+          request.function_id,
+          namespace,
+          now
+        ).pipe(
+          Effect.catch(() =>
+            Effect.succeed(
+              `${request.function_id} is refused: agent-guard could not read how often agents called it (rateLimits), and refuses until it can.`
+            )
+          )
+        );
+        if (why === undefined) {
+          return { decision: "continue" as const };
+        }
+        log.set({ guard: { decision: "deny", rate_limited: true } });
+        return { decision: "deny" as const, reason: why };
+      });
       const byMark = firstMatch(readOnlyOnly, request.function_id, namespace);
       if (byMark === undefined) {
-        return { decision: "continue" as const };
+        return yield* admitted;
       }
       const mark = yield* markOfFunction(
         request.function_id,
@@ -135,7 +159,7 @@ export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
       );
       log.set({ guard: { mark: mark.kind, matched: byMark } });
       if (mark.kind === "read-only") {
-        return { decision: "continue" as const };
+        return yield* admitted;
       }
       log.set({ guard: { decision: "deny" } });
       return {
