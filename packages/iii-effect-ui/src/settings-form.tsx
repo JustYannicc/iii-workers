@@ -97,11 +97,23 @@ const Remove = ({ remove }: { readonly remove: () => void }) => (
   </Button>
 );
 
+const ConnectionsButton = ({ worker }: { readonly worker: string }) => (
+  <Button
+    type="button"
+    size="sm"
+    onClick={() => {
+      window.location.hash = connectionsLink(worker);
+    }}
+  >
+    Open Connections
+  </Button>
+);
+
 const HostSetup = ({ worker }: { readonly worker: string }) => (
   <SettingsRow
-    label="Set up on the host"
-    description="Ask the host operator to supply this entry with its credential reference."
-    control={<a href={connectionsLink(worker)}>Open Connections</a>}
+    label="This needs a key"
+    description="Add this entry and its key name to the server definition, then check it in Connections."
+    control={<ConnectionsButton worker={worker} />}
   />
 );
 
@@ -321,7 +333,7 @@ const editor = (field: Field): ReactNode => {
         label={label}
         description={referenceState(value)}
         meta={source}
-        control={<a href={connectionsLink(field.worker)}>Open Connections</a>}
+        control={<ConnectionsButton worker={field.worker} />}
       />
     );
   }
@@ -494,7 +506,7 @@ const Status = ({
         <SettingsRow
           label="Connection"
           description="Check sign-in and credential status in Connections."
-          control={<a href={connectionsLink(worker)}>Open Connections</a>}
+          control={<ConnectionsButton worker={worker} />}
         />
       )}
       {state?.overrides === null && (
