@@ -5,7 +5,7 @@ import { isMap, parseDocument, stringify } from "yaml";
 import { ALLOW_SHARED } from "./scratch-engine.ts";
 import { isRecord } from "./worker-shape.ts";
 
-/** The stock workers a proof usually needs, at versions compose resolves for iii 0.27. */
+/** The stock workers a proof usually needs, at versions compose resolves for iii 0.28. */
 export const STOCK_CONTAINERS = {
   http: { version: "0.23.7", worker: "package://http" },
   secrets: { version: "0.2.4", worker: "package://secrets" },

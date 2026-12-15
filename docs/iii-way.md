@@ -231,7 +231,7 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 | `repo`: not in iii's own manifests; the publishing guide lists it. | Set to this repository. | same ✔ |  | docs |
 | `scripts.start` required, `scripts.setup` refused for a bundle. | The same; `pack-worker` refuses `setup`. | same ✔ |  | docs, source |
 | `scripts.install: npm install` so Compose can run the worker from source. | No `install`: the bundle has no dependencies. | on purpose | `pack-worker` puts every dependency in `dist/index.js`. | source |
-| `iii_engine_version: ">=0.26.0"`. | `">=0.27.0 <0.28.0"`, the minor of the pinned `iii-sdk`. | on purpose ✔ | One version line (AGENTS.md); iii's rule is the same ("keep the engine and SDKs on the same minor version"). | docs |
+| `iii_engine_version: ">=0.26.0"`. | `">=0.27.0 <0.29.0"`. | on purpose ✔ | The 0.28 SDK and scratch engine move together. Workers can roll out to an engine still on 0.27 during this upgrade. | docs |
 | `dependencies`: every worker the worker calls, `<worker>: "latest"` (207 of 207 entries; the docs ask for a semver range). `compose::add` installs them from the registry. | None, except `connect`, which lists state, secrets, http and cron. `docs/publishing.md` says we declare none until the shape is documented. | accident | It is documented: `compose::add` "resolves the package graph" and starts dependencies first. Declare every registry worker a worker calls; never `configuration` or other engine-owned workers, which "must not be added as Compose package roots". | docs, source |
 | `config:` holds non-secret defaults for 26 of iii's workers; the configuration SOP calls committed config legacy and puts defaults in code. | Defaults in code, in the settings schema. | same | We follow the SOP. | docs |
 
@@ -295,7 +295,7 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 | iii | Ours | Kind | Why, or what to do | Evidence |
 | --- | --- | --- | --- | --- |
 | Version in `package.json` only; immutable on the registry; CI fails a version lower than the base branch's. | Version in `package.json`, bumped by hand; CI fails a pull request whose published version is on the registry with other bytes ("bump the version", `pnpm registry-check`). | accident ✔ | Compared with the registry's own SHA-256, not with `origin/main`: only a published version is immutable. | docs, source |
-| `iii-sdk` pinned exactly on the engine's minor (theirs 0.27.0). | 0.27.1, exact. | same |  | source |
+| `iii-sdk` pinned exactly on the engine's minor (theirs 0.27.0). | 0.28.0, exact. | same |  | source |
 | Publish: a `.tar.gz` with `iii.worker.yaml` at its root, `README.md`, `--skills ./skills`, functions read from the worker connected under its name. | `pnpm pack-worker` and `pnpm publish-worker` do that. | same |  | docs, run |
 | CHANGELOG optional (7 of 94). | None. | same |  | source |
 
