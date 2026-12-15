@@ -1,6 +1,6 @@
 // What every contract shares: the route each capability needs, the account argument, money, dates
 // and a journey. SBB's APIs are for contracted resellers, not for a customer's own account, so each
-// function needs the person's signed-in session on sbb.ch, or their phone, and fails with
+// function needs an unavailable web or phone operation, and fails with
 // NeedsAnotherRoute naming it; what no route can do fails with NotPossible. Public timetables and
 // fares are swiss-open-data's.
 import { Schema } from "effect";
@@ -13,9 +13,9 @@ export const IMPOSSIBLE = new Map<
   { capability: string; reason: string }
 >();
 
-/** The person's own pages on sbb.ch and swisspass.ch, signed in as the account. */
+/** Signing in does not implement the worker's account operations. */
 export const WEB =
-  "the person's signed-in session on sbb.ch and swisspass.ch, held by connect and driven through web-sessions";
+  "a web operation on sbb.ch that this worker does not support, even after sign-in";
 /** The SBB app on the person's own phone, which is where the person is. */
 export const PHONE =
   "the SBB app on the person's own phone, which knows where they are";
@@ -50,7 +50,7 @@ export const needs = (spec: {
 }) => {
   ROUTES.set(spec.id, { capability: spec.capability, route: spec.route });
   return {
-    description: `${spec.does} It needs ${spec.route === WEB ? "the person's signed-in SBB session" : "the person's phone"}, and fails with NeedsAnotherRoute naming it.`,
+    description: `${spec.does} This requires ${spec.route} and currently fails with NeedsAnotherRoute.`,
     id: spec.id,
     readOnly: spec.reads,
   };

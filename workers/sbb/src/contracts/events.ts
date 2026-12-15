@@ -1,5 +1,4 @@
-// The events of the person's account, with what each carries. Nothing in this worker raises them
-// without a signed-in SBB session.
+// The events of the person's account, with what each carries. The worker does not raise them yet.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 

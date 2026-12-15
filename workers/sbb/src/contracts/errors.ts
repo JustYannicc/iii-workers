@@ -2,8 +2,8 @@
 import { Schema } from "effect";
 
 /**
- * Something a person does in their SBB account that SBB offers no API for: it needs the person's
- * signed-in SBB session or their phone, which the failure names.
+ * Something a person does in their SBB account that SBB offers no API for: it needs an unavailable
+ * web or phone operation, which the failure names.
  */
 export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(
   "NeedsAnotherRoute",

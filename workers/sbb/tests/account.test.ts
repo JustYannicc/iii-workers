@@ -59,7 +59,7 @@ const refusal = (result: {
   return result.failure;
 };
 
-test("the account's reads wait for the signed-in web route and say so", async () => {
+test("account reads still refuse after sign-in and explain why", async () => {
   for (const effect of [
     call(listTickets, { account: "personal" }),
     call(listTravelcards, {}),
@@ -72,6 +72,7 @@ test("the account's reads wait for the signed-in web route and say so", async ()
     const failed = refusal(result);
     assert.ok(failed instanceof NeedsAnotherRoute);
     assert.equal(failed.route, WEB);
+    assert.match(failed.message, /even after sign-in/u);
     assert.equal(events[0]?.failure, "NeedsAnotherRoute");
   }
 });

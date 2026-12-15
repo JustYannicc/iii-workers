@@ -141,8 +141,7 @@ export const buyParking = defineFunction({
   error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval, QuoteRefused]),
   input: Schema.Struct({ account, ...ParkingQuote.fields }),
   output: Schema.Struct({ id: Schema.String, total: Money }),
-  refuses:
-    "Nothing serves this route yet: it needs the person's signed-in SBB session",
+  refuses: "This web operation is unavailable even after SBB sign-in",
 });
 
 export const claimCompensation = defineFunction({
@@ -163,8 +162,7 @@ export const claimCompensation = defineFunction({
     }),
   }),
   output: Schema.Struct({ claim: Schema.String, amount: Schema.NullOr(Money) }),
-  refuses:
-    "Nothing serves this route yet: it needs the person's signed-in SBB session",
+  refuses: "This web operation is unavailable even after SBB sign-in",
 });
 
 export const reportLostProperty = defineFunction({
@@ -187,8 +185,7 @@ export const reportLostProperty = defineFunction({
     when: Iso,
   }),
   output: Schema.Struct({ report: Schema.String }),
-  refuses:
-    "Nothing serves this route yet: it needs the person's signed-in SBB session",
+  refuses: "This web operation is unavailable even after SBB sign-in",
 });
 
 /** What the person approving a parking purchase reads; approval-gate calls it. Changes nothing. */

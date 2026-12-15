@@ -2130,6 +2130,9 @@ importers:
 
   workers/sbb:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.1
         version: 4.2.1
@@ -2142,6 +2145,9 @@ importers:
       person-approval:
         specifier: workspace:*
         version: link:../../packages/person-approval
+      web-sessions:
+        specifier: workspace:*
+        version: link:../web-sessions
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

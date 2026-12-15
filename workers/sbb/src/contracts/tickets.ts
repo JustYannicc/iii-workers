@@ -157,8 +157,7 @@ export const buyTicket = defineFunction({
   error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval, QuoteRefused]),
   input: Schema.Struct({ account, ...TicketQuote.fields }),
   output: Schema.Struct({ ticket: Ticket }),
-  refuses:
-    "Nothing serves this route yet: it needs the person's signed-in SBB session",
+  refuses: "This web operation is unavailable even after SBB sign-in",
 });
 
 /** Everything a refund commits to. A person approves exactly this. */
@@ -206,8 +205,7 @@ export const refundTicket = defineFunction({
   error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval, QuoteRefused]),
   input: Schema.Struct({ account, ...RefundQuote.fields }),
   output: Schema.Struct({ refund: Money, fee: Money }),
-  refuses:
-    "Nothing serves this route yet: it needs the person's signed-in SBB session",
+  refuses: "This web operation is unavailable even after SBB sign-in",
 });
 
 const presentReason =
