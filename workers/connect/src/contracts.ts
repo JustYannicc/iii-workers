@@ -734,10 +734,33 @@ export const Service = Schema.Struct({
   id: ServiceId,
   identity: Schema.optionalKey(
     Schema.Struct({
-      id: Schema.String.annotate({
-        description:
-          "The answer's field that identifies who is signed in; a dotted path such as user.emailAddress reaches into it. Every service of a suite must give the same value for one person.",
-      }),
+      check_only: Schema.optionalKey(
+        Schema.Literal(true).annotate({
+          description:
+            "For a key whose service has no who-am-I: the request only checks that the key works. A 200 that passes expect or expect_text is a working key, a 401 a refused one; the account takes the name the person gives it, and id and name are not read.",
+        })
+      ),
+      expect: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            'With check_only: a JSON pointer that must be present in the answer, or "" for any JSON at all, so a page from somewhere else does not count as a working key.',
+        })
+      ),
+      expect_text: Schema.optionalKey(
+        Schema.String.check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(64)
+        ).annotate({
+          description:
+            "With check_only, for an answer that is not JSON: the text it starts with, such as BEGIN:VCALENDAR.",
+        })
+      ),
+      id: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "The answer's field that identifies who is signed in; a dotted path such as user.emailAddress reaches into it. Every service of a suite must give the same value for one person. Required unless check_only.",
+        })
+      ),
       name: Schema.optionalKey(
         Schema.String.annotate({
           description:

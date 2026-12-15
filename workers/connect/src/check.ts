@@ -320,7 +320,11 @@ export const recoverKeys = Effect.fn("connect.recoverKeys")(
             Option.match({
               // Nothing to ask: a key that can be read is as good as it gets.
               onNone: () => true,
-              onSome: (who) => who.identity?.id === record.identity.id,
+              // A key a service only checks has no person to match: working is enough.
+              onSome: (who) =>
+                service.value.identity?.check_only === true
+                  ? who.identity !== undefined
+                  : who.identity?.id === record.identity.id,
             })
           ),
           Effect.orElseSucceed(() => false)

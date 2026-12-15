@@ -71,3 +71,36 @@ export const whyNotConnecting = (service: Service): string | undefined => {
   }
   return undefined;
 };
+
+/** Why a service's way of telling who a credential is cannot be taken, if it cannot. */
+export const whyNotIdentityCheck = ({
+  auth,
+  identity,
+}: Service): string | undefined => {
+  if (identity === undefined) {
+    return undefined;
+  }
+  const checkOnly = identity.check_only === true;
+  if (!checkOnly && identity.id === undefined) {
+    return "identity.id names the field that says who is signed in, unless identity.check_only";
+  }
+  if (
+    !checkOnly &&
+    (identity.expect !== undefined || identity.expect_text !== undefined)
+  ) {
+    return "identity.expect and identity.expect_text go with identity.check_only";
+  }
+  if (checkOnly && auth.type !== "api_key") {
+    return "identity.check_only is for a key; a sign-in says who signed in";
+  }
+  if (
+    identity.expect !== undefined &&
+    identity.expect !== "" &&
+    !identity.expect.startsWith("/")
+  ) {
+    return 'identity.expect is a JSON pointer such as /data, or "" for any JSON';
+  }
+  return identity.expect !== undefined && identity.expect_text !== undefined
+    ? "identity.expect and identity.expect_text: one or the other"
+    : undefined;
+};

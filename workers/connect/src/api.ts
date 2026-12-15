@@ -1,5 +1,7 @@
 // Requests to a service's API as one of its accounts. The token or key goes only to the
 // service's own origin, and a refused token is renewed once before the answer is given up on.
+import { createHash } from "node:crypto";
+
 import { Effect, Option, Predicate, Redacted, Schema, Stream } from "effect";
 import {
   FetchHttpClient,
@@ -22,6 +24,7 @@ import {
 import type { Service, Withheld } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { afterAnswer, fillInputs } from "./inputs.ts";
+import { at as pointerAt } from "./json-pointer.ts";
 import { fillPath, shownTemplate } from "./path-template.ts";
 import { passedNames, sentHeaders } from "./request-headers.ts";
 import { settings } from "./settings.ts";
@@ -173,7 +176,7 @@ export const identityOf = (
     return undefined;
   }
   const { id: idField, name: nameField } = service.identity;
-  const id = field(body, idField);
+  const id = idField === undefined ? undefined : field(body, idField);
   return id === undefined
     ? undefined
     : {
@@ -181,6 +184,64 @@ export const identityOf = (
         name:
           (nameField === undefined ? undefined : field(body, nameField)) ?? id,
       };
+};
+
+const isJson = Schema.is(Schema.Json);
+const BOM = "\u{FEFF}";
+
+/**
+ * Whether an answer to a check-only identity request is the service's own: JSON holding the pointer
+ * `expect` names ("" for any JSON), or text starting with `expect_text`. Without either, a 200 is
+ * enough.
+ */
+export const checkPasses = (
+  identity: NonNullable<Service["identity"]>,
+  answer: Pick<ApiResponse, "body">
+): boolean => {
+  const { body } = answer;
+  if (identity.expect_text !== undefined) {
+    return (
+      isText(body) &&
+      body.replace(BOM, "").trimStart().startsWith(identity.expect_text)
+    );
+  }
+  if (identity.expect === undefined) {
+    return true;
+  }
+  // Text is what a page from somewhere else reads as; JSON is the service's answer.
+  if (isText(body) || body === null || !isJson(body)) {
+    return false;
+  }
+  return (
+    identity.expect === "" || pointerAt(body, identity.expect) !== undefined
+  );
+};
+
+/**
+ * Who a check-only key is: a stable name of the key itself (its digest, never the key), so the same
+ * key is not linked twice, and the service's name to show.
+ */
+const checkedKey = (service: Service, token: Redacted.Redacted) => ({
+  id: `key:${createHash("sha256").update(Redacted.value(token)).digest("hex").slice(0, 16)}`,
+  name: service.name,
+});
+
+/** Who an answer to the identity request says the credential is: by the answer, or for a check-only key by the key. */
+const whoAnswered = (
+  service: Service,
+  token: Redacted.Redacted,
+  status: number,
+  body: unknown
+) => {
+  if (status !== 200) {
+    return;
+  }
+  if (service.identity?.check_only === true) {
+    return checkPasses(service.identity, { body })
+      ? checkedKey(service, token)
+      : undefined;
+  }
+  return identityOf(service, body);
 };
 
 /** The request that asks the service who is signed in, when it has one. */
@@ -264,8 +325,7 @@ export const whoIs = (
     ? Effect.succeed(Option.none<WhoAnswer>())
     : send(withClientId(service, clientId), token, asked).pipe(
         Effect.map(({ body, status }) => {
-          const identity =
-            status === 200 ? identityOf(service, body) : undefined;
+          const identity = whoAnswered(service, token, status, body);
           const said =
             status === 200
               ? undefined

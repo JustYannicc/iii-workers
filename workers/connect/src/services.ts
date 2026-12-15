@@ -21,7 +21,7 @@ import {
 } from "./accounts.ts";
 import { isNearName, safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
-import { whyNotConnecting } from "./connecting.ts";
+import { whyNotConnecting, whyNotIdentityCheck } from "./connecting.ts";
 import {
   isOAuth,
   listClients,
@@ -342,7 +342,9 @@ const SECRET_LIKE =
 
 /** Why a key service's plain fields, or what it tells a person about connecting, cannot be taken. */
 const whyNotKeyFieldsOrConnecting = (service: Service): string | undefined =>
-  whyNotKeyFields(service) ?? whyNotConnecting(service);
+  whyNotKeyFields(service) ??
+  whyNotConnecting(service) ??
+  whyNotIdentityCheck(service);
 
 /** Why a key service's plain fields cannot be taken, if they cannot. */
 const whyNotKeyFields = ({ auth }: Service): string | undefined => {

@@ -5,7 +5,8 @@
 // and a 200 the description says is a failure all show in the test as they would on the engine.
 // It refuses one template connect sends, two placeholders side by side, which `pnpm check:worker`
 // refuses too (path-template.ts says why).
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option, Redacted, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
 
@@ -16,12 +17,14 @@ import {
   urlOf,
   withheldFor,
   withhold,
+  whoIs,
 } from "./api.ts";
 import { getAccount, request, RequestRefused } from "./contracts.ts";
 import type { Account, RequestFailure, Service } from "./contracts.ts";
 import { namedInputs, whyNotPlaced } from "./inputs.ts";
 import { fillPath, hasSideBySide } from "./path-template.ts";
 import { whyNot } from "./services.ts";
+import { defaults, settings } from "./settings.ts";
 import { originFor } from "./signed.ts";
 import { atSite, sampleRegion } from "./sites.ts";
 
@@ -250,4 +253,45 @@ export const withConnect = (
       ),
     sent,
   };
+};
+
+/** What a service says about a credential, as connect reads it when it is linked or checked. */
+export interface CheckedIdentity {
+  readonly status: number;
+  /** Who it is, or for a check-only key the key's own name; none when the answer says no one. */
+  readonly identity?: { readonly id: string; readonly name: string };
+  /** The service's own short words, when it refused and said them plainly. */
+  readonly said?: string;
+}
+
+/**
+ * Asks a service whose a credential is exactly as connect does when it is linked (connect's own
+ * `whoIs`: where the credential goes, the client id header, the site filled in, check-only rules),
+ * against a stand-in the caller serves through `fetch`. For a worker's tests of its description.
+ */
+export const checkIdentity = async (
+  service: Service,
+  credential: {
+    readonly key: string;
+    readonly clientId?: string;
+    readonly site?: string;
+  },
+  options: { readonly fetch: typeof globalThis.fetch }
+): Promise<CheckedIdentity | undefined> => {
+  const at =
+    credential.site === undefined ? service : atSite(service, credential.site);
+  const answer = await Effect.runPromise(
+    whoIs(at, Redacted.make(credential.key), credential.clientId).pipe(
+      Effect.provide(Layer.merge(FetchHttpClient.layer, settings.of(defaults))),
+      Effect.provideService(FetchHttpClient.Fetch, options.fetch),
+      Effect.orDie
+    )
+  );
+  if (Option.isNone(answer)) {
+    return undefined;
+  }
+  const { identity, said, status } = answer.value;
+  const known: CheckedIdentity =
+    identity === undefined ? { status } : { identity, status };
+  return said === undefined ? known : { ...known, said };
 };
