@@ -1737,14 +1737,14 @@ const PastedSecret = Schema.String.check(
 
 /**
  * `connect::clients::keep-secret`: the Connections page's form for an OAuth app with its client
- * secret. Connect keeps the value in the secret store under a name of its own, bound to that app
- * and where it signs in, and sets the app with it in the same call; when setting the app fails,
- * what it kept goes.
+ * secret. Connect binds a fresh name of its own to that app and where it signs in, stores the value
+ * under it, and sets the app with it in the same call. It deletes nothing: a secret a later save
+ * displaced or a failed save left stays in the secret store until it is removed there.
  */
 export const keepClientSecretFn = defineFunction({
   callers: "app",
   description:
-    "Sets an OAuth app given on connect's page with its client secret: connect stores the secret under a name of its own, bound to that app and where it signs in, and sets the app with it in one step, removing what it stored when that fails. For connect's own page.",
+    "Sets an OAuth app given on connect's page with its client secret: connect binds a fresh name of its own to that app and where it signs in, stores the secret under it and sets the app with it in one step. It deletes nothing; a secret left by a failed or a later save stays in the secret store. For connect's own page.",
   error: Schema.Union([UnknownService, ServiceRejected]),
   id: "connect::clients::keep-secret",
   input: Schema.Struct({
