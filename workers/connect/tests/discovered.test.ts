@@ -698,3 +698,24 @@ test("a host pattern that does not end in a fixed domain is refused when the ser
   };
   assert.match(whyNot(loose) ?? "", /fixed domain/u);
 });
+
+test("whatever a pattern lets through, an address outside its fixed domain is refused", () => {
+  // An alternative that matches any host whole, as registration would now refuse.
+  const loose: Discovered = {
+    ...PLEX,
+    bounds: {
+      ...PLEX.bounds,
+      host: String.raw`^([0-9a-f-]+)\.(.*)|(z)\.plex\.direct$`,
+    },
+  };
+  const uri = "https://93-184-216-7.elsewhere.example.com:32400";
+  const choice = choose(
+    loose,
+    itemsOf(loose, [
+      server("rented", false, [{ local: false, relay: false, uri }]),
+    ]),
+    "rented"
+  );
+  assert.deepEqual(choice?.origins, []);
+  assert.deepEqual(choice?.refused, { host: 1 });
+});

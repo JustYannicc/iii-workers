@@ -403,3 +403,52 @@ test("a sign-in that asks for its code anywhere but a public host is refused whe
     undefined
   );
 });
+
+/** The one-use token a confirm page carries, read off the page. */
+const CONFIRM_FIELD = /name="confirm" value="(?<token>[^"]+)"/u;
+
+test("a browser that does not say where a request comes from continues once with the token its confirm page carries", async () => {
+  const { plex, run, stand } = await setUp();
+  if (plex.auth.type !== "pin") {
+    assert.fail("described as a sign-in by code");
+  }
+  const pinService = { ...plex, auth: plex.auth };
+  const exit = await run(
+    Effect.gen(function* noOriginHeader() {
+      yield* services.set(plex.id, plex);
+      const shown = yield* startPinSignIn(
+        PUBLIC_URL,
+        pinService,
+        "home",
+        {},
+        false
+      );
+      const token = CONFIRM_FIELD.exec(
+        JSON.stringify(shown).replaceAll(String.raw`\"`, '"')
+      )?.groups?.token;
+      assert.ok(token !== undefined, "the confirm page carries a token");
+      const started = yield* startPinSignIn(
+        PUBLIC_URL,
+        pinService,
+        "home",
+        { confirm: token },
+        false
+      );
+      const spent = yield* startPinSignIn(
+        PUBLIC_URL,
+        pinService,
+        "other",
+        { confirm: token },
+        false
+      );
+      return { spent, started };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.match(JSON.stringify(exit.value.started), /pin=/u);
+  assert.match(JSON.stringify(exit.value.spent), /name=\\"confirm\\"/u);
+  assert.equal(
+    stand.seen.filter(({ what }) => what.startsWith("POST")).length,
+    1
+  );
+});

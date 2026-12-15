@@ -1,0 +1,141 @@
+// A service that declares discovered items may hand their tokens back at any path, in any form:
+// every answer of it has each item's token blanked, the list read first when none is kept. And
+// a host pattern that offers alternatives is refused. Against the stand-in plex.tv on loopback.
+import assert from "node:assert/strict";
+
+import { Effect, Exit } from "effect";
+import { waitFor } from "iii-effect";
+import { onTestFinished, test } from "vitest";
+
+import { services } from "../src/accounts.ts";
+import type { Discovered, Service } from "../src/contracts.ts";
+import { requestLive } from "../src/functions.ts";
+import { PinSignIns } from "../src/pin-sign-in.ts";
+import { whyNot } from "../src/services.ts";
+import { makeWorld, open } from "./harness.ts";
+import { describePin, ITEM_TOKEN, startPinStandIn } from "./pin-stand-in.ts";
+
+// Who registered the service, as connect records it when a worker registers one.
+process.env.CONNECT_SERVICE_OWNERS = JSON.stringify({ "plex-tv": "plex" });
+
+const DISCOVERED: Discovered = {
+  bounds: {
+    address_group: 1,
+    host: String.raw`^([0-9a-f-]+)\.([0-9a-f]{32})\.plex\.direct$`,
+    last_if: "/relay",
+    local_if: "/local",
+    private_if: "/owned",
+    same_group: 2,
+  },
+  cache_seconds: 300,
+  from: { path: "/api/v2/resources" },
+  id: "/clientIdentifier",
+  items: "",
+  token: "/accessToken",
+  uri: "/uri",
+  uris: "/connections",
+};
+
+/** The stand-in plex.tv's account, its servers declared, signed in by code. */
+const signedIn = async () => {
+  const stand = await startPinStandIn();
+  const world = open(makeWorld());
+  onTestFinished(async () => {
+    await world.close();
+    await stand.close();
+  });
+  const plain = describePin(stand.url);
+  const plex: Service = {
+    ...plain,
+    api: { ...plain.api, discovered: DISCOVERED },
+  };
+  const signIn = Effect.gen(function* signingIn() {
+    yield* services.set(plex.id, plex);
+    const signIns = yield* PinSignIns;
+    const id = yield* signIns.begin(plex, "home");
+    stand.confirmed = true;
+    yield* waitFor(
+      "the sign-in by code to finish",
+      signIns.state(id).pipe(Effect.map((now) => now?._tag !== "Waiting"))
+    );
+  });
+  return { plex, signIn, stand, ...world };
+};
+
+test("an item's token is blanked from an answer at another path, in another form, before the list was ever read", async () => {
+  const { run, signIn, stand } = await signedIn();
+  const exit = await run(
+    Effect.gen(function* olderList() {
+      yield* signIn;
+      // Nothing is kept yet: connect reads the declared list first, then blanks what it holds.
+      const first = yield* requestLive.handler({
+        method: "GET",
+        path: "/api/resources",
+        service: "plex-tv",
+      });
+      const again = yield* requestLive.handler({
+        method: "GET",
+        path: "/api/resources",
+        service: "plex-tv",
+      });
+      return { again, first };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  for (const answer of [exit.value.first, exit.value.again]) {
+    assert.equal(answer.status, 200);
+    assert.equal(JSON.stringify(answer.body).includes(ITEM_TOKEN), false);
+  }
+  // The list was read once, and kept for the second request.
+  assert.equal(
+    stand.seen.filter(({ what }) => what.startsWith("GET /api/v2/resources"))
+      .length,
+    1
+  );
+});
+
+test("a host pattern that offers alternatives is refused when the service registers", async () => {
+  const stand = await startPinStandIn();
+  onTestFinished(stand.close);
+  const plain = describePin(stand.url);
+  const declared = (host: string): Service => ({
+    ...plain,
+    api: {
+      ...plain.api,
+      discovered: { ...DISCOVERED, bounds: { ...DISCOVERED.bounds, host } },
+    },
+  });
+  assert.equal(whyNot(declared(DISCOVERED.bounds.host)), undefined);
+  for (const host of [
+    String.raw`^([0-9a-f-]+)\.(.*)|(z)\.plex\.direct$`,
+    String.raw`^(?:([0-9a-f-]+)\.(.+)|(z))\.plex\.direct$`,
+  ]) {
+    assert.match(whyNot(declared(host)) ?? "", /no alternation/u, host);
+  }
+  // A | inside a character class is a character, not an alternative.
+  assert.equal(
+    whyNot(declared(String.raw`^([0-9a-f|-]+)\.([0-9a-f]{32})\.plex\.direct$`)),
+    undefined
+  );
+});
+
+test("two requests at once, with nothing kept, read the list once", async () => {
+  const { run, signIn, stand } = await signedIn();
+  const exit = await run(
+    Effect.gen(function* together() {
+      yield* signIn;
+      const ask = requestLive.handler({
+        method: "GET",
+        path: "/api/resources",
+        service: "plex-tv",
+      });
+      return yield* Effect.all([ask, ask], { concurrency: 2 });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(
+    stand.seen.filter(({ what }) => what.startsWith("GET /api/v2/resources"))
+      .length,
+    1
+  );
+});
