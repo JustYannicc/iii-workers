@@ -1,8 +1,10 @@
 // Whether an answer of a service that lists discovered items is known to be safe to hand back,
 // once the item tokens connect knows are blanked from it. Judged by structure where there is one
-// and fail-closed where there is not, never by searching values with a pattern: a JSON answer is
-// walked key by key, and any other answer (XML, a page, text, a download) is safe only when it
-// does not mention a credential at all. Every pass is linear in the answer's size.
+// and fail-closed where there is not, never by searching values with a pattern: an answer connect
+// parsed as JSON is walked key by key, each node once, and any answer handed back as text or
+// bytes (XML, a page, text, a download, JSON sent as another type) is safe only when it does not
+// mention a credential or an item at all, so what is judged is what the caller reads. Every pass
+// is linear in the answer's size.
 import { Option, Schema } from "effect";
 
 import type { ApiResponse } from "./api.ts";
@@ -15,15 +17,18 @@ export const WITHHELD = "[withheld]";
 /** Words that make a field a credential's, whatever else its name says. */
 const CREDENTIAL_WORDS = ["token", "secret", "password"] as const;
 
-/** A JSON value, as an answer's body is parsed. */
-type Json = typeof Schema.Json.Type;
-
 const isText = Schema.is(Schema.String);
-const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Json));
-const isList = Schema.is(Schema.Array(Schema.Json));
-const asJson = Schema.decodeUnknownOption(Schema.Json);
+// Shallow: each checks one node's own keys or elements, not what they hold, so a walk that meets
+// every node once stays linear.
+const JsonRecord = Schema.Record(Schema.String, Schema.Unknown);
+const JsonList = Schema.Array(Schema.Unknown);
+const isRecord = Schema.is(JsonRecord);
+const isList = Schema.is(JsonList);
+
+/** A JSON object or list as connect parsed it: where a walk starts. */
+type Walked = typeof JsonList.Type | typeof JsonRecord.Type;
 const parseJson = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Json)
+  Schema.fromJsonString(Schema.Unknown)
 );
 
 /**
@@ -72,8 +77,9 @@ const isCredential = (judged: Judged, name: string) => {
 
 const PERCENT = /%(?<hex>[0-9a-f]{2})/giu;
 const UNICODE_ESCAPE = /\\u(?<hex>[0-9a-f]{4})/giu;
-const HEX_ENTITY = /&#x(?<hex>[0-9a-f]{1,6});/giu;
-const DECIMAL_ENTITY = /&#(?<decimal>\d{1,7});/gu;
+// A numeric entity with or without its closing ;, as a browser reads it, leading zeros and all.
+const HEX_ENTITY = /&#x0*(?<hex>[0-9a-f]{1,6});?/giu;
+const DECIMAL_ENTITY = /&#0*(?<decimal>\d{1,7});?/gu;
 
 const fromCode = (code: number) =>
   code <= 0x10_ff_ff ? String.fromCodePoint(code) : "";
@@ -109,24 +115,45 @@ const namesOf = (judged: Judged, withId: boolean): readonly string[] => [
   ...(withId && judged.idField !== "" ? [judged.idField] : []),
 ];
 
+/** What may follow a blanked value: the end of a value, never more of one. */
+const VALUE_CHARACTER = /[\w.~+/%=-]/u;
+
+/** Characters that may stand between a name and its value: quotes and space. */
+const isPadding = (character: string | undefined) =>
+  character === '"' ||
+  character === "'" ||
+  character === " " ||
+  character === "\t";
+
 /**
- * Whether a text assigns a credential a value that is not blanked (token=…, x-plex-token=…), as a
- * URL, a form or a header value does: every `name=` must be followed by the blanked value.
+ * Whether a text assigns a credential a value that is not blanked, as a URL, a form, a header or
+ * a JSON string written into a string does: every credential name followed by = or : (quotes and
+ * space aside) must be followed by nothing, or by the blanked value and then no more of a value.
  */
 const assignsCredential = (judged: Judged, text: string): boolean => {
   const read = plain(text);
   return namesOf(judged, false).some((name) => {
-    const assignment = `${name}=`;
-    let at = read.indexOf(assignment);
-    while (at !== -1) {
-      const value = read.slice(
-        at + assignment.length,
-        at + assignment.length + WITHHELD.length
-      );
-      if (value !== WITHHELD) {
-        return true;
+    for (
+      let at = read.indexOf(name);
+      at !== -1;
+      at = read.indexOf(name, at + name.length)
+    ) {
+      let next = at + name.length;
+      while (isPadding(read[next])) {
+        next += 1;
       }
-      at = read.indexOf(assignment, at + assignment.length);
+      if (read[next] === "=" || read[next] === ":") {
+        next += 1;
+        while (isPadding(read[next])) {
+          next += 1;
+        }
+        const after = read.startsWith(WITHHELD, next)
+          ? read[next + WITHHELD.length]
+          : read[next];
+        if (after !== undefined && VALUE_CHARACTER.test(after)) {
+          return true;
+        }
+      }
     }
     return false;
   });
@@ -139,33 +166,45 @@ const mentions = (judged: Judged, text: string, withId: boolean): boolean => {
 };
 
 /** Whether a credential's value is blanked, or none: an empty or absent value, or a yes or no. */
-const blankValue = (value: Json | undefined) =>
-  value === null ||
-  value === undefined ||
-  value === true ||
-  value === false ||
-  value === "" ||
-  value === WITHHELD;
+const blankValue = Schema.is(
+  Schema.Union([
+    Schema.Null,
+    Schema.Undefined,
+    Schema.Boolean,
+    Schema.Literal(""),
+    Schema.Literal(WITHHELD),
+  ])
+);
 
 /**
- * Walk a parsed JSON answer, key by key, without recursion: an id that none of the items has, a
- * credential's value that is not blanked, or a string that assigns a credential (a URL with
- * ?X-Plex-Token=…) makes it unsafe.
+ * Walk a parsed JSON answer, key by key and each node once, without recursion: an id that none of
+ * the items has, a credential's value that is not blanked, or a string that assigns a credential
+ * (a URL with ?X-Plex-Token=…, a header written into it) makes it unsafe. A string that is JSON
+ * itself is walked as well.
  */
 const walk = (
   judged: Judged,
-  json: Json,
+  json: Walked,
   ids: ReadonlySet<string>
 ): Unsafe | undefined => {
-  const waiting: Json[] = [json];
+  const waiting: unknown[] = [json];
   while (waiting.length > 0) {
     const value = waiting.pop();
     if (isText(value)) {
       if (assignsCredential(judged, value)) {
         return "token";
       }
+      const inner = value.trimStart();
+      if (inner.startsWith("{") || inner.startsWith("[")) {
+        const parsed = parseJson(value);
+        if (Option.isSome(parsed)) {
+          waiting.push(parsed.value);
+        }
+      }
     } else if (isList(value)) {
-      waiting.push(...value);
+      for (const each of value) {
+        waiting.push(each);
+      }
     } else if (isRecord(value)) {
       for (const [name, inner] of Object.entries(value)) {
         const lower = name.toLowerCase();
@@ -185,30 +224,11 @@ const walk = (
   return undefined;
 };
 
-/** An answer's body as the caller reads it, when it is text: decoded when it is base64. */
-const textOf = (response: ApiResponse, base64: boolean): string | undefined => {
-  const { body } = response;
-  if (!isText(body)) {
-    return undefined;
-  }
-  return base64 ? Buffer.from(body, "base64").toString("latin1") : body;
-};
-
-/** The JSON an answer's body holds, when it is JSON: as parsed, or read from its text. */
-const jsonOf = (response: ApiResponse, text: string | undefined) => {
-  if (text === undefined) {
-    return asJson(response.body);
-  }
-  const trimmed = text.trimStart();
-  return trimmed.startsWith("{") || trimmed.startsWith("[")
-    ? parseJson(text)
-    : Option.none();
-};
-
 /**
  * What makes an answer unsafe to hand back, if anything: its headers first (a header named like a
- * credential with a value, or one assigning one), then its body, walked as JSON when it is JSON
- * and otherwise safe only when it mentions no credential and no item.
+ * credential with a value, or one assigning one), then its body: walked when connect parsed it as
+ * JSON, and otherwise, as the text or bytes the caller reads, safe only when it mentions no
+ * credential and no item. A body of any other shape is not known to be safe.
  */
 export const unsafeIn = (
   judged: Judged,
@@ -224,15 +244,16 @@ export const unsafeIn = (
       return "token";
     }
   }
-  if (response.body === null || response.body === undefined) {
+  const { body } = response;
+  if (body === null || body === undefined) {
     return undefined;
   }
-  const text = textOf(response, base64);
-  const json = jsonOf(response, text);
-  if (Option.isSome(json)) {
-    return walk(judged, json.value, new Set(items.map(({ id }) => id)));
+  if (isText(body)) {
+    const text = base64 ? Buffer.from(body, "base64").toString("latin1") : body;
+    return mentions(judged, text, true) ? "opaque" : undefined;
   }
-  return text !== undefined && mentions(judged, text, true)
-    ? "opaque"
-    : undefined;
+  if (isList(body) || isRecord(body)) {
+    return walk(judged, body, new Set(items.map(({ id }) => id)));
+  }
+  return "opaque";
 };

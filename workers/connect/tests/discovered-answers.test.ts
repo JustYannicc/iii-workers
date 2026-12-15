@@ -392,3 +392,63 @@ test("a value of megabytes under a credential's name is judged without a pattern
   assert.match(String(exit).slice(0, 2000), /ServiceUnavailable|is withheld/u);
   assert.doesNotMatch(String(exit).slice(0, 2000), /RangeError/u);
 });
+
+const IN_A_STRING = [
+  [
+    "JSON written into a string, naming a server the list does not hold",
+    JSON.stringify({
+      value: JSON.stringify({ clientIdentifier: "unlisted" }),
+    }),
+  ],
+  [
+    "a header written into a string",
+    JSON.stringify({ value: `X-Plex-Token: ${ADDED_TOKEN}` }),
+  ],
+  [
+    "a value following the blanked one",
+    JSON.stringify({ thumb: `/photo?X-Plex-Token=[withheld]${ADDED_TOKEN}` }),
+  ],
+] as const;
+
+for (const [how, body] of IN_A_STRING) {
+  test(`a credential in ${how} is withheld`, async () => {
+    const { run, signIn, stand } = await signedIn();
+    stand.olderBody = body;
+    const exit = await run(
+      Effect.gen(function* inString() {
+        yield* signIn;
+        return yield* devicesList;
+      })
+    );
+    assert.ok(Exit.isFailure(exit));
+    assert.match(String(exit), /is withheld/u);
+    assert.equal(String(exit).includes(ADDED_TOKEN), false);
+  });
+}
+
+test("a list of hundreds of thousands of values is walked without overflowing the stack", async () => {
+  const { run, signIn, stand } = await signedIn();
+  stand.olderBody = JSON.stringify(Array.from({ length: 300_000 }, () => 1));
+  const exit = await run(
+    Effect.gen(function* longList() {
+      yield* signIn;
+      return yield* devicesList;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit).slice(0, 300));
+});
+
+test("an empty or blanked credential in an address passes, and the rest of the answer with it", async () => {
+  const { run, signIn, stand } = await signedIn();
+  stand.olderBody = JSON.stringify({
+    blanked: "/photo?X-Plex-Token=[withheld]&width=10",
+    empty: "/photo?X-Plex-Token=&width=10",
+  });
+  const exit = await run(
+    Effect.gen(function* emptyOrBlanked() {
+      yield* signIn;
+      return yield* devicesList;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
