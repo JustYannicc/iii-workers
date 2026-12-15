@@ -1014,13 +1014,16 @@ test("9b. an at-most-once reminder refused at its start is sent later, not dropp
     );
     // Too much of the claim's lease is gone when it lands: the reminder is not started.
     await clock.adjust("250 millis");
+    assert.equal(effectsOf(ledger, "notify").length, 0, "nothing sent yet");
     await Effect.runPromise(Deferred.succeed(landed, true));
     await clock.stepUntil(
       "the reminder sent after all",
       () => effectsOf(ledger, "notify").length >= 1,
-      { within: 5000 }
+      // A reminder refused at its start waits as a failed one does, half a minute.
+      { within: 40_000 }
     );
     assert.equal(effectsOf(ledger, "notify").length, 1, "sent once");
+    assert.ok(seen.claims >= 2, "sent by a later claim, the first one refused");
     assert.equal(
       stored(state, "flow.mail", "q")?.reminded,
       true,

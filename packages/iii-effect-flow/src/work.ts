@@ -178,7 +178,8 @@ const failed = <D, R>(
     const unservedCall = unserved(cause, stage.calls);
     const late = !unservedCall && neverStarted(cause);
     const notRun = unservedCall || late;
-    const lateStarts = late ? (record.lateStarts ?? 0) + 1 : record.lateStarts;
+    // Late starts in a row: a try that did start shows the lease can land in time, and clears it.
+    const lateStarts = late ? (record.lateStarts ?? 0) + 1 : undefined;
     const why = unservedCall
       ? "nobody serves the function yet"
       : "it never started, its lease was written too late";
@@ -194,9 +195,10 @@ const failed = <D, R>(
     if (late && (lateStarts ?? 0) >= LATE_STARTS) {
       yield* giveUp(
         rt,
-        record,
+        // As the record stands once this start is not counted.
+        { ...record, attempts: record.attempts - 1, lateStarts: LATE_STARTS },
         stage,
-        `its lease was written too late to start ${LATE_STARTS} times: leaseFor is too short for this state worker`,
+        `its lease was written too late to start ${LATE_STARTS} times in a row: leaseFor is too short for this state worker`,
         lease
       );
       return "failed";
@@ -205,7 +207,7 @@ const failed = <D, R>(
     const pause =
       millis(stage.backoff ?? "1 second") * 2 ** (record.attempts - 1);
     const retryAt = now + (notRun ? Math.min(pause, UNSERVED_PAUSE) : pause);
-    const { lease: _lease, ...rest } = record;
+    const { lease: _lease, lateStarts: _lateStarts, ...rest } = record;
     const written = yield* rt.store.update(
       record.key,
       (other) => same(record)(other) && other.lease?.owner === lease,
@@ -215,7 +217,7 @@ const failed = <D, R>(
           attempts: notRun ? record.attempts - 1 : record.attempts,
           retryAt,
         };
-        // A late start is counted apart from the stage's tries, and kept until the record moves.
+        // A late start is counted apart from the stage's tries; any other outcome clears the run.
         return late ? { ...next, lateStarts: lateStarts ?? 1 } : next;
       }
     );
