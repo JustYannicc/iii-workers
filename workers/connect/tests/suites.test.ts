@@ -11,7 +11,7 @@ import { sendAs } from "../src/api.ts";
 import { checkAccount, recoverKeys } from "../src/check.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
-import { bindKey } from "../src/key-bindings.ts";
+import { bindKey } from "../src/key-bindings-store.ts";
 import { link } from "../src/keys.ts";
 import { suites } from "../src/kit.ts";
 import { operatorClients } from "../src/oauth.ts";

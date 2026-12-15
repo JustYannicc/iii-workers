@@ -237,7 +237,7 @@ test("a second run while one is going answers busy and spends nothing", async ()
   });
 });
 
-test("a refused create says which step and with what code, and deletes only its own name", async () => {
+test("a refused create says which step and with what code, and deletes nothing it does not own", async () => {
   const secrets = secretsWith({ refuse: "compare-and-set" });
   assert.deepEqual(await run(secrets), {
     code: "SECRET_FORBIDDEN",
@@ -245,6 +245,5 @@ test("a refused create says which step and with what code, and deletes only its 
     ok: false,
     step: "create",
   });
-  assert.deepEqual(ops(secrets), ["compare-and-set", "delete"]);
-  assert.equal(names(secrets).size, 1, "the delete is of this run's own name");
+  assert.deepEqual(ops(secrets), ["compare-and-set"]);
 });

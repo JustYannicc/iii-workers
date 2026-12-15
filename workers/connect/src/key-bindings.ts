@@ -1,37 +1,26 @@
-// Which service, and which site, each key connect may send was kept for. A key goes only where it
-// was kept for: a reference never reaches a service it was not given for, and a host a caller names
-// never receives a key kept for another host.
-import { Effect, Option, Schema } from "effect";
+// What a key connect may send was kept for, and the rule that it goes nowhere else: a reference
+// never reaches another service or purpose, a host a caller names never receives a key kept for
+// another, and a service registered again at a new address does not inherit it. The records are
+// in key-bindings-store.ts; an app's client secret has its own rule, in client-secrets.ts.
+import { Effect, Option } from "effect";
 
-import { accountsOf, onOf, suiteOf } from "./accounts.ts";
+import { accountsOf, onOf, originOf, suiteOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { SignInFailed } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
-import { collection } from "./records.ts";
+import { bindings } from "./key-bindings-store.ts";
+import type { KeyBinding } from "./key-bindings-store.ts";
 import { ownerOf } from "./service-owners.ts";
 
-const KeyBindingRecord = Schema.Struct({
-  service: Schema.String,
-  site: Schema.optionalKey(Schema.String),
-});
-
-/** The service a key was kept for, and the site, for a service whose address a person gives. */
-export type KeyBinding = typeof KeyBindingRecord.Type;
-
-const bindings = collection("connect.key-bindings", KeyBindingRecord);
-
-const bindingFor = (service: string, site: string | undefined): KeyBinding =>
-  site === undefined ? { service } : { service, site };
-
-/** Records the service and site a key in the secret store is for: from now on it goes nowhere else. */
-export const bindKey = (
-  name: string,
-  service: string,
-  site: string | undefined
-) => bindings.set(name, bindingFor(service, site));
-
-/** Forgets what a key was for, once the key itself is gone. */
-export const unbindKey = (name: string) => bindings.remove(name);
+/** The origins a service's key is sent to: its API's and, when it asks elsewhere, its identity's. */
+export const destinationsOf = (service: Service): readonly string[] => {
+  const identity =
+    service.identity?.url === undefined
+      ? undefined
+      : new URL(service.identity.url).origin;
+  const api = originOf(service.api.base_url);
+  return identity === undefined || identity === api ? [api] : [api, identity];
+};
 
 /**
  * The name the page saved a service's key under, before connect kept keys itself: one name per
@@ -63,7 +52,7 @@ export const savedKeyUsable = (
 
 /**
  * Whether two services take the same key as one: the same suite and worker, taking it the same
- * way, and neither at an address a person gives.
+ * way, and neither at an address a person gives. Where each may send it is the binding's to say.
  */
 export const takenTogether = Effect.fnUntraced(function* takenTogether(
   one: Service,
@@ -90,7 +79,7 @@ export const takenTogether = Effect.fnUntraced(function* takenTogether(
 const nowhere = (secret: string) =>
   new SignInFailed({
     kind: "key",
-    reason: `connect keeps no record that ${secret} was given for this service at this address, so it sends it nowhere. Give the key again on the Connections page.`,
+    reason: `connect keeps no record that ${secret} was given for this service at this address, so it sends it nowhere. Paste the key again on the Connections page.`,
   });
 
 /** Whether an account already holds the key for this service at this site. */
@@ -112,28 +101,58 @@ const heldHere = Effect.fnUntraced(function* heldHere(
   return false;
 });
 
+/** Whether a binding lets a key go to this service, at this site and the address it has now. */
+const boundHere = Effect.fnUntraced(function* boundHere(
+  binding: KeyBinding,
+  given: Service,
+  at: Service,
+  site: string | undefined,
+  known: readonly Service[]
+) {
+  const service = known.find((one) => one.id === binding.service);
+  if (
+    binding.purpose !== undefined ||
+    binding.pending === true ||
+    service === undefined ||
+    binding.site !== site ||
+    !(yield* takenTogether(service, given))
+  ) {
+    return false;
+  }
+  // A binding from before origins were kept was approved for where the service was then.
+  const origins = binding.origins ?? destinationsOf(at);
+  return destinationsOf(at).every((origin) => origins.includes(origin));
+});
+
 /**
- * Refuses, before anything is read or sent, a key reference that was not kept for this service
- * at this site: one bound to another service or another address, and one connect has no record
- * of at all, unless it is the key the page saved for exactly this service before connect kept
- * keys, at an address of the service's own. A key an account already holds for this service and
- * site goes on as it did.
+ * The origins a key was approved for, when its binding names them; refuses, before anything is
+ * read or sent, a key reference that was not kept for this service
+ * at this site and address: one bound to another service, purpose, site or origin, one another
+ * call has reserved, and one connect has no record of at all, unless it is the key the page saved
+ * for exactly this service before connect kept keys, at an address of the service's own. A key an
+ * account already holds for this service and site goes on as it did. `at` is the service at the
+ * site, as the key would be sent.
  */
 export const keyMayGo = Effect.fnUntraced(function* keyMayGo(
   kept: string,
   secret: string,
-  given: Service,
-  site: string | undefined,
-  known: readonly Service[]
+  {
+    at,
+    given,
+    known,
+    site,
+  }: {
+    readonly at: Service;
+    readonly given: Service;
+    readonly known: readonly Service[];
+    readonly site: string | undefined;
+  }
 ) {
   const bound = yield* bindings.get(kept);
   if (Option.isSome(bound)) {
-    const service = known.find((one) => one.id === bound.value.service);
-    const same =
-      service !== undefined &&
-      bound.value.site === site &&
-      (yield* takenTogether(service, given));
-    return same ? undefined : yield* nowhere(secret);
+    return (yield* boundHere(bound.value, given, at, site, known))
+      ? bound.value.origins
+      : yield* nowhere(secret);
   }
   const holder = (yield* accountsOf()).find(
     (record) => record.secret === secret

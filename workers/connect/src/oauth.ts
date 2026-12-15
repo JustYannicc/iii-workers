@@ -8,6 +8,7 @@ import * as oauth from "oauth4webapi";
 import { signedInAt, suiteName, suiteOf } from "./accounts.ts";
 import { isLoopbackHttp } from "./addresses.ts";
 import { readAnswerJson } from "./answer-json.ts";
+import { clientSecretMayGo } from "./client-secrets.ts";
 import type { MachineService, OAuthService as Service } from "./contracts.ts";
 import { collection } from "./records.ts";
 import { codeOf, codeSaid } from "./said.ts";
@@ -440,6 +441,21 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
       if (name === undefined) {
         return yield* new OAuthUnavailable({
           reason: `${suiteName(service)}'s client secret cannot be a sign-in (${reference})`,
+        });
+      }
+      // Only a secret kept as this app's client secret, for exactly where it signs in, is read.
+      const mayGo = yield* clientSecretMayGo(
+        name,
+        {
+          signsInAt: signedInAt(service) ?? "",
+          sited: service.site !== undefined,
+          suite: suiteOf(service),
+        },
+        Option.isSome(operator) ? operator.value.signs_in_at : undefined
+      );
+      if (!mayGo) {
+        return yield* new OAuthUnavailable({
+          reason: `${suiteName(service)}'s client secret was not kept for this app at this address. Give the app's client secret again on the Connections page.`,
         });
       }
       const secret = yield* store

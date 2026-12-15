@@ -21,6 +21,7 @@ import {
 } from "./accounts.ts";
 import { isNearName, safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
+import { keepClientSecret } from "./client-secrets.ts";
 import { whyNotConnecting } from "./connecting.ts";
 import {
   isOAuth,
@@ -775,23 +776,34 @@ export const setClientLive = implement(setClient, (input) =>
         reason: `${suiteName(service)} takes a key; it has no OAuth app`,
       });
     }
-    if (
-      input.client_secret !== undefined &&
-      keyName(input.client_secret) === undefined
-    ) {
-      return yield* new ServiceRejected({
-        reason: `${input.client_secret} names a sign-in; a client secret is kept under a name of its own`,
-      });
-    }
-    const asKey = (yield* accountsOf()).find(
-      (record) =>
-        input.client_secret !== undefined &&
-        record.secret === input.client_secret
-    );
-    if (asKey !== undefined) {
-      return yield* new ServiceRejected({
-        reason: `${input.client_secret} is the key of ${asKey.service} "${asKey.account}", not a client secret`,
-      });
+    if (input.client_secret !== undefined) {
+      const name = keyName(input.client_secret);
+      if (name === undefined) {
+        return yield* new ServiceRejected({
+          reason: `${input.client_secret} names a sign-in; a client secret is kept under a name of its own`,
+        });
+      }
+      // The secret is bound to this app and where it signs in, before anything can read it.
+      const before = Option.getOrUndefined(yield* operatorClients.get(suite));
+      const why = yield* keepClientSecret(
+        name,
+        {
+          signsInAt: signsInAt(service.auth),
+          sited: service.site !== undefined,
+          suite,
+        },
+        {
+          ...(before?.client_secret === undefined
+            ? {}
+            : { reference: before.client_secret }),
+          ...(before?.signs_in_at === undefined
+            ? {}
+            : { signsInAt: before.signs_in_at }),
+        }
+      );
+      if (why !== undefined) {
+        return yield* new ServiceRejected({ reason: why });
+      }
     }
     // Accounts signed in with the app used before keep it until they sign in again.
     yield* operatorClients.set(suite, {

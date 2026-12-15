@@ -11,7 +11,8 @@ import { onTestFinished, test } from "vitest";
 import { accountsOf, services } from "../src/accounts.ts";
 import { identityOf } from "../src/api.ts";
 import type { Service } from "../src/contracts.ts";
-import { bindKey, savedKeyName, savedKeyUsable } from "../src/key-bindings.ts";
+import { bindKey, reserveKey } from "../src/key-bindings-store.ts";
+import { savedKeyName, savedKeyUsable } from "../src/key-bindings.ts";
 import { link, linkNewKeyLive } from "../src/keys.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { makeWorld, open } from "./harness.ts";
@@ -208,4 +209,32 @@ test("a name a service gives is kept without control characters, and never longe
     identityOf(notes, { email: "a", id: "9".repeat(300) }),
     undefined
   );
+});
+
+test("a key goes only to the origins approved when it was kept, and a name another call reserved is nobody else's", async () => {
+  provider.keys.set("k-pinned", { email: "pin@example.com", id: "u-pin" });
+  const { made, run } = world();
+  made.secrets.set("NOTES_PINNED", "k-pinned");
+  made.secrets.set("NOTES_PENDING", "k-pinned");
+  const exit = await run(
+    Effect.gen(function* pinned() {
+      yield* registerServiceLive.handler(notes).pipe(asWorker("notes"));
+      // Kept when notes was somewhere else: its registration moved since.
+      yield* bindKey("NOTES_PINNED", "notes", undefined, [
+        "https://notes.old.example.com",
+      ]);
+      yield* reserveKey("NOTES_PENDING", "notes");
+      return {
+        moved: yield* reasonOf(
+          link({ secret: "secret://NOTES_PINNED", service: "notes" })
+        ),
+        reserved: yield* reasonOf(
+          link({ secret: "secret://NOTES_PENDING", service: "notes" })
+        ),
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.match(exit.value.moved, /sends it nowhere/u);
+  assert.match(exit.value.reserved, /sends it nowhere/u);
 });

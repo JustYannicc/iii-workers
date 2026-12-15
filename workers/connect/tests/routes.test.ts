@@ -38,7 +38,7 @@ import type { OAuthService, Service } from "../src/contracts.ts";
 import { deliverAllowPageLive, deliverPageLive } from "../src/deliver-page.ts";
 import { confirmDelivery, deliverAll } from "../src/deliver.ts";
 import { removeAccountLive, requestLive } from "../src/functions.ts";
-import { bindKey } from "../src/key-bindings.ts";
+import { bindKey } from "../src/key-bindings-store.ts";
 import { link } from "../src/keys.ts";
 import { operatorClients } from "../src/oauth.ts";
 import { Operator, operatorFromEnv } from "../src/operator.ts";
