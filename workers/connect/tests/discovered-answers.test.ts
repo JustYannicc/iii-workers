@@ -19,6 +19,9 @@ import { describePin, ITEM_TOKEN, startPinStandIn } from "./pin-stand-in.ts";
 // Who registered the service, as connect records it when a worker registers one.
 process.env.CONNECT_SERVICE_OWNERS = JSON.stringify({ "plex-tv": "plex" });
 
+/** What a declaration lists its paths' answers keep. */
+type DeclaredAnswers = NonNullable<Discovered["answers"]>;
+
 const DISCOVERED: Discovered = {
   bounds: {
     address_group: 1,
@@ -64,7 +67,7 @@ const DISCOVERED: Discovered = {
 const signedIn = async (
   withhold: readonly Withheld[] = [],
   pass_headers: readonly string[] = [],
-  answers?: Discovered["answers"]
+  answers?: DeclaredAnswers
 ) => {
   const stand = await startPinStandIn();
   const world = open(makeWorld());
@@ -77,7 +80,8 @@ const signedIn = async (
     ...plain,
     api: {
       ...plain.api,
-      discovered: { ...DISCOVERED, answers: answers ?? DISCOVERED.answers },
+      discovered:
+        answers === undefined ? DISCOVERED : { ...DISCOVERED, answers },
       pass_headers,
       withhold,
     },
@@ -697,11 +701,11 @@ test("a declaration naming a path twice, or with a query, is refused", async () 
   const stand = await startPinStandIn();
   onTestFinished(stand.close);
   const plain = describePin(stand.url);
-  const declared = (answers: Discovered["answers"]): Service => ({
+  const declared = (answers: DeclaredAnswers): Service => ({
     ...plain,
     api: { ...plain.api, discovered: { ...DISCOVERED, answers } },
   });
-  assert.equal(whyNot(declared(DISCOVERED.answers)), undefined);
+  assert.equal(whyNot(declared(DISCOVERED.answers ?? [])), undefined);
   assert.match(
     whyNot(
       declared([
@@ -817,7 +821,15 @@ test("a redirect is the answer: it is not followed, and its location does not co
   );
 });
 
-test("Plex's own declaration copies out the servers and the account's id", async () => {
+/** What a worker reading plex.tv at a path gets back of its answer. */
+const plexTvRead = (path: string) =>
+  requestLive
+    .handler({ method: "GET", path, service: "plex-tv" })
+    .pipe(Effect.map(({ body }) => body));
+
+test("a declaration as Plex makes keeps every field the worker reads of plex.tv, and nothing else", async () => {
+  // As workers/plex declares them; its own tests run plex.tv's answers through its declaration
+  // and read them with its own schemas.
   const { run, signIn } = await signedIn(
     [],
     [],
@@ -836,27 +848,33 @@ test("Plex's own declaration copies out the servers and the account's id", async
         path: "/api/v2/resources",
       },
       { keeps: { fields: { uuid: "string" } }, path: "/api/v2/user" },
+      {
+        keeps: { fields: { consent: "boolean" } },
+        path: "/api/v2/user/view_state_sync",
+      },
     ]
   );
   const exit = await run(
     Effect.gen(function* plexDeclared() {
       yield* signIn;
-      const servers = yield* requestLive.handler({
-        method: "GET",
-        path: "/api/v2/resources",
-        service: "plex-tv",
-      });
-      const user = yield* requestLive.handler({
-        method: "GET",
-        path: "/api/v2/user",
-        service: "plex-tv",
-      });
-      return { servers: servers.body, user: user.body };
+      return {
+        servers: yield* plexTvRead("/api/v2/resources"),
+        sync: yield* plexTvRead("/api/v2/user/view_state_sync"),
+        user: yield* plexTvRead("/api/v2/user"),
+      };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.deepEqual(exit.value, {
-    servers: [{ clientIdentifier: "rented", owned: false }],
+    servers: [
+      {
+        clientIdentifier: "rented",
+        name: "Server rented",
+        owned: false,
+        provides: "server",
+      },
+    ],
+    sync: { consent: true },
     user: { uuid: "plex-person-1" },
   });
 });
@@ -894,4 +912,29 @@ test("a refusal at a path its worker did not declare is withheld whole", async (
   );
   assert.ok(Exit.isFailure(exit));
   assert.match(String(exit), /did not declare it/u);
+});
+
+test("a registration saved before answers were declared is still found, and keeps nothing", async () => {
+  const { run, signIn, stand, plex } = await signedIn();
+  const { answers: _declared, ...saved } = DISCOVERED;
+  const exit = await run(
+    Effect.gen(function* savedBefore() {
+      yield* signIn;
+      // As a service registered before the field existed: its record holds no answers.
+      yield* services.set(plex.id, {
+        ...plex,
+        api: { ...plex.api, discovered: saved },
+      });
+      return yield* Effect.exit(devicesList);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  // The service is known, not lost: its answer is withheld whole, with the reason.
+  assert.ok(Exit.isFailure(exit.value));
+  assert.doesNotMatch(String(exit.value), /UnknownService/u);
+  assert.match(String(exit.value), /did not declare it/u);
+  reachedNobody(exit.value, ITEM_TOKEN);
+  assert.ok(
+    stand.seen.some(({ what }) => what.startsWith("GET /api/v2/devices"))
+  );
 });

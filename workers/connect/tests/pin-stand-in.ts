@@ -105,7 +105,10 @@ const servesItems = (
           accessToken: item.token,
           clientIdentifier: item.id,
           connections: [],
+          name: `Server ${item.id}`,
           owned: false,
+          provides: "server",
+          publicAddress: "203.0.113.9",
         }))
       )
     );
@@ -185,6 +188,36 @@ const misbehaves = (
   return true;
 };
 
+/** Who signed in, and whether their watch state syncs, for the token accepted: whether it answered. */
+const servesAccount = (
+  stand: Pick<PinStandIn, "accepted" | "person">,
+  request: IncomingMessage,
+  url: URL,
+  response: ServerResponse,
+  token: string | undefined
+): boolean => {
+  if (request.method !== "GET") {
+    return false;
+  }
+  if (
+    url.pathname === "/api/v2/user/view_state_sync" &&
+    token === stand.accepted
+  ) {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ consent: true }));
+    return true;
+  }
+  if (url.pathname !== "/api/v2/user") {
+    return false;
+  }
+  if (token === undefined || token !== stand.accepted) {
+    json(response, 401, { error: "unauthorized" });
+    return true;
+  }
+  json(response, 200, { ...stand.person, authToken: token });
+  return true;
+};
+
 export const startPinStandIn = async (): Promise<PinStandIn> => {
   const stand: Omit<PinStandIn, "close" | "url"> = {
     accepted: TOKEN,
@@ -247,12 +280,7 @@ export const startPinStandIn = async (): Promise<PinStandIn> => {
     if (servesItems(stand, request, url, response, token)) {
       return;
     }
-    if (request.method === "GET" && url.pathname === "/api/v2/user") {
-      if (token === undefined || token !== stand.accepted) {
-        json(response, 401, { error: "unauthorized" });
-        return;
-      }
-      json(response, 200, { ...stand.person, authToken: token });
+    if (servesAccount(stand, request, url, response, token)) {
       return;
     }
     json(response, 404, { error: "not found" });

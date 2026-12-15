@@ -640,18 +640,20 @@ export const Discovered = Schema.Struct({
     description:
       "How long a read of from.path is used before it is read again. It is read again sooner when a target is not in it, none of its addresses answers, or the target refuses its token.",
   }),
-  answers: Schema.Array(
-    Schema.Struct({
-      path: Schema.String.annotate({
-        description:
-          "A path under api.base_url a request without target names, as it names it, without its query: /api/v2/user.",
-      }),
-      keeps: KeptSchema,
+  answers: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        path: Schema.String.annotate({
+          description:
+            "A path under api.base_url a request without target names, as it names it, without its query: /api/v2/user.",
+        }),
+        keeps: KeptSchema,
+      })
+    ).annotate({
+      description:
+        "What the answer at each path a worker reads without target keeps. Nothing of an answer reaches the caller except the fields declared here for its path, of the declared types; an answer at another path, or not JSON, or not of the declared kind at its top, is withheld whole. No field named like a credential may be kept. Without it, as a declaration saved before it existed, nothing is kept: every answer without target is withheld whole, and a target is still reached.",
     })
-  ).annotate({
-    description:
-      "What the answer at each path a worker reads without target keeps. Nothing of an answer reaches the caller except the fields declared here for its path, of the declared types; an answer at another path, or not JSON, or not of the declared kind at its top, is withheld whole. No field named like a credential may be kept.",
-  }),
+  ),
 });
 export type Discovered = typeof Discovered.Type;
 

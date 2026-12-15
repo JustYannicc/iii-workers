@@ -28,7 +28,7 @@ export const whyNotKept = (api: Service["api"]): string | undefined => {
     )
   );
   const seen = new Set<string>();
-  for (const { keeps, path } of discovered.answers) {
+  for (const { keeps, path } of discovered.answers ?? []) {
     if (!path.startsWith("/") || path.startsWith("//") || path.includes("?")) {
       return `api.discovered.answers names ${path}: a path under api.base_url, with no query`;
     }
