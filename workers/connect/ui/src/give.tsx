@@ -1,8 +1,7 @@
-// What a suite still needs before anyone can connect it, given on the page: the OAuth app the
-// instance has not been given, or a key service's key. A key goes through the console's own secrets
-// field (host.components.SecretKeyField), which keeps it in iii's secrets worker for connect and
-// hands this page only its secret://NAME reference. An app's client secret is pasted into a masked
-// field and handed once to connect, which keeps it; the field is cleared when it is saved.
+// What a suite still needs before anyone can connect it, given on the page: a key service's key,
+// or an account's inputs (the OAuth app's form is in app-needed.tsx). A key goes through the
+// console's own secrets field (host.components.SecretKeyField), which keeps it in iii's secrets
+// worker for connect and hands this page only its secret://NAME reference.
 import { Button, Input } from "@iii-dev/console-ui";
 import type { SecretKeyFieldProps } from "@iii-dev/console-ui";
 import { useId, useState } from "react";
@@ -77,111 +76,6 @@ const SecretInput = ({
         name here.
       </p>
     </>
-  );
-};
-
-/** What the app form takes, the client secret as pasted. */
-export interface AppInput {
-  readonly clientId: string;
-  readonly secret?: string;
-  readonly site?: string;
-}
-
-/** Why the app form cannot be saved as it is, if it cannot. */
-const whyNotApp = (clientId: string, site: string | undefined) => {
-  if (clientId === "") {
-    return "Give the app's client ID.";
-  }
-  return site === "" ? "Give the site the app was registered at." : null;
-};
-
-/** A suite nobody can sign in to until the instance has its OAuth app: where to register it, and the form. */
-export const AppNeeded = ({
-  suite,
-  onSave,
-}: {
-  suite: SuiteRow;
-  onSave: (given: AppInput) => void;
-}) => {
-  const [clientId, setClientId] = useState("");
-  const [secret, setSecret] = useState("");
-  const [site, setSite] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
-  const id = useId();
-  const needs = suite.needsApp;
-  if (needs === undefined) {
-    return null;
-  }
-  const submit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const given = needs.site === undefined ? undefined : site.trim();
-    const why = whyNotApp(clientId.trim(), given);
-    setProblem(why);
-    if (why !== null) {
-      return;
-    }
-    const app: Mutable<AppInput> = {
-      clientId: clientId.trim(),
-    };
-    if (secret !== "") {
-      app.secret = secret;
-    }
-    if (given !== undefined) {
-      app.site = given;
-    }
-    onSave(app);
-    setClientId("");
-    setSecret("");
-  };
-  return (
-    <form className="connect-ui-give" onSubmit={submit}>
-      <p className="connect-ui-give-why">
-        Nobody can connect {suite.name} until this instance has its OAuth app.
-        Register one at {suite.name} with this redirect address, then give its
-        client ID and secret here.
-      </p>
-      <GetIt from={needs.from} what="the app" />
-      <code className="connect-ui-redirect">{needs.redirect}</code>
-      <label className="connect-ui-label" htmlFor={`${id}-client`}>
-        Client ID
-      </label>
-      <Input
-        id={`${id}-client`}
-        onChange={setClientId}
-        placeholder="The app's client ID"
-        value={clientId}
-      />
-      {needs.site !== undefined && (
-        <>
-          <label className="connect-ui-label" htmlFor={`${id}-site`}>
-            {needs.site}
-          </label>
-          <Input id={`${id}-site`} onChange={setSite} value={site} />
-        </>
-      )}
-      <label className="connect-ui-label" htmlFor={`${id}-secret`}>
-        Client secret
-      </label>
-      {/* A plain masked field: connect keeps the value, and nothing of it is shown again. */}
-      <Input
-        autoComplete="off"
-        id={`${id}-secret`}
-        onChange={setSecret}
-        spellCheck={false}
-        type="password"
-        value={secret}
-      />
-      <div className="connect-ui-add-row">
-        <Button size="sm" type="submit" variant="primary">
-          Save the app
-        </Button>
-      </div>
-      {problem !== null && (
-        <p className="connect-ui-error" role="alert">
-          {problem}
-        </p>
-      )}
-    </form>
   );
 };
 

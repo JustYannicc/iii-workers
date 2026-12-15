@@ -5,6 +5,7 @@ import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import {
   stateGet,
+  stateKeys,
   stateList,
   stateSet,
   stateSwap,
@@ -69,6 +70,10 @@ export const collection = <A>(
         );
         return Option.none<{ readonly before: A; readonly after: A }>();
       }),
+    /** The keys stored in the scope. */
+    keys: state(call(stateKeys, { scope })).pipe(
+      Effect.map(({ keys }) => keys)
+    ),
     list: state(call(stateList, { scope })).pipe(
       Effect.map((values) =>
         values.flatMap((value) => Option.toArray(decode(value)))
