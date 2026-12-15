@@ -2,10 +2,8 @@
 // Plex's answers, read as JSON (connect asks for it), and turned into the watching layer's
 // shapes. Plex wraps everything in MediaContainer; times are seconds since 1970, positions and
 // lengths milliseconds.
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import type { Item } from "watching/backend";
-
-import { server } from "./service.ts";
 
 const maybe = <S extends Schema.Top>(schema: S) => Schema.optionalKey(schema);
 
@@ -72,21 +70,6 @@ export const Page = container({
   size: maybe(Schema.Finite),
   totalSize: maybe(Schema.Finite),
 });
-
-export const Root = container({ machineIdentifier: Schema.String });
-
-/** The server's own id, which Plex's web app puts in every link to it. */
-export const machineId = (account: string | undefined) =>
-  server
-    .send({
-      ...(account === undefined ? {} : { account }),
-      method: "GET",
-      path: "/",
-    })
-    .pipe(
-      server.as(Root),
-      Effect.map(({ MediaContainer }) => MediaContainer.machineIdentifier)
-    );
 
 const iso = (seconds: number | undefined) =>
   seconds === undefined ? undefined : new Date(seconds * 1000).toISOString();

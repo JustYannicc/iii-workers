@@ -1,17 +1,18 @@
 ---
 name: plex
 description: >-
-  A person's own Plex Media Server and Plex account: what plays on it now, its libraries and search, and the plays it follows into the person's watch history as they happen. Use it for Plex-only things (who is watching what right now, a library's unwatched films, a show's episodes); for lists, progress, watched state and history across services use the watching worker, which reaches Plex too.
+  A person's Plex account and the Plex server it uses (their own, or one shared with them): what plays on it now, its libraries and search, and the plays it follows into the person's watch history as they happen. Use it for Plex-only things (who is watching what right now, a library's unwatched films, a show's episodes); for lists, progress, watched state and history across services use the watching worker, which reaches Plex too.
 ---
 
 # plex
 
-This worker reaches the person's own Plex Media Server, at an address of their own, and their Plex account at plex.tv, where the watchlist lives. It acts as the account the person linked through `connect`; it holds no token itself.
+This worker reaches the person's Plex account at plex.tv, where the watchlist lives, and one of the Plex servers the account reaches: the person's own, or one shared with them (the `server` setting chooses; `plex::servers::list` shows them). It acts as the account the person signed in to through `connect`; it holds no token itself.
 
-It is a backend of the `watching` layer, so On Deck, the watchlist, playlists, what was added, progress, watched state and the server's history are reached through `watching::…` with `service: "plex"`. What only Plex has is here: what plays now, libraries, items and search. It also follows plays on the server (every `poll_seconds` while a Plex server account is connected, and at once when the server's webhook calls) and records them in the watch history, raising `plex::on-play` for each start, pause and stop.
+It is a backend of the `watching` layer, so On Deck, the watchlist, playlists, what was added, progress, watched state and the server's history are reached through `watching::…` with `service: "plex"`. What only Plex has is here: what plays now, libraries, items and search. It also follows plays on the server (every `poll_seconds` while a Plex account is connected, and at once when the server's webhook calls) and records them in the watch history, raising `plex::on-play` for each start, pause and stop.
 
 ## When to Use
 
+- Which Plex server is in use, or why a call says there is none or several: `plex::servers::list`.
 - "What's playing on the TV?", "is anyone watching Plex?": `plex::sessions::list`.
 - "What films haven't I seen?": `plex::libraries::list`, then `plex::library-items::list` with `unwatched: true`.
 - A show's seasons or a season's episodes, or where the person stands in one item: `plex::items::get`.
@@ -25,11 +26,12 @@ It is a backend of the `watching` layer, so On Deck, the watchlist, playlists, w
 
 - It follows only the users in its `users` setting (the server's owner unless set); other people's plays on the server are not recorded.
 - Plex has no subscriptions and fills On Deck by itself; both answer `NotPossible`.
-- The watchlist lives at plex.tv: it needs the `plex-tv` link as well as the server's, under the same account name.
+- On a server shared with the account, Plex keeps some things for the server's owner (everyone's plays now, the server's history, changing libraries): those calls refuse with a reason saying so, and `plex::on-play` is not raised there. Do not retry them.
 - Item ids are the server's (digits); watchlist items have plex.tv's 24-character ids. Pass them back as given.
 
 ## Functions
 
+- `plex::servers::list` — the servers the account reaches, whether it owns each, and which one the worker uses.
 - `plex::sessions::list` — what plays on the server now: who, on which device, how far, playing or paused.
 - `plex::libraries::list` — the server's libraries.
 - `plex::library-items::list` — one library's items, a page at a time, optionally only unwatched.

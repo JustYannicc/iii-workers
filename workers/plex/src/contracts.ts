@@ -8,7 +8,7 @@ import { HttpReply, HttpRequest } from "iii-effect-adapters/http-api";
 import { defineFunction } from "iii-effect/contract";
 import { backendContracts, Item } from "watching/backend";
 
-import { server } from "./service.ts";
+import { plexTv } from "./service.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export { NeedsPersonApproval } from "person-approval/contract";
@@ -42,8 +42,8 @@ export {
 } from "./playback.contracts.ts";
 
 /** What any Plex function can fail with. The first two say what a person has to do. */
-export const { Failure } = server;
-const { account } = server;
+export const { Failure } = plexTv;
+const { account } = plexTv;
 
 const optional = <S extends Schema.Top>(schema: S, description: string) =>
   Schema.optionalKey(schema.annotate({ description }));
@@ -52,6 +52,31 @@ const PlexId = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9]{1,64}$/u)
 ).annotate({
   description: "A Plex item's id (its ratingKey).",
+});
+
+export const PlexServer = Schema.Struct({
+  chosen: Schema.Boolean.annotate({
+    description:
+      "Whether the worker uses this one: the server setting names it, or it is the only one or the one owned.",
+  }),
+  id: Schema.String.annotate({
+    description: "Plex's id for the server, which the server setting may name.",
+  }),
+  name: Schema.String,
+  owned: Schema.Boolean.annotate({
+    description:
+      "Whether the account owns it. A server shared with the account refuses what only its owner may do, and gives no plays as they happen.",
+  }),
+});
+
+export const listServers = defineFunction({
+  description:
+    "The Plex servers the account reaches, its own and those shared with it, as plex.tv lists them, and which one the worker uses. No server's token is in the answer: connect keeps them.",
+  error: Failure,
+  id: "plex::servers::list",
+  input: Schema.Struct({ account }),
+  output: Schema.Struct({ servers: Schema.Array(PlexServer) }),
+  readOnly: true,
 });
 
 /** One play on the server right now. */
@@ -209,7 +234,7 @@ export const checkPlays = defineFunction({
 
 export const onPlay = defineFunction({
   description:
-    "Raised when a followed play on the Plex server starts, pauses, resumes or stops. Observe it; never call it.",
+    "Raised when a followed play on the Plex server starts, pauses, resumes or stops. Only on a server the account owns: a server shared with the account gives no plays as they happen, so there it is never raised. Observe it; never call it.",
   id: "plex::on-play",
   input: PlayEvent,
   output: PlayEvent,

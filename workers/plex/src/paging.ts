@@ -2,7 +2,7 @@
 import { Effect } from "effect";
 
 import type { Page } from "./plex.ts";
-import type { server } from "./service.ts";
+import type { server } from "./server.ts";
 
 export const who = (account: string | undefined) =>
   account === undefined ? {} : { account };

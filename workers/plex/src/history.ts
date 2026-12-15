@@ -5,8 +5,8 @@ import { Effect, Schema } from "effect";
 import type { Play } from "watching/backend";
 
 import { metadataOf, nextOf, paging, who } from "./paging.ts";
-import { container, iso, machineId, Page, toItem } from "./plex.ts";
-import { server } from "./service.ts";
+import { container, iso, Page, toItem } from "./plex.ts";
+import { machineId, server, toServer } from "./server.ts";
 import { settings } from "./settings.ts";
 
 /** A Plex user on one server: user ids repeat across servers (every owner is 1). */
@@ -40,9 +40,11 @@ export const followedIds = (
     if (ids.length === users.length) {
       return ids;
     }
-    const known = yield* server
-      .send({ ...who(account), method: "GET", path: "/accounts" })
-      .pipe(server.as(Accounts));
+    const known = yield* toServer({
+      ...who(account),
+      method: "GET",
+      path: "/accounts",
+    }).pipe(server.as(Accounts));
     const named = (known.MediaContainer.Account ?? [])
       .filter(({ name }) => name !== undefined && users.includes(name))
       .map(({ id }) => String(id));
@@ -69,14 +71,12 @@ export const historyPage = (
         ? {}
         : { "viewedAt>": Math.floor(Date.parse(since) / 1000) - 1 }),
     };
-    const page = yield* server
-      .send({
-        ...who(account),
-        method: "GET",
-        path: "/status/sessions/history/all",
-        query,
-      })
-      .pipe(server.as(Page));
+    const page = yield* toServer({
+      ...who(account),
+      method: "GET",
+      path: "/status/sessions/history/all",
+      query,
+    }).pipe(server.as(Page));
     const found = metadataOf(page);
     const plays: Play[] = found
       .filter(

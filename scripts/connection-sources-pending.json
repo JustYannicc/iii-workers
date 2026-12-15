@@ -1,5 +1,4 @@
 {
   "luma": ["luma-api", "luma-feed"],
-  "messages-beeper": ["beeper"],
-  "plex": ["plex", "plex-tv"]
+  "messages-beeper": ["beeper"]
 }

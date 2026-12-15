@@ -1,8 +1,8 @@
 # plex
 
-A person's own Plex Media Server and Plex account as functions: On Deck, the watchlist and playlists, what was added, progress and watched state, the server's play history, what plays now, libraries and search. It is a backend of [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching), so a viewer over every service reads Plex through `watching::…` too. It also follows plays on the server into the person's watch history, the job a scrobbler does: what plays now is recorded with its position, what the server says was finished is recorded as finished, and each start, pause and stop is raised as `plex::on-play`.
+A person's Plex account, and the Plex servers it reaches (their own, or one shared with them), as functions: On Deck, the watchlist and playlists, what was added, progress and watched state, the server's play history, what plays now, libraries and search. It is a backend of [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching), so a viewer over every service reads Plex through `watching::…` too. It also follows plays on the server into the person's watch history, the job a scrobbler does: what plays now is recorded with its position, what the server says was finished is recorded as finished, and each start, pause and stop is raised as `plex::on-play`.
 
-The worker holds no token. It tells [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect) where the server and plex.tv are, and every request goes through `connect::request`, which adds the token.
+The worker holds no token. The person signs in to their Plex account once, through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), which keeps the token; plex.tv lists the servers the account reaches, and connect sends each request to the chosen one with that server's own token (connect's discovered origins), so neither token reaches the worker.
 
 ## Install
 
@@ -12,9 +12,12 @@ iii call compose::add worker=plex worker=watching worker=connect
 
 ## Quickstart
 
-With the server and plex.tv linked (below):
+With the Plex account signed in (below):
 
 ```sh
+iii call plex::servers::list
+# { "servers": [ { "id": "…", "name": "Home", "owned": true, "chosen": true } ] }
+
 iii call watching::list-items::list service=plex list=on-deck
 # { "entries": [ { "item": { "title": "…", "show": { "title": "…", "season": 2, "episode": 3 }, "url": "https://app.plex.tv/…" } } ], "next_cursor": null }
 
@@ -27,19 +30,22 @@ iii call watching::history::import service=plex
 
 ## Configuration
 
-**Linking.** Connect has no flow for Plex's own sign-in (a PIN at plex.tv/link), so the person's token is linked like a key: put the token in the engine's secret store once (say `secret://PLEX_TOKEN`), readable by `connect`, and link it twice under the same account name, once per place it works:
+**Signing in.** On the Connections page in iii's console, **Sign in** on the Plex row shows a code and a button to plex.tv, as Plex's own apps do: sign in there and allow it, and the page finishes by itself. No server address and no token is given anywhere. The sign-in covers plex.tv (the account and its servers), Plex's Discover (the watchlist), its metadata and its community service, each token going only to its own origin.
 
-On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
+**Servers.** plex.tv lists the servers the account reaches: its own, and those shared with it. `plex::servers::list` shows them and which one the worker uses (the `server` setting). Connect sends to a server only at an address plex.tv gives for it, over HTTPS on its own `plex.direct` certificate, never to a loopback, link-local or tailnet address, and to a home-network address only for a server the account owns; its connect README section "Origins an account discovers" lists every bound.
 
-`plex` is the server, at an address of the person's own. Connect sends tokens only over HTTPS to a host name, never to an IP number, and never to the host connect itself is served from, on any port: a Plex on connect's own machine cannot be linked under that machine's name. On a tailnet, serve the server from its own machine with a certificate and use that machine's name: on 443 (`tailscale serve --https=443 http://localhost:32400`) where nothing else is served there, or on a port nothing else serves (`tailscale serve --https=8443 http://localhost:32400`, then `<device>.<tailnet>.ts.net:8443`) when connect itself is in that tailnet, the one case connect takes a port. `tailscale serve --https=<port>` replaces whatever that port served, so check `tailscale serve status` first. Both are linked on connect's Accounts page: the plex.tv row takes the token, the server row the address and the token. `plex-tv` is the account at plex.tv, where the watchlist lives. Connect checks the server's token against the server's own account record when it is linked; the plex.tv link is untested until used.
+**A server shared with the account.** Its owner decides what a shared account may do there. What Plex keeps for the owner, such as everyone's plays now, the server's play history or changing its libraries, is refused with a reason that says so ("… is shared with this Plex account, and Plex lets only the server's owner do this."). Following plays as they happen needs the server's own sessions, so on a shared server `plex::on-play` is not raised.
+
+**A stand-in for plex.tv**, to try the sign-in and the servers without a Plex account: run `node tests/plex-tv-stand-in.ts <port>` and start the worker with `PLEX_TV_STAND_IN=http://127.0.0.1:<port>` in its environment. Every Plex origin is then that address, so connect's page shows the stand-in's code, `curl -X POST http://127.0.0.1:<port>/confirm` allows it, and plex.tv's list names a server the account owns and one shared with it. Only an `http://127.0.0.1:<port>` address is taken; anything else leaves Plex's own origins.
 
 **Settings**, entry `plex`, changed with `configuration::set` while the worker runs:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `poll_seconds` | `30` | How often the server is asked what plays now and what finished, while a Plex server account is connected in connect; `0` stops following. Without one nothing is asked and nothing is logged: the worker hears of a new one from connect's `connect::accounts::on-changed`. A server that does not answer is asked half as often after each miss, down to once every 30 minutes; a warning says when it starts failing (or fails otherwise) and one info line when it answers again |
+| `server` | `""` | Which server the worker uses, by name or id (`plex::servers::list`); empty for the only one, or the one the account owns when it reaches several |
+| `poll_seconds` | `30` | How often the server is asked what plays now and what finished, while a Plex account is connected in connect; `0` stops following. Without one nothing is asked and nothing is logged: the worker hears of a new one from connect's `connect::accounts::on-changed`. A server that does not answer is asked half as often after each miss, down to once every 30 minutes; a warning says when it starts failing (or fails otherwise) and one info line when it answers again |
 | `users` | `[]` | Whose plays are followed, by Plex user id or name (names are looked up in the server's accounts); empty for the server's owner only. Each user's plays stay apart in the history (`viewer` is the server's id and the user's) |
-| `account` | `""` | Which linked account's server is followed; empty for the default |
+| `account` | `""` | Which connected Plex account is followed; empty for the default |
 | `catch_up_hours` | `24` | At start, how far back the server's history is read, for plays made while the worker was away; one look reads at most 5000 plays, and `watching::history::import` reads more |
 
 **The webhook** (optional, needs Plex Pass): in Plex's settings under Webhooks, add `<the engine's http address>/plex/webhook`. Each event makes the worker look at once instead of at the next poll. What the webhook says is not trusted: the worker asks the server, so a forged one records nothing. Looks never overlap: a webhook that arrives while one runs joins it, and one more look follows, so a burst of webhooks, forged or not, costs at most two.
@@ -50,6 +56,7 @@ Every function takes `account`, the name of a linked Plex account, and uses the 
 
 | Function | Does |
 | --- | --- |
+| `plex::servers::list` | The servers the account reaches, whether it owns each, and which one the worker uses |
 | `plex::sessions::list` | What plays on the server now: who, where, how far, playing or paused |
 | `plex::libraries::list` | The server's libraries |
 | `plex::library-items::list` | One library's items, a page at a time, optionally only unwatched |

@@ -14,6 +14,7 @@ rules:
   - "!plex::on-play"
   - "!plex::webhook"
   - "!plex::on-account-changed"
+  - plex::servers::list
   - plex::sessions::list
   - plex::libraries::list
   - plex::library-items::list

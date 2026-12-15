@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 
 import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
+import { Layer } from "effect";
 import { call, serve } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
 import type { Mode } from "person-approval/testing";
@@ -22,7 +23,8 @@ import {
 } from "../src/contracts.ts";
 import { libraryLive } from "../src/library.ts";
 import { playbackLive } from "../src/playback.ts";
-import { server } from "../src/service.ts";
+import { plexTv } from "../src/service.ts";
+import { onServer, reaching, testSettings } from "./servers.ts";
 
 const SESSION = "s_1";
 const FROM_SESSION = { metadata: { __harness_session: SESSION } };
@@ -76,10 +78,13 @@ const answers = (sent: Sent) => {
 
 /** The library and playback functions with approval-gate's receipts as `gate` holds them. */
 const standIn = (gate: GateStandIn) =>
-  withConnect(serve(...libraryLive, ...playbackLive, gate.consume), answers, {
-    caller: { worker: "harness" },
-    service: server.service,
-  });
+  withConnect(
+    serve(...libraryLive, ...playbackLive, gate.consume).pipe(
+      Layer.provide(testSettings)
+    ),
+    reaching(answers),
+    { caller: { worker: "harness" }, service: plexTv.service }
+  );
 
 /** However the gate decided short of the person's exact allow, a rating sends nothing. */
 const ratingAsks = (mode: Mode) => {
@@ -106,18 +111,20 @@ test("a rating the person approved exactly checks the title, rates once, and is 
   const { run, sent } = standIn(gate);
   const first = await run(call(rateItem, RATING, FROM_SESSION));
   assert.ok(first._tag === "Success");
+  // Only what reached the server: plex.tv was asked first which server to use.
+  const atServer = () => onServer(sent);
   assert.deepEqual(
-    sent.map(({ method, path }) => `${method} ${path}`),
+    atServer().map(({ method, path }) => `${method} ${path}`),
     ["GET /library/metadata/101", "PUT /:/rate"]
   );
-  assert.equal(sent[1]?.query?.rating, "8");
+  assert.equal(atServer()[1]?.query?.rating, "8");
   const second = await run(call(rateItem, RATING, FROM_SESSION));
   assert.ok(
     second._tag === "Failure" &&
       second.failure instanceof NeedsPersonApproval &&
       second.failure.reason === "allow_used"
   );
-  assert.equal(sent.length, 2);
+  assert.equal(atServer().length, 2);
 });
 
 test("a rating other than the one approved sends nothing", async () => {

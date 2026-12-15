@@ -7,19 +7,14 @@ import {
   getItem,
   listLibraries,
   listLibraryItems,
+  listServers,
   listSessions,
   searchItems,
 } from "./contracts.ts";
 import type { Session } from "./contracts.ts";
-import {
-  container,
-  Directory,
-  machineId,
-  Metadata,
-  Page,
-  toItem,
-} from "./plex.ts";
-import { server } from "./service.ts";
+import { container, Directory, Metadata, Page, toItem } from "./plex.ts";
+import { choose, machineId, server, serversOf, toServer } from "./server.ts";
+import { settings } from "./settings.ts";
 
 const who = (account: string | undefined) =>
   account === undefined ? {} : { account };
@@ -33,14 +28,12 @@ const note = (fields: Record<string, unknown>) =>
 export const sessionsNow = (account: string | undefined, known?: string) =>
   Effect.gen(function* sessions() {
     const machine = known ?? (yield* machineId(account));
-    const page = yield* server
-      .send({
-        ...who(account),
-        method: "GET",
-        path: "/status/sessions",
-        query: { includeGuids: 1 },
-      })
-      .pipe(server.as(Page));
+    const page = yield* toServer({
+      ...who(account),
+      method: "GET",
+      path: "/status/sessions",
+      query: { includeGuids: 1 },
+    }).pipe(server.as(Page));
     return (page.MediaContainer.Metadata ?? []).map((metadata): Session => ({
       device:
         metadata.Player?.title ?? metadata.Player?.product ?? "a Plex player",
@@ -68,13 +61,15 @@ export const listSessionsLive = implement(listSessions, ({ account }) =>
 
 export const listLibrariesLive = implement(listLibraries, ({ account }) =>
   Effect.gen(function* libraries() {
-    const answer = yield* server
-      .send({ ...who(account), method: "GET", path: "/library/sections" })
-      .pipe(
-        server.as(
-          container({ Directory: Schema.optionalKey(Schema.Array(Directory)) })
-        )
-      );
+    const answer = yield* toServer({
+      ...who(account),
+      method: "GET",
+      path: "/library/sections",
+    }).pipe(
+      server.as(
+        container({ Directory: Schema.optionalKey(Schema.Array(Directory)) })
+      )
+    );
     const found = (answer.MediaContainer.Directory ?? []).map(
       ({ key, title, type }) => ({ id: key, kind: type, title })
     );
@@ -90,20 +85,18 @@ export const listLibraryItemsLive = implement(
       const machine = yield* machineId(account);
       const size = limit ?? 50;
       const start = Number(cursor ?? 0) || 0;
-      const page = yield* server
-        .send({
-          ...who(account),
-          method: "GET",
-          params: { library },
-          path: `/library/sections/{library}/all`,
-          query: {
-            "X-Plex-Container-Size": size,
-            "X-Plex-Container-Start": start,
-            includeGuids: 1,
-            unwatched: unwatched === true ? 1 : undefined,
-          },
-        })
-        .pipe(server.as(Page));
+      const page = yield* toServer({
+        ...who(account),
+        method: "GET",
+        params: { library },
+        path: `/library/sections/{library}/all`,
+        query: {
+          "X-Plex-Container-Size": size,
+          "X-Plex-Container-Start": start,
+          includeGuids: 1,
+          unwatched: unwatched === true ? 1 : undefined,
+        },
+      }).pipe(server.as(Page));
       const found = page.MediaContainer.Metadata ?? [];
       const total = page.MediaContainer.totalSize;
       yield* note({ library, listed: found.length });
@@ -121,26 +114,22 @@ export const listLibraryItemsLive = implement(
 export const getItemLive = implement(getItem, ({ account, id }) =>
   Effect.gen(function* item() {
     const machine = yield* machineId(account);
-    const page = yield* server
-      .send({
-        ...who(account),
-        method: "GET",
-        params: { id },
-        path: `/library/metadata/{id}`,
-        query: { includeGuids: 1 },
-      })
-      .pipe(server.as(Page));
+    const page = yield* toServer({
+      ...who(account),
+      method: "GET",
+      params: { id },
+      path: `/library/metadata/{id}`,
+      query: { includeGuids: 1 },
+    }).pipe(server.as(Page));
     const metadata = page.MediaContainer.Metadata?.[0] ?? { ratingKey: id };
     const parent = metadata.type === "show" || metadata.type === "season";
     const children = parent
-      ? yield* server
-          .send({
-            ...who(account),
-            method: "GET",
-            params: { id },
-            path: `/library/metadata/{id}/children`,
-          })
-          .pipe(server.as(Page))
+      ? yield* toServer({
+          ...who(account),
+          method: "GET",
+          params: { id },
+          path: `/library/metadata/{id}/children`,
+        }).pipe(server.as(Page))
       : undefined;
     yield* note({ item: id, kind: metadata.type });
     return {
@@ -170,14 +159,12 @@ export const searchItemsLive = implement(
   ({ account, limit, query }) =>
     Effect.gen(function* search() {
       const machine = yield* machineId(account);
-      const answer = yield* server
-        .send({
-          ...who(account),
-          method: "GET",
-          path: "/hubs/search",
-          query: { limit: limit ?? 10, query },
-        })
-        .pipe(server.as(Hubs));
+      const answer = yield* toServer({
+        ...who(account),
+        method: "GET",
+        path: "/hubs/search",
+        query: { limit: limit ?? 10, query },
+      }).pipe(server.as(Hubs));
       const items = (answer.MediaContainer.Hub ?? [])
         .flatMap((hub) => hub.Metadata ?? [])
         .filter((metadata) =>
@@ -190,7 +177,29 @@ export const searchItemsLive = implement(
     })
 );
 
+export const listServersLive = implement(listServers, ({ account }) =>
+  Effect.gen(function* listServersHandler() {
+    const log = yield* EvlogLogger;
+    const servers = yield* serversOf(account);
+    const { server: wanted } = yield* settings.get;
+    const picked = choose(servers, wanted);
+    log.set({
+      plex: {
+        servers: servers.length,
+        shared: servers.filter(({ owned }) => !owned).length,
+      },
+    });
+    return {
+      servers: servers.map((one) => ({
+        ...one,
+        chosen: !("none" in picked) && picked.id === one.id,
+      })),
+    };
+  })
+);
+
 export const functionsLive = [
+  listServersLive,
   listSessionsLive,
   listLibrariesLive,
   listLibraryItemsLive,
