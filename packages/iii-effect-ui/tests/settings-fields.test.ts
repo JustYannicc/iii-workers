@@ -11,6 +11,7 @@ import {
   missingLabels,
   pointer,
   referenceState,
+  requiresReference,
   without,
 } from "../src/settings-fields.ts";
 
@@ -74,4 +75,18 @@ test("credential fields only show the storage location and link by worker", () =
     link,
     "#/worker/connect/connect-accounts?context=%7B%22worker%22%3A%22example%20%26%20more%22%7D"
   );
+});
+
+test("only entries that need a credential to be created require host setup", () => {
+  const key = { writeOnly: true };
+  const group = { properties: { key }, required: ["key"] };
+  assert.equal(requiresReference(group), true);
+  assert.equal(requiresReference({ properties: { key } }), false);
+  assert.equal(
+    requiresReference({ properties: { group }, required: ["group"] }),
+    true
+  );
+  assert.equal(requiresReference({ anyOf: [group, { type: "string" }] }), true);
+  assert.equal(requiresReference({ type: "array", items: group }), false);
+  assert.equal(isReference(group), false);
 });

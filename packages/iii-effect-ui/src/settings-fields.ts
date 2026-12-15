@@ -99,6 +99,22 @@ export const isReference = (schema: Document): boolean =>
       variants.some((item) => isReference(node(item)))
   );
 
+/** A draft cannot create a required credential. Existing groups still have editable siblings. */
+export const requiresReference = (schema: Document): boolean => {
+  if (isReference(schema)) {
+    return true;
+  }
+  const fields = node(schema.properties);
+  if (
+    choices(schema.required).some((key) => requiresReference(node(fields[key])))
+  ) {
+    return true;
+  }
+  return (
+    Array.isArray(schema.anyOf) && requiresReference(node(schema.anyOf[0]))
+  );
+};
+
 export const connectionsLink = (worker: string) =>
   `#/worker/connect/connect-accounts?context=${encodeURIComponent(JSON.stringify({ worker }))}`;
 
