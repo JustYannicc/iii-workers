@@ -595,23 +595,52 @@ const Status = ({
   );
 };
 
+// An error can open a section, but fixing it must not collapse the input under the cursor.
+const FormSection = ({
+  field,
+  keys,
+  title,
+  first,
+}: {
+  readonly field: Field;
+  readonly keys: readonly string[];
+  readonly title: string;
+  readonly first: boolean;
+}) => {
+  const panel = useRef<HTMLDetailsElement>(null);
+  const needsAttention = sectionNeedsAttention(
+    field.schema,
+    keys,
+    field.value,
+    field.errors
+  );
+  useEffect(() => {
+    if (needsAttention && panel.current) {
+      panel.current.open = true;
+    }
+  }, [needsAttention]);
+  return (
+    <details ref={panel} open={first}>
+      <summary>
+        <strong>{title}</strong>
+      </summary>
+      {group(field, keys)}
+    </details>
+  );
+};
+
 const formFields = (field: Field) => {
   const sections = sectionsOf(field.schema);
   return sections.length === 0
     ? group(field)
     : sections.map(({ title, keys }, index) => (
-        <details
+        <FormSection
           key={pointer(keys)}
-          open={
-            index === 0 ||
-            sectionNeedsAttention(field.schema, keys, field.value, field.errors)
-          }
-        >
-          <summary>
-            <strong>{title}</strong>
-          </summary>
-          {group(field, keys)}
-        </details>
+          title={title}
+          keys={keys}
+          first={index === 0}
+          field={field}
+        />
       ));
 };
 
