@@ -13,6 +13,10 @@ name: Land
 # A queue entry is a writer's comment naming the exact head (scripts/lander-decision.ts); a push
 # after it takes the pull request out of the queue.
 #
+# The proof runs main's ci.yml (`uses: ./` resolves to this workflow's own commit), never the pull
+# request's. A pull request that changes a workflow is not landed here at all: this job's token can
+# neither push nor merge one, so the lander says so and the maintainer merges it.
+#
 # The proof's checks are reported on the Land run, whose commit is main's tip: a red mark there
 # from a Land run is a queued pull request that failed, not main.
 on:

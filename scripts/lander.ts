@@ -35,9 +35,19 @@ const run = (command: string, args: readonly string[], cwd?: string): string =>
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 
-// Every git call runs with hooks off: a hook in the pull request's tree (core.hooksPath is a
-// path inside the working tree) would otherwise run its code with this job's token.
-const NO_HOOKS = ["-c", "core.hooksPath=/dev/null"] as const;
+// Every git call runs with hooks and filters off: a hook in the pull request's tree (core.hooksPath
+// is a path inside the working tree) would otherwise run its code with this job's token, and a
+// git-lfs filter would act on the pull request's .gitattributes.
+const NO_HOOKS = [
+  "-c",
+  "core.hooksPath=/dev/null",
+  "-c",
+  "filter.lfs.process=",
+  "-c",
+  "filter.lfs.smudge=",
+  "-c",
+  "filter.lfs.required=false",
+] as const;
 
 const git = (args: readonly string[], cwd?: string): string =>
   run("git", [...NO_HOOKS, ...args], cwd);
@@ -147,7 +157,21 @@ interface QueueEntry {
   readonly at: string;
 }
 
+/** When the label was last taken off: a queue comment from before that no longer counts. */
+const lastUnlabeled = (number: number): string =>
+  api([
+    "--paginate",
+    `repos/${repo()}/issues/${number}/events?per_page=100`,
+    "--jq",
+    `.[] | select(.event == "unlabeled" and .label.name == "${LABEL}") | .created_at`,
+  ])
+    .split("\n")
+    .filter((line) => line !== "")
+    .toSorted()
+    .at(-1) ?? "";
+
 const queueOf = (number: number): QueueEntry => {
+  const unlabeled = lastUnlabeled(number);
   const comments = api([
     "--paginate",
     `repos/${repo()}/issues/${number}/comments?per_page=100`,
@@ -165,7 +189,10 @@ const queueOf = (number: number): QueueEntry => {
       return { at: each.at, queued: { kind: "unknown" } };
     }
     if (head !== undefined && canWrite(permission)) {
-      return { at: each.at, queued: { by: each.by, head, kind: "by-writer" } };
+      // Taken out of the queue after this comment (bounced, cancelled): a new one queues it again.
+      return each.at < unlabeled
+        ? { at: each.at, queued: { kind: "stale" } }
+        : { at: each.at, queued: { by: each.by, head, kind: "by-writer" } };
     }
   }
   return { at: "", queued: { kind: "none" } };
@@ -175,7 +202,8 @@ type Rebased =
   | { readonly kind: "rebased"; readonly commit: string; readonly tree: string }
   | { readonly kind: "conflict"; readonly files: readonly string[] }
   | { readonly kind: "empty" }
-  | { readonly kind: "moved" };
+  | { readonly kind: "moved" }
+  | { readonly kind: "workflows"; readonly files: readonly string[] };
 
 /** The head rebased onto main's tip in a throwaway worktree, with hooks off. */
 const rebase = (number: number, head: string, base: string): Rebased => {
@@ -211,6 +239,21 @@ const rebase = (number: number, head: string, base: string): Rebased => {
       there(["rebase", "--abort"]);
       return { files, kind: "conflict" };
     }
+    // GitHub refuses a push or a merge that changes a workflow made with the token this job has,
+    // and a token that may is one whose pushes start workflows, the pull request's among them.
+    const workflows = there([
+      "diff",
+      "--name-only",
+      base,
+      "HEAD",
+      "--",
+      ".github/workflows",
+    ])
+      .split("\n")
+      .filter((file) => file !== "");
+    if (workflows.length > 0) {
+      return { files: workflows, kind: "workflows" };
+    }
     const commit = there(["rev-parse", "HEAD"]);
     const tree = there(["rev-parse", "HEAD^{tree}"]);
     return tree === there(["rev-parse", `${base}^{tree}`])
@@ -243,6 +286,13 @@ const prove = (number: number, head: string): boolean => {
     );
     return false;
   }
+  if (rebased.kind === "workflows") {
+    bounce(
+      number,
+      `it changes GitHub workflows (${rebased.files.map(quoted).join(", ")}), which the lander's token can neither push nor merge: the maintainer merges it`
+    );
+    return false;
+  }
   if (rebased.kind === "empty") {
     bounce(number, `every change of it is already on main's ${short(base)}`);
     return false;
@@ -267,10 +317,46 @@ const prove = (number: number, head: string): boolean => {
   return true;
 };
 
+/** Reads one queued pull request and proves it if it is ready; whether it went to CI. */
+const tryOne = (number: number, queued: Candidate["queued"]): boolean => {
+  const pull = decodePullRequest(
+    run("gh", [
+      "pr",
+      "view",
+      String(number),
+      "--json",
+      "headRefOid,isDraft,state,statusCheckRollup",
+    ])
+  );
+  const ready = readiness({
+    checks: pull.statusCheckRollup,
+    head: pull.headRefOid,
+    isDraft: pull.isDraft,
+    queued,
+  });
+  if (ready.kind === "bounce") {
+    bounce(number, ready.reason);
+    return false;
+  }
+  if (ready.kind === "wait") {
+    console.log(`#${number} waits: ${ready.reason}`);
+    return false;
+  }
+  return prove(number, pull.headRefOid);
+};
+
+const entryOf = (number: number): QueueEntry => {
+  try {
+    return queueOf(number);
+  } catch {
+    return { at: "", queued: { kind: "unknown" } };
+  }
+};
+
 const pick = (): void => {
   const queued = queueOrder(
     queuedNumbers().map((number) => {
-      const { at, queued: by } = queueOf(number);
+      const { at, queued: by } = entryOf(number);
       return { by, number, queuedAt: at };
     })
   );
@@ -279,27 +365,15 @@ const pick = (): void => {
     return;
   }
   for (const { by, number } of queued) {
-    const pull = decodePullRequest(
-      run("gh", [
-        "pr",
-        "view",
-        String(number),
-        "--json",
-        "headRefOid,isDraft,state,statusCheckRollup",
-      ])
-    );
-    const ready = readiness({
-      checks: pull.statusCheckRollup,
-      head: pull.headRefOid,
-      isDraft: pull.isDraft,
-      queued: by,
-    });
-    if (ready.kind === "bounce") {
-      bounce(number, ready.reason);
-    } else if (ready.kind === "wait") {
-      console.log(`#${number} waits: ${ready.reason}`);
-    } else if (prove(number, pull.headRefOid)) {
-      return;
+    // One pull request that fails in a way nobody foresaw must not hold up the rest of the queue.
+    try {
+      if (tryOne(number, by)) {
+        return;
+      }
+    } catch (error) {
+      console.log(
+        `#${number} is passed over this time: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`
+      );
     }
   }
   console.log("No queued pull request is ready yet.");
@@ -324,6 +398,29 @@ const decodeFinishPull = Schema.decodeUnknownSync(
   Schema.fromJsonString(FinishPull)
 );
 
+/**
+ * The commit a pull request merged as, or "" when it is not merged. Asked up to three times: once
+ * a merge answered with an error, this is how a merge that went through is still told apart.
+ */
+const mergedAs = (number: number, tries = 3): string => {
+  try {
+    return run("gh", [
+      "pr",
+      "view",
+      String(number),
+      "--json",
+      "state,mergeCommit",
+      "--jq",
+      'if .state == "MERGED" then .mergeCommit.oid else "" end',
+    ]);
+  } catch (error) {
+    if (tries <= 1) {
+      throw error;
+    }
+    return mergedAs(number, tries - 1);
+  }
+};
+
 /** Merges with GitHub's rebase, pinned to the proved head; the new tip of main, or the refusal. */
 const merge = (
   number: number,
@@ -345,15 +442,7 @@ const merge = (
     };
   } catch (error) {
     // GitHub can carry a merge out and still answer with an error: trust the pull request's state.
-    const state = run("gh", [
-      "pr",
-      "view",
-      String(number),
-      "--json",
-      "state,mergeCommit",
-      "--jq",
-      'if .state == "MERGED" then .mergeCommit.oid else "" end',
-    ]);
+    const state = mergedAs(number);
     return state === ""
       ? { refused: error instanceof Error ? error.message : String(error) }
       : { sha: state };
@@ -439,8 +528,15 @@ const finish = (): void => {
 
 /** Starts the lander again while pull requests are queued; one waiting run is all GitHub keeps. */
 const again = (): void => {
-  if (queuedNumbers().length > 0) {
-    attempt("gh", ["workflow", "run", "land.yml", "--ref", "main"]);
+  try {
+    if (queuedNumbers().length > 0) {
+      attempt("gh", ["workflow", "run", "land.yml", "--ref", "main"]);
+    }
+  } catch (error) {
+    // The schedule and the next CI run start the lander anyway.
+    console.log(
+      `Starting the lander again failed: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`
+    );
   }
 };
 

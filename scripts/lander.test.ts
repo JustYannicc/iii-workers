@@ -77,6 +77,15 @@ test("a head pushed after it was queued leaves the queue: an approval is for one
   );
 });
 
+test("a queue comment from before the label last came off no longer queues it", () => {
+  const stale = readiness(candidate({ queued: { kind: "stale" } }));
+  assert.equal(stale.kind, "bounce");
+  assert.match(
+    stale.kind === "bounce" ? stale.reason : "",
+    /no longer counts/u
+  );
+});
+
 test("when GitHub does not say who may write, it waits instead of bouncing", () => {
   assert.equal(
     readiness(candidate({ queued: { kind: "unknown" } })).kind,

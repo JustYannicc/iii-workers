@@ -67,6 +67,7 @@ export interface Candidate {
   readonly queued:
     | { readonly kind: "by-writer"; readonly head: string; readonly by: string }
     | { readonly kind: "none" }
+    | { readonly kind: "stale" }
     | { readonly kind: "unknown" };
 }
 
@@ -85,7 +86,13 @@ export const readiness = (candidate: Candidate): Readiness => {
   if (queued.kind === "none") {
     return {
       kind: "bounce",
-      reason: `it carries the ${quoted(LABEL)} label but no queue comment from someone who can write to this repository; \`pnpm land <number>\` queues it`,
+      reason: `it carries the ${quoted(LABEL)} label but no queue comment from someone who can write to this repository: a comment \`${queueComment("<head>")}\` from them, naming the head, queues it`,
+    };
+  }
+  if (queued.kind === "stale") {
+    return {
+      kind: "bounce",
+      reason: `its queue comment is older than the last time it left the queue, so it no longer counts: a new comment \`${queueComment("<head>")}\` from someone who can write queues it again`,
     };
   }
   if (queued.head !== candidate.head) {
