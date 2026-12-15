@@ -1,5 +1,5 @@
-/* The Sample Service page's layout. Every rule sits under the console's scope for this worker,
-   and colours, type and spacing come from the console's tokens. */
-[data-iii-ui="sample-service"] .sample-service-items {
-  padding: 8px 16px;
-}
+/* The page's own rules, after console-blocks' sheet; none yet: the blocks' class names lay it
+   out. A rule here sits under the console's scope for this worker, [data-iii-ui="sample-service"], and
+   takes colours, type and spacing from the console's tokens; one that should win over a block's
+   utility sits within the kit's Blocks as the kit's own do:
+   [data-iii-ui="sample-service"] [data-console-blocks] .mine. */

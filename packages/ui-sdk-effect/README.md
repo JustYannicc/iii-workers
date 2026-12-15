@@ -1,6 +1,6 @@
 # ui-sdk-effect
 
-[ui-sdk](https://github.com/vercel-labs/ui)'s components rendered by Effect UI (`effect/ui`, Effect's renderer in `effect` 4.2), through `@ui-sdk/effect`, for pages of ours that are not in iii's console. A page in iii's console draws with iii's console kit instead, as [`iii-effect-ui`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-ui) says.
+[ui-sdk](https://github.com/vercel-labs/ui)'s components rendered by Effect UI (`effect/ui`, Effect's renderer in `effect` 4.2), through `@ui-sdk/effect`, for pages of ours that are not in iii's console. A page in iii's console draws with Dashboard Blocks from `console-blocks` instead, as [`iii-effect-ui`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-ui) says.
 
 **This package is temporary.** ui-sdk ships adapters for React, Vue, Svelte, Solid and web components, but none for Effect UI yet. `@ui-sdk/effect` is an open proposal to ui-sdk, [vercel-labs/ui#1665](https://github.com/vercel-labs/ui/issues/1665), whose code is on the branch `effect-ui-adapter` of the fork [Saissaken/ui](https://github.com/Saissaken/ui). We did not write it and do not keep a version of our own. This package builds it from one commit of that branch. When ui-sdk releases an Effect adapter, pages switch to the published `@ui-sdk/effect` and this package is deleted.
 

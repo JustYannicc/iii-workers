@@ -12,6 +12,12 @@ export default defineConfig({
     // example's tests compare them with what the CLI does, so they stay byte for byte.
     "examples/shadcn-atoms/registry-source/**",
     "examples/shadcn-atoms/registry/r/**",
+    // console-blocks: the registry items as the shadcn CLI fetched them, and the declarations tsc
+    // writes for the generated blocks; its tests compare both byte for byte.
+    "packages/console-blocks/registry-source/**",
+    "packages/console-blocks/types/**",
+    // The licence notices as their authors wrote them, which the regeneration test compares.
+    "packages/console-blocks/regenerate/LICENSE.md",
     // ui-sdk's files as the pinned commit has them; packages/ui-sdk-effect's tests compare each
     // with that commit's blob, so they stay byte for byte.
     "packages/ui-sdk-effect/upstream/**",

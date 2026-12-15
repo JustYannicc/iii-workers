@@ -98,7 +98,7 @@ const landmines = {
 
 // Ultracite's optional presets, on (docs/iii-way.md has the table). anti-slop is bundled in
 // ultracite; gdp's plugin comes with @gdp-ts/core. React applies to the pages under `ui/` and to
-// iii-effect-ui's React side. Console pages use iii's console kit and its own `lintWorkerUi`.
+// iii-effect-ui's React side. Console pages are also linted by iii's own `lintWorkerUi` when they build.
 const off = {
   // Layout is oxfmt's; its autofix would reflow nearly every file.
   "anti-slop/require-readable-spacing": "off",
@@ -137,12 +137,16 @@ const countedOff = Object.entries(counted).flatMap(([rule, files]) =>
 export default defineConfig({
   env: core.env,
   extends: [core, gdp, antiSlop],
-  // The examples and packages/ui-sdk-effect install on their own (pnpm-workspace.yaml leaves them
-  // out), so their types are not here to lint against; each lints itself with its own config in CI.
+  // The examples, packages/ui-sdk-effect and console-blocks' regeneration install on their own
+  // (pnpm-workspace.yaml leaves them out), so their types are not here to lint against; each lints
+  // itself with its own config in CI.
   ignorePatterns: [
     ...core.ignorePatterns,
     "examples/**",
     "packages/ui-sdk-effect/**",
+    "packages/console-blocks/regenerate/**",
+    // Declarations tsc writes for console-blocks' generated files; a test keeps them current.
+    "packages/console-blocks/types/**",
   ],
   jsPlugins: [
     { name: "landmines", specifier: "@interfere/landmines" },

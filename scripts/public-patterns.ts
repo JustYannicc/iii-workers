@@ -277,16 +277,22 @@ export interface Source {
   readonly lines: readonly string[];
   /** A commit message or a pull request's title and description, not a file. */
   readonly text: boolean;
+  /**
+   * Words third-party code held to its source holds on its own, which trip a rule (public-files.ts,
+   * `ownWords`): taken out of each line before any rule reads the rest of it.
+   */
+  readonly own?: readonly string[];
 }
 
 /**
  * The lines of `source` that look private, as `name:line: (reasons) text`. A marker allows a line
  * of a file only; a title, a description or a commit message is reworded instead. The
  * attribution lines and the lines `isAllowed` names pass. A deny rule's exemptions leave a file
- * (named from the checkout root) alone, never a text.
+ * (named from the checkout root) alone, never a text. A file's `own` words are taken out of each
+ * line first, and every rule reads what is left.
  */
 export const flaggedLines = (
-  { name, lines, text }: Source,
+  { name, lines, own = [], text }: Source,
   extra: readonly Rule[] = [],
   isAllowed: (name: string, line: string) => boolean = () => false
 ): string[] => {
@@ -301,7 +307,11 @@ export const flaggedLines = (
     ) {
       return [];
     }
-    const why = problems(line, rules, { text });
+    let rest = line;
+    for (const word of own) {
+      rest = rest.replaceAll(word, "");
+    }
+    const why = problems(rest, rules, { text });
     return why.length === 0
       ? []
       : [`${name}:${index + 1}: (${why.join(", ")}) ${line.trim()}`];

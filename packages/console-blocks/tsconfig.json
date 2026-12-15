@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "module": "Preserve",
+    "moduleResolution": "Bundler"
+  },
+  // The generated files are shadcn's and Dashboard Blocks' code, written for TypeScript's
+  // defaults: tsconfig.generated.json checks them and writes types/, which this project and every
+  // page reads them through (package.json's exports).
+  "include": ["src", "tests"],
+  "exclude": ["src/generated", "tests/outside"]
+}

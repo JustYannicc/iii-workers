@@ -9,6 +9,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { Schema } from "effect";
 
 import { ADOPTABLE } from "./lint-counts-core.ts";
+import { isPinnedUpstream } from "./pinned-upstream.ts";
 
 /** `rule` and `file`, as one key. */
 const key = (rule: string, file: string) => `${rule}\u0000${file}`;
@@ -132,29 +133,48 @@ export const addedOffs = (
 
 const DISABLE =
   /oxlint-disable(?:-next-line|-line)?\s+(?<rules>[^\n]*?)(?:\s+--.*)?$/u;
-const HUNK = /^@@ -\d+(?:,\d+)? \+(?<start>\d+)(?:,\d+)? @@/u;
+const HUNK =
+  /^@@ -\d+(?:,(?<removed>\d+))? \+(?<start>\d+)(?:,(?<added>\d+))? @@/u;
 const BLESSABLE = ["landmines/", ...ADOPTABLE];
+
+/** The landmines and counted preset rules a line's `oxlint-disable` comment turns off. */
+const blessedIn = (text: string): string[] =>
+  (DISABLE.exec(text)?.groups?.rules ?? "")
+    .split(/[\s,]+/u)
+    .filter((rule) => BLESSABLE.some((prefix) => rule.startsWith(prefix)));
 
 /**
  * Lines a diff adds that turn a landmines rule or a counted preset's rule off in place
  * (`oxlint-disable`, `-next-line`, `-line`): the third way to bless a finding. Disables of other
- * rules, given with their reason, are the code's own business.
+ * rules, given with their reason, are the code's own business, and so are those of pinned
+ * upstream code (pinned-upstream.ts), which its authors wrote.
  */
 export const addedDisables = (diff: string): string[] => {
   const problems: string[] = [];
   let file = "";
   let line = 0;
+  // The lines left in the current hunk, by its header's counts: a line of code that reads as a
+  // header (`+++ b/…`) is still a line of the file it is in.
+  let removedLeft = 0;
+  let addedLeft = 0;
   for (const text of diff.split("\n")) {
-    if (text.startsWith("+++ ")) {
+    const inHunk = removedLeft > 0 || addedLeft > 0;
+    const hunk = inHunk ? null : HUNK.exec(text);
+    if (!inHunk && text.startsWith("+++ ")) {
       file = text.replace(/^\+\+\+ (?:b\/)?/u, "");
-    } else if (HUNK.test(text)) {
-      line = Number(HUNK.exec(text)?.groups?.start) - 1;
-    } else if (text.startsWith("+")) {
+    } else if (hunk) {
+      line = Number(hunk.groups?.start) - 1;
+      removedLeft = Number(hunk.groups?.removed ?? 1);
+      addedLeft = Number(hunk.groups?.added ?? 1);
+    } else if (inHunk && text.startsWith("-")) {
+      removedLeft -= 1;
+    } else if (inHunk && text.startsWith("+")) {
+      addedLeft -= 1;
       line += 1;
-      const rules = DISABLE.exec(text)?.groups?.rules ?? "";
-      const blessed = rules
-        .split(/[\s,]+/u)
-        .filter((rule) => BLESSABLE.some((prefix) => rule.startsWith(prefix)));
+      if (isPinnedUpstream(file)) {
+        continue;
+      }
+      const blessed = blessedIn(text);
       if (blessed.length > 0) {
         problems.push(
           `${file}:${line}: a comment turns ${blessed.join(", ")} off here and not at the merge base. Fix the finding instead of turning the rule off.`

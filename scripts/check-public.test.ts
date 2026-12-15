@@ -228,6 +228,30 @@ test("a marker allows a line of a file, never a line of a description or a commi
   );
 });
 
+test("a file's own words are taken out, and every rule reads the rest of the line", () => {
+  // Built, so this file holds no address for the check to find.
+  const own = ["amara", "acme.com"].join("@");
+  const other = ["ops", "acme.com"].join("@");
+  const host = `http://${["192", "168", "1", "20"].join(".")}:8080`;
+  const lines = [
+    `owner: "${own}",`,
+    `owner: "${own}", backup: "${other}",`,
+    `url: "${host}",`,
+    "name: plover-box",
+  ];
+  const name =
+    "packages/console-blocks/src/generated/dashboardblocks/forms.tsx";
+  const extra = [denyRule("plover-box")];
+  const flaggedAt = (words: readonly string[]) =>
+    flaggedLines({ lines, name, own: words, text: false }, extra).map(
+      (flag) => flag.split(":")[1]
+    );
+  assert.deepEqual(flaggedAt([]), ["1", "2", "3", "4"]);
+  // Its own address passes; another address beside it, a private address and the private list's
+  // word are still caught.
+  assert.deepEqual(flaggedAt([own]), ["2", "3", "4"]);
+});
+
 const exempted = [denyRule("/\\bplover\\b/i !workers/birds/** !docs/birds.md")];
 const ploverLine = ["The Plover is here."];
 

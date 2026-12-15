@@ -1,0 +1,4 @@
+/* `--color-card` is the kit's, declared within Blocks: this rule, outside it, gets no value. */
+[data-iii-ui="kit-variable"] .mine {
+  background: var(--color-card);
+}

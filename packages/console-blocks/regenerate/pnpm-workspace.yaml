@@ -1,0 +1,6 @@
+# This folder is a workspace of its own, outside the repository's: the shadcn CLI and what it
+# needs stay out of the repository's install. It writes ../src/generated and checks it.
+
+# Packages allowed to run install scripts.
+allowBuilds:
+  esbuild: true

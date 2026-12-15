@@ -149,6 +149,41 @@ test("an added comment that turns a landmines or a counted preset rule off fails
   ]);
 });
 
+test("a disable in pinned upstream code is its authors', not a blessing of ours", () => {
+  // Built, so this file's own diff adds no such comment for the check to find.
+  const directive = ["oxlint", "disable", "next", "line"].join("-");
+  const autofocusOff = `+// ${directive} jsx-a11y/no-autofocus`;
+  const diff = [
+    "+++ b/packages/console-blocks/src/generated/dashboardblocks/forms.tsx",
+    "@@ -0,0 +1,2 @@",
+    `${autofocusOff} -- the field replaces the button just pressed`,
+    "+<input autoFocus />",
+    "+++ b/packages/console-blocks/src/build.ts",
+    "@@ -0,0 +1 @@",
+    `${autofocusOff} -- ours`,
+  ].join("\n");
+  assert.deepEqual(addedDisables(diff), [
+    "packages/console-blocks/src/build.ts:1: a comment turns jsx-a11y/no-autofocus off here and not at the merge base. Fix the finding instead of turning the rule off.",
+  ]);
+});
+
+test("a line of code that reads as a file header stays in its own file", () => {
+  // Built, so this file's own diff adds no such comment for the check to find.
+  const directive = ["oxlint", "disable", "next", "line"].join("-");
+  const diff = [
+    "diff --git a/x.test.ts b/x.test.ts",
+    "--- a/x.test.ts",
+    "+++ b/x.test.ts",
+    "@@ -0,0 +1,3 @@",
+    "+++ b/packages/console-blocks/src/generated/x.tsx",
+    `+// ${directive} landmines/no-test-doubles -- hidden`,
+    '+Reflect.set(globalThis, "x", 1);',
+  ].join("\n");
+  assert.deepEqual(addedDisables(diff), [
+    "x.test.ts:2: a comment turns landmines/no-test-doubles off here and not at the merge base. Fix the finding instead of turning the rule off.",
+  ]);
+});
+
 // A repository whose main counts two findings in a.ts; a branch raises b.ts's count, and main,
 // after the branch left it, raises a.ts's. The branch is blamed for b.ts only.
 const repository = mkdtempSync(path.join(tmpdir(), "lint-since-"));
