@@ -132,11 +132,21 @@ const pathCovers = (cookiePath: string, pagePath: string) =>
   pagePath === cookiePath ||
   pagePath.startsWith(cookiePath.endsWith("/") ? cookiePath : `${cookiePath}/`);
 
+/** Origins include their scheme, host and port; malformed stored keys are never trusted. */
+const sameOrigin = (actual: string, expected: string): boolean => {
+  try {
+    return new URL(actual).origin === expected;
+  } catch {
+    return false;
+  }
+};
+
 /** Puts the saved session into a fresh tab: cookies first, then each origin's two stores. */
 export const restore = <E, R>(
   tab: Tab,
   saved: Saved,
-  take: Effect.Effect<void, E, R>
+  take: Effect.Effect<void, E, R>,
+  site: string
 ) =>
   Effect.gen(function* put() {
     yield* tab.setCookies(saved.cookies);
@@ -153,6 +163,14 @@ export const restore = <E, R>(
       }
       yield* take;
       yield* tab.go(`${origin}/`);
+      const landed = yield* tab.probe({});
+      if (!sameOrigin(landed.origin, origin)) {
+        return yield* new NotAllowed({
+          reason:
+            "restoring the session stopped: the page went to another origin",
+          site,
+        });
+      }
       yield* tab.setStorage("local", local);
       yield* tab.setStorage("session", tabOnly);
     }

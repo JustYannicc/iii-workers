@@ -39,6 +39,8 @@ export interface StandIn {
   readonly requests: string[];
   /** Where `/api/tickets/away.pdf` sends a caller: a file on another host. */
   readonly away: Away;
+  /** Where the home page redirects, when a test needs a real cross-origin navigation. */
+  readonly redirectHome: Away;
   /** Told of each request as it arrives, before it is answered; undefined to stop. */
   readonly onRequest: (hook: ((request: string) => void) | undefined) => void;
   readonly close: () => Promise<void>;
@@ -127,6 +129,7 @@ export const startStandIn = async (
   };
   const requests: string[] = [];
   const away: Away = { to: undefined };
+  const redirectHome: Away = { to: undefined };
   let heard: ((request: string) => void) | undefined;
   const cart = [
     { name: "Milk", price: "1.60" },
@@ -436,6 +439,10 @@ export const startStandIn = async (
     [
       "GET /",
       (req, res) => {
+        if (redirectHome.to !== undefined) {
+          redirect(res, redirectHome.to);
+          return;
+        }
         // Signed out, the home page carries a sign-in box in its header, as many shops do.
         const box = signedIn(req)
           ? ""
@@ -641,6 +648,7 @@ export const startStandIn = async (
       await closed;
     },
     away,
+    redirectHome,
     mode,
     onRequest: (hook) => {
       heard = hook;

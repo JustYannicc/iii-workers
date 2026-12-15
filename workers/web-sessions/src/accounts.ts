@@ -43,7 +43,7 @@ export const asAccount = <A, E, R>(
       });
       const take = pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs);
       yield* boundTo(site, rec.account, saved);
-      yield* restore(tab, saved, take);
+      yield* restore(tab, saved, take, site.id);
       const result = yield* Effect.exit(use(tab));
       // Saved whether the work succeeded or not (a site that rotated its token during the run has
       // spent the old one), except when it ended needing a person, after a write's commit too:
@@ -84,6 +84,28 @@ const saving = (key: string): Semaphore.Semaphore => {
   return held;
 };
 
+/** Reads and writes one account's session under its lock, rebasing any captured changes. */
+const save = (
+  site: Site,
+  account: string,
+  before: Saved,
+  after: Saved,
+  fresh: boolean
+) =>
+  Effect.gen(function* persist() {
+    const sessions = yield* Sessions;
+    const stored = yield* sessions.read(site.id, account);
+    yield* sessions.write(
+      site.id,
+      account,
+      Option.match(stored, {
+        onNone: () => after,
+        onSome: (latest) => rebased(latest, before, after),
+      }),
+      fresh && Option.isNone(stored) ? { fresh: true } : undefined
+    );
+  }).pipe(Semaphore.withPermit(saving(`${site.id}/${account}`)));
+
 /**
  * Saves what a call changed in a session onto what is stored now (see `rebased`): calls that
  * overlap each other or a renewal do not write their old snapshots over newer sessions.
@@ -93,19 +115,15 @@ export const saveChanges = (
   account: string,
   before: Saved,
   after: Saved
-) =>
-  Effect.gen(function* save() {
-    const sessions = yield* Sessions;
-    const stored = yield* sessions.read(site.id, account);
-    yield* sessions.write(
-      site.id,
-      account,
-      Option.match(stored, {
-        onNone: () => after,
-        onSome: (latest) => rebased(latest, before, after),
-      })
-    );
-  }).pipe(Semaphore.withPermit(saving(`${site.id}/${account}`)));
+) => save(site, account, before, after, false);
+
+/** Saves a sign-in onto the latest session, keeping concurrent origin and cookie changes. */
+export const saveSignIn = (
+  site: Site,
+  account: string,
+  before: Saved,
+  after: Saved
+) => save(site, account, before, after, true);
 
 /** Signs in from the vault in a tab of its own and saves the session. */
 export const renew = (site: Site, rec: Account, turn: Turn) =>
@@ -127,6 +145,7 @@ export const renew = (site: Site, rec: Account, turn: Turn) =>
     if (Option.exists(stored, (s) => strayHosts(site, s).length > 0)) {
       return yield* needsPerson(site, rec.account, "sign_in_failed");
     }
+    const before = Option.getOrElse(stored, () => empty);
     const base = signInBase(site, Option.getOrUndefined(stored), empty);
     const saved = yield* Effect.scoped(
       Effect.gen(function* signIn() {
@@ -146,7 +165,7 @@ export const renew = (site: Site, rec: Account, turn: Turn) =>
         return signedInHere(site, base, captured);
       })
     );
-    yield* sessions.write(site.id, rec.account, saved, { fresh: true });
+    yield* saveSignIn(site, rec.account, before, saved);
     forgetTokens(site.id, rec.account);
     yield* markConnected(rec);
     return saved;

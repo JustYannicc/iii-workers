@@ -14,7 +14,7 @@ import {
   siteOf,
   turnOf,
 } from "./account-of.ts";
-import { asAccount, renew } from "./accounts.ts";
+import { asAccount, renew, saveSignIn } from "./accounts.ts";
 import { freshUntil } from "./auth.ts";
 import { BrowserFailed } from "./browser.ts";
 import {
@@ -58,7 +58,6 @@ import { settings } from "./settings.ts";
 import { waitsForPerson } from "./sign-in-ready.ts";
 import { isSignedIn, signInPage } from "./signing.ts";
 import { Sessions } from "./store.ts";
-import type { Saved } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
 
 /** What a failure says, without anything it carries beyond its tag and message. */
@@ -300,15 +299,9 @@ const byPerson = (
       }
       const sessions = yield* Sessions;
       // A site whose origins sign in on their own keeps the others' sessions beside this one.
-      const base = signInBase(
-        site,
-        Option.getOrUndefined(
-          yield* sessions
-            .read(site.id, rec.account)
-            .pipe(Effect.orElseSucceed(() => Option.none<Saved>()))
-        ),
-        empty
-      );
+      const stored = yield* sessions.read(site.id, rec.account);
+      const before = Option.getOrElse(stored, () => empty);
+      const base = signInBase(site, Option.getOrUndefined(stored), empty);
       const captured = yield* capture(
         tab,
         base,
@@ -317,7 +310,7 @@ const byPerson = (
         pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs)
       );
       const saved = signedInHere(site, base, captured);
-      yield* sessions.write(site.id, rec.account, saved, { fresh: true });
+      yield* saveSignIn(site, rec.account, before, saved);
       forgetTokens(site.id, rec.account);
       return yield* markConnected(rec);
     })
