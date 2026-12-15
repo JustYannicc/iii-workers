@@ -1,5 +1,4 @@
 {
-  "agent-guard": ["deny", "readOnlyOnly"],
   "anki": [
     "checkEveryMinutes",
     "maxFileMegabytes",
