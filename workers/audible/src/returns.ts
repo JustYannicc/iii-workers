@@ -5,7 +5,9 @@
 // of exactly those facts, then builds its write with the kit's approvedWrite from that proof and
 // from its own arguments: web-sessions reads both previews again and clicks confirm only if the
 // pages show exactly what the person approved (NotAsAgreed otherwise, with nothing clicked).
-// web-sessions cannot know that a person approved: that check is this worker's.
+// web-sessions cannot know that a person approved: that check is this worker's. Each call goes to
+// the website of the marketplace it names (us unless given), and an approved return runs only on
+// the website it was approved for.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
@@ -27,8 +29,8 @@ import {
   PURCHASE,
   REFUND,
   returnSteps,
-  servedOnTheWeb,
-  websiteOf,
+  onWebsite,
+  websiteNow,
 } from "./web.ts";
 
 /** Text compared as a person reads it: case and spacing aside. */
@@ -39,10 +41,10 @@ const unexpected = (reason: string) =>
   new UnexpectedAnswer({ reason, service: service.id });
 
 /**
- * The marketplace asked (the one served on the web unless given), its website, and the account's
- * name, which names its web account too: a person signs the web account in on Connect's page under
- * the name of its Audible account. A marketplace the worker does not serve on the web is
- * UnknownSite. A write binds to the account by name, so both calls of a return use this one.
+ * The marketplace asked (us unless given), the website, and the account's name, which names its
+ * web account too: a person signs the web account in on Connect's page under the name of its
+ * Audible account, on each marketplace's website they use. A write binds to the account by name,
+ * so both calls of a return use this one.
  */
 const websiteFor = (
   account: string | undefined,
@@ -50,9 +52,9 @@ const websiteFor = (
 ) =>
   Effect.gen(function* finding() {
     const found = yield* service.find(account);
-    const store = marketplace ?? servedOnTheWeb();
+    const store = marketplace ?? "us";
     yield* note({ store });
-    return { name: found.account, site: yield* websiteOf(store), store };
+    return { name: found.account, site: yield* websiteNow(), store };
   });
 
 /** One result of a run, in the shape the steps read it. */
@@ -80,6 +82,7 @@ const Refund = Schema.Struct({
 interface Return {
   readonly account: string;
   readonly asin: string;
+  readonly marketplace?: Marketplace | undefined;
   readonly paid: string;
   readonly reason: Reason;
   readonly refund: { readonly amount: string; readonly currency: string };
@@ -87,8 +90,16 @@ interface Return {
 }
 
 /** The line the person approves. */
-const lineOf = ({ account, asin, paid, reason, refund, title }: Return) =>
-  `Return "${title}" (${asin}) to Audible from ${accountWords(account)}: it leaves the library, and ${refund.amount} ${refund.currency} comes back (paid: ${paid}; reason: ${REASONS[reason]})`;
+const lineOf = ({
+  account,
+  asin,
+  marketplace,
+  paid,
+  reason,
+  refund,
+  title,
+}: Return) =>
+  `Return "${title}" (${asin}) to Audible (${marketplace ?? "us"}) from ${accountWords(account)}: it leaves the library, and ${refund.amount} ${refund.currency} comes back (paid: ${paid}; reason: ${REASONS[reason]})`;
 
 export const describeReturnLive = implementDescription(describeReturn, lineOf);
 
@@ -96,8 +107,13 @@ export const describeReturnLive = implementDescription(describeReturn, lineOf);
  * The words of the write, the same in the preview and the return. They name only what both calls
  * know before reading a page: the facts the person approves are bound by the previews instead.
  */
-const wordsOf = (asin: string, name: string, reason: Reason) =>
-  `Return ${asin} to Audible from account ${name} (reason: ${REASONS[reason]})`;
+const wordsOf = (
+  asin: string,
+  name: string,
+  marketplace: Marketplace,
+  reason: Reason
+) =>
+  `Return ${asin} to Audible (${marketplace}) from account ${name} (reason: ${REASONS[reason]})`;
 
 export const previewReturnLive = implement(
   previewReturn,
@@ -107,8 +123,9 @@ export const previewReturnLive = implement(
       const { name, site, store } = yield* websiteFor(account, marketplace);
       const answer = yield* site.run({
         account: name,
-        intent: { write: wordsOf(asin, name, reason) },
+        intent: { write: wordsOf(asin, name, store, reason) },
         steps: returnSteps(asin, reason),
+        ...onWebsite(store),
       });
       if (answer.stopped !== "preview") {
         return yield* unexpected(
@@ -166,16 +183,19 @@ export const returnBookLive = implement(returnBook, (input) =>
       account,
       shows: { [PURCHASE]: { paid, title }, [REFUND]: refund },
       steps,
-      write: wordsOf(asin, account, reason),
+      write: wordsOf(asin, account, store, reason),
+      ...onWebsite(store),
     });
-    const { message } = yield* site.run({ account, intent, steps }).pipe(
-      Effect.flatMap((answer) =>
-        resultOf(Confirmation, answer.results.confirmation, "a confirmation")
-      ),
-      Effect.catchTag("MaybeDone", (maybe) =>
-        settled(maybe, account, store, asin)
-      )
-    );
+    const { message } = yield* site
+      .run({ account, intent, steps, ...onWebsite(store) })
+      .pipe(
+        Effect.flatMap((answer) =>
+          resultOf(Confirmation, answer.results.confirmation, "a confirmation")
+        ),
+        Effect.catchTag("MaybeDone", (maybe) =>
+          settled(maybe, account, store, asin)
+        )
+      );
     // Audible's confirmation should name what comes back; say so when it names something else.
     const confirmed =
       message !== "" && same(message).includes(same(refund.amount));
@@ -201,6 +221,7 @@ export const getCreditsLive = implement(
         account: name,
         intent: "read",
         steps: creditSteps,
+        ...onWebsite(store),
       });
       const { balance } = yield* resultOf(
         Balance,
