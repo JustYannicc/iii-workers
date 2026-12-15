@@ -797,7 +797,7 @@ const untilStopped =
       );
     });
 
-test("10b. a try whose start used up its lease does not run past it", async () => {
+test("10b. a try whose start used up its lease does not run, and is not counted", async () => {
   const state = memoryState();
   const ledger = newLedger();
   const clock = await virtualClock();
@@ -833,13 +833,19 @@ test("10b. a try whose start used up its lease does not run past it", async () =
     // Two thirds of the lease go by before the write lands.
     await clock.adjust("200 millis");
     await Effect.runPromise(Deferred.succeed(landed, true));
-    await clock.stepUntil("the first try took its lease and gave it up", () => {
+    await clock.stepUntil("the try gave its lease up to be tried again", () => {
       const record = stored(state, "flow.mail", "s");
-      return Number(record?.attempts) >= 1 && record?.lease === undefined;
+      return record?.lease === undefined && record?.retryAt !== undefined;
     });
     assert.equal(seen.running, false, "the try is not running");
     // A third of the lease was left when the write landed: too little to start on.
     assert.equal(seen.stoppedAt, 0, "the try never started");
+    // It did nothing, so it is not one of the stage's tries.
+    assert.equal(
+      stored(state, "flow.mail", "s")?.attempts,
+      0,
+      "a try that never started is not counted"
+    );
   } finally {
     await app.close();
     await clock.close();

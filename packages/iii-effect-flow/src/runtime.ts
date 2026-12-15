@@ -115,7 +115,22 @@ export const unserved = (
 /** Work stopped because its lease could not be renewed: another process may take it over now. */
 export class LeaseLostError extends Error {
   override readonly name = "LeaseLostError";
+  /** The work never started: its lease was written too late to leave enough of it. */
+  readonly notStarted: boolean;
+  constructor(message: string, notStarted = false) {
+    super(message);
+    this.notStarted = notStarted;
+  }
 }
+
+/** Whether a failure is work that never started, which did nothing and so is not a try. */
+export const neverStarted = (cause: Cause.Cause<unknown>) =>
+  cause.reasons.some(
+    (reason) =>
+      reason._tag === "Fail" &&
+      reason.error instanceof LeaseLostError &&
+      reason.error.notStarted
+  );
 
 /**
  * Run `work` while renewing its lease every third of `leaseMillis`. A lease held by work that still
@@ -124,8 +139,10 @@ export class LeaseLostError extends Error {
  * third of `leaseMillis` before the lease runs out unrenewed (the state worker or the engine away):
  * another process may take the work over then, and two must not run it. That stop is a time, read
  * off the clock before every step, not a count of renewals: a slow start, a slow renewal or a timer
- * that fires late cannot carry the work past it, so only the one timer set for it can be late. The
- * work has stopped, its finalizers run, when this fails.
+ * that fires late cannot carry the work past it: the watch wakes at most halfway to it, and a renewal
+ * still unanswered at it counts as failed. The work's fiber has ended when this fails, its finalizers
+ * and any uninterruptible part run to their end, however long that takes; what they reach outside
+ * this process is kept from happening twice only by an idempotency key or a fencing token.
  */
 export const whileHeld = <A, E, R2, D, R>(
   rt: Runtime<D, R>,
@@ -174,17 +191,25 @@ export const whileHeld = <A, E, R2, D, R>(
       }
     }
   );
-  return Effect.gen(function* holding() {
-    if ((yield* Clock.currentTimeMillis) >= stopAt()) {
-      return yield* lost("not started: too little of its lease was left");
-    }
-    const running = yield* Effect.forkChild(work);
-    // Stopped work is waited for: its lease is not given up while its code still runs.
-    return yield* Fiber.join(running).pipe(
-      Effect.raceFirst(watch),
-      Effect.onError(() => Fiber.interrupt(running))
-    );
-  });
+  // Masked from the fork until the stop is in place, so an interruption in between cannot leave the
+  // work running past this; `forkChild` still forks it interruptible (its default).
+  return Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* holding() {
+      if ((yield* Clock.currentTimeMillis) >= stopAt()) {
+        return yield* Effect.fail(
+          new LeaseLostError(
+            `${rt.id}: not started: too little of its lease was left`,
+            true
+          )
+        );
+      }
+      const running = yield* Effect.forkChild(work);
+      // Stopped work is waited for: its lease is not given up while its code still runs.
+      return yield* restore(
+        Fiber.join(running).pipe(Effect.raceFirst(watch))
+      ).pipe(Effect.onError(() => Fiber.interrupt(running)));
+    })
+  );
 };
 
 export const same = (record: Stored) => (other: Stored) =>
