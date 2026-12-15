@@ -15,6 +15,9 @@ export default defineConfig({
     // ui-sdk's files as the pinned commit has them; packages/ui-sdk-effect's tests compare each
     // with that commit's blob, so they stay byte for byte.
     "packages/ui-sdk-effect/upstream/**",
+    // Written by packages/service-logos/scripts/generate.ts; a test keeps it equal to what the
+    // script renders, so the formatter leaves it as written.
+    "packages/service-logos/src/icons.ts",
     // One file per worker, written by scripts/on-behalf-baseline.ts in one order, one entry per line
     // and one exit per line, so a change shows only the entries it touches and a reviewer reads
     // each exit whole; folding a short list onto one line would churn every run.
