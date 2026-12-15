@@ -1,0 +1,6 @@
+@import "./more.css";
+
+/* The page's own rule, after its import and the kit's sheet. */
+[data-iii-ui="imports"] .imports-own {
+  color: var(--color-ink);
+}

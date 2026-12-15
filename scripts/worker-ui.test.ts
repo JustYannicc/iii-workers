@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { foreignIds } from "./worker-ui.ts";
+import { foreignIds, pageBuildProblems } from "./worker-ui.ts";
 
 test("a page's own ids and its browser handlers pass; another worker's id is named, a mention in a sentence is not", () => {
   const bundle = `
@@ -28,4 +28,140 @@ test("an id with capitals after its namespace is caught; one built while the pag
     ),
     []
   );
+});
+
+test("a page on console-blocks builds with the kit; one on buildWorkerUi lints strictly with nothing off", () => {
+  const kit =
+    'import { buildConsoleBlocksPage } from "console-blocks/build";\nawait buildConsoleBlocksPage({ root, scope: "x" });';
+  const plain =
+    'import { buildWorkerUi } from "@iii-dev/console-ui/build-worker-ui";\nawait buildWorkerUi({ lint: { strict: true }, root, scope: "x" });';
+  const blocks =
+    'import { Blocks } from "console-blocks/react";\nimport { Button } from "console-blocks/ui/button";\nexport const Page = () => <Blocks><Button /></Blocks>;';
+  assert.deepEqual(pageBuildProblems(kit, [blocks]), []);
+  assert.deepEqual(
+    pageBuildProblems(plain, ['import { Button } from "@iii-dev/console-ui";']),
+    []
+  );
+  assert.match(
+    pageBuildProblems(plain, [blocks]).join(""),
+    /does not build with it/u
+  );
+  const loose = plain.replace(
+    "{ strict: true }",
+    '{ strict: true, disable: ["tailwind-in-worker"] }'
+  );
+  assert.match(
+    pageBuildProblems(loose, []).join(""),
+    /less than `lint: \{ strict: true \}`/u
+  );
+  // iii's checks of the sheet stay as iii sets them.
+  for (const option of [
+    'allowUnscopedSelectors: ["body"]',
+    'keyframePrefixes: ["spin"]',
+    "strictTokens: false",
+  ]) {
+    const loosened = plain.replace("root,", `root, ${option},`);
+    assert.match(
+      pageBuildProblems(loosened, []).join(""),
+      /loosens iii's checks/u,
+      option
+    );
+  }
+  assert.deepEqual(
+    pageBuildProblems(plain.replace("root,", "root, strictTokens: true,"), []),
+    []
+  );
+  // Written as a shorthand property, an option counts the same.
+  for (const [option, problem] of [
+    ["allowUnscopedSelectors", /loosens iii's checks/u],
+    ["strictTokens", /loosens iii's checks/u],
+  ] as const) {
+    const shorthand = `const ${option} = undefined;\n${plain.replace("root,", `root, ${option},`)}`;
+    assert.match(pageBuildProblems(shorthand, []).join(""), problem, option);
+  }
+  const disableShorthand = plain.replace(
+    "{ strict: true }",
+    "{ strict: true, disable }"
+  );
+  assert.match(
+    pageBuildProblems(disableShorthand, []).join(""),
+    /less than `lint: \{ strict: true \}`/u
+  );
+  // `//` inside a string is no comment, so what follows it on the line is still read.
+  const slashes = plain.replace(
+    "root,",
+    'root, define: { A: "a//" }, strictTokens: false,'
+  );
+  assert.match(
+    pageBuildProblems(slashes, []).join(""),
+    /loosens iii's checks/u
+  );
+  // A <Blocks> in a page's comment draws nothing.
+  assert.match(
+    pageBuildProblems(kit, [
+      'import { Blocks } from "console-blocks/react";\nimport { Button } from "console-blocks/ui/button";\n// <Blocks> goes here later\nexport const Page = () => <Button />;',
+    ]).join(""),
+    /renders no <Blocks>/u
+  );
+  // A comment is still left out, a rule quoted in one counting for nothing.
+  assert.deepEqual(
+    pageBuildProblems(`// strictTokens: false\n${plain}`, []),
+    []
+  );
+  // A script that builds with neither runs none of iii's checks, whatever it says.
+  assert.match(
+    pageBuildProblems(
+      'import { build } from "esbuild";\nconst options = { lint: { strict: true } };\nawait build({ entryPoints: ["page.tsx"] });',
+      []
+    ).join(""),
+    /calls neither/u
+  );
+});
+
+test("a page on the kit draws inside <Blocks>, and the rule reads lint options as written", () => {
+  const kit =
+    'import { buildConsoleBlocksPage } from "console-blocks/build";\nawait buildConsoleBlocksPage({ root, scope: "x" });';
+  const plain =
+    'import { buildWorkerUi } from "@iii-dev/console-ui/build-worker-ui";\nawait buildWorkerUi({ lint: { strict: true }, root, scope: "x" });';
+  const blocks =
+    'import { Blocks } from "console-blocks/react";\nimport { Button } from "console-blocks/ui/button";\nexport const Page = () => <Blocks><Button /></Blocks>;';
+  const bare = 'import { Button } from "console-blocks/ui/button";';
+  // Blocks drawn outside <Blocks> get none of the kit's rules.
+  assert.match(pageBuildProblems(kit, [bare]).join(""), /renders no <Blocks>/u);
+  // A page of iii's own components does not build on the kit.
+  assert.match(
+    pageBuildProblems(kit, [
+      'import { Button } from "@iii-dev/console-ui";',
+    ]).join(""),
+    /draws no block/u
+  );
+  // A page on the kit builds with it alone.
+  const both = `${kit}\nawait buildWorkerUi({ lint: false, root, scope: "x" });`;
+  assert.match(
+    pageBuildProblems(both, [blocks]).join(""),
+    /build with it alone/u
+  );
+  // A side-effect import of the kit counts as drawing with it.
+  assert.match(
+    pageBuildProblems(plain, ['import "console-blocks/ui/button";']).join(""),
+    /does not build with it alone/u
+  );
+  // `allow` beside `strict`, in either order, is strict; a rule in a comment, `strict` in
+  // another object, or lint turned off is not.
+  const allowAfter = plain.replace(
+    "{ strict: true }",
+    '{ strict: true, allow: { radius: ["8px"] } }'
+  );
+  const allowBefore = plain.replace(
+    "{ strict: true }",
+    '{ allow: { radius: ["8px"] }, strict: true }'
+  );
+  assert.deepEqual(pageBuildProblems(allowAfter, []), []);
+  assert.deepEqual(pageBuildProblems(allowBefore, []), []);
+  const commented =
+    '// lint: { strict: true }\nawait buildWorkerUi({ lint: false, root, scope: "x" });';
+  assert.match(pageBuildProblems(commented, []).join(""), /less than/u);
+  const elsewhere =
+    'await buildWorkerUi({ lint: {}, root, scope: "x", other: { strict: true } });';
+  assert.match(pageBuildProblems(elsewhere, []).join(""), /less than/u);
 });

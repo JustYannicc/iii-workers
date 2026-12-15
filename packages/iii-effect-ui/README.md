@@ -1,16 +1,16 @@
 # iii-effect-ui
 
-A worker's page in iii's console, written in Effect. The page is drawn with iii's own components (`@iii-dev/console-ui`), so it looks and behaves like every other page in the console. Its state, reads and calls are Effect atoms (`effect/reactivity`, with `@effect/atom-react`), and it calls its worker's functions with the worker's own contracts, typed failures included.
+A worker's page in iii's console, written in Effect. The page sits in iii's own frame (`@iii-dev/console-ui`) and is drawn inside it with Dashboard Blocks from [`console-blocks`](https://github.com/JustYannicc/iii-workers/tree/main/packages/console-blocks), themed by the console's tokens, so it looks and behaves like a page of the console. Its state, reads and calls are Effect atoms (`effect/reactivity`, with `@effect/atom-react`), and it calls its worker's functions with the worker's own contracts, typed failures included.
 
 ## A page in four files
 
 ```text
 workers/<name>/
   src/index.ts        consolePage(new URL("../ui/dist/", import.meta.url)) beside serve(...)
-  ui/build.mjs        buildWorkerUi({ lint: { strict: true }, root, scope: "<name>" })
+  ui/build.mjs        buildConsoleBlocksPage({ root, scope: "<name>" })  (console-blocks/build)
   ui/page.tsx         setup(host): host.pages.register({ render: … <ConsolePage host={host}> … })
   ui/src/state.ts     the atoms: no React, so tests read them directly
-  ui/src/page.tsx     iii's components, driven by the atoms
+  ui/src/page.tsx     iii's frame and Dashboard Blocks, driven by the atoms
 ```
 
 `workers/greeter/ui` is the complete example, and `pnpm new-worker` copies it.
@@ -62,7 +62,7 @@ const [removing, removeOne] = useAtom(removeAccount);
 
 `const [value, set] = useAtom(atom)` hands over a value and its change, which a component takes under whatever names it uses: iii's `Input` and `Select` take `value={value} onChange={set}`. A component that reports a DOM event instead of a value reads it in the handler: `onChange={(event) => set(event.target.checked)}`. Nothing here wraps a component, so a new one costs nothing to use.
 
-A page in iii's console draws with iii's console kit (`@iii-dev/console-ui`, no Tailwind) and reads and calls its worker with `query` and `action`, as above. shadcn's components are for pages outside the console and for apps of one's own, where the same atoms drive them. [`examples/shadcn-atoms`](https://github.com/JustYannicc/iii-workers/tree/main/examples/shadcn-atoms) proves that on shadcn's Select, Switch, Dialog, Input and Calendar as the shadcn CLI writes them (`base-nova`, on Base UI): `value`/`onValueChange`, `checked`/`onCheckedChange`, `open`/`onOpenChange` and `selected`/`onSelect` take the pair as it is, and Input's `onChange` reads `event.target.value`. A form there validates with the same Schema a contract uses: `Schema.toStandardSchemaV1(schema)` goes into react-hook-form's `standardSchemaResolver`, or any library that takes a Standard Schema. It also holds an example of a shadcn registry item, `async-result` (a `query` atom's `AsyncResult` through shadcn's Skeleton and Alert), which is not published.
+A page in iii's console draws with shadcn's components and Dashboard Blocks from `console-blocks`, inside iii's frame, and reads and calls its worker with `query` and `action`, as above: `open={v} onOpenChange={set}` drives greeter's sheet. Outside the console, the same atoms drive shadcn's components in apps of one's own. [`examples/shadcn-atoms`](https://github.com/JustYannicc/iii-workers/tree/main/examples/shadcn-atoms) proves that on shadcn's Select, Switch, Dialog, Input and Calendar as the shadcn CLI writes them (`base-nova`, on Base UI): `value`/`onValueChange`, `checked`/`onCheckedChange`, `open`/`onOpenChange` and `selected`/`onSelect` take the pair as it is, and Input's `onChange` reads `event.target.value`. A form there validates with the same Schema a contract uses: `Schema.toStandardSchemaV1(schema)` goes into react-hook-form's `standardSchemaResolver`, or any library that takes a Standard Schema. It also holds an example of a shadcn registry item, `async-result` (a `query` atom's `AsyncResult` through shadcn's Skeleton and Alert), which is not published.
 
 A page outside the console that renders with Effect UI (`effect/ui`) rather than React uses ui-sdk's headless components through [`packages/ui-sdk-effect`](https://github.com/JustYannicc/iii-workers/tree/main/packages/ui-sdk-effect). It builds `@ui-sdk/effect`, an adapter proposed to ui-sdk and not yet released, from one pinned commit, until ui-sdk releases its own. A component's value comes from an atom shared with `UiAtom.share` and read in the component's `reads`, and its change event writes the atom back. Its example drives a Switch and a Select that way.
 

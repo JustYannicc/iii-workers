@@ -1,0 +1,43 @@
+import type { ComponentProps, ReactNode } from 'react';
+declare function BigQueryLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function MicrosoftTeamsLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function PagerDutyLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function GmailLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function GoogleDriveLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function GoogleLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function XLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function GitHubLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function SlackLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function LinearLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function NotionLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function SentryLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function StripeLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function XeroLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function QuickBooksLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function GoogleCalendarLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function OpenAILogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function AnthropicLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function GeminiLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function XAILogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function DeepSeekLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function QwenLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function MistralLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function MetaLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function MoonshotLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function BedrockLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function VertexAILogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function AzureLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function GroqLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function TogetherLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function FireworksLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function DeepInfraLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function CerebrasLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function LinkedInLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+declare function TikTokLogo({ className, ...props }: ComponentProps<'svg'>): import("react").JSX.Element;
+/** A service's logo in a bordered square, as a list row or a panel shows it. */
+declare function LogoTile({ logo, size, }: {
+    logo: ReactNode;
+    /** `xs` for a row of them in a table cell, such as the providers serving a model. */
+    size?: 'lg' | 'sm' | 'xs';
+}): import("react").JSX.Element;
+export { AnthropicLogo, AzureLogo, BedrockLogo, BigQueryLogo, CerebrasLogo, DeepInfraLogo, DeepSeekLogo, FireworksLogo, GeminiLogo, GitHubLogo, GmailLogo, GoogleCalendarLogo, GoogleDriveLogo, GoogleLogo, GroqLogo, LinearLogo, LinkedInLogo, LogoTile, MetaLogo, MicrosoftTeamsLogo, MistralLogo, MoonshotLogo, NotionLogo, OpenAILogo, PagerDutyLogo, QuickBooksLogo, QwenLogo, SentryLogo, SlackLogo, StripeLogo, TikTokLogo, TogetherLogo, VertexAILogo, XAILogo, XLogo, XeroLogo, };

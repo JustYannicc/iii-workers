@@ -23,7 +23,7 @@ The templates (`workers/greeter`, `workers/sample-service`) use every one of the
 - **[iii](https://iii.dev)**: each worker is an iii worker on the Node SDK, `iii-sdk`, pinned to the engine's minor version.
 - **[Effect](https://effect.website) 4**: a function is a contract of Effect Schemas and a handler that returns an Effect, through [`iii-effect`](packages/iii-effect). Effect's stores, schedules, queues and workflows run on the engine through [`iii-effect-adapters`](packages/iii-effect-adapters), [`iii-effect-workflow`](packages/iii-effect-workflow) and [`iii-effect-flow`](packages/iii-effect-flow). The whole repository is on one Effect version.
 - **[evlog](https://evlog.dev)**: each function invocation is one wide event, with what the handler learned on it.
-- **iii's console kit**: a worker's page in iii's console is drawn with `@iii-dev/console-ui` and built by its driver, the way iii builds its own pages. Its state, reads and calls are Effect atoms, through [`iii-effect-ui`](packages/iii-effect-ui).
+- **iii's console, with Dashboard Blocks**: a worker's page in iii's console sits in iii's own frame (`@iii-dev/console-ui`) and is drawn inside it with Dashboard Blocks' free blocks and shadcn's components, through [`console-blocks`](packages/console-blocks), built by iii's driver with the blocks' sheet scoped to the page and themed by the console. Its state, reads and calls are Effect atoms, through [`iii-effect-ui`](packages/iii-effect-ui).
 - **[MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)**: a function's result can carry a view that an MCP host draws, served through [`mcp-apps`](workers/mcp-apps).
 - **Tooling**: pnpm, TypeScript, [Ultracite](https://www.ultracite.ai) on oxlint and oxfmt, and Node's own test runner.
 
