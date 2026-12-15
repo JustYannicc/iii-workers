@@ -108,6 +108,8 @@ runMain(
 
 A person changes a setting with `configuration::set` (from any caller allowed to, such as `pnpm call configuration::set '{"id":"<entry>","value":{…}}'`), or by editing the engine's `config/<id>.yaml`. The schema is registered with the entry, so the configuration worker validates every change against it. The same settings appear under **Settings** in ADE. The worker supplies its own form through `metadata.ui_form` and a separate script registered with `host.configForms.register`. No page is required. ADE owns the draft, validation, save and reset. Give each field a title with its unit and one sentence describing the effect of changing it. The form leaves secret references and environment templates alone.
 
+When Compose starts the worker, `III_COMPOSE_FILE` names the server definition and `III_WORKER_NAME` identifies its container. The worker checks that container’s `config_override` on each status read. Only field paths declared in its public schema reach the form. A dictionary is marked as a group to keep its keys private. The form shows the current value and marks where the server will reapply a value at restart. If the file cannot be read, the form says so.
+
 The status panel reports when this process last read its settings, a rejected read or a retry, and the last completed public call. A successful call does not prove an account is connected. For choices that must stay on the host, `operator: [{ env: "SHOP_ORIGIN", title: "Shop address", description: "Only the operator can choose where the key goes." }]` reports whether the variable was set at startup. It never returns the value.
 
 What the layer does, from that one declaration:

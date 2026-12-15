@@ -39,6 +39,7 @@ import {
   SettingsRejected,
   SettingsUnavailable,
 } from "./settings-entry.ts";
+import { settingsSources } from "./settings-sources.ts";
 import { startSettings } from "./settings-start.ts";
 import { Activity, settingsStatus, trackSettings } from "./settings-status.ts";
 import type { OperatorSetting } from "./settings-status.ts";
@@ -145,6 +146,8 @@ export const defineSettings = <A>(spec: {
       const encodedDefaults = yield* Schema.encodeEffect(codec)(defaults).pipe(
         Effect.orDie
       );
+      const schema = settingsFormat(spec.schema, encodedDefaults);
+      const overrides = settingsSources(self, schema);
       const ref = yield* SubscriptionRef.make(defaults);
       const lock = yield* Semaphore.make(1);
       const scope = yield* Effect.scope;
@@ -211,7 +214,12 @@ export const defineSettings = <A>(spec: {
 
       yield* Layer.build(
         serve(
-          implement(settingsStatus(worker.name), () => progress.snapshot),
+          implement(settingsStatus(worker.name), () =>
+            Effect.gen(function* readStatus() {
+              const sources = yield* overrides;
+              return { ...(yield* progress.snapshot), overrides: sources };
+            })
+          ),
           implement(onChange, (notice) =>
             reload({
               change: {
@@ -238,7 +246,7 @@ export const defineSettings = <A>(spec: {
         initial_value: encodedDefaults,
         metadata: { ui_form: worker.name },
         name: worker.name,
-        schema: settingsFormat(spec.schema, encodedDefaults),
+        schema,
       }).pipe(Effect.mapError((failed) => classify(entry, failed)));
       yield* Effect.forkScoped(
         startSettings({

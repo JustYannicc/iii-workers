@@ -16,7 +16,7 @@ import type {
   SettingsFieldControlProps,
 } from "@iii-dev/console-ui";
 import { isNumber, isObject, isString } from "effect/Predicate";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import {
@@ -41,6 +41,7 @@ interface Field {
   readonly change: (value: JsonValue) => void;
   readonly errors: ConfigFormProps["errors"];
   readonly label: string;
+  readonly overrides: Snapshot["overrides"] | undefined;
 }
 
 const scalar = (field: Field, props: SettingsFieldControlProps) => {
@@ -109,6 +110,7 @@ const list = (field: Field) => {
             }
           >
             {editor({
+              overrides: field.overrides,
               label: `Item ${index + 1}`,
               path: child,
               value: entry,
@@ -211,6 +213,7 @@ const group = (field: Field) => {
           ? stored[key]
           : defaultValue(child);
         const content = editor({
+          overrides: field.overrides,
           label,
           path: [...path, key],
           schema: child,
@@ -241,9 +244,35 @@ const group = (field: Field) => {
   );
 };
 
+const sourceNote = (field: Field) => {
+  const supplied = field.overrides?.some(
+    (path) => pointer(path) === pointer(field.path)
+  );
+  if (supplied !== true) {
+    return null;
+  }
+  const dictionary =
+    field.schema.properties === undefined &&
+    isObject(field.schema.additionalProperties);
+  return dictionary
+    ? "The server definition restores some entries at restart."
+    : "Set by the server definition at startup. Your edits last until the next restart.";
+};
+
 const editor = (field: Field): ReactNode => {
   const { schema, path, errors, label, value } = field;
-  const description = words(schema.description);
+  const source = sourceNote(field);
+  const description = (
+    <>
+      {words(schema.description)}
+      {source && (
+        <>
+          <br />
+          <strong>{source}</strong>
+        </>
+      )}
+    </>
+  );
   if (isReference(schema)) {
     return (
       <SettingsRow
@@ -253,6 +282,7 @@ const editor = (field: Field): ReactNode => {
             ? "Stored in the environment"
             : "Stored by the secrets worker"
         }
+        meta={source}
         control={words(value) ? "Reference set" : "No reference"}
       />
     );
@@ -292,9 +322,9 @@ const editor = (field: Field): ReactNode => {
     return (
       <details>
         <summary>
-          {label} ({count})
+          {label} ({count}) {source && <strong>{source}</strong>}
         </summary>
-        <SettingsSection description={description}>
+        <SettingsSection description={words(schema.description)}>
           {error !== undefined && (
             <StatusPanel variant="alert" headline={error} />
           )}
@@ -320,6 +350,7 @@ const editor = (field: Field): ReactNode => {
 };
 
 interface Snapshot {
+  readonly overrides: readonly (readonly string[])[] | null;
   readonly entry: string;
   readonly operator: readonly {
     title: string;
@@ -344,34 +375,34 @@ const summary = (state: Snapshot) => {
     : `Running · Settings read ${new Date(state.readAt).toLocaleString()}`;
 };
 
-const Status = ({
-  refresh,
-  host,
-  worker,
-  id,
-}: {
-  readonly refresh: () => void;
-  readonly host: Host;
-  readonly worker: string;
-  readonly id: string;
-}) => {
+const useStatus = (host: Host, worker: string, id: string) => {
+  const latest = useRef(0);
   const [state, setState] = useState<Snapshot | null>();
-  useEffect(() => {
-    let active = true;
-    const read = async () => {
-      const result = await host.iii
-        .call<Snapshot>(`${worker}::settings-status`, {}, { timeoutMs: 5000 })
-        .catch(() => null);
-      if (active) {
-        setState(result?.entry === id ? result : null);
-      }
-    };
-    void read();
-    return () => {
-      active = false;
-    };
+  const refresh = useCallback(async () => {
+    latest.current += 1;
+    const request = latest.current;
+    const result = await host.iii
+      .call<Snapshot>(`${worker}::settings-status`, {}, { timeoutMs: 5000 })
+      .catch(() => null);
+    if (request === latest.current) {
+      setState(result?.entry === id ? result : null);
+    }
   }, [host, worker, id]);
+  useEffect(() => {
+    void refresh();
+    return () => {
+      latest.current += 1;
+    };
+  }, [refresh]);
+  return {
+    state: state && state.entry !== id ? undefined : state,
+    refresh: () => {
+      void refresh();
+    },
+  };
+};
 
+const Status = ({ state, refresh }: ReturnType<typeof useStatus>) => {
   const last = state?.lastCall;
   const detail = last
     ? `Last public call · ${last.id} ${last.succeeded ? "succeeded" : "failed"} at ${new Date(last.at).toLocaleString()}`
@@ -390,6 +421,12 @@ const Status = ({
           </Button>
         }
       />
+      {state?.overrides === null && (
+        <StatusPanel
+          variant="warn"
+          headline="Could not check which settings the server controls."
+        />
+      )}
       {state && state.operator.length > 0 && (
         <SettingsSection
           title="Managed on the host"
@@ -414,26 +451,19 @@ const Status = ({
 export const registerSettings = (host: Host, worker: string) => {
   const Form = (props: ConfigFormProps) => {
     const { errors, id, schema, value } = props;
-    const [revision, setRevision] = useState(0);
+    const status = useStatus(host, worker, id);
     return (
       <SettingsSection
         title="Worker status"
-        description="Saved changes apply without a restart. Deployment overrides can return at startup."
+        description="Saved changes apply without a restart."
       >
-        <Status
-          key={revision}
-          refresh={() => {
-            setRevision((previous) => previous + 1);
-          }}
-          host={host}
-          worker={worker}
-          id={id}
-        />
+        <Status {...status} />
         {schema && (value === null || isObject(value)) ? (
           group({
             schema,
             path: [],
             label: worker,
+            overrides: status.state?.overrides,
             change: (next) => {
               props.onChange(next);
             },
