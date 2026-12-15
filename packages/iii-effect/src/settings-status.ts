@@ -26,6 +26,7 @@ const HostChoice = Schema.Struct({
 export const SettingsStatus = Schema.Struct({
   entry: Schema.String,
   operator: Schema.Array(HostChoice),
+  overrides: Schema.NullOr(Schema.Array(Schema.Array(Schema.String))),
   lastCall: Schema.NullOr(LastCall),
   readAt: Schema.NullOr(Schema.Int),
   problem: Schema.NullOr(Schema.Literals(["unavailable", "rejected"])),
