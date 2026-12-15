@@ -47,6 +47,7 @@ export {
   decksDelete,
   decksList,
   decksRename,
+  decksStudy,
   fsrsOptimize,
   fsrsSet,
   noteTypesCreate,

@@ -35,11 +35,11 @@ def counts(queued: Any) -> dict[str, int]:
 
 def next_card(args: dict[str, Any]) -> dict[str, Any]:
     col = STORE.need()
-    if args.get("deck"):
-        did = deck_id(col, args["deck"])
-        if col.decks.get_current_id() != did:
-            # Selecting the deck to study is saved in the collection, as in Anki: a write.
-            STORE.write("review::next", lambda col: col.decks.select(did))
+    # It only reads: choosing another deck is saved in the collection, as in Anki, so it is a write
+    # of its own (anki::decks::study), refused here rather than done quietly.
+    if args.get("deck") and col.decks.get_current_id() != deck_id(col, args["deck"]):
+        current = deck_name(col, col.decks.get_current_id())
+        raise bad(f"{args['deck']} is not the deck being studied ({current}); anki::decks::study chooses it")
     queued = col.sched.get_queued_cards(fetch_limit=1)
     deck = deck_name(col, col.decks.get_current_id())
     if not queued.cards:
@@ -60,6 +60,15 @@ def next_card(args: dict[str, Any]) -> dict[str, Any]:
         "buttons": [{"rating": NAMES[index], "next": plain(label)} for index, label in enumerate(labels)],
         "remaining": counts(queued),
     }
+
+
+def study(args: dict[str, Any]) -> dict[str, Any]:
+    """Chooses the deck to study, saved in the collection as clicking it in Anki does."""
+    col = STORE.need()
+    did = deck_id(col, args["deck"])
+    if col.decks.get_current_id() != did:
+        STORE.write("decks::study", lambda col: col.decks.select(did))
+    return {"deck": deck_name(col, did), "id": int(did)}
 
 
 def answer(args: dict[str, Any]) -> dict[str, Any]:
