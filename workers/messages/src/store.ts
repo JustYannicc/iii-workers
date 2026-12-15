@@ -14,7 +14,7 @@ import { Migrator, SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
 
 import { split } from "./ids.ts";
-import { BackendUnavailable, Message } from "./model.ts";
+import { Message } from "./model.ts";
 import type { Chat, Person } from "./model.ts";
 
 /** Where a chat's history stands: never read, being paged back, paused at backfillDays, or all of it. */
@@ -38,7 +38,8 @@ const MIGRATIONS = {
 /**
  * Creates or updates the tables with Effect's Migrator, which on PostgreSQL locks its table and
  * runs every pending migration in one transaction. Each is recorded once; a retry after a
- * rollback can run its body again. Run before anything is served.
+ * rollback can run its body again. Run in the background from the start (history-state.ts); the
+ * store is used only once it worked.
  */
 export const migrate = Migrator.make({})({
   loader: Migrator.fromRecord(MIGRATIONS),
@@ -53,13 +54,6 @@ export const whatFailed = (error: SqlError.SqlError | Schema.SchemaError) =>
   error._tag === "SqlError"
     ? `the database refused it (${error.reason._tag})`
     : "a stored message did not read back as one";
-
-/** A store that cannot be read or written, as the reads' failures say it. */
-export const storeFailed = (error: SqlError.SqlError | Schema.SchemaError) =>
-  new BackendUnavailable({
-    backend: "history",
-    reason: `the message history could not be read or written: ${whatFailed(error)}`,
-  });
 
 const LINK = /https?:\/\//iu;
 const MEDIA_OF = {

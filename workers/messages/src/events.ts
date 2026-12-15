@@ -6,21 +6,26 @@
 // workers/watching/README.md).
 //
 // Before it raises, the hub keeps the change in its store: a new or edited message is fetched once
-// from its backend (`get`) and stored, a deleted one loses its content in the store. A store that
-// cannot take it fails the delivery as not raised (`not_stored`, landed no), so the backend hands it
-// over again; a backend that answers its own message as not there or not supported has it raised
-// unstored, since asking again would answer the same.
-import { Effect } from "effect";
+// from its backend (`get`) and stored, a deleted one loses its content in the store. While the
+// history is away (its tables not made yet, or the database not answering), the event is raised
+// all the same and the chat gets a gap in iii's state (gaps.ts), which the backfill reads again
+// once the store is back; a gap that cannot be kept, and a store that refuses the row itself, fail
+// the delivery as not raised (`not_stored`, landed no), so the backend hands it over again. A
+// backend that answers its own message as not there or not supported has it raised unstored, since
+// asking again would answer the same.
+import { Clock, Effect } from "effect";
 import { CurrentInvocation, implement, raise } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
 
 import { ask } from "./backends.ts";
 import * as c from "./contracts.ts";
+import { recordGap } from "./gaps.ts";
+import { isHistoryAway, stored, whenUsable } from "./history-state.ts";
 import { tag } from "./ids.ts";
 import { BACKEND_NAME, NotRaised, NotSupported, Refused } from "./model.ts";
 import type { MessageEvent } from "./model.ts";
 import { note } from "./route.ts";
-import { forget, keepMessages, whatFailed } from "./store.ts";
+import { forget, keepMessages } from "./store.ts";
 
 const BACKEND_WORKER = new RegExp(`^messages-(${BACKEND_NAME})$`, "u");
 
@@ -60,6 +65,9 @@ const notStored = (eventId: string, reason: string) =>
     reason: `the hub could not keep the message before raising it: ${reason}`,
   });
 
+/** What became of an event's change in the store. */
+type Kept = "stored" | "unstored" | "gap";
+
 /**
  * Keeps what an event says changed. Answers whether the store has it now; fails when asking again
  * may go better.
@@ -71,12 +79,11 @@ const store = (
 ) =>
   Effect.gen(function* storing() {
     if (event.kind === "deleted") {
-      return yield* forget(backend, event.chat, event.message_id).pipe(
-        Effect.mapError((failed) =>
-          notStored(event.event_id, whatFailed(failed))
-        )
-      );
+      yield* stored(forget(backend, event.chat, event.message_id));
+      return "stored" as const;
     }
+    // Nothing is asked of the backend for a store that cannot take it.
+    yield* whenUsable;
     const asked = yield* ask(backend, (b) => b.get, {
       chat: native.chat,
       message: event.message_id,
@@ -84,17 +91,50 @@ const store = (
     if (asked._tag === "Failure") {
       const { failure } = asked;
       if (failure instanceof NotSupported || failure instanceof Refused) {
-        return false;
+        return "unstored" as const;
       }
       return yield* notStored(event.event_id, failure.message);
     }
-    yield* keepMessages(backend, [
-      tag(backend).message(asked.success.message),
-    ]).pipe(
-      Effect.mapError((failed) => notStored(event.event_id, whatFailed(failed)))
+    yield* stored(
+      keepMessages(backend, [tag(backend).message(asked.success.message)])
     );
-    return true;
+    return "stored" as const;
   });
+
+/** The time a gap reads again from: the message's own, or now when it has none that reads. */
+const gapFrom = (sentAt: string) =>
+  Effect.gen(function* timing() {
+    const parsed = Date.parse(sentAt);
+    return Number.isNaN(parsed) ? yield* Clock.currentTimeMillis : parsed;
+  });
+
+/** Keeps the change, or a gap for its chat while the history is away. */
+const keep = (backend: string, native: { chat: string }, event: MessageEvent) =>
+  store(backend, native, event).pipe(
+    Effect.catchIf(isHistoryAway, () =>
+      Effect.gen(function* gapping() {
+        const from = yield* gapFrom(event.sent_at);
+        yield* recordGap(
+          event.chat,
+          from,
+          event.kind === "deleted" ? event.message_id : undefined
+        ).pipe(
+          Effect.mapError((failed) =>
+            notStored(
+              event.event_id,
+              `the history is unavailable and the gap could not be kept: ${failed.reason}`
+            )
+          )
+        );
+        return "gap" satisfies Kept;
+      })
+    ),
+    Effect.mapError((failed) =>
+      failed instanceof NotRaised
+        ? failed
+        : notStored(event.event_id, failed.reason)
+    )
+  );
 
 export const onMessageLive = implement(c.onMessage, (event) =>
   note({
@@ -109,10 +149,10 @@ export const deliverLive = implement(c.deliver, ({ event }) =>
     const backend = yield* callingBackend;
     const tagged = tag(backend).event(event);
     yield* note({ backend, kind: tagged.kind, network: tagged.network });
-    const stored = yield* store(backend, event, tagged).pipe(
+    const kept = yield* keep(backend, event, tagged).pipe(
       Effect.tapError((failed) => note({ not_raised: failed.code }))
     );
-    yield* note({ stored });
+    yield* note({ kept });
     // Through the engine even though the hub hosts it: an answer then means the engine took the
     // event and hands it to observers itself, not that it sits in this process's buffer.
     yield* raise(c.onMessage, tagged).pipe(

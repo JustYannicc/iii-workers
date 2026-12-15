@@ -76,6 +76,7 @@ import {
 import { Buckets } from "../src/environment.ts";
 import type { FileBuckets } from "../src/environment.ts";
 import { functions } from "../src/functions.ts";
+import { historyLayer, historyReady } from "../src/history-state.ts";
 import { ROUTE_LEAD } from "../src/model.ts";
 import type { Chat, Message } from "../src/model.ts";
 import { OwnChats } from "../src/own.ts";
@@ -87,7 +88,6 @@ import {
   listObjects,
   putObject,
 } from "../src/storage.ts";
-import { migrate } from "../src/store.ts";
 import { sweep } from "../src/sweep.ts";
 import { postgresInMemory } from "./support/postgres.ts";
 
@@ -490,7 +490,7 @@ const run = async <A, E>(
   // The message history on a fresh database of the stand-in, migrated.
   const database = postgresInMemory();
   onTestFinished(database.close);
-  const history = Layer.effectDiscard(Effect.orDie(migrate)).pipe(
+  const history = historyLayer(Effect.void).pipe(
     Layer.provideMerge(sqlClient({ dialect: "postgres" })),
     Layer.provideMerge(database.layer)
   );
@@ -498,7 +498,7 @@ const run = async <A, E>(
     options.guarded === true ? served.pipe(Layer.provide(guard())) : served,
     sweep.layer
   ).pipe(
-    Layer.provide(history),
+    Layer.provideMerge(history),
     // The chats named as the person's own, as the hub's environment would give them.
     Layer.provide(
       Layer.succeed(
@@ -529,7 +529,11 @@ const run = async <A, E>(
         backendSeconds: 5,
         backfillDays: 90,
         backfillPages: 10,
+        historyGapDeletions: 100,
+        historyGaps: 1000,
         historyPage: 50,
+        historyRetryMostSeconds: 300,
+        historyRetrySeconds: 5,
         mostFileMegabytes: 10,
         sendsPerHour: 60,
         sendsPerMinute: 2,
@@ -544,7 +548,9 @@ const run = async <A, E>(
     )
   );
   const result = await Effect.runPromise(
-    Effect.result(effect).pipe(Effect.provide(worker))
+    Effect.andThen(historyReady, Effect.result(effect)).pipe(
+      Effect.provide(worker)
+    )
   );
   return { events, result };
 };

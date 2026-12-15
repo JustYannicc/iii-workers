@@ -48,6 +48,38 @@ export const settings = defineSettings({
           "How many pages the backfill asks backends for in one run (every 10 minutes): of an account's chats or of a chat's history. 0 turns the backfill off; reads still store what they read through.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
+    historyGapDeletions: Schema.Int.check(
+      Schema.isBetween({ maximum: 10_000, minimum: 1 })
+    )
+      .annotate({
+        description:
+          "How many deleted messages of one chat the hub remembers (by id) while the history is unavailable, to take their content out of the store once it is back. Past it, a deletion in that chat fails as not raised and its backend hands it over again.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(100))),
+    historyGaps: Schema.Int.check(
+      Schema.isBetween({ maximum: 100_000, minimum: 1 })
+    )
+      .annotate({
+        description:
+          "How many chats may wait for their history to be read again because messages arrived while the history was unavailable. Past it, a delivery in another chat fails as not raised and its backend hands it over again.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(1000))),
+    historyRetryMostSeconds: Schema.Int.check(
+      Schema.isBetween({ maximum: 86_400, minimum: 1 })
+    )
+      .annotate({
+        description:
+          "The longest wait, in seconds, between tries to create the history's tables while the database does not answer.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(300))),
+    historyRetrySeconds: Schema.Int.check(
+      Schema.isBetween({ maximum: 3600, minimum: 1 })
+    )
+      .annotate({
+        description:
+          "The first wait, in seconds, before trying again to create the history's tables when the database did not answer; it doubles each try up to historyRetryMostSeconds.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
     historyPage: Schema.Int.check(
       Schema.isBetween({ maximum: 200, minimum: 1 })
     )

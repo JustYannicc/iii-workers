@@ -14,9 +14,10 @@ import { onTestFinished, test } from "vitest";
 
 import { backendContracts } from "../src/backend.ts";
 import { listFunctions } from "../src/backends.ts";
-import { backfill } from "../src/backfill.ts";
+import { backfill, fillGapsNow } from "../src/backfill.ts";
 import { deliver, get, list, NotRaised, search } from "../src/contracts.ts";
 import { deliverLive, onMessageLive } from "../src/events.ts";
+import { historyLayer, historyReady } from "../src/history-state.ts";
 import { BackendUnavailable, BadId } from "../src/model.ts";
 import type { Message } from "../src/model.ts";
 import {
@@ -57,7 +58,11 @@ const defaults: Settings = {
   backendSeconds: 5,
   backfillDays: 36_500,
   backfillPages: 10,
+  historyGapDeletions: 100,
+  historyGaps: 1000,
   historyPage: 3,
+  historyRetryMostSeconds: 300,
+  historyRetrySeconds: 5,
   mostFileMegabytes: 10,
   sendsPerHour: 60,
   sendsPerMinute: 6,
@@ -153,6 +158,7 @@ const setup = (
     ),
     backfill.layer
   ).pipe(
+    Layer.provideMerge(historyLayer(fillGapsNow)),
     Layer.provideMerge(sqlClient({ dialect: "postgres" })),
     Layer.provideMerge(database.layer),
     Layer.provide(settings.of(chosen)),
@@ -169,13 +175,13 @@ const setup = (
   type Provided = Layer.Success<typeof live>;
   const run = async <A, E>(effect: Effect.Effect<A, E, Provided>) =>
     await Effect.runPromise(
-      Effect.andThen(Effect.orDie(migrate), Effect.orDie(effect)).pipe(
+      Effect.andThen(historyReady, Effect.orDie(effect)).pipe(
         Effect.provide(live)
       )
     );
   const attempt = async <A, E>(effect: Effect.Effect<A, E, Provided>) =>
     await Effect.runPromise(
-      Effect.andThen(Effect.orDie(migrate), Effect.result(effect)).pipe(
+      Effect.andThen(historyReady, Effect.result(effect)).pipe(
         Effect.provide(live)
       )
     );

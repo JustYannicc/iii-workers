@@ -4,13 +4,18 @@
 // account's chats are listed; then pages the chat lists of accounts not listed to the end; then
 // pages back the history of chats not read to the end, newest activity first, one page per chat
 // a run, until a chat has no more or reaches backfillDays. A backend that cannot answer is passed
-// over until the next run.
+// over until the next run. Before all that it reads again the gaps left while the history was
+// away (gaps.ts), newest first down to each gap's time, and clears each it got through. While the
+// history is away, the backfill pauses.
 import { Clock, Effect, Result } from "effect";
-import { sayingChanges } from "iii-effect";
+import { call, sayingChanges } from "iii-effect";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 
 import manifest from "../package.json" with { type: "json" };
 import { ask, gather } from "./backends.ts";
+import { gapsWaiting, settleGap } from "./gaps.ts";
+import type { Gap } from "./gaps.ts";
+import { stored, whenUsable } from "./history-state.ts";
 import { readThrough } from "./history.ts";
 import { split, tag } from "./ids.ts";
 import { BackendUnavailable } from "./model.ts";
@@ -23,7 +28,8 @@ import {
   moveHistory,
   recordAccounts,
   recordChats,
-  storeFailed,
+  forget,
+  keepMessages,
 } from "./store.ts";
 
 const DAY = 86_400_000;
@@ -41,7 +47,7 @@ export const recordReportedAccounts = Effect.gen(function* reporting() {
   const accounts = gathered.answers.flatMap(({ answer, backend }) =>
     answer.accounts.map(tag(backend).account)
   );
-  yield* recordAccounts(accounts).pipe(Effect.mapError(storeFailed));
+  yield* stored(recordAccounts(accounts));
   return accounts.length;
 });
 
@@ -60,14 +66,14 @@ const pageChats = (account: {
         ? asked
         : { ...asked, cursor: account.chats_cursor }
     );
-    yield* recordChats(answer.chats.map(tag(backend).chat)).pipe(
-      Effect.mapError(storeFailed)
-    );
+    yield* stored(recordChats(answer.chats.map(tag(backend).chat)));
     const more = answer.has_more && answer.older !== undefined;
-    yield* moveAccount(account.id, {
-      cursor: more ? answer.older : undefined,
-      done: !more,
-    }).pipe(Effect.mapError(storeFailed));
+    yield* stored(
+      moveAccount(account.id, {
+        cursor: more ? answer.older : undefined,
+        done: !more,
+      })
+    );
   });
 
 /** One page back of a chat's history, kept; past backfillDays the chat waits for a reader. */
@@ -80,36 +86,104 @@ const pageHistory = (
     const read = yield* readThrough(chat.id, from);
     const times = read.messages.map((each) => Date.parse(each.sent_at));
     if (read.to.history === "paging" && Math.min(...times) < oldest) {
-      yield* moveHistory(chat.id, undefined, read.to, {
-        cursor: read.to.cursor,
-        history: "reached",
-      }).pipe(Effect.mapError(storeFailed));
+      yield* stored(
+        moveHistory(chat.id, undefined, read.to, {
+          cursor: read.to.cursor,
+          history: "reached",
+        })
+      );
     }
     return read.messages.length;
   });
 
-/** One run of the backfill, within backfillPages backend pages. */
+/**
+ * Reads one gap again, newest first, within `budget` backend pages: down to its time (or
+ * backfillDays, whichever is later), then takes the deleted messages' content out and clears it.
+ * Short of that it keeps where it got. Answers the pages it read.
+ */
+const fillGap = (gap: Gap, budget: number, oldest: number) =>
+  Effect.gen(function* filling() {
+    const { backend, native } = yield* split(gap.chat);
+    const until = Math.max(gap.from_ms, oldest);
+    let { cursor } = gap;
+    let pages = 0;
+    while (pages < budget) {
+      pages += 1;
+      const answer = yield* ask(
+        backend,
+        (b) => b.list,
+        cursor === undefined ? { chat: native } : { chat: native, cursor }
+      );
+      yield* stored(
+        keepMessages(backend, answer.messages.map(tag(backend).message))
+      );
+      const times = answer.messages.map((each) => Date.parse(each.sent_at));
+      const more =
+        answer.has_more &&
+        answer.older !== undefined &&
+        answer.messages.length > 0 &&
+        Math.min(...times) >= until;
+      if (!more) {
+        for (const id of gap.deleted) {
+          yield* stored(forget(backend, gap.chat, id));
+        }
+        yield* settleGap(gap, undefined);
+        return { done: true, pages };
+      }
+      ({ older: cursor } = answer);
+    }
+    const { cursor: _was, ...rest } = gap;
+    yield* settleGap(gap, cursor === undefined ? rest : { ...rest, cursor });
+    return { done: false, pages };
+  });
+
+/** One run of the backfill, within backfillPages backend pages; paused while the history is away. */
 export const backfillHistory = Effect.gen(function* backfilling() {
   const { backfillDays, backfillPages } = yield* settings.get;
   if (backfillPages === 0) {
     yield* note({ backfill: false });
     return;
   }
-  const accounts = yield* recordReportedAccounts;
-  const tally = { chat_pages: 0, failed: 0, history_pages: 0, kept: 0 };
+  const usable = yield* Effect.result(whenUsable);
+  if (usable._tag === "Failure") {
+    yield* note({ backfill: false, history_away: true });
+    return;
+  }
+  const oldest = (yield* Clock.currentTimeMillis) - backfillDays * DAY;
+  const tally = {
+    chat_pages: 0,
+    failed: 0,
+    gap_pages: 0,
+    gaps_filled: 0,
+    history_pages: 0,
+    kept: 0,
+  };
   let budget = backfillPages;
-  for (const account of yield* accountsToBackfill(budget).pipe(
-    Effect.mapError(storeFailed)
-  )) {
+  const gaps = yield* gapsWaiting.pipe(
+    sayingChanges("the history's gaps, for the backfill", { say: "kind" }),
+    Effect.orElseSucceed((): Gap[] => [])
+  );
+  for (const gap of gaps) {
+    if (budget === 0) {
+      break;
+    }
+    const filled = yield* Effect.result(fillGap(gap, budget, oldest));
+    if (Result.isSuccess(filled)) {
+      budget -= filled.success.pages;
+      tally.gap_pages += filled.success.pages;
+      tally.gaps_filled += filled.success.done ? 1 : 0;
+    } else {
+      budget -= 1;
+      tally.failed += 1;
+    }
+  }
+  const accounts = yield* recordReportedAccounts;
+  for (const account of yield* stored(accountsToBackfill(budget))) {
     budget -= 1;
     const paged = yield* Effect.result(pageChats(account));
     tally[Result.isSuccess(paged) ? "chat_pages" : "failed"] += 1;
   }
-  const oldest = (yield* Clock.currentTimeMillis) - backfillDays * DAY;
-  const chats =
-    budget > 0
-      ? yield* chatsToBackfill(budget).pipe(Effect.mapError(storeFailed))
-      : [];
+  const chats = budget > 0 ? yield* stored(chatsToBackfill(budget)) : [];
   for (const chat of chats) {
     const paged = yield* Effect.result(pageHistory(chat, oldest));
     if (Result.isSuccess(paged)) {
@@ -119,7 +193,7 @@ export const backfillHistory = Effect.gen(function* backfilling() {
       tally.failed += 1;
     }
   }
-  yield* note({ ...tally, accounts, backfill: true });
+  yield* note({ ...tally, accounts, backfill: true, gaps: gaps.length });
 });
 
 /** The backfill, every 10 minutes on iii's cron; calling its function with `{}` runs it now. */
@@ -134,4 +208,14 @@ export const backfill = schedule(
     manual: "allow",
   },
   () => backfillHistory
+);
+
+/**
+ * Once the history's tables exist: when gaps wait, the backfill runs now (through its function, so
+ * it never runs beside a scheduled run), not at the next tick.
+ */
+export const fillGapsNow = gapsWaiting.pipe(
+  Effect.flatMap((gaps) =>
+    gaps.length === 0 ? Effect.void : call(backfill.spec, {})
+  )
 );

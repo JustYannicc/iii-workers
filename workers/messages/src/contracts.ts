@@ -122,7 +122,7 @@ const Unanswered = Schema.Array(
 export const backendsList = defineFunction({
   ...read,
   description:
-    "The backends running behind messages, such as beeper, each with the networks its accounts are on.",
+    "The backends running behind messages, such as beeper, each with the networks its accounts are on, and whether the message history is available.",
   error: Failure,
   id: "messages::backends::list",
   input: Schema.Struct({}),
@@ -133,6 +133,17 @@ export const backendsList = defineFunction({
         networks: Schema.Array(Schema.String),
       })
     ),
+    history: Schema.Struct({
+      available: Schema.Boolean,
+      reason: optional(
+        said(
+          "Why the history is unavailable, by the kind of failure only. Meanwhile list and get answer through the backends, search fails, and what arrives is read again once it is back."
+        )
+      ),
+    }).annotate({
+      description:
+        "Whether the hub's store of message history can be used now.",
+    }),
     unanswered: Unanswered,
   }),
 });
