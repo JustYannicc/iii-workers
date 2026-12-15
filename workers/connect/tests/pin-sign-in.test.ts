@@ -452,3 +452,29 @@ test("a browser that does not say where a request comes from continues once with
     1
   );
 });
+
+test("the page a finished sign-in by code shows says to sign in again when it stops working, never that it renews", async () => {
+  const { plex, run, stand } = await setUp();
+  if (plex.auth.type !== "pin") {
+    assert.fail("described as a sign-in by code");
+  }
+  const pinService = { ...plex, auth: plex.auth };
+  const exit = await run(
+    Effect.gen(function* finished() {
+      const { id } = yield* signIn(plex, []);
+      stand.confirmed = true;
+      yield* settled(id);
+      return yield* startPinSignIn(
+        PUBLIC_URL,
+        pinService,
+        "home",
+        { pin: id },
+        true
+      );
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const shown = JSON.stringify(exit.value);
+  assert.match(shown, /sign in again here/u);
+  assert.doesNotMatch(shown, /renews by itself/u);
+});

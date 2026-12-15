@@ -50,10 +50,13 @@ const stateOf = Effect.fnUntraced(function* stateOf(
   if (state._tag === "Failed") {
     return pages.failedPage(base, 400, state.reason, again);
   }
+  // A sign-in by code is not renewed: the page says to sign in again when it stops working.
   return pages.connectedPage(
     base,
     state.name,
-    yield* publicAccount(state.record)
+    yield* publicAccount(state.record),
+    [],
+    false
   );
 });
 
