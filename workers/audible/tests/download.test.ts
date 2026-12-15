@@ -103,11 +103,11 @@ test("a book becomes a decrypted M4B in storage with its cover and chapters", as
   assert.ok(result.success.status === "done");
   assert.deepEqual(result.success.file, {
     bucket: "media",
-    key: `audible/${ASIN}/book.m4b`,
+    key: `audible/work/us/${ASIN}/book.m4b`,
   });
   assert.deepEqual(result.success.cover, {
     bucket: "media",
-    key: `audible/${ASIN}/cover.jpg`,
+    key: `audible/work/us/${ASIN}/cover.jpg`,
   });
   assert.equal(result.success.content_type, "audio/mp4");
   assert.equal(result.success.title, "Lantern Keeper");
@@ -117,7 +117,7 @@ test("a book becomes a decrypted M4B in storage with its cover and chapters", as
     ["Opening", "A Longer Second Chapter Title"]
   );
 
-  const stored = objects.get(`media/audible/${ASIN}/book.m4b`);
+  const stored = objects.get(`media/audible/work/us/${ASIN}/book.m4b`);
   assert.ok(stored);
   assert.equal(result.success.bytes, stored.length);
   assert.equal(stored.toString("latin1", 8, 12), "M4B ");
@@ -126,7 +126,7 @@ test("a book becomes a decrypted M4B in storage with its cover and chapters", as
     plain.subarray(12),
     "the audio is the book's own, not encoded again"
   );
-  assert.ok(objects.has(`media/audible/${ASIN}/copy.json`));
+  assert.ok(objects.has(`media/audible/work/us/${ASIN}/copy.json`));
 
   const asked = sent.find((each) => each.path.endsWith("/licenserequest"));
   assert.equal(asked?.method, "POST");
@@ -145,14 +145,14 @@ test("a copy already in storage comes back without asking Audible again", async 
 });
 
 test("a copy whose audio was deleted since is made again, not answered from its description", async () => {
-  objects.delete(`media/audible/${ASIN}/book.m4b`);
+  objects.delete(`media/audible/work/us/${ASIN}/book.m4b`);
   const { run, sent } = worker(audible());
   const result = await run(
     call(downloadBook, { asin: ASIN, wait_seconds: 30 })
   );
   assert.ok(result._tag === "Success" && result.success.status === "done");
   assert.ok(sent.some((each) => each.path.endsWith("/licenserequest")));
-  assert.ok(objects.has(`media/audible/${ASIN}/book.m4b`));
+  assert.ok(objects.has(`media/audible/work/us/${ASIN}/book.m4b`));
 });
 
 test("a licence Audible denies fails with not_licensed and its reason", async () => {
@@ -254,6 +254,125 @@ test("a copy that takes longer than the wait answers working, and the same call 
     sent.filter((each) => each.path.endsWith("/licenserequest")).length,
     1,
     "one licence, one download"
+  );
+});
+
+/** The licence requests a run sent, as `<account> <site>`. */
+const licencesAsked = (sent: readonly Sent[]) =>
+  sent.flatMap((each) =>
+    each.path.endsWith("/licenserequest")
+      ? [`${each.account ?? "unnamed"} ${each.site ?? "us-host"}`]
+      : []
+  );
+
+test("the same book in two marketplaces makes two copies, and neither is served for the other", async () => {
+  objects.clear();
+  const { run, sent } = worker(audible());
+  const de = await run(
+    call(downloadBook, { asin: ASIN, marketplace: "de", wait_seconds: 30 })
+  );
+  assert.ok(de._tag === "Success" && de.success.status === "done");
+  assert.equal(de.success.file.key, `audible/work/de/${ASIN}/book.m4b`);
+
+  const us = await run(call(downloadBook, { asin: ASIN, wait_seconds: 30 }));
+  assert.ok(us._tag === "Success" && us.success.status === "done");
+  assert.equal(us.success.file.key, `audible/work/us/${ASIN}/book.m4b`);
+  assert.deepEqual(
+    licencesAsked(sent),
+    ["work api.audible.de", "work api.audible.com"],
+    "each marketplace asked for its own licence, as the default account by its name"
+  );
+  assert.ok(objects.has(`media/audible/work/de/${ASIN}/copy.json`));
+  assert.ok(objects.has(`media/audible/work/us/${ASIN}/copy.json`));
+});
+
+test("the same book for two accounts makes two copies, and neither is served for the other", async () => {
+  objects.clear();
+  const { run, sent } = worker(audible());
+  const home = await run(
+    call(downloadBook, { account: "home", asin: ASIN, wait_seconds: 30 })
+  );
+  assert.ok(home._tag === "Success" && home.success.status === "done");
+  const office = await run(
+    call(downloadBook, { account: "office", asin: ASIN, wait_seconds: 30 })
+  );
+  assert.ok(office._tag === "Success" && office.success.status === "done");
+  assert.equal(home.success.file.key, `audible/home/us/${ASIN}/book.m4b`);
+  assert.equal(office.success.file.key, `audible/office/us/${ASIN}/book.m4b`);
+  assert.deepEqual(licencesAsked(sent), [
+    "home api.audible.com",
+    "office api.audible.com",
+  ]);
+
+  // Each account asking again is served its own copy from storage.
+  sent.length = 0;
+  const again = await run(
+    call(downloadBook, { account: "office", asin: ASIN })
+  );
+  assert.ok(again._tag === "Success" && again.success.status === "done");
+  assert.equal(again.success.file.key, `audible/office/us/${ASIN}/book.m4b`);
+  assert.equal(sent.length, 0);
+});
+
+test("a copy under way for one account is not joined by another", async () => {
+  objects.clear();
+  const { run, sent } = worker(audible());
+  const both = await run(
+    Effect.all(
+      [
+        call(downloadBook, {
+          account: "home",
+          asin: ASIN,
+          fresh: true,
+          wait_seconds: 0,
+        }),
+        call(downloadBook, { account: "office", asin: ASIN, wait_seconds: 30 }),
+      ],
+      { concurrency: "unbounded" }
+    )
+  );
+  assert.ok(
+    both._tag === "Success",
+    String(both._tag === "Failure" && both.failure)
+  );
+  const [home, office] = both.success;
+  assert.equal(home.status, "working");
+  assert.ok(office.status === "done");
+  assert.equal(office.file.key, `audible/office/us/${ASIN}/book.m4b`);
+  assert.deepEqual(licencesAsked(sent).toSorted(), [
+    "home api.audible.com",
+    "office api.audible.com",
+  ]);
+});
+
+test("a copy in the layout from before accounts and marketplaces were in the key is not reused", async () => {
+  objects.clear();
+  const old = {
+    asin: ASIN,
+    authors: [],
+    bytes: 1,
+    chapters: [],
+    content_type: "audio/mp4",
+    file: { bucket: "media", key: `audible/${ASIN}/book.m4b` },
+    narrators: [],
+    runtime_ms: 1,
+    title: "Someone's copy",
+  };
+  objects.set(
+    `media/audible/${ASIN}/copy.json`,
+    Buffer.from(JSON.stringify(old))
+  );
+  objects.set(`media/audible/${ASIN}/book.m4b`, Buffer.from("old audio"));
+  const { run, sent } = worker(audible());
+  const result = await run(
+    call(downloadBook, { asin: ASIN, wait_seconds: 30 })
+  );
+  assert.ok(result._tag === "Success" && result.success.status === "done");
+  assert.equal(result.success.file.key, `audible/work/us/${ASIN}/book.m4b`);
+  assert.equal(licencesAsked(sent).length, 1, "copied again under its own key");
+  assert.ok(
+    objects.has(`media/audible/${ASIN}/book.m4b`),
+    "the old file is left where it is"
   );
 });
 

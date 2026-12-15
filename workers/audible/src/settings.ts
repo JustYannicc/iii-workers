@@ -54,7 +54,8 @@ export const settings = defineSettings({
       Schema.NonEmptyString.check(
         Schema.isPattern(/^[A-Za-z0-9_-]+\/$/u)
       ).annotate({
-        description: "Where in the bucket copies go: <prefix><asin>/.",
+        description:
+          "Where in the bucket copies go: <prefix><account>/<marketplace>/<asin>/.",
       }),
       "audible/"
     ),

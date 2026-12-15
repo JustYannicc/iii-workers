@@ -18,9 +18,9 @@ import { DownloadFailed } from "./contracts.ts";
 import type { Copy } from "./contracts.ts";
 import { deviceOf } from "./device.ts";
 import { keysOf, recordCopy, StorageTroubleError, upload } from "./files.ts";
+import type { Place } from "./files.ts";
 import { LIBRARY_GROUPS } from "./library.ts";
 import { at, note, service } from "./service.ts";
-import type { Marketplace } from "./service.ts";
 import { settings } from "./settings.ts";
 import { BadVoucherError, openVoucher } from "./voucher.ts";
 
@@ -327,17 +327,19 @@ const chaptersOf = (licence: LicenceAnswer) => {
   return { chapters, runtime_ms: Math.round(runtime) };
 };
 
-/** Make a copy of one book in storage; `onStage` hears each stage as it starts. */
+/**
+ * Make a copy of one book in storage, as the account the place names and under its key; `onStage`
+ * hears each stage as it starts.
+ */
 export const copyBook = (
-  account: string | undefined,
-  marketplace: Marketplace | undefined,
-  asin: string,
+  place: Place,
   onStage: (stage: Stage) => Effect.Effect<void>
 ) =>
   Effect.scoped(
     Effect.gen(function* copying() {
+      const { account, asin, marketplace } = place;
       const { bucket, maxDownloadMb, prefix } = yield* settings.get;
-      const keys = keysOf(prefix, asin);
+      const keys = keysOf(prefix, place);
 
       yield* onStage("licence");
       const item = yield* service
@@ -356,7 +358,7 @@ export const copyBook = (
                 ? failed(
                     asin,
                     "not_owned",
-                    `${asin} is not in this account's library in ${marketplace ?? "us"}`
+                    `${asin} is not in this account's library in ${marketplace}`
                   )
                 : refused
             )
@@ -459,7 +461,7 @@ export const copyBook = (
           ? { summary: book.summary }
           : {}),
       };
-      yield* recordCopy(bucket, prefix, copy).pipe(
+      yield* recordCopy(bucket, prefix, place, copy).pipe(
         Effect.mapError((error) =>
           failed(
             asin,

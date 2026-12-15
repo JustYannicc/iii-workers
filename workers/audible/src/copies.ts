@@ -1,6 +1,9 @@
-// audible::book::download: a copy outlives the call that asked for it. One copy per book runs at
-// a time, whichever account's name a caller used, since the copy is stored by ASIN alone; every
-// call for it waits on the same one, up to its wait, and then answers `working` with the stage.
+// audible::book::download: a copy outlives the call that asked for it. A copy is of one book for one
+// account in one marketplace (src/files.ts keeps it under all three), the account by its name in
+// connect, so a call that names none and one that names the default account share it. One copy
+// per place runs at a time; every call for it waits on the same one, up to its wait, and then
+// answers `working` with the stage. Another account, or the same one in another marketplace,
+// never joins it nor is served from it.
 // Copies under way live in this process: a restart cuts them, and the next call starts over. A
 // finished copy is in storage, so asking again is a read. A failed one is remembered for a while,
 // so a caller that only ever asks with a short wait still learns that it failed, and why.
@@ -12,9 +15,9 @@ import { downloadBook } from "./contracts.ts";
 import type { Copy, DownloadFailed, Failure } from "./contracts.ts";
 import { copyBook } from "./download.ts";
 import type { Stage } from "./download.ts";
-import { storedCopy } from "./files.ts";
-import { note } from "./service.ts";
-import type { Marketplace } from "./service.ts";
+import { folderOf, storedCopy } from "./files.ts";
+import type { Place } from "./files.ts";
+import { note, service } from "./service.ts";
 import { settings } from "./settings.ts";
 
 type CopyFailure = DownloadFailed | typeof Failure.Type;
@@ -46,19 +49,14 @@ const recentFailure = (id: string): CopyFailure | null => {
   return found.failure;
 };
 
-/** Start a copy of one book in the background, as the one job for it. */
-const start = (
-  id: string,
-  account: string | undefined,
-  marketplace: Marketplace | undefined,
-  asin: string
-) =>
+/** Start a copy of one book in the background, as the one job for its place. */
+const start = (id: string, place: Place) =>
   Effect.gen(function* starting() {
     const done = yield* Deferred.make<Copy, CopyFailure>();
     const job: Job = { done, stage: "licence", started: Date.now() };
     jobs.set(id, job);
     failures.delete(id);
-    const run = copyBook(account, marketplace, asin, (stage) =>
+    const run = copyBook(place, (stage) =>
       Effect.sync(() => {
         job.stage = stage;
       })
@@ -78,7 +76,9 @@ const start = (
       ),
       // Its own wide event: the invocation that started it may have answered long before.
       withLogger("audible::book::download#copy", {
-        fields: { audible: { asin } },
+        fields: {
+          audible: { asin: place.asin, marketplace: place.marketplace },
+        },
       })
     );
     // The copy belongs to no call: it runs on after this invocation answers.
@@ -93,7 +93,14 @@ export const downloadBookLive = implement(
       const log = yield* EvlogLogger;
       const current = yield* settings.get;
       yield* note({ asin, fresh: fresh ?? false, marketplace });
-      const id = asin;
+      // The account by its name, so the default left unnamed is keyed as the account it is now.
+      const { account: named } = yield* service.find(account);
+      const place: Place = {
+        account: named,
+        asin,
+        marketplace: marketplace ?? "us",
+      };
+      const id = folderOf(place);
 
       let job = jobs.get(id);
       if (job === undefined && fresh !== true) {
@@ -102,7 +109,7 @@ export const downloadBookLive = implement(
           log.set({ audible: { remembered: true } });
           return yield* Effect.fail(failed);
         }
-        const stored = yield* storedCopy(current.bucket, current.prefix, asin);
+        const stored = yield* storedCopy(current.bucket, current.prefix, place);
         if (Option.isSome(stored)) {
           log.set({ audible: { cached: true } });
           return { ...stored.value, status: "done" as const };
@@ -111,7 +118,7 @@ export const downloadBookLive = implement(
         job = jobs.get(id);
       }
       // A copy under way is joined, even by a call that asks for a fresh one.
-      job ??= yield* start(id, account, marketplace, asin);
+      job ??= yield* start(id, place);
 
       const waited = yield* Deferred.await(job.done).pipe(
         Effect.timeoutOption(
