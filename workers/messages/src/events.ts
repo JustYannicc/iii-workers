@@ -20,7 +20,7 @@ import { tag } from "./ids.ts";
 import { BACKEND_NAME, NotRaised, NotSupported, Refused } from "./model.ts";
 import type { MessageEvent } from "./model.ts";
 import { note } from "./route.ts";
-import { forget, keepMessages } from "./store.ts";
+import { forget, keepMessages, whatFailed } from "./store.ts";
 
 const BACKEND_WORKER = new RegExp(`^messages-(${BACKEND_NAME})$`, "u");
 
@@ -72,7 +72,9 @@ const store = (
   Effect.gen(function* storing() {
     if (event.kind === "deleted") {
       return yield* forget(backend, event.chat, event.message_id).pipe(
-        Effect.mapError((failed) => notStored(event.event_id, failed.message))
+        Effect.mapError((failed) =>
+          notStored(event.event_id, whatFailed(failed))
+        )
       );
     }
     const asked = yield* ask(backend, (b) => b.get, {
@@ -89,7 +91,7 @@ const store = (
     yield* keepMessages(backend, [
       tag(backend).message(asked.success.message),
     ]).pipe(
-      Effect.mapError((failed) => notStored(event.event_id, failed.message))
+      Effect.mapError((failed) => notStored(event.event_id, whatFailed(failed)))
     );
     return true;
   });

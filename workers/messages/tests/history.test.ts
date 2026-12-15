@@ -1,22 +1,23 @@
-// The message history on the database stand-in (node:sqlite): what a backend delivers is fetched
+// The message history on the database stand-in (PostgreSQL, in PGlite): what a backend delivers is fetched
 // once and stored before the event; edits and deletions change the row; the backfill pages a
 // chat's history and resumes from the store's cursor; list, get and search answer from the store;
 // a chat never read goes through its backend once. One backend, `alpha`, stands in.
 import assert from "node:assert/strict";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Predicate } from "effect";
+import { SqlClient } from "effect/sql";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer } from "iii-effect";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";
-import { databaseInMemory } from "iii-effect-adapters/testing/database";
 import { fire } from "iii-effect-adapters/testing/schedule";
-import { test } from "vitest";
+import { onTestFinished, test } from "vitest";
 
 import { backendContracts } from "../src/backend.ts";
 import { listFunctions } from "../src/backends.ts";
 import { backfill } from "../src/backfill.ts";
 import { deliver, get, list, NotRaised, search } from "../src/contracts.ts";
 import { deliverLive, onMessageLive } from "../src/events.ts";
+import { BackendUnavailable, BadId } from "../src/model.ts";
 import type { Message } from "../src/model.ts";
 import {
   accountsListLive,
@@ -27,7 +28,8 @@ import {
 } from "../src/reads.ts";
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
-import { migrate } from "../src/store.ts";
+import { keepMessages, migrate, moveHistory } from "../src/store.ts";
+import { postgresInMemory } from "./support/postgres.ts";
 
 const b = backendContracts("alpha");
 
@@ -72,7 +74,8 @@ const setup = (
   /** What the backend was asked, by function, with the cursor a page was asked from. */
   const asked: { cursor: string | undefined; id: string }[] = [];
   const events: WideEvent[] = [];
-  const database = databaseInMemory();
+  const database = postgresInMemory();
+  onTestFinished(database.close);
   const chosen: Settings = { ...defaults, ...options.settings };
   const seen = (id: string, input: { readonly cursor?: string }) =>
     asked.push({ cursor: input.cursor, id });
@@ -150,7 +153,7 @@ const setup = (
     ),
     backfill.layer
   ).pipe(
-    Layer.provideMerge(sqlClient()),
+    Layer.provideMerge(sqlClient({ dialect: "postgres" })),
     Layer.provideMerge(database.layer),
     Layer.provide(settings.of(chosen)),
     Layer.provideMerge(
@@ -177,14 +180,25 @@ const setup = (
       )
     );
   const askedFor = (id: string) => asked.filter((each) => each.id === id);
-  const rows = (chat: string) =>
-    database.main
-      .prepare(
-        "SELECT id, text, deleted FROM messages WHERE chat = ? ORDER BY sent_ms"
-      )
-      .all(chat)
-      .map((row) => ({ ...row }));
-  return { askedFor, asked, attempt, database, events, rows, run };
+  /** What the database holds of a chat's messages, read directly. */
+  const rows = async (chat: string) => {
+    const db = await database.pg;
+    const read = await db.query<{
+      deleted: boolean;
+      id: string;
+      text: string | null;
+    }>(
+      "SELECT id, body->>'text' AS text, deleted FROM messages WHERE chat = $1 ORDER BY sent_ms, n",
+      [chat]
+    );
+    return read.rows.map((row) => ({ ...row }));
+  };
+  /** How many messages of a chat the database holds. */
+  const stored = async (chat: string) => {
+    const held = await rows(chat);
+    return held.length;
+  };
+  return { askedFor, asked, attempt, database, events, rows, run, stored };
 };
 
 const handed = (kind: "new" | "edited" | "deleted", message: string) => ({
@@ -205,21 +219,19 @@ test("migrating an empty database creates the tables and the word index once", a
   const again = await run(migrate);
   // The first run (in `run`) applied it; the second finds nothing to do.
   assert.deepEqual(again, []);
-  const tables = database.main
-    .prepare(
-      "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
-    )
-    .all()
-    .map((row) => row.name);
-  for (const table of [
-    "accounts",
-    "chats",
-    "messages",
-    "messages_migrations",
-    "messages_text",
-  ]) {
-    assert.ok(tables.includes(table), `${table} in ${tables.join(", ")}`);
-  }
+  const db = await database.pg;
+  const tables = await db.query<{ name: string }>(
+    "SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename"
+  );
+  assert.deepEqual(
+    tables.rows.map((row) => row.name),
+    ["accounts", "chats", "messages", "messages_migrations"]
+  );
+  // Words are a generated tsvector of the folded text, under a GIN index.
+  const index = await db.query<{ definition: string }>(
+    "SELECT indexdef AS definition FROM pg_indexes WHERE indexname = 'messages_by_words'"
+  );
+  assert.match(index.rows[0]?.definition ?? "", /USING gin \(search\)/u);
 });
 
 test("a delivered message is fetched once and stored before its event; reads then come from the store", async () => {
@@ -228,8 +240,8 @@ test("a delivered message is fetched once and stored before its event; reads the
   const answer = await run(call(deliver, handed("new", "m1")));
   assert.equal(answer.event_id, "alpha:new/room/m1");
   assert.equal(askedFor(b.get.id).length, 1);
-  assert.deepEqual(rows("alpha:room"), [
-    { deleted: 0, id: "m1", text: "the parcel came" },
+  assert.deepEqual(await rows("alpha:room"), [
+    { deleted: false, id: "m1", text: "the parcel came" },
   ]);
   const raised = events.filter(
     (event) => event.action === "messages::on-message"
@@ -267,7 +279,9 @@ test("an edit replaces the stored text and its words; a deletion keeps the row w
   const after = await run(call(search, { query: "one" }));
   assert.equal(after.messages.length, 1);
   await run(call(deliver, handed("deleted", "m1")));
-  assert.deepEqual(rows("alpha:room"), [{ deleted: 1, id: "m1", text: null }]);
+  assert.deepEqual(await rows("alpha:room"), [
+    { deleted: true, id: "m1", text: null },
+  ]);
   const gone = await run(call(get, { chat: "alpha:room", message: "m1" }));
   assert.equal(gone.message.deleted, true);
   assert.equal(gone.message.text, undefined);
@@ -275,7 +289,9 @@ test("an edit replaces the stored text and its words; a deletion keeps the row w
   assert.equal(unsaid.messages.length, 0);
   // A late copy of the message does not bring its content back.
   await run(call(deliver, handed("new", "m1")));
-  assert.deepEqual(rows("alpha:room"), [{ deleted: 1, id: "m1", text: null }]);
+  assert.deepEqual(await rows("alpha:room"), [
+    { deleted: true, id: "m1", text: null },
+  ]);
 });
 
 const history = (chat: string, count: number) =>
@@ -284,7 +300,7 @@ const history = (chat: string, count: number) =>
   );
 
 test("the backfill lists a new account's chats, pages their history within its budget, and resumes from the store's cursor", async () => {
-  const { askedFor, rows, run } = setup(
+  const { askedFor, run, stored } = setup(
     { room: history("room", 7) },
     { settings: { backfillPages: 2 } }
   );
@@ -292,11 +308,11 @@ test("the backfill lists a new account's chats, pages their history within its b
   assert.equal(firstRun.ran, true);
   // One page of the account's chats, then one of the room's history: the budget of two.
   assert.equal(askedFor(b.chats.id).length, 1);
-  assert.equal(rows("alpha:room").length, 3);
+  assert.equal(await stored("alpha:room"), 3);
   await run(fire(backfill));
-  assert.equal(rows("alpha:room").length, 6);
+  assert.equal(await stored("alpha:room"), 6);
   await run(fire(backfill));
-  assert.equal(rows("alpha:room").length, 7);
+  assert.equal(await stored("alpha:room"), 7);
   // The account's chats were listed to the end once; each history page started where the last stopped.
   assert.equal(askedFor(b.chats.id).length, 1);
   assert.deepEqual(
@@ -309,14 +325,14 @@ test("the backfill lists a new account's chats, pages their history within its b
 });
 
 test("the backfill stops a chat at backfillDays; a reader paging back still reads further through", async () => {
-  const { askedFor, rows, run } = setup(
+  const { askedFor, run, stored } = setup(
     { room: history("room", 7) },
     { settings: { backfillDays: 1, historyPage: 6 } }
   );
   await run(fire(backfill));
   await run(fire(backfill));
   // Its first page is older than a day already, so the backfill asks for no second one.
-  assert.equal(rows("alpha:room").length, 3);
+  assert.equal(await stored("alpha:room"), 3);
   assert.equal(askedFor(b.list.id).length, 1);
   const page = await run(call(list, { chat: "alpha:room" }));
   assert.equal(page.messages.length, 6);
@@ -416,9 +432,273 @@ test("a delivery whose message cannot be fetched is not raised, and the backend 
   assert.ok(result._tag === "Failure" && result.failure instanceof NotRaised);
   assert.equal(result.failure.code, "not_stored");
   assert.equal(result.failure.landed, "no");
-  assert.deepEqual(rows("alpha:room"), []);
+  assert.deepEqual(await rows("alpha:room"), []);
   assert.deepEqual(
     events.filter((event) => event.action === "messages::on-message"),
     []
   );
+});
+
+/** The ids of a page's messages, in order. */
+const ids = (page: { readonly messages: readonly Message[] }) =>
+  page.messages.map((each) => each.id);
+
+/** A message as the hub keeps it: its chat and account in the hub's ids. */
+const kept = (
+  id: string,
+  minute: number,
+  text: string,
+  chat = "room"
+): Message => ({
+  ...said(`alpha:${chat}`, id, minute, text),
+  account: "alpha:acc",
+});
+
+test("search finds a word through the tsvector's GIN index, accents and case aside", async () => {
+  const { database, run } = setup({});
+  await run(
+    keepMessages("alpha", [
+      kept("m1", 1, "Le café est fermé"),
+      kept("m2", 2, "the cafeteria opens at nine"),
+    ])
+  );
+  const cafe = await run(call(search, { query: "CAFE" }));
+  // Whole words: `cafeteria` is not `cafe`.
+  assert.deepEqual(
+    cafe.messages.map((each) => each.id),
+    ["m1"]
+  );
+  const closed = await run(call(search, { query: "fermé café" }));
+  assert.deepEqual(
+    closed.messages.map((each) => each.id),
+    ["m1"]
+  );
+  const none = await run(call(search, { query: "café nine" }));
+  assert.deepEqual(none.messages, []);
+  // The search is the indexed column's, and PostgreSQL can answer it from the GIN index alone.
+  assert.ok(
+    database.bound.some(({ sql }) =>
+      sql.includes("search @@ plainto_tsquery('simple'")
+    )
+  );
+  const db = await database.pg;
+  await db.exec("SET enable_seqscan = off");
+  const plan = await db.query<{ "QUERY PLAN": string }>(
+    "EXPLAIN SELECT n FROM messages WHERE search @@ plainto_tsquery('simple', 'cafe')"
+  );
+  assert.match(
+    plan.rows.map((row) => row["QUERY PLAN"]).join("\n"),
+    /Index Scan on messages_by_words/u
+  );
+});
+
+test("the same message kept twice is one row holding its latest copy", async () => {
+  const { run } = setup({});
+  await run(keepMessages("alpha", [kept("m1", 5, "first words")]));
+  await run(keepMessages("alpha", [kept("m1", 5, "second words")]));
+  const counted = await run(
+    Effect.gen(function* counting() {
+      const sql = yield* SqlClient.SqlClient;
+      return yield* sql<{
+        readonly count: unknown;
+      }>`SELECT count(*) AS count FROM messages WHERE chat = ${"alpha:room"}`;
+    })
+  );
+  // count(*) is a BIGINT: the worker answers it as an exact string.
+  assert.deepEqual(counted, [{ count: "1" }]);
+  const got = await run(call(get, { chat: "alpha:room", message: "m1" }));
+  assert.equal(got.message.text, "second words");
+  const found = await run(call(search, { query: "first" }));
+  assert.deepEqual(found.messages, []);
+});
+
+test("a BIGINT past 2^53 is refused as unreadable, never rounded; so is a cursor naming one", async () => {
+  const { attempt, database, run } = setup({});
+  await run(keepMessages("alpha", [kept("m1", 5, "an ordinary time")]));
+  await run(
+    moveHistory(
+      "alpha:room",
+      "alpha:acc",
+      { cursor: undefined },
+      { cursor: undefined, history: "complete" }
+    )
+  );
+  const db = await database.pg;
+  // 2^53 + 1, which a JavaScript number cannot hold.
+  await db.exec(
+    "UPDATE messages SET sent_ms = 9007199254740993 WHERE id = 'm1'"
+  );
+  const read = await attempt(call(list, { chat: "alpha:room" }));
+  assert.ok(
+    read._tag === "Failure" && read.failure instanceof BackendUnavailable,
+    "the read fails"
+  );
+  assert.match(read.failure.reason, /did not read back/u);
+  const far = Buffer.from(
+    JSON.stringify({ history: { at: 2 ** 60, n: 1 } })
+  ).toString("base64url");
+  const paged = await attempt(call(list, { chat: "alpha:room", cursor: far }));
+  assert.ok(paged._tag === "Failure" && paged.failure instanceof BadId);
+});
+
+test("pages hold still: ties on the time keep one order, and a message arriving between pages moves nothing", async () => {
+  const { run } = setup({}, { settings: { historyPage: 2 } });
+  // Five messages sent in the same minute, kept in this order.
+  await run(
+    keepMessages(
+      "alpha",
+      ["a", "b", "c", "d", "e"].map((id) => kept(id, 7, `tie ${id}`))
+    )
+  );
+  await run(
+    moveHistory(
+      "alpha:room",
+      "alpha:acc",
+      { cursor: undefined },
+      { cursor: undefined, history: "complete" }
+    )
+  );
+  const first = await run(call(search, { limit: 2, query: "tie" }));
+  const listed = await run(call(list, { chat: "alpha:room" }));
+  // One arrives in the same minute between pages: it sorts above every cursor given out.
+  await run(keepMessages("alpha", [kept("f", 7, "tie f")]));
+  assert.ok(first.older !== undefined && listed.older !== undefined);
+  const second = await run(
+    call(search, { cursor: first.older, limit: 2, query: "tie" })
+  );
+  assert.ok(second.older !== undefined);
+  const third = await run(
+    call(search, { cursor: second.older, limit: 2, query: "tie" })
+  );
+  assert.deepEqual([first, second, third].map(ids), [
+    ["e", "d"],
+    ["c", "b"],
+    ["a"],
+  ]);
+  assert.equal(third.has_more, false);
+  const back = await run(
+    call(list, { chat: "alpha:room", cursor: listed.older })
+  );
+  assert.deepEqual(
+    [ids(listed), ids(back)],
+    [
+      ["e", "d"],
+      ["c", "b"],
+    ]
+  );
+  // Forward from the newest message read: only what arrived after it.
+  assert.ok(listed.newer !== undefined);
+  const newer = await run(
+    call(list, { chat: "alpha:room", cursor: listed.newer, direction: "newer" })
+  );
+  assert.deepEqual(ids(newer), ["f"]);
+});
+
+test("every parameter binds as the worker binds it: no bigint, Date or bytes, times as exact numbers", async () => {
+  const room = [said("room", "m1", 5, "the parcel came")];
+  const { attempt, database, run } = setup(
+    { room, other: history("other", 4) },
+    { settings: { backfillPages: 3 } }
+  );
+  await run(fire(backfill));
+  await run(call(deliver, handed("new", "m1")));
+  await run(call(deliver, handed("deleted", "m1")));
+  const page = await run(call(list, { chat: "alpha:other" }));
+  assert.ok(page.older !== undefined);
+  await run(call(list, { chat: "alpha:other", cursor: page.older }));
+  await run(
+    call(search, {
+      after: "2026-12-01T09:00:00Z",
+      before: "2026-12-02T00:00:00Z",
+      from: "others",
+      media: "any",
+      query: "note",
+    })
+  );
+  assert.ok(database.bound.some(({ type }) => type === "int8"));
+  // The adapter turns a bigint, a Date or bytes into a string before the wire, and the worker
+  // writes a string bound as a number, a time or bytes wrongly: none may reach those types.
+  for (const { sql, type, value } of database.bound) {
+    const where = `${type} bound ${String(value)} in ${sql}`;
+    assert.ok(
+      !["bytea", "date", "timestamp", "timestamptz"].includes(type),
+      where
+    );
+    assert.ok(
+      !(
+        Predicate.isBigInt(value) ||
+        Predicate.isDate(value) ||
+        Predicate.isUint8Array(value)
+      ),
+      where
+    );
+    if (["int2", "int4", "int8"].includes(type)) {
+      assert.ok(value === null || Number.isSafeInteger(value), where);
+    }
+  }
+  // The stand-in refuses what the worker would write wrongly, and takes its cast.
+  const wrong = await attempt(
+    Effect.gen(function* binding() {
+      const sql = yield* SqlClient.SqlClient;
+      return yield* sql.unsafe("SELECT $1::int8 AS n", ["12345678"]);
+    })
+  );
+  assert.equal(wrong._tag, "Failure");
+  const cast = await run(
+    Effect.gen(function* binding() {
+      const sql = yield* SqlClient.SqlClient;
+      return yield* sql.unsafe("SELECT $1::text::bigint AS n", ["12345678"]);
+    })
+  );
+  assert.deepEqual(cast, [{ n: "12345678" }]);
+});
+
+test("a transaction that loses to another is run again whole", async () => {
+  const room = [said("room", "m1", 5, "the parcel came")];
+  const { database, rows, run } = setup({ room });
+  let before = 0;
+  await run(
+    Effect.andThen(
+      Effect.sync(() => {
+        // After this run's migration, whose own transaction would take the conflict.
+        before = database.calls.length;
+        database.conflictCommits(1);
+      }),
+      call(deliver, handed("new", "m1"))
+    )
+  );
+  const during = database.calls.slice(before);
+  assert.equal(
+    during.filter((id) => id === "database::beginTransaction").length,
+    2
+  );
+  assert.equal(
+    during.filter((id) => id === "database::commitTransaction").length,
+    2
+  );
+  assert.deepEqual(await rows("alpha:room"), [
+    { deleted: false, id: "m1", text: "the parcel came" },
+  ]);
+});
+
+test("a store failure says what failed without the row PostgreSQL quotes", async () => {
+  const room = [said("room", "m1", 5, "a secret plan")];
+  const { attempt, database, events, run } = setup({ room });
+  await run(Effect.void);
+  const db = await database.pg;
+  // PostgreSQL's refusal quotes the failing row: `Failing row contains (…, a secret plan, …)`.
+  await db.exec(
+    "ALTER TABLE messages ADD CONSTRAINT no_secrets CHECK (words NOT LIKE '%secret%')"
+  );
+  const result = await attempt(call(deliver, handed("new", "m1")));
+  assert.ok(result._tag === "Failure" && result.failure instanceof NotRaised);
+  assert.equal(result.failure.code, "not_stored");
+  assert.match(result.failure.reason, /ConstraintError/u);
+  assert.ok(!JSON.stringify(result.failure).includes("secret plan"));
+  // The hub's own wide events; the stand-in's are the database worker's own log.
+  const hubs = events.filter(
+    (event) => !String(event.action).startsWith("database::")
+  );
+  assert.ok(hubs.length > 0);
+  assert.ok(!JSON.stringify(hubs).includes("secret plan"));
 });

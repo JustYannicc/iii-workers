@@ -33,7 +33,11 @@ const pace = RateLimiter.layer.pipe(
 const store = Layer.unwrap(
   databaseConnection.pipe(
     Effect.map((connection) =>
-      sqlClient({ connection, statementTimeout: "30 seconds" })
+      sqlClient({
+        connection,
+        dialect: "postgres",
+        statementTimeout: "30 seconds",
+      })
     )
   )
 );

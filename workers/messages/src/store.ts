@@ -1,10 +1,14 @@
-// The message history: one SQLite database on iii's `database` worker (the connection
+// The message history: one PostgreSQL database on iii's `database` worker (the connection
 // MESSAGES_DATABASE names, `messages` unless set), reached through Effect's SqlClient. It is the
 // system of record for reads: what backends delivered, what reads went through to a backend for,
 // and what the backfill paged in. Ids are the hub's (`<backend>:<native>`) for accounts and chats;
 // a message is its chat and the network's id within it, as everywhere in the hub. Each message
-// keeps its whole answer (`body`) beside the columns reads filter on, and its text in an FTS5
-// index for search. A deleted message keeps its row with its content gone.
+// keeps its whole answer (`body`, JSONB) beside the columns reads filter on, and its words in a
+// tsvector with a GIN index for search. A deleted message keeps its row with its content gone.
+//
+// What the worker binds: a JSON number as an integer, a string as text, an array or object as
+// JSON. So times are epoch milliseconds in BIGINT columns, bound as numbers (never bigints, Dates
+// or decimal strings), and nothing is bytea. BIGINT comes back as a decimal string.
 import { Effect, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
@@ -19,32 +23,42 @@ export type History = "none" | "paging" | "reached" | "complete";
 const MIGRATIONS = {
   "1_history": Effect.gen(function* historyTables() {
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`CREATE TABLE accounts (id TEXT PRIMARY KEY, backend TEXT NOT NULL, network TEXT, chats TEXT NOT NULL DEFAULT 'none' CHECK (chats IN ('none', 'paging', 'complete')), chats_cursor TEXT, seen_at TEXT NOT NULL)`;
-    yield* sql`CREATE TABLE chats (id TEXT PRIMARY KEY, account TEXT, backend TEXT NOT NULL, network TEXT, last_activity TEXT, history TEXT NOT NULL DEFAULT 'none' CHECK (history IN ('none', 'paging', 'reached', 'complete')), history_cursor TEXT, seen_at TEXT NOT NULL)`;
+    yield* sql`CREATE TABLE accounts (id TEXT PRIMARY KEY, backend TEXT NOT NULL, network TEXT, chats TEXT NOT NULL DEFAULT 'none' CHECK (chats IN ('none', 'paging', 'complete')), chats_cursor TEXT, seen_ms BIGINT NOT NULL)`;
+    yield* sql`CREATE TABLE chats (id TEXT PRIMARY KEY, account TEXT, backend TEXT NOT NULL, network TEXT, last_activity TEXT, history TEXT NOT NULL DEFAULT 'none' CHECK (history IN ('none', 'paging', 'reached', 'complete')), history_cursor TEXT, seen_ms BIGINT NOT NULL)`;
     yield* sql`CREATE INDEX chats_by_history ON chats (history, last_activity)`;
-    yield* sql`CREATE TABLE messages (n INTEGER PRIMARY KEY, chat TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, backend TEXT NOT NULL, sender_id TEXT NOT NULL, sender_label TEXT, from_me INTEGER NOT NULL, text TEXT, kind TEXT NOT NULL, sent_at TEXT NOT NULL, sent_ms INTEGER NOT NULL, edited_at TEXT, deleted INTEGER NOT NULL DEFAULT 0, pending INTEGER NOT NULL DEFAULT 0, media TEXT NOT NULL, reactions TEXT NOT NULL, attachments TEXT NOT NULL, body TEXT NOT NULL, stored_at TEXT NOT NULL, UNIQUE (chat, id))`;
+    // `words` is the text as search reads it (accents taken off); `search` is its tsvector.
+    yield* sql`CREATE TABLE messages (n BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, chat TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, backend TEXT NOT NULL, sender_id TEXT NOT NULL, sender_label TEXT, from_me BOOLEAN NOT NULL, words TEXT, kind TEXT NOT NULL, sent_at TEXT NOT NULL, sent_ms BIGINT NOT NULL, edited_at TEXT, deleted BOOLEAN NOT NULL DEFAULT FALSE, pending BOOLEAN NOT NULL DEFAULT FALSE, media TEXT NOT NULL, reactions JSONB NOT NULL, attachments JSONB NOT NULL, body JSONB NOT NULL, stored_ms BIGINT NOT NULL, search TSVECTOR GENERATED ALWAYS AS (to_tsvector('simple', coalesce(words, ''))) STORED, UNIQUE (chat, id))`;
     yield* sql`CREATE INDEX messages_by_chat ON messages (chat, sent_ms, n)`;
     yield* sql`CREATE INDEX messages_by_account ON messages (account, sent_ms, n)`;
     yield* sql`CREATE INDEX messages_by_time ON messages (sent_ms, n)`;
-    // The text again, indexed for words; its rowid is the message's n.
-    yield* sql`CREATE VIRTUAL TABLE messages_text USING fts5(text, tokenize = 'unicode61 remove_diacritics 2')`;
+    yield* sql`CREATE INDEX messages_by_words ON messages USING GIN (search)`;
   }),
 };
 
-/** Creates or updates the tables; each migration runs once. Run before anything is served. */
+/**
+ * Creates or updates the tables with Effect's Migrator, which on PostgreSQL locks its table and
+ * runs every pending migration in one transaction; each runs once. Run before anything is served.
+ */
 export const migrate = Migrator.make({})({
   loader: Migrator.fromRecord(MIGRATIONS),
   table: "messages_migrations",
 });
 
+/**
+ * What went wrong, in words that hold nothing stored: PostgreSQL's own message can quote a row
+ * (`Failing row contains (…)`), and a decoding failure can quote the message it read.
+ */
+export const whatFailed = (error: SqlError.SqlError | Schema.SchemaError) =>
+  error._tag === "SqlError"
+    ? `the database refused it (${error.reason._tag})`
+    : "a stored message did not read back as one";
+
 /** A store that cannot be read or written, as the reads' failures say it. */
 export const storeFailed = (error: SqlError.SqlError | Schema.SchemaError) =>
   new BackendUnavailable({
     backend: "history",
-    reason: `the message history could not be read or written: ${error.message}`,
+    reason: `the message history could not be read or written: ${whatFailed(error)}`,
   });
-
-const now = () => new Date().toISOString();
 
 const LINK = /https?:\/\//iu;
 const MEDIA_OF = {
@@ -67,6 +81,12 @@ const mediaOf = (message: Message) => {
   return kinds.size === 0 ? "" : `,${[...kinds].toSorted().join(",")},`;
 };
 
+const MARKS = /\p{M}/gu;
+
+/** Text as search compares it: accents taken off, so `café` and `cafe` are one word. */
+export const foldWords = (text: string) =>
+  text.normalize("NFKD").replaceAll(MARKS, "");
+
 const labelOf = (person: Person) =>
   person.name ?? person.username ?? person.phone ?? person.email ?? null;
 
@@ -81,16 +101,20 @@ const timeOf = (at: string) => {
   return Number.isNaN(parsed) ? 0 : parsed;
 };
 
-const encodeBody = Schema.encodeEffect(Schema.fromJsonString(Message));
-export const decodeBody = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Message)
-);
+/** A BIGINT as the worker answers it, a decimal string, read as a number only while it is exact. */
+export const Exact = Schema.NumberFromString.check(Schema.isInt());
 
-/** SQLite leaves freed pages' bytes in the file; with this on it overwrites them as it frees them. */
-const overwriteFreed = Effect.gen(function* overwriteFreedRun() {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql.unsafe("PRAGMA secure_delete = ON");
-});
+const encodeBody = Schema.encodeEffect(Message);
+export const decodeBody = Schema.decodeUnknownEffect(Message);
+
+/** A transaction PostgreSQL gave up on for another's sake: run again whole, never in part. */
+const conflicted = (error: SqlError.SqlError | Schema.SchemaError) =>
+  error._tag === "SqlError" &&
+  (error.reason._tag === "SerializationError" ||
+    error.reason._tag === "DeadlockError");
+
+/** How many times a transaction that lost to another is run again. */
+const CONFLICT_RETRIES = 3;
 
 /**
  * Keeps one message the hub tagged, its account and chat recorded as seen. A message stored
@@ -100,75 +124,71 @@ const upsertOne = (backend: string, given: Message) =>
   Effect.gen(function* upserting() {
     const sql = yield* SqlClient.SqlClient;
     const message = given.deleted === true ? withoutContent(given) : given;
-    const at = now();
+    const at = Date.now();
     const body = yield* encodeBody(message);
-    yield* sql`INSERT INTO accounts ${sql.insert({ backend, id: message.account, seen_at: at })} ON CONFLICT (id) DO NOTHING`;
-    yield* sql`INSERT INTO chats ${sql.insert({ account: message.account, backend, id: message.chat, seen_at: at })} ON CONFLICT (id) DO UPDATE SET account = COALESCE(chats.account, excluded.account)`;
+    yield* sql`INSERT INTO accounts ${sql.insert({ backend, id: message.account, seen_ms: at })} ON CONFLICT (id) DO NOTHING`;
+    yield* sql`INSERT INTO chats ${sql.insert({ account: message.account, backend, id: message.chat, seen_ms: at })} ON CONFLICT (id) DO UPDATE SET account = COALESCE(chats.account, excluded.account)`;
     const row = {
       account: message.account,
-      attachments: JSON.stringify(message.attachments),
+      attachments: body.attachments,
       backend,
       body,
       chat: message.chat,
-      deleted: message.deleted === true ? 1 : 0,
+      deleted: message.deleted === true,
       edited_at: message.edited_at ?? null,
-      from_me: message.from_me ? 1 : 0,
+      from_me: message.from_me,
       id: message.id,
       kind: message.kind,
       media: mediaOf(message),
-      pending: message.status === "pending" ? 1 : 0,
-      reactions: JSON.stringify(message.reactions),
+      pending: message.status === "pending",
+      reactions: body.reactions,
       sender_id: message.sender.id,
       sender_label: labelOf(message.sender),
       sent_at: message.sent_at,
       sent_ms: timeOf(message.sent_at),
-      stored_at: at,
-      text: message.text ?? null,
+      stored_ms: at,
+      words: message.text === undefined ? null : foldWords(message.text),
     };
-    const written = yield* sql<{
-      readonly n: number;
-    }>`INSERT INTO messages ${sql.insert(row)} ON CONFLICT (chat, id) DO UPDATE SET account = excluded.account, attachments = excluded.attachments, body = excluded.body, deleted = excluded.deleted, edited_at = excluded.edited_at, from_me = excluded.from_me, kind = excluded.kind, media = excluded.media, pending = excluded.pending, reactions = excluded.reactions, sender_id = excluded.sender_id, sender_label = excluded.sender_label, sent_at = excluded.sent_at, sent_ms = excluded.sent_ms, stored_at = excluded.stored_at, text = excluded.text WHERE messages.deleted = 0 RETURNING n`;
-    const [kept] = written;
-    if (kept === undefined) {
-      return;
-    }
-    yield* sql`DELETE FROM messages_text WHERE rowid = ${kept.n}`;
-    if (row.text !== null && row.deleted === 0) {
-      yield* sql`INSERT INTO messages_text (rowid, text) VALUES (${kept.n}, ${row.text})`;
-    }
+    yield* sql`INSERT INTO messages ${sql.insert(row)} ON CONFLICT (chat, id) DO UPDATE SET account = excluded.account, attachments = excluded.attachments, body = excluded.body, deleted = excluded.deleted, edited_at = excluded.edited_at, from_me = excluded.from_me, kind = excluded.kind, media = excluded.media, pending = excluded.pending, reactions = excluded.reactions, sender_id = excluded.sender_id, sender_label = excluded.sender_label, sent_at = excluded.sent_at, sent_ms = excluded.sent_ms, stored_ms = excluded.stored_ms, words = excluded.words WHERE NOT messages.deleted`;
   });
 
-/** Keeps messages of one backend, all or none. */
+/**
+ * Keeps messages of one backend, all or none. PostgreSQL runs it SERIALIZABLE; one that lost to
+ * another writer is run again whole, a few times.
+ */
 export const keepMessages = (backend: string, messages: readonly Message[]) =>
   Effect.gen(function* keeping() {
     if (messages.length === 0) {
       return;
     }
     const sql = yield* SqlClient.SqlClient;
-    yield* sql.withTransaction(
-      Effect.gen(function* all() {
-        // An edit or a deletion frees the old text's bytes: overwrite them.
-        yield* overwriteFreed;
-        for (const message of messages) {
-          yield* upsertOne(backend, message);
-        }
-      })
-    );
+    yield* sql
+      .withTransaction(
+        Effect.forEach(messages, (message) => upsertOne(backend, message), {
+          discard: true,
+        })
+      )
+      .pipe(Effect.retry({ times: CONFLICT_RETRIES, while: conflicted }));
   });
+
+const StoredRow = Schema.Struct({
+  body: Schema.Unknown,
+  pending: Schema.Boolean,
+});
+const decodeStored = Schema.decodeUnknownEffect(StoredRow);
 
 /** One stored message of a chat, by the network's id; none when the store has none. */
 export const storedMessage = (chat: string, id: string) =>
   Effect.gen(function* finding() {
     const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<{
-      readonly body: string;
-      readonly pending: number;
-    }>`SELECT body, pending FROM messages WHERE chat = ${chat} AND id = ${id}`;
-    const [row] = rows;
-    if (row === undefined) {
+    const rows =
+      yield* sql`SELECT body, pending FROM messages WHERE chat = ${chat} AND id = ${id}`;
+    const [found] = rows;
+    if (found === undefined) {
       return;
     }
-    return { message: yield* decodeBody(row.body), pending: row.pending === 1 };
+    const row = yield* decodeStored(found);
+    return { message: yield* decodeBody(row.body), pending: row.pending };
   });
 
 /** What the network said went away: the row keeps its ids and loses its content. */
@@ -192,9 +212,9 @@ export const recordAccounts = (
 ) =>
   Effect.gen(function* recording() {
     const sql = yield* SqlClient.SqlClient;
-    const at = now();
+    const at = Date.now();
     for (const each of accounts) {
-      yield* sql`INSERT INTO accounts ${sql.insert({ backend: each.backend, id: each.id, network: each.network, seen_at: at })} ON CONFLICT (id) DO UPDATE SET network = excluded.network`;
+      yield* sql`INSERT INTO accounts ${sql.insert({ backend: each.backend, id: each.id, network: each.network, seen_ms: at })} ON CONFLICT (id) DO UPDATE SET network = excluded.network`;
     }
   });
 
@@ -202,10 +222,10 @@ export const recordAccounts = (
 export const recordChats = (chats: readonly Chat[]) =>
   Effect.gen(function* recording() {
     const sql = yield* SqlClient.SqlClient;
-    const at = now();
+    const at = Date.now();
     for (const each of chats) {
       const { backend } = yield* split(each.id).pipe(Effect.orDie);
-      yield* sql`INSERT INTO chats ${sql.insert({ account: each.account, backend, id: each.id, last_activity: each.last_activity ?? null, network: each.network, seen_at: at })} ON CONFLICT (id) DO UPDATE SET account = excluded.account, network = excluded.network, last_activity = excluded.last_activity`;
+      yield* sql`INSERT INTO chats ${sql.insert({ account: each.account, backend, id: each.id, last_activity: each.last_activity ?? null, network: each.network, seen_ms: at })} ON CONFLICT (id) DO UPDATE SET account = excluded.account, network = excluded.network, last_activity = excluded.last_activity`;
     }
   });
 
@@ -237,10 +257,10 @@ export const moveHistory = (
   Effect.gen(function* moving() {
     const sql = yield* SqlClient.SqlClient;
     const { backend } = yield* split(chat).pipe(Effect.orDie);
-    yield* sql`INSERT INTO chats ${sql.insert({ account: account ?? null, backend, id: chat, seen_at: now() })} ON CONFLICT (id) DO NOTHING`;
+    yield* sql`INSERT INTO chats ${sql.insert({ account: account ?? null, backend, id: chat, seen_ms: Date.now() })} ON CONFLICT (id) DO NOTHING`;
     const moved = yield* sql<{
       readonly id: string;
-    }>`UPDATE chats SET history = ${to.history}, history_cursor = ${to.cursor ?? null} WHERE id = ${chat} AND history_cursor IS ${from.cursor ?? null} RETURNING id`;
+    }>`UPDATE chats SET history = ${to.history}::text, history_cursor = ${to.cursor ?? null}::text WHERE id = ${chat} AND history_cursor IS NOT DISTINCT FROM ${from.cursor ?? null}::text RETURNING id`;
     return moved.length > 0;
   });
 
@@ -252,7 +272,7 @@ export const chatsToBackfill = (most: number) =>
       readonly account: string;
       readonly history_cursor: string | null;
       readonly id: string;
-    }>`SELECT id, account, history_cursor FROM chats WHERE history IN ('none', 'paging') ORDER BY last_activity IS NULL, last_activity DESC LIMIT ${most}`;
+    }>`SELECT id, account, history_cursor FROM chats WHERE history IN ('none', 'paging') ORDER BY last_activity DESC NULLS LAST, id LIMIT ${most}`;
   });
 
 /** Accounts whose chats the backfill has not listed to the end. */
@@ -262,7 +282,7 @@ export const accountsToBackfill = (most: number) =>
     return yield* sql<{
       readonly chats_cursor: string | null;
       readonly id: string;
-    }>`SELECT id, chats_cursor FROM accounts WHERE chats != 'complete' ORDER BY seen_at LIMIT ${most}`;
+    }>`SELECT id, chats_cursor FROM accounts WHERE chats != 'complete' ORDER BY seen_ms, id LIMIT ${most}`;
   });
 
 /** Moves an account's listing of chats on. */
@@ -272,5 +292,5 @@ export const moveAccount = (
 ) =>
   Effect.gen(function* moving() {
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`UPDATE accounts SET chats = ${to.done ? "complete" : "paging"}, chats_cursor = ${to.cursor ?? null} WHERE id = ${account}`;
+    yield* sql`UPDATE accounts SET chats = ${to.done ? "complete" : "paging"}::text, chats_cursor = ${to.cursor ?? null}::text WHERE id = ${account}`;
   });
