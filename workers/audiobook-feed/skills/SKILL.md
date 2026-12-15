@@ -12,7 +12,7 @@ A book copied from Audible is one episode with its chapters inside; a book broug
 
 ## When to Use
 
-- A person wants a book in their podcast app: `audiobook-feed::books::add` with its ASIN (from `audible::library::list`), then give them the `feed` address once `status` is `ready`, and tell them to mint its token themselves (`iii call audiobook-feed::feeds::mint asin=<asin>`): agents are denied minting, and a token is never asked for, repeated or guessed. A long book answers `copying` for minutes: call again with the same input.
+- A person wants a book in their podcast app: `audiobook-feed::books::add` with its ASIN and `marketplace` (both from `audible::library::list`), then give them the `feed` address once `status` is `ready`, and tell them to mint its token themselves (`iii call audiobook-feed::feeds::mint asin=<asin>`): agents are denied minting, and a token is never asked for, repeated or guessed. A long book answers `copying` for minutes: call again with the same input.
 - A person asks for their feeds or what is in them: `audiobook-feed::books::list`; `library_feed` has every ready book.
 - A person wants a book gone from the feeds: `audiobook-feed::books::remove`; `delete_files: true` also deletes its copy.
 - Audio already in storage (brought over from another server): `audiobook-feed::books::import` with its files in order.

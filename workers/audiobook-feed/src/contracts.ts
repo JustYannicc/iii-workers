@@ -3,7 +3,11 @@
 // are already in storage, and the feeds' addresses. The feeds themselves are http routes
 // (src/routes.ts), read by podcast apps, not functions.
 
-import { Failure as AudibleFailure, Purchase } from "audible/contracts";
+import {
+  Failure as AudibleFailure,
+  Marketplace,
+  Purchase,
+} from "audible/contracts";
 import { Schema } from "effect";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 
@@ -69,6 +73,12 @@ export const Entry = Schema.Struct({
       description: "The book's own feed address, once ready.",
     })
   ),
+  marketplace: Schema.optionalKey(
+    Marketplace.annotate({
+      description:
+        "The Audible marketplace the book is owned in; us unless saved.",
+    })
+  ),
   reason: Schema.optionalKey(
     Schema.String.annotate({ description: "Why the last copy failed." })
   ),
@@ -80,6 +90,8 @@ export const Entry = Schema.Struct({
   tried_at: Schema.optionalKey(Schema.String),
 });
 export type Entry = typeof Entry.Type;
+/** An Audible marketplace a book is owned in. */
+export type BookMarketplace = typeof Marketplace.Type;
 
 export class NotInFeed extends Schema.TaggedError<NotInFeed>()("NotInFeed", {
   asin: Schema.String,
@@ -138,6 +150,12 @@ export const addBook = defineFunction({
       })
     ),
     asin: Asin,
+    marketplace: Schema.optionalKey(
+      Marketplace.annotate({
+        description:
+          "The marketplace the book is owned in, from its library item; the one saved with the book, else us.",
+      })
+    ),
     wait_seconds: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ maximum: 600, minimum: 0 }))
     ),

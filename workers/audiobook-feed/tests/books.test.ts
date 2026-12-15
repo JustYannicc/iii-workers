@@ -71,17 +71,23 @@ interface World {
   /** Books the audible worker breaks on, so the call itself fails. */
   readonly breaking: Set<string>;
   readonly library: string[];
+  /** A library book's marketplace, us unless named here. */
+  readonly owned: Map<string, "de" | "us">;
+  /** The marketplace each download asked, in order, per ASIN. */
+  readonly asked: Map<string, (string | undefined)[]>;
   readonly stored: Set<string>;
   readonly deleted: string[];
 }
 
 const world = (extra: Partial<World> = {}): World => ({
+  asked: new Map(),
   breaking: new Set(),
   deleted: [],
   downloads: new Map(),
   failing: new Set(),
   refusing: new Set(),
   library: [],
+  owned: new Map(),
   readyAfter: 1,
   stored: new Set(),
   ...extra,
@@ -89,7 +95,8 @@ const world = (extra: Partial<World> = {}): World => ({
 
 const worker = (state: World, options: Partial<typeof defaults> = {}) => {
   const standIns = serve(
-    implement(downloadBook, ({ asin }) => {
+    implement(downloadBook, ({ asin, marketplace }) => {
+      state.asked.set(asin, [...(state.asked.get(asin) ?? []), marketplace]);
       const count = (state.downloads.get(asin) ?? 0) + 1;
       state.downloads.set(asin, count);
       if (state.breaking.has(asin)) {
@@ -133,7 +140,7 @@ const worker = (state: World, options: Partial<typeof defaults> = {}) => {
                 authors: [],
                 finished: false,
                 kind: "owned" as const,
-                marketplace: "us" as const,
+                marketplace: state.owned.get(asin) ?? ("us" as const),
                 narrators: [],
                 series: [],
                 title: `Book ${asin}`,
@@ -377,6 +384,49 @@ test("a new book from Audible is copied at once, unless it is a Plus loan or cop
     call(onNewBook, purchase("B000000023", "owned"), delivered)
   );
   assert.ok(none._tag === "Success" && !none.success.started);
+});
+
+test("a book owned in another marketplace is copied from that marketplace, by the sync and by its event", async () => {
+  const state = world({
+    library: ["B000000031"],
+    owned: new Map([["B000000031", "de"]]),
+    readyAfter: 99,
+  });
+  const run = worker(state, { copy: "all", parallelCopies: 2 });
+  const result = await run(
+    Effect.gen(function* copying() {
+      yield* call(sync, {});
+      // Still copying: the next sync looks again, from the marketplace kept with the book.
+      yield* call(sync, {});
+      yield* call(
+        onNewBook,
+        {
+          input: {
+            ...purchase("B000000032", "owned").input,
+            marketplace: "de" as const,
+          },
+        },
+        delivered
+      );
+      return yield* call(listBooks, {});
+    })
+  );
+  assert.ok(
+    result._tag === "Success",
+    String(result._tag === "Failure" && result.failure)
+  );
+  assert.deepEqual(state.asked.get("B000000031"), ["de", "de"]);
+  assert.deepEqual(state.asked.get("B000000032"), ["de"]);
+  assert.deepEqual(
+    result.success.books.map(({ asin, marketplace }) => ({
+      asin,
+      marketplace,
+    })),
+    [
+      { asin: "B000000031", marketplace: "de" },
+      { asin: "B000000032", marketplace: "de" },
+    ]
+  );
 });
 
 test("any refusal from the audible worker marks the book failed with its reason, freeing its place", async () => {

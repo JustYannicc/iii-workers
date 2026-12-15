@@ -71,7 +71,7 @@ Every setting changes while the worker runs, with `configuration::set` on the en
 | Function | Input | Returns |
 | --- | --- | --- |
 | `audiobook-feed::books::list` | `{}` | `books`: each with `status` (`copying`, `ready`, `failed`, `skipped`), `feed` when ready, `reason` when failed; `library_feed` |
-| `audiobook-feed::books::add` | `{ asin, account?, wait_seconds? }` | The book's record; fails with `CopyFailed` and Audible's reason |
+| `audiobook-feed::books::add` | `{ asin, account?, marketplace?, wait_seconds? }`; `marketplace` is the book's own, from its library item, kept with the book (us unless given) | The book's record; fails with `CopyFailed` and Audible's reason |
 | `audiobook-feed::books::remove` | `{ asin, delete_files? }` | The record, now `skipped`: the sync never copies it again; `add` brings it back |
 | `audiobook-feed::books::import` | `{ asin, title, files: [{ bucket, key, title?, duration_ms? }], authors?, narrators?, summary?, cover?, chapters? }` | The record, `ready`; fails with `MissingFile` for a file storage does not have |
 | `audiobook-feed::sync` | `{}` | `started`: books whose copy was started or looked at; `already`, `skipped` |
