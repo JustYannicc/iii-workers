@@ -13,13 +13,13 @@ import path from "node:path";
 import { afterAll, test } from "vitest";
 
 import {
-  addedDisables,
   allowsOf,
   blessings,
   blessingsSince,
   countsOf,
-  diffArgs,
+  disablesIn,
   offsOf,
+  raisedDisables,
 } from "./lint-since.ts";
 
 const counts = (entries: Record<string, Record<string, number>>) =>
@@ -139,102 +139,53 @@ test("a landmines allow raised or added, or a rule turned off for a new file, fa
   );
 });
 
-test("an added comment that turns a landmines or a counted preset rule off fails; one for another rule passes", () => {
-  const diff = [
-    "diff --git a/x.test.ts b/x.test.ts",
-    "--- a/x.test.ts",
-    "+++ b/x.test.ts",
-    "@@ -10,0 +11,4 @@ const a = 1;",
-    "+  // oxlint-disable-next-line landmines/no-test-doubles -- swaps a global",
-    '+  Reflect.set(globalThis, "x", 1);',
-    "+  // oxlint-disable-next-line no-await-in-loop -- one message at a time",
-    "+  const y = 2; // oxlint-disable-line anti-slop/no-runtime-typeof, eslint/no-console",
+// Built, so this file holds no such comment for the check to find.
+const directive = ["oxlint", "disable", "next", "line"].join("-");
+const off = (rule: string, why = "a reason") =>
+  `// ${directive} ${rule} -- ${why}`;
+const raisedMessage = (
+  file: string,
+  lines: string,
+  rule: string,
+  now: number,
+  was: number
+) =>
+  `${file}:${lines}: comments turn ${rule} off ${now} time(s) here and ${was} at the merge base. Fix the finding instead of turning the rule off.`;
+
+test("a comment that turns a landmines or a counted preset rule off more often than at the base fails; another rule's passes", () => {
+  const head = [
+    off("landmines/no-test-doubles"),
+    'Reflect.set(globalThis, "x", 1);',
+    off("no-await-in-loop"),
+    `const y = 2; // ${["oxlint", "disable", "line"].join("-")} anti-slop/no-runtime-typeof, eslint/no-console`,
   ].join("\n");
-  assert.deepEqual(addedDisables(diff), [
-    "x.test.ts:11: a comment turns landmines/no-test-doubles off here and not at the merge base. Fix the finding instead of turning the rule off.",
-    "x.test.ts:14: a comment turns anti-slop/no-runtime-typeof off here and not at the merge base. Fix the finding instead of turning the rule off.",
-  ]);
+  assert.deepEqual(
+    raisedDisables([{ base: undefined, file: "x.test.ts", head }]),
+    [
+      raisedMessage("x.test.ts", "1", "landmines/no-test-doubles", 1, 0),
+      raisedMessage("x.test.ts", "4", "anti-slop/no-runtime-typeof", 1, 0),
+    ]
+  );
 });
 
-test("a disable in pinned upstream code is its authors', not a blessing of ours", () => {
-  // Built, so this file's own diff adds no such comment for the check to find.
-  const directive = ["oxlint", "disable", "next", "line"].join("-");
-  const autofocusOff = `+// ${directive} jsx-a11y/no-autofocus`;
-  const diff = [
-    "+++ b/packages/console-blocks/src/generated/dashboardblocks/forms.tsx",
-    "@@ -0,0 +1,2 @@",
-    `${autofocusOff} -- the field replaces the button just pressed`,
-    "+<input autoFocus />",
-    "+++ b/packages/console-blocks/src/build.ts",
-    "@@ -0,0 +1 @@",
-    `${autofocusOff} -- ours`,
-  ].join("\n");
-  assert.deepEqual(addedDisables(diff), [
-    "packages/console-blocks/src/build.ts:1: a comment turns jsx-a11y/no-autofocus off here and not at the merge base. Fix the finding instead of turning the rule off.",
-  ]);
+test("the same disables as at the base pass, moved or not; one more fails", () => {
+  const once = `${off("landmines/no-test-doubles")}\nx();`;
+  assert.deepEqual(
+    raisedDisables([{ base: once, file: "a.ts", head: `y();\n${once}` }]),
+    []
+  );
+  assert.deepEqual(
+    raisedDisables([{ base: once, file: "a.ts", head: `${once}\n${once}` }]),
+    [raisedMessage("a.ts", "1,3", "landmines/no-test-doubles", 2, 1)]
+  );
 });
 
-test("a line of code that reads as a file header stays in its own file", () => {
-  // Built, so this file's own diff adds no such comment for the check to find.
-  const directive = ["oxlint", "disable", "next", "line"].join("-");
-  const diff = [
-    "diff --git a/x.test.ts b/x.test.ts",
-    "--- a/x.test.ts",
-    "+++ b/x.test.ts",
-    "@@ -0,0 +1,3 @@",
-    "+++ b/packages/console-blocks/src/generated/x.tsx",
-    `+// ${directive} landmines/no-test-doubles -- hidden`,
-    '+Reflect.set(globalThis, "x", 1);',
-  ].join("\n");
-  assert.deepEqual(addedDisables(diff), [
-    "x.test.ts:2: a comment turns landmines/no-test-doubles off here and not at the merge base. Fix the finding instead of turning the rule off.",
-  ]);
-});
-
-test("a hunk with context lines ends where its counts say, so the next file's disable is read", () => {
-  // What git prints with `diff.interHunkContext=1`: two edits one unchanged line apart in pinned
-  // code, joined into one hunk by the line between them.
-  const directive = ["oxlint", "disable", "next", "line"].join("-");
-  const generated = "packages/console-blocks/src/generated/x.tsx";
-  const diff = [
-    `diff --git a/${generated} b/${generated}`,
-    `--- a/${generated}`,
-    `+++ b/${generated}`,
-    "@@ -1,3 +1,3 @@",
-    "-one",
-    "+One",
-    " two",
-    "-three",
-    "+Three",
-    "diff --git a/workers/greeter/test.ts b/workers/greeter/test.ts",
-    "--- a/workers/greeter/test.ts",
-    "+++ b/workers/greeter/test.ts",
-    "@@ -1,0 +2 @@",
-    `+// ${directive} landmines/no-test-doubles -- hidden`,
-  ].join("\n");
-  assert.deepEqual(addedDisables(diff), [
-    "workers/greeter/test.ts:2: a comment turns landmines/no-test-doubles off here and not at the merge base. Fix the finding instead of turning the rule off.",
-  ]);
-});
-
-test("git runs with its diff settings pinned, so no local setting changes what is parsed", () => {
-  const args = diffArgs("base");
-  for (const setting of [
-    "diff.interHunkContext=0",
-    "diff.context=0",
-    "diff.noprefix=false",
-    "diff.mnemonicPrefix=false",
-  ]) {
-    assert.equal(args[args.indexOf(setting) - 1], "-c", setting);
-  }
-  for (const flag of [
-    "--no-ext-diff",
-    "--no-textconv",
-    "--no-color",
-    "--unified=0",
-  ]) {
-    assert.ok(args.includes(flag), flag);
-  }
+test("lines are split on any line ending, and a NUL in a line hides nothing", () => {
+  const head = `\0${off("landmines/no-test-doubles")}\r${off("landmines/no-fixed-sleep")}`;
+  assert.equal(
+    raisedDisables([{ base: undefined, file: "bin.ts", head }]).length,
+    2
+  );
 });
 
 // A repository whose main counts two findings in a.ts; a branch raises b.ts's count, and main,
@@ -280,47 +231,89 @@ test("compares against the merge base, so what main did after the branch left is
   assert.match(problems[0] ?? "", /^b\.ts: /u);
 });
 
-// A repository whose local git settings join nearby edits into one hunk with context
-// (`diff.interHunkContext`, `diff.context`): two edits one line apart in pinned code, and a disable
-// of ours in the next file. The gate's own settings win, so the disable is still found.
-const joined = mkdtempSync(path.join(tmpdir(), "lint-since-joined-"));
+// A repository whose branch adds disables every way a diff could hide one: in a file with a NUL
+// (a binary diff), in a copy of a pinned file (a copy with no hunk, under `diff.renames=copies`),
+// in a renamed file, at a path git quotes, and after two edits one line apart under settings that
+// join them into one hunk with context. It also adds the pinned file itself, unchanged, whose
+// disables are its authors'.
+const branchy = mkdtempSync(path.join(tmpdir(), "lint-since-branchy-"));
 afterAll(() => {
-  rmSync(joined, { force: true, recursive: true });
+  rmSync(branchy, { force: true, recursive: true });
 });
-const inJoined = (...args: string[]) =>
-  execFileSync("git", ["-C", joined, ...args], { encoding: "utf-8" });
-const writeJoined = (file: string, text: string) => {
-  mkdirSync(path.dirname(path.join(joined, file)), { recursive: true });
-  writeFileSync(path.join(joined, file), text);
+const inBranchy = (...args: string[]) =>
+  execFileSync("git", ["-C", branchy, ...args], { encoding: "utf-8" });
+const writeBranchy = (file: string, text: string | Buffer) => {
+  mkdirSync(path.dirname(path.join(branchy, file)), { recursive: true });
+  writeFileSync(path.join(branchy, file), text);
 };
-const pinnedFile = "packages/console-blocks/src/generated/x.tsx";
-inJoined("init", "--quiet", "--initial-branch=main");
-inJoined("config", "user.email", "test@example.com");
-inJoined("config", "user.name", "test");
-inJoined("config", "diff.interHunkContext", "1");
-inJoined("config", "diff.context", "1");
-writeJoined("oxlint.config.ts", base.config);
-writeJoined(
+const pinnedPath =
+  "packages/console-blocks/src/generated/dashboardblocks/table.tsx";
+const pinnedBytes = readFileSync(pinnedPath);
+const quoted = 'workers/gr\u00EBeter/a "b"\tc.ts';
+inBranchy("init", "--quiet", "--initial-branch=main");
+inBranchy("config", "user.email", "test@example.com");
+inBranchy("config", "user.name", "test");
+inBranchy("config", "diff.interHunkContext", "1");
+inBranchy("config", "diff.context", "1");
+inBranchy("config", "diff.renames", "copies");
+writeBranchy("oxlint.config.ts", base.config);
+writeBranchy(
   "lint-counts.json",
   counts({ "anti-slop/no-runtime-typeof": { "a.ts": 2 } })
 );
-writeJoined(pinnedFile, "one\ntwo\nthree\nfour\n");
-writeJoined("workers/greeter/test.ts", "const a = 1;\n");
-inJoined("add", ".");
-inJoined("commit", "--quiet", "-m", "base");
-inJoined("switch", "--quiet", "-c", "branch");
-writeJoined(pinnedFile, "One\ntwo\nThree\nfour\n");
-writeJoined(
+writeBranchy("workers/x.tsx", "one\ntwo\nthree\nfour\n");
+writeBranchy("workers/old.ts", "const a = 1;\nconst b = 2;\nconst c = 3;\n");
+inBranchy("add", ".");
+inBranchy("commit", "--quiet", "-m", "base");
+inBranchy("switch", "--quiet", "-c", "branch");
+writeBranchy("workers/x.tsx", "One\ntwo\nThree\nfour\n");
+writeBranchy(
   "workers/greeter/test.ts",
-  `const a = 1;\n// ${["oxlint", "disable", "next", "line"].join("-")} landmines/no-test-doubles -- hidden\n`
+  `${off("landmines/no-test-doubles", "next file")}\n`
 );
-inJoined("commit", "--quiet", "-am", "branch");
+writeBranchy(
+  "workers/bin.ts",
+  Buffer.from(`\0\n${off("landmines/no-test-doubles", "binary")}\n`)
+);
+writeBranchy(pinnedPath, pinnedBytes);
+writeBranchy("workers-copy.ts", pinnedBytes);
+inBranchy("mv", "workers/old.ts", "workers/new.ts");
+writeBranchy(
+  "workers/new.ts",
+  `const a = 1;\nconst b = 2;\nconst c = 3;\n${off("landmines/no-test-doubles", "renamed")}\n`
+);
+writeBranchy(quoted, `${off("landmines/no-test-doubles", "quoted")}\n`);
+inBranchy("add", ".");
+inBranchy("commit", "--quiet", "-m", "branch");
 
-test("a local git setting that joins hunks does not hide a disable in the next file", () => {
-  const { problems } = blessingsSince(joined, "main", (file) =>
-    readFileSync(path.join(joined, file), "utf-8")
+test("disables are counted in whole files: binary, copied, renamed and quoted alike, under any git setting", () => {
+  const { problems } = blessingsSince(branchy, "main", (file) =>
+    readFileSync(path.join(branchy, file), "utf-8")
   );
-  assert.deepEqual(problems, [
-    "workers/greeter/test.ts:2: a comment turns landmines/no-test-doubles off here and not at the merge base. Fix the finding instead of turning the rule off.",
-  ]);
+  const copied = [...disablesIn(pinnedBytes.toString("utf-8"))];
+  assert.ok(copied.length > 0, "the pinned file holds a disable");
+  assert.deepEqual(
+    problems.toSorted(),
+    [
+      raisedMessage("workers/bin.ts", "2", "landmines/no-test-doubles", 1, 0),
+      raisedMessage(
+        "workers/greeter/test.ts",
+        "1",
+        "landmines/no-test-doubles",
+        1,
+        0
+      ),
+      raisedMessage("workers/new.ts", "4", "landmines/no-test-doubles", 1, 0),
+      raisedMessage(
+        Buffer.from(quoted).toString("latin1"),
+        "1",
+        "landmines/no-test-doubles",
+        1,
+        0
+      ),
+      ...copied.map(([rule, lines]) =>
+        raisedMessage("workers-copy.ts", lines.join(","), rule, lines.length, 0)
+      ),
+    ].toSorted()
+  );
 });

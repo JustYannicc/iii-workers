@@ -15,7 +15,6 @@ import {
   INLINE_ALLOW,
   problems,
 } from "./public-patterns.ts";
-import type { Exception } from "./public-rule.ts";
 
 const j = (...parts: string[]) => parts.join("");
 
@@ -229,67 +228,30 @@ test("a marker allows a line of a file, never a line of a description or a commi
   );
 });
 
-test("a file's exceptions pass only as a rule's whole finding, and every rule reads on", () => {
+test("a file skips only the built-in rules it names; the private list and texts skip none", () => {
   // Built, so this file holds no address or name for the check to find.
   const own = ["amara", "acme.com"].join("@");
-  const longer = ["s", own].join("");
-  const longerDomain = [own, "au"].join(".");
-  const other = ["ops", "acme.com"].join("@");
-  const internalName = ["api", "internal"].join(".");
-  const prodName = ["prod-api", "internal"].join(".");
   const host = `http://${["192", "168", "1", "20"].join(".")}:8080`;
-  const lines = [
-    `owner: "${own}",`,
-    `owner: "${own}", backup: "${other}",`,
-    `url: "${host}",`,
-    "name: plover-box",
-    `owner: "${longer}",`,
-    `owner: "${longerDomain}",`,
-    `this.${internalName};`,
-    `host: "${prodName}"`,
-    `this.${internalName}; host: "${prodName}"`,
-    `owner: "${own}" ${own}`,
-  ];
-  const name =
-    "packages/console-blocks/src/generated/dashboardblocks/forms.tsx";
+  const lines = [`owner: "${own}",`, `url: "${host}",`, "name: plover-box"];
+  const name = "packages/console-blocks/src/generated/x.tsx";
   const extra = [denyRule("plover-box")];
-  const flaggedAt = (exceptions: readonly Exception[]) =>
-    flaggedLines({ exceptions, lines, name, text: false }, extra).map(
+  const flaggedAt = (skipping: readonly string[]) =>
+    flaggedLines({ lines, name, skipping, text: false }, extra).map(
       (flag) => flag.split(":")[1]
     );
-  assert.deepEqual(flaggedAt([]), [
-    "1",
+  assert.deepEqual(flaggedAt([]), ["1", "2", "3"]);
+  assert.deepEqual(flaggedAt(["email address"]), ["2", "3"]);
+  // The private list's reason skips nothing: only built-in rules are skipped.
+  assert.deepEqual(flaggedAt(["email address", "on the local deny list"]), [
     "2",
     "3",
-    "4",
-    "5",
-    "6",
-    "7",
-    "8",
-    "9",
-    "10",
   ]);
-  // Its own address and name pass; another address beside them, a longer address or name that
-  // holds them, a private address and the private list's word are still caught.
-  assert.deepEqual(
-    flaggedAt([
-      { why: "email address", word: own },
-      { why: "local network name", word: internalName },
-    ]),
-    ["2", "3", "4", "5", "6", "8", "9"]
-  );
-  // An exception is bound to its rule: the same word listed for another rule passes nothing.
-  assert.deepEqual(
-    flaggedAt([{ why: "local network name", word: own }]).includes("1"),
-    true
-  );
-  // A description or a commit message takes no exceptions.
   assert.equal(
     flaggedLines(
       {
-        exceptions: [{ why: "email address", word: own }],
         lines: [own],
         name: "description",
+        skipping: ["email address"],
         text: true,
       },
       []
