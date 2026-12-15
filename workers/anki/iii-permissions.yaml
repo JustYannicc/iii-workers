@@ -1,8 +1,8 @@
 # Agent permissions for the anki worker. First match wins.
 #
 # The reads change nothing, so an agent may call them without approval: decks, note types, notes,
-# cards, what is due, the review history, statistics, media and sync status. review::next only
-# selects the deck to study, as opening it in Anki does.
+# cards, what is due, the review history, statistics, media and sync status. review::next reads
+# the deck being studied and changes nothing; choosing the deck is decks::study, a write.
 #
 # Every write is left out and needs approval: it changes a person's collection on every device
 # at the next sync. That includes the bulk writes, whose dry run is the default, and
