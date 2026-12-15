@@ -31,12 +31,12 @@ export const twitter: NetworkModule = {
     if (field.id === "pin" && field.name === "Create your PIN code") {
       return "Set up your X Chat PIN in X first, then sign in again.";
     }
-    if (
-      field.id !== "pin" ||
-      field.type !== "2fa_code" ||
-      field.name !== "Passcode"
-    ) {
-      return "X asked for an unexpected sign-in step. Start again in the browser.";
-    }
+    const existingPin =
+      field.id === "pin" &&
+      field.type === "2fa_code" &&
+      field.name === "Passcode";
+    return existingPin
+      ? undefined
+      : "X asked for an unexpected sign-in step. Start again in the browser.";
   },
 };
