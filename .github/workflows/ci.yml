@@ -248,30 +248,6 @@ jobs:
       - if: always() && needs.affected.outputs.workers != ''
         run: pnpm engine stop
 
-  # The one check the rest of the tooling waits on: it passes only when every job above passed.
-  # A skipped or cancelled job fails it, since a skipped check would count as passing; registry
-  # runs on pull requests only, so on main its skip is the one that passes.
-  check:
-    if: always()
-    needs: [affected, static, test, pack, registry]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - env:
-          RESULTS: >-
-            ${{ needs.affected.result }} ${{ needs.static.result }} ${{ needs.test.result }} ${{ needs.pack.result }}
-          REGISTRY: ${{ needs.registry.result }}
-        run: |
-          echo "affected, static, test, pack: $RESULTS; registry: $REGISTRY"
-          for result in $RESULTS; do
-            [ "$result" = success ] || exit 1
-          done
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            [ "$REGISTRY" = success ] || exit 1
-          else
-            [ "$REGISTRY" = skipped ] || exit 1
-          fi
-
   # A new worker starts correct: scaffold one worker and one service from the templates, as a
   # thread would, and run every check on the untouched copies.
   templates:
@@ -290,3 +266,31 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:templates
+
+  # The one check the rest of the tooling waits on, and the one the lander reads for each prefix of
+  # its train (`prefix-<n> / all-green`): it passes only when every other job of this file passed,
+  # and fails when any failed, was cancelled, or was skipped where it should have run, since a
+  # skipped check would count as passing. A test (scripts/lander.test.ts) holds that `needs` names
+  # every other job. A job may be skipped only where its own `if:` skips it: registry, which runs on
+  # pull requests only.
+  all-green:
+    if: always()
+    needs: [affected, static, test, pack, registry, templates]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+          MAY_SKIP: ${{ github.event_name != 'pull_request' && 'registry' || '' }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          not_green=$(echo "$NEEDS" | jq -r --arg may_skip "$MAY_SKIP" '
+            ($may_skip | split(" ")) as $skippable
+            | to_entries[]
+            | select(.value.result != "success")
+            | select((.value.result == "skipped" and (.key as $job | $skippable | index($job))) | not)
+            | .key')
+          if [ "$(echo "$NEEDS" | jq 'length')" -eq 0 ] || [ -n "$not_green" ]; then
+            echo "::error::Not green: ${not_green:-no job reported}"
+            exit 1
+          fi

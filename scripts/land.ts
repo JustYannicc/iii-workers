@@ -1,18 +1,18 @@
 // Queue a pull request for the lander (.github/workflows/land.yml, scripts/lander.ts), which lands
 // queued pull requests in trains of up to three: it stacks them onto main's tip, runs all of CI on
 // each prefix of the stack, and merges each whose prefix passed with GitHub's rebase pinned to the
-// head it proved; or it says on the pull request why not and takes it out of the queue. Nothing
-// runs on this machine but a few calls to GitHub, and nothing here waits: watch the pull request
-// for the lander's comment.
+// head it proved; or it comments its verdict, `Not landed at <head>: …`, which ends that queueing.
+// Nothing runs on this machine but a few calls to GitHub, and nothing here waits: watch the pull
+// request for the lander's comment. After a verdict, or a push, `pnpm land` queues it again.
 //   pnpm land <number>            check it can be queued, comment `Queued to land at <head>.`
 //                                 naming its exact head, add the `land` label, start the lander
-//   pnpm land <number> --cancel   take it out of the queue
+//   pnpm land <number> --cancel   comment a verdict on its head, which takes it out of the queue
 import { execFileSync } from "node:child_process";
 
 import { Schema } from "effect";
 
 import { checkState, decodePullRequest, short } from "./land-decision.ts";
-import { LABEL, queueComment } from "./lander-decision.ts";
+import { LABEL, queueComment, verdictComment } from "./lander-queue.ts";
 
 const run = (command: string, args: readonly string[]): string =>
   execFileSync(command, args, {
@@ -73,7 +73,24 @@ const main = (argv: readonly string[]): number => {
     return 2;
   }
   if (flag === "--cancel") {
-    run("gh", ["pr", "edit", number, "--remove-label", LABEL]);
+    // The verdict is what takes it out: a writer's, on the head it is at. The label only lists it.
+    const head = run("gh", [
+      "pr",
+      "view",
+      number,
+      "--json",
+      "headRefOid",
+      "--jq",
+      ".headRefOid",
+    ]);
+    run("gh", [
+      "pr",
+      "comment",
+      number,
+      "--body",
+      verdictComment(head, "taken out of the queue by hand"),
+    ]);
+    attempt("gh", ["pr", "edit", number, "--remove-label", LABEL]);
     console.log(`#${number} is out of the queue.`);
     return 0;
   }
@@ -129,9 +146,10 @@ const main = (argv: readonly string[]): number => {
     "--color",
     "0e8a16",
     "--description",
-    "Queued for the lander: it rebases onto main, runs CI and merges",
+    "Listed for the lander, which reads its queue comments: it rebases onto main, runs CI and merges",
   ]);
-  // The comment is the approval, of this exact head; the label lists it in the queue.
+  // The comment is the approval, of this exact head, until a verdict on it; the label lists it for
+  // the lander to read, and stays on.
   run("gh", ["pr", "comment", number, "--body", queueComment(pull.headRefOid)]);
   run("gh", ["pr", "edit", number, "--add-label", LABEL]);
   attempt("gh", ["workflow", "run", "land.yml", "--ref", "main"]);
@@ -140,7 +158,7 @@ const main = (argv: readonly string[]): number => {
       ? ` Its checks still running (${pending.join(", ")}) have to pass first.`
       : "";
   console.log(
-    `#${number} is queued at ${short(pull.headRefOid)} (${queued().length} queued in all).${waiting} The lander rebases it onto main's tip, runs CI there and merges it, or comments on the pull request why not and takes it out of the queue. Nothing more to run here: watch the pull request. A push to it while queued takes it out of the queue: queue it again once the new head is ready.`
+    `#${number} is queued at ${short(pull.headRefOid)} (${queued().length} listed in all).${waiting} The lander rebases it onto main's tip, runs CI there and merges it, or comments its verdict, \`Not landed at <head>: …\`, saying why not. Nothing more to run here: watch the pull request. A verdict, or a push to it while queued, takes it out of the queue: run pnpm land ${number} again once it is ready.`
   );
   return 0;
 };
