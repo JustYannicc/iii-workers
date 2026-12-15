@@ -19,7 +19,7 @@ import {
   removeServiceLive,
 } from "../src/service-owners.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
-import { connect, inScope, makeWorld, open } from "./harness.ts";
+import { connect, inScope, makeWorld, open, POSTED } from "./harness.ts";
 import type { Intercept } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -238,8 +238,6 @@ test("a service registered before owners were kept shows while its worker runs o
   assert.deepEqual(ids(exit.value.after), ["notes"]);
 });
 
-const SAME_ORIGIN = { "sec-fetch-site": "same-origin" };
-
 /** What the page's form carries back when the person confirms these new addresses. */
 const confirming = (...to: readonly string[]) =>
   confirmationOf(to.map((address) => ({ from: "", name: "", to: address })));
@@ -281,14 +279,14 @@ test("a service that moved since an account connected says where, and asks befor
         },
       });
       const wrong = yield* startPageLive.handler({
-        headers: SAME_ORIGIN,
+        ...POSTED,
         query_params: {
           ...query,
           confirm: confirming("https://other.example.com"),
         },
       });
       const confirmed = yield* startPageLive.handler({
-        headers: SAME_ORIGIN,
+        ...POSTED,
         query_params: {
           ...query,
           confirm: confirming("https://elsewhere.example.com"),
@@ -395,14 +393,14 @@ test("every move is shown at once, and confirming one of them is not enough", as
         query_params: { ...query, "on.desk-c": "1" },
       });
       const one = yield* startPageLive.handler({
-        headers: SAME_ORIGIN,
+        ...POSTED,
         query_params: {
           ...query,
           confirm: confirming("https://one.example.com"),
         },
       });
       const both = yield* startPageLive.handler({
-        headers: SAME_ORIGIN,
+        ...POSTED,
         query_params: {
           ...query,
           confirm: confirming(
@@ -458,7 +456,7 @@ test("where a service asks who signed in counts as a move, and the page's own ti
         },
       });
       return yield* startPageLive.handler({
-        headers: SAME_ORIGIN,
+        ...POSTED,
         query_params: { account: "main", "on.desk-c": "1", service: "desk-a" },
       });
     })

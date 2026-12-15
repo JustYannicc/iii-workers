@@ -208,8 +208,8 @@ const functions = serve(
   markerPageLive
 );
 
-const route = (path: string) => ({
-  args: { method: "GET", path },
+const route = (path: string, method = "GET") => ({
+  args: { method, path },
   function_id: "http::on-request",
 });
 
@@ -217,8 +217,10 @@ const observers = Layer.effectDiscard(
   Effect.gen(function* observers() {
     yield* observe(route("/connect"), homePage);
     yield* observe(route("/connect/start"), startPage);
+    // A form of connect's own posts what a link may not start: see own-form.ts.
+    yield* observe(route("/connect/start", "POST"), startPage);
     yield* observe(route("/connect/callback"), callbackPage);
-    yield* observe(route("/connect/link"), linkPage);
+    yield* observe(route("/connect/link", "POST"), linkPage);
     yield* observe(route("/connect/deliver"), deliverPage);
     yield* observe(
       {

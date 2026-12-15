@@ -44,7 +44,7 @@ import {
   webSessionLive,
   webSessionOf,
 } from "../src/web-session-custody.ts";
-import { inScope, makeWorld, open } from "./harness.ts";
+import { inScope, makeWorld, open, POSTED } from "./harness.ts";
 
 const network: Service = {
   api: { base_url: "https://network.example.com" },
@@ -243,20 +243,23 @@ test("a state never makes an account, an older one changes nothing, and a remove
   assert.deepEqual(exit.value.removed.accounts, []);
 });
 
-/** The start page for an account of the network site, with these headers. */
-const page = (account: string, headers: Record<string, string>) =>
+/** The start page for an account of the network site, sent as this request. */
+const page = (
+  account: string,
+  sent: { headers: Record<string, string>; method?: string }
+) =>
   startPageLive.handler({
-    headers,
+    ...sent,
     query_params: { account, service: "network" },
   });
 
 test("a link only asks; the page's own button makes the account and starts the sign-in, only through a keeper, and takes it back when that fails", async () => {
   const { close, run } = open(makeWorld());
-  const pressed = { "sec-fetch-site": "same-origin" };
+  const pressed = POSTED;
   const exit = await run(
     Effect.gen(function* start() {
       yield* services.set(network.id, network);
-      const linked = yield* page("work", {}).pipe(
+      const linked = yield* page("work", { headers: {} }).pipe(
         Effect.provide(keeperAs("web-sessions", {}))
       );
       const afterLink = yield* listAccountsLive.handler({});
@@ -457,7 +460,7 @@ test("a link does not sign a connected account in again; the page's own button d
         .pipe(Effect.provide(signIn));
       const pressed = yield* startPageLive
         .handler({
-          headers: { "sec-fetch-site": "same-origin" },
+          ...POSTED,
           query_params: query,
         })
         .pipe(Effect.provide(signIn));

@@ -38,6 +38,7 @@ import type { OAuthService, Service } from "../src/contracts.ts";
 import { deliverAllowPageLive, deliverPageLive } from "../src/deliver-page.ts";
 import { confirmDelivery, deliverAll } from "../src/deliver.ts";
 import { removeAccountLive, requestLive } from "../src/functions.ts";
+import { bindKey } from "../src/key-bindings.ts";
 import { link } from "../src/keys.ts";
 import { operatorClients } from "../src/oauth.ts";
 import { Operator, operatorFromEnv } from "../src/operator.ts";
@@ -148,7 +149,13 @@ const ask = (account?: string, headers: Record<string, string> = AS_OPERATOR) =>
       }))
     );
 
-const SAME_ORIGIN = { "sec-fetch-site": "same-origin", ...AS_OPERATOR };
+/** What a browser sends with the page's own POST: its fetch metadata and its exact Origin. */
+const FROM_PAGE = {
+  origin: new URL(PUBLIC_URL).origin,
+  "sec-fetch-site": "same-origin",
+};
+
+const SAME_ORIGIN = { ...FROM_PAGE, ...AS_OPERATOR };
 
 /** The person's answer: the form's POST with the token. */
 const answer = (offer: string, headers: Record<string, string> = SAME_ORIGIN) =>
@@ -224,17 +231,18 @@ test("the allow is a POST with a one-time token for what was shown: not a link, 
       const page = yield* ask();
       const forged = yield* answer(page.offer, {});
       // A self-set same-origin header without the operator's login, or with another login.
-      const sameOriginOnly = yield* answer(page.offer, {
-        "sec-fetch-site": "same-origin",
-      });
+      const sameOriginOnly = yield* answer(page.offer, FROM_PAGE);
       const otherLogin = yield* answer(page.offer, {
-        "sec-fetch-site": "same-origin",
+        ...FROM_PAGE,
         "tailscale-user-login": "someone@example.com",
       });
       const otherOrigin = yield* answer(page.offer, {
         ...SAME_ORIGIN,
         origin: "https://elsewhere.example.com",
       });
+      // Fetch metadata alone is not enough: the form's POST carries its Origin, exactly.
+      const { origin: _origin, ...noOriginHeaders } = SAME_ORIGIN;
+      const noOrigin = yield* answer(page.offer, noOriginHeaders);
       const afterForged = world.secrets.has("CHAT_TOKEN");
       const unknown = yield* answer("y".repeat(32));
       const allowed = yield* answer(page.offer);
@@ -256,6 +264,7 @@ test("the allow is a POST with a one-time token for what was shown: not a link, 
         late,
         linked,
         otherLogin,
+        noOrigin,
         otherOrigin,
         page,
         replayed,
@@ -283,6 +292,7 @@ test("the allow is a POST with a one-time token for what was shown: not a link, 
   assert.match(v.page.body, /ada@example\.com/u);
   assert.equal(v.forged.status_code, 403);
   assert.equal(v.otherOrigin.status_code, 403);
+  assert.equal(v.noOrigin.status_code, 403);
   assert.equal(v.afterForged, false);
   assert.equal(v.unknown.status_code, 400);
   assert.equal(v.allowed.status_code, 200);
@@ -359,8 +369,9 @@ test("each name connect must not write is refused with its reason", async () => 
     Effect.gen(function* reasons() {
       yield* connect(provider, "main", chat);
       // A key linked as an account of another service, kept as CHAT_KEY.
-      provider.keys.set("k-1", { email: "kay@example.com", id: "k-1" });
+      provider.keys.set("k-1", { email: "kay@example.com", id: "u-kay" });
       yield* services.set(keyed.id, keyed);
+      yield* bindKey("CHAT_KEY", "keyed", undefined);
       yield* link({
         account: "main",
         secret: "secret://CHAT_KEY",
@@ -883,7 +894,7 @@ test("a question is answered by the login it was asked of, and they are capped",
       yield* connect(provider, "main", chat);
       const asked = yield* ask();
       const byOther = yield* answer(asked.offer, {
-        "sec-fetch-site": "same-origin",
+        ...FROM_PAGE,
         "tailscale-user-login": "her@example.com",
       });
       // Five more questions for one delivery: three are kept, the oldest go.

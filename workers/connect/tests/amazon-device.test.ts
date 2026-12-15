@@ -35,7 +35,7 @@ import {
   startAmazonStandIn,
 } from "./amazon-stand-in.ts";
 import type { AmazonStandIn } from "./amazon-stand-in.ts";
-import { makeWorld, open } from "./harness.ts";
+import { makeWorld, open, POSTED } from "./harness.ts";
 
 const SERVICE = "audible-app";
 const OWNER = "audible";
@@ -309,7 +309,6 @@ test("a sign-in shows Amazon's code and page, waits, and saves the account Amazo
 test("the start page sends the person to the code and Amazon's page, with nothing to type", async () => {
   const { run, service, stand } = await setUp();
   stand.pending = 1;
-  const fromThisPage = { "sec-fetch-site": "same-origin" };
   const exit = await run(
     Effect.gen(function* page() {
       yield* registerServiceLive.handler(service).pipe(as(OWNER));
@@ -318,14 +317,29 @@ test("the start page sends the person to the code and Amazon's page, with nothin
         headers: { "sec-fetch-site": "cross-site" },
         query_params: { account: "us", service: SERVICE },
       });
+      // So is a POST from another site's form, and one that does not say where it came from:
+      // fetch metadata alone is not connect's own page.
+      const postedElsewhere = yield* startPageLive.handler({
+        headers: {
+          origin: "https://elsewhere.example.com",
+          "sec-fetch-site": "cross-site",
+        },
+        method: "POST",
+        query_params: { account: "us", service: SERVICE },
+      });
+      const postedUnsaid = yield* startPageLive.handler({
+        headers: { "sec-fetch-site": "same-origin" },
+        method: "POST",
+        query_params: { account: "us", service: SERVICE },
+      });
       const pairsAfterLink = stand.codePairs.length;
       const started = yield* startPageLive.handler({
-        headers: fromThisPage,
+        ...POSTED,
         query_params: { account: "us", service: SERVICE },
       });
       // Starting again while the code waits shows the same one, and asks for no new device.
       const again = yield* startPageLive.handler({
-        headers: fromThisPage,
+        ...POSTED,
         query_params: { account: "us", service: SERVICE },
       });
       const location = started.headers.location ?? "";
@@ -333,13 +347,32 @@ test("the start page sends the person to the code and Amazon's page, with nothin
         headers: {},
         query_params: Object.fromEntries(new URL(location).searchParams),
       });
-      return { again, linked, location, pairsAfterLink, started, waiting };
+      return {
+        again,
+        linked,
+        location,
+        pairsAfterLink,
+        postedElsewhere,
+        postedUnsaid,
+        started,
+        waiting,
+      };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { again, linked, location, pairsAfterLink, started, waiting } =
-    exit.value;
+  const {
+    again,
+    linked,
+    location,
+    pairsAfterLink,
+    postedElsewhere,
+    postedUnsaid,
+    started,
+    waiting,
+  } = exit.value;
   assert.equal(linked.status_code, 200);
+  assert.match(postedElsewhere.body, /Continue to https:\/\/www\.amazon\.com/u);
+  assert.match(postedUnsaid.body, /Continue to https:\/\/www\.amazon\.com/u);
   assert.match(linked.body, /Continue to https:\/\/www\.amazon\.com/u);
   assert.equal(pairsAfterLink, 0);
   assert.equal(started.status_code, 302);

@@ -157,12 +157,15 @@ export const callerCheck = defineFunction({
   readOnly: true,
 });
 
-/** The probe secret `roundTrip` writes, reads, rotates and deletes: reserved, never a real one. */
-export const ROUND_TRIP_NAME = "IIIVERIFY_ONEPASSWORD_ROUND_TRIP";
+/**
+ * How the probe secrets `roundTrip` writes, reads, rotates and deletes are named: this, then `_`
+ * and a random part of the run's own, so no run ever touches a secret it did not make.
+ */
+export const ROUND_TRIP_PREFIX = "IIIVERIFY_ONEPASSWORD_ROUND_TRIP";
 
 export const roundTrip = defineFunction({
   description:
-    "Proves the secrets worker keeps values in 1Password, end to end: as a worker of its own, this creates the reserved secret IIIVERIFY_ONEPASSWORD_ROUND_TRIP with itself as its only reader (compare-and-set), checks the record says this worker keeps it, reads it back (resolve), rotates it and reads it back again, deletes it, and waits until every 1Password item made for it is gone. Answers which step failed, never a value; a run that fails part way deletes its probe before it answers, and a probe left by an interrupted run is deleted first. Each run spends about six 1Password requests, so only `iii call` (a caller named iii-cli:…) runs it, refused otherwise (step caller, code CALLER_REFUSED), and one at a time (step busy while another runs).",
+    "Proves the secrets worker keeps values in 1Password, end to end: as a worker of its own, this creates a probe secret of the run's own, IIIVERIFY_ONEPASSWORD_ROUND_TRIP_ and a random part, with itself as its only reader (compare-and-set), checks the record says this worker keeps it, reads it back (resolve), rotates it and reads it back again, deletes it, and waits until every 1Password item made for it is gone. Answers which step failed, never a value; a run that fails part way deletes the probe it made before it answers, and touches no other secret, so a probe an interrupted run left stays for a person to delete. Each run spends about six 1Password requests, so only `iii call` (a caller named iii-cli:…) runs it, refused otherwise (step caller, code CALLER_REFUSED), and one at a time (step busy while another runs).",
   id: "onepassword::round-trip",
   input: Schema.Struct({}),
   // It writes and deletes one item of the person's own vault: its own probe.

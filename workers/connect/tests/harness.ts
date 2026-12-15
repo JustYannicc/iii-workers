@@ -42,6 +42,15 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 export const PUBLIC_URL = "http://127.0.0.1:3111";
 
+/** The page's own form as a browser sends it: a POST carrying connect's exact Origin. */
+export const POSTED = {
+  headers: {
+    origin: new URL(PUBLIC_URL).origin,
+    "sec-fetch-site": "same-origin",
+  },
+  method: "POST",
+};
+
 /** Whether a call to iii's state worker names this state scope. */
 export const inScope = (scope: string) =>
   Schema.is(Schema.Struct({ scope: Schema.Literal(scope) }));

@@ -20,6 +20,7 @@ import { confirmDelivery } from "./deliver.ts";
 import { askedOf, offer, takeOffer } from "./delivery-offers.ts";
 import { checkDelivery, proposalOf } from "./delivery-rules.ts";
 import { Operator } from "./operator.ts";
+import { postedHere } from "./own-form.ts";
 import { notThroughHttp } from "./page-caller.ts";
 import * as pages from "./pages.ts";
 import { SelfFetch } from "./self-fetch.ts";
@@ -133,21 +134,14 @@ export const deliverPageLive = implement(
     })
 );
 
-// Only this page's own form, sent by a browser: same origin, from the public address.
-const fromThisPage = (
-  headers: Readonly<Record<string, string>>,
-  base: string
-) =>
-  headers["sec-fetch-site"] === "same-origin" &&
-  (headers.origin === undefined || headers.origin === new URL(base).origin);
-
 const allowWith = (
   base: string,
   headers: Readonly<Record<string, string>>,
   token: string
 ) =>
   Effect.gen(function* allowAnswer() {
-    if (!fromThisPage(headers, base)) {
+    // Only this page's own form, posted from the public address: its Origin, exactly.
+    if (!postedHere({ headers, method: "POST" }, base)) {
       return pages.failedPage(
         base,
         403,

@@ -9,7 +9,8 @@ import { CurrentInvocation } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import type { Service } from "../src/contracts.ts";
-import { linkNewKeyLive, savedKeyName } from "../src/keys.ts";
+import { savedKeyName } from "../src/key-bindings.ts";
+import { linkNewKeyLive } from "../src/keys.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";

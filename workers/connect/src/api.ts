@@ -1,6 +1,6 @@
 // Requests to a service's API as one of its accounts. The token or key goes only to the
 // service's own origin, and a refused token is renewed once before the answer is given up on.
-import { Effect, Option, Predicate, Redacted, Schema, Stream } from "effect";
+import { Effect, Option, Predicate, Redacted, Stream } from "effect";
 import {
   FetchHttpClient,
   HttpClient,
@@ -164,6 +164,17 @@ const field = (body: unknown, name: string): string | undefined => {
   return typeof value === "number" ? String(value) : undefined;
 };
 
+/** The longest identity connect keeps, as an email address may be. */
+export const MOST_IDENTITY = 254;
+
+/** A name as connect keeps it: no control characters, trimmed, and never longer than an email. */
+const plainName = (text: string | undefined): string | undefined => {
+  const kept = text?.replaceAll(/\p{Cc}/gu, "").trim();
+  return kept === undefined || kept === "" || kept.length > MOST_IDENTITY
+    ? undefined
+    : kept;
+};
+
 /** Who an answer to the service's identity request says is signed in. */
 export const identityOf = (
   service: Service,
@@ -173,13 +184,15 @@ export const identityOf = (
     return undefined;
   }
   const { id: idField, name: nameField } = service.identity;
-  const id = field(body, idField);
+  const id = plainName(field(body, idField));
   return id === undefined
     ? undefined
     : {
         id,
         name:
-          (nameField === undefined ? undefined : field(body, nameField)) ?? id,
+          (nameField === undefined
+            ? undefined
+            : plainName(field(body, nameField))) ?? id,
       };
 };
 
@@ -264,16 +277,15 @@ export const whoIs = (
     ? Effect.succeed(Option.none<WhoAnswer>())
     : send(withClientId(service, clientId), token, asked).pipe(
         Effect.map(({ body, status }) => {
+          const named = status === 200 ? identityOf(service, body) : undefined;
           const identity =
-            status === 200 ? identityOf(service, body) : undefined;
-          const said =
-            status === 200
+            named === undefined
               ? undefined
-              : vendorSaid({ body }, Redacted.value(token));
+              : keptIdentity(service, named, token);
           return Option.some<WhoAnswer>(
-            said === undefined
-              ? { identity, status }
-              : { identity, said, status }
+            named !== undefined && identity === undefined
+              ? { identity, status, withheld: true }
+              : { identity, status }
           );
         })
       );
@@ -282,47 +294,62 @@ export const whoIs = (
 export interface WhoAnswer {
   readonly status: number;
   readonly identity: { readonly id: string; readonly name: string } | undefined;
-  /** What the service said when it did not answer who, in its own short plain words. */
-  readonly said?: string;
+  /** The service named someone, but in words connect will not keep: the key, or one like it. */
+  readonly withheld?: true;
 }
 
-/** Text, as a service's answer may hold it. */
-const isText = Schema.is(Schema.String);
+/** The shortest piece of a key that, found in an answer, counts as the key echoed back. */
+const ECHO = 8;
 
-/** The longest message of a service's that connect passes on. */
-const MOST_SAID = 160;
-/** Words a person can read: no control characters, no markup. */
-const PLAIN_SAID = /^[^\p{Cc}<>]+$/u;
-/** A run long enough to be a key or a token, which a service may echo back. */
-const TOKEN_LIKE = /[A-Za-z0-9_\-.~+/=]{20,}/u;
+/** Letters and digits only, in lowercase: a key echoed with its case or separators changed. */
+const folded = (text: string) =>
+  text.toLowerCase().replaceAll(/[^a-z0-9]/gu, "");
+
+/** A run that reads as a key: long, unbroken, with capitals, small letters and digits in it. */
+const KEY_LIKE = /[A-Za-z0-9_+/=]{24,}/gu;
+
+const looksLikeKey = (text: string) =>
+  (text.match(KEY_LIKE) ?? []).some(
+    (run) => /[A-Z]/u.test(run) && /[a-z]/u.test(run) && /\d/u.test(run)
+  );
+
+/** What of a token is the secret: the key of a user:key pair, else all of it. */
+const secretPart = (service: Service, token: string) =>
+  (service.auth.type === "api_key" && service.auth.in === "basic") ||
+  service.auth.type === "client_credentials"
+    ? token.slice(token.indexOf(":") + 1)
+    : token;
+
+/** Whether any piece of the key, however short a part of it, is in the text, case and separators aside. */
+const echoes = (text: string, key: string) => {
+  const inText = folded(text);
+  const inKey = folded(key);
+  // A key shorter than a piece counts as echoed only whole.
+  if (inKey.length < ECHO) {
+    return inKey !== "" && inText.includes(inKey);
+  }
+  for (let at = 0; at + ECHO <= inKey.length; at += 1) {
+    if (inText.includes(inKey.slice(at, at + ECHO))) {
+      return true;
+    }
+  }
+  return false;
+};
 
 /**
- * A service's own message in a refusal (a plain text body, or its message field), when short and
- * plain, and never one that could hold the credential: none that contains it, or any run long
- * enough to be a key.
+ * The identity a service named, only when it holds nothing of the key and nothing that reads as
+ * one: an answer that echoes the key back, whole or in pieces, is never kept or shown.
  */
-export const vendorSaid = (
-  answer: Pick<ApiResponse, "body">,
-  credential: string
-): string | undefined => {
-  const { body } = answer;
-  const fields = ["message", "error_description", "error"] as const;
-  const found = isText(body)
-    ? body
-    : fields
-        .map((name) =>
-          Predicate.hasProperty(body, name) ? body[name] : undefined
-        )
-        .find(isText);
-  const said = found?.trim();
-  return said !== undefined &&
-    said !== "" &&
-    said.length <= MOST_SAID &&
-    PLAIN_SAID.test(said) &&
-    !TOKEN_LIKE.test(said) &&
-    (credential === "" || !said.includes(credential))
-    ? said
-    : undefined;
+export const keptIdentity = (
+  service: Service,
+  identity: { readonly id: string; readonly name: string },
+  token: Redacted.Redacted
+): { readonly id: string; readonly name: string } | undefined => {
+  const key = secretPart(service, Redacted.value(token));
+  const unsafe = [identity.id, identity.name].some(
+    (text) => echoes(text, key) || looksLikeKey(text)
+  );
+  return unsafe ? undefined : identity;
 };
 
 /** The token as the service wants it: a bearer token, or a key in a header or the query. */

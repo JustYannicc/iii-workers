@@ -7,14 +7,16 @@ import {
   accountFor,
   accountsOf,
   announceConnected,
+  createAccount,
   findService,
   membersOf,
+  modifyAccount,
   now,
   onOf,
   originOf,
   personConflict,
   publicAccount,
-  saveAccount,
+  services,
   setDefault,
   signInBinding,
   suiteName,
@@ -27,8 +29,14 @@ import { linkKey, linkNewKey, SignInFailed, signsIn } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
+import {
+  bindKey,
+  keyMayGo,
+  savedKeyName,
+  takenTogether,
+  unbindKey,
+} from "./key-bindings.ts";
 import { operatorClients } from "./oauth.ts";
-import { ownerOf } from "./service-owners.ts";
 import { atSite, siteOf, placeOf } from "./sites.ts";
 import { keyName, sharedBeyondConnect, TokenStore } from "./token-store.ts";
 
@@ -57,32 +65,52 @@ const whoseKey = Effect.fnUntraced(function* whoseKey(
       Effect.fail(refused(`connect could not read ${secret}: ${reason}`))
     )
   );
+  // A transport failure's message can hold the address, and a key sent in the query with it.
   const answer = yield* whoIs(service, key).pipe(
-    Effect.mapError(({ message }) =>
-      refused(`${service.name} could not be asked whose the key is: ${message}`)
+    Effect.mapError(() =>
+      refused(
+        `${service.name} could not be reached to ask whose the key is. Try again in a moment.`
+      )
     )
   );
   if (Option.isSome(answer) && answer.value.identity === undefined) {
-    const { said, status } = answer.value;
-    return yield* refused(keyCheckRefusal(service.name, status, said));
+    const { status, withheld } = answer.value;
+    return yield* refused(
+      withheld === true
+        ? `${service.name} answered with a name connect will not keep: it holds the key, or something like one.`
+        : keyCheckRefusal(service.name, status)
+    );
   }
   return Option.isSome(answer)
     ? (answer.value.identity ?? trial.identity)
     : trial.identity;
 });
 
+/** What a key check's answer means, by its status: connect never repeats the service's own words. */
+const ANSWERED = new Map<number, string>([
+  [200, "answered, but not with whose the key is"],
+  [402, "wants a payment for this key first (HTTP 402)"],
+  [403, "does not let this key ask whose it is (HTTP 403)"],
+  [404, "has nothing where connect asks whose the key is (HTTP 404)"],
+  [429, "is too busy to answer now (HTTP 429). Try again in a minute"],
+]);
+
 /**
- * What a person reads when a service does not say whose a key is. Only a 401 says the key itself
- * is wrong; any other answer is the service's own, word for word, and the key stays saved.
+ * What a person reads when a service does not say whose a key is, from the answer's status alone:
+ * only a 401 says the key itself is wrong, and nothing the service wrote is passed on, since a
+ * message may echo the key in a form no filter knows.
  */
-export const keyCheckRefusal = (
-  name: string,
-  status: number,
-  said: string | undefined
-): string =>
-  status === 401
-    ? `${name} refused the key (HTTP 401${said === undefined ? "" : `, ${said}`}). Check it was copied whole.`
-    : `${name} answered HTTP ${status} when connect asked whose the key is${said === undefined ? "" : `: "${said}"`}. The key is kept; this is the check, not necessarily your key.`;
+export const keyCheckRefusal = (name: string, status: number): string => {
+  if (status === 401) {
+    return `${name} refused the key (HTTP 401). Check it was copied whole.`;
+  }
+  const meant =
+    ANSWERED.get(status) ??
+    (status >= 500
+      ? `had trouble answering (HTTP ${status}). Try again later`
+      : `answered HTTP ${status} when connect asked whose the key is`);
+  return `${name} ${meant}. This is the check, not necessarily your key.`;
+};
 
 /** The user a key sent as basic auth goes with; none for other keys. */
 const userOf = (
@@ -199,6 +227,8 @@ const fieldsOf = Effect.fnUntraced(function* fieldsOf(
 /** How a link names the account: as asked (the default), or for whom the service says the key is. */
 interface LinkOptions {
   readonly nameByIdentity?: boolean;
+  /** The name of a key this very call put in the store: it is bound where it connects. */
+  readonly fresh?: string;
 }
 
 /** A label for an account, from whom the service says it is: an email or a login, as a label is spelled. */
@@ -222,17 +252,9 @@ export const labelFrom = (who: string, taken: readonly string[]): string => {
 const turnedOnTogether = Effect.fnUntraced(function* turnedOnTogether(
   service: Service
 ) {
-  const owner = yield* ownerOf(service.id);
   const together: Service[] = [];
   for (const member of yield* membersOf(suiteOf(service))) {
-    if (
-      member.id !== service.id &&
-      Option.isSome(owner) &&
-      Option.contains(yield* ownerOf(member.id), owner.value) &&
-      JSON.stringify(member.auth) === JSON.stringify(service.auth) &&
-      member.site === undefined &&
-      service.site === undefined
-    ) {
+    if (member.id !== service.id && (yield* takenTogether(member, service))) {
       together.push(member);
     }
   }
@@ -294,6 +316,72 @@ const refuseConflict = (
     : Effect.void;
 };
 
+/** What placing a linked account needs to know besides the record. */
+interface Placing {
+  readonly byIdentity: boolean;
+  readonly existing: AccountRecord | undefined;
+  readonly given: Service;
+  readonly secret: string;
+  readonly site: string | undefined;
+  readonly suite: string;
+}
+
+/** Tries to place a link before another link written at the same moment wins every time. */
+const PLACE_ATTEMPTS = 5;
+
+const meanwhile = (named: string) =>
+  new SignInFailed({
+    kind: "busy",
+    reason: `"${named}" was connected or changed while this key was checked. Look at it, then try again.`,
+  });
+
+/**
+ * Stores a linked account without overwriting one written meanwhile: a new name is created only
+ * if nobody holds it, an account linked again is replaced only while it is still the one the link
+ * read, and a name taken meanwhile is named again from a fresh read, with the same rules as a
+ * sign-in (an account keeps its person, a person has one account) checked on that read.
+ */
+const placeAccount = Effect.fnUntraced(function* placeAccount(
+  trial: AccountRecord,
+  { byIdentity, existing, given, secret, site, suite }: Placing
+) {
+  for (let attempt = 0; attempt < PLACE_ATTEMPTS; attempt += 1) {
+    const current = yield* accountsOf(suite);
+    const named = byIdentity
+      ? namedFor(trial.identity, secret, given, current)
+      : trial.account;
+    yield* refuseConflict(
+      personConflict(current, named, trial.identity.id, site),
+      named,
+      trial.identity.name
+    );
+    const record = { ...trial, account: named };
+    const stored = current.find((one) => one.account === named);
+    const relinked = existing?.account === named;
+    // Another account under this name, or the account linked again removed meanwhile.
+    if ((stored !== undefined) !== relinked) {
+      return yield* meanwhile(named);
+    }
+    const written =
+      stored === undefined
+        ? yield* createAccount(record)
+        : Option.isSome(
+            yield* modifyAccount(stored, (latest) =>
+              JSON.stringify(latest) === JSON.stringify(existing)
+                ? Option.some(record)
+                : Option.none()
+            )
+          );
+    if (written) {
+      return { first: current.length === 0, record };
+    }
+    if (stored !== undefined) {
+      return yield* meanwhile(named);
+    }
+  }
+  return yield* meanwhile(trial.account);
+});
+
 export const link = (
   input: typeof linkKey.input.Type,
   options: LinkOptions = {}
@@ -309,7 +397,7 @@ export const link = (
         reason: `${given.name} is connected by signing in, not with a key. Use connect::accounts::sign-in.`,
       });
     }
-    yield* givenKey(input.secret);
+    const keptAs = yield* givenKey(input.secret);
     const others = yield* accountsOf(suite);
     const byIdentity =
       options.nameByIdentity === true && input.account === undefined;
@@ -325,6 +413,10 @@ export const link = (
       input.site,
       placeOf(yield* publicUrl)
     );
+    // A key goes only where it was kept for; one this call itself kept is bound when it connects.
+    if (options.fresh !== keptAs) {
+      yield* keyMayGo(keptAs, input.secret, given, site, yield* services.list);
+    }
     const service = atSite(given, site);
     const user = yield* userOf(service, input.user ?? existing?.user);
     const kept = yield* fieldsOf(service, input.fields, existing);
@@ -355,28 +447,22 @@ export const link = (
       ...kept,
     };
     const identity = yield* whoseKey(service, trial, input.secret);
-    const named = byIdentity
-      ? namedFor(identity, input.secret, given, others)
-      : account;
-    // The same rules as a sign-in: an account keeps its person, and a person has one account.
-    const conflict = personConflict(others, named, identity.id, site);
-    yield* refuseConflict(conflict, named, identity.name);
-    const record = { ...trial, account: named, checked_at: at, identity };
-    yield* saveAccount(record);
-    if (others.length === 0) {
-      yield* setDefault(suite, named);
+    const placed = yield* placeAccount(
+      { ...trial, checked_at: at, identity },
+      { byIdentity, existing, given, secret: input.secret, site, suite }
+    );
+    // From now on the key goes only to this service, at this site.
+    yield* bindKey(keptAs, given.id, site);
+    if (placed.first) {
+      yield* setDefault(suite, placed.record.account);
     }
-    yield* announceConnected(name, record, at);
-    return yield* publicAccount(record);
+    yield* announceConnected(name, placed.record, at);
+    return yield* publicAccount(placed.record);
   });
 
 export const linkKeyLive = implement(linkKey, (input) =>
   link(input).pipe(Effect.tap(() => deliverAll().pipe(Effect.ignore)))
 );
-
-/** The name the page's key field saved a service's key under before connect took keys itself. */
-export const savedKeyName = (service: string) =>
-  `${service.toUpperCase().replaceAll(/[^A-Z0-9]+/gu, "_")}_MAIN_KEY`;
 
 /** A key kept for the page: named for the suite and nothing the person is shown. */
 const keptKeyName = (suite: string) =>
@@ -440,9 +526,23 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
       });
     }
     // A key that does not connect is taken out of the store again; the page still holds it.
+    // One an account holds by now stays, whatever failed after the account was saved.
+    const secret = `secret://${name}`;
     return yield* link(
-      { ...extras, secret: `secret://${name}`, service: service.id },
-      { nameByIdentity: true }
-    ).pipe(Effect.tapError(() => store.remove(name).pipe(Effect.ignore)));
+      { ...extras, secret, service: service.id },
+      { fresh: name, nameByIdentity: true }
+    ).pipe(
+      Effect.tapError(() =>
+        Effect.gen(function* takeBack() {
+          const held = (yield* accountsOf()).some(
+            (record) => record.secret === secret
+          );
+          if (!held) {
+            yield* store.remove(name);
+            yield* unbindKey(name);
+          }
+        }).pipe(Effect.ignore)
+      )
+    );
   }).pipe(Effect.tap(() => deliverAll().pipe(Effect.ignore)))
 );

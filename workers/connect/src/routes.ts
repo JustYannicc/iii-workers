@@ -49,6 +49,7 @@ import type { SettingsRead } from "./delivery-rules.ts";
 import { startDeviceSignIn } from "./device-route.ts";
 import { link } from "./keys.ts";
 import { operatorSet } from "./oauth.ts";
+import { formOf, postedHere } from "./own-form.ts";
 import { notThroughHttp } from "./page-caller.ts";
 import * as pages from "./pages.ts";
 import { startPinSignIn } from "./pin-route.ts";
@@ -378,115 +379,106 @@ const startCodeSignIn = (
     : undefined;
 };
 
-export const startPageLive = implement(
-  startPage,
-  ({ headers, query_params: query }) =>
-    Effect.gen(function* startPageHandler() {
-      // Only through the http worker: called as a plain function, the headers mean nothing.
-      const refused = yield* notThroughHttp;
-      if (Option.isSome(refused)) {
-        return refused.value;
-      }
-      const log = yield* EvlogLogger;
-      const base = yield* publicUrl;
-      const found = yield* findService(query.service ?? "").pipe(Effect.option);
-      if (Option.isNone(found)) {
-        return pages.failedPage(
-          base,
-          404,
-          "That service is not available here right now."
-        );
-      }
-      const service = found.value;
-      // An MCP server is signed in to by mcp-client: its sign-in starts here all the same.
-      if (service.auth.type === "mcp") {
-        return yield* startMcpSignIn(base, service, service.auth);
-      }
-      // Without a name there is nothing to sign in: the page asks for one.
-      if (query.account === undefined) {
-        return pages.redirect(signInUrl(base, service.id));
-      }
-      const account = pages.tidyName(query.account);
-      log.set({ connect: { account, service: service.id } });
-      if (!isLabel(account)) {
-        return pages.failedPage(
-          base,
-          400,
-          "That name cannot be used. Pick a short one made of letters and digits, such as work."
-        );
-      }
-      // A site used through its own pages is signed in by web-sessions, in iii's Browser app.
-      if (service.auth.type === "web_session") {
-        return yield* startWebAccount(
-          base,
-          service,
-          service.auth.site,
-          account,
-          headers["sec-fetch-site"] === "same-origin",
-          query
-        );
-      }
-      // A sign-in shown as a code on this page: a service's, Amazon's or AWS's.
-      const byCode = startCodeSignIn(
+export const startPageLive = implement(startPage, (request) =>
+  Effect.gen(function* startPageHandler() {
+    // Only through the http worker: called as a plain function, the headers mean nothing.
+    const refused = yield* notThroughHttp;
+    if (Option.isSome(refused)) {
+      return refused.value;
+    }
+    const log = yield* EvlogLogger;
+    const base = yield* publicUrl;
+    const query = yield* formOf(request);
+    // Only a POST of this page's own form, from its own address, starts what a link may not.
+    const fromThisPage = postedHere(request, base);
+    const found = yield* findService(query.service ?? "").pipe(Effect.option);
+    if (Option.isNone(found)) {
+      return pages.failedPage(
+        base,
+        404,
+        "That service is not available here right now."
+      );
+    }
+    const service = found.value;
+    // An MCP server is signed in to by mcp-client: its sign-in starts here all the same.
+    if (service.auth.type === "mcp") {
+      return yield* startMcpSignIn(base, service, service.auth);
+    }
+    // Without a name there is nothing to sign in: the page asks for one.
+    if (query.account === undefined) {
+      return pages.redirect(signInUrl(base, service.id));
+    }
+    const account = pages.tidyName(query.account);
+    log.set({ connect: { account, service: service.id } });
+    if (!isLabel(account)) {
+      return pages.failedPage(
+        base,
+        400,
+        "That name cannot be used. Pick a short one made of letters and digits, such as work."
+      );
+    }
+    // A site used through its own pages is signed in by web-sessions, in iii's Browser app.
+    if (service.auth.type === "web_session") {
+      return yield* startWebAccount(
         base,
         service,
+        service.auth.site,
         account,
-        query,
-        headers["sec-fetch-site"] === "same-origin"
+        fromThisPage,
+        query
       );
-      if (byCode !== undefined) {
-        return yield* byCode;
-      }
-      // Services to turn on come from this page's own form only, never from a link.
-      const fromThisPage = headers["sec-fetch-site"] === "same-origin";
-      const turnOn = fromThisPage ? ticked(query) : [];
-      // A service that moved since this account was connected is shown before the sign-in goes
-      // there, for every service the sign-in asks for again: the person confirms every new address
-      // at once on this page, whose form carries them back as confirm.
-      const existing = (yield* accountsOf(suiteOf(service))).find(
-        (record) => record.account === account
-      );
-      const moves =
-        existing === undefined
-          ? []
-          : yield* movedAmong(
-              [service.id, ...Object.keys(onOf(existing)), ...turnOn],
-              existing
-            );
-      const confirmation = confirmationOf(moves);
-      if (
-        moves.length > 0 &&
-        !(fromThisPage && query.confirm === confirmation)
-      ) {
-        log.set({ connect: { moved: moves } });
-        return pages.movedPage(base, moves, confirmation, query, turnOn);
-      }
-      // An address named by a link, not typed on this page, is shown before anyone goes there.
-      const site = filled(query.site)?.toLowerCase();
-      if (
-        site !== undefined &&
-        headers["sec-fetch-site"] !== "same-origin" &&
-        isSite(service, site, placeOf(base))
-      ) {
-        const at = atSite(service, site);
-        const address = new URL(
-          at.auth.type === "oauth2" ? at.auth.issuer : at.api.base_url
-        ).origin;
-        return pages.confirmPage(base, suiteName(service), address, query);
-      }
-      return yield* (yield* SignIns).begin(service, account, turnOn, site).pipe(
-        Effect.map(pages.redirect),
-        Effect.catch((error) =>
-          Effect.sync(() => {
-            log.set({ connect: { refused: error.kind } });
-            return pages.failedPage(base, 502, error.reason, {
-              href: signInUrl(base, service.id, account, site),
-              label: "Try again",
-            });
-          })
-        )
-      );
-    })
+    }
+    // A sign-in shown as a code on this page: a service's, Amazon's or AWS's.
+    const byCode = startCodeSignIn(base, service, account, query, fromThisPage);
+    if (byCode !== undefined) {
+      return yield* byCode;
+    }
+    // Services to turn on come from this page's own form only, never from a link.
+    const turnOn = fromThisPage ? ticked(query) : [];
+    // A service that moved since this account was connected is shown before the sign-in goes
+    // there, for every service the sign-in asks for again: the person confirms every new address
+    // at once on this page, whose form carries them back as confirm.
+    const existing = (yield* accountsOf(suiteOf(service))).find(
+      (record) => record.account === account
+    );
+    const moves =
+      existing === undefined
+        ? []
+        : yield* movedAmong(
+            [service.id, ...Object.keys(onOf(existing)), ...turnOn],
+            existing
+          );
+    const confirmation = confirmationOf(moves);
+    if (moves.length > 0 && !(fromThisPage && query.confirm === confirmation)) {
+      log.set({ connect: { moved: moves } });
+      return pages.movedPage(base, moves, confirmation, query, turnOn);
+    }
+    // An address named by a link, not typed on this page, is shown before anyone goes there.
+    const site = filled(query.site)?.toLowerCase();
+    if (
+      site !== undefined &&
+      !fromThisPage &&
+      isSite(service, site, placeOf(base))
+    ) {
+      const at = atSite(service, site);
+      const address = new URL(
+        at.auth.type === "oauth2" ? at.auth.issuer : at.api.base_url
+      ).origin;
+      return pages.confirmPage(base, suiteName(service), address, query);
+    }
+    return yield* (yield* SignIns).begin(service, account, turnOn, site).pipe(
+      Effect.map(pages.redirect),
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          log.set({ connect: { refused: error.kind } });
+          return pages.failedPage(base, 502, error.reason, {
+            href: signInUrl(base, service.id, account, site),
+            label: "Try again",
+          });
+        })
+      )
+    );
+  })
 );
 
 export const callbackPageLive = implement(callbackPage, ({ query_params }) =>
@@ -518,76 +510,71 @@ export const callbackPageLive = implement(callbackPage, ({ query_params }) =>
   })
 );
 
-// Linking writes an account, so only this page's own form may ask for it, never another site.
-// A pasted or forged link reads as none or as another site, and a client that is not a browser
-// sends nothing: only this page's own form is let through.
-const fromThisSite = (headers: Readonly<Record<string, string>>) =>
-  headers["sec-fetch-site"] === "same-origin";
-
-export const linkPageLive = implement(
-  linkPage,
-  ({ headers, query_params: query }) =>
-    Effect.gen(function* linkPageHandler() {
-      // Only through the http worker: called as a plain function, the headers mean nothing.
-      const refused = yield* notThroughHttp;
-      if (Option.isSome(refused)) {
-        return refused.value;
-      }
-      const log = yield* EvlogLogger;
-      const base = yield* publicUrl;
-      if (!fromThisSite(headers)) {
-        return pages.failedPage(
-          base,
-          403,
-          "Link a key from the accounts page itself."
-        );
-      }
-      const account = pages.tidyName(query.account ?? "");
-      const secret = (query.secret ?? "").trim();
-      if (!isLabel(account) || !isReference(secret)) {
-        return pages.failedPage(
-          base,
-          400,
-          "Give the account a short name made of letters and digits, and say where the key is kept, such as secret://TODOIST_KEY."
-        );
-      }
-      const found = yield* findService(query.service ?? "").pipe(Effect.option);
-      if (Option.isNone(found)) {
-        return pages.failedPage(
-          base,
-          404,
-          "That service is not available here right now."
-        );
-      }
-      const service = found.value;
-      log.set({ connect: { account, service: service.id } });
-      return yield* link({
-        account,
-        secret,
-        service: service.id,
-        ...siteField(query.site),
-        ...userField(query.user),
-      }).pipe(
-        Effect.map((linked) =>
-          pages.connectedPage(base, suiteName(service), linked)
-        ),
-        Effect.catchTags({
-          SignInFailed: (failure) =>
-            Effect.sync(() => {
-              log.set({ connect: { refused: failure.kind } });
-              return pages.failedPage(base, 400, failure.reason);
-            }),
-          UnknownService: () =>
-            Effect.succeed(
-              pages.failedPage(
-                base,
-                404,
-                "That service is not available here right now."
-              )
-            ),
-        })
+// Linking writes an account, so only this page's own form may ask for it, posted from its own
+// address: a pasted or forged link is a GET, and another site's form carries another Origin.
+export const linkPageLive = implement(linkPage, (request) =>
+  Effect.gen(function* linkPageHandler() {
+    // Only through the http worker: called as a plain function, the headers mean nothing.
+    const refused = yield* notThroughHttp;
+    if (Option.isSome(refused)) {
+      return refused.value;
+    }
+    const log = yield* EvlogLogger;
+    const base = yield* publicUrl;
+    if (!postedHere(request, base)) {
+      return pages.failedPage(
+        base,
+        403,
+        "Link a key from the accounts page itself."
       );
-    })
+    }
+    const query = yield* formOf(request);
+    const account = pages.tidyName(query.account ?? "");
+    const secret = (query.secret ?? "").trim();
+    if (!isLabel(account) || !isReference(secret)) {
+      return pages.failedPage(
+        base,
+        400,
+        "Give the account a short name made of letters and digits, and say where the key is kept, such as secret://TODOIST_KEY."
+      );
+    }
+    const found = yield* findService(query.service ?? "").pipe(Effect.option);
+    if (Option.isNone(found)) {
+      return pages.failedPage(
+        base,
+        404,
+        "That service is not available here right now."
+      );
+    }
+    const service = found.value;
+    log.set({ connect: { account, service: service.id } });
+    return yield* link({
+      account,
+      secret,
+      service: service.id,
+      ...siteField(query.site),
+      ...userField(query.user),
+    }).pipe(
+      Effect.map((linked) =>
+        pages.connectedPage(base, suiteName(service), linked)
+      ),
+      Effect.catchTags({
+        SignInFailed: (failure) =>
+          Effect.sync(() => {
+            log.set({ connect: { refused: failure.kind } });
+            return pages.failedPage(base, 400, failure.reason);
+          }),
+        UnknownService: () =>
+          Effect.succeed(
+            pages.failedPage(
+              base,
+              404,
+              "That service is not available here right now."
+            )
+          ),
+      })
+    );
+  })
 );
 
 // mcp-client sends the browser back here when its redirect is this engine's address. Not yet:

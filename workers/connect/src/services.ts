@@ -34,7 +34,7 @@ import {
 import type { KeyField, Service } from "./contracts.ts";
 import { classOf, groupsIn } from "./discovered-bounds.ts";
 import { whyNotInputs } from "./inputs.ts";
-import { savedKeyName } from "./keys.ts";
+import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
 import { Operator } from "./operator.ts";
 import { whyNotHeaderLists } from "./request-headers.ts";
@@ -652,8 +652,10 @@ export const listServicesLive = implement(listServices, () =>
     const store = yield* TokenStore;
     const saved = new Set<string>();
     for (const service of known) {
+      // Offered only where connecting it is allowed: see savedKeyUsable.
       const unconnected =
         service.auth.type === "api_key" &&
+        savedKeyUsable(service, known) &&
         !records.some((record) => record.service === suiteOf(service));
       const kept = unconnected
         ? yield* store
