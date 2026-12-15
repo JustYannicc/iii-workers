@@ -2,14 +2,14 @@
 // of live/stand-ins.ts and the worker of live/worker.ts, both running on it first:
 //
 //   node --import ../../scripts/engine-check.ts --env-file=../../.env live/stand-ins.ts &
-//   ASVZ_EGRESS_ROUTE=home node --import ../../scripts/engine-check.ts \
+//   node --import ../../scripts/engine-check.ts \
 //     --env-file=../../.env live/worker.ts &
 //   node --import ../../scripts/engine-check.ts --env-file=../../.env live/prove.ts
 //
 // It calls as the agent harness releasing a held call, which is how a person's approval comes:
 // an enrolment with no allow, then with the person's allow of exactly it, then the same call
-// again, then a withdrawal with its allow. After each it reads what the route's proxy and
-// web-sessions were handed. Every value is the stand-in's own; nothing reaches ASVZ.
+// again, then a withdrawal with its allow. After each it reads the guest and member calls
+// web-sessions received. Every value is the stand-in's own; nothing reaches ASVZ.
 import { Effect, Result } from "effect";
 import { call, layer } from "iii-effect";
 
@@ -45,7 +45,7 @@ const proof = Effect.gen(function* proving() {
     "(a) an enrolment with no allow is refused, and nothing is sent anywhere",
     tagOf(unasked) === "NeedsPersonApproval" &&
       afterUnasked.handed.length === before.handed.length &&
-      afterUnasked.via_proxy.length === before.via_proxy.length,
+      afterUnasked.guest_reads.length === before.guest_reads.length,
     JSON.stringify({ afterUnasked, unasked }, null, 1)
   );
 
@@ -58,18 +58,14 @@ const proof = Effect.gen(function* proving() {
   const afterAllowed = yield* call(seen, {});
   const posted = enrolments(afterAllowed.handed);
   verdict(
-    "(b) with the person's allow of exactly it: one approved POST of the lesson they approved, the lesson read through the route's proxy",
+    "(b) with the person's allow of exactly it: one approved POST of the lesson they approved, the lesson read as a visitor",
     tagOf(allowed) === "Success" &&
       posted.length === 1 &&
       posted[0]?.method === "POST" &&
       posted[0].approved &&
       posted[0].path === "/tn-api/api/Lessons/800001/Enrollment" &&
-      afterAllowed.via_proxy.every(
-        (line) =>
-          line.startsWith("GET http://127.0.0.1:") &&
-          line.endsWith("/tn-api/api/Lessons/800001")
-      ) &&
-      afterAllowed.via_proxy.length === 1 &&
+      afterAllowed.guest_reads[0] === "GET /tn-api/api/Lessons/800001" &&
+      afterAllowed.guest_reads.length === 1 &&
       afterAllowed.receipts === 0,
     JSON.stringify({ afterAllowed, allowed }, null, 1)
   );
@@ -80,7 +76,7 @@ const proof = Effect.gen(function* proving() {
     "(c) the same enrolment again: the allow is spent, refused, nothing more sent",
     tagOf(again) === "NeedsPersonApproval" &&
       afterAgain.handed.length === afterAllowed.handed.length &&
-      afterAgain.via_proxy.length === afterAllowed.via_proxy.length,
+      afterAgain.guest_reads.length === afterAllowed.guest_reads.length,
     JSON.stringify({ afterAgain, again }, null, 1)
   );
 

@@ -2,7 +2,7 @@
 
 [ASVZ](https://www.asvz.ch), the university sports association, as functions on the engine. It covers the timetable anyone can read, and a member's enrolments, memberships and course registrations. It enrols and withdraws when it is asked to, one attempt at a time, and raises events when a followed lesson's enrolment is about to open, a place comes free, or the lesson is cancelled or moved. These are building blocks for automations; the worker never enrols, withdraws or retries by itself.
 
-It makes only the requests ASVZ's own pages make: the search behind the timetable page on www.asvz.ch, and the calls ASVZ's member app at schalter.asvz.ch makes for a lesson, an enrolment button, or a member's lists. Every request leaves through an exit-node route of iii's `tailscale` worker: a userspace `tailscaled` whose exit node is fixed, so traffic leaves there or not at all. No request goes out unless, when its turn comes, the route says it is up and has proved within the last minute (`tailscale::egress::verify`: a check page fetched through it) that its traffic leaves at its exit node. No request may go direct, public timetable reads included. Without the route, or with it down, nothing is sent, and redirects are never followed. The public requests go out through the worker's own HTTP client because stock `web::fetch` cannot send through an egress route. The stock function that replaces the client is `web::fetch` with a route (`via: { route }`, the change in [the upstream ledger](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md#web-fetch-through-an-egress-route)). The worker never sends more than one request a second, whoever calls it.
+The worker uses [web-sessions](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) for every request. The timetable and individual lessons use its guest session even when a member is signed in. Member requests use the selected account. The worker makes at most one request a second across both.
 
 **ASVZ's terms restrict automated booking.** Its house rules also count every enrolment that is not attended: a member who enrols and does not come gets a reminder, then a warning, then an eight-day suspension from all of ASVZ's sport. These functions act in the member's name, and whoever runs them is responsible for how they are used.
 
@@ -14,11 +14,9 @@ iii call compose::add worker=web-sessions
 iii call compose::add worker=connect
 ```
 
-It needs iii's `tailscale` worker with egress routes (`tailscale::egress::status` and `::verify`), and a route whose exit node is fixed, named in the worker's environment (`ASVZ_EGRESS_ROUTE`, below). Egress routes are not in the stock `tailscale` worker: they are a change offered upstream, recorded in [the upstream ledger](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md#tailscale-egress-routes-through-an-exit-node). With the stock worker every function that reaches ASVZ fails with `ExitNodeDown`, and nothing is sent. Signed-in functions go through [`web-sessions`](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions), and the member's account is kept by [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). ASVZ is registered with web-sessions requiring the exit-node route for every account, so its sign-in, web-sessions' own checks and every call are refused before anything is sent unless the account leaves by that route. web-sessions has no egress route yet, so today every ASVZ account is refused there and nothing signed in is sent (see [Signing in](#signing-in)).
+For member sign-in, also install iii's browser worker. The timetable needs no account.
 
 ## Quickstart
-
-With `ASVZ_EGRESS_ROUTE=home` in the worker's environment:
 
 ```sh
 iii call asvz::lessons::search text=yoga free_only=true limit=3
@@ -32,13 +30,9 @@ iii call asvz::follows::add lesson_id=800001 whole_class=true
 
 ## Configuration
 
-Where ASVZ traffic leaves is not a setting. It is the machine operator's choice, made in the worker's environment, which no caller of `configuration::set` can change:
+The browser and network route belong to `web-sessions`. By default requests leave from the engine's address. The worker requires no exit node.
 
-| Variable | What it does |
-| --- | --- |
-| `ASVZ_EGRESS_ROUTE` | The `tailscale` worker's egress route every request to ASVZ goes through, such as `home`, signed-in ones included. Changing it changes where ASVZ sees the member. Its `tailscale::egress::status` gives the proxy (SOCKS5, host names resolved at the exit), and `tailscale::egress::verify` proves where traffic leaves, before any request whose last proof is over a minute old. Unset or empty, every call fails with `ExitNodeRequired`. When the route is down, can't say, or can't prove it, a call fails with `ExitNodeDown`. When its proxy can't be reached, a call fails with `AsvzUnavailable`. Nothing ever goes out directly |
-
-The rest is entry `asvz` in iii's configuration worker. Change it with `configuration::set`; the next call uses the new value, without a restart.
+Follow settings are in entry `asvz` in iii's configuration worker. Change it with `configuration::set`; the next call uses the new value, without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -53,9 +47,8 @@ The pace is code, not a setting: one request to ASVZ at a time, at least a secon
 ASVZ signs members in on its own pages, through SWITCH edu-ID, with its app's own client. There's no OAuth app a third party can register and no address ASVZ would send a sign-in back to, so Connect's OAuth flow can't carry it. Signed-in calls go through [`web-sessions`](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) instead: the worker hands it each request (`src/session.ts`), against a description of ASVZ's member app (`src/site.ts`). The session, and the token ASVZ's app keeps, stay with web-sessions, which adds the token to each call: the worker sees neither.
 
 - **The description.** The member app is at `https://schalter.asvz.ch`, with ASVZ's identity provider (`https://idp.asvz.ch`) and SWITCH edu-ID (`https://login.eduid.ch`) as its other origins, since the app renews its token silently against their cookies. The app keeps its access token in the browser's storage and sends it as `Authorization: Bearer …`; the description says where under `apis[].auth`, and web-sessions derives it. The endpoints are exactly the signed-in calls in the table below, and none takes a header from the caller. The pages are `/tn` and a lesson's page, which change nothing by being loaded; the worker itself loads none. An account is signed in when `GET /tn-api/api/MemberPerson` succeeds.
-- **The exit node.** The worker registers the description at start with `require_egress` set to `ASVZ_EGRESS_ROUTE` (web-sessions' contract 2). web-sessions then refuses every tab, request and file for an ASVZ account, sign-in and its hourly check included, unless the account is set to exactly `{ "runs_on": "engine", "egress": "<route>" }` in its `routes`; an account with no entry is refused, never run from the engine's own network. Each read requires the route again. With no route named, the site is not registered at all, and a signed-in call fails with `SessionRefused` saying so. The route is checked first as for every request (`ExitNodeRequired`, `ExitNodeDown`).
 - **The account.** The worker registers an `asvz` service of kind `web_session` with connect (`src/service.ts`), so the person signs the account in on connect's page and finishes in iii's Browser app; connect keeps the account, web-sessions the session.
-- **What comes back.** web-sessions' `NeedsPerson` is `SignInRequired`, with its fix for the person. A call web-sessions turned away before sending (ASVZ unknown to it, not allowed, the route not the account's) is `SessionRefused`. `TooFast` is web-sessions' own pace or ASVZ's 429, and doesn't say which, so it is `AsvzUnavailable`: the request may have reached ASVZ, and an enrolment is read back. An answer that wasn't JSON, or none in time, is `AsvzUnavailable` too, and for a change it says the change may have happened: web-sessions waits for the account's turn before it sends, so a write can still go out after the worker stopped waiting.
+- **What comes back.** web-sessions' `NeedsPerson` is `SignInRequired`, with its fix for the person. A call web-sessions turned away before sending (ASVZ unknown to it, not allowed, a selected route unavailable) is `SessionRefused`. `TooFast` is web-sessions' own pace or ASVZ's 429, and doesn't say which, so it is `AsvzUnavailable`: the request may have reached ASVZ, and an enrolment is read back. An answer that wasn't JSON, or none in time, is `AsvzUnavailable` too, and for a change it says the change may have happened: web-sessions waits for the account's turn before it sends, so a write can still go out after the worker stopped waiting.
 
 ## What a member can do in ASVZ, and how
 
@@ -104,19 +97,17 @@ Changing the profile, leaving a waitlist and asking for the insurer confirmation
 
 What would spend money (a paid course, a membership renewal, a lesson that is really a course) refuses and sends nothing, whatever any rule or mode allows: the worker has no way to pay.
 
-What the worker guarantees whatever the policy says is the pace, one attempt per enrolment call, and the exit node above.
+The worker makes one attempt per enrolment call, at the same pace as other requests.
 
 ## Failures
 
 | Failure | Means | What helps |
 | --- | --- | --- |
-| `ExitNodeRequired` | No `ASVZ_EGRESS_ROUTE` is set; nothing was sent | Whoever runs the machine sets it in the worker's environment |
-| `ExitNodeDown` | The exit-node route is down, couldn't say, or couldn't prove its traffic leaves at its exit node; nothing was sent | Check `tailscale::egress::status`; try later |
-| `AsvzUnavailable` | No usable answer from ASVZ: it, the exit node or web-sessions could not be reached or did not answer in time, or a write's answer was a gateway's 5xx, 408 or 429. For a write it says the write may have happened | Check before trying again (`asvz::enrolments::get` for an enrolment); try later |
+| `AsvzUnavailable` | No usable answer from ASVZ: it or web-sessions could not be reached or did not answer in time, or a write's answer was a gateway's 5xx, 408 or 429. For a write it says the write may have happened | Check before trying again (`asvz::enrolments::get` for an enrolment); try later |
 | `SignInRequired` | The member's session is missing or lapsed | The member signs in again through Connect, as its `reason` says |
 | `NeedsPersonApproval` | Enrolling or withdrawing without the person's approval of exactly this call, or with one already used; nothing was sent | Ask the person in a way they can approve: the call goes in approval-gate's `always_ask` |
 | `LessonChanged` | The lesson's title, start, place (or withdrawal deadline) moved since the person approved it; nothing was sent | Read it again with `asvz::lessons::get` and ask again |
-| `SessionRefused` | Nothing signed in was sent: web-sessions turned the call away (ASVZ not registered with it, not allowed, the account not set to leave by the exit-node route) | Read its `reason`; don't retry in a loop |
+| `SessionRefused` | Web-sessions refused the guest or member request before sending it (ASVZ not registered with it, not allowed, the selected route unavailable) | Read its `reason`; don't retry in a loop |
 | `AsvzRefused` | ASVZ answered with an error | Read its `reason` |
 | `UnexpectedAnswer` | ASVZ answered with something this worker can't read; its pages may have changed | Look before sending a change again |
 | `NoSuchLesson` | No lesson has that id | Search again |
@@ -138,12 +129,11 @@ Reads, follows and the job are open to agents. The writes above, and the functio
 | File | For |
 | --- | --- |
 | `src/contracts.ts`, `src/contracts/`, `src/shapes.ts`, `src/failures.ts` | The functions' contracts by area, the shapes callers get, the failures |
-| `src/egress.ts` | The exit-node route: its proxy when each request's turn comes, and its proof at most a minute old |
-| `src/http.ts`, `src/pace.ts` | The two doors to ASVZ (public, through the route's proxy; signed in, through the session), and the pace every request waits for |
-| `src/site.ts`, `src/session.ts`, `src/service.ts` | ASVZ's member app described for web-sessions with its route, the signed-in door through web-sessions, and the `web_session` service registered with connect |
+| `src/http.ts`, `src/pace.ts` | The two doors to ASVZ (public, as a visitor; signed in, through the session), and the pace every request waits for |
+| `src/site.ts`, `src/session.ts`, `src/service.ts` | ASVZ's member app described for web-sessions, the signed-in door through web-sessions, and the `web_session` service registered with connect |
 | `src/contracts/describe.ts`, `src/describe.ts` | The one line the approval card shows for each write |
 | `src/raw.ts` | ASVZ's own answers, and how each becomes this worker's shape |
 | `src/timetable.ts`, `src/member.ts`, `src/account.ts`, `src/follows.ts`, `src/refused.ts` | The handlers |
 | `src/watch.ts` | The job that looks at followed lessons and raises the events |
-| `tests/` | The functions against a stand-in for ASVZ written from its pages' requests, stand-ins for web-sessions and the route, and SOCKS5 and HTTP proxies on loopback |
-| `live/` | The proof on a scratch engine (`pnpm engine`): the worker with its public origins moved to a closed loopback port, against stand-ins for the route, approval-gate with receipts and web-sessions; how to run it is at the top of `live/prove.ts` |
+| `tests/` | The functions against stand-ins for ASVZ and the web-sessions worker, including guest reads on loopback |
+| `live/` | A scratch engine proof of guest reads and approved writes with stand-ins for web-sessions and the approval gate. See `live/prove.ts` |

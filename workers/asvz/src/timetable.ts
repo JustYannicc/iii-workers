@@ -1,5 +1,5 @@
 // The timetable, as anyone sees it: the search ASVZ's timetable page makes, and a lesson as its
-// lesson page reads it. No sign-in; every request goes through the exit node, in turn.
+// lesson page reads it. Both use the guest session.
 import { Clock, Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 

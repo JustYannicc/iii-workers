@@ -1,18 +1,12 @@
-// What the proof on a scratch engine stands in for, in one process: the tailscale worker's egress
-// route, whose proxy on loopback answers as ASVZ would (a lesson); approval-gate with receipts
-// (person-approval's GateStandIn); and web-sessions, which records each JSON call it is handed and
-// sends an approved write once, refusing a nonce already spent. Two functions of the proof's own
-// let the prover allow a call as a person would and read what each side saw. Nothing reaches ASVZ.
-//
+// The approval gate and web-sessions on a scratch engine. Web-sessions answers
+// guest reads separately and refuses an approved write with a spent nonce.
 //   node --import ../../scripts/engine-check.ts --env-file=../../.env live/stand-ins.ts
 //   (before live/prove.ts, which says the rest)
-import { once } from "node:events";
-import { createServer } from "node:http";
-
 import { Effect, Layer, Schema } from "effect";
 import { implement, layer, runMain, serve } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
 import {
+  CONTRACT,
   json,
   listAccounts,
   NotAllowed,
@@ -20,7 +14,6 @@ import {
 } from "web-sessions/contracts";
 
 import { enrol, withdraw } from "../src/contracts.ts";
-import { egressStatus, egressVerify } from "../src/egress.ts";
 import { lesson } from "../tests/support.ts";
 import { allow, seen } from "./proof-contracts.ts";
 
@@ -33,21 +26,7 @@ const openLesson = () =>
     enrollmentUntil: new Date(Date.now() + 3_600_000).toISOString(),
   });
 
-/** Each request line the exit node's proxy was handed: an absolute address, or it went direct. */
-const viaProxy: string[] = [];
-const exitNode = createServer((request, response) => {
-  viaProxy.push(`${request.method} ${request.url}`);
-  response.setHeader("content-type", "application/json");
-  response.end(
-    JSON.stringify(request.url?.endsWith(LESSON) === true ? openLesson() : {})
-  );
-});
-exitNode.listen(0, "127.0.0.1");
-await once(exitNode, "listening");
-const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Int }))(
-  exitNode.address()
-);
-const proxy = `http://127.0.0.1:${port}`;
+const guestReads: string[] = [];
 
 const gate = new GateStandIn();
 
@@ -59,6 +38,14 @@ let enrolled = false;
 const webSessions = [
   implement(json, (input) =>
     Effect.gen(function* answering() {
+      if (input.guest === true) {
+        guestReads.push(`${input.method} ${input.path}`);
+        return {
+          account: "_guest",
+          body: input.path === LESSON ? openLesson() : {},
+          status: 200,
+        };
+      }
       handed.push({
         approved: input.approved !== undefined,
         method: input.method,
@@ -96,14 +83,9 @@ const webSessions = [
       ],
     })
   ),
-  implement(register, (site) => Effect.succeed({ contract: 2, site: site.id })),
-];
-
-const route = [
-  implement(egressStatus, () =>
-    Effect.succeed({ proxy, reason: null, up: true })
+  implement(register, (site) =>
+    Effect.succeed({ contract: CONTRACT, site: site.id })
   ),
-  implement(egressVerify, () => Effect.succeed({ ok: true, reason: null })),
 ];
 
 const proof = [
@@ -129,17 +111,17 @@ const proof = [
     Effect.sync(() => ({
       handed: [...handed],
       receipts: gate.size,
-      via_proxy: [...viaProxy],
+      guest_reads: [...guestReads],
     }))
   ),
 ];
 
 runMain(
-  serve(gate.consume, ...webSessions, ...route, ...proof).pipe(
+  serve(gate.consume, ...webSessions, ...proof).pipe(
     Layer.provide(
       layer({
         description:
-          "Stands in for the route, the gate and web-sessions in the asvz proof.",
+          "Stands in for the gate and web-sessions in the asvz proof.",
         name: "asvz-proof",
         version: "0.0.0",
       })
