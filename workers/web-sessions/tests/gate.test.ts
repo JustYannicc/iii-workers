@@ -26,6 +26,10 @@ import {
   discoveries,
   download,
   forHost,
+  handOverCancel,
+  handOverOnDone,
+  handOverStart,
+  handOverStatus,
   json,
   listAccounts,
   register,
@@ -475,9 +479,25 @@ const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Int }))(
 );
 site.away.to = `https://127.0.0.1:${port}/T1.pdf`;
 
-const vault = { SHOP_PW: PASSWORD, SHOP_USER: USER };
+const vault = {
+  BRIDGE_AUTH: "bridge authorization for route checks",
+  SHOP_PW: PASSWORD,
+  SHOP_USER: USER,
+};
 const login = { password: "secret://SHOP_PW", username: "secret://SHOP_USER" };
 const as = { account: "personal", site: "stand-in" } as const;
+const handOverOrigin = "http://127.0.0.1:29327";
+const handOverInput = {
+  account: "personal",
+  auth: "secret://BRIDGE_AUTH",
+  fields: [{ from: "cookie", key: "sid", name: "sid" }],
+  sign_in: {
+    done: `${site.origin}/account`,
+    url: `${site.origin}/login`,
+  },
+  site: "stand-in",
+  to: { origin: handOverOrigin, path: "/_matrix/provision/v1/login" },
+} satisfies typeof handOverStart.input.Type;
 const reading = {
   ...as,
   intent: "read",
@@ -489,6 +509,7 @@ const reaches = {
   [check.id]: call(check, as),
   [discover.id]: call(discover, as),
   [download.id]: call(download, { ...as, path: "/api/tickets/T1.pdf" }),
+  [handOverStart.id]: call(handOverStart, handOverInput),
   [json.id]: call(json, { ...as, method: "GET", path: "/api/cart" }),
   [run.id]: call(run, reading),
   [signIn.id]: call(signIn, as),
@@ -501,6 +522,9 @@ const sendsNothing = new Set([
   changed.id,
   continueSignIn.id,
   discoveries.id,
+  handOverCancel.id,
+  handOverOnDone.id,
+  handOverStatus.id,
   listAccounts.id,
   register.id,
   signOut.id,
@@ -565,7 +589,11 @@ const unroutable = [
 
 for (const { described, routes, why } of unroutable) {
   test(`every function that reaches a site refuses when ${why}, with no tab and no request`, async () => {
-    const h = harness({ settings: { routes }, vault });
+    const h = harness({
+      handOver: { "stand-in-shop": [handOverOrigin] },
+      settings: { routes },
+      vault,
+    });
     const sent = site.requests.length;
     const result = await h.run(
       Effect.gen(function* flow() {

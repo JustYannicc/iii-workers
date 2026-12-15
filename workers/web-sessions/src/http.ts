@@ -182,6 +182,70 @@ const upTo = async (
   return await next(0);
 };
 
+/** The only part of a bridge response that leaves the guarded HTTP client. */
+export interface HandOverAnswer {
+  readonly body: Schema.Json;
+  readonly notJson: boolean;
+  readonly status: number;
+  readonly tooLarge: boolean;
+}
+
+/** Sends the selected cookies to a bridge without following redirects or exposing its body. */
+export const postHandOver = (
+  site: string,
+  url: URL,
+  bearer: string,
+  cookies: Readonly<Record<string, string>>,
+  allowListedLoopback: boolean
+) =>
+  Effect.gen(function* post() {
+    const route = routeFor(url, allowListedLoopback);
+    if ("refused" in route) {
+      return yield* new SiteUnavailable({
+        reason: `the bridge is on ${route.refused}`,
+        site,
+      });
+    }
+    const response = yield* Effect.tryPromise({
+      catch: () =>
+        new SiteUnavailable({
+          reason: "the bridge could not be reached",
+          site,
+        }),
+      try: async (signal) =>
+        await undiciFetch(url, {
+          body: JSON.stringify(cookies),
+          dispatcher: route.dispatcher,
+          headers: {
+            authorization: `Bearer ${bearer}`,
+            "content-type": "application/json",
+          },
+          method: "POST",
+          redirect: "manual",
+          signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+        }),
+    });
+    const bytes = yield* readBody(
+      site,
+      async () => await upTo(response, 64 * 1024)
+    );
+    if (bytes === undefined) {
+      return {
+        body: null,
+        notJson: true,
+        status: response.status,
+        tooLarge: true,
+      } satisfies HandOverAnswer;
+    }
+    const parsed = jsonOf(bytes.toString("utf-8"));
+    return {
+      body: parsed.body,
+      notJson: parsed.notJson,
+      status: response.status,
+      tooLarge: false,
+    } satisfies HandOverAnswer;
+  });
+
 /** How a request to `url` leaves: from the engine, or through a route's proxy; or why it may not. */
 const dispatcherFor = (url: URL, proxy: string | undefined) =>
   Effect.gen(function* dispatcher() {

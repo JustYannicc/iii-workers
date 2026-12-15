@@ -11,7 +11,7 @@ import { routeOf } from "./account-of.ts";
 import { Browser } from "./browser.ts";
 import { RouteUnavailable } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
-import { callAsSession, plainDownload } from "./http.ts";
+import { callAsSession, plainDownload, postHandOver } from "./http.ts";
 import { settings } from "./settings.ts";
 import type { Saved } from "./store.ts";
 
@@ -120,6 +120,14 @@ export const sendAs = (
       callAsSession(site.id, saved, method, url, body, { ...options, proxy })
     )
   );
+
+/** A selected session handed to the bridge origin already listed for this worker. */
+export const sendToBridge = (
+  site: string,
+  url: URL,
+  bearer: string,
+  cookies: Readonly<Record<string, string>>
+) => postHandOver(site, url, bearer, cookies, true);
 
 /** A file the site's answer redirected to off the site, fetched for the account. */
 export const followOffSite = (

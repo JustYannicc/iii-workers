@@ -55,6 +55,12 @@ export {
   Why,
 } from "./failures.ts";
 export { AccountName, Guest, RequestHeader } from "./fields.ts";
+export {
+  handOverCancel,
+  handOverOnDone,
+  handOverStart,
+  handOverStatus,
+} from "./hand-over-contracts.ts";
 
 // ── Functions ───────────────────────────────────────────────────────────────────────────────
 

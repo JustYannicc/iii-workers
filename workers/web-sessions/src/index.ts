@@ -18,6 +18,13 @@ import { connectSessions } from "./connect-store.ts";
 import { discoverLive, discoveriesLive } from "./discovery.ts";
 import { forHostLive } from "./egress.ts";
 import { registerLive, runLive } from "./functions.ts";
+import {
+  handOverCancelLive,
+  handOverOnDoneLive,
+  handOverStartLive,
+  handOverStatusLive,
+  handOversLayer,
+} from "./hand-over.ts";
 import { movedToConnect } from "./move-sessions.ts";
 import { pace } from "./pace.ts";
 import { settings } from "./settings.ts";
@@ -47,13 +54,23 @@ runMain(
       changedLive,
       discoverLive,
       discoveriesLive,
-      forHostLive
+      forHostLive,
+      handOverStartLive,
+      handOverStatusLive,
+      handOverCancelLive,
+      handOverOnDoneLive
     ),
     keepAlive.layer,
     movedToConnect
   ).pipe(
     Layer.provide(
-      Layer.mergeAll(stockBrowser, connectSessions, pace, settings.layer)
+      Layer.mergeAll(
+        stockBrowser,
+        connectSessions,
+        handOversLayer,
+        pace,
+        settings.layer
+      )
     ),
     Layer.provide(worker)
   )

@@ -128,7 +128,11 @@ const engine = (
           paceWith(0),
           kitSettings.of(kitDefaults),
           // As shipped: Connect manages accounts, and no site is pinned to another worker.
-          Layer.succeed(Operator)({ managers: ["connect"], owners: {} }),
+          Layer.succeed(Operator)({
+            handOver: {},
+            managers: ["connect"],
+            owners: {},
+          }),
           settings.of({ pace_ms: 250, save_wait_ms: 2000 }),
           Vanities.layer
         )
