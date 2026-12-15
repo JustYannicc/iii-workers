@@ -1083,6 +1083,12 @@ export const listServices = defineFunction({
               "For a key service: the plain fields the page asks for beside the key.",
           })
         ),
+        saved_key: Schema.optionalKey(
+          Schema.Literal(true).annotate({
+            description:
+              "A key a person saved for it on the page and never connected: the page offers to connect it in one step.",
+          })
+        ),
         read_by_owner: Schema.optionalKey(
           Schema.String.annotate({
             description:
@@ -1347,6 +1353,51 @@ export const linkKey = defineFunction({
         description:
           "For a service that takes the key as basic auth: the user it goes with, such as the email of the account. Not secret.",
       })
+    ),
+  }),
+  output: Account,
+});
+
+/** The longest key the page hands connect. */
+export const MOST_KEY_LENGTH = 4096;
+
+/**
+ * `connect::accounts::link-new-key`: the Connections page's one step for a key. Connect keeps the
+ * key the person pasted in the secret store, under a name of the suite's that nobody is shown,
+ * checks it with the service and connects it, naming the account for whom the service says the key
+ * is. A check that fails takes the key out of the store again. Without `key`, the key a person saved
+ * on the page before and never connected is the one used.
+ */
+export const linkNewKey = defineFunction({
+  description:
+    "Keeps a key the Connections page was given, checks it with the service and connects it, named for whom the service says it is. For connect's own page alone.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::link-new-key",
+  // Only the Connections page: the key's value passes through it, so no worker or agent's session.
+  callers: "app",
+  internal: true,
+  observable: false,
+  onBehalf: "nobody_else",
+  input: Schema.Struct({
+    fields: Schema.optionalKey(
+      Schema.Record(
+        Schema.String,
+        Schema.String.check(Schema.isMaxLength(MOST_FIELD_LENGTH))
+      )
+    ),
+    key: Schema.optionalKey(
+      Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(MOST_KEY_LENGTH)
+      ).annotate({
+        description:
+          "The key as the person pasted it; left out, the one they saved and never connected.",
+      })
+    ),
+    service: ServiceId,
+    site: Schema.optionalKey(Schema.String),
+    user: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(254))
     ),
   }),
   output: Account,

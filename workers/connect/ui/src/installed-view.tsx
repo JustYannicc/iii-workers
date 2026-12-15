@@ -15,26 +15,28 @@ export const InstalledView = ({ installed }: { installed: Installed }) => {
         </h3>
         <span className="connect-ui-quiet">
           {installed.nothing === 1
-            ? "1 more needs nothing to be connected."
-            : `${installed.nothing} more need nothing to be connected.`}
+            ? "1 installed worker needs nothing to be connected."
+            : `${installed.nothing} installed workers need nothing to be connected.`}
         </span>
       </div>
-      <Card>
-        <ul className="connect-ui-account-list">
-          {installed.needing.map((row) => (
-            <li className="connect-ui-account" key={row.worker}>
-              <div className="connect-ui-account-head">
-                <span className="connect-ui-account-name">{row.worker}</span>
-              </div>
-              {row.needs.map((need) => (
-                <p className="connect-ui-quiet" key={need}>
-                  {need}
-                </p>
-              ))}
-            </li>
-          ))}
-        </ul>
-      </Card>
+      {installed.needing.length > 0 && (
+        <Card>
+          <ul className="connect-ui-account-list">
+            {installed.needing.map((row) => (
+              <li className="connect-ui-account" key={row.worker}>
+                <div className="connect-ui-account-head">
+                  <span className="connect-ui-account-name">{row.worker}</span>
+                </div>
+                {row.needs.map((need) => (
+                  <p className="connect-ui-quiet" key={need}>
+                    {need}
+                  </p>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
     </section>
   );
 };

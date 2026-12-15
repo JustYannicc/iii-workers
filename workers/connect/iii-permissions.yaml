@@ -45,6 +45,7 @@ rules:
   # caller may name), labelling, and the scheduled check of every account.
   - "!connect::accounts::sign-in"
   - "!connect::accounts::link"
+  - "!connect::accounts::link-new-key"
   - "!connect::accounts::label"
   - "!connect::accounts::check-all"
   # A person's secrets a service's requests carry: given and forgotten on the Accounts page only.

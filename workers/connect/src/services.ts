@@ -34,6 +34,7 @@ import {
 import type { KeyField, Service } from "./contracts.ts";
 import { classOf, groupsIn } from "./discovered-bounds.ts";
 import { whyNotInputs } from "./inputs.ts";
+import { savedKeyName } from "./keys.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
 import { Operator } from "./operator.ts";
 import { whyNotHeaderLists } from "./request-headers.ts";
@@ -47,7 +48,7 @@ import {
 } from "./service-owners.ts";
 import { whyNotSigned } from "./signed.ts";
 import { atSite, isSite, sampleRegion, whyNotSite, placeOf } from "./sites.ts";
-import { keyName } from "./token-store.ts";
+import { keyName, TokenStore } from "./token-store.ts";
 import { isWebSession } from "./web-accounts.ts";
 
 // What connect itself puts on the consent address, or what would move the answer away from
@@ -574,6 +575,19 @@ export const registerServiceLive = implement(registerService, (service) =>
   })
 );
 
+/** A key saved on the page for a service and never connected, offered on its row. */
+interface SavedShown {
+  saved_key?: true;
+}
+
+const savedKeyOf = (id: string, saved: ReadonlySet<string>): SavedShown => {
+  const shown: SavedShown = {};
+  if (saved.has(id)) {
+    shown.saved_key = true;
+  }
+  return shown;
+};
+
 /** The worker that registered a service, when connect knows it. */
 const ownedBy = (id: string, owners: ReadonlyMap<string, string>) => {
   const owner = owners.get(id);
@@ -613,6 +627,22 @@ export const listServicesLive = implement(listServices, () =>
         owners.set(service.id, owner.value);
       }
     }
+    // Keys a person saved on the page and never connected: offered as one step on their row.
+    const store = yield* TokenStore;
+    const saved = new Set<string>();
+    for (const service of known) {
+      const unconnected =
+        service.auth.type === "api_key" &&
+        !records.some((record) => record.service === suiteOf(service));
+      const kept = unconnected
+        ? yield* store
+            .readersOf(savedKeyName(service.id))
+            .pipe(Effect.orElseSucceed(() => Option.none()))
+        : Option.none();
+      if (Option.isSome(kept)) {
+        saved.add(service.id);
+      }
+    }
     const off = yield* SelfFetch.use((self) => self.last);
     const listed = {
       services: known
@@ -634,6 +664,7 @@ export const listServicesLive = implement(listServices, () =>
           ...keyOf(service, owners.get(service.id)),
           ...connectingOf(service, owners),
           ...ownedBy(service.id, owners),
+          ...savedKeyOf(service.id, saved),
           suite: suiteOf(service),
           suite_name: suiteName(service),
           takes: takesOf(service),

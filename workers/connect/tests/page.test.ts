@@ -37,6 +37,7 @@ const CHANGES = [
   "connect::services::remove",
   "connect::clients::set",
   "connect::accounts::link",
+  "connect::accounts::link-new-key",
   "connect::inputs::set",
   "connect::inputs::remove",
 ];
@@ -312,7 +313,8 @@ const writes = (answer: Answer) => {
   const console = fakeConsole((functionId, payload) => {
     if (
       functionId === "connect::clients::set" ||
-      functionId === "connect::accounts::link"
+      functionId === "connect::accounts::link" ||
+      functionId === "connect::accounts::link-new-key"
     ) {
       asked.push({ functionId, payload });
       return answer(functionId, payload);
@@ -379,12 +381,11 @@ test("an app connect refuses keeps its sentence for the suite", async () => {
   assert.deepEqual(registry.get(problems), { zendesk: refusal.message });
 });
 
-test("a key given on the page links the account by the key's reference", async () => {
+test("a key pasted on the page is handed to connect in one step, which names the account", async () => {
   const { asked, console } = writes(() => sample.accounts[0]);
   const registry = console.registry();
   registry.set(linkKeyHere, {
-    account: "main",
-    secret: "secret://NOTES_MAIN_KEY",
+    key: "k-notes",
     service: "notes",
     suite: suite("notes"),
   });
@@ -393,23 +394,18 @@ test("a key given on the page links the account by the key's reference", async (
   );
   assert.deepEqual(asked, [
     {
-      functionId: "connect::accounts::link",
-      payload: {
-        account: "main",
-        secret: "secret://NOTES_MAIN_KEY",
-        service: "notes",
-      },
+      functionId: "connect::accounts::link-new-key",
+      payload: { key: "k-notes", service: "notes" },
     },
   ]);
-  assert.equal(registry.get(announcement)?.text, "Notes (main) is connected.");
+  assert.equal(registry.get(announcement)?.text, "Notes is connected.");
 });
 
-test("a key given on the page with its site links the account at that site", async () => {
+test("a key pasted on the page with its site goes to connect with that site", async () => {
   const { asked, console } = writes(() => sample.accounts[0]);
   const registry = console.registry();
   registry.set(linkKeyHere, {
-    account: "main",
-    secret: "secret://MEDIA_MAIN_KEY",
+    key: "k-media",
     service: "notes",
     // check-public: allow-next-line a made-up tailnet the test needs
     site: "media.tail1234.ts.net:8443",
@@ -420,10 +416,9 @@ test("a key given on the page with its site links the account at that site", asy
   );
   assert.deepEqual(asked, [
     {
-      functionId: "connect::accounts::link",
+      functionId: "connect::accounts::link-new-key",
       payload: {
-        account: "main",
-        secret: "secret://MEDIA_MAIN_KEY",
+        key: "k-media",
         service: "notes",
         // check-public: allow-next-line a made-up tailnet the test needs
         site: "media.tail1234.ts.net:8443",

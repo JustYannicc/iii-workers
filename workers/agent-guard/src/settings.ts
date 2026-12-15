@@ -91,6 +91,8 @@ export const DEFAULT_DENY: readonly string[] = [
   // Link a key: connect sends it to the service at a site the caller may name. A person does it on
   // the Accounts page, never an agent.
   "connect::accounts::link",
+  // The key itself passes through it, on its way from the page to the secret store.
+  "connect::accounts::link-new-key",
   // A sign-in link may name a site of the caller's choosing; a person starts a sign-in on the page.
   "connect::accounts::sign-in",
   // Labels and the scheduled check of every account change what a person sees and when connect

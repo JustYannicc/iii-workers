@@ -1,0 +1,133 @@
+// A key given on the Connections page in one step: connect keeps it, checks it with the service and
+// connects the account named for whom the service says the key is. A key that does not connect
+// leaves nothing in the store, a key saved earlier and never connected is connected as it is, and
+// one key turns on every key service of the suite its worker registered.
+import assert from "node:assert/strict";
+
+import { Effect, Exit } from "effect";
+import { CurrentInvocation } from "iii-effect";
+import { onTestFinished, test } from "vitest";
+
+import type { Service } from "../src/contracts.ts";
+import { linkNewKeyLive, savedKeyName } from "../src/keys.ts";
+import { listServicesLive, registerServiceLive } from "../src/services.ts";
+import { makeWorld, open } from "./harness.ts";
+import { startProvider } from "./provider.ts";
+
+const provider = await startProvider();
+
+/** A key service whose key says whose it is. */
+const notes: Service = {
+  api: { base_url: provider.service.api.base_url },
+  auth: { in: "header", name: "x-api-key", type: "api_key" },
+  connecting: { key_from: { url: "https://notes.example.com/keys" } },
+  id: "notes",
+  identity: { id: "id", name: "email", path: "/api/me" },
+  name: "Notes",
+};
+
+/** Call as this worker, as the engine names a caller. */
+const asWorker =
+  (worker: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.provideService(effect, CurrentInvocation, {
+      caller: { function: undefined, invocation: undefined, worker },
+      functionId: "connect::services::register",
+      invocationId: "test",
+      within: undefined,
+    });
+
+const world = () => {
+  const made = makeWorld();
+  const opened = open(made);
+  onTestFinished(opened.close);
+  return { made, run: opened.run };
+};
+
+test("a pasted key is kept, checked and connected, named for whom the service says it is", async () => {
+  provider.keys.set("k-ada", { email: "ada@example.com", id: "u-ada" });
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* oneStep() {
+      yield* registerServiceLive.handler(notes).pipe(asWorker("notes"));
+      return yield* linkNewKeyLive.handler({ key: "k-ada", service: "notes" });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.account, "ada-example-com");
+  assert.equal(exit.value.identity.name, "ada@example.com");
+  const kept = [...made.secrets.entries()].find(
+    ([, value]) => value === "k-ada"
+  );
+  assert.ok(kept, "the key is in the store");
+  assert.match(kept[0], /^NOTES_KEY_/u);
+});
+
+test("a key the service does not take leaves nothing in the store", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* refused() {
+      yield* registerServiceLive.handler(notes).pipe(asWorker("notes"));
+      return yield* linkNewKeyLive
+        .handler({ key: "k-nobody", service: "notes" })
+        .pipe(Effect.exit);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(Exit.isFailure(exit.value));
+  assert.equal(
+    [...made.secrets.values()].includes("k-nobody"),
+    false,
+    "a key that did not connect is taken out again"
+  );
+});
+
+test("a key saved on the page before and never connected is offered, and connected in one step", async () => {
+  provider.keys.set("k-saved", { email: "grace@example.com", id: "u-grace" });
+  const { made, run } = world();
+  made.secrets.set(savedKeyName("notes"), "k-saved");
+  const exit = await run(
+    Effect.gen(function* savedKey() {
+      yield* registerServiceLive.handler(notes).pipe(asWorker("notes"));
+      const before = yield* listServicesLive.handler({});
+      const linked = yield* linkNewKeyLive.handler({ service: "notes" });
+      const after = yield* listServicesLive.handler({});
+      return { after, before, linked };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const offered = (list: typeof exit.value.before) =>
+    list.services.find((each) => each.id === "notes")?.saved_key;
+  assert.equal(offered(exit.value.before), true);
+  assert.equal(exit.value.linked.account, "grace-example-com");
+  assert.equal(offered(exit.value.after), undefined);
+});
+
+test("one key turns on every key service of the suite its worker registered, and none another worker put there", async () => {
+  provider.keys.set("k-maps", { email: "maps@example.com", id: "u-maps" });
+  const suite = { id: "maps", name: "Maps" };
+  const member = (id: string): Service => ({ ...notes, id, name: id, suite });
+  const { run } = world();
+  const exit = await run(
+    Effect.gen(function* together() {
+      yield* registerServiceLive
+        .handler(member("maps-places"))
+        .pipe(asWorker("maps"));
+      yield* registerServiceLive
+        .handler(member("maps-routes"))
+        .pipe(asWorker("maps"));
+      yield* registerServiceLive
+        .handler(member("maps-sneak"))
+        .pipe(asWorker("gateway"));
+      return yield* linkNewKeyLive.handler({
+        key: "k-maps",
+        service: "maps-places",
+      });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual([...exit.value.services].toSorted(), [
+    "maps-places",
+    "maps-routes",
+  ]);
+});
