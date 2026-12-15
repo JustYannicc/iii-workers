@@ -1,6 +1,6 @@
 # sbb
 
-A person's own SBB account as functions on the engine: the tickets they bought, their travelcards, buying a ticket for a journey, and EasyRide. SBB's APIs ([developer.sbb.ch](https://developer.sbb.ch), B2P and OSDM ticketing) are for contracted resellers, with a contract and a deposit; none reads or acts on a customer's own account. So each function needs the person's signed-in session on sbb.ch or their phone, and fails with `NeedsAnotherRoute` naming which. What no route can do fails with `NotPossible`.
+A person's own SBB account as functions on the engine: the tickets they bought, their travelcards, buying a ticket for a journey, and EasyRide. SBB's APIs ([developer.sbb.ch](https://developer.sbb.ch), B2P and OSDM ticketing) are for contracted resellers, with a contract and a deposit; none reads or acts on a customer's own account. The worker supports sign-in. Other account operations fail with `NeedsAnotherRoute` even after sign-in. What no route can do fails with `NotPossible`.
 
 Public timetables, real time, fares and disruptions need no account and are the [`swiss-open-data`](https://github.com/JustYannicc/iii-workers/tree/main/workers/swiss-open-data) worker's, which this worker's links point at; it lands first.
 
@@ -9,8 +9,12 @@ Public timetables, real time, fares and disruptions need no account and are the 
 ## Install
 
 ```sh
-iii call compose::add worker=sbb worker=swiss-open-data
+iii call compose::add worker=sbb worker=swiss-open-data worker=connect worker=web-sessions worker=browser
 ```
+
+On the Connections page, choose **Sign in** for SBB. Sign in with SwissPass in the private browser tab and return to SBB before continuing. [Web sessions](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) keeps the session. It checks for the account menu shown in [SBB’s signed-in example](https://github.com/sbb-design-systems/lyne-components/blob/main/src/docs/pages/home/home-logged-in.ts). The [signed-out example](https://github.com/sbb-design-systems/lyne-components/blob/main/src/docs/pages/home/home.ts) has the same user icon without the menu. The check has been tested against those examples only.
+
+**Sign-in is the only supported account operation.** The functions below still return `NeedsAnotherRoute` or `NotPossible` after sign-in. No tickets are read, bought or refunded, and no events are raised.
 
 ## Quickstart
 
@@ -18,7 +22,7 @@ iii call compose::add worker=sbb worker=swiss-open-data
 iii call swiss-open-data::transit::journeys from=Bern to=Lausanne limit=1
 iii call sbb::offers::list journey='{"from":"Bern","to":"Lausanne","departure":"2026-12-11T08:32:00+01:00"}'
 # NeedsAnotherRoute: SBB offers no API for the person's own offers for a journey; it needs
-# the person's signed-in session on sbb.ch and swisspass.ch, held by connect and driven through web-sessions
+# a web operation on sbb.ch that this worker does not support, even after sign-in
 ```
 
 ## Configuration
@@ -73,9 +77,9 @@ The SBB login is an account in [`connect`](https://github.com/JustYannicc/iii-wo
 | Told when a travelcard is about to run out (event) | `sbb::on-travelcard-expiring` | Web |
 | Told when a journey with a ticket is disrupted, as the app's journey alerts do (event) | `sbb::on-journey-disrupted`, joining the tickets with `swiss-open-data::on-disruption` | Web |
 
-- **Web:** the person's own pages on sbb.ch and swisspass.ch, signed in once through `connect` and driven by the signed-in web sessions route, never by a browser of this worker's. The site's own JSON calls are used where the pages make them, at a person's pace.
+- **Web:** Web sessions keeps the session for www.sbb.ch only. When that session expires the person may need to sign in with SwissPass again. Only the home page is registered for checking the sign-in. No JSON calls are allowed.
 - **Phone:** EasyRide records a trip from the phone's location and motion sensors, so a check-in is valid only from the phone the traveller carries. The route is the SBB app on that phone, driven where the person is; a server cannot check anyone in or out. Checking in starts a trip that costs money, so it needs approval like buying.
-- **Events** carry the ticket, the travelcard with `days_left`, or the ticket's journey with the disruption. Nothing in this worker raises them without a signed-in SBB session.
+- **Events** carry the ticket, the travelcard with `days_left`, or the ticket's journey with the disruption. The worker does not raise these events yet.
 
 **Not possible (1):**
 
@@ -91,7 +95,7 @@ The SBB login is an account in [`connect`](https://github.com/JustYannicc/iii-wo
 
 P+Rail parking works the same way, with `sbb::parking::quote` and `sbb::parking::buy`, and so does a refund, with `sbb::refunds::quote` (the ticket, what SBB pays back and its fee) and `sbb::tickets::refund`. A compensation claim, a lost-property report and an EasyRide check-in need the person's approval of exactly that call too, without a quote.
 
-Each of these stops first at the route: without a signed-in SBB session (or the phone, for check-in) it fails with `NeedsAnotherRoute`, and the person's approval is not spent. Stock `approval-gate` keeps no receipts of a person's allow, so with a session these refuse with `NeedsPersonApproval` (`gate_without_receipts`) until it does.
+Each of these operations currently stops at `NeedsAnotherRoute`, even with a signed-in session. No approval is spent.
 
 ## Permissions
 

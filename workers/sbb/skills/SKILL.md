@@ -1,25 +1,22 @@
 ---
 name: sbb
 description: >-
-  A person's own SBB account: tickets bought, travelcards, their own offers, buying or refunding a ticket, and EasyRide trips, check-in and check-out. Use it when the question is about what the person holds or does with SBB; public timetables and fares are swiss-open-data's.
+  Use for SwissPass sign-in on the SBB Connections row and to explain unavailable SBB account operations. Public timetables and fares are handled by swiss-open-data.
 ---
 
 # sbb
 
-The person's own SBB account. SBB has no API for a customer's account, so each function needs the person's signed-in pages on sbb.ch or the SBB app on their phone, and fails with `NeedsAnotherRoute` naming which. Tell the person which route is missing rather than trying something else. Buying spends money: it takes a quote, and only a person's approval of that very call lets it run.
+The person can sign in with SwissPass from the SBB row in Connections. Account operations below still fail with `NeedsAnotherRoute` even after sign-in. Never ask the person to sign in again to fix that failure.
 
 ## When to Use
 
-- "Which tickets do I have for tomorrow?" — `sbb::tickets::list`.
-- "Is my GA still valid?" — `sbb::travelcards::list`.
-- "Buy me a ticket to Lausanne on the 8:32" — `swiss-open-data::transit::journeys`, then `sbb::offers::list`, then `sbb::tickets::quote` with the offer, then `sbb::tickets::buy` with the quote.
-- "What did EasyRide charge me this week?" — `sbb::easyride::trips`.
-- "Check me in" — `sbb::easyride::check-in`, done by the phone the person carries.
+- For sign-in, have the person finish in the private SBB tab and return to SBB before pressing Continue.
+- For tickets, travelcards and EasyRide, explain that the worker cannot yet read or change them. Use SBB’s site or app directly.
 
 ## Boundaries
 
-- Timetables, departures, delays, public fares and disruptions are `swiss-open-data::transit::*`; use those for anything that needs no account.
-- `sbb::tickets::buy` takes a quote from `sbb::tickets::quote` and buys exactly it, only on the person's approval of exactly that call: `NeedsPersonApproval` otherwise, `QuoteRefused` when the quote was used, expired or changed. Ask for a new quote and the person's approval again rather than retrying. `sbb::tickets::refund` works the same way with a quote from `sbb::refunds::quote`; a compensation claim, a lost-property report and an EasyRide check-in need the person's approval too.
+- Timetables, departures, delays, public fares and disruptions are `swiss-open-data::transit::*`.
+- Purchases, refunds, claims, reports and EasyRide check-in are unavailable. No approval is spent.
 - EasyRide check-in and check-out are valid only from the traveller's phone; a server cannot do them.
 - Showing a ticket at inspection is the traveller's (`NotPossible`); a ticket's PDF is valid printed.
 
@@ -52,7 +49,7 @@ The person's own SBB account. SBB has no API for a customer's account, so each f
 
 ## Observing events
 
-`sbb::on-ticket-bought`, `sbb::on-travelcard-expiring` and `sbb::on-journey-disrupted` carry the ticket, the travelcard with `days_left`, and the ticket's journey with the disruption and its `lines`. Nothing in this worker raises them without a signed-in SBB session. Observe one to act without polling: file a receipt, remind before a card lapses, suggest another train.
+`sbb::on-ticket-bought`, `sbb::on-travelcard-expiring` and `sbb::on-journey-disrupted` carry the ticket, the travelcard with `days_left`, and the ticket's journey with the disruption and its `lines`. The worker does not raise these events yet.
 
 ```ts
 worker.registerFunction("myapp::on-sbb-card", async ({ input }) => {

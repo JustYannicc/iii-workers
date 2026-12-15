@@ -6,6 +6,7 @@ import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { functions } from "./functions.ts";
+import { site, web } from "./service.ts";
 import { settings } from "./settings.ts";
 
 const worker = layer({
@@ -17,5 +18,10 @@ const worker = layer({
 });
 
 runMain(
-  serve(...functions).pipe(Layer.provide(settings.layer), Layer.provide(worker))
+  serve(...functions).pipe(
+    Layer.provide(
+      Layer.mergeAll(settings.layer, site.registered, web.registered)
+    ),
+    Layer.provide(worker)
+  )
 );

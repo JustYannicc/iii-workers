@@ -1,6 +1,6 @@
 // The handlers. SBB offers a customer no API for their own account, so each capability fails with
-// NeedsAnotherRoute, naming the route it needs: the person's signed-in SBB session, or their
-// phone. Showing a ticket at inspection fails with NotPossible.
+// NeedsAnotherRoute, naming the unavailable web or phone operation.
+// Showing a ticket at inspection fails with NotPossible.
 //
 // What spends money or sends something in the person's name runs only on the person's approval of
 // exactly that call (person-approval). While its route is not built it refuses before it asks
@@ -163,8 +163,7 @@ export const functions = [
   buyParkingLive,
   claimCompensationLive,
   reportLostPropertyLive,
-  // The events hand back what they were raised with. Nothing in this worker raises them without a
-  // signed-in SBB session.
+  // The events hand back what they were raised with. The worker does not raise them yet.
   implement(onTicketBought, (event) => Effect.succeed(event)),
   implement(onTravelcardExpiring, (event) => Effect.succeed(event)),
   implement(onJourneyDisrupted, (event) => Effect.succeed(event)),
