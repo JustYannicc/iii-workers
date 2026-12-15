@@ -18,3 +18,11 @@ export const safeAddress = (address: string): boolean =>
 /** AWS's region names, checked before one goes into a host name. */
 const REGION = /^[a-z]{2}(?:-[a-z]+)+-\d$/u;
 export const isRegion = (value: string): boolean => REGION.test(value);
+
+/** Names that only reach this machine, a home network or a tailnet. */
+const NEAR_NAMES =
+  /(?:^|\.)(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/iu;
+
+/** Whether a host name is one kept for near hosts: this machine, a home network or a tailnet. */
+export const isNearName = (hostname: string): boolean =>
+  NEAR_NAMES.test(hostname);

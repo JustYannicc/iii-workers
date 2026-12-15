@@ -1,9 +1,11 @@
+import { isIP } from "node:net";
+
 // The stores an Amazon device sign-in's requests go to: a fixed list of hosts in the description
 // (api.audible.com, api.audible.de, ...), never an origin built from a caller's input. A request
 // names one as `site`; anything not on the list, the description's now and the account's when it
 // was connected, is refused before the token is added.
 import type { AccountRecord } from "./accounts.ts";
-import { isLoopbackHttp } from "./addresses.ts";
+import { isLoopbackHttp, isNearName } from "./addresses.ts";
 import { isAmazonDomain, MOST_AMAZON_SITES } from "./contracts.ts";
 import type { AmazonService, Service } from "./contracts.ts";
 import { isOwn } from "./sites.ts";
@@ -11,9 +13,6 @@ import type { Place } from "./sites.ts";
 
 // One part of a host name, as DNS allows it.
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
-// Names that would reach this machine or another on its network rather than a service.
-const PRIVATE = /^(?:localhost|.+\.local|.+\.internal|.+\.localhost)$/u;
-const NUMERIC = /^[0-9.]+$/u;
 // This machine with a port: a stand-in in a test or a proof, sent plain HTTP as everywhere in connect.
 const LOOPBACK = /^(?:127\.0\.0\.1|localhost):[1-9][0-9]{0,4}$/u;
 const LONGEST_HOST = 253;
@@ -34,6 +33,23 @@ export const amazonStandIn = (): string | undefined => {
 const onThisMachine = (site: string): boolean => LOOPBACK.test(site);
 
 /**
+ * Whether a host is a name on the internet, as written: the URL parser reads it back unchanged
+ * (so 0x7f.0.0.1, which it reads as 127.0.0.1, is not), it is no address, and no name kept for
+ * this machine, a home network or a tailnet.
+ */
+const isPublicName = (site: string): boolean => {
+  const parsed = URL.canParse(`https://${site}`)
+    ? new URL(`https://${site}`).hostname
+    : undefined;
+  return (
+    parsed === site &&
+    isIP(parsed) === 0 &&
+    !isNearName(parsed) &&
+    !/^[0-9.]+$/u.test(parsed)
+  );
+};
+
+/**
  * Whether a store may be listed: a public host name in lowercase, or, in a proof's stand-in mode,
  * this machine with a port.
  */
@@ -41,9 +57,8 @@ const isStoreHost = (site: string): boolean =>
   (onThisMachine(site) && amazonStandIn() !== undefined) ||
   (site.length <= LONGEST_HOST &&
     site.includes(".") &&
-    !NUMERIC.test(site) &&
-    !PRIVATE.test(site) &&
-    site.split(".").every((label) => LABEL.test(label)));
+    site.split(".").every((label) => LABEL.test(label)) &&
+    isPublicName(site));
 
 /** The origin a store's requests go to. */
 export const storeOrigin = (site: string): string =>
@@ -139,10 +154,11 @@ export const storeFor = (
       reason: `${service.name} sends requests only to ${service.auth.sites.join(", ")}; ${site} is not one of them`,
     };
   }
-  if (onThisMachine(site) && amazonStandIn() === undefined) {
+  // Checked again on every request, so a list taken before a rule tightened goes nowhere near.
+  if (!isStoreHost(site)) {
     return {
       ok: false,
-      reason: `${site} is on this machine, which a store is only in a proof against a stand-in`,
+      reason: `${site} is not a store on the internet: an address, a name kept for near hosts, or this machine outside a proof against a stand-in`,
     };
   }
   const origin = storeOrigin(site);
