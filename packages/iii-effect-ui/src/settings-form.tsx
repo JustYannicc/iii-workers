@@ -1,0 +1,453 @@
+import {
+  Button,
+  Input,
+  Select,
+  SettingsField,
+  SettingsList,
+  SettingsRow,
+  SettingsSection,
+  StatusPanel,
+  Switch,
+} from "@iii-dev/console-ui";
+import type {
+  ConfigFormProps,
+  Host,
+  JsonValue,
+  SettingsFieldControlProps,
+} from "@iii-dev/console-ui";
+import { isNumber, isObject, isString } from "effect/Predicate";
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
+
+import {
+  choices,
+  defaultValue,
+  displayName,
+  initial,
+  isReference,
+  limits,
+  node,
+  objectValue,
+  pointer,
+  without,
+  words,
+} from "./settings-fields.ts";
+import type { Document } from "./settings-fields.ts";
+
+interface Field {
+  readonly schema: Document;
+  readonly path: readonly string[];
+  readonly value: JsonValue | undefined;
+  readonly change: (value: JsonValue) => void;
+  readonly errors: ConfigFormProps["errors"];
+  readonly label: string;
+}
+
+const scalar = (field: Field, props: SettingsFieldControlProps) => {
+  const { schema, value, change } = field;
+  if (schema.type === "boolean") {
+    return (
+      <Switch
+        {...props}
+        checked={value === true}
+        onChange={(event) => {
+          change(event.target.checked);
+        }}
+      />
+    );
+  }
+  const options = choices(schema.enum);
+  if (options.length > 0) {
+    return (
+      <Select
+        {...props}
+        value={words(value)}
+        options={options.map((option) => ({ value: option, label: option }))}
+        onChange={change}
+      />
+    );
+  }
+  if (schema.type === "integer" || schema.type === "number") {
+    return (
+      <Input
+        {...props}
+        type="number"
+        step={schema.type === "integer" ? 1 : "any"}
+        value={isNumber(value) ? String(value) : ""}
+        onChange={(next) => {
+          change(next === "" ? "" : Number(next));
+        }}
+      />
+    );
+  }
+  return <Input {...props} value={words(value)} onChange={change} />;
+};
+
+const Remove = ({ remove }: { readonly remove: () => void }) => (
+  <Button type="button" size="sm" onClick={remove}>
+    Remove
+  </Button>
+);
+
+const list = (field: Field) => {
+  const { schema, value, path, change, errors } = field;
+  const items = Array.isArray(value) ? value : [];
+  const item = node(schema.items);
+  return (
+    <>
+      {items.map((entry, index) => {
+        const child = [...path, String(index)];
+        return (
+          <SettingsSection
+            key={pointer(child)}
+            action={
+              <Remove
+                remove={() => {
+                  change(items.filter((_, i) => i !== index));
+                }}
+              />
+            }
+          >
+            {editor({
+              label: `Item ${index + 1}`,
+              path: child,
+              value: entry,
+              schema: item,
+              errors,
+              change: (next) => {
+                change(items.with(index, next));
+              },
+            })}
+          </SettingsSection>
+        );
+      })}
+      <Button
+        type="button"
+        size="sm"
+        onClick={() => {
+          change([...items, initial(item)]);
+        }}
+      >
+        Add item
+      </Button>
+    </>
+  );
+};
+
+const NewKey = ({ field }: { readonly field: Field }) => {
+  const [key, setKey] = useState("");
+  const value = objectValue(field.value);
+  const add = () => {
+    field.change({
+      ...value,
+      [key.trim()]: initial(node(field.schema.additionalProperties)),
+    });
+    setKey("");
+  };
+  return (
+    <SettingsField
+      label="New name"
+      renderControl={(props) => (
+        <Input {...props} value={key} onChange={setKey} />
+      )}
+      action={
+        <Button
+          type="button"
+          size="sm"
+          disabled={!key.trim() || Object.hasOwn(value, key.trim())}
+          onClick={add}
+        >
+          Add
+        </Button>
+      }
+    />
+  );
+};
+
+const group = (field: Field) => {
+  const { schema, value, path, change, errors } = field;
+  const stored = objectValue(value);
+  const map =
+    schema.properties === undefined && isObject(schema.additionalProperties);
+  const fields = map
+    ? Object.keys(stored).map(
+        (key) => [key, schema.additionalProperties] as const
+      )
+    : Object.entries(node(schema.properties));
+  return (
+    <SettingsList>
+      {fields.map(([key, definition]) => {
+        const child = node(definition);
+        const label = words(child.title) || (map ? key : displayName(key));
+        const present = Object.hasOwn(stored, key);
+        const optional =
+          !map &&
+          !choices(schema.required).includes(key) &&
+          !Object.hasOwn(child, "default");
+        const set = (next: JsonValue) => {
+          change({ ...stored, [key]: next });
+        };
+        if (optional && !present) {
+          return (
+            <SettingsRow
+              key={key}
+              label={label}
+              description={words(child.description)}
+              control={
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    set(initial(child));
+                  }}
+                >
+                  Set
+                </Button>
+              }
+            />
+          );
+        }
+        const current: JsonValue | undefined = present
+          ? stored[key]
+          : defaultValue(child);
+        const content = editor({
+          label,
+          path: [...path, key],
+          schema: child,
+          value: current,
+          change: set,
+          errors,
+        });
+        if (map || optional) {
+          return (
+            <SettingsSection
+              key={key}
+              action={
+                <Remove
+                  remove={() => {
+                    change(without(stored, key));
+                  }}
+                />
+              }
+            >
+              {content}
+            </SettingsSection>
+          );
+        }
+        return <div key={key}>{content}</div>;
+      })}
+      {map ? <NewKey field={field} /> : null}
+    </SettingsList>
+  );
+};
+
+const editor = (field: Field): ReactNode => {
+  const { schema, path, errors, label, value } = field;
+  const description = words(schema.description);
+  if (isReference(schema)) {
+    return (
+      <SettingsRow
+        label={label}
+        description={
+          words(value).toLowerCase().startsWith("env://")
+            ? "Stored in the environment"
+            : "Stored by the secrets worker"
+        }
+        control={words(value) ? "Reference set" : "No reference"}
+      />
+    );
+  }
+  if (isString(value) && value.includes("${")) {
+    return (
+      <SettingsRow
+        label={label}
+        description={description}
+        control="From the environment"
+      />
+    );
+  }
+  if (Array.isArray(schema.anyOf)) {
+    const alternatives = schema.anyOf.map(node);
+    const selected = alternatives.find((option) =>
+      choices(node(node(option.properties).kind).enum).includes(
+        words(objectValue(value).kind)
+      )
+    );
+    return selected ? (
+      editor({ ...field, schema: selected })
+    ) : (
+      <SettingsRow
+        label={label}
+        description={description}
+        control="Custom value"
+      />
+    );
+  }
+  const error = errors?.get(pointer(path));
+  if (schema.type === "object" || schema.type === "array") {
+    const isList = schema.type === "array";
+    const count = Array.isArray(value)
+      ? value.length
+      : Object.keys(objectValue(value)).length;
+    return (
+      <details>
+        <summary>
+          {label} ({count})
+        </summary>
+        <SettingsSection description={description}>
+          {error !== undefined && (
+            <StatusPanel variant="alert" headline={error} />
+          )}
+          {isList ? list(field) : group(field)}
+        </SettingsSection>
+      </details>
+    );
+  }
+  return (
+    <SettingsField
+      field={path.join(".")}
+      label={label}
+      description={description}
+      meta={limits(schema)}
+      error={
+        value === "" && (schema.type === "number" || schema.type === "integer")
+          ? "Enter a number."
+          : error
+      }
+      renderControl={(props) => scalar(field, props)}
+    />
+  );
+};
+
+interface Snapshot {
+  readonly entry: string;
+  readonly operator: readonly {
+    title: string;
+    description: string;
+    set: boolean;
+  }[];
+  readonly problem: "unavailable" | "rejected" | null;
+  readonly readAt: number | null;
+  readonly lastCall: { at: number; id: string; succeeded: boolean } | null;
+}
+
+const summary = (state: Snapshot) => {
+  if (state.problem) {
+    const reason =
+      state.problem === "rejected"
+        ? "Settings rejected"
+        : "Settings unavailable";
+    return `${reason}. Using ${state.readAt === null ? "defaults" : "the last accepted settings"}.`;
+  }
+  return state.readAt === null
+    ? "Waiting for settings. Using defaults."
+    : `Running · Settings read ${new Date(state.readAt).toLocaleString()}`;
+};
+
+const Status = ({
+  refresh,
+  host,
+  worker,
+  id,
+}: {
+  readonly refresh: () => void;
+  readonly host: Host;
+  readonly worker: string;
+  readonly id: string;
+}) => {
+  const [state, setState] = useState<Snapshot | null>();
+  useEffect(() => {
+    let active = true;
+    const read = async () => {
+      const result = await host.iii
+        .call<Snapshot>(`${worker}::settings-status`, {}, { timeoutMs: 5000 })
+        .catch(() => null);
+      if (active) {
+        setState(result?.entry === id ? result : null);
+      }
+    };
+    void read();
+    return () => {
+      active = false;
+    };
+  }, [host, worker, id]);
+
+  const last = state?.lastCall;
+  const detail = last
+    ? `Last public call · ${last.id} ${last.succeeded ? "succeeded" : "failed"} at ${new Date(last.at).toLocaleString()}`
+    : "No public calls recorded since startup.";
+  const missing =
+    state === null ? "Worker status unavailable" : "Checking worker…";
+  return (
+    <>
+      <StatusPanel
+        variant={state?.problem ? "warn" : "info"}
+        headline={state ? summary(state) : missing}
+        detail={state ? detail : undefined}
+        action={
+          <Button type="button" size="sm" onClick={refresh}>
+            Refresh
+          </Button>
+        }
+      />
+      {state && state.operator.length > 0 && (
+        <SettingsSection
+          title="Managed on the host"
+          description="A restart picks up changes to these environment variables. Values stay on the host."
+        >
+          <SettingsList>
+            {state.operator.map((item) => (
+              <SettingsRow
+                key={item.title}
+                label={item.title}
+                description={item.description}
+                control={item.set ? "Set" : "Unset"}
+              />
+            ))}
+          </SettingsList>
+        </SettingsSection>
+      )}
+    </>
+  );
+};
+
+export const registerSettings = (host: Host, worker: string) => {
+  const Form = (props: ConfigFormProps) => {
+    const { errors, id, schema, value } = props;
+    const [revision, setRevision] = useState(0);
+    return (
+      <SettingsSection
+        title="Worker status"
+        description="Saved changes apply without a restart. Deployment overrides can return at startup."
+      >
+        <Status
+          key={revision}
+          refresh={() => {
+            setRevision((previous) => previous + 1);
+          }}
+          host={host}
+          worker={worker}
+          id={id}
+        />
+        {schema && (value === null || isObject(value)) ? (
+          group({
+            schema,
+            path: [],
+            label: worker,
+            change: (next) => {
+              props.onChange(next);
+            },
+            value,
+            errors,
+          })
+        ) : (
+          <StatusPanel
+            variant="warn"
+            headline="This value needs to be edited at its source."
+          />
+        )}
+      </SettingsSection>
+    );
+  };
+  host.configForms.register(worker, Form);
+};

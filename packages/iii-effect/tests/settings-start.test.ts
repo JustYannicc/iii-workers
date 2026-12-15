@@ -95,7 +95,14 @@ const harness = (options: {
   const call = Effect.promise(
     async () => await sdk.client.call({ function_id: ping.id, payload: {} })
   );
-  return { call, events, layer };
+  const status = Effect.promise(
+    async () =>
+      await sdk.client.call({
+        function_id: "test-worker::settings-status",
+        payload: {},
+      })
+  );
+  return { call, events, layer, status };
 };
 
 /** An observer handle's promise that settles, or fails with `error`. */
@@ -254,7 +261,10 @@ test("a refused ensure and a refused observer are said, not retried, and the ent
         throw refused("configuration::ensure", "FORBIDDEN");
       },
     },
-    observe: () => {
+    observe: (source) => {
+      if (source.function_id === "ade::ui::asset") {
+        return { dispose: settled, ready: settled };
+      }
       observers += 1;
       return {
         dispose: settled,
@@ -293,7 +303,10 @@ test("an observer that failed leaves no handle behind", async () => {
   let disposed = 0;
   const { layer } = harness({
     builtins: stored({ limit: 3 }),
-    observe: () => {
+    observe: (source) => {
+      if (source.function_id === "ade::ui::asset") {
+        return { dispose: settled, ready: settled };
+      }
       attempts += 1;
       const attempt = attempts;
       return {
@@ -322,5 +335,44 @@ test("an observer that failed leaves no handle behind", async () => {
         assert.equal(disposed, 2);
       })
     ).pipe(Effect.provide(TestClock.layer()))
+  );
+});
+
+test("status tracks reads and calls without returning settings or the host value", async () => {
+  const settings = defineSettings({
+    description: "Limits.",
+    operator: [
+      {
+        env: "PATH",
+        title: "Search path",
+        description: "Where to find commands.",
+      },
+    ],
+    schema,
+  });
+  const { call, layer, status } = harness({
+    builtins: stored({ limit: 44 }),
+    settings,
+  });
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* statusReport() {
+        yield* Layer.build(layer);
+        yield* call;
+        const report = yield* status;
+        assert.equal(at(report, "entry"), "test-worker");
+        assert.deepEqual(at(report, "operator"), [
+          {
+            title: "Search path",
+            description: "Where to find commands.",
+            set: true,
+          },
+        ]);
+        assert.equal(at(report, "lastCall.id"), ping.id);
+        assert.equal(at(report, "lastCall.succeeded"), true);
+        assert.equal(at(report, "limit"), undefined);
+        assert.deepEqual(at(yield* status, "lastCall"), at(report, "lastCall"));
+      })
+    )
   );
 });

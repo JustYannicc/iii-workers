@@ -21,9 +21,12 @@ import { pollId } from "../packages/iii-effect-adapters/src/changes.ts";
 import {
   configChangeId,
   connectionsId,
+  settingsContentId,
+  settingsStatusId,
   uiContentId,
 } from "../packages/iii-effect/src/ids.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
+import { settingsAsset } from "./settings-asset.ts";
 import { tarball } from "./tarball.ts";
 import { TEMPLATES } from "./templates.ts";
 import { isEventId } from "./worker-docs.ts";
@@ -143,8 +146,11 @@ const built = textFiles("src").flatMap((file) =>
     (match) => `${prefix}${match.groups?.rest ?? ""}`
   )
 );
+const configurable = existsSync(path.join(dir, "src/settings.ts"));
 const added = [
-  configChangeId(name),
+  ...(configurable
+    ? [configChangeId(name), settingsContentId(name), settingsStatusId(name)]
+    : []),
   // layer() serves what the worker needs to be connected, from package.json.
   connectionsId(name),
   viewReaderId(name),
@@ -272,7 +278,12 @@ await build({
   },
   bundle: true,
   // The views, read above: iii-effect serves them from here instead of from views/.
-  define: { __IIIEFFECT_VIEWS__: JSON.stringify(views) },
+  define: {
+    __IIIEFFECT_VIEWS__: JSON.stringify(views),
+    "import.meta.settingsScript": JSON.stringify(
+      configurable ? await settingsAsset() : ""
+    ),
+  },
   entryPoints: [path.join(dir, "src/index.ts")],
   // Optional native speed-ups of the WebSocket library; it runs without them.
   external: ["bufferutil", "utf-8-validate"],

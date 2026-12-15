@@ -8,7 +8,7 @@ import { Effect, Layer, Schema } from "effect";
 
 import { observe } from "./call.ts";
 import { defineFunction } from "./contract.ts";
-import { uiContentId } from "./ids.ts";
+import { settingsContentId, uiContentId } from "./ids.ts";
 import { implement, serve } from "./serve.ts";
 import { IIIWorker } from "./service.ts";
 
@@ -28,15 +28,15 @@ const FILES = [
 ] as const;
 
 /** The contract of `<worker>::ui-content`. */
-export const uiContent = (worker: string) =>
+const contentContract = (worker: string, id: string) =>
   defineFunction({
-    description: `Serves ${worker}'s console page to iii's console, one asset at a time. Called by the console through its ade::ui::asset observers.`,
+    description: `Serves one of ${worker}'s console assets. Called by the console through its ade::ui::asset observers.`,
     error: UiAssetMissing,
     guard: {
       unguarded:
         "It hands out the worker's built page files, public by design; a page that needed the rules to load would fail while they are away.",
     },
-    id: uiContentId(worker),
+    id,
     input: Schema.Struct({ path: Schema.String }),
     // Only the console calls it, so listings leave it out.
     internal: true,
@@ -46,6 +46,52 @@ export const uiContent = (worker: string) =>
     }),
     readOnly: true,
   });
+
+export const uiContent = (worker: string) =>
+  contentContract(worker, uiContentId(worker));
+
+declare global {
+  interface ImportMeta {
+    /** Filled in by pack-worker. Development builds the same module on demand. */
+    readonly settingsScript?: string;
+  }
+}
+
+const developmentForm = async () => {
+  const source = await import("../../../scripts/settings-asset.ts");
+  return await source.settingsAsset();
+};
+
+const formSource = async () =>
+  await (import.meta.settingsScript ?? developmentForm());
+
+export const settingsForm = (worker: string) => {
+  const path = `${worker}/settings.js`;
+  const contract = contentContract(worker, settingsContentId(worker));
+  const content = implement(contract, (input) =>
+    input.path === path
+      ? Effect.tryPromise({
+          try: async () => ({
+            content: `${await formSource()}\nexport default host => registerSettings(host, ${JSON.stringify(worker)});`,
+            content_type: "text/javascript",
+          }),
+          catch: () => new UiAssetMissing({ path }),
+        })
+      : Effect.fail(new UiAssetMissing({ path: input.path }))
+  );
+  return Effect.gen(function* offerForm() {
+    yield* Layer.build(serve(content));
+    yield* observe(
+      { args: { kind: "script", path }, function_id: "ade::ui::asset" },
+      contract
+    ).pipe(
+      Effect.catchCause(() =>
+        Effect.logWarning(`The console did not load ${path}`)
+      ),
+      Effect.forkScoped
+    );
+  });
+};
 
 /**
  * Serve the worker's console page from `dist`, the folder ui/build.mjs writes (pass

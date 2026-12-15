@@ -75,10 +75,14 @@ export const settings = defineSettings({
   description: "How shop::reserve reserves.",
   schema: Schema.Struct({
     holdMinutes: Schema.Int.annotate({
-      description: "How long a reservation holds",
+      title: "Reservation time (minutes)",
+      description: "How long to hold an item before releasing it.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(15))),
     // A secret by reference only; resolve it with secrets::resolve when it is needed.
-    apiKey: SecretRef.pipe(
+    apiKey: SecretRef.annotate({
+      title: "Shop key",
+      description: "The key the shop uses to check requests.",
+    }).pipe(
       Schema.withDecodingDefaultKey(Effect.succeed("secret://SHOP_API_KEY"))
     ),
   }),
@@ -102,7 +106,9 @@ runMain(
 // In tests: settings.of({ holdMinutes: 1, apiKey: "secret://TEST" }) instead of settings.layer.
 ```
 
-A person changes a setting with `configuration::set` (from any caller allowed to, such as `pnpm call configuration::set '{"id":"<entry>","value":{…}}'`), or by editing the engine's `config/<id>.yaml`. The schema is registered with the entry, so the configuration worker validates every change against it; the console of engine 0.27 lists the entry but builds no form from its schema (see [docs/upstream.md](../../docs/upstream.md)).
+A person changes a setting with `configuration::set` (from any caller allowed to, such as `pnpm call configuration::set '{"id":"<entry>","value":{…}}'`), or by editing the engine's `config/<id>.yaml`. The schema is registered with the entry, so the configuration worker validates every change against it. The same settings appear under **Settings** in ADE. The worker supplies its own form through `metadata.ui_form` and a separate script registered with `host.configForms.register`. No page is required. ADE owns the draft, validation, save and reset. Give each field a title with its unit and one sentence describing the effect of changing it. The form leaves secret references and environment templates alone.
+
+The status panel reports when this process last read its settings, a rejected read or a retry, and the last completed public call. A successful call does not prove an account is connected. For choices that must stay on the host, `operator: [{ env: "SHOP_ORIGIN", title: "Shop address", description: "Only the operator can choose where the key goes." }]` reports whether the variable was set at startup. It never returns the value.
 
 What the layer does, from that one declaration:
 

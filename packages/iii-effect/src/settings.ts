@@ -17,6 +17,7 @@ import {
 import { EvlogLogger } from "evlog/effect";
 
 import { call, observe } from "./call.ts";
+import { settingsForm } from "./console-page.ts";
 import { assertFinite, defineFunction } from "./contract.ts";
 import type { WireSchema } from "./contract.ts";
 import { engineName } from "./engine-name.ts";
@@ -39,6 +40,8 @@ import {
   SettingsUnavailable,
 } from "./settings-entry.ts";
 import { startSettings } from "./settings-start.ts";
+import { Activity, settingsStatus, trackSettings } from "./settings-status.ts";
+import type { OperatorSetting } from "./settings-status.ts";
 import { asUnit } from "./wide-event.ts";
 
 /**
@@ -106,7 +109,7 @@ let declarations = 0;
 
 /**
  * Declare a worker's settings. Every field needs a decoding default (`withDecodingDefaultKey`) so
- * the worker runs before anyone has set anything; `annotate({ description })` labels the form.
+ * the worker runs before anyone has set anything; `annotate({ title, description })` labels the form.
  */
 export const defineSettings = <A>(spec: {
   readonly description: string;
@@ -116,6 +119,8 @@ export const defineSettings = <A>(spec: {
    * once or this much time has passed. Absent: start on the defaults at once.
    */
   readonly wait?: Duration.Input;
+  /** Installation choices shown as set or unset. Their values stay on the host. */
+  readonly operator?: readonly OperatorSetting[];
 }): Settings<A> => {
   assertFinite("settings", spec.schema);
   declarations += 1;
@@ -129,6 +134,7 @@ export const defineSettings = <A>(spec: {
       const self = yield* engineName(worker);
       const entry = yield* entryId(worker.name);
       yield* claim(entry);
+      const progress = trackSettings(entry, spec.operator);
       const defaults = yield* decodeSettings(spec.schema, entry, {}).pipe(
         Effect.catch((error) =>
           Effect.die(
@@ -163,10 +169,18 @@ export const defineSettings = <A>(spec: {
           if (changed.length > 0) {
             yield* SubscriptionRef.set(ref, value);
           }
+          yield* progress.read;
           yield* Deferred.succeed(read, undefined);
           log.set({ settings: { changed } });
           return { changed };
-        }).pipe(Semaphore.withPermits(lock, 1));
+        }).pipe(
+          Effect.tapError((failure) =>
+            Effect.sync(() => {
+              progress.failed(isUnavailable(failure));
+            })
+          ),
+          Semaphore.withPermits(lock, 1)
+        );
 
       const onChange = defineFunction({
         description: `Re-reads ${entry}'s settings when the configuration worker reports a change. Not for agents.`,
@@ -197,6 +211,7 @@ export const defineSettings = <A>(spec: {
 
       yield* Layer.build(
         serve(
+          implement(settingsStatus(worker.name), () => progress.snapshot),
           implement(onChange, (notice) =>
             reload({
               change: {
@@ -216,10 +231,12 @@ export const defineSettings = <A>(spec: {
         )
       );
 
+      yield* settingsForm(worker.name);
       const ensure = call(ensureEntry, {
         description: spec.description,
         id: entry,
         initial_value: encodedDefaults,
+        metadata: { ui_form: worker.name },
         name: worker.name,
         schema: settingsFormat(spec.schema, encodedDefaults),
       }).pipe(Effect.mapError((failed) => classify(entry, failed)));
@@ -257,6 +274,7 @@ export const defineSettings = <A>(spec: {
       const loaded = () => Deferred.isDoneUnsafe(read);
       const notes = () => (loaded() ? undefined : ON_DEFAULTS);
       return Context.make(Tag, { loaded, ref }).pipe(
+        Context.add(Activity, progress.finished),
         Context.add(InvocationNotes, notes)
       );
     })
