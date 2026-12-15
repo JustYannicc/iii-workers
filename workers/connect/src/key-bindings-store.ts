@@ -6,7 +6,7 @@
 // They live in connect's state scope `connect.key-bindings`. Agents are denied `state::*`; a worker
 // on the engine can write any scope, as it can connect's accounts: workers on the engine are
 // trusted to be who they say, and this keeps out callers, not other workers' code.
-import { Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { collection } from "./records.ts";
 
@@ -33,6 +33,14 @@ export const bindings = collection("connect.key-bindings", KeyBindingRecord);
  */
 export const reserveKey = (name: string, service: string) =>
   bindings.create(name, { pending: true, service });
+
+/** Whether a name is reserved by a call still storing it. */
+export const isReserved = (name: string) =>
+  bindings
+    .get(name)
+    .pipe(
+      Effect.map((found) => Option.exists(found, (b) => b.pending === true))
+    );
 
 /** Releases a reservation still pending: whether it was, so whoever reserved it removes the secret. */
 export const releaseKey = (name: string) =>

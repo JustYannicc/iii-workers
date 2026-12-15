@@ -30,7 +30,12 @@ import { linkKey, linkNewKey, SignInFailed, signsIn } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
-import { bindKey, releaseKey, reserveKey } from "./key-bindings-store.ts";
+import {
+  bindKey,
+  isReserved,
+  releaseKey,
+  reserveKey,
+} from "./key-bindings-store.ts";
 import {
   destinationsOf,
   keyMayGo,
@@ -563,13 +568,15 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
     ).pipe(
       Effect.tapError(() =>
         Effect.gen(function* takeBack() {
-          // Only while still reserved, which nobody else can use: never a key an account holds.
-          const released = yield* releaseKey(name);
+          // Only while still reserved, which nobody else can use, and never a key an account
+          // holds; the reservation is held until the key is gone, then released.
+          const reserved = yield* isReserved(name);
           const held = (yield* accountsOf()).some(
             (record) => record.secret === secret
           );
-          if (released && !held) {
+          if (reserved && !held) {
             yield* store.remove(name);
+            yield* releaseKey(name);
           }
         }).pipe(Effect.ignore)
       )

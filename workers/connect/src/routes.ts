@@ -576,7 +576,7 @@ export const linkPageLive = implement(linkPage, (request) =>
       ...userField(query.user),
     }).pipe(
       Effect.map((linked) =>
-        pages.connectedPage(base, suiteName(service), linked)
+        pages.connectedPage(base, suiteName(service), linked, [], true, true)
       ),
       Effect.catchTags({
         SignInFailed: (failure) =>
