@@ -878,3 +878,20 @@ test("a refusal whose body is not what was declared comes back as its status and
   assert.equal(exit.value.body, null);
   assert.deepEqual(exit.value.headers, { "retry-after": "30" });
 });
+
+test("a refusal at a path its worker did not declare is withheld whole", async () => {
+  const { run, signIn } = await signedIn();
+  const exit = await run(
+    Effect.gen(function* undeclaredRefusal() {
+      yield* signIn;
+      // The stand-in answers 404 here, a path no declaration names.
+      return yield* requestLive.handler({
+        method: "GET",
+        path: "/api/v2/nowhere",
+        service: "plex-tv",
+      });
+    })
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit), /did not declare it/u);
+});
