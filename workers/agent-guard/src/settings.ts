@@ -214,6 +214,13 @@ export const DEFAULT_DENY: readonly string[] = [
   "tailscale::egress::on-changed",
 ];
 
+/**
+ * The functions an agent may call only when they are marked read-only where they come from: an
+ * MCP server's tools through mcp-client, whose server marks each one or not (`readOnlyHint`).
+ * A server's tools change without anyone here naming them, so they are judged by the mark.
+ */
+export const DEFAULT_READ_ONLY_ONLY: readonly string[] = ["mcp::*"];
+
 export const settings = defineSettings({
   description: "Which functions no agent session on this engine may call.",
   schema: Schema.Struct({
@@ -223,5 +230,13 @@ export const settings = defineSettings({
           "Function ids an agent may not call, as globs: * is any run of characters; namespace/pattern for one namespace.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_DENY))),
+    readOnlyOnly: Schema.Array(Schema.String)
+      .annotate({
+        description:
+          "Function ids, as globs like deny's, an agent may call only when the function is marked read-only: an MCP tool whose server marks it readOnlyHint, or one of mcp-client's own reads (resources, instructions). Unmarked, or a mark that cannot be read, is denied. deny is checked first.",
+      })
+      .pipe(
+        Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_READ_ONLY_ONLY))
+      ),
   }),
 });
