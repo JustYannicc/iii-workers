@@ -1,5 +1,5 @@
-// The repository's heavy runs (the whole-repo lint, type check, tests, check:worker, the template
-// proof and pnpm land) take a slot from one small pool shared by every worktree on this machine,
+// The repository's heavy runs (the whole-repo lint, type check, tests, check:worker and the template
+// proof) take a slot from one small pool shared by every worktree on this machine,
 // so many worktrees working at once queue instead of starving the machine. The package.json entry
 // of each heavy script calls this with the script that does the work:
 //   node scripts/heavy-slot.ts <script> [args…]    runs `pnpm run <script> [args…]` once a slot is free

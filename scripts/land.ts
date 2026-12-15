@@ -1,155 +1,69 @@
-// Merge a pull request only when what lands is what was checked. Main moves often, so the head need
-// not contain main's tip: `pnpm land` rebases the head onto the current tip itself, in a throwaway
-// worktree, and runs there the gates that hold the rules across packages (check:worker,
-// check:imports, the on-behalf baseline, typecheck). It also needs every check on the exact head
-// green, main's newest CI run green, and the pull request not a draft. Then it merges with GitHub's
-// rebase, pinned to that head.
-//   pnpm land <number>
-//   pnpm land <number> --onto-red <run id>   a pull request that fixes a red main, naming the red run
-// Nothing skips a refusal: the refusal says what to do instead.
+// Queue a pull request for the lander (.github/workflows/land.yml, scripts/lander.ts), which lands
+// queued pull requests one at a time: it rebases each onto main's tip, runs all of CI on that exact
+// commit, and merges it with GitHub's rebase pinned to the head it proved; or it says on the pull
+// request why not and takes it out of the queue. Nothing runs on this machine but a few calls to
+// GitHub, and nothing here waits: watch the pull request for the lander's comment.
+//   pnpm land <number>            check it can be queued, comment `Queued to land at <head>.` naming
+//                                 its exact head, add the `land` label, start the lander
+//   pnpm land <number> --cancel   take it out of the queue
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
-import {
-  decide,
-  decodePullRequest,
-  decodeRuns,
-  short,
-  START_A_RUN,
-} from "./land-decision.ts";
-import type { MergedTree } from "./land-decision.ts";
-import { FULL_RUN } from "./scope.ts";
+import { Schema } from "effect";
 
-const run = (command: string, args: readonly string[], cwd?: string): string =>
+import { checkState, decodePullRequest, short } from "./land-decision.ts";
+import { LABEL, queueComment } from "./lander-decision.ts";
+
+const run = (command: string, args: readonly string[]): string =>
   execFileSync(command, args, {
-    cwd,
     encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 
-const succeeds = (
-  command: string,
-  args: readonly string[],
-  cwd: string
-): boolean => {
+const attempt = (command: string, args: readonly string[]): boolean => {
   try {
-    run(command, args, cwd);
+    run(command, args);
     return true;
   } catch {
     return false;
   }
 };
 
-/** The gates where rules across packages live, and that take a couple of minutes together. */
-const GATES: readonly (readonly [string, string, readonly string[]])[] = [
-  ["check:worker", "pnpm", ["check:worker"]],
-  ["check:imports", "pnpm", ["check:imports"]],
-  [
-    "the on-behalf baseline",
-    "node",
-    ["scripts/on-behalf-baseline.ts", "--since", "origin/main"],
-  ],
-  [
-    "the request-path list",
-    "node",
-    ["scripts/request-paths-pending.ts", "--since", "origin/main"],
-  ],
-  [
-    "the list of swallowed failures in loops",
-    "node",
-    ["scripts/swallowed-loops.ts", "--since", "origin/main"],
-  ],
-  [
-    "settings help",
-    "node",
-    ["scripts/settings-pending.ts", "--since", "origin/main"],
-  ],
-  ["typecheck", "pnpm", ["typecheck"]],
-];
+const USAGE = "Usage: pnpm land <pull request number> [--cancel]";
 
-/** Rebase the head onto main's tip in a throwaway worktree and run the gates on what results. */
-const proveMerge = (head: string): MergedTree => {
-  const folder = mkdtempSync(path.join(tmpdir(), "land-"));
-  // No hooks: the rebase only builds the tree that would land.
-  const git = (args: readonly string[]): string =>
-    run("git", ["-c", "core.hooksPath=/dev/null", ...args], folder);
-  try {
-    run("git", ["worktree", "add", "--quiet", "--detach", folder, head]);
-    try {
-      git(["rebase", "--quiet", "origin/main"]);
-    } catch {
-      const files = git(["diff", "--name-only", "--diff-filter=U"])
-        .split("\n")
-        .filter((file) => file !== "");
-      git(["rebase", "--abort"]);
-      return { files, kind: "conflict" };
-    }
-    run("pnpm", ["install", "--frozen-lockfile", "--prefer-offline"], folder);
-    // The gates prove the full run, never a branch's partial one (scripts/scope.ts).
-    process.env[FULL_RUN] = "1";
-    const gates = GATES.flatMap(([name, command, args]) =>
-      succeeds(command, args, folder) ? [] : [name]
-    );
-    return gates.length === 0 ? { kind: "passed" } : { gates, kind: "failed" };
-  } finally {
-    succeeds("git", ["worktree", "remove", "--force", folder], process.cwd());
-    rmSync(folder, { force: true, recursive: true });
-  }
-};
+const decodeNumbers = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Array(Schema.Struct({ number: Schema.Int })))
+);
 
-/** Whether every commit of the head already has an equivalent on main, as after a rebase merge. */
-const landedAnyway = (head: string): boolean => {
-  try {
-    run("git", [
-      "fetch",
-      "--quiet",
-      "origin",
-      "+refs/heads/main:refs/remotes/origin/main",
-    ]);
-    const marks = run("git", ["cherry", "origin/main", head])
-      .split("\n")
-      .filter((line) => line !== "");
-    return marks.length > 0 && marks.every((line) => line.startsWith("-"));
-  } catch {
-    return false;
-  }
-};
+const queued = (): readonly number[] =>
+  decodeNumbers(
+    run("gh", [
+      "pr",
+      "list",
+      "--label",
+      LABEL,
+      "--state",
+      "open",
+      "--json",
+      "number",
+    ])
+  ).map((pull) => pull.number);
 
-const USAGE =
-  "Usage: pnpm land <pull request number> [--onto-red <run id of main's red run>]";
-
-interface Arguments {
-  readonly number: string;
-  readonly ontoRed: number | undefined;
-}
-
-const argumentsOf = (argv: readonly string[]): Arguments | undefined => {
-  const [number, flag, red] = argv;
-  if (number === undefined || !/^\d+$/u.test(number)) {
-    return undefined;
-  }
-  if (flag === undefined) {
-    return { number, ontoRed: undefined };
-  }
-  return flag === "--onto-red" && red !== undefined && /^\d+$/u.test(red)
-    ? { number, ontoRed: Number(red) }
-    : undefined;
-};
-
-const filesBetween = (from: string, to: string): readonly string[] =>
-  run("git", ["diff", "--name-only", from, to])
-    .split("\n")
-    .filter((file) => file !== "");
-
-const main = (argv: readonly string[]): void => {
-  const given = argumentsOf(argv);
-  if (given === undefined) {
+const main = (argv: readonly string[]): number => {
+  const [number, flag] = argv;
+  if (
+    number === undefined ||
+    !/^\d+$/u.test(number) ||
+    (flag !== undefined && flag !== "--cancel") ||
+    argv.length > 2
+  ) {
     console.error(USAGE);
-    process.exit(2);
+    return 2;
   }
-  const { number, ontoRed } = given;
+  if (flag === "--cancel") {
+    run("gh", ["pr", "edit", number, "--remove-label", LABEL]);
+    console.log(`#${number} is out of the queue.`);
+    return 0;
+  }
   const pull = decodePullRequest(
     run("gh", [
       "pr",
@@ -159,105 +73,57 @@ const main = (argv: readonly string[]): void => {
       "headRefOid,isDraft,state,statusCheckRollup",
     ])
   );
-  if (pull.state !== "OPEN") {
-    console.error(`#${number} is ${pull.state.toLowerCase()}, not open.`);
-    process.exit(1);
+  // The lander's token can neither push nor merge a change to a workflow, and such a change decides
+  // what runs with a token that can write, so a person reads it first (AGENTS.md says how).
+  const workflows = run("gh", ["pr", "diff", number, "--name-only"])
+    .split("\n")
+    .filter((file) => file.startsWith(".github/workflows/"));
+  const refusals = [
+    ...(pull.state === "OPEN" ? [] : [`it is ${pull.state.toLowerCase()}`]),
+    ...(pull.isDraft ? ["it is a draft: mark it ready for review"] : []),
+    ...(workflows.length > 0
+      ? [
+          `it changes GitHub workflows (${workflows.join(", ")}), which the lander does not land: send its number and head ${short(pull.headRefOid)} for an independent read; on a clean read, merge it at exactly that head, rebased on main and green, with gh pr merge ${number} --squash --match-head-commit <the head that was read>`,
+        ]
+      : []),
+  ];
+  const { failed, pending } = checkState(pull.statusCheckRollup);
+  if (failed.length > 0) {
+    refusals.push(
+      `checks that did not pass on its head ${short(pull.headRefOid)}: ${failed.join(", ")}`
+    );
   }
-  // The exact head that was read, and main as it is now. The merge below is pinned to that head, so
-  // a push after this point makes it refuse rather than land something unchecked.
-  run("git", [
-    "fetch",
-    "--quiet",
-    "origin",
-    "+refs/heads/main:refs/remotes/origin/main",
-    pull.headRefOid,
-  ]);
-  const mainTip = run("git", ["rev-parse", "origin/main"]);
-  const [mainRun] = decodeRuns(
-    run("gh", [
-      "run",
-      "list",
-      "--branch",
-      "main",
-      "--event",
-      "push",
-      "--workflow",
-      "CI",
-      "--limit",
-      "1",
-      "--json",
-      "databaseId,headSha,status,conclusion",
-    ])
-  );
-  console.error(
-    `Rebasing #${number} onto main's tip ${short(mainTip)} and running its gates…`
-  );
-  const decision = decide({
-    changedSinceRun:
-      mainRun === undefined || mainRun.headSha === mainTip
-        ? []
-        : filesBetween(mainRun.headSha, mainTip),
-    checks: pull.statusCheckRollup,
-    isDraft: pull.isDraft,
-    mainRun,
-    mainTip,
-    merged: proveMerge(pull.headRefOid),
-    ontoRed,
-    tipAgeMinutes:
-      (Date.now() / 1000 -
-        Number(run("git", ["show", "-s", "--format=%ct", mainTip]))) /
-      60,
-  });
-  if (!decision.land) {
-    console.error(`#${number} does not land:`);
-    for (const reason of decision.reasons) {
+  if (refusals.length > 0) {
+    console.error(`#${number} is not queued:`);
+    for (const reason of refusals) {
       console.error(`- ${reason}`);
     }
-    process.exit(1);
+    return 1;
   }
-  if (decision.ontoRed !== undefined) {
-    console.log(`Landing onto a red main: it fixes run ${decision.ontoRed}.`);
-  }
-  try {
-    run("gh", [
-      "pr",
-      "merge",
-      number,
-      "--rebase",
-      "--match-head-commit",
-      pull.headRefOid,
-    ]);
-  } catch (error) {
-    // Another merge can land between the proof and this one; GitHub then refuses with "Base branch
-    // was modified". Running again proves the merge on the new tip.
-    const said = error instanceof Error ? error.message : String(error);
-    // GitHub can carry the merge out and still answer with an error. Its commits are then on main,
-    // the pull request is left open, and no push event starts CI on main's tip.
-    if (landedAnyway(pull.headRefOid)) {
-      console.error(
-        `#${number}'s commits reached main although GitHub answered with an error, so it records no merge and starts no CI run. Close the pull request with a note of where it landed, and start a run on main: ${START_A_RUN}`
-      );
-      process.exit(1);
-    }
-    console.error(
-      /base branch was modified/iu.test(said)
-        ? `#${number} did not land: main moved while it merged. Run pnpm land ${number} again.`
-        : `#${number} did not land: ${said}`
-    );
-    process.exit(1);
-  }
-  const merged = run("gh", [
-    "pr",
-    "view",
-    number,
-    "--json",
-    "mergeCommit",
-    "--jq",
-    ".mergeCommit.oid",
+  // The label exists once; creating it again only fails.
+  attempt("gh", [
+    "label",
+    "create",
+    LABEL,
+    "--color",
+    "0e8a16",
+    "--description",
+    "Queued for the lander: it rebases onto main, runs CI and merges",
   ]);
-  console.log(`#${number} landed at ${short(pull.headRefOid)} as ${merged}`);
+  // The comment is the approval, of this exact head; the label lists it in the queue.
+  run("gh", ["pr", "comment", number, "--body", queueComment(pull.headRefOid)]);
+  run("gh", ["pr", "edit", number, "--add-label", LABEL]);
+  attempt("gh", ["workflow", "run", "land.yml", "--ref", "main"]);
+  const waiting =
+    pending.length > 0
+      ? ` Its checks still running (${pending.join(", ")}) have to pass first.`
+      : "";
+  console.log(
+    `#${number} is queued at ${short(pull.headRefOid)} (${queued().length} queued in all).${waiting} The lander rebases it onto main's tip, runs CI there and merges it, or comments on the pull request why not and takes it out of the queue. Nothing more to run here: watch the pull request. A push to it while queued takes it out of the queue: queue it again once the new head is ready.`
+  );
+  return 0;
 };
 
 if (import.meta.main) {
-  main(process.argv.slice(2));
+  process.exitCode = main(process.argv.slice(2));
 }
