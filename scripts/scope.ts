@@ -15,6 +15,7 @@ import path from "node:path";
 
 import { pnpmPackages, touchesEverything } from "./affected.ts";
 import type { Package } from "./affected.ts";
+import { runCores, testSplit, VITEST_WORKERS } from "./run-cores.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 export const ALL = "--all";
@@ -149,13 +150,32 @@ export const announce = (what: string, scope: Scope): void => {
   );
 };
 
-const run = (command: string, args: readonly string[]): boolean =>
-  spawnSync(command, args, { cwd: root, stdio: "inherit" }).status === 0;
+const run = (
+  command: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv = {}
+): boolean =>
+  spawnSync(command, args, {
+    cwd: root,
+    env: { ...process.env, ...env },
+    stdio: "inherit",
+  }).status === 0;
+
+/**
+ * oxlint's threads under the run's share of the cores (scripts/run-cores.ts), passed through
+ * ultracite; tsgolint, which oxlint starts for the type-aware rules and which has no setting of
+ * its own, is a Go program, held by GOMAXPROCS.
+ */
+const lintCap = (cores = runCores()) =>
+  cores === undefined
+    ? { env: {}, threads: [] }
+    : { env: { GOMAXPROCS: String(cores) }, threads: [`--threads=${cores}`] };
 
 const check = (scope: Scope): boolean => {
+  const { env, threads } = lintCap();
   if (scope.all) {
     return (
-      run("pnpm", ["exec", "ultracite", "check"]) &&
+      run("pnpm", ["exec", "ultracite", "check", ...threads], env) &&
       run(process.execPath, ["scripts/lint-counts.ts"])
     );
   }
@@ -165,19 +185,32 @@ const check = (scope: Scope): boolean => {
   ];
   return (
     paths.length === 0 ||
-    (run("pnpm", ["exec", "ultracite", "check", ...paths]) &&
+    (run("pnpm", ["exec", "ultracite", "check", ...threads, ...paths], env) &&
       run(process.execPath, ["scripts/lint-counts.ts", "--in", ...paths]))
   );
 };
 
+/** Packages at once and Vitest's workers in each, under the run's share of the cores. */
+const testCap = (cores = runCores()) => {
+  if (cores === undefined) {
+    return { concurrency: [], env: {} };
+  }
+  const { packages, workers } = testSplit(cores);
+  return {
+    concurrency: [`--workspace-concurrency=${packages}`],
+    env: { [VITEST_WORKERS]: String(workers) },
+  };
+};
+
 const test = (scope: Scope): boolean => {
+  const { concurrency, env } = testCap();
   if (scope.all) {
-    return run("pnpm", ["-r", "--if-present", "test"]);
+    return run("pnpm", ["-r", ...concurrency, "--if-present", "test"], env);
   }
   const filters = scope.packages.flatMap((item) => ["--filter", item.name]);
   return (
     filters.length === 0 ||
-    run("pnpm", ["-r", "--if-present", ...filters, "test"])
+    run("pnpm", ["-r", ...concurrency, "--if-present", ...filters, "test"], env)
   );
 };
 

@@ -30,6 +30,7 @@ import {
 } from "./lint-counts-core.ts";
 import type { Counts, Finding } from "./lint-counts-core.ts";
 import { blessingsSince } from "./lint-since.ts";
+import { runCores } from "./run-cores.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const FILE = path.join(root, "lint-counts.json");
@@ -84,14 +85,28 @@ const ruleOf = (code: string): string => {
 
 /** Every finding under `paths` with the counted rules on everywhere. */
 const findings = (paths: readonly string[]): Finding[] => {
-  // oxlint exits 1 when it finds anything; its report is on stdout either way.
+  // oxlint exits 1 when it finds anything; its report is on stdout either way. Under a heavy run's
+  // share of the cores (scripts/run-cores.ts), oxlint gets that many threads and tsgolint, a Go
+  // program, as many with GOMAXPROCS.
+  const cores = runCores();
+  const env: NodeJS.ProcessEnv = { ...process.env, LINT_COUNTED: "1" };
+  if (cores !== undefined) {
+    env.GOMAXPROCS = String(cores);
+  }
   const { stdout } = spawnSync(
     "pnpm",
-    ["exec", "oxlint", "--format", "json", ...paths],
+    [
+      "exec",
+      "oxlint",
+      "--format",
+      "json",
+      ...(cores === undefined ? [] : [`--threads=${cores}`]),
+      ...paths,
+    ],
     {
       cwd: root,
       encoding: "utf-8",
-      env: { ...process.env, LINT_COUNTED: "1" },
+      env,
       maxBuffer: 256 * 1024 * 1024,
     }
   );

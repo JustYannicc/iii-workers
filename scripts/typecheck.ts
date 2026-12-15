@@ -17,6 +17,7 @@ import path from "node:path";
 import { text } from "node:stream/consumers";
 
 import { pnpmPackages } from "./affected.ts";
+import { ONE_THREAD, runCores, typecheckProjects } from "./run-cores.ts";
 import { ALL, announce, scopeOf } from "./scope.ts";
 import { tsrsCommand, tsrsHere } from "./tsrs.ts";
 import {
@@ -76,12 +77,23 @@ interface Checked {
   readonly output: string;
 }
 
+// Under a heavy run's share of the cores (scripts/run-cores.ts), tsc and tsrs run on one thread
+// each, half as many projects at once as the share; uncapped, half the machine's cores.
+const cores = runCores();
+const childEnv =
+  cores === undefined ? process.env : { ...process.env, ...ONE_THREAD };
+const atOnce =
+  cores === undefined
+    ? Math.max(2, Math.floor(availableParallelism() / 2))
+    : typecheckProjects(cores);
+
 const check = async (
   [command = process.execPath, ...args]: readonly string[],
   cwd: string
 ): Promise<Checked> => {
   const child = spawn(command, args, {
     cwd,
+    env: childEnv,
     stdio: ["ignore", "pipe", "pipe"],
   });
   const [stdout, stderr] = await Promise.all([
@@ -258,7 +270,7 @@ const main = async () => {
       ]);
       return projectFindings(path.join(dir, tsconfig), tsc, tsrs);
     }),
-    Math.max(2, Math.floor(availableParallelism() / 2))
+    atOnce
   );
   const canaries = runTsrs
     ? await Promise.all(

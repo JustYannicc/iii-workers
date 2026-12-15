@@ -3,8 +3,10 @@
 // so many worktrees working at once queue instead of starving the machine. The package.json entry
 // of each heavy script calls this with the script that does the work:
 //   node scripts/heavy-slot.ts <script> [args…]    runs `pnpm run <script> [args…]` once a slot is free
-// III_HEAVY_SLOTS sets the pool's size (default 3). What a run starts runs inside its slot. On CI,
-// where each job has a machine of its own, there is no pool.
+// III_HEAVY_SLOTS sets the pool's size (default 3). What a run starts runs inside its slot, and a
+// run in a heavy slot gets III_RUN_CORES, its share of the cores (scripts/run-cores.ts), which the
+// tools it starts keep to. On CI, where each job has a machine of its own, there is no pool and
+// no cap.
 //   node scripts/heavy-slot.ts --pool land <script> [args…]
 // takes the one slot of the land pool instead: landings go one at a time, and one waiting on CI
 // holds no heavy slot, while the gates it runs take a heavy slot each like any other run.
@@ -18,11 +20,13 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { availableParallelism, homedir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { Option, Schema } from "effect";
+
+import { RUN_CORES, shareOf, VITEST_WORKERS } from "./run-cores.ts";
 
 const DEFAULT_SLOTS = 3;
 const POLL_MS = 2000;
@@ -246,11 +250,16 @@ const main = async (argv: readonly string[]): Promise<number> => {
     rmSync(taken, { force: true, recursive: true });
   };
   process.on("exit", free);
+  const env: NodeJS.ProcessEnv = { ...process.env, [parsed.pool.held]: taken };
+  // A heavy run keeps to its share of the cores; the land pool's one run only waits and starts
+  // gates, which take heavy slots of their own.
+  if (parsed.pool === POOLS.heavy) {
+    const share = String(shareOf(availableParallelism(), slotCount()));
+    env[RUN_CORES] = share;
+    env[VITEST_WORKERS] = share;
+  }
   try {
-    return await runIt(script, args, {
-      ...process.env,
-      [parsed.pool.held]: taken,
-    });
+    return await runIt(script, args, env);
   } finally {
     free();
   }
