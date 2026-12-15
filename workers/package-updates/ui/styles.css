@@ -1,0 +1,11 @@
+[data-iii-ui="package-updates"] .updates-report {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+
+[data-iii-ui="package-updates"] .updates-report > p {
+  margin: 0;
+  color: var(--color-muted-foreground);
+}
