@@ -29,6 +29,10 @@ export interface PinStandIn {
   pollAs: { status: number; retryAfter?: number; times: number } | undefined;
   /** Who confirms the code. */
   person: { readonly uuid: string; readonly username: string };
+  /** The servers the account reaches, each with its own token: the test may add one. */
+  readonly items: StandInItem[];
+  /** Servers Plex's older /api/resources lists and the declared list does not. */
+  readonly olderOnly: StandInItem[];
   /** Every request's method, path and the client and token headers it came with. */
   readonly seen: {
     readonly what: string;
@@ -54,39 +58,50 @@ const json = (response: ServerResponse, status: number, body: Body) => {
 /** A server the account reaches, with its own token, as plex.tv lists it. */
 export const ITEM_TOKEN = "stand-in-server-token-0123456789";
 
+export interface StandInItem {
+  readonly id: string;
+  readonly token: string;
+}
+
 /**
  * The servers the account reaches: as JSON at the declared list, and in XML at Plex's older
  * /api/resources, each with its own token. Whether it answered.
  */
 const servesItems = (
+  stand: Pick<PinStandIn, "accepted" | "items" | "olderOnly">,
   request: IncomingMessage,
   url: URL,
   response: ServerResponse,
-  token: string | undefined,
-  accepted: string | undefined
+  token: string | undefined
 ): boolean => {
-  if (request.method !== "GET" || token === undefined || token !== accepted) {
+  if (
+    request.method !== "GET" ||
+    token === undefined ||
+    token !== stand.accepted
+  ) {
     return false;
   }
   if (url.pathname === "/api/v2/resources") {
     response.writeHead(200, { "content-type": "application/json" });
     response.end(
-      JSON.stringify([
-        {
-          accessToken: ITEM_TOKEN,
-          clientIdentifier: "rented",
+      JSON.stringify(
+        stand.items.map((item) => ({
+          accessToken: item.token,
+          clientIdentifier: item.id,
           connections: [],
           owned: false,
-        },
-      ])
+        }))
+      )
     );
     return true;
   }
   if (url.pathname === "/api/resources") {
-    response.writeHead(200, { "content-type": "application/xml" });
-    response.end(
-      `<MediaContainer><Device clientIdentifier="rented" accessToken="${ITEM_TOKEN}"/></MediaContainer>`
+    const devices = [...stand.items, ...stand.olderOnly].map(
+      (item) =>
+        `<Device clientIdentifier="${item.id}" accessToken="${item.token}"/>`
     );
+    response.writeHead(200, { "content-type": "application/xml" });
+    response.end(`<MediaContainer>${devices.join("")}</MediaContainer>`);
     return true;
   }
   return false;
@@ -123,6 +138,8 @@ export const startPinStandIn = async (): Promise<PinStandIn> => {
     confirmed: false,
     deepStart: false,
     dropPolls: 0,
+    items: [{ id: "rented", token: ITEM_TOKEN }],
+    olderOnly: [],
     pollAs: undefined,
     person: { username: "someone", uuid: "plex-person-1" },
     seen: [],
@@ -171,7 +188,7 @@ export const startPinStandIn = async (): Promise<PinStandIn> => {
       });
       return;
     }
-    if (servesItems(request, url, response, token, stand.accepted)) {
+    if (servesItems(stand, request, url, response, token)) {
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/v2/user") {
