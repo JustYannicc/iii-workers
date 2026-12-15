@@ -12,7 +12,7 @@ iii call compose::add worker=zoho-people worker=connect worker=browser
 
 ## Quickstart
 
-With a Zoho account connected (below):
+With an existing Zoho connection:
 
 ```sh
 iii call zoho-people::attendance::get date=2026-03-05
@@ -36,18 +36,15 @@ Entry `zoho-people` in iii's configuration worker; a change applies on the next 
 | `page_wait_seconds` | `20` | How long a page of the web app may take to open, and then to finish loading |
 | `sign_in_minutes` | `10` | How long `pages::sign-in` waits for the person |
 
-### Connect an account
+### Existing connections
+
+Connections marks Zoho People as unavailable for new sign-ins. [Zoho’s profile request](https://www.zoho.com/accounts/protocol/oauth/use-access-token.html) needs a check against the returned account ID and email fields before Connect can identify the person reliably. Registering another app will not resolve this.
 
 The worker holds no token. It describes Zoho People to connect as a product of the [Zoho suite](https://github.com/JustYannicc/iii-workers/tree/main/packages/zoho-suite), and sends every request through `connect::request`, which adds the account's token. One Zoho sign-in serves Zoho People and any other Zoho product a person turns on later.
 
 A Zoho account lives in one data centre: `zoho.com`, `zoho.eu`, `zoho.in`, `zoho.com.au`, `zoho.jp`, `zohocloud.ca`, `zoho.sa`, `zoho.com.cn`, `zoho.uk`, `zoho.ae` or `zoho.sg`. Its sign-in (`accounts.<data centre>`) and Zoho People (`people.<data centre>`) are both there, so the data centre is the account's **site** in connect: the person gives it when connecting, and the account keeps it.
 
-Zoho has no self-registration, so whoever runs the engine registers one OAuth client first:
-
-1. In Zoho's API console (`api-console.<data centre>`), add a **Server-based Application** with connect's redirect address, `<public_url>/connect/callback` (`connect::clients::list` shows it). Under **Settings**, turn on Multi-DC for every data centre people will connect from, and tick **Use the same OAuth credentials for all data centers**.
-2. Put its client secret in the secret store with `connect` as its reader, then give connect the client once per data centre: the app's client ID and secret under **Needs an app** on the Accounts page (`connect::clients::set` is the page's alone).
-
-Then a person opens `<public_url>/connect`, names the account (`work`), gives the data centre and presses **Connect Zoho**, or follows the link an agent gets from `iii call connect::accounts::sign-in service=zoho-people account=work site=zoho.eu`. Zoho asks them to agree to:
+An existing Zoho People connection uses these permissions.
 
 | Scope | For |
 | --- | --- |

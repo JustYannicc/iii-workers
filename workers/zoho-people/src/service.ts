@@ -4,8 +4,8 @@
 import { defineService } from "connect/service";
 import { zoho } from "zoho-suite";
 
-export const service = defineService(
-  zoho({
+export const service = defineService({
+  ...zoho({
     host: "people",
     id: "zoho-people",
     name: "Zoho People",
@@ -17,5 +17,9 @@ export const service = defineService(
       "ZOHOPEOPLE.leave.ALL",
       "ZOHOPEOPLE.forms.READ",
     ],
-  })
-);
+  }),
+  connecting: {
+    not_yet:
+      "We need to confirm which fields in Zoho’s reply give the account ID and email before you can sign in.",
+  },
+});
