@@ -42,6 +42,8 @@ import { settings } from "./settings.ts";
 interface Read {
   readonly at: number;
   readonly items: readonly Item[];
+  /** Read inside the few seconds a read stands in, because the one before did not hold what was asked. */
+  readonly forced: boolean;
 }
 
 export interface DiscoveryCalls {
@@ -52,7 +54,11 @@ export interface DiscoveryCalls {
   ) => Effect.Effect<Read | undefined>;
   /** The account's items as last read, however long ago. */
   readonly last: (key: string) => Effect.Effect<Read | undefined>;
-  readonly keep: (key: string, items: readonly Item[]) => Effect.Effect<Read>;
+  readonly keep: (
+    key: string,
+    items: readonly Item[],
+    forced?: boolean
+  ) => Effect.Effect<Read>;
   /** `effect`, run while no other read of the same account's items runs. */
   readonly serial: <A, E, R>(
     key: string,
@@ -89,10 +95,10 @@ export const discoveryLive: Layer.Layer<Discovery> = Layer.sync(
     return Discovery.of({
       serial: (key, effect) =>
         effect.pipe(Semaphore.withPermits(lockOf(key), 1)),
-      keep: (key, items) =>
+      keep: (key, items, forced = false) =>
         Clock.currentTimeMillis.pipe(
           Effect.map((at) => {
-            const read = { at, items };
+            const read = { at, forced, items };
             reads.set(key, read);
             return read;
           })
@@ -185,8 +191,10 @@ const readItems = Effect.fnUntraced(function* readItems(
 
 /**
  * The account's items, read from `from` with its token, one read at a time per account: a read
- * that finished in the last few seconds, while this one waited its turn, stands in for it, when
- * it `holds` what the caller needs. A refused token is renewed once, as for any request.
+ * that finished in the last few seconds, while this one waited its turn, stands in for it. One
+ * that does not `hold` what the caller needs is read past once in those seconds, never more: a
+ * caller who keeps asking for what the list does not hold costs one more read, not one each. A
+ * refused token is renewed once, as for any request.
  */
 export const readList = Effect.fn("connect.readList")(function* readList(
   given: Service,
@@ -204,11 +212,8 @@ export const readList = Effect.fn("connect.readList")(function* readList(
     Effect.gen(function* freshRead() {
       const now = yield* Clock.currentTimeMillis;
       const last = yield* discovery.last(key);
-      if (
-        last !== undefined &&
-        now - last.at < MOST_READS_EVERY_MS &&
-        holds(last.items)
-      ) {
+      const recent = last !== undefined && now - last.at < MOST_READS_EVERY_MS;
+      if (recent && (holds(last.items) || last.forced)) {
         return {
           items: last,
           token: yield* credentials.token(service, record),
@@ -217,12 +222,15 @@ export const readList = Effect.fn("connect.readList")(function* readList(
       const token = yield* credentials.token(service, record);
       const first = yield* readItems(service, discovered, token);
       if (first !== "refused") {
-        return { items: yield* discovery.keep(key, first), token };
+        return { items: yield* discovery.keep(key, first, recent), token };
       }
       const renewed = yield* credentials.token(service, record, token);
       const second = yield* readItems(service, discovered, renewed);
       if (second !== "refused") {
-        return { items: yield* discovery.keep(key, second), token: renewed };
+        return {
+          items: yield* discovery.keep(key, second, recent),
+          token: renewed,
+        };
       }
       const reason = `${service.name} refused a sign-in that had just been renewed.`;
       return yield* new SignInRequired({

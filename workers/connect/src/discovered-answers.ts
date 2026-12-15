@@ -2,10 +2,11 @@
 // list holds them: the list kept for cache_seconds, read again before the request once that has
 // passed. An answer can still name an item that read did not hold, one added since, whose token
 // connect does not know and so could not blank, at the list's path or any other (Plex's older
-// /api/resources lists the servers too). Before such an answer is handed back, the list is read
-// again and the answer blanked with what it now holds; when it still names an item the list does
-// not, or holds a credential connect does not know, it is withheld.
-import { Effect, Redacted, Schema } from "effect";
+// /api/resources lists the servers too). Before such an answer is handed back, its body and
+// headers are checked: an id the list does not hold, or any credential's value left in it, makes
+// connect read the list again and blank the answer with what it now holds; still holding one, the
+// answer is withheld.
+import { Effect, Option, Redacted, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import type { AccountRecord } from "./accounts.ts";
@@ -20,6 +21,9 @@ import { Discovery, discoveryKey, readList } from "./discovered.ts";
 const WITHHELD = "[withheld]";
 
 const isText = Schema.is(Schema.String);
+const parseJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Unknown)
+);
 
 /** The field a pointer ends in, which an answer names: clientIdentifier for /clientIdentifier. */
 const fieldOf = (pointer: string): string =>
@@ -30,18 +34,32 @@ const fieldOf = (pointer: string): string =>
 
 const SPECIAL = /[$()*+.?[\\\]^{|}]/gu;
 
+/** A field name as a pattern that matches only itself. */
+const literal = (name: string) => name.replaceAll(SPECIAL, String.raw`\$&`);
+
 /**
- * Every value an answer gives under a field, in whatever form it holds it: a JSON member
- * ("name": "value"), an XML or HTML attribute (name="value"), or an element (<name>value</name>).
+ * Any field named like a credential, whatever the service calls it: authToken, X-Plex-Token,
+ * access_token, client_secret, password. Its value is a credential unless it is blanked. The name
+ * is bounded, so a long run of word characters costs a bounded look at each start, never a
+ * search back and forth through it.
  */
-const valuesNamed = (text: string, name: string): string[] => {
-  if (name === "") {
-    return [];
-  }
-  const field = name.replaceAll(SPECIAL, String.raw`\$&`);
+const CREDENTIAL_NAME = String.raw`[\w.-]{0,64}(?:token|secret|password)[\w.-]{0,64}`;
+
+/**
+ * Every value an answer gives under a field matching `field` (a pattern), in whatever form it
+ * holds it, in any case: a JSON member ("name": "value"), an XML or HTML attribute (name="value",
+ * name='value'), an element (<name …>value</name>), or a parameter of a URL or form (?name=value,
+ * &name=value, ;name=value).
+ */
+const valuesNamed = (text: string, field: string): string[] => {
   const named = new RegExp(
-    String.raw`"${field}"\s*:\s*"(?<member>(?:[^"\\]|\\.)*)"|\b${field}\s*=\s*(?:"(?<double>[^"]*)"|'(?<single>[^']*)')|<${field}>(?<element>[^<]*)</${field}>`,
-    "gu"
+    [
+      String.raw`"${field}"\s*:\s*"(?<member>(?:[^"\\]|\\[\s\S])*)"`,
+      String.raw`(?<![\w.-])${field}\s*=\s*(?:"(?<double>[^"]*)"|'(?<single>[^']*)')`,
+      String.raw`<${field}(?:\s[^>]*)?>(?<element>[^<]*)<\/`,
+      String.raw`[?&;]${field}=(?<parameter>[^&#\s"'<>;]*)`,
+    ].join("|"),
+    "giu"
   );
   return [...text.matchAll(named)].map(
     ({ groups }) =>
@@ -49,39 +67,48 @@ const valuesNamed = (text: string, name: string): string[] => {
       groups?.double ??
       groups?.single ??
       groups?.element ??
+      groups?.parameter ??
       ""
   );
 };
 
-/** An answer's body as text: what the caller would read, decoded when it is base64. */
+/**
+ * An answer as the caller would read it, headers included: the body decoded when it is base64,
+ * written out when it is parsed JSON.
+ */
 const textOf = (response: ApiResponse, base64: boolean): string => {
   const { body } = response;
+  const headers = Object.entries(response.headers)
+    .map(([name, value]) => `${name}: ${value}`)
+    .join("\n");
   if (body === null || body === undefined) {
-    return "";
+    return headers;
   }
   if (isText(body)) {
-    return base64 ? Buffer.from(body, "base64").toString("latin1") : body;
+    const text = base64 ? Buffer.from(body, "base64").toString("latin1") : body;
+    return `${headers}\n${text}`;
   }
-  return JSON.stringify(body);
+  return `${headers}\n${JSON.stringify(body)}`;
 };
 
 /**
- * The fields that hold a credential in the service's answers: its items' token field, and every
- * field it names to withhold, at whatever path, since any of them may hold an item's token.
+ * The patterns of the fields that hold a credential in the service's answers: its items' token
+ * field, every field it names to withhold, at whatever path, and any field named like one.
  */
 const credentialFields = (service: Service, discovered: Discovered) => [
   ...new Set([
-    fieldOf(discovered.token),
+    literal(fieldOf(discovered.token)),
     ...(service.api.withhold ?? []).flatMap((entry) =>
-      isText(entry) ? [entry] : entry.fields
+      (isText(entry) ? [entry] : entry.fields).map(literal)
     ),
+    CREDENTIAL_NAME,
   ]),
 ];
 
 /**
- * What an answer names that these items do not hold: an id that is none of theirs, or a value
- * under a credential's field that is neither blanked nor one of their tokens. Only the kind,
- * never the value.
+ * What an answer holds that is not known to be safe: an id none of these items has, or any value
+ * under a credential's field that is not blanked (a token connect knows and still finds is no
+ * safer than one it does not). Only the kind, never the value.
  */
 const unknownIn = (
   text: string,
@@ -90,14 +117,15 @@ const unknownIn = (
   items: readonly Item[]
 ): "id" | "token" | undefined => {
   const ids = new Set(items.map(({ id }) => id));
-  if (valuesNamed(text, fieldOf(discovered.id)).some((id) => !ids.has(id))) {
+  const idField = fieldOf(discovered.id);
+  if (
+    idField !== "" &&
+    valuesNamed(text, literal(idField)).some((id) => !ids.has(id))
+  ) {
     return "id";
   }
-  const tokens = new Set(items.map(({ token }) => token));
   const unblanked = fields.some((field) =>
-    valuesNamed(text, field).some(
-      (value) => value !== "" && value !== WITHHELD && !tokens.has(value)
-    )
+    valuesNamed(text, field).some((value) => value !== "" && value !== WITHHELD)
   );
   return unblanked ? "token" : undefined;
 };
@@ -108,44 +136,48 @@ const tokensOf = (items: readonly Item[]) =>
     token === undefined ? [] : [Redacted.make(token)]
   );
 
-/** The answer with these tokens blanked from its body and headers, as send blanks them. */
+/**
+ * The answer with these tokens blanked from its body and headers, whatever their length, as send
+ * blanks the tokens it is given beside its own; nothing when its body no longer reads as JSON.
+ */
 const blankedWith = (
   response: ApiResponse,
   base64: boolean,
   tokens: readonly Redacted.Redacted[]
-): ApiResponse => {
+): ApiResponse | undefined => {
   const scrub = (text: string, encoding: BufferEncoding) =>
-    scrubAll(Buffer.from(text, encoding), tokens).toString(encoding);
+    scrubAll(Buffer.from(text, encoding), [], tokens).toString(encoding);
+  const headers = Object.fromEntries(
+    Object.entries(response.headers).map(([name, value]) => [
+      name,
+      scrub(value, "utf-8"),
+    ])
+  );
   const { body } = response;
-  const blankedBody = (): ApiResponse["body"] => {
-    if (body === null || body === undefined) {
-      return body;
-    }
-    if (isText(body)) {
-      return scrub(body, base64 ? "base64" : "utf-8");
-    }
-    return JSON.parse(scrub(JSON.stringify(body), "utf-8"));
-  };
-  return {
-    ...response,
-    body: blankedBody(),
-    headers: Object.fromEntries(
-      Object.entries(response.headers).map(([name, value]) => [
-        name,
-        scrub(value, "utf-8"),
-      ])
-    ),
-  };
+  if (body === null || body === undefined) {
+    return { ...response, headers };
+  }
+  if (isText(body)) {
+    return {
+      ...response,
+      body: scrub(body, base64 ? "base64" : "utf-8"),
+      headers,
+    };
+  }
+  const parsed = parseJson(scrub(JSON.stringify(body), "utf-8"));
+  return Option.isSome(parsed)
+    ? { ...response, body: parsed.value, headers }
+    : undefined;
 };
 
 /**
  * An answer of a service that lists discovered items, with every item's token blanked: `answer`
  * sends the request and blanks the tokens it is given. The list kept for cache_seconds is used,
- * or read before the request when none is kept that recently. When the answer names an item that
- * read did not hold, the list is read again (a read of the last few seconds stands in only if it
- * holds what the answer names) and the answer blanked with what it now holds. Still naming an
- * item it does not hold, or holding a credential connect does not know, the answer is withheld:
- * what to blank in it is not known.
+ * or read before the request when none is kept that recently. When the answer, body or headers,
+ * names an item that read did not hold or still holds a credential's value, the list is read
+ * again (once within the few seconds a read stands in, however often it is asked) and the answer
+ * blanked with what it now holds. Still holding one, the answer is withheld: what to blank in it
+ * is not known. The request was sent all the same.
  */
 export const answeredWithItems = <E, R>(
   service: Service,
@@ -176,17 +208,25 @@ export const answeredWithItems = <E, R>(
     }
     const log = yield* EvlogLogger;
     log.set({ connect: { discovered: { unknown_in_answer: named } } });
-    const holds = (items: readonly Item[]) =>
-      unknownIn(textOf(response, base64), discovered, fields, items) ===
-      undefined;
+    const holds = (items: readonly Item[]) => {
+      const tried = blankedWith(response, base64, tokensOf(items));
+      return (
+        tried !== undefined &&
+        unknownIn(textOf(tried, base64), discovered, fields, items) ===
+          undefined
+      );
+    };
     const fresh = (yield* readList(service, discovered, record, holds)).items
       .items;
     const blanked = blankedWith(response, base64, tokensOf(fresh));
-    const still = unknownIn(textOf(blanked, base64), discovered, fields, fresh);
-    if (still !== undefined) {
+    const still =
+      blanked === undefined
+        ? "token"
+        : unknownIn(textOf(blanked, base64), discovered, fields, fresh);
+    if (blanked === undefined || still !== undefined) {
       log.set({ connect: { discovered: { withheld: still } } });
       return yield* new ServiceUnavailable({
-        reason: `${service.name} answered naming an item the account's list does not hold, so the answer is withheld: what in it to blank is not known.`,
+        reason: `${service.name} answered with an item or a credential the account's list does not account for, so the answer is withheld: what in it to blank is not known. The request was sent; do not repeat a write on this failure alone.`,
         service: service.id,
       });
     }
