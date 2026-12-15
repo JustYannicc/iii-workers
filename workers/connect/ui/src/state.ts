@@ -331,51 +331,72 @@ const forSuite = <A, E, R>(
   });
 
 /**
- * The OAuth app a suite needs, given on the page. The secret is the value as pasted into a masked
- * field: it goes once to connect::clients::keep-secret, which is observed by nobody and answers
- * only where connect kept it, and is never shown again.
+ * A client secret as pasted into the page's masked field, handed over once: taking it leaves
+ * nothing behind. An atom function keeps the last argument it was called with, so the value
+ * travels in one of these, which the call empties, and never as a plain field of that argument.
+ */
+export interface PastedOnce {
+  value: string | undefined;
+}
+
+/** Holds a pasted value until it is taken. */
+export const pastedOnce = (value: string): PastedOnce => ({ value });
+
+/** The pasted value, once; afterwards the holder is empty. */
+const takeOnce = (pasted: PastedOnce) => {
+  const { value } = pasted;
+  pasted.value = undefined;
+  return value;
+};
+
+/**
+ * The OAuth app a suite needs, given on the page, its secret as pasted into a masked field: it
+ * goes once to connect::clients::keep-secret, which keeps it and sets the app in one step, is
+ * observed by nobody, and is never shown again.
  */
 export interface AppGiven {
   readonly suite: SuiteRow;
   readonly clientId: string;
-  readonly secret?: string;
+  readonly secret?: PastedOnce;
   readonly site?: string;
 }
 
-/** Gives connect a suite's OAuth app (connect::clients::set). */
-/** Hands connect an app's client secret, which it keeps; answers only where it is kept. */
-const keepSecret = (service: string, secret: string, site?: string) =>
-  call(
-    keepClientSecretFn,
-    site === undefined ? { secret, service } : { secret, service, site },
-    { timeout: WRITE_TIMEOUT }
-  );
+const PASTE_AGAIN = "Paste the client secret again.";
 
+/**
+ * Gives connect a suite's OAuth app: with a pasted secret through connect::clients::keep-secret,
+ * which keeps it and sets the app together; without one through connect::clients::set.
+ */
 export const saveApp = consoleRuntime.fn<AppGiven>()(
   ({ clientId, secret, site, suite }) => {
-    const app: Mutable<typeof setClient.input.Type> = {
-      client_id: clientId,
-      service: suite.id,
-    };
-    if (site !== undefined) {
-      app.site = site;
+    const sited = site === undefined ? {} : { site };
+    if (secret === undefined) {
+      return forSuite(
+        suite,
+        call(
+          setClient,
+          { client_id: clientId, service: suite.id, ...sited },
+          { timeout: WRITE_TIMEOUT }
+        ),
+        `${suite.name} has its app. Connect an account now.`
+      );
     }
-    // The secret goes to connect first, which keeps it and answers only where; the app is then
-    // set with that reference. The page never holds a reference it made up.
-    const kept: Effect.Effect<
-      typeof setClient.input.Type,
-      Effect.Error<ReturnType<typeof keepSecret>>,
-      Effect.Services<ReturnType<typeof keepSecret>>
-    > = secret === undefined
-      ? Effect.succeed(app)
-      : keepSecret(suite.id, secret, site).pipe(
-          Effect.map(({ client_secret }) => ({ ...app, client_secret }))
-        );
+    const value = takeOnce(secret);
+    if (value === undefined) {
+      return forSuite(suite, Effect.fail(PASTE_AGAIN), "");
+    }
     return forSuite(
       suite,
-      kept.pipe(
-        Effect.flatMap((given) =>
-          call(setClient, given, { timeout: WRITE_TIMEOUT })
+      call(
+        keepClientSecretFn,
+        { client_id: clientId, secret: value, service: suite.id, ...sited },
+        { timeout: WRITE_TIMEOUT }
+      ).pipe(
+        // Nobody observes keep-secret, so CHANGES never sees it: the lists are read again here.
+        Effect.tap(() =>
+          Effect.gen(function* readAgain() {
+            (yield* AtomRegistry).refresh(snapshot);
+          })
         )
       ),
       `${suite.name} has its app. Connect an account now.`

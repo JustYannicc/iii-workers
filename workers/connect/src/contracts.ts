@@ -1726,22 +1726,32 @@ export const setClient = defineFunction({
   output: ClientState,
 });
 
+/** A client secret as pasted: not blank, and no longer than a key may be. */
+const PastedSecret = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(MOST_KEY_LENGTH),
+  Schema.makeFilter((value: string) =>
+    value.trim() === "" ? "a client secret is not blank" : undefined
+  )
+);
+
 /**
- * `connect::clients::keep-secret`: the Connections page's field for an OAuth app's client secret.
- * Connect keeps the value in the secret store under a name of its own, bound to that app and where
- * it signs in, and answers only where it is kept; the page then sets the app with that reference.
+ * `connect::clients::keep-secret`: the Connections page's form for an OAuth app with its client
+ * secret. Connect keeps the value in the secret store under a name of its own, bound to that app
+ * and where it signs in, and sets the app with it in the same call; when setting the app fails,
+ * what it kept goes.
  */
 export const keepClientSecretFn = defineFunction({
   callers: "app",
   description:
-    "Keeps an OAuth app's client secret given on connect's page: connect stores it under a name of its own, bound to that app and where it signs in, and answers only the reference. For connect's own page.",
+    "Sets an OAuth app given on connect's page with its client secret: connect stores the secret under a name of its own, bound to that app and where it signs in, and sets the app with it in one step, removing what it stored when that fails. For connect's own page.",
   error: Schema.Union([UnknownService, ServiceRejected]),
   id: "connect::clients::keep-secret",
   input: Schema.Struct({
-    secret: Schema.String.check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(MOST_KEY_LENGTH)
-    ).annotate({ description: "The client secret as the person pasted it." }),
+    client_id: Schema.String,
+    secret: PastedSecret.annotate({
+      description: "The client secret as the person pasted it.",
+    }),
     service: ServiceId.annotate({
       description: "The suite, or any service of it.",
     }),
@@ -1750,7 +1760,7 @@ export const keepClientSecretFn = defineFunction({
   internal: true,
   observable: false,
   onBehalf: "nobody_else",
-  output: Schema.Struct({ client_secret: SecretReference }),
+  output: ClientState,
   visibility: ["app"],
 });
 

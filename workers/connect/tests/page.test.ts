@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 
 import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { test } from "vitest";
@@ -16,12 +17,14 @@ import {
   announcement,
   linkKeyHere,
   problems,
+  pastedOnce,
   saveApp,
   snapshot,
   shown,
   startSignIn,
   waitState,
 } from "../ui/src/state.ts";
+import type { PastedOnce } from "../ui/src/state.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { SuiteRow } from "../ui/src/suites.ts";
 
@@ -310,7 +313,11 @@ test("a console that refuses to observe still shows the lists", async () => {
 /** Connect as the page writes to it: what it was asked, and the answer or refusal. */
 const writes = (answer: Answer) => {
   const asked: { functionId: string; payload: unknown }[] = [];
+  const reads = { clients: 0 };
   const console = fakeConsole((functionId, payload) => {
+    if (functionId === "connect::clients::list") {
+      reads.clients += 1;
+    }
     if (
       functionId === "connect::clients::set" ||
       functionId === "connect::clients::keep-secret" ||
@@ -322,27 +329,68 @@ const writes = (answer: Answer) => {
     }
     return connect()(functionId, payload);
   });
-  return { asked, console };
+  return { asked, console, reads };
 };
 
-test("an app's secret goes once to connect, which keeps it; the app is set with the reference connect answered, and is said out loud", async () => {
-  const { asked, console } = writes((functionId) =>
-    functionId === "connect::clients::keep-secret"
-      ? { client_secret: "secret://ZENDESK_CLIENT_SECRET_AB12CD34" }
-      : {
-          client_id: "zd-app",
-          name: "Zendesk",
-          redirect_uri: `${BASE}/connect/callback`,
-          services: ["zendesk"],
-          state: "set",
-          suite: "zendesk",
-        }
+/**
+ * Whether anything an atom of the registry holds is `needle` itself or, followed through objects,
+ * arrays, maps and sets, a string holding it.
+ */
+const registryReaches = (
+  registry: ReturnType<ReturnType<typeof fakeConsole>["registry"]>,
+  needle: string | PastedOnce
+) => {
+  const left: unknown[] = [...registry.getNodes().values()].map((node) =>
+    node.valueOption()
   );
+  const seen = new Set<object>();
+  for (
+    let value = left.pop();
+    left.length > 0 || value !== undefined;
+    value = left.pop()
+  ) {
+    if (value === needle) {
+      return true;
+    }
+    if (
+      Predicate.isString(value) &&
+      Predicate.isString(needle) &&
+      value.includes(needle)
+    ) {
+      return true;
+    }
+    if (Predicate.isObjectKeyword(value) && !seen.has(value)) {
+      seen.add(value);
+      const inside: Iterable<unknown> =
+        value instanceof Map || value instanceof Set
+          ? value.entries()
+          : Object.values(value);
+      for (const part of inside) {
+        left.push(part);
+      }
+    }
+  }
+  return false;
+};
+
+test("an app's secret goes once to connect, which keeps it and sets the app in one call, and no atom holds it afterwards", async () => {
+  const { asked, console, reads } = writes(() => ({
+    client_id: "zd-app",
+    name: "Zendesk",
+    redirect_uri: `${BASE}/connect/callback`,
+    services: ["zendesk"],
+    state: "set",
+    suite: "zendesk",
+  }));
   const registry = console.registry();
+  registry.mount(shown);
+  await Effect.runPromise(AtomRegistry.getResult(registry, snapshot));
+  const readBefore = reads.clients;
   registry.set(problems, { zendesk: "an earlier failure" });
+  const pasted = pastedOnce("zd-pasted-secret");
   registry.set(saveApp, {
     clientId: "zd-app",
-    secret: "zd-pasted-secret",
+    secret: pasted,
     site: "acme",
     suite: suite("zendesk"),
   });
@@ -352,13 +400,9 @@ test("an app's secret goes once to connect, which keeps it; the app is set with 
   assert.deepEqual(asked, [
     {
       functionId: "connect::clients::keep-secret",
-      payload: { secret: "zd-pasted-secret", service: "zendesk", site: "acme" },
-    },
-    {
-      functionId: "connect::clients::set",
       payload: {
         client_id: "zd-app",
-        client_secret: "secret://ZENDESK_CLIENT_SECRET_AB12CD34",
+        secret: "zd-pasted-secret",
         service: "zendesk",
         site: "acme",
       },
@@ -369,6 +413,37 @@ test("an app's secret goes once to connect, which keeps it; the app is set with 
     registry.get(announcement)?.text,
     "Zendesk has its app. Connect an account now."
   );
+  // Nobody observes keep-secret, so the save itself reads the lists again.
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, snapshot, { suspendOnWaiting: true })
+  );
+  assert.equal(reads.clients, readBefore + 1);
+  // The atom keeps the holder it was called with, which the call emptied: nothing in the
+  // registry reaches the value.
+  assert.ok(registryReaches(registry, pasted), "the walk misses the argument");
+  assert.equal(pasted.value, undefined);
+  assert.ok(!registryReaches(registry, "zd-pasted-secret"));
+});
+
+test("an app saved again from a holder already taken asks for the secret again and sends nothing", async () => {
+  const { asked, console } = writes(() => {
+    throw new Error("nothing should be sent");
+  });
+  const registry = console.registry();
+  const taken = pastedOnce("zd-pasted-secret");
+  taken.value = undefined;
+  registry.set(saveApp, {
+    clientId: "zd-app",
+    secret: taken,
+    suite: suite("zendesk"),
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, saveApp, { suspendOnWaiting: true })
+  );
+  assert.deepEqual(asked, []);
+  assert.deepEqual(registry.get(problems), {
+    zendesk: "Paste the client secret again.",
+  });
 });
 
 test("an app connect refuses keeps its sentence for the suite", async () => {

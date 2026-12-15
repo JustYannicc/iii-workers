@@ -1,7 +1,8 @@
 // What a suite still needs before anyone can connect it, given on the page: the OAuth app the
-// instance has not been given, or a key service's key. A secret goes through the console's own
-// secrets field (host.components.SecretKeyField), which keeps it in iii's secrets worker for connect
-// and hands this page only its secret://NAME reference; the page never holds the value.
+// instance has not been given, or a key service's key. A key goes through the console's own secrets
+// field (host.components.SecretKeyField), which keeps it in iii's secrets worker for connect and
+// hands this page only its secret://NAME reference. An app's client secret is pasted into a masked
+// field and handed once to connect, which keeps it; the field is cleared when it is saved.
 import { Button, Input } from "@iii-dev/console-ui";
 import type { SecretKeyFieldProps } from "@iii-dev/console-ui";
 import { useId, useState } from "react";
@@ -79,7 +80,7 @@ const SecretInput = ({
   );
 };
 
-/** What the app form takes, the secret as its reference. */
+/** What the app form takes, the client secret as pasted. */
 export interface AppInput {
   readonly clientId: string;
   readonly secret?: string;
