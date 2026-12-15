@@ -9,8 +9,6 @@ export {
   EnrolmentRefused,
   EnrolmentUnknown,
   ConfirmationRefused,
-  ExitNodeDown,
-  ExitNodeRequired,
   Failure,
   LessonCancelled,
   LessonChanged,

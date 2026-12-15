@@ -282,7 +282,7 @@ const attempt = (
       )
     );
     if (Result.isFailure(sent)) {
-      // Lost on the way (the exit node, a timeout): it may have reached ASVZ.
+      // Lost on the way: it may have reached ASVZ.
       if (sent.failure._tag === "AsvzUnavailable") {
         return {
           enrolled: false,

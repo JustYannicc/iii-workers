@@ -1,8 +1,5 @@
-// The signed-in door: each request goes to web-sessions, which holds the account's session and
-// ASVZ's token and adds them, so this worker sees neither. web-sessions makes the request, so it
-// is the one held to the worker's exit-node route: the site requires the route for every account
-// (`require_egress`), each read requires it again, and web-sessions refuses before sending unless
-// the account leaves by it. A write the person approved goes as approvedJson built it, once.
+// Both kinds of request go through web-sessions. Only a member call uses the
+// account's session. The public timetable is read as a visitor.
 import { Effect, Layer } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -10,10 +7,9 @@ import { json, listAccounts } from "web-sessions/contracts";
 import type { Failure as WebSessionsFailures } from "web-sessions/contracts";
 import type { ApprovedJsonIntent } from "web-sessions/site";
 
-import { routeName } from "./egress.ts";
 import { AsvzUnavailable, SessionRefused, SignInRequired } from "./failures.ts";
-import { Session, SESSION_TIMEOUT_MS } from "./http.ts";
-import type { Request } from "./http.ts";
+import { Public, Session, SESSION_TIMEOUT_MS } from "./http.ts";
+import type { GuestRead, Request } from "./http.ts";
 import { API_PATH, asvzKit, SITE_ID } from "./site.ts";
 
 /** web-sessions' JSON call, built field by field: only what the request has is sent. */
@@ -85,11 +81,45 @@ const answered = (
         Effect.fail(
           refused(
             shown,
-            "ASVZ is not registered with web-sessions, so no account can be signed in and nothing signed in is sent; the worker registers it only with a route named in ASVZ_EGRESS_ROUTE"
+            "ASVZ is not registered with web-sessions. Check that both workers are running."
           )
         ),
     })
   );
+
+/** The endpoint fixes the host. The search lives on the website, lessons on the member app. */
+const guestRead = (request: GuestRead) => {
+  const input: JsonInput = {
+    guest: true,
+    method: "GET",
+    path: request.site === "www" ? request.path : `${API_PATH}${request.path}`,
+    site: SITE_ID,
+  };
+  if (request.query !== undefined) {
+    input.query = request.query;
+  }
+  return answered(
+    "guest",
+    "GET",
+    call(json, input, { timeout: SESSION_TIMEOUT_MS + 5000 })
+  ).pipe(
+    Effect.catchTag("SignInRequired", ({ reason }) =>
+      Effect.fail(refused("guest", reason))
+    )
+  );
+};
+
+export const publicLayer = Layer.effect(
+  Public,
+  Effect.gen(function* publicDoor() {
+    const context =
+      yield* Effect.context<Effect.Services<ReturnType<typeof guestRead>>>();
+    return {
+      send: (request) =>
+        guestRead(request).pipe(Effect.provideContext(context)),
+    };
+  })
+);
 
 /** One request as the account, through web-sessions; its failures say whether anything went out. */
 const throughWebSessions = (account: string | undefined, request: Request) =>
@@ -97,7 +127,6 @@ const throughWebSessions = (account: string | undefined, request: Request) =>
     const input: JsonInput = {
       method: request.method,
       path: `${API_PATH}${request.path}`,
-      require_egress: yield* routeName,
       site: SITE_ID,
     };
     if (account !== undefined) {
@@ -126,7 +155,7 @@ const throughWebSessions = (account: string | undefined, request: Request) =>
 const approvedThroughWebSessions = (intent: ApprovedJsonIntent) =>
   answered(intent.request.account, intent.request.method, asvzKit.json(intent));
 
-/** The signed-in door: each request through web-sessions, held to the exit-node route. */
+/** The signed-in door: each request through web-sessions. */
 export const sessionLive = Layer.effect(
   Session,
   Effect.gen(function* opening() {

@@ -6,7 +6,7 @@ description: >-
 
 # asvz
 
-This worker turns ASVZ into functions. The timetable functions read what anyone can see on asvz.ch. The member functions act as a signed-in member, through web-sessions; pass the account's name as `account`, or leave it out for the default. Every request goes through the operator's exit node at no more than one a second, so a search across many weeks takes seconds.
+This worker turns ASVZ into functions. The timetable functions read what anyone can see on asvz.ch. The member functions act as a signed-in member, through web-sessions; pass the account's name as `account`, or leave it out for the default. Every request goes through web-sessions at no more than one a second, so a search across many weeks takes seconds.
 
 ASVZ's terms restrict automated booking, and a member who enrols and doesn't come gets a reminder, then a warning, then an eight-day suspension. Enrol only when the person asked for that lesson; the events tell a person, who decides. The worker never enrols by itself. Enrolling automatically on an event is the operator's own decision, and not what this skill shows.
 
@@ -24,8 +24,7 @@ ASVZ's terms restrict automated booking, and a member who enrols and doesn't com
 - `NeedsPersonApproval` means the person has not approved exactly this enrolment or withdrawal, or the approval is used: ask them in a way they can approve, never retry on your own. `LessonChanged` means the lesson moved since they approved it: read it again and ask again.
 - `EnrolmentRefused` means ASVZ said no, usually because the lesson is full. Don't call again in a loop: follow the lesson to be told when a place frees.
 - `EnrolmentUnknown` means the outcome can't be told: the answer was lost and the place isn't shown as held, or ASVZ took the attempt but then showed no enrolment. Check `asvz::enrolments::get` before anything else; the member may already hold the place.
-- `SessionRefused` means nothing signed in was sent: web-sessions turned the call away (ASVZ not registered with it, or the account not set to leave by the exit node). Its `reason` says which; don't retry in a loop. The timetable functions work without it.
-- Without the operator's exit-node route it sends nothing: `ExitNodeRequired` when none is named, `ExitNodeDown` when it is down. Don't retry in a loop; the route has to come back first.
+- `SessionRefused` means web-sessions turned the guest or member request away before sending it (ASVZ not registered with it, or its selected route unavailable). Its `reason` says which; don't retry in a loop.
 - The `id` of a search row is the lesson id; times are in ASVZ's own time zone.
 
 ## Functions

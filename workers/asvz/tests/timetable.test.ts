@@ -2,12 +2,10 @@
 // same class week after week.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
-  ExitNodeDown,
   getLesson,
   listFilters,
   nextLessons,
@@ -153,60 +151,4 @@ test("the class's next lessons are found at the same local time each week and ch
   assert.deepEqual(result.success.missing, ["2026-12-29"]);
   // The other class was fetched, and turned away by its class id alone.
   assert.ok(sent.some((request) => request.path === "/Lessons/810000"));
-});
-
-test("every request needs the route's proof that its traffic leaves at the exit node, at most a minute old", async () => {
-  const { asked, run, sent } = standIn(() => ok(lesson()));
-  await run(
-    Effect.all([
-      call(getLesson, { lesson_id: 800_001 }),
-      call(getLesson, { lesson_id: 800_002 }),
-    ])
-  );
-  // Proved before the first request; the second, within the minute, uses that proof.
-  assert.equal(asked.verify, 1);
-  assert.equal(asked.status, 2);
-  assert.equal(sent.length, 2);
-});
-
-test("a route that cannot prove where its traffic leaves gets nothing sent, public reads included", async () => {
-  const { run, sent } = standIn(() => ok(lesson()), {
-    route: { verified: false },
-  });
-  const result = await run(call(getLesson, { lesson_id: 800_001 }));
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof ExitNodeDown
-  );
-  assert.deepEqual(sent, []);
-});
-
-test("a proof older than its trust is asked for again before the next request", async () => {
-  const { asked, run } = standIn(() => ok(lesson()), { proofTrustMs: 30 });
-  await run(
-    Effect.all([
-      call(getLesson, { lesson_id: 800_001 }),
-      Effect.sleep("60 millis"),
-      call(getLesson, { lesson_id: 800_002 }),
-    ])
-  );
-  assert.equal(asked.verify, 2);
-});
-
-test("a route found down forgets its proof, and proves itself again when it is back", async () => {
-  let statuses = 0;
-  const { asked, run } = standIn(() => ok(lesson()), {
-    route: {
-      up: () => {
-        statuses += 1;
-        return statuses !== 2;
-      },
-    },
-  });
-  const first = await run(call(getLesson, { lesson_id: 800_001 }));
-  const down = await run(call(getLesson, { lesson_id: 800_001 }));
-  const back = await run(call(getLesson, { lesson_id: 800_001 }));
-  assert.ok(first._tag === "Success");
-  assert.ok(down._tag === "Failure" && down.failure instanceof ExitNodeDown);
-  assert.ok(back._tag === "Success");
-  assert.equal(asked.verify, 2);
 });

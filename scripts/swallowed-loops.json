@@ -1,8 +1,6 @@
 {
   "packages/iii-effect-adapters/src/changes-store.ts": 1,
   "packages/iii-effect-adapters/src/lock.ts": 1,
-  "workers/asvz/src/timetable.ts": 1,
-  "workers/asvz/src/watch.ts": 1,
   "workers/connect/src/self-fetch.ts": 1,
   "workers/messages-beeper/src/events.ts": 1,
   "workers/messages-beeper/src/raising.ts": 1,

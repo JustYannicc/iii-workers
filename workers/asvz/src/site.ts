@@ -1,19 +1,13 @@
 // ASVZ's member app as web-sessions knows it: where it lives, the calls its own pages make, and
 // where it keeps the token it sends. web-sessions adds that token to each call; this worker never
 // sees it. Only the calls listed here can be made, and only the ones this worker makes are listed.
-// Every account of the site must leave by the worker's egress route (`require_egress`): its
-// sign-in, web-sessions' own checks and every call alike, refused before anything is sent
-// otherwise. With no route named, the site is not registered at all.
-import { Effect, Layer, Result } from "effect";
 import type { Site } from "web-sessions/site";
 import { defineSite } from "web-sessions/site";
-
-import { routeName } from "./egress.ts";
 
 const SCHALTER = "https://schalter.asvz.ch";
 const API = "/tn-api/api";
 
-/** ASVZ's member app, without the route its accounts must leave by. */
+/** ASVZ's member app, including the public timetable. */
 const description = {
   apis: [
     {
@@ -29,8 +23,16 @@ const description = {
       ],
       origin: SCHALTER,
     },
+    { origin: "https://www.asvz.ch" },
   ],
+  transport: "http",
   endpoints: [
+    {
+      method: "GET",
+      origin: "https://www.asvz.ch",
+      path: "/asvz_api/event_search",
+    },
+    { method: "GET", path: `${API}/Lessons/*` },
     { method: "GET", path: `${API}/Lessons/*/MyEnrollment` },
     { method: "POST", path: `${API}/Lessons/*/Enrollment` },
     { method: "DELETE", path: `${API}/Lessons/*/Enrollment` },
@@ -59,32 +61,13 @@ const description = {
   signed_in: { endpoint: `${API}/MemberPerson` },
 } satisfies Site;
 
-/** The site's calls: json and approvedJson take only its id, whatever route it is registered with. */
+/** The site's calls: json and approvedJson take only its id. */
 export const asvzKit = defineSite(description);
 
 /** The site's id, which is this worker's name. */
 export const SITE_ID = description.id;
 
-/** The site as web-sessions takes it: every account leaves by `route`. */
-export const siteFor = (route: string) =>
-  defineSite({ ...description, require_egress: route });
-
-/**
- * Registers the site when the worker starts, with the route from its environment; with none, the
- * site is not registered, and every signed-in call is refused for want of a route anyway.
- */
-export const siteRegistered = Layer.unwrap(
-  Effect.gen(function* registering() {
-    const route = yield* Effect.result(routeName);
-    if (Result.isFailure(route)) {
-      yield* Effect.logWarning(
-        "ASVZ_EGRESS_ROUTE names no route: ASVZ is not registered with web-sessions"
-      );
-      return Layer.empty;
-    }
-    return siteFor(route.success).registered;
-  })
-);
+export const siteRegistered = asvzKit.registered;
 
 /** The member app's API, as the worker's own paths are written (`/Lessons/…`). */
 export const API_PATH = API;

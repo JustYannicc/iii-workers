@@ -1,7 +1,4 @@
-// The signed-in door through web-sessions: every call requires the worker's exit-node route, no
-// site is registered, and web-sessions' answers and failures reach the caller saying whether
-// anything was sent; a signed-in request that gets no answer counts as lost. web-sessions and the
-// tailscale route are stand-ins served on the test layer.
+// Member requests, service registration, approvals and failures through web-sessions.
 import assert from "node:assert/strict";
 
 import { Effect, Fiber, Layer } from "effect";
@@ -12,6 +9,7 @@ import type { IIIWorker } from "iii-effect";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 import { test } from "vitest";
 import {
+  CONTRACT,
   json,
   listAccounts,
   NeedsPerson,
@@ -41,26 +39,21 @@ import {
   updateProfile,
   withdraw,
 } from "../src/contracts.ts";
-import { proofsLayer } from "../src/egress.ts";
 import { functions } from "../src/functions.ts";
 import { Public, Session, SESSION_TIMEOUT_MS } from "../src/http.ts";
 import { paceLayer } from "../src/pace.ts";
-import { egressRouteNamed } from "../src/route.ts";
 import { sessionLive } from "../src/session.ts";
 import { settings } from "../src/settings.ts";
-import { siteFor, siteRegistered } from "../src/site.ts";
+import { asvzKit as asvzSite, siteRegistered } from "../src/site.ts";
 import {
   defaults,
   FACTS,
   fromAgent,
   fromNow,
   lesson,
-  routeStandIn,
   SESSION,
   WITHDRAWAL,
 } from "./support.ts";
-
-const asvzSite = siteFor("home");
 
 type Answered = Effect.Effect<
   typeof json.output.Type,
@@ -103,14 +96,13 @@ const worker = (stand: Stand) => {
     implement(register, (site) =>
       Effect.sync(() => {
         registered.push(site);
-        return { contract: 1, site: site.id };
+        return { contract: CONTRACT, site: site.id };
       })
     )
   );
   const layer = Layer.mergeAll(
     functions,
     webSessions,
-    routeStandIn({}, { status: 0, verify: 0 }),
     // approval-gate with receipts standing in, and the engine saying a gate runs.
     serve(gate.consume, engineInfo(true))
   ).pipe(
@@ -128,9 +120,8 @@ const worker = (stand: Stand) => {
             }),
         }),
         sessionLive,
-        paceLayer(1),
-        proofsLayer()
-      ).pipe(Layer.provideMerge(egressRouteNamed("home")))
+        paceLayer(1)
+      )
     ),
     Layer.provide(settings.of(defaults)),
     // The test's calls come as an agent's, through the harness, as person-approval requires.
@@ -145,10 +136,10 @@ const worker = (stand: Stand) => {
   return { calls, gate, registered, run };
 };
 
-test("ASVZ's description requires the route for every account, carries its token only as a derived credential, and the door registers nothing", async () => {
+test("ASVZ's description leaves routing to web-sessions, carries its token only as a derived credential, and the door registers nothing", async () => {
   const { site } = asvzSite;
   assert.equal(site.id, "asvz");
-  assert.equal(site.require_egress, "home");
+  assert.equal(site.require_egress, undefined);
   assert.deepEqual(
     site.apis?.[0]?.auth?.map((auth) =>
       "storage" in auth ? [auth.storage, auth.header] : []
@@ -192,7 +183,7 @@ const member = (made: typeof json.input.Type): Answered => {
 const glob = (pattern: string) =>
   new RegExp(`^${pattern.replaceAll("*", "[^/]+")}$`, "u");
 
-test("each of the twelve signed-in calls requires the exit-node route", async () => {
+test("the twelve signed-in calls leave routing to web-sessions", async () => {
   const { calls, gate, run } = worker({ answer: member });
   const account = "personal";
   gate.allow(enrol, FACTS, SESSION);
@@ -213,13 +204,9 @@ test("each of the twelve signed-in calls requires the exit-node route", async ()
   ];
   // One call after the other, as a person would make them.
   await run(Effect.all(made.map((one) => Effect.result(one))));
-  // Each read requires the route; each write goes as the request the person approved, and the
-  // site requires the route for every account.
   assert.ok(
-    calls.every((sent) =>
-      sent.method === "GET"
-        ? sent.require_egress === "home"
-        : sent.approved !== undefined || sent.require_egress === "home"
+    calls.every(
+      (sent) => sent.require_egress === undefined && sent.guest !== true
     )
   );
   assert.deepEqual(
@@ -231,9 +218,12 @@ test("each of the twelve signed-in calls requires the exit-node route", async ()
       ["DELETE", true],
     ]
   );
-  const endpoints = asvzSite.site.endpoints.map(
-    ({ method, path }) => `${method} ${path}`
-  );
+  const endpoints = asvzSite.site.endpoints
+    .filter(
+      ({ path }) =>
+        path !== "/asvz_api/event_search" && path !== "/tn-api/api/Lessons/*"
+    )
+    .map(({ method, path }) => `${method} ${path}`);
   const reached = new Set(
     calls.map(
       (sent) =>
@@ -364,7 +354,6 @@ const silent = async <A, E>(made: Effect.Effect<A, E, IIIWorker>) => {
   gate.allow(withdraw, WITHDRAWAL, SESSION);
   const layer = Layer.mergeAll(
     functions,
-    routeStandIn({}, { status: 0, verify: 0 }),
     serve(gate.consume, engineInfo(true))
   ).pipe(
     Layer.provide(
@@ -376,9 +365,8 @@ const silent = async <A, E>(made: Effect.Effect<A, E, IIIWorker>) => {
           send: () => Effect.never,
           sendApproved: () => Effect.never,
         }),
-        paceLayer(1),
-        proofsLayer()
-      ).pipe(Layer.provideMerge(egressRouteNamed("home")))
+        paceLayer(1)
+      )
     ),
     Layer.provide(settings.of(defaults)),
     Layer.provideMerge(testLayer({ caller: { worker: "harness" } }))
@@ -454,40 +442,30 @@ test("a write with no account named goes as web-sessions' only ASVZ account, and
   );
 });
 
-/** The site's registration with the route `route` names, as web-sessions receives it. */
-const registering = async (route: string) => {
+test("the worker registers the site on a fresh engine with no route", async () => {
   const registered: (typeof register.input.Type)[] = [];
   const stand = serve(
     implement(register, (site) =>
       Effect.sync(() => {
         registered.push(site);
-        return { contract: 2, site: site.id };
+        return { contract: CONTRACT, site: site.id };
       })
     )
   );
   await Effect.runPromise(
     Effect.gen(function* registeringSite() {
-      if (route !== "") {
-        yield* waitFor("the site registered", () => registered.length > 0);
-      }
+      yield* waitFor("the site registered", () => registered.length > 0);
     }).pipe(
       Effect.provide(
         Layer.mergeAll(siteRegistered, stand).pipe(
-          Layer.provide(egressRouteNamed(route)),
           Layer.provideMerge(testLayer())
         )
       ),
       Effect.scoped
     )
   );
-  return registered;
-};
-
-test("the site is registered requiring the route the environment names, and not at all without one", async () => {
-  const [site] = await registering("home");
+  const [site] = registered;
   assert.equal(site?.id, "asvz");
-  assert.equal(site?.require_egress, "home");
-  // Written for a contract that takes require_egress: 2 or later.
-  assert.ok((site?.contract ?? 0) >= 2, String(site?.contract));
-  assert.deepEqual(await registering(""), []);
+  assert.equal(site?.require_egress, undefined);
+  assert.equal(site?.contract, CONTRACT);
 });

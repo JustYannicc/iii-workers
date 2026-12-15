@@ -9,7 +9,6 @@ import { test } from "vitest";
 
 import {
   AsvzUnavailable,
-  ExitNodeDown,
   enrol,
   EnrolmentRefused,
   EnrolmentUnknown,
@@ -18,7 +17,6 @@ import {
   LessonChanged,
   listEnrolments,
   NotEnrollable,
-  ExitNodeRequired,
   NotOpenYet,
   SignInRequired,
   withdraw,
@@ -391,15 +389,6 @@ test("one lesson's enrolment: ASVZ's 404 means not enrolled", async () => {
   assert.deepEqual(result.success, { enrolled: false, enrolment: null });
 });
 
-test("without the exit node, a signed-in call is refused before it reaches the session", async () => {
-  const { run, sent } = standIn(() => ok([]), { egressRoute: "" });
-  const result = await run(call(listEnrolments, {}));
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof ExitNodeRequired
-  );
-  assert.deepEqual(sent, []);
-});
-
 test("a gateway's error on withdrawing is not ASVZ refusing: the outcome is not known", async () => {
   const stand = standIn(
     lessonThen(() => ({ body: "bad gateway", status: 502 }))
@@ -409,54 +398,6 @@ test("a gateway's error on withdrawing is not ASVZ refusing: the outcome is not 
     result._tag === "Failure" && result.failure instanceof AsvzUnavailable,
     JSON.stringify(result)
   );
-});
-
-test("with the exit-node route down, nothing is sent, public or signed in", async () => {
-  const { gate, run, sent } = standIn(() => ok([]), { route: { up: false } });
-  const signedIn = await run(call(listEnrolments, {}));
-  assert.ok(
-    signedIn._tag === "Failure" && signedIn.failure instanceof ExitNodeDown,
-    JSON.stringify(signedIn)
-  );
-  assert.equal(signedIn.failure.reason, "exit node offline");
-  const lesson800 = await enrolling({ gate, run });
-  assert.ok(
-    lesson800._tag === "Failure" && lesson800.failure instanceof ExitNodeDown
-  );
-  assert.deepEqual(sent, []);
-});
-
-/** A call refused because the route's status failed with `fails`, nothing sent. */
-const refuses = async (fails: string) => {
-  const { run, sent } = standIn(() => ok([]), { route: { fails } });
-  const result = await run(call(getEnrolment, { lesson_id: 800_001 }));
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof ExitNodeDown,
-    JSON.stringify(result)
-  );
-  assert.ok(
-    result.failure.reason.includes(fails.split(":")[0] ?? ""),
-    result.failure.reason
-  );
-  assert.deepEqual(sent, []);
-};
-
-test("a route still starting, or one the tailscale worker does not know, is refused like one that is down", async () => {
-  await Promise.all([
-    refuses("starting: the route has not been read yet"),
-    refuses("unknown_route: no route named home"),
-  ]);
-});
-
-test("a route that is down is refused though its answer still names a proxy", async () => {
-  const { run } = standIn(() => ({ body: null, status: 404 }), {
-    route: { up: false },
-  });
-  const result = await run(call(getEnrolment, { lesson_id: 800_001 }));
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof ExitNodeDown
-  );
-  assert.equal(result.failure.reason, "exit node offline");
 });
 
 test("without the person's allow of exactly this enrolment, nothing at all is sent", async () => {

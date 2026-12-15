@@ -20,7 +20,6 @@
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
     "person-approval": "workspace:*",
-    "undici": "8.14.0",
     "web-sessions": "workspace:*"
   },
   "devDependencies": {

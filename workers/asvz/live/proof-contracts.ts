@@ -30,7 +30,7 @@ export const seen = defineFunction({
       })
     ),
     receipts: Schema.Int,
-    via_proxy: Schema.Array(Schema.String),
+    guest_reads: Schema.Array(Schema.String),
   }),
   readOnly: true,
 });

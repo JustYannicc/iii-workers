@@ -12,8 +12,7 @@ const between = (minimum: number, maximum: number, description: string) =>
   });
 
 export const settings = defineSettings({
-  description:
-    "How followed lessons are watched. Where ASVZ traffic leaves is the machine's ASVZ_EGRESS_ROUTE, not a setting.",
+  description: "How followed lessons are watched.",
   schema: Schema.Struct({
     checkEveryMinutes: withDefault(
       between(
