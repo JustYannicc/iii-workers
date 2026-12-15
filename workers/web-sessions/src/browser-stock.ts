@@ -288,14 +288,12 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
           Effect.acquireRelease(
             call(
               start,
-              {
-                incognito: true,
-                preview: visible,
-                ...(proxy === undefined ? {} : { proxy }),
-                // No address: the tab opens blank, so nothing is sent before the session is in it.
-                ttl_ms: ttlMs,
-                // The first tab launches Chromium, which takes longer than a call usually waits.
-              },
+              // No address: the tab opens blank, so nothing is sent before the session is in it.
+              // A route's proxy, when the account has one, carries every request of the tab.
+              proxy === undefined
+                ? { incognito: true, preview: visible, ttl_ms: ttlMs }
+                : { incognito: true, preview: visible, proxy, ttl_ms: ttlMs },
+              // The first tab launches Chromium, which takes longer than a call usually waits.
               { timeout: 90_000 }
             ).pipe(
               Effect.mapError(failed("opening a private tab")),
