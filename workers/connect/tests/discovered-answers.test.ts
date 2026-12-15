@@ -8,7 +8,7 @@ import { waitFor } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { services } from "../src/accounts.ts";
-import type { Discovered, Service } from "../src/contracts.ts";
+import type { Discovered, Service, Withheld } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { PinSignIns } from "../src/pin-sign-in.ts";
 import { whyNot } from "../src/services.ts";
@@ -38,7 +38,7 @@ const DISCOVERED: Discovered = {
 
 /** The stand-in plex.tv's account, its servers declared, signed in by code. */
 const signedIn = async (
-  withhold: readonly string[] = [],
+  withhold: readonly Withheld[] = [],
   pass_headers: readonly string[] = []
 ) => {
   const stand = await startPinStandIn();
@@ -65,7 +65,7 @@ const signedIn = async (
   return { plex, signIn, stand, ...world };
 };
 
-test("an item's token is blanked from an answer at another path, in another form, before the list was ever read", async () => {
+test("an item's token is blanked from an answer at another path, before the list was ever read", async () => {
   const { run, signIn, stand } = await signedIn();
   const exit = await run(
     Effect.gen(function* olderList() {
@@ -73,12 +73,12 @@ test("an item's token is blanked from an answer at another path, in another form
       // Nothing is kept yet: connect reads the declared list first, then blanks what it holds.
       const first = yield* requestLive.handler({
         method: "GET",
-        path: "/api/resources",
+        path: "/api/v2/devices",
         service: "plex-tv",
       });
       const again = yield* requestLive.handler({
         method: "GET",
-        path: "/api/resources",
+        path: "/api/v2/devices",
         service: "plex-tv",
       });
       return { again, first };
@@ -129,7 +129,7 @@ test("two requests at once, with nothing kept, read the list once", async () => 
       yield* signIn;
       const ask = requestLive.handler({
         method: "GET",
-        path: "/api/resources",
+        path: "/api/v2/devices",
         service: "plex-tv",
       });
       return yield* Effect.all([ask, ask], { concurrency: 2 });
@@ -147,6 +147,13 @@ test("two requests at once, with nothing kept, read the list once", async () => 
 const ADDED_TOKEN = "stand-in-added-server-token-0123456789";
 
 /** The older list of the account's servers, asked for as a worker would. */
+/** The same servers as JSON at another path, asked for as a worker would. */
+const devicesList = requestLive.handler({
+  method: "GET",
+  path: "/api/v2/devices",
+  service: "plex-tv",
+});
+
 const olderList = requestLive.handler({
   method: "GET",
   path: "/api/resources",
@@ -163,17 +170,17 @@ test("a server added inside the cache window has its token blanked: the list is 
   const exit = await run(
     Effect.gen(function* addedSince() {
       yield* signIn;
-      yield* olderList;
+      yield* devicesList;
       // Added after that read, well inside cache_seconds and the few seconds a read stands in.
       stand.items.push({ id: "added", token: ADDED_TOKEN });
-      return yield* olderList;
+      return yield* devicesList;
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   const answer = JSON.stringify(exit.value);
   assert.equal(answer.includes(ADDED_TOKEN), false);
   assert.equal(answer.includes(ITEM_TOKEN), false);
-  assert.ok(answer.includes('clientIdentifier=\\"added\\"'));
+  assert.ok(answer.includes('"clientIdentifier":"added"'));
   assert.equal(listReads(stand), 2);
 });
 
@@ -183,7 +190,7 @@ test("an answer naming a server the list does not hold is withheld, not sent unb
   const exit = await run(
     Effect.gen(function* unlisted() {
       yield* signIn;
-      return yield* olderList;
+      return yield* devicesList;
     })
   );
   assert.ok(Exit.isFailure(exit));
@@ -201,7 +208,7 @@ test("a token under the item's field that connect does not know is withheld, eve
   const exit = await run(
     Effect.gen(function* unknownToken() {
       yield* signIn;
-      return yield* olderList;
+      return yield* devicesList;
     })
   );
   assert.ok(Exit.isFailure(exit));
@@ -210,8 +217,11 @@ test("a token under the item's field that connect does not know is withheld, eve
 });
 
 test("a token under another credential field the service names is withheld when connect does not know it", async () => {
-  // A name with no token, secret or password in it: only the service's withhold says it is one.
-  const { run, signIn, stand } = await signedIn(["serverKey"]);
+  // A name with no token, secret or password in it: only the service's withhold says it is one,
+  // and at another path, so nothing blanks it here by structure.
+  const { run, signIn, stand } = await signedIn([
+    { fields: ["serverKey"], path: "/api/v2/user" },
+  ]);
   stand.olderOnly.push({
     field: "serverKey",
     id: "rented",
@@ -220,7 +230,7 @@ test("a token under another credential field the service names is withheld when 
   const exit = await run(
     Effect.gen(function* otherField() {
       yield* signIn;
-      return yield* olderList;
+      return yield* devicesList;
     })
   );
   assert.ok(Exit.isFailure(exit));
@@ -234,9 +244,9 @@ test("a short token of a server added inside the cache window is blanked too", a
   const exit = await run(
     Effect.gen(function* shortToken() {
       yield* signIn;
-      yield* olderList;
+      yield* devicesList;
       stand.items.push({ id: "added", token: short });
-      return yield* olderList;
+      return yield* devicesList;
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -249,7 +259,7 @@ test("a token in a header the service answers with is withheld when connect does
   const exit = await run(
     Effect.gen(function* inHeader() {
       yield* signIn;
-      return yield* olderList;
+      return yield* devicesList;
     })
   );
   assert.ok(Exit.isFailure(exit));
@@ -263,7 +273,7 @@ test("asking again and again for what the list does not hold reads it again once
   const exit = await run(
     Effect.gen(function* again() {
       yield* signIn;
-      const tries = [olderList, olderList, olderList].map(Effect.exit);
+      const tries = [devicesList, devicesList, devicesList].map(Effect.exit);
       return yield* Effect.all(tries);
     })
   );
@@ -308,7 +318,7 @@ test("a header the service passes on and names as a credential is withheld when 
   const exit = await run(
     Effect.gen(function* namedHeader() {
       yield* signIn;
-      return yield* olderList;
+      return yield* devicesList;
     })
   );
   assert.ok(Exit.isFailure(exit));
@@ -316,7 +326,7 @@ test("a header the service passes on and names as a credential is withheld when 
   assert.equal(String(exit).includes(ADDED_TOKEN), false);
 });
 
-test("a long answer of unclosed tags named like a credential is read through, not hung on", async () => {
+test("a long answer of unclosed tags named like a credential is judged in time, and withheld", async () => {
   const { run, signIn, stand } = await signedIn();
   // Quadratic for a pattern that scans past the next tag from every start: minutes at this size.
   stand.olderBody = "<accessToken a ".repeat(80_000);
@@ -326,5 +336,59 @@ test("a long answer of unclosed tags named like a credential is read through, no
       return yield* olderList;
     })
   );
-  assert.ok(Exit.isSuccess(exit), String(exit).slice(0, 300));
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit).slice(0, 2000), /is withheld/u);
+});
+
+test("an answer that is not JSON and mentions a credential is withheld, even with every token known blanked", async () => {
+  const { run, signIn, stand } = await signedIn();
+  const exit = await run(
+    Effect.gen(function* markup() {
+      yield* signIn;
+      return yield* olderList;
+    })
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit), /is withheld/u);
+  assert.equal(String(exit).includes(ITEM_TOKEN), false);
+  // Nothing a read could add makes such an answer safe: the list was read once, to blank.
+  assert.equal(listReads(stand), 1);
+});
+
+const SPELLED_THROUGH = [
+  ["an escaped name", String.raw`{"accessToken":"${ADDED_TOKEN}"}`],
+  [
+    "a percent-encoded address",
+    `{"thumb":"/photo?url=%2Fx%3FX-Plex-Token%3D${ADDED_TOKEN}"}`,
+  ],
+] as const;
+
+for (const [how, body] of SPELLED_THROUGH) {
+  test(`a credential spelled through ${how} is withheld`, async () => {
+    const { run, signIn, stand } = await signedIn();
+    stand.olderBody = body;
+    const exit = await run(
+      Effect.gen(function* spelled() {
+        yield* signIn;
+        return yield* devicesList;
+      })
+    );
+    assert.ok(Exit.isFailure(exit));
+    assert.match(String(exit), /is withheld/u);
+    assert.equal(String(exit).includes(ADDED_TOKEN), false);
+  });
+}
+
+test("a value of megabytes under a credential's name is judged without a pattern's stack, and withheld", async () => {
+  const { run, signIn, stand } = await signedIn();
+  stand.olderBody = `{"token":"${"a".repeat(9 * 1024 * 1024)}"}`;
+  const exit = await run(
+    Effect.gen(function* large() {
+      yield* signIn;
+      return yield* devicesList;
+    })
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit).slice(0, 2000), /ServiceUnavailable|is withheld/u);
+  assert.doesNotMatch(String(exit).slice(0, 2000), /RangeError/u);
 });
