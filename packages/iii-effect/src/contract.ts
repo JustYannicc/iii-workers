@@ -152,10 +152,11 @@ const APPROVED_AT_HUB = new Set<OnBehalf | undefined>([
 ]);
 
 /**
- * Who may call a function. `"app"`: only its app, which is the worker itself, its page in iii's
- * console and its views through `mcp-apps`; `serve` refuses every other caller, and a call the
- * engine names no caller for. `"any"`: any worker, said on purpose. `private` is narrower than
- * both: the worker itself only, its page and views refused too.
+ * Who may call a function. `"app"`: only its app, which is the worker itself and its page in iii's
+ * console; `serve` refuses every other caller, and a call the engine names no caller for. Its
+ * views are not among them: `mcp-apps` never offers such a function, since every call through
+ * that door is an agent's. `"any"`: any worker, said on purpose; a function a view calls says
+ * this. `private` is narrower than both: the worker itself only, its page refused too.
  */
 export type Callers = "app" | "any";
 
@@ -361,8 +362,8 @@ export const defineFunction = <I, O, E = never>(spec: {
    */
   readonly visibility?: readonly Visibility[] | undefined;
   /**
-   * Who may call it: `"app"` refuses every caller but the worker, its page in iii's console and
-   * its views; `"any"` says any worker may. See `Callers`.
+   * Who may call it: `"app"` refuses every caller but the worker and its page in iii's console,
+   * and `mcp-apps` never offers it to views; `"any"` says any worker may. See `Callers`.
    */
   readonly callers?: Callers | undefined;
   /** It changes nothing. The app's views may call it; a view may call nothing else but `["app"]` functions. */

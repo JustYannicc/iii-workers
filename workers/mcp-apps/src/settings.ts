@@ -11,9 +11,17 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How long a tool call through the door may take, in seconds.",
+          "How long a tool call through the door may take, in seconds. A call held for a person in approval-gate first waits up to this long for the decision.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(30))),
+    hookTimeoutSeconds: Schema.Int.check(
+      Schema.isBetween({ maximum: 60, minimum: 1 })
+    )
+      .annotate({
+        description:
+          "How long agent-guard and approval-gate may each take to answer before a tool call through the door is refused, in seconds.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
     closedApps: Schema.Array(Schema.String)
       .annotate({
         description:

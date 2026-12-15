@@ -1644,6 +1644,9 @@ importers:
 
   workers/mcp-apps:
     dependencies:
+      agent-guard:
+        specifier: workspace:*
+        version: link:../agent-guard
       effect:
         specifier: 4.2.1
         version: 4.2.1

@@ -8,7 +8,10 @@ iii's own `mcp-server` offers fixed tools and markdown resources only, so it can
 
 ```sh
 iii call compose::add worker=mcp-apps
+iii call compose::add worker=agent-guard
 ```
+
+Every tool call through the door asks [`agent-guard`](https://github.com/JustYannicc/iii-workers/tree/main/workers/agent-guard) first and is refused while it is not running. iii's stock [`approval-gate`](https://github.com/iii-hq/workers/tree/main/approval-gate) decides next; without it, only read-only functions run.
 
 ## Quickstart
 
@@ -33,7 +36,8 @@ Entry `mcp-apps` in iii's configuration worker. Change it with `configuration::s
 | `openServers` | `[]` | MCP servers reached through `mcp-client`, by their name there, that have an address (`mcp::<server>`). Closed until named: a server's views are someone else's code |
 | `mcpClient` | `mcp-client` | The worker name of iii's `mcp-client`, whose servers those are |
 | `origins` | `[]` | Browser pages that may use the door, by origin, such as a browser MCP host's own page. MCP hosts that call from their own process (T3 Code, Claude Code, VS Code) send no origin and need none |
-| `callTimeoutSeconds` | `30` | How long a tool call or a view read may take |
+| `callTimeoutSeconds` | `30` | How long a tool call or a view read may take; a call `approval-gate` holds first waits up to this long for a person. Give the `http` worker's request a longer limit than both together |
+| `hookTimeoutSeconds` | `5` | How long `agent-guard` and `approval-gate` may each take to answer before a call is refused |
 
 One choice is not a setting, because any worker can write a settings entry: the worker the door answers, by the engine's name for it, is `MCP_APPS_HTTP_WORKER` in the door's environment, `http` when unset.
 
@@ -41,7 +45,7 @@ One choice is not a setting, because any worker can write a settings entry: the 
 
 Read from the engine on every request, so a worker that connects or leaves shows at once:
 
-- **Tools:** the app's functions whose metadata has `ui`, named after their id with `::` written `__` (`shop::reserve` is `shop__reserve`). Each carries `_meta.ui` (`resourceUri`, `visibility`) as MCP Apps defines it, the older `_meta["ui/resourceUri"]` beside it, `readOnlyHint` for a function marked `read_only`, and its input and output schemas. A call answers the function's output as text and as `structuredContent`; a failure answers `isError` with what the function said.
+- **Tools:** the app's functions whose metadata has `ui`, except any that is `callers: "app"` (only its worker and console page call it), `returns_credential`, `private` or `internal`, named after their id with `::` written `__` (`shop::reserve` is `shop__reserve`). Each carries `_meta.ui` (`resourceUri`, `visibility`) as MCP Apps defines it, the older `_meta["ui/resourceUri"]` beside it, `readOnlyHint` for a function marked `read_only`, and its input and output schemas. A call answers the function's output as text and as `structuredContent`; a failure answers `isError` with what the function said.
 - **Resources:** the app's views, `ui://<worker>/<view>.html`, read through the function the metadata names in `ui_read`, which must be the app's own.
 
 Nothing else: the app's other functions, other apps' functions and other apps' views are unknown at this address. A function id that does not fit a tool name (`[A-Za-z0-9_-]`, 64 at most), or that collides with another after `::` becomes `__`, is left out; the request's wide event lists what was left out and why (`door.left`).
@@ -56,32 +60,44 @@ An MCP server that iii's stock [`mcp-client`](https://github.com/iii-hq/workers/
 
 The server's views and their `ui` metadata need an `mcp-client` that keeps them: iii merged that change (iii-hq/workers#2108) after 0.2.2, which drops them, so with 0.2.2 an address offers the server's tools without views until [the release that has it](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md#mcp-client-keep-mcp-apps-views-and-typed-results) is installed. A server's views are its own code: **no server has an address until a person names it in `openServers`.** Opening one also trusts its marks: a tool the server calls read-only (`readOnlyHint`) is open to its views as a read-only function of ours would be, while a tool that changes things and declares no `visibility` is offered to the model alone, so a view that calls it is refused, as at an app's address. `mcp-client` itself has no address (its servers are reached one at a time), and naming it in `closedApps` closes all of them. The door takes the engine's word for which functions are `mcp-client`'s: whatever connects under that name could add to them, and could call them directly anyway.
 
+## Every call is an agent's
+
+Nobody at the door is proven. An MCP host such as Claude Desktop reaches it through a local bridge that sends no origin, and forwards a view's call as an ordinary `tools/call`, the same as the model's; a script on the same machine looks the same. So the door treats every tool call as an agent's, and before it runs asks what iii's agent harness asks, in the same order, each failing closed:
+
+1. **`agent-guard::pre-call`**, with the function's id and namespace. A `deny` refuses the call with the guard's reason; no answer, or no guard running, refuses it too.
+2. **`approval::gate`**, iii's stock `approval-gate` hook, with the call as the harness would send it (its arguments included) under a session id of the door's own per request (`mcp-apps:<random>`) and a call id per tool call. `continue` runs the call and `deny` refuses it. `hold` puts it on the person's pending list, and the door waits for their decision, delivered by `approval::on-pending-resolved` to the door's observer, up to `callTimeoutSeconds`: allowed, it runs; denied, it is refused with their reason; not decided in time, the door denies it on the list (waiting up to `hookTimeoutSeconds` for that), answers "not approved in time", and never runs it later; a request that ends while it waits is taken off the list the same way. With no `approval-gate` running, a function not marked `read_only` is refused and a read-only one runs.
+
+A refusal is a tool result with `isError`, saying why. A person who should act on a page-only function does so in the console, which calls over the worker port, not through the door.
+
+`approval-gate` settles a person's allow through the agent harness (`harness::function::resolve`), which answers "unknown call" for the door's session and lets the gate go on; with no `harness` worker running, the gate keeps the call pending and the door's wait runs out. A function marked to need a person's own approval (`person-approval`'s `spends`, `sends`, `acts_physically`) refuses a call that did not come through the harness anyway.
+
 ## What a view may call
 
-MCP hosts let a view call only the server that showed it, and each app has its own address, so a view reaches only its own app. Of that app's functions, until rules decide per call:
+MCP hosts let a view call only the server that showed it, and each app has its own address, so a view reaches only its own app. Of the functions the address offers, until rules decide per call:
 
-- a view-only function (`visibility: ["app"]`) runs;
-- a read-only function runs;
+- a view-only function (`visibility: ["app"]`) is offered to views;
+- a read-only function is offered to views;
 - any other function open to both is offered with `visibility: ["model"]`, and MCP hosts that follow the standard refuse it to a view.
 
-The door cannot tell a view's call from the model's: MCP hosts forward both alike. The third rule holds only in MCP hosts that enforce visibility (T3 Code does; the reference host forwards every call). A view-only function must therefore do nothing an agent of the same app could not be allowed to do. `visibility` refuses nobody outside the door either: another worker or an agent's session calls the function directly. A function only its app calls says `callers: "app"` on its contract, and its worker then refuses every caller but itself, its page and this door; a `private` function is never offered here. Since that lets the door in, the door answers only iii's http worker, the one that runs its route: another worker or `iii call` calling `mcp-apps::mcp` is refused with 403, and so cannot relay through it that way; over HTTP any client, a worker included, passes as a view. Whoever runs the engine names that worker in the door's environment, `MCP_APPS_HTTP_WORKER` (`http` when unset), never in a setting, which any worker can write. Both checks are by name, not identity: a worker that connects as `http` while the stock http worker is down passes the door's, and one that connects as `mcp-apps` while the door is down passes an app's.
+The third rule holds only in MCP hosts that enforce visibility (T3 Code does; the reference host forwards every call), and every call passes the hooks above either way. A function a view calls therefore says `callers: "any"` beside `visibility: ["app"]`: it is one an agent may call. `callers: "app"` means only the worker itself and its console page, and the door never offers it. The door answers only iii's http worker, the one that runs its route: another worker or `iii call` calling `mcp-apps::mcp` is refused with 403, so it cannot relay through the door that way. Whoever runs the engine names that worker in the door's environment, `MCP_APPS_HTTP_WORKER` (`http` when unset), never in a setting, which any worker can write. The check is by name, not identity: a worker that connects as `http` while the stock http worker is down passes it.
 
 ## Functions
 
 | Function | Input | Returns |
 | --- | --- | --- |
 | `mcp-apps::mcp` | iii's HTTP request, from the `http` worker | the HTTP answer |
+| `mcp-apps::approval-resolved` | `approval::on-pending-resolved`'s event, from the door's own observer | whether a held call was released |
 
 `mcp-apps::mcp` is routed `POST /mcp/:app` with a stable observer id, so a door that restarts takes its route back. It is stateless Streamable HTTP: one JSON answer per POST (202 for notifications only), no event stream, no sessions; `GET` gets 405 from the `http` worker. It answers 404 for an app that has nothing for the door or that a person closed, for an MCP server nobody opened, and 403 to a browser page whose origin is not in `origins`, localhost included. A browser host (such as the reference host) needs its page's origin listed there; never list a view's sandbox origin, since a view whose `csp` names the door's address could then call any app's address itself, past its MCP host.
 
 ## Where it can be reached
 
-Wherever iii's `http` worker can be reached, and nowhere else. On an engine whose `http` worker listens on loopback only, an MCP host on another machine needs that worker published, or a tunnel to it. **There is no sign-in:** anyone who can reach the address can call every function it offers, the ones that change things included. Publish it only where everyone who can reach it may do that.
+Wherever iii's `http` worker can be reached, and nowhere else. On an engine whose `http` worker listens on loopback only, an MCP host on another machine needs that worker published, or a tunnel to it. **There is no sign-in:** anyone who can reach the address can ask for every function it offers, as an agent would: `agent-guard` and `approval-gate` decide each call, and a write waits for a person. Publish it only where everyone who can reach it may do that.
 
 ## Permissions
 
-Agents call the door through an MCP host, never `mcp-apps::mcp` directly; it answers only the `http` worker (`MCP_APPS_HTTP_WORKER`), and refuses anyone else with 403. `mcp-apps::on-config-change` re-reads the settings; agents may not call it.
+Agents call the door through an MCP host, never `mcp-apps::mcp` directly; it answers only the `http` worker (`MCP_APPS_HTTP_WORKER`), and refuses anyone else with 403. `mcp-apps::on-config-change` re-reads the settings; agents may not call it. `mcp-apps::approval-resolved` is run by the door's observer of `approval::on-pending-resolved`, filtered to the door's own sessions; it releases a held call only for the engine's delivery of that event through that observer (whose id is new each start), and agents may not call it.
 
 ## Observability
 
-Each request is one wide event (`door.app`, `door.methods`, and for a call `door.tool`, `door.function`, `door.failed`), in the trace of the `http` worker's request; a tool call's function runs in the same trace.
+Each request is one wide event (`door.app`, `door.methods`, and for a call `door.tool`, `door.function`, `door.session`, `door.call`, what each hook answered in `door.guard`, `door.gate` and `door.held`, `door.refused`, `door.failed`), in the trace of the `http` worker's request; a tool call's function runs in the same trace.

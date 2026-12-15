@@ -183,7 +183,7 @@ test("the public README documents the account email output and storage boundarie
   );
   assert.match(
     readme,
-    /`gateway::accounts::list`, `gateway::usage::accounts` and `gateway::balance::explain` return available account emails only to the gateway worker, its views and console callers/u
+    /`gateway::accounts::list`, `gateway::usage::accounts` and `gateway::balance::explain` return available account emails only to the gateway worker and console callers, never through `mcp-apps`/u
   );
   assert.match(
     readme,

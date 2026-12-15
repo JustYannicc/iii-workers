@@ -10,7 +10,7 @@ description: >-
 
 An MCP server that iii's `mcp-client` connects gets an address the same way, `/mcp/mcp::<server>`, once a person has opened it in the door's `openServers`: its tools under their own names and its views, as the server itself offered them.
 
-One address per app or server is the security boundary: a view can call only the server that showed it, so it reaches only its own app's functions, and of those only the read-only and the view-only ones.
+One address per app or server is the security boundary: a view can call only the server that showed it, so it reaches only its own app's functions, and of those only the read-only and the view-only ones. Nobody at the door is proven, so every tool call through it is an agent's: `agent-guard` and then `approval-gate` decide it before it runs, and a write waits for a person there. A function only its worker and console page call (`callers: "app"`), or whose answer is a credential, is never offered.
 
 ## When to Use
 
@@ -22,9 +22,10 @@ One address per app or server is the security boundary: a view can call only the
 ## Boundaries
 
 - It offers only functions whose metadata has `ui`, of one app per address, or the tools of one `mcp-client` server. For every other function, call it directly or use iii's `mcp-server`.
-- It holds no sign-in: whoever reaches the address can call what it offers. Do not publish it beyond the people who may.
-- It cannot tell a view's call from the model's; which of them may call what is the MCP host's to enforce.
-- Do not call `mcp-apps::mcp` yourself; the `http` worker calls it with each request. Do not call `mcp-apps::on-config-change`.
+- It holds no sign-in: whoever reaches the address can ask for what it offers, as an agent. Do not publish it beyond the people who may.
+- It cannot tell a view's call from the model's, and refuses every call while `agent-guard` is not running; without `approval-gate`, only read-only functions run. A held call waits up to `callTimeoutSeconds`, then answers "not approved in time" and never runs.
+- A page-only action belongs in the console, not through the door.
+- Do not call `mcp-apps::mcp` yourself; the `http` worker calls it with each request. Do not call `mcp-apps::on-config-change` or `mcp-apps::approval-resolved`.
 
 ## Functions
 

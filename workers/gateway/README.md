@@ -168,7 +168,7 @@ Claude subscription answers carry the weekly window (`7d`) and the overall statu
 
 ### Account privacy
 
-`gateway::accounts::list`, `gateway::usage::accounts` and `gateway::balance::explain` return available account emails only to the gateway worker, its views and console callers. Both `callers: "app"` and `appCaller` accept any caller whose name starts with `browser:`, so pages from other workers in the same console can read these emails too. Account emails stay out of events, logs, traces and stored history. The worker also keeps the proxy's file paths, raw account IDs and API keys out of function results and wide events. Each account has a label from the instance's `labels` setting or defaults to `<kind>-<first 6 of index>`. The `index` is the proxy's hash for the account. A vendor error keeps its type and message, with email addresses replaced by `[email]`.
+`gateway::accounts::list`, `gateway::usage::accounts` and `gateway::balance::explain` return available account emails only to the gateway worker and console callers, never through `mcp-apps`, where every call is an agent's. Both `callers: "app"` and `appCaller` accept any caller whose name starts with `browser:`, so pages from other workers in the same console can read these emails too. Account emails stay out of events, logs, traces and stored history. The worker also keeps the proxy's file paths, raw account IDs and API keys out of function results and wide events. Each account has a label from the instance's `labels` setting or defaults to `<kind>-<first 6 of index>`. The `index` is the proxy's hash for the account. A vendor error keeps its type and message, with email addresses replaced by `[email]`.
 
 ## Balancing
 

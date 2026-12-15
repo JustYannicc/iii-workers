@@ -81,6 +81,8 @@ export const KEY = "test-management-key-value";
 export const emailCallers = [
   { caller: "browser:models", seesEmail: true },
   { caller: "harness", seesEmail: false },
+  // Every call through the mcp-apps door is an agent's, a view's among them.
+  { caller: "mcp-apps", seesEmail: false },
   { caller: null, seesEmail: false },
 ] as const;
 

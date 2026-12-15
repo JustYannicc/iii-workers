@@ -5,7 +5,7 @@ import { VISIBILITIES } from "iii-effect";
 import type { Visibility } from "iii-effect";
 
 import type { ListedFunction } from "./engine.ts";
-import { isRecord } from "./offer.ts";
+import { isRecord, neverOffered } from "./offer.ts";
 import type { Offer, Offered } from "./offer.ts";
 
 const SERVER = /^mcp::(?<server>[a-z0-9][a-z0-9-]{0,23})$/u;
@@ -95,7 +95,11 @@ export const offerOfServer = (
       typeof mcp.tool === "string" &&
       mcp.server === server
     ) {
-      const tool = offered(server, mcp.tool, entry, ids);
+      const never = neverOffered(entry);
+      const tool =
+        never === undefined
+          ? offered(server, mcp.tool, entry, ids)
+          : `${entry.function_id}: never offered, ${never}`;
       const taken = typeof tool === "string" ? undefined : tools.get(tool.name);
       if (typeof tool === "string") {
         left.push(tool);

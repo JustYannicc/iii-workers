@@ -65,3 +65,44 @@ export const viewRead = (id: string) =>
       uri: Schema.String,
     }),
   });
+
+/**
+ * iii's approval-gate hook, called by the door as the agent harness calls it before an agent's
+ * call: the input is the harness's pre_call `HookInput` (approval-gate's `src/types.rs`), with the
+ * door's own session and call ids. It answers `continue`, `deny` with a reason, or `hold`, after
+ * writing the held call to its pending list.
+ */
+export const approvalGate = defineFunction({
+  description: "approval-gate's pre-call hook.",
+  id: "approval::gate",
+  input: Schema.Struct({
+    call: Schema.Struct({
+      arguments: Schema.Json,
+      function_id: Schema.String,
+      id: Schema.String,
+      implicit_namespace: Schema.String,
+      namespace: Schema.String,
+    }),
+    depth: Schema.Int,
+    point: Schema.Literal("pre_call"),
+    session_id: Schema.String,
+    turn_id: Schema.String,
+  }),
+  output: Schema.Struct({
+    decision: Schema.Literals(["continue", "deny", "hold"]),
+    reason: Schema.optionalKey(Schema.String),
+  }),
+});
+
+/** approval-gate's decision on a held call; the door denies its own held call it stopped waiting for. */
+export const approvalResolve = defineFunction({
+  description: "approval-gate's decision on a held call.",
+  id: "approval::resolve",
+  input: Schema.Struct({
+    decision: Schema.Literal("deny"),
+    function_call_id: Schema.String,
+    reason: Schema.String,
+    session_id: Schema.String,
+  }),
+  output: Schema.Struct({ resolved: Schema.Boolean }),
+});

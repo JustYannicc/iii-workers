@@ -1,17 +1,21 @@
 // The JSON-RPC methods of one app's MCP address: initialize, tools, resources. What the address
 // offers comes in as `offer`, read from the engine once per HTTP request by mcp.ts.
-import type { Duration } from "effect";
-import { Data, Effect } from "effect";
+import { Data, Effect, Option, Schema } from "effect";
 import { CallFailed, call, EvlogLogger, VIEW_MIME } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
+import { admit } from "./admit.ts";
+import type { Turn } from "./admit.ts";
 import { anyFunction, functionsInfo, INFO_BATCH, viewRead } from "./engine.ts";
 import type { FunctionInfo } from "./engine.ts";
+import type { HeldCalls } from "./held.ts";
 import { isRecord, viewsOf } from "./offer.ts";
 import type { Offer, Offered } from "./offer.ts";
 
 const EXTENSION = "io.modelcontextprotocol/ui";
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
+
+const decodeJson = Schema.decodeUnknownOption(Schema.Json);
 
 /** A JSON-RPC error the endpoint answers with. */
 class RpcError extends Data.TaggedError("RpcError")<{
@@ -99,8 +103,13 @@ const answer = (
   offer: Effect.Effect<Offer, CallFailed, IIIWorker>,
   method: string,
   params: Readonly<Record<string, unknown>>,
-  timeout: Duration.Duration
-): Effect.Effect<unknown, RpcError | CallFailed, IIIWorker | EvlogLogger> => {
+  turn: Turn
+): Effect.Effect<
+  unknown,
+  RpcError | CallFailed,
+  IIIWorker | EvlogLogger | HeldCalls
+> => {
+  const timeout = turn.timeouts.call;
   switch (method) {
     case "initialize": {
       const asked = params.protocolVersion;
@@ -160,7 +169,23 @@ const answer = (
           );
         }
         log.set({ door: { function: tool.id } });
-        return yield* call(anyFunction(tool.id), params.arguments ?? {}, {
+        const args = decodeJson(params.arguments ?? {});
+        if (Option.isNone(args)) {
+          return yield* Effect.fail(
+            new RpcError({
+              code: -32_602,
+              message: "Invalid params: arguments",
+            })
+          );
+        }
+        // Nobody at the door is proven, so every call is an agent's: agent-guard, then
+        // approval-gate, before it runs.
+        const refused = yield* admit(tool, args.value, turn);
+        if (refused !== undefined) {
+          log.set({ door: { refused } });
+          return { content: [{ text: refused, type: "text" }], isError: true };
+        }
+        return yield* call(anyFunction(tool.id), args.value, {
           timeout,
         }).pipe(
           Effect.map((output) =>
@@ -234,7 +259,7 @@ export const handle = (
   app: string,
   offer: Effect.Effect<Offer, CallFailed, IIIWorker>,
   message: unknown,
-  timeout: Duration.Duration
+  turn: Turn
 ) => {
   if (!isRecord(message) || typeof message.method !== "string") {
     return Effect.succeed({
@@ -248,7 +273,7 @@ export const handle = (
     return Effect.succeed(undefined);
   }
   const params = isRecord(message.params) ? message.params : {};
-  return answer(app, offer, method, params, timeout).pipe(
+  return answer(app, offer, method, params, turn).pipe(
     Effect.match({
       onFailure: (failure) => ({
         error:

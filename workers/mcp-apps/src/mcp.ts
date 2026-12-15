@@ -1,6 +1,8 @@
 // One app's MCP endpoint: stateless Streamable HTTP (a POST in, one JSON answer out). The app's
 // functions are read from the engine on every request, so a worker that comes or goes shows
 // without a restart; rpc.ts answers each JSON-RPC message.
+import { randomUUID } from "node:crypto";
+
 import { Config, Duration, Effect, Exit } from "effect";
 import {
   call,
@@ -12,6 +14,7 @@ import {
 
 import { mcp } from "./contracts.ts";
 import { functionsList } from "./engine.ts";
+import { SESSION_PREFIX } from "./held.ts";
 import { offerOfServer, serverOf } from "./mcp-client.ts";
 import { isRecord, offerOf } from "./offer.ts";
 import { handle } from "./rpc.ts";
@@ -57,9 +60,8 @@ export const mcpLive = implement(mcp, (request) =>
     const log = yield* EvlogLogger;
     const app = request.path_params.app ?? "";
     log.set({ door: { app } });
-    // An app's functions see the door as their caller, and a function its app alone may call
-    // (callers: "app") lets the door in. So the door answers the http worker only: another worker
-    // or `iii call` handing it a request would otherwise pass as a view.
+    // An app's functions see the door as their caller. So the door answers the http worker only:
+    // another worker or `iii call` handing it a request would otherwise relay through the door.
     const http = yield* httpWorker;
     const invoked = (yield* CurrentInvocation) !== undefined;
     if (!invoked || !(yield* callerIs((worker) => worker === http))) {
@@ -139,7 +141,14 @@ export const mcpLive = implement(mcp, (request) =>
         jsonrpc: "2.0",
       });
     }
-    const timeout = Duration.seconds(current.callTimeoutSeconds);
+    // The door's own session for the hooks, one per request: approval-gate keys a held call on it.
+    const turn = {
+      session: `${SESSION_PREFIX}${randomUUID()}`,
+      timeouts: {
+        call: Duration.seconds(current.callTimeoutSeconds),
+        hook: Duration.seconds(current.hookTimeoutSeconds),
+      },
+    };
     const messages: readonly unknown[] = Array.isArray(body) ? body : [body];
     if (messages.length === 0) {
       return reply(400, {
@@ -156,7 +165,7 @@ export const mcpLive = implement(mcp, (request) =>
       },
     });
     const answers = (yield* Effect.all(
-      messages.map((message) => handle(app, offer, message, timeout)),
+      messages.map((message) => handle(app, offer, message, turn)),
       // JSON-RPC lets a batch be answered in any order; its answers keep the batch's order.
       { concurrency: 4 }
     )).filter((answered) => answered !== undefined);

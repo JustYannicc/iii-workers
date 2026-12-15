@@ -159,7 +159,7 @@ export const shout = defineFunction({
   input: Message,
   output: Message,
   visibility: ["app"], // MCP hosts hide it from the model; it refuses nobody
-  callers: "app", // serve refuses every caller but greeter itself, its page and its views
+  callers: "any", // its view calls it through mcp-apps, where every call is an agent's
   readOnly: true, // optional here: views may call ["app"] functions either way; MCP hosts see the hint
 });
 ```
@@ -208,6 +208,7 @@ Function metadata the engine stores and lists (`engine::functions::list`), a con
 | `ui` | a function with a view, or with `visibility` | `{ resourceUri: "ui://<worker>/<view>.html", visibility }`, the shape of MCP Apps' `_meta.ui` on a tool, so it passes on untouched. Without a view, `{ visibility }` alone. `visibility` defaults to `["model", "app"]`. |
 | `ui_read` | a function with a view | The function that hands out the view: `<worker>::ui-read`. |
 | `read_only` | a function with `readOnly: true` | `true`. Doors pass it on as MCP's `readOnlyHint`. |
+| `callers` | a function with `callers` | `"app"` or `"any"`. `mcp-apps` never offers a `callers: "app"` function. |
 | `returns_credential` | a function with `returnsCredential` | Who its answer's credential is for. No agent may call it: `pnpm check:worker` holds it to agent-guard's default deny list and to a `!` rule in its worker's `iii-permissions.yaml`. |
 | `approved_by` | a backend's write with `approvedBy` | The hub function that asks the person for it, so a listing of the engine's functions tells a write asked at its hub from one that skips the person. |
 
@@ -217,13 +218,13 @@ Function metadata the engine stores and lists (`engine::functions::list`), a con
 
 ### What a view may call
 
-MCP hosts let a view call only the MCP server that showed it. [`mcp-apps`](../../workers/mcp-apps) gives each app its own address, so a view reaches only its own app's functions that have `ui` metadata. Of those, until rules decide per call:
+MCP hosts let a view call only the MCP server that showed it. [`mcp-apps`](../../workers/mcp-apps) gives each app its own address, so a view reaches only its own app's functions that have `ui` metadata, and never one that is `callers: "app"`, `returnsCredential`, `private` or `internal`. Of the rest, until rules decide per call:
 
-- **view-only functions** (`visibility: ["app"]`) run;
-- **read-only functions** (`readOnly: true`) run;
+- **view-only functions** (`visibility: ["app"]`) are offered to views;
+- **read-only functions** (`readOnly: true`) are offered to views;
 - **anything else** is offered to the model alone, and MCP hosts that follow the standard refuse it to a view.
 
-The door cannot tell a view's call from the model's: an MCP host forwards both the same way. So a view-only function must do nothing an agent of the same app could not be allowed to do, and the third rule holds only in MCP hosts that enforce it (T3 Code does; the reference host does not). Each call is an ordinary engine call, so `serve`'s checks apply to it as to any other.
+The door cannot tell a view's call from the model's: an MCP host forwards both the same way, and nobody at the door is proven. So the door treats every call as an agent's: before it runs, it asks `agent-guard` and then `approval-gate`, as the agent harness does, and a write waits for a person there. A view-only function is therefore one an agent may call, and says `callers: "any"`. The third rule holds only in MCP hosts that enforce it (T3 Code does; the reference host does not). Each call is an ordinary engine call, so `serve`'s checks apply to it as to any other.
 
 ### Who may call it
 
@@ -231,20 +232,20 @@ The door cannot tell a view's call from the model's: an MCP host forwards both t
 
 | A function marked | the worker itself | another worker | its page in iii's console (`browser:<id>`) | its views, through `mcp-apps` | `iii call` (`iii-cli:call`) |
 | --- | --- | --- | --- | --- | --- |
-| nothing, or `visibility: ["app"]` | runs | runs | runs | runs, when the door offers it | runs |
+| nothing, or `visibility: ["app"]` | runs | runs | runs | runs when the door offers it, `agent-guard` and `approval-gate` allow | runs |
 | `internal: true` | runs | runs | runs | not offered by the door | runs |
-| `callers: "app"` | runs | refused (`denied`) | runs | runs | refused (`denied`) |
+| `callers: "app"` | runs | refused (`denied`) | runs | not offered by the door; `mcp-apps` calling it is refused (`denied`) | refused (`denied`) |
 | `private: true` | runs | refused (`FORBIDDEN`) | refused (`FORBIDDEN`) | not offered by the door | refused (`FORBIDDEN`) |
 
 An agent's session was not part of that run: iii's `harness` worker makes the calls a session asks for, so the session is another worker here, refused by `callers: "app"` and `private`. `callers: "any"` says on purpose that any worker may call a function; `pnpm check:worker` asks every function marked `visibility: ["app"]` (and not `private`) to say one or the other.
 
-`callers: "app"` lets in the worker, any `browser:` connection and `mcp-apps`, and refuses everyone else, including a call the engine names no caller for. Where that stops:
+`callers: "app"` lets in the worker and any `browser:` connection, and refuses everyone else, `mcp-apps` included, and a call the engine names no caller for. Where that stops:
 
-- **The door.** A view reaches the function through `mcp-apps`, and so does anyone else who reaches the app's address there: an MCP host's model, in a host that does not enforce `visibility` (the reference host forwards every call), and any HTTP client, a worker included, since the door has no sign-in. The door answers only iii's http worker (`MCP_APPS_HTTP_WORKER`), so no worker can relay through it by calling `mcp-apps::mcp`; over HTTP any client, a worker included, passes as a view. A function marked `callers: "app"` must still do nothing an MCP client of the app could not be allowed to do.
+- **The door.** Nothing at `mcp-apps` proves a person: a view's call arrives as the model's does, and any HTTP client that reaches the address, a worker included, passes too, since the door has no sign-in. So the door never offers a `callers: "app"` function, and every call it does run is an agent's: `agent-guard` and `approval-gate` decide it first. A person acts on a page-only function in the console, which calls over the worker port.
 - **The console.** Every page in a console tab calls under the tab's one `browser:` name, so another worker's page passes too, and nothing reserves `browser:` names: a connection that names itself so passes. The engine refuses a second connection under the name of a worker that is running, so another worker cannot pass as this one while it runs.
-- **The names.** The door is `mcp-apps` and the worker is the name the engine knows it by (`III_WORKER_NAME` when set). A door run under another name is refused, and so is a call another worker delivers on the worker's behalf (an observer's activation, a cron tick, a route, a queue's consumer), whose caller is that worker: do not mark such a target `callers: "app"`.
+- **The names.** The worker is the name the engine knows it by (`III_WORKER_NAME` when set). A call another worker delivers on the worker's behalf (an observer's activation, a cron tick, a route, a queue's consumer), whose caller is that worker: do not mark such a target `callers: "app"`.
 
-So it keeps other workers and agents' sessions out, not a worker that sets out to pose as the console or anyone who can reach the door. The engine has no marking that admits a worker's own page and keeps other workers out; [docs/upstream.md](../../docs/upstream.md) records it.
+So it keeps other workers, agents' sessions and the door out, not a worker that sets out to pose as the console. The engine has no marking that admits a worker's own page and keeps other workers out; [docs/upstream.md](../../docs/upstream.md) records it.
 
 `callerIs(allowed)` is the check itself, for a handler that decides by caller in its own way (connect's pages answer only the `http` worker, and so does `mcp-apps`); `appCaller(worker)` is the test `callers: "app"` uses.
 
@@ -341,7 +342,7 @@ Today a worker opts in with `guard()`. A later, announced change makes the guard
 2. Make sure its callers have a kind in the rules' `callerKinds` setting: a caller name no line matches is `unknown`, and `unknown` and `agent` calls are held when no rule answers.
 3. Expect its functions to refuse while `rules` is not running, except those listed in `runWhenRulesAway`.
 
-The package's own `<worker>::on-config-change` is unguarded: it only re-reads the worker's own settings. So is `<worker>::ui-read`: it hands out the worker's view files, which are public by design (see [Views](#views)), and a view that needed the rules to open would fail while they are away. A function with a view asks the rules like any other, and so does every function a view calls. `mcp-apps::mcp` is unguarded too: it forwards an MCP host's requests, and each function it calls asks the rules itself, with `mcp-apps::mcp` as the calling function, which the rules' default `callerKinds` count as an agent.
+The package's own `<worker>::on-config-change` is unguarded: it only re-reads the worker's own settings. So is `<worker>::ui-read`: it hands out the worker's view files, which are public by design (see [Views](#views)), and a view that needed the rules to open would fail while they are away. A function with a view asks the rules like any other, and so does every function a view calls. `mcp-apps::mcp` is unguarded too: it forwards an MCP host's requests, asking `agent-guard` and `approval-gate` before each tool call as the agent harness does, and each function it calls asks the rules itself, with `mcp-apps::mcp` as the calling function, which the rules' default `callerKinds` count as an agent.
 
 ## Testing
 

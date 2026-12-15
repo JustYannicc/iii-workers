@@ -100,35 +100,17 @@ test("shout puts the message in capitals for the view, through mcp-apps", async 
   assert.deepEqual(result.success, { message: "HELLO, ADA" });
 });
 
-test("shout answers the worker's page in iii's console, which connects as browser:", async () => {
-  const { result } = await run(call(shout, { message: "hi" }), "Hello", {
-    worker: "browser:4d58c11a",
-  });
-  assert.ok(result._tag === "Success");
-});
-
-/** shout called by `caller`, or with no caller named: refused as `denied`, the refusal on its event. */
-const refusedShout = async (caller?: { readonly worker: string }) => {
-  const { events, result } = await run(
-    call(shout, { message: "hi" }),
-    "Hello",
-    caller
+test("shout refuses nobody: its view's calls through mcp-apps are an agent's (callers: \"any\")", async () => {
+  const workers = ["browser:4d58c11a", "harness", "iii-cli:call"];
+  const answers = await Promise.all(
+    workers.map(
+      async (worker) =>
+        await run(call(shout, { message: "hi" }), "Hello", { worker })
+    )
   );
-  assert.ok(result._tag === "Failure");
-  assert.equal(result.failure._tag, "CallFailed");
-  assert.equal(result.failure.code, "denied");
-  assert.match(result.failure.message, /callers: "app"/u);
-  assert.deepEqual(events[0]?.callers, {
-    refused: caller?.worker ?? "unnamed",
-  });
-};
-
-test("shout refuses another worker, such as an agent's harness", async () => {
-  await refusedShout({ worker: "harness" });
-});
-
-test("shout refuses a call the engine names no caller for", async () => {
-  await refusedShout();
+  for (const [index, { result }] of answers.entries()) {
+    assert.ok(result._tag === "Success", workers[index]);
+  }
 });
 
 test("the worker hands out greet's view, which calls greeter::shout", async () => {

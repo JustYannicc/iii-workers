@@ -55,10 +55,12 @@ export const shout = defineFunction({
   id: "greeter::shout",
   input: Message,
   output: Message,
-  // Only the app calls it: the worker, its page and its views. serve refuses every other caller.
-  callers: "app",
+  // Its view calls it through mcp-apps, where every call is an agent's: it refuses no caller, said
+  // on purpose. A function only the worker and its console page call says callers: "app", and the
+  // door never offers it.
+  callers: "any",
   readOnly: true,
-  // MCP hosts hide it from the model. A listing hint only: callers is what refuses.
+  // MCP hosts hide it from the model. A listing hint only: it refuses nobody.
   visibility: ["app"],
 });
 

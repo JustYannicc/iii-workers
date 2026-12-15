@@ -116,7 +116,7 @@ export const Account = Schema.Struct({
   email: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "The account email, returned only to the gateway worker, its console page and its views.",
+        "The account email, returned only to the gateway worker and its console page.",
     })
   ),
   enabled: Schema.Boolean,
