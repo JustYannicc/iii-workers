@@ -119,17 +119,23 @@ export const DEFAULT_DENY: readonly string[] = [
   "messages-*::delete",
   "messages-*::edit",
   "messages-*::events::*",
+  "messages-*::forward",
   "messages-*::get",
   "messages-*::list",
+  "messages-*::locations::*",
   "messages-*::people::*",
   "messages-*::pin",
   "messages-*::polls::*",
   "messages-*::profile::*",
   "messages-*::react",
+  "messages-*::report",
   "messages-*::search",
   "messages-*::send",
   "messages-*::stories::*",
   "messages-*::typing",
+  // A backend's sign-in steps, which connect drives for a network its bridge keeps: a step's
+  // input can hold a phone number or a code, so only connect calls them.
+  "messages-*::sign-in::*",
   // How a backend hands the hub what its network sent: only backends call it.
   "messages::backends::deliver",
   // A feed token opens a person's books: it is minted for that person, shown to them once.

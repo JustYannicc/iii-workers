@@ -1,0 +1,197 @@
+// What one of the bridge's login steps is as connect draws it: a QR code or a code to type, with
+// when it stops working; up to four fields to ask; or the end of the sign-in, in plain words, for
+// a step connect cannot draw (a browser's cookies, a webview, an emoji to compare) or a field the
+// network's module refuses. Pure: the sign-in remembers what is shown and asked, and sign-in.ts
+// talks to the bridge.
+import type { StepAnswer } from "connect/worker-steps";
+import type { Fiber } from "effect";
+import type { BackendUnavailable, Refused } from "messages/backend";
+
+import type { Step } from "./bridges.ts";
+import type { Bridge } from "./environment.ts";
+import type { AskKind, Network } from "./networks/network.ts";
+
+export type Answer = typeof StepAnswer.Type;
+export type Failed = BackendUnavailable | Refused;
+
+/** The most a refusal says, as connect takes it. */
+export const MOST_WHY = 300;
+/** The most a label says, as connect takes it. */
+const MOST_LABEL = 200;
+/** The most fields connect asks at once. */
+const MOST_ASKED = 4;
+
+/** A sign-in in progress, as this worker keeps it while the worker runs. */
+export interface SignIn {
+  readonly account: string;
+  /** connect's row: the service of the network it signs in. */
+  readonly service: string;
+  readonly startedAt: number;
+  bridge: Bridge | undefined;
+  step: Step | undefined;
+  /** For each field asked now, by connect's name: the bridge's field id, and its choices if any. */
+  fields: Map<
+    string,
+    { readonly id: string; readonly choices?: readonly string[] }
+  >;
+  shown: Answer | undefined;
+  codes: number;
+  waiting: Fiber.Fiber<Step, Failed> | undefined;
+}
+
+/** What a step comes to: something connect draws, or the end of the sign-in, and why. */
+export type Shown = { readonly answer: Answer } | { readonly end: string };
+
+export const refused = (why: string): Answer => ({
+  refused: { why: why.slice(0, MOST_WHY) },
+});
+
+/** A bridge's field name as connect takes it: lowercase letters, digits and dashes. */
+const slugOf = (id: string) =>
+  id
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9-]+/gu, "-")
+    .replace(/^-+/u, "")
+    .slice(0, 32) || "answer";
+
+/**
+ * How connect asks for a bridgev2 field, by its type: a password, and a token (a credential too,
+ * such as a Discord token), never shown again; a phone number and a code with their own keyboards;
+ * anything else, a choice included, as text. A network's module may say otherwise for a field.
+ */
+const KINDS = new Map<string, AskKind>([
+  ["2fa_code", "code"],
+  ["password", "password"],
+  ["phone_number", "phone"],
+  ["token", "password"],
+]);
+
+const expiry = (seconds: number) =>
+  new Date(Date.now() + seconds * 1000).toISOString();
+
+const display = (
+  id: string,
+  sign: SignIn,
+  next: Step,
+  network: Network
+): Shown => {
+  const data = next.display_and_wait?.data ?? "";
+  const kind = next.display_and_wait?.type;
+  if (kind === "qr" && data !== "") {
+    sign.codes += 1;
+    const lasts = sign.codes === 1 ? network.lasts.first : network.lasts.next;
+    sign.shown = {
+      data,
+      expires_at: expiry(lasts),
+      show: "qr",
+      sign_in_id: id,
+    };
+    return { answer: sign.shown };
+  }
+  if (kind === "code" && data !== "") {
+    sign.shown = {
+      code: data,
+      expires_at: expiry(network.lasts.code),
+      show: "code",
+      sign_in_id: id,
+    };
+    return { answer: sign.shown };
+  }
+  return {
+    end: `${network.label} wants the person to confirm in a way this page cannot show; sign in again with a QR code or a code`,
+  };
+};
+
+/**
+ * Fields to ask. A choice (bridgev2's `select`) is asked as text, its choices named in the label,
+ * since connect's asked fields have no kind for a choice; an answer that is none of them is asked
+ * again.
+ */
+const input = (
+  id: string,
+  sign: SignIn,
+  next: Step,
+  network: Network
+): Shown => {
+  const fields = next.user_input?.fields ?? [];
+  if (fields.length === 0 || fields.length > MOST_ASKED) {
+    return {
+      end: `${network.label} asks for more than this page can ask at once`,
+    };
+  }
+  for (const field of fields) {
+    const why = network.refuseField(field);
+    if (why !== undefined) {
+      return { end: why };
+    }
+  }
+  const ask = fields.map((field) => {
+    const name = slugOf(field.id);
+    const own = network.fields[field.id];
+    const label = own?.label ?? field.name ?? field.id;
+    const choices = field.type === "select" ? field.options : undefined;
+    sign.fields.set(
+      name,
+      choices === undefined ? { id: field.id } : { choices, id: field.id }
+    );
+    return {
+      kind:
+        choices === undefined
+          ? (own?.kind ?? KINDS.get(field.type) ?? "text")
+          : "text",
+      label: (choices === undefined
+        ? label
+        : `${label}: one of ${choices.join(", ")}`
+      ).slice(0, MOST_LABEL),
+      name,
+    };
+  });
+  return { answer: { ask, sign_in_id: id } };
+};
+
+/** The bridge's step as connect draws it, or the end of the sign-in; the sign-in remembers it. */
+export const shownFor = (
+  id: string,
+  sign: SignIn,
+  next: Step,
+  network: Network
+): Shown => {
+  sign.step = next;
+  sign.fields = new Map();
+  if (next.type === "display_and_wait") {
+    return display(id, sign, next, network);
+  }
+  if (next.type === "user_input") {
+    return input(id, sign, next, network);
+  }
+  if (next.type === "cookies" && network.browserSignIn !== undefined) {
+    // The seam for a browser sign-in: connect's `{ browser: { site, account } }` and
+    // web-sessions' hand-over of the cookies to the bridge, neither of which exists yet.
+    return {
+      end: `${network.label} signs in in a browser, which this page cannot hand to its bridge yet`,
+    };
+  }
+  return {
+    end: `${network.label} signs in with a browser here, which this page does not carry`,
+  };
+};
+
+/** The answers to the fields asked now, by the bridge's ids; none while one is missing or no choice. */
+export const answersFor = (
+  sign: SignIn,
+  given: Readonly<Record<string, string>>
+): Readonly<Record<string, string>> | undefined => {
+  const answers: Record<string, string> = {};
+  for (const [name, field] of sign.fields) {
+    const value = given[name];
+    if (
+      value === undefined ||
+      value === "" ||
+      (field.choices !== undefined && !field.choices.includes(value))
+    ) {
+      return;
+    }
+    answers[field.id] = value;
+  }
+  return answers;
+};

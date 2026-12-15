@@ -1,0 +1,248 @@
+import { Effect, Option, Schema } from "effect";
+import type { Account, Chat, Message, Person } from "messages/backend";
+
+import { loginsOf } from "./bridges.ts";
+import type { BridgeLogin } from "./bridges.ts";
+// The messages model on Matrix: an account is a bridge's login, named `<network>:<login id>`; a
+// chat is a portal room, whose bridge info state event (`m.bridge`, or `uk.half-shot.bridge` from
+// older bridges) says which network it belongs to and, where the bridge splits portals per login,
+// which login holds it. A room without bridge info (the bridge bot's management room, any other
+// room the account is in) is not a chat of any network, and is left out.
+import type { Building } from "./building.ts";
+import type { Bridge } from "./environment.ts";
+import { Machine } from "./machine.ts";
+import type { Joined, RoomEvent } from "./matrix.ts";
+import { networkOf } from "./networks/index.ts";
+
+const BRIDGE_INFO = new Set(["m.bridge", "uk.half-shot.bridge"]);
+/** How many participants a chat lists; participant_count says how many in all. */
+const MOST_LISTED = 10;
+
+/** The account id of a bridge's login. */
+export const accountId = (network: string, login: string) =>
+  `${network}:${login}`;
+
+/** The network and login of an account id, or none. */
+export const accountParts = (id: string) => {
+  const at = id.indexOf(":");
+  return at <= 0
+    ? undefined
+    : { login: id.slice(at + 1), network: id.slice(0, at) };
+};
+
+/** A bridge state in the model's words: BRIDGE_STATE events of bridgev2. */
+const statusOf = (state: string | undefined): Account["status"] => {
+  if (state === "CONNECTED") {
+    return "connected";
+  }
+  if (
+    state === "CONNECTING" ||
+    state === "BACKFILLING" ||
+    state === "TRANSIENT_DISCONNECT" ||
+    state === undefined
+  ) {
+    return "connecting";
+  }
+  if (state === "BAD_CREDENTIALS" || state === "LOGGED_OUT") {
+    return "needs_person";
+  }
+  return "disconnected";
+};
+
+/** Each bridge's logins; a bridge that does not answer is left out, and said in `unanswered`. */
+export const everyLogin = Effect.gen(function* listing() {
+  const { bridges } = yield* Machine;
+  const read = yield* Effect.forEach(
+    bridges,
+    (bridge) =>
+      loginsOf(bridge).pipe(
+        Effect.map((logins) => ({ bridge, logins })),
+        Effect.result
+      ),
+    { concurrency: "unbounded" }
+  );
+  const answered: {
+    readonly bridge: Bridge;
+    readonly logins: readonly BridgeLogin[];
+  }[] = [];
+  const unanswered: string[] = [];
+  for (const [index, each] of read.entries()) {
+    if (each._tag === "Success") {
+      answered.push(each.success);
+    } else {
+      unanswered.push(bridges[index]?.network ?? "a bridge");
+    }
+  }
+  return { answered, unanswered };
+});
+
+/** A login as an account of the model. */
+export const accountOf = (network: string, login: BridgeLogin): Account => {
+  const status = statusOf(login.state?.state_event);
+  const reason = login.state?.reason;
+  const account: Building<Account> = {
+    backend: "bridges",
+    id: accountId(network, login.id),
+    network: networkName(network),
+    status,
+  };
+  if (status !== "connected" && reason !== undefined) {
+    account.note = `the ${network} bridge says ${reason}`;
+  }
+  return account;
+};
+
+/** A network's name as people know it. */
+export const networkName = (network: string) => networkOf(network).label;
+
+const Info = Schema.Struct({
+  channel: Schema.optionalKey(
+    Schema.Struct({ "fi.mau.receiver": Schema.optionalKey(Schema.String) })
+  ),
+  "com.beeper.room_type": Schema.optionalKey(Schema.String),
+  protocol: Schema.Struct({ id: Schema.String }),
+});
+
+/** What a portal room's bridge info says: its network, the login holding it, and whether it is direct. */
+export const portalInfo = (state: readonly RoomEvent[]) => {
+  const info = state
+    .flatMap((each) =>
+      BRIDGE_INFO.has(each.type)
+        ? [Schema.decodeUnknownOption(Info)(each.content)]
+        : []
+    )
+    .find(Option.isSome);
+  return info === undefined
+    ? undefined
+    : {
+        direct: info.value["com.beeper.room_type"] === "dm",
+        network: info.value.protocol.id,
+        receiver: info.value.channel?.["fi.mau.receiver"],
+      };
+};
+export type PortalInfo = NonNullable<ReturnType<typeof portalInfo>>;
+
+/** The account holding a portal: its receiver, else the network's first login. */
+export const accountOfPortal = (
+  info: PortalInfo,
+  logins: ReadonlyMap<string, readonly BridgeLogin[]>
+) =>
+  accountId(
+    info.network,
+    info.receiver ?? logins.get(info.network)?.[0]?.id ?? "none"
+  );
+
+const Member = Schema.Struct({
+  displayname: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  membership: Schema.optionalKey(Schema.String),
+});
+const RoomName = Schema.Struct({ name: Schema.optionalKey(Schema.String) });
+
+/** A member event's name and membership, as far as they are there. */
+const memberOf = (each: RoomEvent) =>
+  Option.getOrElse(Schema.decodeUnknownOption(Member)(each.content), () => ({
+    displayname: undefined,
+    membership: undefined,
+  }));
+
+/** Members' names, by their Matrix ids, from member state events. */
+export const namesOf = (state: readonly RoomEvent[]) => {
+  const names = new Map<string, string>();
+  for (const each of state) {
+    const name = memberOf(each).displayname ?? undefined;
+    if (
+      each.type === "m.room.member" &&
+      each.state_key !== undefined &&
+      name !== undefined &&
+      name !== ""
+    ) {
+      names.set(each.state_key, name);
+    }
+  }
+  return names;
+};
+
+/** Who counts as the account's owner in a chat: the worker's user, and the login's own ghost. */
+export const selfOf = (user: string, account: string) => {
+  const parts = accountParts(account);
+  const ghost =
+    parts === undefined
+      ? undefined
+      : `@${networkOf(parts.network).ghost(parts.login)}:`;
+  return (sender: string) =>
+    sender === user || (ghost !== undefined && sender.startsWith(ghost));
+};
+
+/** A person by their Matrix id, named where the room says. */
+export const personOf = (
+  id: string,
+  names: ReadonlyMap<string, string>,
+  self: (sender: string) => boolean
+): Person => {
+  const person: Building<Person> = { id };
+  const name = names.get(id);
+  if (name !== undefined) {
+    person.name = name;
+  }
+  if (self(id)) {
+    person.is_self = true;
+  }
+  return person;
+};
+
+/** A portal room as a chat of the model. */
+export const chatOf = (room: {
+  readonly id: string;
+  readonly info: PortalInfo;
+  readonly account: string;
+  readonly joined: Joined;
+  readonly bot: (id: string) => boolean;
+  readonly self: (sender: string) => boolean;
+  readonly last: Message | undefined;
+}): Chat => {
+  const state = room.joined.state?.events ?? [];
+  const names = namesOf(state);
+  const members = state
+    .filter(
+      (each) =>
+        each.type === "m.room.member" &&
+        memberOf(each).membership === "join" &&
+        each.state_key !== undefined &&
+        !room.bot(each.state_key)
+    )
+    .flatMap((each) => (each.state_key === undefined ? [] : [each.state_key]));
+  const heroes = room.joined.summary?.["m.heroes"] ?? [];
+  const listed = [...new Set([...members, ...heroes])]
+    .filter((each) => !room.bot(each))
+    .slice(0, MOST_LISTED);
+  const joined =
+    room.joined.summary?.["m.joined_member_count"] ?? listed.length;
+  const named = state.find((each) => each.type === "m.room.name");
+  const others = listed.filter((each) => !room.self(each));
+  const roomName =
+    named === undefined
+      ? undefined
+      : Option.getOrUndefined(
+          Schema.decodeUnknownOption(RoomName)(named.content)
+        )?.name;
+  const title =
+    (roomName === "" ? undefined : roomName) ??
+    others.map((each) => names.get(each) ?? each).join(", ");
+  const kind = room.info.direct || joined <= 3 ? "direct" : "group";
+  const chat: Building<Chat> = {
+    account: room.account,
+    id: room.id,
+    kind,
+    network: networkName(room.info.network),
+    // The bridge bot is a member of every portal; nobody in the chat sees it.
+    participant_count: Math.max(listed.length, joined - 1),
+    participants: listed.map((each) => personOf(each, names, room.self)),
+    title: title === "" ? networkName(room.info.network) : title,
+    unread_count: room.joined.unread_notifications?.notification_count ?? 0,
+  };
+  if (room.last !== undefined) {
+    chat.last_message = room.last;
+    chat.last_activity = room.last.sent_at;
+  }
+  return chat;
+};
