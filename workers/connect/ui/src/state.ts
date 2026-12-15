@@ -33,6 +33,7 @@ import {
   removeInput,
   removeService,
   renameAccount,
+  keepClientSecretFn,
   setClient,
   setDefaultAccount,
   setInput,
@@ -330,9 +331,9 @@ const forSuite = <A, E, R>(
   });
 
 /**
- * The OAuth app a suite needs, given on the page. The secret comes only as the reference the
- * console's secrets field made (`secret://NAME`): the value went from that field to iii's secrets
- * worker and never reaches the page's calls, connect's answers or its logs.
+ * The OAuth app a suite needs, given on the page. The secret is the value as pasted into a masked
+ * field: it goes once to connect::clients::keep-secret, which is observed by nobody and answers
+ * only where connect kept it, and is never shown again.
  */
 export interface AppGiven {
   readonly suite: SuiteRow;
@@ -342,21 +343,41 @@ export interface AppGiven {
 }
 
 /** Gives connect a suite's OAuth app (connect::clients::set). */
+/** Hands connect an app's client secret, which it keeps; answers only where it is kept. */
+const keepSecret = (service: string, secret: string, site?: string) =>
+  call(
+    keepClientSecretFn,
+    site === undefined ? { secret, service } : { secret, service, site },
+    { timeout: WRITE_TIMEOUT }
+  );
+
 export const saveApp = consoleRuntime.fn<AppGiven>()(
   ({ clientId, secret, site, suite }) => {
     const app: Mutable<typeof setClient.input.Type> = {
       client_id: clientId,
       service: suite.id,
     };
-    if (secret !== undefined) {
-      app.client_secret = secret;
-    }
     if (site !== undefined) {
       app.site = site;
     }
+    // The secret goes to connect first, which keeps it and answers only where; the app is then
+    // set with that reference. The page never holds a reference it made up.
+    const kept: Effect.Effect<
+      typeof setClient.input.Type,
+      Effect.Error<ReturnType<typeof keepSecret>>,
+      Effect.Services<ReturnType<typeof keepSecret>>
+    > = secret === undefined
+      ? Effect.succeed(app)
+      : keepSecret(suite.id, secret, site).pipe(
+          Effect.map(({ client_secret }) => ({ ...app, client_secret }))
+        );
     return forSuite(
       suite,
-      call(setClient, app, { timeout: WRITE_TIMEOUT }),
+      kept.pipe(
+        Effect.flatMap((given) =>
+          call(setClient, given, { timeout: WRITE_TIMEOUT })
+        )
+      ),
       `${suite.name} has its app. Connect an account now.`
     );
   },

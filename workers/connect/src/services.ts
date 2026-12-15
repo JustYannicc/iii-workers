@@ -2,7 +2,7 @@
 // whoever runs the engine gives connect an app for a suite that cannot register one itself.
 import { isIP } from "node:net";
 
-import { Effect, Option } from "effect";
+import { Effect, Option, Redacted } from "effect";
 import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -21,7 +21,7 @@ import {
 } from "./accounts.ts";
 import { isNearName, safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
-import { keepClientSecret } from "./client-secrets.ts";
+import { clientSecretName, keepClientSecret } from "./client-secrets.ts";
 import { whyNotConnecting } from "./connecting.ts";
 import {
   isOAuth,
@@ -29,6 +29,7 @@ import {
   listServices,
   registerService,
   ServiceRejected,
+  keepClientSecretFn,
   setClient,
   MOST_KEY_FIELDS,
 } from "./contracts.ts";
@@ -36,6 +37,7 @@ import type { KeyField, Service } from "./contracts.ts";
 import { classOf, groupsIn } from "./discovered-bounds.ts";
 import { whyNotInputs } from "./inputs.ts";
 import { whyNotKept } from "./kept-declared.ts";
+import { bindClientSecret, bindings } from "./key-bindings-store.ts";
 import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
 import { Operator } from "./operator.ts";
@@ -753,30 +755,41 @@ export const listClientsLive = implement(listClients, () =>
   })
 );
 
+/**
+ * The app a call is about: the suite, and its service at the site given when its apps belong to
+ * one site, refused when that site is not one of the service's or the service takes no app.
+ */
+const appAt = Effect.fnUntraced(function* appAt(input: {
+  readonly service: string;
+  readonly site?: string;
+}) {
+  const found = yield* findSuite(input.service);
+  if (found.service.site !== undefined) {
+    const site = input.site?.toLowerCase();
+    if (
+      site === undefined ||
+      !isSite(found.service, site, placeOf(yield* publicUrl))
+    ) {
+      return yield* new ServiceRejected({
+        reason: `${suiteName(found.service)}'s apps belong to one site: give the site this one was registered at`,
+      });
+    }
+  }
+  // The app belongs to the issuer it was registered with, at its site.
+  const service = atSite(found.service, input.site?.toLowerCase());
+  if (!isOAuth(service)) {
+    return yield* new ServiceRejected({
+      reason: `${suiteName(service)} takes a key; it has no OAuth app`,
+    });
+  }
+  return { service, suite: found.suite };
+});
+
 export const setClientLive = implement(setClient, (input) =>
   Effect.gen(function* setClientHandler() {
     const log = yield* EvlogLogger;
-    const found = yield* findSuite(input.service);
-    const { suite } = found;
+    const { service, suite } = yield* appAt(input);
     log.set({ connect: { suite } });
-    if (found.service.site !== undefined) {
-      const site = input.site?.toLowerCase();
-      if (
-        site === undefined ||
-        !isSite(found.service, site, placeOf(yield* publicUrl))
-      ) {
-        return yield* new ServiceRejected({
-          reason: `${suiteName(found.service)}'s apps belong to one site: give the site this one was registered at`,
-        });
-      }
-    }
-    // The app belongs to the issuer it was registered with, at its site.
-    const service = atSite(found.service, input.site?.toLowerCase());
-    if (!isOAuth(service)) {
-      return yield* new ServiceRejected({
-        reason: `${suiteName(service)} takes a key; it has no OAuth app`,
-      });
-    }
     if (input.client_secret !== undefined) {
       const name = keyName(input.client_secret);
       if (name === undefined) {
@@ -813,5 +826,32 @@ export const setClientLive = implement(setClient, (input) =>
       return yield* new ServiceRejected({ reason: `${suite} has no services` });
     }
     return state;
+  })
+);
+
+export const keepClientSecretLive = implement(keepClientSecretFn, (input) =>
+  Effect.gen(function* keepClientSecretHandler() {
+    const log = yield* EvlogLogger;
+    const { service, suite } = yield* appAt(input);
+    log.set({ connect: { suite } });
+    // A name of its own each time, bound to this app and where it signs in before it holds
+    // anything: no other app, address or key ever reads it.
+    const name = `${clientSecretName(suite)}_${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const bound = yield* bindClientSecret(name, suite, signsInAt(service.auth));
+    if (!bound) {
+      return yield* new ServiceRejected({
+        reason: "The client secret could not be kept. Try again in a moment.",
+      });
+    }
+    const written = yield* (yield* TokenStore)
+      .write(name, Redacted.make(input.secret), Option.none())
+      .pipe(Effect.orElseSucceed(() => false));
+    if (!written) {
+      yield* bindings.remove(name).pipe(Effect.ignore);
+      return yield* new ServiceRejected({
+        reason: "The client secret could not be kept. Try again in a moment.",
+      });
+    }
+    return { client_secret: `secret://${name}` };
   })
 );
