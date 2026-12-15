@@ -397,17 +397,29 @@ export const homePage = (
   );
 };
 
+/** What the connected page says of keeping the sign-in going, by how it is kept. */
+const renewal = (account: Account, renews: boolean) => {
+  if (account.secret !== undefined) {
+    return "";
+  }
+  return renews
+    ? "It renews by itself. "
+    : "When it stops working, sign in again here. ";
+};
+
 export const connectedPage = (
   base: string,
   serviceName: string,
   account: Account,
   /** Services that were asked for but not granted. */
-  withheld: readonly string[] = []
+  withheld: readonly string[] = [],
+  /** Whether connect renews the sign-in: false for one by code, which the person makes again. */
+  renews = true
 ): PageResponse =>
   page(
     200,
     `${serviceName} is connected`,
-    `<h1>${escape(serviceName)} is connected</h1><p>${account.secret === undefined ? "Signed in" : "Linked"} as ${escape(account.identity.name)} and saved as <code>${escape(account.account)}</code>.${account.default ? ` It is the default ${escape(serviceName)} account.` : ` Say "${escape(account.account)}" when you mean this account.`}</p>${withheld.length === 0 ? "" : `<p class="note">${escape(withheld.join(" and "))} ${withheld.length === 1 ? "was" : "were"} not turned on: the access ${withheld.length === 1 ? "it needs" : "they need"} was not given. Turn ${withheld.length === 1 ? "it" : "them"} on from the accounts page when you want.</p>`}<p class="muted">${account.secret === undefined ? "It renews by itself. " : ""}You can close this tab.</p><p><a class="button" href="${escape(base)}/connect">All accounts</a></p>`
+    `<h1>${escape(serviceName)} is connected</h1><p>${account.secret === undefined ? "Signed in" : "Linked"} as ${escape(account.identity.name)} and saved as <code>${escape(account.account)}</code>.${account.default ? ` It is the default ${escape(serviceName)} account.` : ` Say "${escape(account.account)}" when you mean this account.`}</p>${withheld.length === 0 ? "" : `<p class="note">${escape(withheld.join(" and "))} ${withheld.length === 1 ? "was" : "were"} not turned on: the access ${withheld.length === 1 ? "it needs" : "they need"} was not given. Turn ${withheld.length === 1 ? "it" : "them"} on from the accounts page when you want.</p>`}<p class="muted">${renewal(account, renews)}You can close this tab.</p><p><a class="button" href="${escape(base)}/connect">All accounts</a></p>`
   );
 
 /**
