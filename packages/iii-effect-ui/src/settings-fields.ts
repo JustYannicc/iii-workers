@@ -121,13 +121,13 @@ export const connectionsLink = (worker: string) =>
 export const referenceState = (value: JsonValue | undefined) => {
   const ref = words(value).toLowerCase();
   if (!ref) {
-    return "No reference set";
+    return "No key yet";
   }
   if (ref.startsWith("env://") || ref.includes("${")) {
-    return "Set through the environment";
+    return "Server key selected";
   }
   return ref.startsWith("secret://")
-    ? "Reference set in the secrets worker"
+    ? "Key selected"
     : "Check the credential in Connections";
 };
 
