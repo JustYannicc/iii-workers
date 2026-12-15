@@ -1,6 +1,6 @@
 # onepassword
 
-Keeps the values of iii's [`secrets`](https://github.com/iii-hq/workers/tree/main/secrets) worker in 1Password. With `secrets` set to use it as its backend, each new vault secret's value becomes one item in a 1Password vault, read through a service account; `secrets` keeps the record (name, consumers, fingerprint) and this worker's reference to the item. Nothing else may call it: it answers only the worker named `secrets` in its own namespace.
+Keeps the values of iii's [`secrets`](https://github.com/iii-hq/workers/tree/main/secrets) worker in 1Password. With `secrets` set to use it as its backend, each new vault secret's value becomes one item in a 1Password vault, read through a service account; `secrets` keeps the record (name, consumers, fingerprint) and this worker's reference to the item. Only the worker named `secrets` in its own namespace may call the three storage functions.
 
 ## Install
 
@@ -8,7 +8,7 @@ Keeps the values of iii's [`secrets`](https://github.com/iii-hq/workers/tree/mai
 iii call compose::add worker=onepassword
 ```
 
-It needs `secrets` with worker backends (`backend: {provider: worker, …}`), and a 1Password service account allowed to read and write one vault.
+It needs `secrets` with worker backends (`backend: {provider: worker, …}`), and a 1Password service account allowed to read and write one vault. The optional `onepassword::items` check also requires a `secrets` worker that provides `secrets::backend-references`.
 
 ## Quickstart
 
@@ -58,6 +58,7 @@ The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for its own process, whatever the
 | `onepassword::secrets::put` | Stores `{name, value}` as a new item, always: a rotation in `secrets` is a new item, and the old one is deleted once `secrets` has saved the switch | `{reference}` |
 | `onepassword::secrets::get` | Reads the value of the item at `reference` | `{value}` |
 | `onepassword::secrets::delete` | Deletes the item at `reference` | `{deleted}`, false when it was gone |
+| `onepassword::items` | Lists unreferenced items by default. Set `includeReferenced: true` for all owned items. Only `iii call` may ask | `{items: [{id, title, createdAt, updatedAt, referenced}]}` or `{error: {code, message}}` |
 | `onepassword::status` | Whether a usable token is there, a vault is configured, and that vault is reachable. The vault's answer is reused for 15 seconds, so polling it does not cost a 1Password request each time. It is remembered by a hash of the token and the `vault` setting, so a new token or setting is asked about at once, and forgotten when 1Password refuses the token on any call | `{token, vault, reachable, reason}` |
 | `onepassword::caller-check` | Proves the `secrets` worker refuses a worker that is not one of its managers: asks `secrets::access` to share the reserved name `IIIVERIFY_CALLER_CHECK_PROBE`, which no secret has, and reports the answer. A `secrets` with caller checks refuses; a `secrets` without this check answers `SECRET_NOT_FOUND`. Nothing is written either way, and nothing is tried while that name exists | `{refused, code}` |
 | `onepassword::round-trip` | Proves the whole path end to end, as a worker of its own: creates a probe secret under a name of the run's own (`IIIVERIFY_ONEPASSWORD_ROUND_TRIP_` and a random part) with itself as its only reader, checks the record says this worker keeps it, reads it back, rotates it, reads it again, deletes it, and waits until every 1Password item made for it is gone. A run that fails part way deletes the probe it made before it answers, and touches no other secret: a probe an interrupted run left stays, under its own name, for a person to delete. Each run spends about six 1Password requests, so only `iii call` runs it (a caller the engine names `iii-cli:…`, as the CLI registers by default; anything else answers step `caller`, code `CALLER_REFUSED`), one run at a time (step `busy` while another runs). The name is a claim, as every worker name is: this keeps honest workers and agents from spending the account's requests, not a process that registers as the CLI. Never a value | `{ok, step, itemsLeft, code?}` |
@@ -89,9 +90,13 @@ The service account token is never kept in a `secrets` store whose backend is th
 
 Each secret is a Password item titled with the secret's name, its value in the item's concealed `password` field, tagged `iii-secret`, with a note saying `secrets` keeps it. The reference `secrets` stores is `<vault id>/<item id>`. The worker reads and deletes only items that carry the tag, and never writes over one, so a reference cannot reach another item the service account sees. Editing the value in 1Password works (the next `secrets::resolve` returns it), but `secrets` fingerprints the value it stored, so change values through `secrets::set`.
 
+Run `iii call onepassword::items` as the owner. It reads only active and archived item overviews in the configured vault, keeps those tagged `iii-secret` and compares vault and item ids with `secrets::backend-references`. Times are milliseconds since the Unix epoch. Two items with the same title may have different references. A write may still be committing, so an unreferenced item warrants investigation only. Nothing is deleted.
+
+The call is internal and refuses observers. It requires the CLI's default registered name `iii-cli:call` (`CALLER_REFUSED` otherwise), with the same trust in worker names as the round trip. A missing or failed index read returns `INDEX_UNAVAILABLE` and a malformed reference returns `REFERENCE_INVALID`. Treat either as an unknown result.
+
 ## Permissions
 
-Agents may call `onepassword::status`. The three backend functions are denied to agents, and refuse every caller but `secrets` anyway; `onepassword::on-config-change` only re-reads the settings.
+Agents may call `onepassword::status`. They may not list items. The three backend functions are denied to agents, and refuse every caller but `secrets` anyway; `onepassword::on-config-change` only re-reads the settings.
 
 ## Observability
 

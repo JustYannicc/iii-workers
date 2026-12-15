@@ -204,6 +204,8 @@ test("denies gateway writes and page functions while allowing account reads", as
 test("the default list covers every known way around step A", () => {
   for (const id of [
     "secrets::access",
+    "secrets::backend-references",
+    "onepassword::items",
     "secrets::resolve",
     "shell::exec",
     "coder::read-file",

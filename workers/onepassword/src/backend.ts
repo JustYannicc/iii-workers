@@ -37,7 +37,7 @@ const referenceTo = (vaultId: string, itemId: string) => `${vaultId}/${itemId}`;
 
 const REFERENCE = /^(?<vault>[A-Za-z0-9]+)\/(?<item>[A-Za-z0-9]+)$/u;
 
-const parse = (reference: string) => {
+export const parseReference = (reference: string) => {
   const match = REFERENCE.exec(reference.trim());
   const vault = match?.groups?.vault;
   const item = match?.groups?.item;
@@ -54,7 +54,7 @@ const vaultFound = new WeakMap<
 >();
 
 /** The vault the `vault` setting names: by id, else by its one exact name. */
-const vaultNamed = (wanted: string) =>
+export const vaultNamed = (wanted: string) =>
   Effect.gen(function* resolveVault() {
     const name = wanted.trim();
     if (name === "") {
@@ -122,6 +122,18 @@ const ownItem = (vault: string, item: string) =>
     return found;
   });
 
+/** Forget cached answers on an authentication failure and return only fixed text. */
+export const refusal = (problem: Problem) =>
+  Effect.gen(function* refusalReply() {
+    if (problem === "auth_failed") {
+      const store = yield* OnePassword;
+      recentStatus.delete(store);
+      vaultFound.delete(store);
+    }
+    const [code, message] = PROBLEMS[problem];
+    return { error: { code, message } } satisfies typeof ErrorReply.Type;
+  });
+
 /**
  * One backend call: admit only the secrets worker, run `body`, and answer a refusal as the
  * reply the secrets worker reads. The name, the operation and the code go on the wide event.
@@ -146,19 +158,13 @@ const answer = <A, R>(
   }).pipe(
     Effect.catchTag("Refused", ({ cause, problem }) =>
       Effect.gen(function* refuse() {
-        const [code, message] = PROBLEMS[problem];
+        const reply = yield* refusal(problem);
         const log = yield* EvlogLogger;
-        // A token 1Password refuses now: what status and the vault lookup kept is no longer true.
-        if (problem === "auth_failed") {
-          const store = yield* OnePassword;
-          recentStatus.delete(store);
-          vaultFound.delete(store);
-        }
-        log.set({ secret: { code } });
+        log.set({ secret: { code: reply.error.code } });
         if (cause !== undefined) {
           log.set({ onepassword: { cause } });
         }
-        return { error: { code, message } } satisfies typeof ErrorReply.Type;
+        return reply;
       })
     )
   );
@@ -193,7 +199,7 @@ export const getLive = implement(get, (input) =>
     input.name,
     input._caller_worker_id,
     Effect.gen(function* read() {
-      const at = yield* parse(input.reference);
+      const at = yield* parseReference(input.reference);
       const found = yield* ownItem(at.vault, at.item);
       // Read, but answered only from the configured vault.
       yield* inConfiguredVault(at.vault);
@@ -213,7 +219,7 @@ export const removeLive = implement(remove, (input) =>
     input._caller_worker_id,
     Effect.gen(function* drop() {
       const log = yield* EvlogLogger;
-      const at = yield* parse(input.reference);
+      const at = yield* parseReference(input.reference);
       const op = yield* OnePassword;
       // Gone already, or not this worker's: nothing is deleted.
       const owned = yield* ownItem(at.vault, at.item).pipe(

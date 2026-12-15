@@ -11,7 +11,12 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { ItemCategory, ItemFieldType, VaultType } from "@1password/sdk";
+import {
+  ItemCategory,
+  ItemFieldType,
+  ItemState,
+  VaultType,
+} from "@1password/sdk";
 import type { Item, ItemCreateParams } from "@1password/sdk";
 import { Option, Redacted } from "effect";
 import { test } from "vitest";
@@ -56,6 +61,18 @@ const standIn = () => {
         items.delete(itemId);
         await Promise.resolve();
       },
+      list: async (vaultId, ...filters) => {
+        assert.deepEqual(filters, [
+          { type: "ByState", content: { active: true, archived: true } },
+        ]);
+        return await Promise.resolve(
+          [...items.values()].flatMap((item) =>
+            item.vaultId === vaultId
+              ? [{ ...item, state: ItemState.Active }]
+              : []
+          )
+        );
+      },
       get: async (vaultId, itemId) =>
         await Promise.resolve(at(vaultId, itemId)),
     },
@@ -98,6 +115,16 @@ test("a secret is a Password item: its name the title, its value the concealed p
       id: "password",
       title: "password",
       value: "v",
+    },
+  ]);
+  assert.deepEqual(await port.items("v1"), [
+    {
+      createdAt: 0,
+      id,
+      tags: ["iii-secret"],
+      title: "OPENAI_API_KEY",
+      updatedAt: 0,
+      vaultId: "v1",
     },
   ]);
   assert.deepEqual(await port.read("v1", id), {

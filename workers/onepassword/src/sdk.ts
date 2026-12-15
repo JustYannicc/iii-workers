@@ -27,7 +27,7 @@ const valueField = (value: string): ItemField => ({
 
 /** The part of the SDK's client the worker uses. */
 export interface SdkClient {
-  readonly items: Pick<Client["items"], "create" | "delete" | "get">;
+  readonly items: Pick<Client["items"], "create" | "delete" | "get" | "list">;
   readonly vaults: Pick<Client["vaults"], "list">;
 }
 
@@ -43,6 +43,20 @@ export const portOver = (client: SdkClient): Port => ({
       vaultId,
     });
     return item.id;
+  },
+  items: async (vaultId) => {
+    const listed = await client.items.list(vaultId, {
+      type: "ByState",
+      content: { active: true, archived: true },
+    });
+    return listed.map((item) => ({
+      createdAt: item.createdAt.getTime(),
+      id: item.id,
+      tags: item.tags,
+      title: item.title,
+      updatedAt: item.updatedAt.getTime(),
+      vaultId: item.vaultId,
+    }));
   },
   read: async (vaultId, itemId) => {
     const item = await client.items.get(vaultId, itemId);
