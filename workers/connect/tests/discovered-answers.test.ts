@@ -37,7 +37,7 @@ const DISCOVERED: Discovered = {
 };
 
 /** The stand-in plex.tv's account, its servers declared, signed in by code. */
-const signedIn = async () => {
+const signedIn = async (withhold: readonly string[] = []) => {
   const stand = await startPinStandIn();
   const world = open(makeWorld());
   onTestFinished(async () => {
@@ -47,7 +47,7 @@ const signedIn = async () => {
   const plain = describePin(stand.url);
   const plex: Service = {
     ...plain,
-    api: { ...plain.api, discovered: DISCOVERED },
+    api: { ...plain.api, discovered: DISCOVERED, withhold },
   };
   const signIn = Effect.gen(function* signingIn() {
     yield* services.set(plex.id, plex);
@@ -202,5 +202,23 @@ test("a token under the item's field that connect does not know is withheld, eve
     })
   );
   assert.ok(Exit.isFailure(exit));
+  assert.equal(String(exit).includes(ADDED_TOKEN), false);
+});
+
+test("a token under another credential field the service names is withheld when connect does not know it", async () => {
+  const { run, signIn, stand } = await signedIn(["authenticationToken"]);
+  stand.olderOnly.push({
+    field: "authenticationToken",
+    id: "rented",
+    token: ADDED_TOKEN,
+  });
+  const exit = await run(
+    Effect.gen(function* otherField() {
+      yield* signIn;
+      return yield* olderList;
+    })
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit), /is withheld/u);
   assert.equal(String(exit).includes(ADDED_TOKEN), false);
 });
