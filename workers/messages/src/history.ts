@@ -7,6 +7,7 @@ import { SqlClient } from "effect/sql";
 
 import { ask } from "./backends.ts";
 import type * as c from "./contracts.ts";
+import { isHistoryAway, stored } from "./history-state.ts";
 import { split, splitSame, tag } from "./ids.ts";
 import { BadId } from "./model.ts";
 import type { Message } from "./model.ts";
@@ -20,7 +21,6 @@ import {
   keepMessages,
   moveHistory,
   storedMessage,
-  storeFailed,
 } from "./store.ts";
 import type { History } from "./store.ts";
 
@@ -81,21 +81,19 @@ export const readThrough = (
         : { chat: native, cursor: from.cursor }
     );
     const messages = answer.messages.map(tag(backend).message);
-    yield* keepMessages(backend, messages).pipe(Effect.mapError(storeFailed));
+    yield* stored(keepMessages(backend, messages));
     const more = answer.has_more && answer.older !== undefined;
     const to: { history: History; cursor: string | undefined } = more
       ? { cursor: answer.older, history: "paging" }
       : { cursor: undefined, history: "complete" };
-    yield* moveHistory(chat, messages[0]?.account, from, to).pipe(
-      Effect.mapError(storeFailed)
-    );
+    yield* stored(moveHistory(chat, messages[0]?.account, from, to));
     return { messages, to };
   });
 
 /** Reads a never-read chat through its backend once; a failure leaves the store as it was. */
 const readOnce = (chat: string) =>
   Effect.gen(function* once() {
-    const state = yield* historyOf(chat).pipe(Effect.mapError(storeFailed));
+    const state = yield* stored(historyOf(chat));
     if (state.history !== "none") {
       return { failed: undefined, state };
     }
@@ -151,8 +149,8 @@ export const listFromStore = (input: typeof c.list.input.Type) =>
     const { historyPage } = yield* settings.get;
     const first = yield* readOnce(input.chat);
     let { state } = first;
-    let rows = yield* pageQuery(input.chat, place, direction, historyPage).pipe(
-      Effect.mapError(storeFailed)
+    let rows = yield* stored(
+      pageQuery(input.chat, place, direction, historyPage)
     );
     if (first.failed !== undefined && rows.length === 0) {
       return yield* Effect.fail(first.failed);
@@ -172,12 +170,12 @@ export const listFromStore = (input: typeof c.list.input.Type) =>
         break;
       }
       state = more.success.to;
-      rows = yield* pageQuery(input.chat, place, direction, historyPage).pipe(
-        Effect.mapError(storeFailed)
+      rows = yield* stored(
+        pageQuery(input.chat, place, direction, historyPage)
       );
     }
     const page = rows.slice(0, historyPage);
-    const messages = yield* bodies(page).pipe(Effect.mapError(storeFailed));
+    const messages = yield* stored(bodies(page));
     const beyond = rows.length > historyPage;
     const hasMore =
       direction === "older" ? beyond || state.history !== "complete" : beyond;
@@ -204,32 +202,42 @@ export const listFromStore = (input: typeof c.list.input.Type) =>
 
 /**
  * messages::get from the store. A message the store lacks, or one still pending, is asked of its
- * backend and kept; when the backend cannot answer, the stored copy stands.
+ * backend and kept; when the backend cannot answer, the stored copy stands. While the history is
+ * away, the backend answers alone and nothing is kept.
  */
 export const getFromStore = (input: typeof c.get.input.Type) =>
   Effect.gen(function* getting() {
     const { backend, native } = yield* split(input.chat);
-    const stored = yield* storedMessage(input.chat, input.message).pipe(
-      Effect.mapError(storeFailed)
+    const found = yield* stored(storedMessage(input.chat, input.message)).pipe(
+      Effect.map((held) => ({ away: false, held })),
+      Effect.catchIf(isHistoryAway, () =>
+        Effect.succeed({ away: true, held: undefined })
+      )
     );
-    if (stored !== undefined && !stored.pending) {
+    const { held } = found;
+    if (held !== undefined && !held.pending) {
       yield* note({ backend, from: "store" });
-      return { message: stored.message };
+      return { message: held.message };
     }
     const asked = yield* ask(backend, (b) => b.get, {
       chat: native,
       message: input.message,
     }).pipe(Effect.result);
     if (asked._tag === "Failure") {
-      if (stored !== undefined) {
+      if (held !== undefined) {
         yield* note({ backend, from: "store" });
-        return { message: stored.message };
+        return { message: held.message };
       }
       return yield* Effect.fail(asked.failure);
     }
     const message = tag(backend).message(asked.success.message);
-    yield* keepMessages(backend, [message]).pipe(Effect.mapError(storeFailed));
-    yield* note({ backend, from: "backend" });
+    yield* note({ backend, from: "backend", history_away: found.away });
+    if (!found.away) {
+      // A store that went away in between costs the read nothing: the message is answered.
+      yield* stored(keepMessages(backend, [message])).pipe(
+        Effect.catchIf(isHistoryAway, () => note({ kept: false }))
+      );
+    }
     return { message };
   });
 
@@ -297,15 +305,13 @@ export const searchStore = (input: typeof c.search.input.Type) =>
       where.push(sql`(sent_ms, n) < (${place.at}, ${place.n})`);
     }
     const limit = input.limit ?? 20;
-    const rows =
-      yield* sql`SELECT n, sent_ms, body FROM messages WHERE ${sql.and(where)} ORDER BY sent_ms DESC, n DESC LIMIT ${limit + 1}`.pipe(
-        Effect.flatMap(decodeRows),
-        Effect.mapError(storeFailed)
-      );
-    const page = rows.slice(0, limit);
-    const messages: Message[] = yield* bodies(page).pipe(
-      Effect.mapError(storeFailed)
+    const rows = yield* stored(
+      sql`SELECT n, sent_ms, body FROM messages WHERE ${sql.and(where)} ORDER BY sent_ms DESC, n DESC LIMIT ${limit + 1}`.pipe(
+        Effect.flatMap(decodeRows)
+      )
     );
+    const page = rows.slice(0, limit);
+    const messages: Message[] = yield* stored(bodies(page));
     const oldest = page.at(-1);
     yield* note({ found: messages.length, words: words !== "" });
     const found = { has_more: rows.length > limit, messages, unanswered: [] };

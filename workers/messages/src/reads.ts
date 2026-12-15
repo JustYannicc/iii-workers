@@ -4,12 +4,16 @@
 // and search answer from the store (history.ts), and listings record the accounts and chats they
 // saw so the backfill pages their history in.
 import { Effect } from "effect";
+import type { Schema } from "effect";
+import type { SqlError } from "effect/sql";
 import { implement } from "iii-effect";
 
 import { ask, gather } from "./backends.ts";
 import * as c from "./contracts.ts";
 import { attachmentsBucket, fileIn, keep, mostBytes } from "./files.ts";
-import { getFromStore, listFromStore, searchStore } from "./history.ts";
+import { listHistory } from "./history-away.ts";
+import { availability, stored } from "./history-state.ts";
+import { getFromStore, searchStore } from "./history.ts";
 import { tag } from "./ids.ts";
 import type { Chat } from "./model.ts";
 import { namedNow } from "./own-chat.ts";
@@ -19,11 +23,13 @@ import { newestFirst, note, pageAcross, plan, via, viaChat } from "./route.ts";
 import { recordAccounts, recordChats } from "./store.ts";
 
 /**
- * What a listing saw, recorded for the backfill. A store that cannot take it now costs the
- * listing nothing: the next listing or backfill run records it.
+ * What a listing saw, recorded for the backfill. A store that cannot take it now (or is away)
+ * costs the listing nothing: the next listing or backfill run records it.
  */
-const remember = <E, R>(recording: Effect.Effect<void, E, R>) =>
-  recording.pipe(
+const remember = <E extends SqlError.SqlError | Schema.SchemaError, R>(
+  recording: Effect.Effect<void, E, R>
+) =>
+  stored(recording).pipe(
     Effect.matchEffect({
       onFailure: () => note({ recorded: false }),
       onSuccess: () => Effect.void,
@@ -35,7 +41,11 @@ export const backendsListLive = implement(c.backendsList, () =>
     const gathered = yield* gather((backend) =>
       ask(backend, (b) => b.accounts, {})
     );
-    yield* note({ backends: gathered.answers.length });
+    const history = yield* availability;
+    yield* note({
+      backends: gathered.answers.length,
+      history: history.available,
+    });
     return {
       backends: gathered.answers.map(({ answer, backend }) => ({
         backend,
@@ -43,6 +53,7 @@ export const backendsListLive = implement(c.backendsList, () =>
           ...new Set(answer.accounts.map((each) => each.network)),
         ].toSorted(),
       })),
+      history,
       unanswered: gathered.unanswered,
     };
   })
@@ -104,7 +115,7 @@ export const chatsGetLive = implement(c.chatsGet, (input) =>
   )
 );
 
-export const listLive = implement(c.list, (input) => listFromStore(input));
+export const listLive = implement(c.list, (input) => listHistory(input));
 
 export const getLive = implement(c.get, (input) => getFromStore(input));
 
@@ -124,9 +135,9 @@ export const attachmentsGetLive = implement(c.attachmentsGet, (input) =>
       (b) => b.attachment
     );
     yield* note({ bytes: answer.size_bytes, mime_type: answer.mime_type });
-    const stored = yield* keep(bucket, input.attachment, answer);
+    const put = yield* keep(bucket, input.attachment, answer);
     const { base64: _bytes, ...about } = answer;
-    return { ...about, ...stored, attachment: input.attachment };
+    return { ...about, ...put, attachment: input.attachment };
   })
 );
 

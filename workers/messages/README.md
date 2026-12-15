@@ -14,7 +14,7 @@ One door to a person's own chats on every network: accounts, chats, messages, pe
 iii call compose::add worker=messages worker=messages-beeper worker=connect
 ```
 
-It needs iii's `storage` worker for files, `cron` for the hourly sweep of received files and the backfill, and iii's [`database`](https://github.com/iii-hq/workers/tree/main/database) worker for the message history, with a PostgreSQL connection named `messages` (or the name `MESSAGES_DATABASE` gives) in the deployment's `database` configuration. The hub creates its tables in that database's search path when it starts:
+It needs iii's `storage` worker for files, `cron` for the hourly sweep of received files and the backfill, and iii's [`database`](https://github.com/iii-hq/workers/tree/main/database) worker for the message history, with a PostgreSQL connection named `messages` (or the name `MESSAGES_DATABASE` gives) in the deployment's `database` configuration. The hub creates its tables in that database's search path once the database answers; it starts and serves without it ([When the history is unavailable](#when-the-history-is-unavailable)):
 
 ```yaml
 databases:
@@ -55,7 +55,7 @@ The hub's environment, set by whoever runs the engine where the hub starts. Any 
 | `MESSAGES_OWN_CHATS` | no chat | The chats named as the person's own, chat ids separated by commas ([below](#writes-show-what-they-do)) |
 | `MESSAGES_FILE_BUCKETS` | no bucket: every write with a file is refused, naming the variable | The buckets in iii's [`storage`](https://github.com/iii-hq/workers/tree/main/storage) worker a write may send a file from, separated by commas. A file elsewhere is refused, so an agent cannot send whatever storage holds |
 | `MESSAGES_ATTACHMENTS_BUCKET` | no bucket: `messages::attachments::get` is refused, naming the variable | The bucket `messages::attachments::get` puts received files into. It must exist in `storage`. Name it in `MESSAGES_FILE_BUCKETS` too for a received file to be sent on |
-| `MESSAGES_DATABASE` | `messages` | The `database` worker's connection the message history is kept in. The hub does not start without it |
+| `MESSAGES_DATABASE` | `messages` | The `database` worker's connection the message history is kept in. The hub starts without it, and uses it once it answers |
 
 A typical hub runs with `MESSAGES_ATTACHMENTS_BUCKET=messages` and `MESSAGES_FILE_BUCKETS=messages`.
 
@@ -67,6 +67,10 @@ Entry `messages` in iii's configuration worker for the rest. Change it with `con
 | `backfillDays` | `90` | How far back the backfill pages a chat's history into the store; a reader paging `messages::list` further back still reads older pages through the backend |
 | `backfillPages` | `10` | How many backend pages (of an account's chats or a chat's history) one backfill run asks for, every 10 minutes; `0` turns the backfill off |
 | `historyPage` | `50` | How many messages one page of `messages::list` holds |
+| `historyRetrySeconds` | `5` | The first wait before trying again to create the history's tables when the database did not answer; it doubles each try |
+| `historyRetryMostSeconds` | `300` | The longest of those waits |
+| `historyGaps` | `1000` | How many chats may wait for their history to be read again after messages arrived while it was unavailable; past it, a delivery in another chat is not raised and its backend hands it over again |
+| `historyGapDeletions` | `100` | How many deleted messages of one chat the hub remembers (ids only) while the history is unavailable; past it, a deletion in that chat is not raised and its backend hands it over again |
 | `backendSeconds` | `30` | How long the hub waits for a backend before saying it is unavailable. A send that times out may still have gone out: check with `messages::get` before sending again |
 | `mostFileMegabytes` | `10` | The largest file, in MiB, the hub moves between storage and a backend either way; storage takes at most 10 MiB through the engine |
 | `sendsPerMinute` | `6` | The most writes to people per network in a minute, whoever calls |
@@ -123,7 +127,7 @@ Writes another person sees are in the table as what the route can do; each runs 
 
 | Function | For |
 | --- | --- |
-| `messages::backends::list` | The backends running, with the networks each reaches |
+| `messages::backends::list` | The backends running, with the networks each reaches, and whether the message history is available (`history`) |
 | `messages::accounts::list` | Every account on every network, with whether it works |
 | `messages::chats::list`, `messages::chats::get` | Chats, newest activity first, and one chat |
 | `messages::list`, `messages::search`, `messages::get` | History, search, one message |
@@ -151,7 +155,7 @@ Writes another person sees are in the table as what the route can do; each runs 
 
 The hub keeps the history of every chat in its own store, a PostgreSQL database on iii's `database` worker, and that store is what `messages::list`, `messages::get` and `messages::search` answer from. It is filled three ways:
 
-- **What arrives.** Before it raises `messages::on-message` for a new or edited message a backend handed over, the hub fetches that message once from the backend (its `get`) and stores it; a deleted message keeps its row with its text, reply, reactions and attachments gone. PostgreSQL keeps an edited or deleted text's old row version until vacuum reclaims it, and its bytes can stay in the data files and the write-ahead log until they are overwritten. A delivery the store cannot take fails as `NotRaised` (`code: "not_stored"`, `landed: "no"`), so the backend hands it over again; a message its backend refuses to give (`Refused`, `NotSupported`) is raised unstored, since asking again would answer the same. The event itself stays ids only.
+- **What arrives.** Before it raises `messages::on-message` for a new or edited message a backend handed over, the hub fetches that message once from the backend (its `get`) and stores it; a deleted message keeps its row with its text, reply, reactions and attachments gone. PostgreSQL keeps an edited or deleted text's old row version until vacuum reclaims it, and its bytes can stay in the data files and the write-ahead log until they are overwritten. A row the store refuses fails the delivery as `NotRaised` (`code: "not_stored"`, `landed: "no"`), so the backend hands it over again; a store that is unavailable leaves a gap instead ([below](#when-the-history-is-unavailable)). A message its backend refuses to give (`Refused`, `NotSupported`) is raised unstored, since asking again would answer the same. The event itself stays ids only.
 - **What is read.** A chat the store has never read goes through its backend once, at the first `messages::list`, or `messages::search` naming that chat, and what came back is kept. Paging `messages::list` back past what the store holds reads the backend's next pages (three at most a call) from the cursor the store keeps, and keeps them. `messages::get` asks the backend only for a message the store lacks or holds as pending, and keeps the answer; when the backend cannot answer, the stored copy stands.
 - **The backfill.** Every 10 minutes on iii's `cron` (`messages::history::backfill` with `{}` runs it now) the hub records the accounts every running backend reports, pages the chat list of each account it has not listed to the end, then pages back one page of each chat whose history it has not read to the end, newest activity first, until `backfillPages` backend pages are spent. Each next run resumes from the cursors in the store. A chat stops at `backfillDays`; `messages::chats::list` and `messages::accounts::list` record what they see too.
 
@@ -160,6 +164,23 @@ What the store holds: the accounts and chats seen (ids as `<backend>:<network id
 What that means for a caller: **search finds only what the store has**, the messages that arrived while the hub ran and the history the backfill or a reader paged in, not the network's whole history. A message changes in the store only when its backend hands over its edit or deletion (`messages-beeper` hands over new messages only, so an edit or unsend made there does not reach the store), and `unanswered` is always empty for `messages::search`.
 
 **This is other people's messages, kept in plain text.** The store holds other people's message text, names, handles and phone numbers as their messages carry them, unencrypted, in the PostgreSQL database the deployment names, on the machine that runs it and in its backups wherever they reach. Give the connection's role that database alone. When PostgreSQL refuses a write, its error can quote the row, text included: the hub's failures name only the kind of refusal, but the `database` worker logs the error it got. The `database` worker can read all of it, and so can any worker that can call `database::query` on the `messages` connection, beside this layer; reads through this layer stay open to agents as before ([Permissions](#permissions)). Nothing is ever removed from the store but the content of a deleted message: to forget it all, stop the hub and drop its tables (`accounts`, `chats`, `messages`, `messages_migrations`).
+
+### When the history is unavailable
+
+The hub starts and serves whether or not its database answers: down, slow to come up after a reboot, or mid-restore. It creates its tables in the background, trying again after `historyRetrySeconds`, doubling each try up to `historyRetryMostSeconds`, and uses the store only once that worked. The history counts as unavailable until then, and again whenever a statement fails because the database cannot be reached or used (no connection, a timeout, a lock wait, a refused login or permission, a write with no answer); the next statement that works makes it available again. `messages::backends::list` says which in `history`: `{ "available": true }`, or `available: false` with a `reason` naming the kind of failure only (`history unavailable: the database refused it (ConnectionError)`), never PostgreSQL's own words, which can quote a row. The same holds for every failure, log line and wide event below.
+
+What each function does meanwhile:
+
+| Function | While the history is unavailable |
+| --- | --- |
+| `messages::list` | Answers through the chat's backend and keeps nothing. Its cursors are the backend's, wrapped; a page begun that way pages on through the backend after the store is back. A cursor the store gave fails as `BackendUnavailable` (`backend: "history"`) until it is back |
+| `messages::get` | Answers through the backend and keeps nothing |
+| `messages::search` | Fails as `BackendUnavailable` (`backend: "history"`, reason `history unavailable: …`): only the store can search across chats |
+| `messages::backends::deliver` | Raises `messages::on-message` all the same, so live delivery goes on, and records a **gap** for the chat in iii's `state` (scope `messages.history-gaps`): the earliest time to read again from and the ids of messages deleted meanwhile, ids only. A chat has one gap, merged to the earliest time. A gap that cannot be kept (state refuses it, `historyGaps` chats already wait, or `historyGapDeletions` deletions in that chat) fails the delivery as `NotRaised` (`not_stored`, `landed: "no"`), so the backend hands it over again and nothing is dropped unsaid |
+| `messages::chats::list`, `messages::accounts::list` | Answer as always; what they saw is not recorded, and the next listing or backfill records it |
+| `messages::history::backfill` | Pauses (its wide event says `history_away`) |
+
+**Gap, not a failed delivery.** Failing every delivery while the database is away would stop live delivery for as long as it is away, and leave each backend holding and retrying everything; a gap costs one small record per chat and lets observers carry on. Once the store is back (and at once when the tables were just created and gaps wait), the backfill reads each gap again first: its chat's backend, newest first, down to the gap's time (or `backfillDays`, whichever is later), within `backfillPages`, keeping what it reads; then it takes the content of the deleted messages out of the store and clears the gap. A gap it did not finish keeps the backend's cursor and goes on at the next run; one a delivery changed meanwhile is read again whole. What was edited while the store was away is read again in its latest form. Counting the gaps against `historyGaps` lists them, which is not atomic: deliveries in different chats at the same moment can pass it by a few.
 
 ## Writes show what they do
 
