@@ -542,3 +542,25 @@ test("required setup is marked without rejecting an empty initial value", () => 
   assert.equal(at(format, "properties.vault.default"), "");
   assert.equal(at(format, "properties.vault.minLength"), undefined);
 });
+
+test("form sections and warnings do not change which values the schema accepts", () => {
+  const schema = Schema.Struct({
+    address: Schema.String,
+    names: Schema.Array(Schema.String),
+  });
+  const sections = [{ title: "Service", fields: ["names", "address"] }];
+  const format = settingsFormat(schema, {}, [], {
+    sections,
+    readOnlyFields: ["names"],
+    emptyWarnings: { address: "Clearing this stops the service." },
+  });
+  assert.deepEqual(format["x-sections"], sections);
+  assert.deepEqual(format.properties, {
+    names: { type: "array", items: { type: "string" }, readOnly: true },
+    address: {
+      type: "string",
+      "x-empty-warning": "Clearing this stops the service.",
+    },
+  });
+  assert.ok(Schema.is(schema)({ address: "", names: [] }));
+});

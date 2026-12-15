@@ -115,7 +115,15 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 export const settingsFormat = (
   schema: Schema.Top,
   defaults: unknown,
-  requiredForUse: readonly string[] = []
+  requiredForUse: readonly string[] = [],
+  layout: {
+    readonly sections?: readonly {
+      readonly title: string;
+      readonly fields: readonly string[];
+    }[];
+    readonly readOnlyFields?: readonly string[];
+    readonly emptyWarnings?: Readonly<Partial<Record<string, string>>>;
+  } = {}
 ): Record<string, unknown> => {
   const format = jsonFormat(schema);
   const properties = isObject(format.properties) ? format.properties : {};
@@ -143,12 +151,24 @@ export const settingsFormat = (
       if (requiredForUse.includes(key)) {
         item["x-required-for-use"] = true;
       }
+      if (layout.readOnlyFields?.includes(key) === true) {
+        item.readOnly = true;
+      }
+      if (layout.emptyWarnings && Object.hasOwn(layout.emptyWarnings, key)) {
+        item["x-empty-warning"] = layout.emptyWarnings[key];
+      }
       if (Object.hasOwn(known, key)) {
         item.default = known[key];
       }
       return [key, item];
     })
   );
+  if (layout.sections) {
+    format["x-sections"] = layout.sections.map(({ title, fields: keys }) => ({
+      title,
+      fields: keys,
+    }));
+  }
   return { ...format, properties: withDefaults };
 };
 

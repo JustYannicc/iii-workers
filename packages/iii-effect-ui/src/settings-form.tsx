@@ -33,14 +33,17 @@ import {
   node,
   objectValue,
   pointer,
+  readOnlyValue,
   referenceState,
   requiresReference,
+  sectionsOf,
   without,
   words,
 } from "./settings-fields.ts";
 import type { Document } from "./settings-fields.ts";
 
 interface Field {
+  readonly readOnly: boolean;
   readonly worker: string;
   readonly schema: Document;
   readonly path: readonly string[];
@@ -129,6 +132,7 @@ const list = (field: Field) => {
           <SettingsSection
             key={pointer(child)}
             action={
+              !field.readOnly &&
               !isReference(item) && (
                 <Remove
                   remove={() => {
@@ -145,6 +149,7 @@ const list = (field: Field) => {
               path: child,
               value: entry,
               schema: item,
+              readOnly: field.readOnly || item.readOnly === true,
               errors,
               change: (next) => {
                 change(items.with(index, next));
@@ -153,19 +158,20 @@ const list = (field: Field) => {
           </SettingsSection>
         );
       })}
-      {requiresReference(item) ? (
-        <HostSetup worker={field.worker} />
-      ) : (
-        <Button
-          type="button"
-          size="sm"
-          onClick={() => {
-            change([...items, initial(item)]);
-          }}
-        >
-          Add item
-        </Button>
-      )}
+      {!field.readOnly &&
+        (requiresReference(item) ? (
+          <HostSetup worker={field.worker} />
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => {
+              change([...items, initial(item)]);
+            }}
+          >
+            Add item
+          </Button>
+        ))}
     </>
   );
 };
@@ -200,7 +206,7 @@ const NewKey = ({ field }: { readonly field: Field }) => {
   );
 };
 
-const group = (field: Field) => {
+const group = (field: Field, keys?: readonly string[]) => {
   const { schema, value, path, change, errors } = field;
   const stored = objectValue(value);
   const map =
@@ -209,13 +215,16 @@ const group = (field: Field) => {
     ? Object.keys(stored).map(
         (key) => [key, schema.additionalProperties] as const
       )
-    : Object.entries(node(schema.properties));
+    : (keys ?? Object.keys(node(schema.properties))).map(
+        (key) => [key, node(schema.properties)[key]] as const
+      );
   return (
     <SettingsList>
       {fields.map(([key, definition]) => {
         const child = node(definition);
         const label = words(child.title) || (map ? key : displayName(key));
         const present = Object.hasOwn(stored, key);
+        const readOnly = field.readOnly || child.readOnly === true;
         const optional =
           !map &&
           !choices(schema.required).includes(key) &&
@@ -223,6 +232,9 @@ const group = (field: Field) => {
         const set = (next: JsonValue) => {
           change({ ...stored, [key]: next });
         };
+        if (optional && !present && readOnly) {
+          return null;
+        }
         if (optional && !present) {
           if (requiresReference(child)) {
             return (
@@ -263,11 +275,12 @@ const group = (field: Field) => {
           label,
           path: [...path, key],
           schema: child,
+          readOnly,
           value: current,
           change: set,
           errors,
         });
-        if ((map || optional) && !isReference(child)) {
+        if (!readOnly && (map || optional) && !isReference(child)) {
           return (
             <SettingsSection
               key={key}
@@ -286,6 +299,7 @@ const group = (field: Field) => {
         return <div key={key}>{content}</div>;
       })}
       {map &&
+        !field.readOnly &&
         (requiresReference(node(schema.additionalProperties)) ? (
           <HostSetup worker={field.worker} />
         ) : (
@@ -302,6 +316,9 @@ const sourceNote = (field: Field) => {
   if (supplied !== true) {
     return null;
   }
+  if (field.readOnly) {
+    return "Set by the server definition at startup.";
+  }
   const dictionary =
     field.schema.properties === undefined &&
     isObject(field.schema.additionalProperties);
@@ -313,12 +330,56 @@ const sourceNote = (field: Field) => {
 const setupError = (field: Field) =>
   needsSetup(field.schema, field.value) ? "Required before use" : undefined;
 
+const collection = (
+  field: Field,
+  description: ReactNode,
+  error: string | undefined,
+  source: string | null
+) => {
+  const { schema, label, value } = field;
+  const isList = schema.type === "array";
+  const count = Array.isArray(value)
+    ? value.length
+    : Object.keys(objectValue(value)).length;
+  if (field.readOnly) {
+    return (
+      <SettingsSection
+        title={isList ? `${label} (${count})` : label}
+        description={description}
+      >
+        {error !== undefined && <StatusPanel variant="warn" headline={error} />}
+        {isList ? list(field) : group(field)}
+      </SettingsSection>
+    );
+  }
+  return (
+    <details>
+      <summary>
+        {label} ({count}) {source !== null && <strong>{source}</strong>}
+      </summary>
+      <SettingsSection description={words(schema.description)}>
+        {error !== undefined && (
+          <StatusPanel variant="alert" headline={error} />
+        )}
+        {isList ? list(field) : group(field)}
+      </SettingsSection>
+    </details>
+  );
+};
+
 const editor = (field: Field): ReactNode => {
   const { schema, path, errors, label, value } = field;
   const source = sourceNote(field);
+  const warning = words(schema["x-empty-warning"]);
   const description = (
     <>
       {words(schema.description)}
+      {warning && (
+        <>
+          <br />
+          <strong>{warning}</strong>
+        </>
+      )}
       {source && (
         <>
           <br />
@@ -365,22 +426,15 @@ const editor = (field: Field): ReactNode => {
   }
   const error = errors?.get(pointer(path)) ?? setupError(field);
   if (schema.type === "object" || schema.type === "array") {
-    const isList = schema.type === "array";
-    const count = Array.isArray(value)
-      ? value.length
-      : Object.keys(objectValue(value)).length;
+    return collection(field, description, error, source);
+  }
+  if (field.readOnly) {
     return (
-      <details>
-        <summary>
-          {label} ({count}) {source && <strong>{source}</strong>}
-        </summary>
-        <SettingsSection description={words(schema.description)}>
-          {error !== undefined && (
-            <StatusPanel variant="alert" headline={error} />
-          )}
-          {isList ? list(field) : group(field)}
-        </SettingsSection>
-      </details>
+      <SettingsRow
+        label={label}
+        description={description}
+        control={readOnlyValue(value)}
+      />
     );
   }
   return (
@@ -516,24 +570,38 @@ const Status = ({
         />
       )}
       {state && state.operator.length > 0 && (
-        <SettingsSection
-          title="Managed on the host"
-          description="A restart picks up changes to these environment variables. Values stay on the host."
-        >
-          <SettingsList>
-            {state.operator.map((item) => (
-              <SettingsRow
-                key={item.title}
-                label={item.title}
-                description={item.description}
-                control={item.set ? "Set" : "Unset"}
-              />
-            ))}
-          </SettingsList>
-        </SettingsSection>
+        <details>
+          <summary>Server settings ({state.operator.length})</summary>
+          <SettingsSection description="A restart picks up changes to these environment variables. Values stay on the host.">
+            <SettingsList>
+              {state.operator.map((item) => (
+                <SettingsRow
+                  key={item.title}
+                  label={item.title}
+                  description={item.description}
+                  control={item.set ? "Set" : "Unset"}
+                />
+              ))}
+            </SettingsList>
+          </SettingsSection>
+        </details>
       )}
     </>
   );
+};
+
+const formFields = (field: Field) => {
+  const sections = sectionsOf(field.schema);
+  return sections.length === 0
+    ? group(field)
+    : sections.map(({ title, keys }, index) => (
+        <details key={pointer(keys)} open={index === 0}>
+          <summary>
+            <strong>{title}</strong>
+          </summary>
+          {group(field, keys)}
+        </details>
+      ));
 };
 
 export const registerSettings = (host: Host, worker: string) => {
@@ -551,9 +619,10 @@ export const registerSettings = (host: Host, worker: string) => {
           missingFields={missingLabels(schema, value)}
         />
         {schema && (value === null || isObject(value)) ? (
-          group({
+          formFields({
             schema,
             path: [],
+            readOnly: false,
             label: worker,
             worker,
             overrides: status.state?.overrides,

@@ -125,6 +125,15 @@ export const defineSettings = <A>(spec: {
   readonly operator?: readonly OperatorSetting[];
   /** Fields a person must fill before use, even though the worker can start with them empty. */
   readonly requiredForUse?: readonly (keyof A & string)[];
+  /** Ordered sections in the form. Fields outside the sections stay visible. */
+  readonly sections?: readonly {
+    readonly title: string;
+    readonly fields: readonly (keyof A & string)[];
+  }[];
+  /** Fields shown for inspection in ADE, including all their children. */
+  readonly readOnlyFields?: readonly (keyof A & string)[];
+  /** Explain the consequences of clearing a field before a person saves. */
+  readonly emptyWarnings?: Partial<Record<keyof A & string, string>>;
 }): Settings<A> => {
   assertFinite("settings", spec.schema);
   declarations += 1;
@@ -152,7 +161,8 @@ export const defineSettings = <A>(spec: {
       const schema = settingsFormat(
         spec.schema,
         encodedDefaults,
-        spec.requiredForUse
+        spec.requiredForUse,
+        spec
       );
       const overrides = settingsSources(self, schema);
       const ref = yield* SubscriptionRef.make(defaults);
