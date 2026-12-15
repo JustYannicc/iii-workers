@@ -42,7 +42,7 @@ import { settings } from "./settings.ts";
 interface Read {
   readonly at: number;
   readonly items: readonly Item[];
-  /** Read inside the few seconds a read stands in, because the one before did not hold what was asked. */
+  /** Read because the one before did not hold what was asked: the next few seconds stand on it. */
   readonly forced: boolean;
 }
 
@@ -213,7 +213,9 @@ export const readList = Effect.fn("connect.readList")(function* readList(
       const now = yield* Clock.currentTimeMillis;
       const last = yield* discovery.last(key);
       const recent = last !== undefined && now - last.at < MOST_READS_EVERY_MS;
-      if (recent && (holds(last.items) || last.forced)) {
+      // Read because the last read did not hold what was asked: the next ten seconds stand on it.
+      const forced = last !== undefined && !holds(last.items);
+      if (recent && (!forced || last.forced)) {
         return {
           items: last,
           token: yield* credentials.token(service, record),
@@ -222,13 +224,13 @@ export const readList = Effect.fn("connect.readList")(function* readList(
       const token = yield* credentials.token(service, record);
       const first = yield* readItems(service, discovered, token);
       if (first !== "refused") {
-        return { items: yield* discovery.keep(key, first, recent), token };
+        return { items: yield* discovery.keep(key, first, forced), token };
       }
       const renewed = yield* credentials.token(service, record, token);
       const second = yield* readItems(service, discovered, renewed);
       if (second !== "refused") {
         return {
-          items: yield* discovery.keep(key, second, recent),
+          items: yield* discovery.keep(key, second, forced),
           token: renewed,
         };
       }

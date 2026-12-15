@@ -762,3 +762,50 @@ test("once cache_seconds have passed, the list is read before the request, so it
   assert.equal(exchanges.filter(({ url }) => url === LISTING).length, 2);
   assert.deepEqual(sent, [1, 2]);
 });
+
+/** What a service answers at another path: a server the list never holds. */
+const answersUnlisted = () =>
+  Effect.succeed({
+    body: '<Device clientIdentifier="unlisted"/>',
+    content_type: "application/xml",
+    headers: {},
+    status: 200,
+  });
+
+test("an answer that keeps naming what the list does not hold costs one read of the list per ten seconds", async () => {
+  const { exchanges, run } = world(() =>
+    Response.json([server("rented", false, [address("93.184.216.7")])])
+  );
+  const ask = Effect.exit(
+    answeredWithItems(service, PLEX, RECORD, false, answersUnlisted)
+  );
+  const exit = await run(() =>
+    Effect.gen(function* keepsAsking() {
+      const early = [yield* ask, yield* ask];
+      yield* TestClock.adjust("11 seconds");
+      const later = [yield* ask, yield* ask];
+      return [...early, ...later];
+    }).pipe(Effect.provideService(EvlogLogger, createLogger()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(exit.value.every(Exit.isFailure));
+  // The first read, one past it at once, and one more in the next ten seconds: never one each.
+  assert.equal(exchanges.filter(({ url }) => url === LISTING).length, 3);
+});
+
+test("a read of the list that fails after the request went out says the request was sent", async () => {
+  let listing = 0;
+  const { run } = world(() => {
+    listing += 1;
+    return listing === 1
+      ? Response.json([server("rented", false, [address("93.184.216.7")])])
+      : new Response("busy", { status: 503 });
+  });
+  const exit = await run(() =>
+    answeredWithItems(service, PLEX, RECORD, false, answersUnlisted).pipe(
+      Effect.provideService(EvlogLogger, createLogger())
+    )
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit), /The request was sent; do not repeat a write/u);
+});

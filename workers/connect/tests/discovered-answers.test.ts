@@ -37,7 +37,10 @@ const DISCOVERED: Discovered = {
 };
 
 /** The stand-in plex.tv's account, its servers declared, signed in by code. */
-const signedIn = async (withhold: readonly string[] = []) => {
+const signedIn = async (
+  withhold: readonly string[] = [],
+  pass_headers: readonly string[] = []
+) => {
   const stand = await startPinStandIn();
   const world = open(makeWorld());
   onTestFinished(async () => {
@@ -47,7 +50,7 @@ const signedIn = async (withhold: readonly string[] = []) => {
   const plain = describePin(stand.url);
   const plex: Service = {
     ...plain,
-    api: { ...plain.api, discovered: DISCOVERED, withhold },
+    api: { ...plain.api, discovered: DISCOVERED, pass_headers, withhold },
   };
   const signIn = Effect.gen(function* signingIn() {
     yield* services.set(plex.id, plex);
@@ -207,9 +210,10 @@ test("a token under the item's field that connect does not know is withheld, eve
 });
 
 test("a token under another credential field the service names is withheld when connect does not know it", async () => {
-  const { run, signIn, stand } = await signedIn(["authenticationToken"]);
+  // A name with no token, secret or password in it: only the service's withhold says it is one.
+  const { run, signIn, stand } = await signedIn(["serverKey"]);
   stand.olderOnly.push({
-    field: "authenticationToken",
+    field: "serverKey",
     id: "rented",
     token: ADDED_TOKEN,
   });
@@ -268,4 +272,59 @@ test("asking again and again for what the list does not hold reads it again once
   // One read to blank the first answer, and one more because it named a server the list did not
   // hold; the later answers are withheld on that read.
   assert.equal(listReads(stand), 2);
+});
+
+const ODDLY_HELD = [
+  [
+    "inside CDATA",
+    `<MediaContainer><Device clientIdentifier="rented"><accessToken><![CDATA[${ADDED_TOKEN}]]></accessToken></Device></MediaContainer>`,
+  ],
+  ["as a list", `{"tokens":["${ADDED_TOKEN}"]}`],
+  ["as an object", `{"server token":{"value":"${ADDED_TOKEN}"}}`],
+] as const;
+
+for (const [how, body] of ODDLY_HELD) {
+  test(`a credential ${how} is withheld`, async () => {
+    const { run, signIn, stand } = await signedIn();
+    stand.olderBody = body;
+    const exit = await run(
+      Effect.gen(function* oddlyHeld() {
+        yield* signIn;
+        return yield* olderList;
+      })
+    );
+    assert.ok(Exit.isFailure(exit));
+    assert.match(String(exit), /is withheld/u);
+    assert.equal(String(exit).includes(ADDED_TOKEN), false);
+  });
+}
+
+test("a header the service passes on and names as a credential is withheld when connect does not know its value", async () => {
+  const { run, signIn, stand } = await signedIn(
+    ["x-server-key"],
+    ["x-server-key"]
+  );
+  stand.olderHeaders["x-server-key"] = ADDED_TOKEN;
+  const exit = await run(
+    Effect.gen(function* namedHeader() {
+      yield* signIn;
+      return yield* olderList;
+    })
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit), /is withheld/u);
+  assert.equal(String(exit).includes(ADDED_TOKEN), false);
+});
+
+test("a long answer of unclosed tags named like a credential is read through, not hung on", async () => {
+  const { run, signIn, stand } = await signedIn();
+  // Quadratic for a pattern that scans past the next tag from every start: minutes at this size.
+  stand.olderBody = "<accessToken a ".repeat(80_000);
+  const exit = await run(
+    Effect.gen(function* unclosed() {
+      yield* signIn;
+      return yield* olderList;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit).slice(0, 300));
 });

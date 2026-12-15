@@ -34,42 +34,66 @@ const fieldOf = (pointer: string): string =>
 
 const SPECIAL = /[$()*+.?[\\\]^{|}]/gu;
 
-/** A field name as a pattern that matches only itself. */
-const literal = (name: string) => name.replaceAll(SPECIAL, String.raw`\$&`);
+/** How a field's name is matched: as a JSON member's name, and as a name in markup or a URL. */
+interface Field {
+  readonly member: string;
+  readonly markup: string;
+}
+
+/** A field name as patterns that match only itself. */
+const literal = (name: string): Field => {
+  const exact = name.replaceAll(SPECIAL, String.raw`\$&`);
+  return { markup: exact, member: exact };
+};
 
 /**
  * Any field named like a credential, whatever the service calls it: authToken, X-Plex-Token,
- * access_token, client_secret, password. Its value is a credential unless it is blanked. The name
- * is bounded, so a long run of word characters costs a bounded look at each start, never a
- * search back and forth through it.
+ * access_token, client_secret, "access token", plex:accessToken, password. Its value is a
+ * credential unless it is blanked. The name is bounded, so a long run of name characters costs a
+ * bounded look at each start, never a search back and forth through it.
  */
-const CREDENTIAL_NAME = String.raw`[\w.-]{0,64}(?:token|secret|password)[\w.-]{0,64}`;
+const CREDENTIAL_NAME: Field = {
+  markup: String.raw`[\w.:-]{0,64}(?:token|secret|password)[\w.:-]{0,64}`,
+  member: String.raw`[^"\\]{0,64}(?:token|secret|password)[^"\\]{0,64}`,
+};
+
+/** What stands for a value that is not plain text: a list, an object, a number, or nested markup. */
+const STRUCTURED = "[structured]";
 
 /**
- * Every value an answer gives under a field matching `field` (a pattern), in whatever form it
- * holds it, in any case: a JSON member ("name": "value"), an XML or HTML attribute (name="value",
- * name='value'), an element (<name …>value</name>), or a parameter of a URL or form (?name=value,
- * &name=value, ;name=value).
+ * Every value an answer gives under a field, in whatever form it holds it, in any case: a JSON
+ * member ("name": "value", or a list, object or number there, which counts as a value), an XML
+ * or HTML attribute (name="value", name='value'), an element (<name …>value</name>, or nested
+ * markup or CDATA inside it, which counts as a value), or a parameter of a URL or form
+ * (?name=value, &name=value, ;name=value), or a header line (name: value). Each alternative is anchored on a fixed character
+ * and scans no further than the next quote or tag, so a long answer is read in linear time.
  */
-const valuesNamed = (text: string, field: string): string[] => {
+const valuesNamed = (text: string, field: Field): string[] => {
+  const { markup, member } = field;
   const named = new RegExp(
     [
-      String.raw`"${field}"\s*:\s*"(?<member>(?:[^"\\]|\\[\s\S])*)"`,
-      String.raw`(?<![\w.-])${field}\s*=\s*(?:"(?<double>[^"]*)"|'(?<single>[^']*)')`,
-      String.raw`<${field}(?:\s[^>]*)?>(?<element>[^<]*)<\/`,
-      String.raw`[?&;]${field}=(?<parameter>[^&#\s"'<>;]*)`,
+      String.raw`"${member}"\s*:\s*(?:"(?<member>(?:[^"\\]|\\[\s\S])*)"|(?<structured>[[{\d-]))`,
+      String.raw`(?<![\w.:-])${markup}\s*=\s*(?:"(?<double>[^"]*)"|'(?<single>[^']*)')`,
+      String.raw`<${markup}(?:\s[^<>]*)?>(?:(?<element>[^<]*)<\/|[^<]*(?<nested><))`,
+      String.raw`[?&;]${markup}=(?<parameter>[^&#\s"'<>;]*)`,
+      String.raw`^${markup}:[ \t]*(?<header>[^\r\n]*)`,
     ].join("|"),
-    "giu"
+    "gimu"
   );
-  return [...text.matchAll(named)].map(
-    ({ groups }) =>
+  return [...text.matchAll(named)].map(({ groups }) => {
+    if (groups?.structured !== undefined || groups?.nested !== undefined) {
+      return STRUCTURED;
+    }
+    return (
       groups?.member ??
       groups?.double ??
       groups?.single ??
       groups?.element ??
       groups?.parameter ??
+      groups?.header ??
       ""
-  );
+    );
+  });
 };
 
 /**
@@ -95,14 +119,19 @@ const textOf = (response: ApiResponse, base64: boolean): string => {
  * The patterns of the fields that hold a credential in the service's answers: its items' token
  * field, every field it names to withhold, at whatever path, and any field named like one.
  */
-const credentialFields = (service: Service, discovered: Discovered) => [
-  ...new Set([
-    literal(fieldOf(discovered.token)),
-    ...(service.api.withhold ?? []).flatMap((entry) =>
-      (isText(entry) ? [entry] : entry.fields).map(literal)
-    ),
-    CREDENTIAL_NAME,
-  ]),
+const credentialFields = (
+  service: Service,
+  discovered: Discovered
+): readonly Field[] => [
+  ...[
+    ...new Set([
+      fieldOf(discovered.token),
+      ...(service.api.withhold ?? []).flatMap((entry) =>
+        isText(entry) ? [entry] : entry.fields
+      ),
+    ]),
+  ].map(literal),
+  CREDENTIAL_NAME,
 ];
 
 /**
@@ -113,7 +142,7 @@ const credentialFields = (service: Service, discovered: Discovered) => [
 const unknownIn = (
   text: string,
   discovered: Discovered,
-  fields: readonly string[],
+  fields: readonly Field[],
   items: readonly Item[]
 ): "id" | "token" | undefined => {
   const ids = new Set(items.map(({ id }) => id));
@@ -216,19 +245,33 @@ export const answeredWithItems = <E, R>(
           undefined
       );
     };
-    const fresh = (yield* readList(service, discovered, record, holds)).items
-      .items;
-    const blanked = blankedWith(response, base64, tokensOf(fresh));
+    const withheld = new ServiceUnavailable({
+      reason: `${service.name} answered with an item or a credential the account's list does not account for, so the answer is withheld: what in it to blank is not known. The request was sent; do not repeat a write on this failure alone.`,
+      service: service.id,
+    });
+    // The request went out before this read: a read that fails withholds the answer the same way,
+    // so the caller is told the request was sent whatever stopped the read.
+    const fresh = yield* readList(service, discovered, record, holds).pipe(
+      Effect.tapError((failure) =>
+        Effect.sync(() => {
+          log.set({ connect: { discovered: { reread_failed: failure._tag } } });
+        })
+      ),
+      Effect.mapError(() => withheld)
+    );
+    const blanked = blankedWith(response, base64, tokensOf(fresh.items.items));
     const still =
       blanked === undefined
         ? "token"
-        : unknownIn(textOf(blanked, base64), discovered, fields, fresh);
+        : unknownIn(
+            textOf(blanked, base64),
+            discovered,
+            fields,
+            fresh.items.items
+          );
     if (blanked === undefined || still !== undefined) {
       log.set({ connect: { discovered: { withheld: still } } });
-      return yield* new ServiceUnavailable({
-        reason: `${service.name} answered with an item or a credential the account's list does not account for, so the answer is withheld: what in it to blank is not known. The request was sent; do not repeat a write on this failure alone.`,
-        service: service.id,
-      });
+      return yield* withheld;
     }
     return blanked;
   });
