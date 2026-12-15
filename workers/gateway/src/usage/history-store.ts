@@ -12,7 +12,7 @@ import type { MessagePort } from "node:worker_threads";
 
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
 
-import { HistoryFile, HistoryIdKey } from "../environment.ts";
+import { HistoryFile } from "../environment.ts";
 import { HistoryReadFailure } from "../history-contract.ts";
 import {
   beginRun,
@@ -21,9 +21,11 @@ import {
   markError,
   openHistory,
   progressOf,
+  pruneToSize,
   savePage,
   savePrices,
 } from "./history-db.ts";
+import type { HistoryKey } from "./history-ids.ts";
 import {
   historySources,
   pruneBatch,
@@ -41,14 +43,22 @@ import {
 import { openReader } from "./history-schema.ts";
 
 interface Database {
-  readonly write: () => DatabaseSync;
+  readonly path: string;
+  readonly write: (key: string) => DatabaseSync;
   readonly read: <A>(query: (db: DatabaseSync | null) => A) => A;
 }
 
 const write =
   <P extends unknown[], A>(command: (db: DatabaseSync, ...args: P) => A) =>
-  (db: Database, args: P) =>
-    command(db.write(), ...args);
+  (db: Database, args: P, key: string | undefined) => {
+    if (key === undefined) {
+      throw new HistoryReadFailure({
+        message:
+          "The history identifier key is required to update the history file.",
+      });
+    }
+    return command(db.write(key), ...args);
+  };
 const read =
   <P extends unknown[], A>(
     command: (db: DatabaseSync | null, ...args: P) => A
@@ -67,6 +77,19 @@ const commands = {
   markError: write(markError),
   progressOf: write(progressOf),
   pruneBatch: write(pruneBatch),
+  pruneToSize: (
+    db: Database,
+    args: [number, number],
+    key: string | undefined
+  ) => {
+    if (key === undefined) {
+      throw new HistoryReadFailure({
+        message:
+          "The history identifier key is required to update the history file.",
+      });
+    }
+    return pruneToSize(db.write(key), db.path, ...args);
+  },
   rebucketBatch: write(rebucketBatch),
   releaseSweep: write(releaseSweep),
   savePage: write(savePage),
@@ -86,17 +109,22 @@ type Requests = {
   [K in Command]: {
     readonly operation: K;
     readonly args: Args<K>;
+    readonly key: string | undefined;
     readonly port: MessagePort;
   };
 };
 type CommandHandlers = {
-  [K in Command]: (db: Database, args: Args<K>) => Output<K>;
+  [K in Command]: (
+    db: Database,
+    args: Args<K>,
+    key: string | undefined
+  ) => Output<K>;
 };
 const handlers: CommandHandlers = commands;
 const runCommand = <K extends Command>(
   database: Database,
-  { operation, args }: Requests[K]
-): Output<K> => handlers[operation](database, args);
+  { operation, args, key }: Requests[K]
+): Output<K> => handlers[operation](database, args, key);
 
 type Reply<A> =
   | { readonly ok: true; readonly value: A }
@@ -104,21 +132,29 @@ type Reply<A> =
 
 const storeError = "The gateway could not read or write its history file.";
 const decodeThreadData = Schema.decodeUnknownSync(
-  Schema.Struct({ path: Schema.String, key: Schema.String })
+  Schema.Struct({ path: Schema.String })
 );
 
 /** One connection owns writes. A read can open an existing file without initializing it. */
 const runStoreThread = (parent: MessagePort, Database: typeof DatabaseSync) => {
-  const { path, key } = decodeThreadData(workerData);
+  const { path } = decodeThreadData(workerData);
   let writer: DatabaseSync | undefined;
+  let writerKey: string | undefined;
   const database: Database = {
-    write: () => {
-      writer ??= openHistory(
+    path,
+    write: (key) => {
+      if (writer !== undefined && writerKey === key) {
+        return writer;
+      }
+      writer?.close();
+      const opened = openHistory(
         Database,
         path,
         Redacted.make(Buffer.from(key, "hex"))
       );
-      return writer;
+      writer = opened;
+      writerKey = key;
+      return opened;
     },
     read: (query) => {
       if (writer !== undefined || !existsSync(path)) {
@@ -154,24 +190,28 @@ if (!isMainThread && parentPort !== null) {
   runStoreThread(parentPort, Database);
 }
 
-type Execute = <K extends Command>(
+export type HistoryStoreExecute = <K extends Command>(
   command: K,
   ...args: Args<K>
 ) => Effect.Effect<Output<K>, HistoryReadFailure>;
 
-export class HistoryStore extends Context.Service<HistoryStore, Execute>()(
-  "gateway/HistoryStore"
-) {
+interface HistoryStoreService extends HistoryStoreExecute {
+  readonly withKey: (key: HistoryKey) => HistoryStoreExecute;
+}
+
+export class HistoryStore extends Context.Service<
+  HistoryStore,
+  HistoryStoreService
+>()("gateway/HistoryStore") {
   static readonly layer = Layer.effect(HistoryStore)(
     Effect.gen(function* historyStore() {
       const path = yield* HistoryFile;
-      const key = yield* HistoryIdKey;
       let worker: Worker | undefined;
       const pending = new Set<() => void>();
 
-      const start = (keyHex: string) => {
+      const start = () => {
         const thread = new Worker(new URL(import.meta.url), {
-          workerData: { key: keyHex, path },
+          workerData: { path },
           env: {},
           execArgv: [],
         });
@@ -192,49 +232,59 @@ export class HistoryStore extends Context.Service<HistoryStore, Execute>()(
           await worker?.terminate();
         })
       );
-      const execute: Execute = (operation, ...args) => {
-        if (key === undefined) {
-          return Effect.fail(
-            new HistoryReadFailure({
-              message:
-                "Set GATEWAY_HISTORY_ID_KEY in the gateway's environment to use history.",
-            })
-          );
-        }
-        return Effect.callback((resume) => {
-          const { port1, port2 } = new MessageChannel();
-          const fail = () => {
-            cleanup();
-            resume(
-              Effect.fail(new HistoryReadFailure({ message: storeError }))
-            );
-          };
-          const cleanup = () => {
-            pending.delete(fail);
-            port1.close();
-            port2.close();
-          };
-          try {
-            worker ??= start(Redacted.value(key).toString("hex"));
-            pending.add(fail);
-            port1.once("message", (reply: Reply<Output<typeof operation>>) => {
+      const executeFor =
+        (key: HistoryKey | undefined): HistoryStoreExecute =>
+        (operation, ...args) =>
+          Effect.callback((resume) => {
+            const { port1, port2 } = new MessageChannel();
+            const fail = () => {
               cleanup();
               resume(
-                reply.ok
-                  ? Effect.succeed(reply.value)
-                  : Effect.fail(
-                      new HistoryReadFailure({ message: reply.message })
-                    )
+                Effect.fail(new HistoryReadFailure({ message: storeError }))
               );
-            });
-            worker.postMessage({ operation, args, port: port2 }, [port2]);
-          } catch {
-            fail();
-          }
-          return Effect.sync(cleanup);
-        });
-      };
-      return execute;
+            };
+            const cleanup = () => {
+              pending.delete(fail);
+              port1.close();
+              port2.close();
+            };
+            try {
+              worker ??= start();
+              pending.add(fail);
+              port1.once(
+                "message",
+                (reply: Reply<Output<typeof operation>>) => {
+                  cleanup();
+                  resume(
+                    reply.ok
+                      ? Effect.succeed(reply.value)
+                      : Effect.fail(
+                          new HistoryReadFailure({ message: reply.message })
+                        )
+                  );
+                }
+              );
+              worker.postMessage(
+                {
+                  operation,
+                  args,
+                  key:
+                    key === undefined
+                      ? undefined
+                      : Redacted.value(key).toString("hex"),
+                  port: port2,
+                },
+                [port2]
+              );
+            } catch {
+              fail();
+            }
+            return Effect.sync(cleanup);
+          });
+      const execute = executeFor(undefined);
+      return Object.assign(execute, {
+        withKey: (key: HistoryKey) => executeFor(key),
+      });
     })
   );
 }

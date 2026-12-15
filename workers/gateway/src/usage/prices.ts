@@ -4,7 +4,7 @@ import { Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
 import { digest } from "./history-ids.ts";
-import type { HistoryStore } from "./history-store.ts";
+import type { HistoryStoreExecute } from "./history-store.ts";
 import { privateHttp } from "./manager-history.ts";
 
 const price = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
@@ -64,7 +64,7 @@ const loadPrices = (url: string, timeout: number) =>
   );
 
 export const refreshPrices = (
-  store: typeof HistoryStore.Service,
+  store: HistoryStoreExecute,
   url: string,
   timeout: number,
   now: number

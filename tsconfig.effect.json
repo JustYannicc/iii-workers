@@ -42,6 +42,8 @@
           "effect/ErrorReporter",
           // The HTTP client (connect, gateway) and the HTTP adapter's server side.
           "effect/http",
+          // Gateway history requests use a scoped Undici agent to trust only its configured CA.
+          "@effect/platform-node/NodeHttpClient",
           // iii-effect-adapters: an HttpApi served on iii's routes.
           "effect/http-api",
           // iii-effect-adapters: key-value store, rate limiter, queue and cache on iii's state;

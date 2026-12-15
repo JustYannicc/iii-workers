@@ -11,13 +11,19 @@ import {
 import { call, EvlogLogger, implement, saidOnce } from "iii-effect";
 
 import { findInstance, requireKeyDestination } from "../destinations.ts";
-import { HistoryIdKey, HistoryPricesUrl } from "../environment.ts";
+import { HistoryPricesUrl } from "../environment.ts";
 import { historySync } from "../history-contract.ts";
 import { settings } from "../settings.ts";
 import type { Instance } from "../settings.ts";
+import { resolveHistoryIdKey } from "./history-id-key.ts";
 import { digest } from "./history-ids.ts";
 import { importFromManager } from "./history-import.ts";
 import { DAY_MS } from "./history-queries.ts";
+import {
+  newHistoryQuotaSummary,
+  pruneHistoryToSize,
+  sayHistoryQuotaPrune,
+} from "./history-quota.ts";
 import { HistoryStore } from "./history-store.ts";
 import { historyFailure, managerBase } from "./manager-history.ts";
 import { refreshPrices } from "./prices.ts";
@@ -37,7 +43,10 @@ const syncKey = (instance: HistoryInstance, config: Config) =>
     instance.history.url,
     instance.history.adminKey,
     config.timeZone,
-    config.historyRetentionDays
+    config.historyRetentionDays,
+    config.historyMaxPageBytes,
+    config.historyMaxPagesPerSync,
+    config.historyMaxFileBytes
   );
 
 export class HistoryJobs extends Context.Service<
@@ -116,7 +125,7 @@ export const historyStartupLayer = Layer.effectDiscard(
             ).pipe(
               // A failure, a defect included, is said once per change; the next sync then waits
               // its usual time instead of retrying at once.
-              saidOnce(`the history sync of ${instance.name}`, { say: "kind" }),
+              saidOnce(`the history sync of ${instance.name}`),
               Effect.flatMap((synced) =>
                 Option.isSome(synced)
                   ? Effect.void
@@ -151,13 +160,8 @@ const syncSource = (
       history.url,
       history.adminKey
     );
-    const store = yield* HistoryStore;
-    const idKey = yield* HistoryIdKey;
-    if (idKey === undefined) {
-      return yield* historyFailure(
-        "Set GATEWAY_HISTORY_ID_KEY in the gateway's environment to use history."
-      );
-    }
+    const idKey = yield* resolveHistoryIdKey(instance.name, history);
+    const store = (yield* HistoryStore).withKey(idKey);
     const pricesUrl = yield* HistoryPricesUrl;
     const log = yield* EvlogLogger;
     log.set({
@@ -166,6 +170,7 @@ const syncSource = (
     });
     const now = yield* Clock.currentTimeMillis;
     const cutoff = Math.max(1, now - config.historyRetentionDays * DAY_MS);
+    const quota = newHistoryQuotaSummary();
     for (const savedSource of yield* store("historySources")) {
       while (yield* store("pruneBatch", savedSource, cutoff)) {
         yield* Effect.yieldNow;
@@ -174,6 +179,16 @@ const syncSource = (
     while (yield* store("rebucketBatch", source, config.timeZone)) {
       yield* Effect.yieldNow;
     }
+    const reserveBytes = Math.max(
+      0,
+      config.historyMaxFileBytes - config.historyMaxPageBytes - 1024 * 1024
+    );
+    yield* pruneHistoryToSize(
+      store,
+      reserveBytes,
+      config.historyMaxFileBytes,
+      quota
+    );
     const [imported] = yield* Effect.all(
       [
         importFromManager({
@@ -182,6 +197,10 @@ const syncSource = (
           idKey,
           refusedKeys,
           config: history,
+          maxPageBytes: config.historyMaxPageBytes,
+          maxPagesPerSync: config.historyMaxPagesPerSync,
+          maxFileBytes: config.historyMaxFileBytes,
+          quota,
           timeout: config.requestSeconds,
           now,
           cutoff,
@@ -193,10 +212,18 @@ const syncSource = (
         refreshPrices(store, pricesUrl, config.requestSeconds, now),
       ],
       { concurrency: 2 }
-    );
+    ).pipe(Effect.tapError(() => sayHistoryQuotaPrune(quota)));
     if (Result.isFailure(imported)) {
+      yield* sayHistoryQuotaPrune(quota);
       return yield* imported.failure;
     }
+    yield* pruneHistoryToSize(
+      store,
+      config.historyMaxFileBytes,
+      config.historyMaxFileBytes,
+      quota
+    ).pipe(Effect.tapError(() => sayHistoryQuotaPrune(quota)));
+    yield* sayHistoryQuotaPrune(quota);
     const rowsAdded = imported.success;
     log.set({ history: { rowsAdded } });
     return { rowsAdded };

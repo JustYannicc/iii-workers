@@ -35,6 +35,7 @@ For historical requests, tokens and estimated API costs, use the usage history f
 - Limit figures are what the vendor said on the last answer an account gave. An account that has not served a request since the proxy started has none, and the worker does not send requests to find out.
 - The proxy's request counters reset on restart. Historical totals depend on the configured CPA Manager Plus source. Sync runs at startup and when its timer says the history is stale. Reads return the retained rows. Reconciliation checks completed days in the configured time zone.
 - Account writes and sign-in are app calls from the Models page.
+- Usage history includes model, lab and account activity, so its read functions are denied to agents by default. The Models page can still read them.
 - A person can set each vendor to `watch` or `off` in `balance.mode`.
 - Account emails appear in the account list, usage drilldown and balance explanation when the gateway has them. Use indexes to identify accounts in calls.
 

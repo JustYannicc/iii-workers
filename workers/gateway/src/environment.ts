@@ -43,6 +43,28 @@ export const HistoryIdKey = Context.Reference<
   },
 });
 
+/** The optional file that supplies the history client's private TLS trust root. */
+export const HistoryCaFile = Context.Reference<string | undefined>(
+  "gateway/HistoryCaFile",
+  {
+    defaultValue: () => {
+      const value = process.env.GATEWAY_HISTORY_CA_FILE;
+      return value === undefined || value.trim() === "" ? undefined : value;
+    },
+  }
+);
+
+/** The optional secrets-worker name for the history identifier key; never a setting. */
+export const HistoryIdSecretName = Context.Reference<string | undefined>(
+  "gateway/HistoryIdSecretName",
+  {
+    defaultValue: () => {
+      const value = process.env.GATEWAY_HISTORY_ID_SECRET;
+      return value === undefined || value.trim() === "" ? undefined : value;
+    },
+  }
+);
+
 export const HistoryPricesUrl = Context.Reference("gateway/HistoryPricesUrl", {
   defaultValue: () =>
     process.env.GATEWAY_PRICES_URL ?? "https://models.dev/api.json",

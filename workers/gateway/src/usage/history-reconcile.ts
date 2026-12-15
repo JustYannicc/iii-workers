@@ -8,18 +8,26 @@ import type { ImportRun } from "./history-db.ts";
 import type { HistoryKey } from "./history-ids.ts";
 import { digest } from "./history-ids.ts";
 import { DAY_MS } from "./history-queries.ts";
-import type { HistoryStore } from "./history-store.ts";
+import type { HistoryQuotaSummary } from "./history-quota.ts";
+import { pruneHistoryToSize } from "./history-quota.ts";
+import type { HistoryStoreExecute } from "./history-store.ts";
 import { readManagerDayCount, readManagerPage } from "./manager-history.ts";
+import type { ManagerRequestPolicy } from "./manager-history.ts";
+
+const SQLITE_PAGE_HEADROOM = 1024 * 1024;
 
 /** Check each completed day with events.total_count. Keep the horizon and cursor across failures. */
 export const reconcileHistory = (input: {
-  readonly store: typeof HistoryStore.Service;
+  readonly store: HistoryStoreExecute;
   readonly cutoff: number;
   readonly pagePauseMs: number;
   readonly source: string;
   readonly base: string;
   readonly key: Redacted.Redacted;
   readonly idKey: HistoryKey;
+  readonly policy: ManagerRequestPolicy;
+  readonly maxFileBytes: number;
+  readonly quota: HistoryQuotaSummary;
   readonly days: number;
   readonly budget: number;
   readonly timeout: number;
@@ -38,6 +46,9 @@ export const reconcileHistory = (input: {
       timeZone,
       cutoff,
       pagePauseMs,
+      policy,
+      maxFileBytes,
+      quota,
     } = input;
     const sweep = digest(source, timeZone);
     const claim = randomUUID();
@@ -83,7 +94,7 @@ export const reconcileHistory = (input: {
             key,
             bounds.from,
             bounds.to,
-            timeout
+            policy
           );
           if (count === null) {
             return null;
@@ -103,7 +114,7 @@ export const reconcileHistory = (input: {
           base,
           key,
           pageRun,
-          timeout,
+          policy,
           input.idKey
         );
         if (page.refused) {
@@ -113,6 +124,11 @@ export const reconcileHistory = (input: {
         if (cursor === null) {
           day = addUsageDays(day, 1);
         }
+        const targetBytes = Math.max(
+          0,
+          maxFileBytes - page.bytes - SQLITE_PAGE_HEADROOM
+        );
+        yield* pruneHistoryToSize(store, targetBytes, maxFileBytes, quota);
         rows += yield* store(
           "saveSweepPage",
           source,
@@ -122,6 +138,7 @@ export const reconcileHistory = (input: {
           cursor,
           page.events
         );
+        yield* pruneHistoryToSize(store, maxFileBytes, maxFileBytes, quota);
         if (day < active.through && requests < budget) {
           yield* Effect.sleep(pagePauseMs);
         }
