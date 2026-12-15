@@ -63,6 +63,7 @@ export const settings = defineSettings({
         {
           description:
             "How long the marketplaces an account reaches are remembered before audible::library::list and the check ask each marketplace again, in hours.",
+          title: "Marketplaces remembered for (hours)",
         }
       ),
       24
