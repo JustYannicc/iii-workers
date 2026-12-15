@@ -171,21 +171,73 @@ jobs:
           WORKERS: ${{ needs.affected.outputs.workers }}
         run: for worker in $WORKERS; do pnpm pack-worker "$worker"; done
 
+  # A pull request: every worker that asks to be published records its proof, and its version is
+  # on the registry with these bytes or not at all ("bump the version" otherwise). Every worker
+  # the change can reach starts from its bundle on a throwaway engine and passes a registry dry
+  # run, which needs no key. docs/publishing.md has the rest.
+  registry:
+    if: github.event_name == 'pull_request'
+    needs: affected
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm registry-check
+      - if: needs.affected.outputs.workers != ''
+        uses: ./.github/actions/registry-engine
+      - if: needs.affected.outputs.workers != ''
+        name: Registry dry runs
+        env:
+          WORKERS: ${{ needs.affected.outputs.workers }}
+          # The engine is this job's own, started by the step above; the runner reaches no other.
+          # The scratch-engine guard does not recognise its process on Linux, so this job says so.
+          III_ALLOW_SHARED_ENGINE: "1"
+        run: |
+          failed=""
+          for worker in $WORKERS; do
+            echo "::group::$worker"
+            pnpm publish-worker "$worker" --start || failed="$failed $worker"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::dry run failed:$failed"
+            exit 1
+          fi
+      - if: failure()
+        name: Engine logs
+        run: tail -n 100 .iii/engine/compose.log || true
+      - if: always() && needs.affected.outputs.workers != ''
+        run: pnpm engine stop
+
   # The one check the rest of the tooling waits on: it passes only when every job above passed.
-  # A skipped or cancelled job fails it, since a skipped check would count as passing.
+  # A skipped or cancelled job fails it, since a skipped check would count as passing; registry
+  # runs on pull requests only, so on main its skip is the one that passes.
   check:
     if: always()
-    needs: [affected, static, test, pack]
+    needs: [affected, static, test, pack, registry]
     runs-on: ubuntu-latest
     steps:
       - env:
           RESULTS: >-
             ${{ needs.affected.result }} ${{ needs.static.result }} ${{ needs.test.result }} ${{ needs.pack.result }}
+          REGISTRY: ${{ needs.registry.result }}
         run: |
-          echo "affected, static, test, pack: $RESULTS"
+          echo "affected, static, test, pack: $RESULTS; registry: $REGISTRY"
           for result in $RESULTS; do
             [ "$result" = success ] || exit 1
           done
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            [ "$REGISTRY" = success ] || exit 1
+          else
+            [ "$REGISTRY" = skipped ] || exit 1
+          fi
 
   # A new worker starts correct: scaffold one worker and one service from the templates, as a
   # thread would, and run every check on the untouched copies.

@@ -294,7 +294,7 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 
 | iii | Ours | Kind | Why, or what to do | Evidence |
 | --- | --- | --- | --- | --- |
-| Version in `package.json` only; immutable on the registry; CI fails a version lower than the base branch's. | Version in `package.json`; nothing stops a change without a bump. | accident | The check compares with `origin/main` and fails a worker whose files changed and whose version did not grow, once it is published. | docs, source |
+| Version in `package.json` only; immutable on the registry; CI fails a version lower than the base branch's. | Version in `package.json`, bumped by hand; CI fails a pull request whose published version is on the registry with other bytes ("bump the version", `pnpm registry-check`). | accident ✔ | Compared with the registry's own SHA-256, not with `origin/main`: only a published version is immutable. | docs, source |
 | `iii-sdk` pinned exactly on the engine's minor (theirs 0.27.0). | 0.27.1, exact. | same |  | source |
 | Publish: a `.tar.gz` with `iii.worker.yaml` at its root, `README.md`, `--skills ./skills`, functions read from the worker connected under its name. | `pnpm pack-worker` and `pnpm publish-worker` do that. | same |  | docs, run |
 | CHANGELOG optional (7 of 94). | None. | same |  | source |
@@ -326,7 +326,7 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 | --- | --- | --- | --- | --- |
 | `registry check` (offline) wants a `.tar.gz` with `iii.worker.yaml` at its root, `name`, `scripts.start`, no `scripts.setup`. | `greeter`'s bundle (then `signalbox-hello`) passes. | same |  | run |
 | A bundle without `scripts.install` warns on every start; iii's bundles set one. | None set. | accident | Set `install: ""`: there is nothing to install. | docs |
-| `registry publish` takes `--tag next` for a candidate and `--access` for a private `@org/name` (CLI 0.10). | `publish-worker` passes only `--publish` and drops every other flag silently. | accident | Pass the flags on, or refuse them. | source, run |
+| `registry publish` takes `--tag next` for a candidate and `--access` for a private `@org/name` (CLI 0.10). | `publish-worker` passes `--access public` and drops every other flag silently. | accident | Pass the flags on, or refuse them. | source, run |
 | The version comes from the worker folder's `package.json`; private binaries are allowed to any organisation. | `docs/publishing.md` says the bundle's `package.json`, and that binaries need a verified organisation. | accident | Correct the doc. | docs |
 | Functions and their schemas are read from the worker connected under its registry name, internal and private ones included, and shown on the page. | The same; the check holds every registered function to a description and typed schemas. | same ✔ |  | docs, source |
 

@@ -1,0 +1,86 @@
+name: Publish
+# Once CI has passed on a push to main: publish the workers that record their proof and whose
+# version the registry lacks (docs/publishing.md). A workflow of its own, so a run waiting for
+# approval, or one refused, never reads as main's CI: `pnpm land` judges the CI workflow alone.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+# One publish at a time, none cancelled halfway; a newer main waits behind the one running.
+concurrency:
+  group: registry-publish
+  cancel-in-progress: false
+jobs:
+  # Which workers to publish, from the commit CI passed. No key here; publish runs only when this
+  # names one, so a push that publishes nothing asks nobody for approval.
+  publishable:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      workers: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: check
+        run: pnpm registry-check
+
+  # Publishes them, public, each started from its bundle on a scratch engine so the registry reads
+  # its functions there. The registry environment admits main only, holds REGISTRY_API_KEY and
+  # waits for the maintainer's approval. Every piece of code this job runs is trusted with the
+  # key: the checked-out scripts, their dependencies, the engine and its pinned stock workers, and
+  # the worker being published all run as the same user, on a runner with passwordless sudo.
+  # What limits the key is that only main reaches this job, and only once the maintainer approves.
+  publish:
+    needs: publishable
+    if: needs.publishable.outputs.workers != ''
+    runs-on: ubuntu-latest
+    environment: registry
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/registry-engine
+      # publish-worker refuses a worker without a valid proof, skips a version the registry has
+      # with these bytes, and passes the key on to the registry CLI and no other child.
+      - name: Publish
+        env:
+          WORKERS: ${{ needs.publishable.outputs.workers }}
+          # The engine is this job's own, started by the step above; the runner reaches no other.
+          # The scratch-engine guard does not recognise its process on Linux, so this job says so.
+          III_ALLOW_SHARED_ENGINE: "1"
+          REGISTRY_API_KEY: ${{ secrets.REGISTRY_API_KEY }}
+        run: |
+          failed=""
+          for worker in $WORKERS; do
+            echo "::group::$worker"
+            node --env-file-if-exists=.env scripts/publish-worker.ts "$worker" --publish --start || failed="$failed $worker"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::publishing failed:$failed"
+            exit 1
+          fi
+      - if: failure()
+        name: Engine logs
+        run: tail -n 100 .iii/engine/compose.log || true
+      - if: always()
+        run: pnpm engine stop

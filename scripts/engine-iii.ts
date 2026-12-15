@@ -153,18 +153,32 @@ export const composeStatus = (url: string) => {
 
 const ENDED = new Set(["succeeded", "failed", "cancelled"]);
 
-/** compose::add the workers, then wait for its operation to end; compose pins their versions. */
+/** Whether a `--with` argument is a compose container written as JSON, not a worker's name. */
+const isContainer = (worker: string) => worker.trimStart().startsWith("{");
+
+/**
+ * compose::add the workers, then wait for its operation to end; compose pins their versions.
+ * Each is a stock worker's name, or a container as JSON, such as
+ * `{"worker":"package://database","environment":{…},"config_override":{…}}`.
+ */
 export const addWorkers = async (
   url: string,
   workers: readonly string[]
 ): Promise<string> => {
-  const names = workers.join(", ");
+  const names = workers
+    .map((worker) =>
+      isContainer(worker)
+        ? (/"worker"\s*:\s*"(?<name>[^"]+)"/u.exec(worker)?.groups?.name ??
+          "a container")
+        : worker
+    )
+    .join(", ");
+  const inputs = workers.map((worker) =>
+    isContainer(worker) ? worker : JSON.stringify(worker)
+  );
   const operation = text(
-    callJson(
-      url,
-      "compose::add",
-      workers.map((worker) => `worker=${worker}`)
-    ).operation_id
+    callJson(url, "compose::add", [`workers=[${inputs.join(",")}]`])
+      .operation_id
   );
   const ended = await poll(
     () => {
