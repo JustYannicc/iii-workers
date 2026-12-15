@@ -10,7 +10,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { AtomRegistry } from "effect/reactivity/AtomRegistry";
 import * as Stream from "effect/Stream";
-import { changes, consoleRuntime, events } from "iii-effect-ui";
+import { action, changes, consoleRuntime, events, query } from "iii-effect-ui";
 import { call } from "iii-effect/client";
 import type { CallOptions, IIIWorker } from "iii-effect/client";
 
@@ -25,6 +25,9 @@ import {
   listClients,
   listConnections,
   listServices,
+  mcpClientsCreate,
+  mcpClientsRevoke,
+  mcpClientsShown,
   registerService,
   removeAccount,
   removeInput,
@@ -101,6 +104,18 @@ export const installed = consoleRuntime.atom(
   call(listConnections, {}, READ).pipe(Effect.map(({ workers }) => workers))
 );
 
+/** The clients of iii's MCP door, read again whenever one is made or taken back. */
+export const mcpClients = query(mcpClientsShown, {}, [
+  mcpClientsCreate,
+  mcpClientsRevoke,
+]);
+
+/** Makes a client of the MCP door; its bearer goes straight to the secret store. */
+export const createMcpClient = action(mcpClientsCreate);
+
+/** Takes a client of the MCP door back. */
+export const revokeMcpClient = action(mcpClientsRevoke);
+
 /** Why a read failed, in words. */
 const failureText = <A, E>(
   result: AsyncResult.AsyncResult<A, E>
@@ -173,9 +188,9 @@ export const waitState: Atom.Writable<WaitState, WaitAction> = Atom.writable(
     get.mount(accountEvents);
     return noWaits;
   },
-  (ctx, action) => {
+  (ctx, change) => {
     const before = ctx.get(waitState);
-    const after = waits(before, action);
+    const after = waits(before, change);
     ctx.setSelf(after);
     if (after.said !== null && after.said !== before.said) {
       ctx.set(

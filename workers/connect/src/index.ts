@@ -62,6 +62,12 @@ import { importLive } from "./importer.ts";
 import { removeInputLive, setInputLive } from "./input-functions.ts";
 import { dropStaleInputs } from "./inputs.ts";
 import { linkKeyLive, linkNewKeyLive } from "./keys.ts";
+import {
+  mcpClientsCreateLive,
+  mcpClientsListLive,
+  mcpClientsRevokeLive,
+  mcpClientsShownLive,
+} from "./mcp-clients.ts";
 import { oauthLive } from "./oauth.ts";
 import { operatorLayer } from "./operator.ts";
 import { pinSignInsLive } from "./pin-sign-in.ts";
@@ -173,6 +179,10 @@ const functions = serve(
   getAccountLive,
   linkKeyLive,
   linkNewKeyLive,
+  mcpClientsListLive,
+  mcpClientsShownLive,
+  mcpClientsCreateLive,
+  mcpClientsRevokeLive,
   reportAccountLive,
   accountDeviceLive,
   setInputLive,

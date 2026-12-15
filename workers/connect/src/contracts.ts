@@ -1403,6 +1403,104 @@ export const linkNewKey = defineFunction({
   output: Account,
 });
 
+/** A call only one named worker may make. */
+export class NotOwnerOf extends Schema.TaggedError<NotOwnerOf>()("NotOwnerOf", {
+  worker: Schema.String,
+}) {
+  override get message() {
+    return `Only the worker ${this.worker} may ask this.`;
+  }
+}
+
+/** One coding agent's client of iii's MCP door, as connect keeps it: never its bearer. */
+export const McpClient = Schema.Struct({
+  digest: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)).annotate({
+    description: "The lowercase hex SHA-256 of the client's bearer, as ASCII.",
+  }),
+  id: slug("The client's id."),
+  label: Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MOST_FIELD_LENGTH)
+  ).annotate({ description: "What the person calls it, such as laptop." }),
+});
+
+/**
+ * `connect::mcp-clients::list`: the active clients of iii's MCP door, by id, label and digest, for
+ * the door to check a bearer against. Only the worker mcp-server is answered; no bearer is in it.
+ */
+export const mcpClientsList = defineFunction({
+  description:
+    "The active clients of iii's MCP door, each by id, label and the digest of its bearer, never the bearer. For the worker mcp-server alone.",
+  error: Schema.Union([NotOwnerOf]),
+  id: "connect::mcp-clients::list",
+  input: Schema.Struct({}),
+  internal: true,
+  observable: false,
+  output: Schema.Struct({ clients: Schema.Array(McpClient) }),
+  readOnly: true,
+});
+
+/**
+ * `connect::mcp-clients::create`: a new client of iii's MCP door, from the Connections page.
+ * Connect makes its bearer, keeps it in the secret store for the person to copy from there, and
+ * answers only where it is kept.
+ */
+export const mcpClientsCreate = defineFunction({
+  callers: "app",
+  description:
+    "Makes a client of iii's MCP door for a coding agent: its bearer goes straight to the secret store, and only where it is kept comes back. For connect's own page.",
+  error: Schema.Union([ServiceUnavailable]),
+  id: "connect::mcp-clients::create",
+  input: Schema.Struct({
+    label: Schema.String.check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(MOST_FIELD_LENGTH)
+    ),
+  }),
+  internal: true,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    id: slug("The client's id."),
+    label: Schema.String,
+    secret: SecretReference,
+  }),
+  visibility: ["app"],
+});
+
+/** `connect::mcp-clients::revoke`: a client of the MCP door taken back, and its bearer deleted. */
+export const mcpClientsRevoke = defineFunction({
+  callers: "app",
+  description:
+    "Takes back a client of iii's MCP door: it stops being listed and its bearer is deleted. For connect's own page.",
+  id: "connect::mcp-clients::revoke",
+  input: Schema.Struct({ id: slug("The client's id.") }),
+  internal: true,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ revoked: Schema.Boolean }),
+  visibility: ["app"],
+});
+
+/** `connect::mcp-clients::shown`: the clients the page shows, by id, label and whether active. */
+export const mcpClientsShown = defineFunction({
+  callers: "app",
+  description:
+    "The clients of iii's MCP door as the Connections page shows them: id, label, where the bearer is kept. For connect's own page.",
+  id: "connect::mcp-clients::shown",
+  input: Schema.Struct({}),
+  internal: true,
+  output: Schema.Struct({
+    clients: Schema.Array(
+      Schema.Struct({
+        id: slug("The client's id."),
+        label: Schema.String,
+        secret: SecretReference,
+      })
+    ),
+  }),
+  readOnly: true,
+  visibility: ["app"],
+});
+
 /** A call that only a service's own worker may make, from another. */
 export class NotOwner extends Schema.TaggedError<NotOwner>()("NotOwner", {
   service: ServiceId,

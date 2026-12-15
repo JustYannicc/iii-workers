@@ -93,6 +93,8 @@ export const DEFAULT_DENY: readonly string[] = [
   "connect::accounts::link",
   // The key itself passes through it, on its way from the page to the secret store.
   "connect::accounts::link-new-key",
+  // The MCP door's clients: a bearer is made, and the digests that let one in are listed.
+  "connect::mcp-clients::*",
   // A sign-in link may name a site of the caller's choosing; a person starts a sign-in on the page.
   "connect::accounts::sign-in",
   // Labels and the scheduled check of every account change what a person sees and when connect
