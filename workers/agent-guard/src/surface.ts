@@ -1,5 +1,6 @@
 // What the guard's page shows and does: every function as agents meet it, and the person's
 // choice for those nobody classified.
+import type { Semaphore } from "effect";
 import { Effect, Ref } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -13,9 +14,10 @@ import {
   decideRegistered,
   keyOf,
   releaseOf,
+  SEVERAL_VERSIONS,
 } from "./decide.ts";
 import type { Known, Registered } from "./decide.ts";
-import { gateHolds, holdInGate } from "./gate.ts";
+import { gateHolds, holdInGate, PAGE_SESSION } from "./gate.ts";
 import { knownNow } from "./guard.ts";
 import type { RegistryRef } from "./registry.ts";
 
@@ -84,7 +86,11 @@ const rowOf = (
     if (standing === "asks") {
       shown = {
         ...shown,
-        gate_holds: yield* gateHolds(fn.function_id, fn.namespace),
+        gate_holds: yield* gateHolds(
+          fn.function_id,
+          fn.namespace,
+          PAGE_SESSION
+        ),
       };
     }
     // A choice made for another worker or version no longer holds; the page shows it beside.
@@ -134,7 +140,11 @@ export const functionsLive = (registry: RegistryRef, classes: ClassesRef) =>
     })
   );
 
-export const classifyLive = (registry: RegistryRef, classes: ClassesRef) =>
+export const classifyLive = (
+  registry: RegistryRef,
+  classes: ClassesRef,
+  lock: Semaphore.Semaphore
+) =>
   implement(classify, ({ functions: chosen, class: cls }) =>
     Effect.gen(function* choose() {
       const log = yield* EvlogLogger;
@@ -153,6 +163,7 @@ export const classifyLive = (registry: RegistryRef, classes: ClassesRef) =>
             )
           : [];
       const missing: string[] = [];
+      const unbound: string[] = [];
       for (const fn of chosen) {
         const key = keyOf(fn.namespace, fn.function_id);
         const release = now?.get(key);
@@ -161,6 +172,9 @@ export const classifyLive = (registry: RegistryRef, classes: ClassesRef) =>
         } else if (release === undefined) {
           // A choice binds to the worker and version that registered the function.
           missing.push(key);
+        } else if (release.version === SEVERAL_VERSIONS) {
+          // Two versions connected at once: which one the person judged is unknown.
+          unbound.push(key);
         } else {
           yield* setClass(classes, key, {
             cls,
@@ -175,13 +189,19 @@ export const classifyLive = (registry: RegistryRef, classes: ClassesRef) =>
           functions: chosen.length,
           held_by_gate: held.length,
           not_registered: missing.length,
+          several_versions: unbound.length,
           now: (yield* Ref.get(classes)).size,
         },
       });
       return {
-        classified: chosen.length - missing.length,
+        classified: chosen.length - missing.length - unbound.length,
         held_by_gate: held,
         not_registered: missing,
+        several_versions: unbound,
       };
-    }).pipe(Effect.catchTag("KeyValueStoreError", Effect.die))
+    }).pipe(
+      Effect.catchTag("KeyValueStoreError", Effect.die),
+      // Never between a load's read and its write: the load would set an older snapshot.
+      lock.withPermits(1)
+    )
   );

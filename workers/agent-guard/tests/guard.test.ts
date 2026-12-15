@@ -114,7 +114,7 @@ const run = async <A, E>(
         readOnlyOnly: readOnlyOnly ?? DEFAULT_READ_ONLY_ONLY,
         trustedMcpServers: trustedMcpServers ?? [],
         reads: [],
-        reviewed_workers: [],
+        reviewedWorkers: [],
       })
     ),
     Layer.provideMerge(

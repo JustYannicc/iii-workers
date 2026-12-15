@@ -15,7 +15,7 @@ import type { ClassesRef } from "./classes.ts";
 import { preCall, status } from "./contracts.ts";
 import { decide, decideRegistered } from "./decide.ts";
 import type { Basis, Known, Verdict } from "./decide.ts";
-import { gateHolds } from "./gate.ts";
+import { gateHolds, PAGE_SESSION } from "./gate.ts";
 import { firstMatch } from "./globs.ts";
 import { markOfFunction } from "./marks.ts";
 import type { RegistryRef } from "./registry.ts";
@@ -32,7 +32,7 @@ export const knownNow = (registry: RegistryRef, classes: ClassesRef) =>
       mode: current.mode,
       reads: current.reads,
       registry: yield* Ref.get(registry),
-      reviewedWorkers: current.reviewed_workers,
+      reviewedWorkers: current.reviewedWorkers,
     } satisfies Known;
   });
 
@@ -83,7 +83,11 @@ export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
       // A function classified `asks` goes on only while the gate holds it for the person.
       const held =
         verdict.decision === "continue" && verdict.asks
-          ? yield* gateHolds(request.function_id, namespace ?? "default")
+          ? yield* gateHolds(
+              request.function_id,
+              namespace ?? "default",
+              session_id ?? PAGE_SESSION
+            )
           : true;
       log.set({
         guard: {
@@ -105,7 +109,7 @@ export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
       if (!held) {
         return {
           decision: "deny" as const,
-          reason: `${request.function_id} may be used by agents only with the person's approval of each call, and approval-gate does not hold it now, so it is refused.`,
+          reason: `${request.function_id} may be used by agents only with the person's approval of each call, and approval-gate would not hold it now, so it is refused.`,
         };
       }
       if (verdict.decision === "deny") {

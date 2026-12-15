@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Ref, Schema } from "effect";
+import { Effect, Layer, Ref, Schema, Semaphore } from "effect";
 import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
@@ -14,7 +14,7 @@ import {
   refresh,
   status,
 } from "../src/contracts.ts";
-import { decide, keyOf } from "../src/decide.ts";
+import { decide, keyOf, SEVERAL_VERSIONS } from "../src/decide.ts";
 import type {
   Choice,
   Class,
@@ -189,6 +189,55 @@ test("the count of what waits for the person leaves out what the list denies, in
   assert.equal(unclassifiedCount(known({ registry: undefined })), 0);
 });
 
+test("the guard's own writes are refused in every mode, whatever deny a deployment stored", () => {
+  for (const mode of ["list", "default_deny"] as const) {
+    for (const id of [
+      "agent-guard::classify",
+      "agent-guard::registry::refresh",
+    ]) {
+      const verdict = at(
+        known({ deny: ["secrets::*"], mode, reviewedWorkers: ["agent-guard"] }),
+        id
+      );
+      assert.equal(verdict.decision, "deny", `${mode} ${id}`);
+    }
+  }
+});
+
+test("a call naming no namespace is refused when a deny holds in any namespace it may run in", () => {
+  const k = known({
+    deny: ["laptop/tool::*"],
+    reads: ["tool::x"],
+    reviewedWorkers: ["one", "two"],
+  });
+  const verdict = decide(k, { functionId: "tool::x", namespace: undefined });
+  assert.equal(verdict.decision, "deny");
+  assert.equal(verdict.basis, "list");
+});
+
+test("no choice holds for a worker connected on several versions, nor one made while it was", () => {
+  const mixed = registryOf(
+    fn("kanban::ticket::create", "kanban", {}, "default", SEVERAL_VERSIONS)
+  );
+  const madeThen = new Map<string, Choice>([
+    [
+      "default/kanban::ticket::create",
+      chose("reads", "kanban", SEVERAL_VERSIONS),
+    ],
+  ]);
+  assert.equal(
+    at(known({ classes: madeThen, registry: mixed }), "kanban::ticket::create")
+      .basis,
+    "unclassified"
+  );
+  const now = registryOf(fn("kanban::ticket::create", "kanban"));
+  assert.equal(
+    at(known({ classes: madeThen, registry: now }), "kanban::ticket::create")
+      .basis,
+    "unclassified"
+  );
+});
+
 test("mode list keeps today's rule: only the list denies", () => {
   const k = known({ mode: "list", registry: undefined });
   assert.equal(at(k, "kanban::ticket::create").decision, "continue");
@@ -252,6 +301,34 @@ const GateEntry = Schema.Struct({
 });
 
 const gateStandIns = (entry: Ref.Ref<typeof GateEntry.Type>) => [
+  // The gate's probe, answered from its entry as the gate would: always_ask holds, never denies.
+  implement(
+    defineFunction({
+      description: "Stand-in for approval::evaluate.",
+      id: "approval::evaluate",
+      input: Schema.Struct({
+        session_id: Schema.String,
+        function_id: Schema.String,
+        namespace: Schema.optionalKey(Schema.String),
+      }),
+      output: Schema.Struct({
+        verdict: Schema.Literals(["allow", "needs_approval", "deny"]),
+      }),
+    }),
+    ({ function_id }) =>
+      Ref.get(entry).pipe(
+        Effect.map(({ always_ask, never }) => {
+          if (never.includes(function_id)) {
+            return { verdict: "deny" as const };
+          }
+          return {
+            verdict: always_ask.includes(function_id)
+              ? ("needs_approval" as const)
+              : ("allow" as const),
+          };
+        })
+      )
+  ),
   implement(
     defineFunction({
       description: "Stand-in for approval-gate::configuration-id.",
@@ -312,15 +389,16 @@ const runWorker = async <A, E>(
   const registry = Ref.makeUnsafe<Registry | undefined>(undefined);
   const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
   const hooked = Ref.makeUnsafe(false);
-  const worker = following(registry, classes).pipe(
+  const lock = Semaphore.makeUnsafe(1);
+  const worker = following(registry, classes, lock).pipe(
     Layer.provideMerge(
       serve(
         preCallLive(registry, classes),
         statusLive(hooked, registry, classes),
         functionsLive(registry, classes),
-        classifyLive(registry, classes),
+        classifyLive(registry, classes, lock),
         workersList(listed),
-        refreshLive(registry, classes),
+        refreshLive(registry, classes, lock),
         engineList(listed),
         ...(gate === undefined ? [] : gateStandIns(gate))
       )
@@ -333,7 +411,7 @@ const runWorker = async <A, E>(
         readOnlyOnly: [],
         trustedMcpServers: [],
         reads: [],
-        reviewed_workers: ["todoist"],
+        reviewedWorkers: ["todoist"],
       })
     ),
     Layer.provide(store),
@@ -435,7 +513,7 @@ test("on the worker: asks goes on only while the gate holds it, and classify put
   assert.deepEqual(result.answer.held_by_gate, ["kanban::ticket::create"]);
   assert.equal(result.held.decision, "continue");
   assert.equal(result.unheld.decision, "deny");
-  assert.match(result.unheld.reason ?? "", /approval-gate does not hold it/u);
+  assert.match(result.unheld.reason ?? "", /approval-gate would not hold it/u);
 });
 
 test("on the worker: the page lists what waits for the person, with what the worker claims", async () => {

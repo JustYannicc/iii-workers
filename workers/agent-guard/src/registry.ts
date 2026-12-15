@@ -2,6 +2,7 @@
 // its set changed (engine::on-functions-changed) and each time the connection comes back. The
 // event's own payload is never used: whoever calls the refresh target can only make the guard read
 // the engine's list again, never tell it what is registered.
+import type { Semaphore } from "effect";
 import { Effect, Layer, Ref, Schema, Stream } from "effect";
 import {
   call,
@@ -17,7 +18,7 @@ import type { IIIWorker } from "iii-effect";
 import { readClasses } from "./classes.ts";
 import type { ClassesRef } from "./classes.ts";
 import { refresh } from "./contracts.ts";
-import { keyOf } from "./decide.ts";
+import { keyOf, SEVERAL_VERSIONS } from "./decide.ts";
 import type { Registered, Registry } from "./decide.ts";
 
 /** What the guard reads of each function: who registered it, and its own marks. */
@@ -63,8 +64,6 @@ const listWorkers = defineFunction({
 
 const DEFAULT_NAMESPACE = "default";
 const isText = Schema.is(Schema.String);
-/** Two connected copies of one name on different versions: no version holds for either. */
-const MIXED = "(several versions)";
 
 const versionsOf = (
   workers: readonly {
@@ -77,7 +76,7 @@ const versionsOf = (
     const own = version ?? undefined;
     versions.set(
       name,
-      versions.has(name) && versions.get(name) !== own ? MIXED : own
+      versions.has(name) && versions.get(name) !== own ? SEVERAL_VERSIONS : own
     );
   }
   return versions;
@@ -114,24 +113,33 @@ export const readRegistry: Effect.Effect<Registry, unknown, IIIWorker> =
 export type RegistryRef = Ref.Ref<Registry | undefined>;
 
 /**
- * Reads the person's choices and the engine's list, then sets both. The registry is set last, so
+ * Reads the person's choices and the engine's list, then sets both, holding `lock` so neither a
+ * classification nor another load lands in between and is overwritten by an older read. The registry is set last, so
  * until both have been read once the guard refuses every call in mode default_deny. On a failure
  * the last list stays: a function that registered since is not in it, and so is refused.
  */
-const load = (ref: RegistryRef, classes: ClassesRef) =>
+const load = (
+  ref: RegistryRef,
+  classes: ClassesRef,
+  lock: Semaphore.Semaphore
+) =>
   Effect.gen(function* loadBoth() {
     const chosen = yield* readClasses;
     const registry = yield* readRegistry;
     yield* Ref.set(classes, chosen);
     yield* Ref.set(ref, registry);
     return registry.size;
-  });
+  }).pipe(lock.withPermits(1));
 
-export const refreshLive = (ref: RegistryRef, classes: ClassesRef) =>
+export const refreshLive = (
+  ref: RegistryRef,
+  classes: ClassesRef,
+  lock: Semaphore.Semaphore
+) =>
   implement(refresh, () =>
     Effect.gen(function* reread() {
       const log = yield* EvlogLogger;
-      const size = yield* load(ref, classes).pipe(
+      const size = yield* load(ref, classes, lock).pipe(
         Effect.mapError(
           (cause) => new Error(`engine::functions::list: ${String(cause)}`)
         ),
@@ -146,18 +154,22 @@ export const refreshLive = (ref: RegistryRef, classes: ClassesRef) =>
  * Reads the list now and whenever the engine says it changed, or the connection comes back. Until
  * the first read lands the registry is undefined, and mode default_deny refuses every call.
  */
-export const following = (ref: RegistryRef, classes: ClassesRef) =>
+export const following = (
+  ref: RegistryRef,
+  classes: ClassesRef,
+  lock: Semaphore.Semaphore
+) =>
   Layer.effectDiscard(
     Effect.gen(function* follow() {
       yield* observe({ function_id: "engine::on-functions-changed" }, refresh, {
         id: "agent-guard-functions-changed",
       });
-      yield* load(ref, classes).pipe(
+      yield* load(ref, classes, lock).pipe(
         saidOnce("agent-guard reading the engine's functions")
       );
       yield* reconnects.pipe(
         Stream.runForEach(() =>
-          load(ref, classes).pipe(
+          load(ref, classes, lock).pipe(
             saidOnce("agent-guard reading the engine's functions again")
           )
         ),
