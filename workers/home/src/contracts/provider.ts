@@ -13,7 +13,7 @@
 // What the layer relies on, which every backend does:
 // - `act` is sent the entities `reach` reported as `targeted`, by id, never the areas or devices
 //   the call named: an area resolved again at `act` could hold what the layer never judged.
-// - `act`, `reach` and `image` start with `fromLayer()` (`home/backend`): any caller but the worker
+// - every operation starts with `fromLayer()` (`home/backend`): any caller but the worker
 //   `home` is refused, so nothing reaches the home around the layer's rules. `image` receives a
 //   signed PUT address from that caller, so it must not be callable around the layer.
 // - `reach` reports every entity a call reaches, each one the call names included, with the

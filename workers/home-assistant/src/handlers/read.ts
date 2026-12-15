@@ -33,6 +33,7 @@ import { page, rawStates, read, registry } from "./home.ts";
 
 export const infoLive = implement(info, () =>
   Effect.gen(function* readInfo() {
+    yield* fromLayer();
     const ha = yield* HomeAssistant;
     // Waits for a connection as any call would, so a worker that just started says how it went;
     // a backend that cannot connect says why instead of failing.
@@ -51,6 +52,7 @@ export const infoLive = implement(info, () =>
 
 export const areasLive = implement(areas, (paging) =>
   Effect.gen(function* listAreas() {
+    yield* fromLayer();
     const reg = yield* registry;
     const { items, next, start } = yield* page(areasOf(reg), paging);
     const log = yield* EvlogLogger;
@@ -66,6 +68,7 @@ export const areasLive = implement(areas, (paging) =>
 
 export const devicesLive = implement(devices, (paging) =>
   Effect.gen(function* listDevices() {
+    yield* fromLayer();
     const reg = yield* registry;
     const { items, next } = yield* page(devicesOf(reg), paging);
     const log = yield* EvlogLogger;
@@ -76,6 +79,7 @@ export const devicesLive = implement(devices, (paging) =>
 
 export const statesLive = implement(states, ({ entities, ...paging }) =>
   Effect.gen(function* listStates() {
+    yield* fromLayer();
     if (entities !== undefined) {
       yield* entityIds(entities);
     }
@@ -184,6 +188,7 @@ const targetKinds = (target: Schema.Json | undefined): string[] => {
 
 export const actionsLive = implement(actions, ({ kind, ...paging }) =>
   Effect.gen(function* listActions() {
+    yield* fromLayer();
     const raw = yield* read({ type: "get_services" }).pipe(
       Effect.flatMap(decodeServices)
     );
@@ -213,6 +218,7 @@ export const historyLive = implement(
   history,
   ({ attributes, entities, from, to, ...paging }) =>
     Effect.gen(function* readHistory() {
+      yield* fromLayer();
       const { items, next } = yield* page(yield* entityIds(entities), paging);
       const request: HistoryRequest = {
         entity_ids: items,

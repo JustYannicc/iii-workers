@@ -4,7 +4,19 @@ import assert from "node:assert/strict";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
-import { act, image, reach } from "../src/contracts.ts";
+import {
+  act,
+  actions,
+  areas,
+  browse,
+  devices,
+  history,
+  image,
+  info,
+  reach,
+  search,
+  states,
+} from "../src/contracts.ts";
 import { newFake, run, state } from "./fake-ha.ts";
 
 const reached = async (
@@ -363,6 +375,39 @@ test("act and reach refuse any caller but the home layer, sending nothing", asyn
       )
     );
     assert.deepEqual(fake.fetched, []);
+  }
+});
+
+// Each read as another caller would make it: another worker, this backend, no worker at all.
+const readsAs = (caller: string | null) => [
+  run(call(info, {}), { caller }),
+  run(call(areas, {}), { caller }),
+  run(call(devices, {}), { caller }),
+  run(call(states, {}), { caller }),
+  run(call(actions, {}), { caller }),
+  run(
+    call(history, {
+      entities: ["light.ceiling"],
+      from: "2026-01-01T00:00:00Z",
+    }),
+    { caller }
+  ),
+  run(call(search, { query: "jazz" }), { caller }),
+  run(call(browse, { player: "media_player.lounge" }), { caller }),
+];
+
+test("every read refuses any caller but the home layer, asking Home Assistant nothing", async () => {
+  const runs = await Promise.all(
+    ["stranger", "home-assistant", null].flatMap(readsAs)
+  );
+  for (const { fake, result } of runs) {
+    assert.ok(result._tag === "Failure");
+    assert.match(JSON.stringify(result.failure), /only the home layer/u);
+    // The connection subscribes to registry changes by itself; no read was sent.
+    assert.deepEqual(
+      fake.sent.filter((m) => m.type !== "subscribe_events"),
+      []
+    );
   }
 });
 
