@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { afterEach, test } from "vitest";
+
+import { ahead, reclaim, slotCount, take } from "./heavy-slot.ts";
+
+const made: string[] = [];
+const pool = () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "heavy-slot-"));
+  made.push(dir);
+  return dir;
+};
+afterEach(() => {
+  for (const dir of made.splice(0)) {
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
+
+const me = { cwd: "/w", pid: process.pid, script: "check:run" };
+// A pid no process has: far above any real one.
+const DEAD = 2_000_000_000;
+
+test("slots are taken until none is left", () => {
+  const dir = pool();
+  assert.notEqual(take(dir, 2, me), undefined);
+  assert.notEqual(take(dir, 2, me), undefined);
+  assert.equal(take(dir, 2, me), undefined);
+});
+
+test("a slot whose owner died is free again", () => {
+  const dir = pool();
+  assert.notEqual(take(dir, 1, { ...me, pid: DEAD }), undefined);
+  assert.notEqual(
+    take(dir, 1, me),
+    undefined,
+    "the dead owner's slot is reclaimed"
+  );
+});
+
+test("a slot nobody claimed is free after the grace, and kept before it", () => {
+  const dir = pool();
+  const slot = path.join(dir, "slot-0");
+  mkdirSync(slot);
+  reclaim(slot);
+  assert.equal(take(dir, 1, me), undefined, "within the grace it stays taken");
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(slot, old, old);
+  assert.notEqual(take(dir, 1, me), undefined);
+});
+
+test("only live runs that started waiting earlier are ahead", () => {
+  const dir = pool();
+  writeFileSync(path.join(dir, `00000000000000000001-${process.pid}`), "");
+  writeFileSync(path.join(dir, `00000000000000000002-${DEAD}`), "");
+  writeFileSync(path.join(dir, `00000000000000000009-${process.pid}`), "");
+  assert.equal(ahead(dir, `00000000000000000005-${process.pid}`), 1);
+});
+
+test("the pool size comes from III_HEAVY_SLOTS, 3 when unset or not a whole number", () => {
+  assert.equal(slotCount("5"), 5);
+  assert.equal(slotCount(undefined), 3);
+  assert.equal(slotCount("0"), 3);
+  assert.equal(slotCount("two"), 3);
+});
