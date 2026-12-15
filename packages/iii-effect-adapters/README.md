@@ -530,6 +530,8 @@ For PostgreSQL use `sqlClient({ connection: "shop", dialect: "postgres" })` with
 - **SqlModel and record helpers need matching columns.** A string field needs a text-compatible column. An encoded UUID, timestamp or JSON document string cannot be assigned to a uuid, timestamptz or jsonb column with `sql.insert`, `sql.update` or `sql.in`. Use a tagged statement with an explicit cast, for example ``sql`WHERE id = ${id}::uuid```.
 - Raw SQL bypasses those conversions. Number its placeholders as `$1`, `$2` and bind decimal strings as `$1::text::numeric` or `$1::text::bigint`. A string bound directly to a binary type in database 0.6.8 can change value silently.
 - The worker returns bigint (including counts) and numeric as exact strings, JSONB as JSON and bytea as base64 (decoded on reads). Decode a count with `Schema.NumberFromString` only when its range is safe.
+- Run Effect’s `Migrator.make({})({ loader: Migrator.fromRecord(steps), table: "shop_migrations" })` outside a transaction. Use a distinct table per store (the default is `effect_sql_migrations`) and append increasing IDs. PostgreSQL locks the table and commits all pending SQL and IDs together. A failed batch rolls both back. On startup, rerun the migrator to skip committed IDs and retry pending ones. A migration is recorded once and can run more than once, so keep external side effects out of it. Failures in a migration body carry the original error in `MigrationError.cause`.
+- Match `SqlError.reason._tag` for statement errors. PostgreSQL reports duplicate keys as `UniqueViolation` (23505) and syntax errors as `SqlSyntaxError` (42601). For an expected duplicate, target its key with `ON CONFLICT (id) DO NOTHING RETURNING id` so other constraint failures still surface.
 - Plain SELECT runs read-only outside a transaction. PostgreSQL SQLSTATE 25006 (for example, `nextval`) fails the read without replaying it. Run locking reads inside a transaction.
 
 Options: `dialect` (default SQLite), `connection` (the worker's `db`; omitted, its sole connection or `primary`), `maxRows`, `statementTimeout`, `transactionTimeout` (30 seconds unless set, at most 5 minutes), `nested` (`"fail"` or `"join"`), `transformQueryNames`, `transformResultNames`.
@@ -552,6 +554,7 @@ Options: `dialect` (default SQLite), `connection` (the worker's `db`; omitted, i
 
 **What proves it**
 
+- `live/postgres.ts` checks PostgreSQL bindings, migration rollback and retry, duplicate keys, syntax errors and rejection of nested transactions on an isolated engine. It creates and drops two tables with random names.
 - Proven on a real engine: `live/sql-client.ts`, only on a throwaway engine of the same version, since the engine the workers run on has no `database` worker: typed reads and writes, a `UniqueViolation`, commit, rollback, an interrupted transaction, `Migrator`, `PersistedQueue` with a redelivery, and a 10,000-row read.
 - Proven only in tests: every lost answer (a plain write, a statement in a transaction, a commit, a begin) and a failed rollback; `statementTimeout` on a statement that hangs; `nested: "join"`; `.values` column order; `SqlModel`, `SqlSchema` and `Persistence.layerBackingSql` on the `node:sqlite` stand-in.
 - Not done: MySQL; savepoints; a cursor for large results; stopping a statement in the worker; closing a transaction whose begin answer was lost.

@@ -469,6 +469,12 @@ Status: **pr** to iii-hq/workers (`web`).
 
 `web::fetch` always connects from its own host: `fetch.rs:185-190` builds a `reqwest` client per request with no proxy, and pins the address it resolved itself (`.resolve(hostname, address)`, the SSRF guard). A caller whose traffic to a site must leave through a given exit node cannot use it. `asvz` reads ASVZ's public timetable that way, so it sends those requests itself through the `tailscale` worker's egress route (`tailscale::egress::status` gives the route's SOCKS5 proxy). The change: an optional `via: { route }` on the request, naming a `tailscale` egress route. `web::fetch` asks that route for its proxy and sends through it, failing when the route is not up and never connecting directly. It hands the host name to the proxy, so the name resolves at the exit; the SSRF guard keeps applying to the proxy's own address, which must be loopback. With that, `asvz` would read the timetable through stock `web::fetch`.
 
+### Bind PostgreSQL parameters according to the prepared statement
+
+Status: **filed** [iii-hq/workers#2255](https://github.com/iii-hq/workers/pull/2255), open.
+
+On `database` 0.6.8, binding the string `12345678` directly to `$1::bigint` returns `3544952156018063160` because the driver sends its eight text bytes as a binary integer. The PostgreSQL adapter binds strings as text and the live test checks that an explicit cast preserves the value.
+
 ### Interrupt a SQLite statement at its timeout
 
 Status: **pr** to iii-hq/workers (`database`).
