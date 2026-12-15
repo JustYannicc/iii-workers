@@ -73,6 +73,11 @@ export const service = defineService({
     name: "x-amz-access-token",
     type: "api_key",
   },
+  // Shown on the Connections page with no form until the worker signs in as an Amazon device.
+  connecting: {
+    not_yet:
+      "Audible signs in with Amazon, which this worker does not do yet. Nothing can be connected until it does.",
+  },
   // Not `audible`: Connect keeps the web accounts of the site `audible` (src/web.ts) under a
   // service of that id, and a suite is all web sessions or none.
   id: "audible-app",

@@ -58,7 +58,7 @@ The pages and selectors in `src/web.ts` follow Audible's help pages (Account det
 
 ### Accounts
 
-**Not connectable yet.** Connect has no Amazon device sign-in, so the worker registers neither its service nor its website with Connect or web-sessions for now: an Accounts row could only ask for a store address and a key nobody can give. It registers again once Connect can sign in to Amazon.
+**Not connectable yet.** The worker does not sign in as an Amazon device yet, so it registers its service with Connect as `connecting.not_yet`: the Connections page shows Audible with the reason and offers no form. It registers no website with web-sessions until it signs in as an Amazon device.
 
 **The service id in Connect is `audible-app`**, not `audible` as before: the id `audible` is the website's `web_session` service (above), and Connect keeps a suite all web sessions or none. An account connected under `audible` before has to be connected again under `audible-app`.
 
