@@ -11,7 +11,7 @@ import { defineFunction } from "iii-effect/contract";
 import { forHost, NotAllowed, RouteUnavailable } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
 import { callerName } from "./owners.ts";
-import { siteEntries } from "./registry.ts";
+import { recentSiteEntries } from "./registry.ts";
 import { settings } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 
@@ -166,7 +166,13 @@ const prove = (site: Site, route: string) =>
       (verified.expected_by !== "list" && verified.expected_by !== "tailnet")
     ) {
       proven.delete(route);
-      return yield* down(site, route, "the route's exit address is not proven");
+      return yield* down(
+        site,
+        route,
+        verified.reason === undefined || verified.reason === null
+          ? "the route's exit address is not proven"
+          : `the route's exit address is not proven: ${verified.reason}`
+      );
     }
     proven.set(route, now);
   });
@@ -348,12 +354,16 @@ export const forHostLive = implement(forHost, ({ host }) =>
     if (wanted === null) {
       return { via: "engine" as const };
     }
-    const listed = yield* Effect.result(siteEntries(host));
+    const listed = yield* Effect.result(recentSiteEntries(host));
     if (listed._tag === "Failure") {
       return refused("registry", listed.failure.message);
     }
+    // The site's pages and the hosts its JSON API lives on: both are the site as it sees him.
     const matches = listed.success.filter((entry) =>
-      entry.site.origins.some((origin) => originHost(origin) === wanted)
+      [
+        ...entry.site.origins,
+        ...(entry.site.apis ?? []).map((api) => api.origin),
+      ].some((origin) => originHost(origin) === wanted)
     );
     if (matches.length === 0) {
       return { via: "engine" as const };

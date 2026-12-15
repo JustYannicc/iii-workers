@@ -475,6 +475,35 @@ test("the browser's host answer uses a proven site route and ignores account rou
   assert.equal(accountRoute.verified, 0);
 });
 
+test("a host the site's JSON API lives on takes the site's route too", async () => {
+  const route = {
+    expectedBy: "tailnet" as const,
+    http: true,
+    proves: true,
+    up: true,
+    verified: 0,
+  };
+  const routes: Settings["routes"] = {
+    "stand-in": { egress: "api-route", runs_on: "engine" },
+  };
+  const owner = onRoute(routes, route);
+  const registered = await owner.run(
+    call(register, {
+      ...describeStandIn("https://pages.example.com"),
+      apis: [{ origin: "https://api.example.com" }],
+    })
+  );
+  assert.ok(registered._tag === "Success", JSON.stringify(registered));
+  const browser = browserWithRoute(routes, route, owner.vault);
+  const answer = await askBrowser(browser, "api.example.com");
+  assert.ok(answer._tag === "Success", JSON.stringify(answer));
+  assert.deepEqual(answer.success, {
+    proxy: "socks5://127.0.0.1:1055",
+    route: "api-route",
+    via: "route",
+  });
+});
+
 test("a host route that is down is refused, or goes direct when the site says so", async () => {
   const downRoute = { http: true, proves: true, up: false, verified: 0 };
   const downSettings: Settings["routes"] = {
@@ -616,7 +645,8 @@ test("a failed verification does not prove the exit address even when expected_b
   const answer = await askBrowser(browser, "failed-proof.example.com");
   assert.ok(answer._tag === "Success", JSON.stringify(answer));
   assert.deepEqual(answer.success, {
-    reason: "the route's exit address is not proven",
+    reason:
+      "the route's exit address is not proven: traffic left at another address",
     route: "failed-proof",
     via: "refused",
   });

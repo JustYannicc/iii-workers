@@ -6,7 +6,7 @@
 // somewhere else. This is as strong as `secrets` itself (see the README's Trust section).
 import { createHash } from "node:crypto";
 
-import { Effect, Option, Redacted, Schema } from "effect";
+import { Clock, Effect, Option, Redacted, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
@@ -138,7 +138,45 @@ export const siteEntries = (site: string) =>
 
 /** Writes a site's entry if it still holds `expected` (null: only if there is none). */
 export const putSite = (expected: string | null, entry: Entry) =>
-  swap(`${SITES}.${entry.site.id}`, EntryJson, expected, entry, entry.site.id);
+  swap(
+    `${SITES}.${entry.site.id}`,
+    EntryJson,
+    expected,
+    entry,
+    entry.site.id
+  ).pipe(
+    // A site written here is seen by the next answer, not after the list's few seconds.
+    Effect.ensuring(
+      Effect.sync(() => {
+        recentSites.clear();
+      })
+    )
+  );
+
+/** How long the list of registered sites is kept for answers that need every site. */
+const SITES_FRESH_MS = 5000;
+
+/** The registered sites as last listed, and when: one list serves many hosts' answers. */
+const recentSites = new Map<
+  "all",
+  { readonly at: number; readonly entries: readonly Entry[] }
+>();
+
+/**
+ * The registered sites, listed at most every few seconds: a browser asks for each new host a page
+ * loads, and listing reads every site's entry. A site written by this worker clears it at once.
+ */
+export const recentSiteEntries = (site: string) =>
+  Effect.gen(function* recent() {
+    const now = yield* Clock.currentTimeMillis;
+    const kept = recentSites.get("all");
+    if (kept !== undefined && now - kept.at < SITES_FRESH_MS) {
+      return kept.entries;
+    }
+    const entries = yield* siteEntries(site);
+    recentSites.set("all", { at: now, entries });
+    return entries;
+  });
 
 /** Adds or drops an account in its site's entry, retrying while another write overlaps. */
 export const noteAccount = (site: string, account: string, present: boolean) =>
