@@ -145,8 +145,24 @@ const NoAccount = ({
             ? `No key linked yet. Give a ${suite.name} API key to connect it.`
             : `No key linked yet. Give the ${suite.keyHere.site} and a ${suite.name} key to connect it.`}
         </span>
+        {suite.keyHere.saved === true && (
+          <div className="connect-ui-add-row">
+            <span className="connect-ui-note">
+              You saved a {suite.name} key here before, and it is not connected
+              yet.
+            </span>
+            <Button
+              onClick={() => {
+                give.linkKey(suite, {});
+              }}
+              size="sm"
+              variant="primary"
+            >
+              Connect the saved key
+            </Button>
+          </div>
+        )}
         <KeyForm
-          field={give.field}
           onLink={(key) => {
             give.linkKey(suite, key);
           }}
@@ -373,12 +389,46 @@ const NameAnother = ({
 };
 
 /** Another account: named here, or on the sign-in page; or one signed in elsewhere, brought in. */
+/** Another key, given right here on the row: the same one step as the first. */
+const AnotherKey = ({ suite, give }: { suite: SuiteRow; give: Give }) => {
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <div className="connect-ui-add">
+        <Button
+          aria-label={`Add another ${suite.name} account`}
+          onClick={() => {
+            setOpen(true);
+          }}
+          size="sm"
+          variant="secondary"
+        >
+          <Plus aria-hidden="true" size={16} />
+          Add another account
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="connect-ui-add">
+      <KeyForm
+        onLink={(key) => {
+          give.linkKey(suite, key);
+        }}
+        suite={suite}
+      />
+    </div>
+  );
+};
+
 const AddAccount = ({
   suite,
+  give,
   manage,
   onStart,
 }: {
   suite: SuiteRow;
+  give: Give;
   manage: Manage;
   onStart: Start;
 }) => {
@@ -387,6 +437,9 @@ const AddAccount = ({
     return suite.importHere === undefined ? null : (
       <div className="connect-ui-add">{bringIn}</div>
     );
+  }
+  if (suite.keyHere !== undefined) {
+    return <AnotherKey give={give} suite={suite} />;
   }
   if (suite.canName) {
     return <NameAnother beside={bringIn} onStart={onStart} suite={suite} />;
@@ -494,7 +547,12 @@ export const SuiteView = ({
           </p>
         )}
         {suite.notYet === undefined && (
-          <AddAccount manage={manage} onStart={onStart} suite={suite} />
+          <AddAccount
+            give={give}
+            manage={manage}
+            onStart={onStart}
+            suite={suite}
+          />
         )}
       </Card>
     </section>

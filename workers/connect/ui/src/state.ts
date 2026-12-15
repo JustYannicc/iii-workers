@@ -20,6 +20,7 @@ import {
   importAccount,
   labelAccount,
   linkKey,
+  linkNewKey,
   listAccounts,
   listClients,
   listConnections,
@@ -57,6 +58,7 @@ export const CHANGES = [
   removeService,
   setClient,
   linkKey,
+  linkNewKey,
   setInput,
   removeInput,
 ] as const;
@@ -350,32 +352,34 @@ export const saveApp = consoleRuntime.fn<AppGiven>()(
 export interface KeyGiven {
   readonly suite: SuiteRow;
   readonly service: string;
-  readonly account: string;
-  readonly secret: string;
+  /** The key as pasted; left out, the one saved on the page before and never connected. */
+  readonly key?: string;
   /** For a service whose address is each account's own: where this one is. */
   readonly site?: string;
   /** The plain fields beside the key, by name. */
   readonly fields?: Readonly<Record<string, string>>;
 }
 
-/** Connects an account of a key service by its key's reference (connect::accounts::link). */
+/**
+ * Connects an account of a key service in one step (connect::accounts::link-new-key): connect keeps
+ * the key, checks it with the service and names the account for whom the service says it is.
+ */
 export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
-  ({ account, fields, secret, service, site, suite }) => {
-    const key: Mutable<typeof linkKey.input.Type> = {
-      account,
-      secret,
-      service,
-    };
+  ({ fields, key, service, site, suite }) => {
+    const input: Mutable<typeof linkNewKey.input.Type> = { service };
+    if (key !== undefined) {
+      input.key = key;
+    }
     if (site !== undefined) {
-      key.site = site;
+      input.site = site;
     }
     if (fields !== undefined) {
-      key.fields = fields;
+      input.fields = fields;
     }
     return forSuite(
       suite,
-      call(linkKey, key, { timeout: WRITE_TIMEOUT }),
-      `${suite.name} (${account}) is connected.`
+      call(linkNewKey, input, { timeout: WRITE_TIMEOUT }),
+      `${suite.name} is connected.`
     );
   },
   { concurrent: true }

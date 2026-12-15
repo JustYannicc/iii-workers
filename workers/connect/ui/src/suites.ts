@@ -112,6 +112,8 @@ export interface KeyHere {
   readonly keyFrom?: GetItRow;
   /** Where the person finds the site's address. */
   readonly siteFrom?: GetItRow;
+  /** A key the person saved on the page before and never connected: connected in one step. */
+  readonly saved?: boolean;
 }
 
 export interface SuiteRow {
@@ -306,6 +308,9 @@ const keyHereOf = (first: ServiceEntry): KeyHere => {
   }
   if (first.connecting?.site_from !== undefined) {
     keyHere.siteFrom = first.connecting.site_from;
+  }
+  if (first.saved_key === true) {
+    keyHere.saved = true;
   }
   return keyHere;
 };

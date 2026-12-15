@@ -61,7 +61,7 @@ import { checkImportLive } from "./import-check.ts";
 import { importLive } from "./importer.ts";
 import { removeInputLive, setInputLive } from "./input-functions.ts";
 import { dropStaleInputs } from "./inputs.ts";
-import { linkKeyLive } from "./keys.ts";
+import { linkKeyLive, linkNewKeyLive } from "./keys.ts";
 import { oauthLive } from "./oauth.ts";
 import { operatorLayer } from "./operator.ts";
 import { pinSignInsLive } from "./pin-sign-in.ts";
@@ -172,6 +172,7 @@ const functions = serve(
   labelAccountLive,
   getAccountLive,
   linkKeyLive,
+  linkNewKeyLive,
   reportAccountLive,
   accountDeviceLive,
   setInputLive,

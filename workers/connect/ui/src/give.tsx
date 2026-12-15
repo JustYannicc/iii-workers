@@ -9,7 +9,7 @@ import type { ComponentType, SubmitEvent } from "react";
 
 import { inputSecret } from "../../src/input-names.ts";
 import { GetIt } from "./get-it.tsx";
-import { secretName, tidyName } from "./suites.ts";
+import { secretName } from "./suites.ts";
 import type { InputRow, Mutable, SuiteRow } from "./suites.ts";
 
 /** The console's secrets field, when this console has one (older ones do not). */
@@ -190,27 +190,28 @@ export const AppNeeded = ({
   );
 };
 
-/** What the key form takes, the key as its reference, and the site for a service that has one. */
+/** What the key form hands the page: the key as pasted, and the site and fields when it asks for them. */
 export interface KeyInput {
-  readonly account: string;
-  readonly secret: string;
+  /** The key as pasted; left out, the key saved on the page before and never connected. */
+  readonly key?: string;
   readonly site?: string;
   /** The plain fields beside the key, by name. */
   readonly fields?: Readonly<Record<string, string>>;
 }
 
-/** A key service's first key, given here: a name for the account and the key's reference. */
+/**
+ * A key service's key, given here in one step: paste it and press Connect. Connect keeps it, checks
+ * it with the service and names the account for whom the service says it is. The key stays in the
+ * field until the account is connected, so a check that fails is tried again without pasting.
+ */
 export const KeyForm = ({
   suite,
-  field,
   onLink,
 }: {
   suite: SuiteRow;
-  field: SecretField;
   onLink: (given: KeyInput) => void;
 }) => {
-  const [name, setName] = useState("main");
-  const [secret, setSecret] = useState<string | undefined>(undefined);
+  const [key, setKey] = useState("");
   const [site, setSite] = useState("");
   const asked = suite.keyHere?.fields ?? [];
   const [values, setValues] = useState<Readonly<Record<string, string>>>(() =>
@@ -218,45 +219,38 @@ export const KeyForm = ({
   );
   const [problem, setProblem] = useState<string | null>(null);
   const id = useId();
-  const account = tidyName(name);
   const siteName = suite.keyHere?.site;
   const empty = asked.find((each) => (values[each.name] ?? "").trim() === "");
   const given = site.trim().toLowerCase();
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     let why: string | null = null;
-    if (account === "") {
-      why = "Give it a name, such as main or work.";
-    } else if (siteName !== undefined && given === "") {
+    if (siteName !== undefined && given === "") {
       why = `Give the ${siteName}.`;
     } else if (empty !== undefined) {
       why = `Give the ${empty.label}.`;
-    } else if (secret === undefined || !REFERENCE.test(secret)) {
-      why = `Give the ${suite.name} key.`;
+    } else if (key.trim() === "") {
+      why = `Paste the ${suite.name} key.`;
     }
     setProblem(why);
-    if (why !== null || secret === undefined) {
+    if (why !== null) {
       return;
     }
-    const key: Mutable<KeyInput> = { account, secret };
+    const input: Mutable<KeyInput> = { key: key.trim() };
     if (siteName !== undefined) {
-      key.site = given;
+      input.site = given;
     }
     if (asked.length > 0) {
-      key.fields = Object.fromEntries(
+      input.fields = Object.fromEntries(
         asked.map((each) => [each.name, (values[each.name] ?? "").trim()])
       );
     }
-    // The key stays given: a check that fails is tried again with the same key, never pasted
-    // twice. The form goes once the account is connected.
-    onLink(key);
+    // The key stays in the field: a check that fails is tried again without pasting it twice.
+    // The form goes once the account is connected.
+    onLink(input);
   };
   return (
     <form className="connect-ui-give" onSubmit={submit}>
-      <label className="connect-ui-label" htmlFor={`${id}-name`}>
-        A name for this account
-      </label>
-      <Input id={`${id}-name`} onChange={setName} value={name} />
       {siteName !== undefined && (
         <>
           <label className="connect-ui-label" htmlFor={`${id}-site`}>
@@ -281,14 +275,16 @@ export const KeyForm = ({
           <GetIt from={each.from} what={`the ${each.label}`} />
         </div>
       ))}
-      <SecretInput
-        field={field}
-        id={`${id}-secret`}
-        label={`${suite.name} key`}
-        keysUrl={suite.keyHere?.keyFrom?.url}
-        name={secretName(suite.keyHere?.service ?? suite.id, account, "key")}
-        onChange={setSecret}
-        value={secret}
+      <label className="connect-ui-label" htmlFor={`${id}-key`}>
+        {suite.name} key
+      </label>
+      <Input
+        autoComplete="off"
+        id={`${id}-key`}
+        onChange={setKey}
+        spellCheck={false}
+        type="password"
+        value={key}
       />
       <GetIt from={suite.keyHere?.keyFrom} what="the key" />
       <div className="connect-ui-add-row">
