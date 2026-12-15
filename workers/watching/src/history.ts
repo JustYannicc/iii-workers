@@ -22,7 +22,14 @@ import { providerContracts } from "./provider.ts";
 import { recordPlay } from "./record.ts";
 import { settings } from "./settings.ts";
 import { ServiceFailed } from "./shapes.ts";
-import { byId, correctPlay, forgetPlay, listPlays, toEvent } from "./store.ts";
+import {
+  byId,
+  correctPlay,
+  forgetPlay,
+  listPlays,
+  toEvent,
+  unavailable,
+} from "./store.ts";
 import {
   budgets,
   leftOf,
@@ -32,10 +39,7 @@ import {
   versionProblem,
 } from "./version.ts";
 
-const asUnavailable = Effect.mapError(
-  ({ message }: { message: string }) =>
-    new HistoryUnavailable({ reason: message })
-);
+const asUnavailable = Effect.mapError(unavailable);
 
 /** Tells observers; a raise that fails is said on the call's wide event with the engine's code. */
 const raise = (change: WatchChange) =>
@@ -143,7 +147,7 @@ export const correctLive = implement(correct, ({ id, ...correction }) =>
         Effect.mapError((error) =>
           error instanceof NoSuchPlay || error instanceof HistoryUnavailable
             ? error
-            : new HistoryUnavailable({ reason: error.message })
+            : unavailable(error)
         )
       );
     const event = yield* toEvent(changed).pipe(asUnavailable);
@@ -166,7 +170,7 @@ export const forgetLive = implement(forget, ({ id }) =>
         Effect.mapError((error) =>
           error instanceof NoSuchPlay || error instanceof HistoryUnavailable
             ? error
-            : new HistoryUnavailable({ reason: error.message })
+            : unavailable(error)
         )
       );
     const event = yield* toEvent(row).pipe(asUnavailable);

@@ -66,8 +66,19 @@ export type Row = typeof Row.Type;
 const decodeEvent = Schema.decodeUnknownEffect(WatchEvent);
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row));
 
+/**
+ * The history's database failed, said without what it said: a database's message can hold the
+ * statement and the values of the row it refused, and a row that does not read as a play is
+ * quoted in its schema error, while this reason reaches the caller and the wide event. Only the
+ * kind of failure is kept.
+ */
 export const unavailable = (error: SqlError.SqlError | Schema.SchemaError) =>
-  new HistoryUnavailable({ reason: error.message });
+  new HistoryUnavailable({
+    reason:
+      error._tag === "SqlError"
+        ? `its database failed the statement (${error.reason._tag}); what the database said is not passed on, since it can hold the play's values`
+        : "a row of it does not read as a play; the row is not passed on",
+  });
 
 export const bit = (value: boolean) => (value ? 1 : 0);
 
