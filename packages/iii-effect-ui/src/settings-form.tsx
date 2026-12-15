@@ -22,6 +22,7 @@ import { ServiceLogo } from "service-logos/react";
 
 import {
   choices,
+  connectionsLink,
   defaultValue,
   displayName,
   initial,
@@ -32,12 +33,14 @@ import {
   node,
   objectValue,
   pointer,
+  referenceState,
   without,
   words,
 } from "./settings-fields.ts";
 import type { Document } from "./settings-fields.ts";
 
 interface Field {
+  readonly worker: string;
   readonly schema: Document;
   readonly path: readonly string[];
   readonly value: JsonValue | undefined;
@@ -105,14 +108,17 @@ const list = (field: Field) => {
           <SettingsSection
             key={pointer(child)}
             action={
-              <Remove
-                remove={() => {
-                  change(items.filter((_, i) => i !== index));
-                }}
-              />
+              !isReference(item) && (
+                <Remove
+                  remove={() => {
+                    change(items.filter((_, i) => i !== index));
+                  }}
+                />
+              )
             }
           >
             {editor({
+              worker: field.worker,
               overrides: field.overrides,
               label: `Item ${index + 1}`,
               path: child,
@@ -126,15 +132,19 @@ const list = (field: Field) => {
           </SettingsSection>
         );
       })}
-      <Button
-        type="button"
-        size="sm"
-        onClick={() => {
-          change([...items, initial(item)]);
-        }}
-      >
-        Add item
-      </Button>
+      {isReference(item) ? (
+        <a href={connectionsLink(field.worker)}>Manage in Connections</a>
+      ) : (
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => {
+            change([...items, initial(item)]);
+          }}
+        >
+          Add item
+        </Button>
+      )}
     </>
   );
 };
@@ -192,7 +202,7 @@ const group = (field: Field) => {
         const set = (next: JsonValue) => {
           change({ ...stored, [key]: next });
         };
-        if (optional && !present) {
+        if (optional && !present && !isReference(child)) {
           return (
             <SettingsRow
               key={key}
@@ -216,6 +226,7 @@ const group = (field: Field) => {
           ? stored[key]
           : defaultValue(child);
         const content = editor({
+          worker: field.worker,
           overrides: field.overrides,
           label,
           path: [...path, key],
@@ -224,7 +235,7 @@ const group = (field: Field) => {
           change: set,
           errors,
         });
-        if (map || optional) {
+        if ((map || optional) && !isReference(child)) {
           return (
             <SettingsSection
               key={key}
@@ -242,7 +253,12 @@ const group = (field: Field) => {
         }
         return <div key={key}>{content}</div>;
       })}
-      {map ? <NewKey field={field} /> : null}
+      {map &&
+        (isReference(node(schema.additionalProperties)) ? (
+          <a href={connectionsLink(field.worker)}>Manage in Connections</a>
+        ) : (
+          <NewKey field={field} />
+        ))}
     </SettingsList>
   );
 };
@@ -283,13 +299,11 @@ const editor = (field: Field): ReactNode => {
     return (
       <SettingsRow
         label={label}
-        description={
-          words(value).toLowerCase().startsWith("env://")
-            ? "Stored in the environment"
-            : "Stored by the secrets worker"
-        }
+        description={referenceState(value)}
         meta={source}
-        control={words(value) ? "Reference set" : "No reference"}
+        control={
+          <a href={connectionsLink(field.worker)}>Manage in Connections</a>
+        }
       />
     );
   }
@@ -384,14 +398,27 @@ const summary = (state: Snapshot) => {
 const useStatus = (host: Host, worker: string, id: string) => {
   const latest = useRef(0);
   const [state, setState] = useState<Snapshot | null>();
+  const [needsConnection, setNeedsConnection] = useState(false);
   const refresh = useCallback(async () => {
     latest.current += 1;
     const request = latest.current;
+    const needs = host.iii
+      .call<{ needs: readonly unknown[] }>(
+        `${worker}::connections`,
+        {},
+        { timeoutMs: 5000 }
+      )
+      .then((declaration) => declaration.needs.length > 0)
+      .catch(() => false);
     const result = await host.iii
       .call<Snapshot>(`${worker}::settings-status`, {}, { timeoutMs: 5000 })
       .catch(() => null);
     if (request === latest.current) {
       setState(result?.entry === id ? result : null);
+    }
+    const declared = await needs;
+    if (request === latest.current) {
+      setNeedsConnection(declared);
     }
   }, [host, worker, id]);
   useEffect(() => {
@@ -401,6 +428,7 @@ const useStatus = (host: Host, worker: string, id: string) => {
     };
   }, [refresh]);
   return {
+    needsConnection,
     state: state && state.entry !== id ? undefined : state,
     refresh: () => {
       void refresh();
@@ -413,6 +441,7 @@ const Status = ({
   refresh,
   worker,
   missingFields,
+  needsConnection,
 }: ReturnType<typeof useStatus> & {
   readonly worker: string;
   readonly missingFields: readonly string[];
@@ -443,6 +472,13 @@ const Status = ({
           </Button>
         }
       />
+      {needsConnection && (
+        <SettingsRow
+          label="Connection"
+          description="Check sign-in and credential status in Connections."
+          control={<a href={connectionsLink(worker)}>Open Connections</a>}
+        />
+      )}
       {state?.overrides === null && (
         <StatusPanel
           variant="warn"
@@ -489,6 +525,7 @@ export const registerSettings = (host: Host, worker: string) => {
             schema,
             path: [],
             label: worker,
+            worker,
             overrides: status.state?.overrides,
             change: (next) => {
               props.onChange(next);
