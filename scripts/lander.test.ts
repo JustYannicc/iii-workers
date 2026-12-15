@@ -1,28 +1,47 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
+import { Schema } from "effect";
 import { test } from "vitest";
+import { parse } from "yaml";
 
 import type { Check } from "./land-decision.ts";
-import type { Candidate, Job, Proof } from "./lander-decision.ts";
+import type { Candidate, Job, Proof, SeenComment } from "./lander-decision.ts";
 import {
+  afterConflict,
   afterProof,
+  bounceInOrder,
   breaker,
   canWrite,
+  CiWorkflow,
+  COMMENT_GRACE_MS,
+  finishSettled,
+  jobPattern,
+  nextTrainSize,
   parseJobName,
   prefixLabel,
   prefixOutcomes,
+  previousTrain,
+  pullRef,
+  pushAnswer,
   queueComment,
   queuedHead,
+  queueEntry,
   queueOrder,
   quoted,
   readiness,
+  readinessRechecked,
   refusalPasses,
+  requiredJobs,
+  saysLanded,
+  SMALL_TRAIN,
   TRAIN_SIZE,
   TRAIN_WHEN_UNREADABLE,
   takeTrain,
   trainBranch,
   trainSize,
   trainVerdict,
+  wantsSmallTrain,
 } from "./lander-decision.ts";
 
 const HEAD = "a".repeat(40);
@@ -308,7 +327,30 @@ test("a job of the Land run is read as its prefix and its ci.yml job", () => {
   assert.equal(parseJobName("prefix-1x / check"), undefined);
 });
 
-const read = (...outcomes: string[]) => ({ kind: "read", outcomes });
+/** The jobs of the ci.yml the proof runs, read as pick reads them. */
+const REQUIRED = requiredJobs(
+  Schema.decodeUnknownSync(CiWorkflow)(
+    parse(
+      readFileSync(
+        new URL("../.github/workflows/ci.yml", import.meta.url),
+        "utf-8"
+      )
+    )
+  )
+);
+
+// A job name that is nothing but a matrix value, which the lander cannot tell apart from others.
+const ONLY_AN_EXPRESSION = ["$", "{{ matrix.x }}"].join("");
+
+/** The probe's reusable workflow: jobs `check` and `other`. */
+const PROBE_REQUIRED = requiredJobs({ jobs: { check: {}, other: {} } });
+
+const outcomes = (
+  jobs: readonly Job[],
+  count: number,
+  proved: string,
+  required = REQUIRED
+): readonly string[] => prefixOutcomes(jobs, count, proved, required).outcomes;
 
 test("each prefix's outcome is read from the jobs named for it", () => {
   const jobs = [
@@ -317,113 +359,234 @@ test("each prefix's outcome is read from the jobs named for it", () => {
     ...prefixJobs(2, { check: "failure", static: "failure" }),
     ...prefixJobs(3, { check: "failure", "test (2 of 2)": "cancelled" }),
   ];
-  assert.deepEqual(
-    prefixOutcomes(jobs, 3, "failure"),
-    read("passed", "failed", "cancelled")
-  );
+  assert.deepEqual(outcomes(jobs, 3, "failure"), [
+    "passed",
+    "failed",
+    "cancelled",
+  ]);
   // The probe's own run: prefix 2's check failed, and the matrix as a whole said failure.
   assert.deepEqual(
-    prefixOutcomes(
+    outcomes(
       GITHUB_NAMED.map((name) =>
         job(name, name === "prefix-2 / check" ? "failure" : "success")
       ),
       2,
-      "failure"
+      "failure",
+      PROBE_REQUIRED
     ),
-    read("passed", "failed")
+    ["passed", "failed"]
   );
   // A job that ran out of time is cancelled, not failed: proving it again would hold up the queue.
   assert.deepEqual(
-    prefixOutcomes(
+    outcomes(
       prefixJobs(1, { check: "failure", pack: "timed_out" }),
       1,
       "failure"
     ),
-    read("cancelled")
+    ["cancelled"]
   );
   // A job check does not need (templates) still fails its prefix.
   assert.deepEqual(
-    prefixOutcomes(prefixJobs(1, { templates: "failure" }), 1, "failure"),
-    read("failed")
+    outcomes(prefixJobs(1, { templates: "failure" }), 1, "failure"),
+    ["failed"]
   );
 });
 
-test("a train of one the list does not settle is read from the matrix's result, its own", () => {
+test("the jobs a prefix must show passed are every job of ci.yml, read from ci.yml itself", () => {
+  assert.deepEqual(REQUIRED.map((each) => each.id).toSorted(), [
+    "affected",
+    "check",
+    "pack",
+    "registry",
+    "static",
+    "templates",
+    "test",
+  ]);
+  // registry runs on pull requests only, so its skip under the lander is its own condition's; check
+  // runs always, so it passes only by succeeding.
+  assert.equal(
+    REQUIRED.find((each) => each.id === "registry")?.mayBeSkipped,
+    true
+  );
+  assert.equal(
+    REQUIRED.find((each) => each.id === "check")?.mayBeSkipped,
+    false
+  );
+  assert.equal(
+    REQUIRED.find((each) => each.id === "templates")?.mayBeSkipped,
+    false
+  );
+  // A matrix job is found by its name, whatever the matrix puts in it.
+  const shards = REQUIRED.find((each) => each.id === "test");
+  assert.ok(shards !== undefined);
+  assert.equal(jobPattern(shards).test("test (1 of 2)"), true);
+  assert.equal(jobPattern(shards).test("templates"), false);
+  // A job added to ci.yml is required the moment it is there.
+  const added = requiredJobs({ jobs: { check: {}, lint: { name: "lint" } } });
+  assert.deepEqual(
+    added.map((each) => each.id),
+    ["check", "lint"]
+  );
+  assert.throws(() => requiredJobs({ jobs: {} }), /no jobs/u);
+  assert.throws(
+    () => requiredJobs({ jobs: { odd: { name: ONLY_AN_EXPRESSION } } }),
+    /expression alone/u
+  );
+});
+
+test("green is a complete positive answer: a required job missing from the list leaves its prefix unknown", () => {
+  // check passed and templates failed, but GitHub's list does not show templates for prefix 1.
+  const jobs = [
+    ...prefixJobs(1).filter((each) => !each.name.endsWith("/ templates")),
+    ...prefixJobs(2),
+    ...prefixJobs(3),
+  ];
+  const reading = prefixOutcomes(jobs, 3, "failure", REQUIRED);
+  assert.deepEqual(reading.outcomes, ["unknown", "passed", "passed"]);
+  assert.match(
+    reading.unknown.join("\n"),
+    /prefix-1: `templates` is not listed/u
+  );
+  // Unknown lands nothing beyond the prefixes known green, and bounces nobody.
+  const verdict = trainVerdict(reading.outcomes);
+  assert.equal(verdict.merge, 0);
+  assert.equal(breaker(verdict, 0), undefined);
+  // The prefixes known green before it still land.
+  assert.deepEqual(
+    outcomes(
+      [
+        ...prefixJobs(1),
+        ...prefixJobs(2).filter((each) => !each.name.endsWith("/ templates")),
+        ...prefixJobs(3, { static: "failure" }),
+      ],
+      3,
+      "failure"
+    ),
+    ["passed", "unknown", "failed"]
+  );
+  // A required job that did not finish, or skipped with no condition of its own to skip it.
+  assert.deepEqual(
+    outcomes(
+      [
+        ...prefixJobs(1),
+        ...prefixJobs(2).map((each) =>
+          each.name === "prefix-2 / templates"
+            ? job(each.name, null, "in_progress")
+            : each
+        ),
+      ],
+      2,
+      "failure"
+    ),
+    ["passed", "unknown"]
+  );
+  assert.deepEqual(
+    outcomes(
+      [
+        ...prefixJobs(1, { pack: "skipped" }),
+        ...prefixJobs(2, { static: "failure" }),
+      ],
+      2,
+      "failure"
+    ),
+    ["unknown", "failed"]
+  );
+  // Without ci.yml's jobs, nothing is green.
+  assert.deepEqual(
+    outcomes(
+      [...prefixJobs(1), ...prefixJobs(2, { static: "failure" })],
+      2,
+      "failure",
+      []
+    ),
+    ["unknown", "failed"]
+  );
+});
+
+test("a longer train is green only where the matrix's result agrees with its jobs", () => {
+  // Every prefix's jobs passed, yet the matrix failed: the list is missing something, so nothing
+  // is known.
+  const reading = prefixOutcomes(
+    [...prefixJobs(1), ...prefixJobs(2)],
+    2,
+    "failure",
+    REQUIRED
+  );
+  assert.deepEqual(reading.outcomes, ["unknown", "unknown"]);
+  assert.match(reading.unknown.join(""), /matrix's result is `failure`/u);
+  // The matrix succeeded, yet a prefix's jobs say it failed.
+  assert.deepEqual(
+    outcomes(
+      [...prefixJobs(1), ...prefixJobs(2, { static: "failure" })],
+      2,
+      "success"
+    ),
+    ["unknown", "unknown"]
+  );
+  assert.deepEqual(
+    outcomes([...prefixJobs(1), ...prefixJobs(2)], 2, "success"),
+    ["passed", "passed"]
+  );
+  // No job named as a prefix's at all, whatever the matrix says.
+  assert.deepEqual(
+    outcomes([job("pick"), job("prove / check")], 2, "success"),
+    ["unknown", "unknown"]
+  );
+  assert.deepEqual(outcomes([], 2, "failure"), ["unknown", "unknown"]);
+});
+
+test("a train of one is read from the matrix's result, its own complete result", () => {
   const noCheck = prefixJobs(1).filter(
     (each) => !each.name.endsWith("/ check")
   );
-  assert.deepEqual(prefixOutcomes(noCheck, 1, "failure"), read("failed"));
-  assert.deepEqual(prefixOutcomes([], 1, "success"), read("passed"));
-  assert.deepEqual(prefixOutcomes([], 1, "failure"), read("failed"));
-  assert.deepEqual(prefixOutcomes([], 1, "cancelled"), read("cancelled"));
+  assert.deepEqual(outcomes(noCheck, 1, "failure"), ["failed"]);
+  assert.deepEqual(outcomes([], 1, "success"), ["passed"]);
+  assert.deepEqual(outcomes([], 1, "failure"), ["failed"]);
+  assert.deepEqual(outcomes([], 1, "cancelled"), ["cancelled"]);
   assert.deepEqual(
-    prefixOutcomes(
-      [job("prefix-1 / check", null, "in_progress")],
-      1,
-      "failure"
-    ),
-    read("failed")
+    outcomes([job("prefix-1 / check", null, "in_progress")], 1, "failure"),
+    ["failed"]
   );
+  // Its jobs all passed but the matrix failed: a job the list did not show failed.
+  assert.deepEqual(outcomes(prefixJobs(1), 1, "failure"), ["failed"]);
   // A result that says nothing settles nothing.
-  assert.deepEqual(prefixOutcomes([], 1, "skipped"), read("missing"));
+  assert.deepEqual(outcomes([], 1, "skipped"), ["unknown"]);
   // A failure GitHub listed is not passed over because the whole said otherwise.
   assert.deepEqual(
-    prefixOutcomes(prefixJobs(1, { check: "failure" }), 1, "success"),
-    read("failed")
+    outcomes(prefixJobs(1, { check: "failure" }), 1, "success"),
+    ["failed"]
+  );
+  // With no job name readable at all, it still lands or bounces on the matrix's result.
+  assert.deepEqual(
+    outcomes([job("prove / check")], TRAIN_WHEN_UNREADABLE, "success"),
+    ["passed"]
   );
 });
 
-/** Asserts that a train of two reads as unreadable, for the reason given. */
-const unreadable = (
-  jobs: readonly Job[],
-  proved: string,
-  reason: RegExp
-): void => {
-  const reading = prefixOutcomes(jobs, 2, proved);
-  assert.equal(reading.kind, "unreadable");
-  assert.match(reading.kind === "unreadable" ? reading.reason : "", reason);
-};
-
-test("a longer train whose prefixes cannot be read lands and bounces nothing", () => {
-  // No job parses as a prefix's, as when GitHub's names change: the matrix's success is not trusted
-  // for a train it cannot tell apart, nor its failure blamed on any one pull request.
-  unreadable([job("pick"), job("prove / check")], "success", /no job/u);
-  unreadable([job("pick"), job("prove / check")], "failure", /no job/u);
-  unreadable([], "success", /no job/u);
-  // A prefix with no check job, even with every job of the other passed.
-  unreadable(
-    [
-      ...prefixJobs(1),
-      ...prefixJobs(2).filter((each) => !each.name.endsWith("/ check")),
-    ],
-    "success",
-    /no `check` job is named for prefix-2$/u
+test("a train with an unknown prefix makes the next run's train one, whatever starts that run", () => {
+  assert.equal(wantsSmallTrain(["passed", "unknown"]), true);
+  assert.equal(wantsSmallTrain(["passed", "failed"]), false);
+  // The next run reads the last finish that settled, not the dispatch that started it.
+  assert.equal(previousTrain(["", SMALL_TRAIN]), "small");
+  assert.equal(
+    previousTrain(["Process completed with exit code 1."]),
+    "default"
   );
-  // A failure listed for prefix 1 does not make prefix 2's missing check readable.
-  unreadable(
-    [...prefixJobs(1, { static: "failure" }), job("prefix-2 / other")],
-    "failure",
-    /prefix-2/u
-  );
-  // A check that has not finished.
-  unreadable(
-    [...prefixJobs(1), job("prefix-2 / check", null, "in_progress")],
-    "failure",
-    /the jobs of prefix-2 did not finish/u
-  );
-});
-
-test("the run after an unreadable one takes a train that its matrix's result alone settles", () => {
-  assert.equal(trainSize(String(TRAIN_WHEN_UNREADABLE)), 1);
-  // With no job name readable at all, that train still lands or bounces on the matrix's result.
-  assert.deepEqual(
-    prefixOutcomes([job("prove / check")], TRAIN_WHEN_UNREADABLE, "success"),
-    read("passed")
-  );
-  assert.deepEqual(
-    prefixOutcomes([job("prove / check")], TRAIN_WHEN_UNREADABLE, "failure"),
-    read("failed")
-  );
+  assert.equal(nextTrainSize(undefined, "small"), TRAIN_WHEN_UNREADABLE);
+  assert.equal(nextTrainSize("3", "small"), TRAIN_WHEN_UNREADABLE);
+  // Not knowing what the last one said is a train of one too: smaller is only slower.
+  assert.equal(nextTrainSize(undefined, "unread"), TRAIN_WHEN_UNREADABLE);
+  assert.equal(nextTrainSize(undefined, "default"), TRAIN_SIZE);
+  assert.equal(nextTrainSize("2", "default"), 2);
+  // A run whose finish was skipped (nothing ready) or cancelled says nothing; an earlier one is read.
+  assert.equal(finishSettled("success"), true);
+  assert.equal(finishSettled("failure"), true);
+  assert.equal(finishSettled("skipped"), false);
+  assert.equal(finishSettled("cancelled"), false);
+  assert.equal(finishSettled(null), false);
+  assert.equal(finishSettled(undefined), false);
+  // A workflow command's title holds neither of the characters that end it.
+  assert.doesNotMatch(SMALL_TRAIN, /[:,]/u);
 });
 
 test("a run takes the train its dispatch asked for, else the default", () => {
@@ -453,9 +616,9 @@ test("the train merges its longest prefix that passed with every shorter one", (
     merge: 1,
     next: { index: 1, outcome: "cancelled" },
   });
-  assert.deepEqual(trainVerdict(["passed", "passed", "missing"]), {
+  assert.deepEqual(trainVerdict(["passed", "passed", "unknown"]), {
     merge: 2,
-    next: { index: 2, outcome: "missing" },
+    next: { index: 2, outcome: "unknown" },
   });
   assert.deepEqual(trainVerdict([]), { merge: 0 });
 });
@@ -470,7 +633,7 @@ test("the pull request that broke its prefix bounces once every one ahead of it 
   assert.equal(breaker(trainVerdict(["passed", "failed"]), 0), undefined);
   // All green, or a result GitHub did not give: nobody bounces.
   assert.equal(breaker(trainVerdict(["passed", "passed"]), 2), undefined);
-  assert.equal(breaker(trainVerdict(["passed", "missing"]), 1), undefined);
+  assert.equal(breaker(trainVerdict(["passed", "unknown"]), 1), undefined);
 });
 
 test("a bounce names the prefix it failed in and the pull requests ahead of it", () => {
@@ -497,4 +660,192 @@ test("a later pull request of the train merges only onto the commit the one befo
     kind: "merge",
   });
   assert.equal(afterProof(proof({ base: merged, mainNow: BASE })).kind, "keep");
+});
+
+test("one pull request whose prefix GitHub declines to take leaves alone; one that never reached GitHub waits", () => {
+  const declined = pushAnswer(
+    [
+      "remote: error: GH013: Repository rule violations found for refs/heads/land-queue/train-1-2.",
+      "remote: - GITHUB PUSH PROTECTION",
+      "To https://github.com/owner/repo",
+      " ! [remote rejected] 0123abc -> land-queue/train-1-2 (push declined due to repository rule violations)",
+      "error: failed to push some refs to 'https://github.com/owner/repo'",
+    ].join("\n")
+  );
+  assert.equal(declined.kind, "refused");
+  assert.match(
+    declined.reason,
+    /push declined due to repository rule violations/u
+  );
+  assert.match(declined.reason, /GH013/u);
+  assert.equal(
+    pushAnswer(
+      " ! [remote rejected] 0123abc -> land-queue/train-1-1 (pre-receive hook declined)"
+    ).kind,
+    "refused"
+  );
+  // Nothing GitHub decided: the pull request is passed over this time and the train goes on.
+  assert.equal(
+    pushAnswer(
+      "fatal: unable to access 'https://github.com/owner/repo/': Could not resolve host: github.com"
+    ).kind,
+    "unreached"
+  );
+  assert.equal(
+    pushAnswer("Command failed: git push\nspawnSync git ETIMEDOUT").kind,
+    "unreached"
+  );
+});
+
+test("a head pushed and queued again since pick read the queue stays queued", () => {
+  const moved = "c".repeat(40);
+  // What pick read at its start: the approval of the old head. The pull request is now at another.
+  const first = candidate({ head: moved });
+  let reread = 0;
+  const { candidate: now, ready } = readinessRechecked(first, () => {
+    reread += 1;
+    return candidate({
+      head: moved,
+      queued: { by: "writer", head: moved, kind: "by-writer" },
+    });
+  });
+  assert.deepEqual(ready, { kind: "ready" });
+  assert.equal(now.head, moved);
+  assert.equal(reread, 1);
+  // Read again and still moved with no new approval: it leaves the queue.
+  assert.equal(readinessRechecked(first, () => first).ready.kind, "bounce");
+  // A ready one is not read twice.
+  readinessRechecked(candidate(), () => {
+    throw new Error("read again");
+  });
+});
+
+test("a bounce says why before the label comes off, and keeps the label when it could not say", () => {
+  const steps: string[] = [];
+  assert.equal(
+    bounceInOrder(
+      () => {
+        steps.push("say");
+        return false;
+      },
+      () => {
+        steps.push("unqueue");
+        return true;
+      }
+    ),
+    "unsaid"
+  );
+  assert.deepEqual(steps, ["say"]);
+  assert.equal(
+    bounceInOrder(
+      () => {
+        steps.push("say");
+        return true;
+      },
+      () => {
+        steps.push("unqueue");
+        return true;
+      }
+    ),
+    "out"
+  );
+  assert.deepEqual(steps, ["say", "say", "unqueue"]);
+  assert.equal(
+    bounceInOrder(
+      () => true,
+      () => false
+    ),
+    "said"
+  );
+});
+
+const seen = (overrides: Partial<SeenComment> = {}): SeenComment => ({
+  at: "2026-12-15T10:00:00Z",
+  body: queueComment(HEAD),
+  by: "writer",
+  updatedAt: "2026-12-15T10:00:00Z",
+  ...overrides,
+});
+
+const NOW = Date.parse("2026-12-15T12:00:00Z");
+
+const writer = (): string => "write";
+
+test("an edited queue comment does not count, and who may write is asked of whoever answers now", () => {
+  const entry = (
+    comments: readonly SeenComment[],
+    permission: (login: string) => string | undefined = writer
+  ) =>
+    queueEntry({ comments, labeled: "", now: NOW, unlabeled: "" }, permission)
+      .queued;
+  assert.deepEqual(entry([seen()]), {
+    by: "writer",
+    head: HEAD,
+    kind: "by-writer",
+  });
+  // Changed after it was written: what it approves is not what was written.
+  assert.deepEqual(entry([seen({ updatedAt: "2026-12-15T10:05:00Z" })]), {
+    kind: "none",
+    recent: false,
+  });
+  // An earlier comment written once still counts behind an edited one.
+  const older = seen({
+    at: "2026-12-15T09:00:00Z",
+    updatedAt: "2026-12-15T09:00:00Z",
+  });
+  assert.equal(
+    entry([
+      older,
+      seen({
+        body: queueComment("c".repeat(40)),
+        updatedAt: "2026-12-15T11:00:00Z",
+      }),
+    ]).kind,
+    "by-writer"
+  );
+  // Write access taken away by the time it is asked: the comment no longer queues it.
+  assert.equal(entry([seen()], () => "read").kind, "none");
+  assert.equal(entry([seen()], () => {}).kind, "unknown");
+  // A comment from before the label last came off is stale; a label new enough still waits.
+  assert.equal(
+    queueEntry(
+      {
+        comments: [seen()],
+        labeled: "",
+        now: NOW,
+        unlabeled: "2026-12-15T11:00:00Z",
+      },
+      writer
+    ).queued.kind,
+    "stale"
+  );
+  assert.deepEqual(
+    queueEntry(
+      {
+        comments: [],
+        labeled: new Date(NOW - COMMENT_GRACE_MS / 2).toISOString(),
+        now: NOW,
+        unlabeled: "",
+      },
+      writer
+    ).queued,
+    { kind: "none", recent: true }
+  );
+});
+
+test("a merge GitHub did not answer about still says landed, so the README job runs", () => {
+  assert.equal(saysLanded("no-answer"), true);
+  assert.equal(saysLanded("merged"), true);
+  assert.equal(saysLanded("refused"), false);
+});
+
+test("a conflict with a pull request ahead in the train waits; only a conflict with main bounces", () => {
+  assert.equal(afterConflict(0, "conflict"), "bounce");
+  assert.equal(afterConflict(2, "conflict"), "bounce");
+  assert.equal(afterConflict(1, "clean"), "wait");
+});
+
+test("a log line never names #undefined", () => {
+  assert.equal(pullRef(7), "#7");
+  assert.equal(pullRef(undefined).includes("undefined"), false);
 });

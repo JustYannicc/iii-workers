@@ -6,16 +6,19 @@ name: Land
 # requests of the longest prefix that passed with every shorter one, each with GitHub's rebase pinned
 # to the head it proved, and only while main is the commit the one before left it on; the pull
 # request whose prefix failed after that leaves the queue with the run's link, and those after it stay
-# queued. Nothing carries over from one run to the next. scripts/lander.ts does the work and says who
-# may queue.
+# queued. One that conflicts only with a pull request ahead of it waits for the next train; one that
+# conflicts with main, or whose push GitHub declines, leaves the queue alone, and the train goes on
+# without it. scripts/lander.ts does the work and says who may queue.
 #
 # Who runs what with which token: pick and finish run main's own code (pick refuses to run from any
 # other branch) and are the only jobs that can write; the pull request's code runs only in CI's
 # jobs, which are read-only and may only read the dependency cache, never write it. pick and finish
 # use no cache and install without scripts, so nothing a proof leaves behind reaches them.
 #
-# A queue entry is a writer's comment naming the exact head (scripts/lander-decision.ts); a push
-# after it takes the pull request out of the queue.
+# A queue entry is a writer's comment naming the exact head, never edited since it was written
+# (scripts/lander-decision.ts); a push after it takes the pull request out of the queue. Whether its
+# writer may still write is asked again before each merge. A pull request leaves the queue only once
+# the comment saying why went out.
 #
 # The proof runs main's ci.yml (`uses: ./` resolves to this workflow's own commit), never the pull
 # request's, once per prefix. A pull request that changes a workflow is not landed here at all: this
@@ -23,14 +26,18 @@ name: Land
 #
 # The proof's checks are reported on the Land run, whose commit is main's tip: a red mark there
 # from a Land run is a queued pull request that failed, not main. Each prefix's jobs are named
-# `prefix-<n> / <ci.yml job>`, which is how finish reads them. When it cannot read them for a longer
-# train, nothing lands or leaves the queue from that run, and the next is dispatched with a train of
-# one, whose prefix the matrix's result alone settles.
+# `prefix-<n> / <ci.yml job>`, which is how finish reads them. A prefix passed only on a complete
+# positive answer: every job of the ci.yml it ran (pick reads them from that file) listed and
+# succeeded, and the matrix's result agreeing; a job missing from the list is no answer. On a prefix
+# with no complete answer nothing lands from there on and nobody bounces, and finish leaves an
+# annotation (SMALL_TRAIN) that the next run with a train reads, however it was started: that train
+# takes one pull request, whose prefix the matrix's result alone settles. The only thing one run
+# hands the next is that annotation.
 on:
   workflow_dispatch:
     inputs:
       train:
-        description: How many queued pull requests this run's train takes, 1 to 3.
+        description: At most how many queued pull requests this run's train takes, 1 to 3. One after a train CI gave no complete answer on, whatever this says.
         type: string
         default: "3"
   # A pull request's checks finishing can make a queued one ready.
@@ -61,13 +68,14 @@ jobs:
       # Comment, and take the label off, when one leaves the queue.
       pull-requests: write
       issues: write
-      # Read the checks on a head.
+      # Read the checks on a head, and the last finish's annotations.
       checks: read
       statuses: read
-      # Start the lander again when main's workflows changed under this run.
+      # Start the lander again when main's workflows changed under this run; read earlier Land runs.
       actions: write
     outputs:
-      # The train for finish: main's tip and each pull request's head, prefix commit and tree.
+      # The train for finish: main's tip, each pull request's head, prefix commit and tree, and the
+      # jobs of the ci.yml the proof runs, which every prefix must show passed.
       train: ${{ steps.pick.outputs.train }}
       # The matrix: [{prefix, ref}], one entry per prefix.
       prefixes: ${{ steps.pick.outputs.prefixes }}
@@ -85,7 +93,8 @@ jobs:
       - id: pick
         env:
           GH_TOKEN: ${{ github.token }}
-          # Empty for a run started by the schedule or a workflow_run, which takes the default.
+          # Empty for a run started by the schedule or a workflow_run, which takes the default. pick
+          # takes one anyway after a train CI gave no complete answer on.
           LAND_TRAIN_SIZE: ${{ inputs.train }}
         run: node scripts/lander.ts pick
 
@@ -113,9 +122,11 @@ jobs:
     needs: [pick, prove]
     if: ${{ !cancelled() && needs.pick.outputs.train != '' }}
     runs-on: ubuntu-latest
-    # Every call is bounded too; a stuck job must not hold the queue. Up to three merges, each
-    # with its reads and comments.
-    timeout-minutes: 15
+    # Every call is bounded too; a stuck job must not hold the queue. finish calls GitHub's API
+    # only, each call ended after 60 s (GH_TIMEOUT_MS in scripts/lander.ts). Its worst case is up to
+    # three merges, each a merge call and three reads of whether it merged, all hanging: 3 × 4 × 60 s,
+    # 12 minutes; the rest leaves room for thirteen more calls at their limit.
+    timeout-minutes: 25
     cache-mode: none
     permissions:
       # Merge, and delete the queue branches.
@@ -141,8 +152,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           LAND_TRAIN: ${{ needs.pick.outputs.train }}
-          # The matrix as a whole: `failure` when any prefix failed, so it is one prefix's own result
-          # only in a train of one.
+          # The matrix as a whole: `success` only when every job of every prefix succeeded, `failure`
+          # when any failed. It is one prefix's own result only in a train of one; in a longer train
+          # a prefix passes only when its jobs and this agree.
           LAND_PROVED: ${{ needs.prove.result }}
           LAND_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/lander.ts finish
