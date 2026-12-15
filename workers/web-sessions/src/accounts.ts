@@ -61,10 +61,14 @@ export const asAccount = <A, E, R>(
       const after = ended
         ? Option.none<Saved>()
         : yield* capture(tab, saved, site, everywhere, take).pipe(
+            // Swallowed on purpose: the run's own result is returned below, failure included; a
+            // session that cannot be read back after it is simply not saved.
             Effect.option
           );
       if (Option.isSome(after) && differs(saved, after.value)) {
         const written = saveChanges(site, rec.account, saved, after.value);
+        // Swallowed on purpose: after a failed run its failure is what the caller gets; a save that
+        // fails on top of it changes nothing it needs to know.
         yield* Exit.isSuccess(result) ? written : Effect.ignore(written);
       }
       return yield* result;

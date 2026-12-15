@@ -4,13 +4,9 @@
 import { Clock, Effect, Option } from "effect";
 
 import { BrowserFailed } from "./browser.ts";
-import {
-  NotAllowed,
-  RouteUnavailable,
-  SiteUnavailable,
-  UnknownSite,
-} from "./contracts.ts";
+import { NotAllowed, SiteUnavailable, UnknownSite } from "./contracts.ts";
 import type { NeedsPerson, Site, Why } from "./contracts.ts";
+import { leaveFor } from "./egress.ts";
 import { authorise } from "./owners.ts";
 import { findAccount, findSite, listAccounts, saveAccount } from "./records.ts";
 import type { Account } from "./records.ts";
@@ -73,78 +69,14 @@ export const usable = (site: Site, rec: Account) =>
     ? Effect.fail(needsPerson(site, rec.account, rec.why ?? "signed_out"))
     : Effect.void;
 
-/** Where an account is set to run, in words. */
-const setTo = (route: Settings["routes"][string] | undefined): string => {
-  if (route === undefined) {
-    return "the engine's own network";
-  }
-  return route.egress === undefined
-    ? route.runs_on
-    : `egress route ${route.egress}`;
-};
-
 /**
- * Fails when the account is set to run somewhere that is not available yet, or, with a required
- * egress route (the site's `require_egress`, or the call's), anywhere but that route. Asked at a
- * function's entry and again by gate.ts before every tab and request, so a setting changed during
- * a call still holds.
+ * How the account's traffic leaves, or RouteUnavailable when the route the person chose for it is
+ * not available. Asked at a function's entry and again by gate.ts before every tab and request,
+ * so a setting changed during a call still holds. A site or a call no longer chooses a route
+ * (`require_egress` is accepted and ignored): where traffic leaves is the person's setting.
  */
-export const routeOf = (
-  site: Site,
-  account: string,
-  s: Settings,
-  asked?: string
-) => {
-  const route = s.routes[`${site.id}/${account}`];
-  const required = site.require_egress ?? asked;
-  if (
-    site.require_egress !== undefined &&
-    asked !== undefined &&
-    asked !== site.require_egress
-  ) {
-    return Effect.fail(
-      new RouteUnavailable({
-        reason: `the call requires egress route ${asked}, and the site requires ${site.require_egress}; nothing was sent`,
-        route: setTo(route),
-        site: site.id,
-      })
-    );
-  }
-  // A site or a caller that needs the account to leave by one route says so, and is refused here,
-  // where the call is made, unless the account is set to exactly that route.
-  if (
-    required !== undefined &&
-    !(route?.runs_on === "engine" && route.egress === required)
-  ) {
-    const set = setTo(route);
-    return Effect.fail(
-      new RouteUnavailable({
-        reason: `${site.require_egress === undefined ? "the call" : "the site"} requires egress route ${required}, and the account is set to ${set}; nothing was sent`,
-        route: set,
-        site: site.id,
-      })
-    );
-  }
-  if (
-    route === undefined ||
-    (route.runs_on === "engine" && route.egress === undefined)
-  ) {
-    return Effect.void;
-  }
-  return Effect.fail(
-    new RouteUnavailable({
-      reason:
-        route.runs_on === "engine"
-          ? "an egress route per account needs a proxy per tab, which iii's browser worker does not have yet"
-          : `iii's browser worker runs only on its own machine; a ${route.runs_on} browser needs the remote engine it does not have yet`,
-      route:
-        route.egress === undefined
-          ? route.runs_on
-          : `egress route ${route.egress}`,
-      site: site.id,
-    })
-  );
-};
+export const routeOf = (site: Site, account: string, s: Settings) =>
+  leaveFor(site, account, s);
 
 export const now = Clock.currentTimeMillis.pipe(
   Effect.map((ms) => new Date(ms).toISOString())

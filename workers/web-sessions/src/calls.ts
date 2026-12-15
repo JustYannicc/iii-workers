@@ -3,6 +3,7 @@
 // comes back parsed; a download comes back as base64.
 import { Clock, Effect, Option } from "effect";
 import type { Schema } from "effect";
+import type { IIIWorker } from "iii-effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -58,7 +59,6 @@ interface Request {
   readonly query?: Readonly<Record<string, string>>;
   readonly body?: unknown;
   readonly headers?: Readonly<Record<string, string>>;
-  readonly require_egress?: string;
   readonly approved?: string;
   readonly nonce?: string;
 }
@@ -151,7 +151,7 @@ const callSite = (input: Request, kind: Kind) =>
         transport: site.transport ?? "http",
       },
     });
-    yield* routeOf(site, rec.account, s, input.require_egress);
+    yield* routeOf(site, rec.account, s);
     const query = new URLSearchParams(input.query ?? {}).toString();
     const path = query === "" ? input.path : `${input.path}?${query}`;
     const url = new URL(
@@ -218,7 +218,11 @@ const callSite = (input: Request, kind: Kind) =>
       | RouteUnavailable
       | BrowserFailed
       | StoreFailed,
-      Browser | Sessions | Pace | Effect.Services<typeof settings.get>
+      | Browser
+      | Sessions
+      | Pace
+      | IIIWorker
+      | Effect.Services<typeof settings.get>
     > =>
       Effect.gen(function* attempt() {
         yield* boundTo(site, rec.account, current);

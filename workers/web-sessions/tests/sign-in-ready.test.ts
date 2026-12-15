@@ -8,7 +8,6 @@ import { afterAll, test } from "vitest";
 
 import {
   canSignIn,
-  CONTRACT,
   continueSignIn,
   listAccounts,
   register,
@@ -64,15 +63,13 @@ test("a site nobody registered: an account manager hears why, anyone else is ref
   assert.equal(other.failure._tag, "UnknownSite");
 });
 
-test("a site that requires a route the account is not set to says so, naming the route", async () => {
-  const h = harness();
+test("a site the person put on a route that does not answer says so, naming the route", async () => {
+  const h = harness({
+    settings: { routes: { "stand-in": { egress: "home", runs_on: "engine" } } },
+  });
   const result = await h.run(
     Effect.gen(function* flow() {
-      yield* call(register, {
-        ...describeStandIn(site.origin),
-        contract: CONTRACT,
-        require_egress: "home",
-      });
+      yield* call(register, describeStandIn(site.origin));
       return yield* call(canSignIn, as);
     })
   );

@@ -4,7 +4,7 @@
 import { Effect, Option, Schema } from "effect";
 import { fetch as undiciFetch } from "undici";
 
-import { LoopbackAllowed, routeFor } from "./addresses.ts";
+import { LoopbackAllowed, routeFor, routeThrough } from "./addresses.ts";
 import type { Cookie } from "./browser.ts";
 import { SiteUnavailable } from "./contracts.ts";
 import type { Saved } from "./store.ts";
@@ -182,11 +182,27 @@ const upTo = async (
   return await next(0);
 };
 
+/** How a request to `url` leaves: from the engine, or through a route's proxy; or why it may not. */
+const dispatcherFor = (url: URL, proxy: string | undefined) =>
+  Effect.gen(function* dispatcher() {
+    const loopback = yield* LoopbackAllowed;
+    return proxy === undefined
+      ? routeFor(url, loopback)
+      : yield* Effect.promise(
+          async () => await routeThrough(url, proxy, loopback)
+        );
+  });
+
 /**
  * A file a site's answer redirected to on another host (a storage bucket, a CDN), fetched the
  * way a browser follows a signed link: https only, with no cookie and no header of the site.
  */
-export const plainDownload = (site: string, url: URL, limit: number) =>
+export const plainDownload = (
+  site: string,
+  url: URL,
+  limit: number,
+  proxy?: string
+) =>
   Effect.gen(function* follow() {
     if (url.protocol !== "https:") {
       return yield* new SiteUnavailable({
@@ -194,7 +210,7 @@ export const plainDownload = (site: string, url: URL, limit: number) =>
         site,
       });
     }
-    const route = routeFor(url, yield* LoopbackAllowed);
+    const route = yield* dispatcherFor(url, proxy);
     if ("refused" in route) {
       return yield* new SiteUnavailable({
         reason: `the file is on ${route.refused}`,
@@ -208,7 +224,7 @@ export const plainDownload = (site: string, url: URL, limit: number) =>
           site,
         }),
       try: async (signal) =>
-        // Through the public-only agent: the address is checked as it is dialled.
+        // Through the public-only agent (the address checked as it is dialled), or the route's proxy.
         await undiciFetch(url, {
           dispatcher: route.dispatcher,
           redirect: "manual",
@@ -242,6 +258,8 @@ export const callAsSession = (
     readonly kind?: Kind;
     readonly limit?: number;
     readonly want?: readonly string[];
+    /** The egress route's HTTP proxy the request leaves through; the engine's network when absent. */
+    readonly proxy?: string | undefined;
   } = {}
 ) =>
   Effect.gen(function* request() {
@@ -250,8 +268,8 @@ export const callAsSession = (
     const limit = options.limit ?? Number.POSITIVE_INFINITY;
     const nowSec = Date.now() / 1000;
     const cookie = cookieHeader(saved.cookies, url, nowSec);
-    // The same guard as stock `web`: every address checked as it is dialled.
-    const route = routeFor(url, yield* LoopbackAllowed);
+    // The same guard as stock `web`: every address checked as it is dialled, or before a proxy.
+    const route = yield* dispatcherFor(url, options.proxy);
     if ("refused" in route) {
       return yield* new SiteUnavailable({
         reason: `the site is on ${route.refused}`,

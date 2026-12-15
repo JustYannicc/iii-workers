@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Effect, Layer, Option, Schema } from "effect";
-import { call } from "iii-effect";
+import { call, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { afterAll, test } from "vitest";
 
@@ -21,7 +21,6 @@ import {
   canSignIn,
   changed,
   check,
-  CONTRACT,
   continueSignIn,
   discover,
   discoveries,
@@ -173,6 +172,24 @@ const placesFor = (from: string) =>
   packages.get(from) ?? packages.get(from.split("/")[0] ?? from);
 
 /** What in `files` reaches the network some other way than through the gate. */
+/** Any module may name these: web-sessions' own functions and the vault's. */
+const ANY = "*";
+
+/** Each other worker a module may name, and the one module that may name it. */
+const namedFrom: ReadonlyMap<string, string> = new Map([
+  ["web-sessions", ANY],
+  ["secrets", ANY],
+  // The stock browser only from its contracts.
+  ["browser", "browser-contracts.ts"],
+  // The engine's registry, read for what the running browser takes; it reaches no site.
+  ["engine", "browser-contracts.ts"],
+  // Connect keeps the sessions and says where; it reaches no site.
+  ["connect", "connect-contracts.ts"],
+  // The tailscale worker says whether a route is up and proves where it leaves; it carries
+  // nothing of an account's.
+  ["tailscale", "egress.ts"],
+]);
+
 const strays = (files: readonly { file: string; text: string }[]) => {
   const stripped = files.map((f) => ({ body: code(f.text), file: f.file }));
   const imports = stripped.flatMap((f) => importsOf(f.file, f.body));
@@ -243,13 +260,8 @@ const strays = (files: readonly { file: string; text: string }[]) => {
     // and no worker that could fetch on the worker's behalf at all.
     for (const m of body.matchAll(/\bid:\s*["'`](?<ns>[a-z0-9-]+)::/gu)) {
       const ns = m.groups?.ns ?? "";
-      const ok =
-        ns === "web-sessions" ||
-        ns === "secrets" ||
-        (ns === "browser" && file === "browser-contracts.ts") ||
-        // Connect keeps the sessions and says where; it reaches no site.
-        (ns === "connect" && file === "connect-contracts.ts");
-      if (!ok) {
+      const from = namedFrom.get(ns);
+      if (from !== ANY && from !== file) {
         problems.push(
           `${file} names a function of ${ns}::, which the gate does not stand in front of`
         );
@@ -384,14 +396,15 @@ test("the scan catches the ways round it", () => {
 // ---- The gate itself --------------------------------------------------------------------------
 
 const away: Settings["routes"] = {
-  "stand-in/personal": { egress: "home", runs_on: "engine" },
+  "stand-in/personal": { runs_on: "device" },
 };
 
 test("the gate itself: no tab, no call, no file for an account whose route is not available", async () => {
   const browser = fakeBrowser();
   const env = Layer.mergeAll(
     browser.layer,
-    settings.of({ ...defaults, routes: away })
+    settings.of({ ...defaults, routes: away }),
+    testLayer({ name: "web-sessions" })
   );
   /** The tag a refusal carries, or ok. */
   const outcome = async <A, E extends { readonly _tag: string }>(
@@ -539,13 +552,12 @@ const unroutable = [
     why: "the account is set to a route that is not available",
   },
   {
-    described: (): Site => ({
-      ...describeStandIn(site.origin),
-      contract: CONTRACT,
-      require_egress: "home",
-    }),
-    routes: {},
-    why: "the site requires an egress route the account is not set to",
+    described: () => describeStandIn(site.origin),
+    // The whole site on a route no tailscale worker answers for: closed, never the engine's network.
+    routes: {
+      "stand-in": { egress: "home", runs_on: "engine" },
+    } satisfies Settings["routes"],
+    why: "the site is on an egress route that does not answer",
   },
 ];
 

@@ -135,10 +135,14 @@ export interface Tab {
 export interface BrowserShape {
   /** Whether the browser answers and has a Chromium to run: a sign-in could start now. */
   readonly ready: Run<boolean>;
+  /** Whether the running browser takes a proxy per tab; one that does not would ignore it. */
+  readonly takesProxy: Run<boolean>;
   /** A private tab with its own cookie jar, closed when the scope ends. */
   readonly open: (options: {
     readonly visible: boolean;
     readonly ttlMs: number;
+    /** The proxy all of the tab's traffic leaves through (an egress route's); none: the browser's own network. */
+    readonly proxy?: string;
   }) => Effect.Effect<Tab, BrowserFailed, Scope.Scope>;
 }
 
