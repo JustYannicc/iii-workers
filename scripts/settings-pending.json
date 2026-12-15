@@ -276,7 +276,6 @@
     "searchLimit",
     "timeZone"
   ],
-  "onepassword": ["vault"],
   "patreon": [
     "account",
     "lapse_days",

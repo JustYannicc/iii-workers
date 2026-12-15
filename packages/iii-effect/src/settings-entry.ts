@@ -114,7 +114,8 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 /** The JSON Schema the console builds its form from, with each field's default filled in. */
 export const settingsFormat = (
   schema: Schema.Top,
-  defaults: unknown
+  defaults: unknown,
+  requiredForUse: readonly string[] = []
 ): Record<string, unknown> => {
   const format = jsonFormat(schema);
   const properties = isObject(format.properties) ? format.properties : {};
@@ -138,6 +139,9 @@ export const settingsFormat = (
         if (description !== undefined) {
           item.description = description;
         }
+      }
+      if (requiredForUse.includes(key)) {
+        item["x-required-for-use"] = true;
       }
       if (Object.hasOwn(known, key)) {
         item.default = known[key];
