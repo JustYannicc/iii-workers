@@ -23,6 +23,13 @@
     "typescript": "7.0.2"
   },
   "connections": {
-    "needs": []
+    "needs": [
+      {
+        "key": {
+          "env": "OP_SERVICE_ACCOUNT_TOKEN",
+          "why": "The token that opens the vault every other key is kept in, so it cannot be kept in that vault; OP_SERVICE_ACCOUNT_TOKEN_FILE names a file holding it instead."
+        }
+      }
+    ]
   }
 }
