@@ -1,0 +1,76 @@
+name: PostgreSQL bindings
+on:
+  pull_request:
+    paths:
+      - "packages/iii-effect-adapters/**"
+      - "packages/iii-effect/**"
+      - ".github/workflows/postgres.yml"
+      - "pnpm-lock.yaml"
+  push:
+    branches: [main]
+    paths:
+      - "packages/iii-effect-adapters/**"
+      - ".github/workflows/postgres.yml"
+      - "packages/iii-effect/**"
+      - "pnpm-lock.yaml"
+permissions:
+  contents: read
+jobs:
+  round-trip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm --filter iii-effect-adapters... install --frozen-lockfile
+      - name: Exercise the database worker against PostgreSQL
+        env:
+          III_TELEMETRY_ENABLED: "false"
+          III_DISABLE_TRACE_PAYLOADS: "1"
+          III_URL: ws://127.0.0.1:49134
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/roundtrip/workers/database"
+          cd "$RUNNER_TEMP/roundtrip"
+          curl -fsSL https://cdn.iii.cloud/workers/iii/0.27.1/iii-x86_64-unknown-linux-gnu.tar.gz -o iii.tar.gz
+          curl -fsSL https://api.workers.iii.dev/download/database/0.6.8/x86_64-unknown-linux-gnu -o db.tar.gz
+          echo '367b80be42f07d682e9ac247b6671de565e81969133ff23fc107f2512a4207ac  iii.tar.gz' | sha256sum -c
+          echo '34b979a8982bbe4ca79a727a712f9afdfbd002684e05af1e227a8a77a0cd7fda  db.tar.gz' | sha256sum -c
+          tar xzf iii.tar.gz iii
+          tar xzf db.tar.gz -C workers/database database
+          chmod +x iii workers/database/database
+          docker run --rm -d --name pg-check -p 127.0.0.1:5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+          trap 'docker stop pg-check >/dev/null' EXIT
+          timeout 60 bash -c 'until docker exec pg-check pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
+          cat > worker-compose.yaml <<'YAML'
+          namespace: default
+          engine:
+            url: ws://127.0.0.1:49134
+          containers:
+            database:
+              worker: path://./workers/database
+              working_dir: .
+              scripts:
+                run: workers/database/database
+              config_override:
+                databases:
+                  shop:
+                    driver: postgres
+                    host: 127.0.0.1
+                    port: 5432
+                    user: postgres
+                    database: postgres
+                    tls: {mode: disable}
+                history_max_entries: 0
+          YAML
+          env -u III_URL ./iii compose --up --file worker-compose.yaml &
+          pid=$!
+          trap 'kill "$pid" || true; docker stop pg-check >/dev/null' EXIT
+          timeout 60 bash -c 'until ./iii call database::query --engine "$III_URL" --no-follow --json '"'"'{"db":"shop","sql":"SELECT 1"}'"'"' >/dev/null 2>&1; do sleep 1; done'
+          node "$GITHUB_WORKSPACE/packages/iii-effect-adapters/live/postgres.ts"

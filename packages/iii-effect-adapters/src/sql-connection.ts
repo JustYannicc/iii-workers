@@ -1,6 +1,6 @@
 // The connections of the `database` worker's SqlClient: where each statement goes (read or write,
 // plain or in a transaction), and how a transaction ends, its unanswered commit included.
-import { Duration, Effect, Stream } from "effect";
+import { Duration, Effect, Predicate, Stream } from "effect";
 import { SqlError } from "effect/sql";
 import type { SqlConnection } from "effect/sql";
 import { call } from "iii-effect";
@@ -37,6 +37,7 @@ type Transform =
 
 /** Where a connection's statements go: to the database, or into one open transaction. */
 interface Target {
+  readonly dialect?: "postgres" | "sqlite" | undefined;
   readonly read: (
     sql: string,
     params: readonly unknown[]
@@ -50,7 +51,11 @@ interface Target {
 
 const makeConnection = (target: Target): SqlConnection.Connection => {
   const run = (sql: string, params: readonly unknown[]) => {
-    const encoded = params.map(Database.toParam);
+    const encoded = params.map((value) =>
+      target.dialect === "postgres" && Predicate.isBigInt(value)
+        ? value.toString()
+        : Database.toParam(value)
+    );
     const write = Effect.mapError(
       target.write(sql, encoded),
       target.writeFailed
@@ -139,6 +144,7 @@ const ended = (transaction: Transaction) =>
 
 /** Which worker connection statements use, and how long each may take. */
 interface StatementOptions {
+  readonly dialect?: "postgres" | "sqlite" | undefined;
   readonly connection?: string | undefined;
   readonly maxRows?: number | undefined;
   readonly statementTimeout?: Duration.Input | undefined;
@@ -173,6 +179,7 @@ export const makeStatements = (
         };
 
   const connection = makeConnection({
+    dialect: options.dialect,
     read: (sql, params) =>
       onWorker(
         call(
@@ -190,8 +197,18 @@ export const makeStatements = (
         : Database.toUnknownOutcome(failed),
   });
 
-  const inTransaction = (id: string) =>
-    makeConnection({
+  // A failed postgres statement aborts its whole transaction. Even if the caller catches the
+  // error, COMMIT would silently roll back. End the transaction explicitly in that case.
+  const inTransaction = (transaction: Transaction) => {
+    const { id } = transaction;
+    const onFailure = () =>
+      Effect.sync(() => {
+        if (options.dialect === "postgres") {
+          transaction.doomed = true;
+        }
+      });
+    return makeConnection({
+      dialect: options.dialect,
       read: (sql, params) =>
         onWorker(
           call(
@@ -199,7 +216,7 @@ export const makeStatements = (
             { params, sql, transaction_id: id },
             bounded
           )
-        ),
+        ).pipe(Effect.onError(onFailure)),
       write: (sql, params) =>
         onWorker(
           call(
@@ -207,10 +224,11 @@ export const makeStatements = (
             { params, sql, transaction_id: id },
             bounded
           )
-        ),
+        ).pipe(Effect.onError(onFailure)),
       // The failure rolls the transaction back, which waits for the statement in the worker.
       writeFailed: Database.toSqlError,
     });
+  };
 
   // A transaction the worker no longer knows is already rolled back.
   const rollback = (transaction: Transaction) =>
@@ -250,7 +268,9 @@ export const makeStatements = (
           rollback(transaction),
           Effect.fail(
             unsupported(
-              "a joined inner transaction failed, so the whole transaction rolled back",
+              options.dialect === "postgres"
+                ? "a statement or nested transaction failed, so the whole transaction rolled back"
+                : "a joined inner transaction failed, so the whole transaction rolled back",
               "commit"
             )
           )

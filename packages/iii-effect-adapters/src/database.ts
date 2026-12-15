@@ -169,7 +169,7 @@ export const toParam = (value: unknown): unknown => {
  */
 export const rowsOf = (result: ReadResult): readonly Row[] => {
   const blobs = result.columns
-    .filter((column) => column.type.toUpperCase() === "BLOB")
+    .filter((column) => ["BLOB", "BYTEA"].includes(column.type.toUpperCase()))
     .map((column) => column.name);
   if (blobs.length === 0) {
     return result.rows;
@@ -189,7 +189,7 @@ export const rowsOf = (result: ReadResult): readonly Row[] => {
 const ErrorBody = Schema.Struct({
   /** `DRIVER_ERROR`, `TRANSACTION_NOT_FOUND`, `QUERY_TIMEOUT`, `POOL_TIMEOUT`, `UNKNOWN_DB`, … */
   code: Schema.String,
-  /** For `DRIVER_ERROR` on SQLite: rusqlite's error code name, or the worker's own (`READ_ONLY`). */
+  /** Postgres SQLSTATE, or on SQLite: rusqlite's error code name, or the worker's own (`READ_ONLY`). */
   inner_code: Schema.optionalKey(Schema.NullOr(Schema.String)),
   message: Schema.optionalKey(Schema.String),
 });
@@ -265,8 +265,28 @@ const byCode = new Map<string, Reason>([
   ],
 ]);
 
-// rusqlite's error code names, which the worker reports in `inner_code` for SQLite.
+// PostgreSQL SQLSTATEs and rusqlite names, both reported as inner_code.
 const byDriverCode = new Map<string, Reason>([
+  ["23502", (props) => new SqlError.ConstraintError(props)],
+  ["23503", (props) => new SqlError.ConstraintError(props)],
+  [
+    "23505",
+    (props) =>
+      new SqlError.UniqueViolation({
+        ...props,
+        constraint:
+          /constraint "(?<name>[^"]+)"/u.exec(props.message)?.groups?.name ??
+          "unknown",
+      }),
+  ],
+  ["23514", (props) => new SqlError.ConstraintError(props)],
+  ["28P01", (props) => new SqlError.AuthenticationError(props)],
+  ["40001", (props) => new SqlError.SerializationError(props)],
+  ["40P01", (props) => new SqlError.DeadlockError(props)],
+  ["42501", (props) => new SqlError.AuthorizationError(props)],
+  ["42601", (props) => new SqlError.SqlSyntaxError(props)],
+  ["55P03", locked],
+  ["57014", timedOut],
   ["CannotOpen", unavailable],
   [
     "ConstraintViolation",
