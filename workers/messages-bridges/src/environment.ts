@@ -23,6 +23,8 @@ export interface MachineEnvironment {
   /** Where its access token is kept, `secret://NAME`. */
   readonly token: string;
   readonly bridges: readonly Bridge[];
+  /** Why this machine cannot reach any network, when its environment is incomplete. */
+  readonly unset?: string;
 }
 
 const SECRET = /^secret:\/\/[A-Za-z0-9_][A-Za-z0-9_.-]*$/u;
@@ -115,7 +117,7 @@ export const readMachine = (
   }
   if (!USER.test(user)) {
     problems.push(
-      "MESSAGES_BRIDGES_USER is not a Matrix user: give the worker's own account, such as @iii:<server name>"
+      "MESSAGES_BRIDGES_USER is not an account id: give the worker's own account, such as @iii:<server name>"
     );
   }
   if (!SECRET.test(token)) {
@@ -146,13 +148,32 @@ export const readMachine = (
     : { machine: { bridges, homeserver: trimmed(homeserver), token, user } };
 };
 
-/** The machine from this process's environment; a worker that cannot run stops at start, saying why. */
-export const machineFromEnvironment = (): MachineEnvironment => {
-  const read = readMachine(process.env);
+/**
+ * The machine from this process's environment. One that is incomplete still starts, so the worker
+ * registers its functions and installs anywhere; every call that would reach a network then
+ * refuses, saying the worker is not set up here, and `problems` say why for whoever runs it.
+ */
+export const machineFromEnvironment = (
+  env: Readonly<Record<string, string | undefined>> = process.env
+):
+  | { readonly machine: MachineEnvironment }
+  | {
+      readonly machine: MachineEnvironment;
+      readonly problems: readonly string[];
+    } => {
+  const read = readMachine(env);
   if ("problems" in read) {
-    throw new Error(
-      `messages-bridges cannot start: ${read.problems.join("; ")}`
-    );
+    return {
+      machine: {
+        bridges: [],
+        homeserver: "",
+        token: "",
+        unset:
+          "messages-bridges is not set up on this machine: its environment does not name the bridges it reaches",
+        user: "",
+      },
+      problems: read.problems,
+    };
   }
-  return read.machine;
+  return read;
 };
