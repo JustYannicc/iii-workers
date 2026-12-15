@@ -1,0 +1,73 @@
+// A service's logo as an inline SVG, for any React page: its brand mark in the brand's colour (in
+// the text colour when that colour would vanish on a light or a dark page), or its initials in a
+// rounded square when there is no mark. Nothing but attributes: no stylesheet, so it fits a page in
+// iii's console and a page outside it alike. Sizes under 16 are refused by iii's console lint for
+// icons; 24 and up keep a one- or two-letter monogram at the console's 11px floor, and 32 a
+// three-letter one (AWS, SBB).
+import { charactersOf, logoOf, vanishes } from "./index.ts";
+
+/** A monogram's font size in the 24-unit box, by its number of letters (one, two, three). */
+const MONOGRAM_FONT = [13, 11, 8.5] as const;
+
+/**
+ * What `ServiceLogo` takes: the service's id, the size in pixels (24 when left out), and
+ * `decorative` when the service's name is written beside it, so a screen reader says it once.
+ */
+export interface ServiceLogoProps {
+  readonly service: string;
+  readonly size?: number;
+  readonly decorative?: boolean;
+}
+
+export const ServiceLogo = ({
+  decorative = false,
+  service,
+  size = 24,
+}: ServiceLogoProps) => {
+  const logo = logoOf(service);
+  const named = decorative ? { "aria-hidden": true } : { role: "img" };
+  const title = decorative ? null : <title>{logo.title}</title>;
+  if (logo.kind === "icon") {
+    return (
+      <svg
+        {...named}
+        fill={vanishes(logo.hex) ? "currentColor" : `#${logo.hex}`}
+        height={size}
+        viewBox="0 0 24 24"
+        width={size}
+      >
+        {title}
+        <path d={logo.path} />
+      </svg>
+    );
+  }
+  return (
+    <svg {...named} height={size} viewBox="0 0 24 24" width={size}>
+      {title}
+      <rect
+        fill="none"
+        height="22"
+        rx="6"
+        stroke="currentColor"
+        strokeOpacity="0.35"
+        width="22"
+        x="1"
+        y="1"
+      />
+      <text
+        dominantBaseline="central"
+        fill="currentColor"
+        fontSize={
+          MONOGRAM_FONT[Math.min(charactersOf(logo.letters).length, 3) - 1] ??
+          11
+        }
+        fontWeight={600}
+        textAnchor="middle"
+        x="12"
+        y="12.5"
+      >
+        {logo.letters}
+      </text>
+    </svg>
+  );
+};
