@@ -160,7 +160,7 @@ const calls: string[] = [];
 let listings = 0;
 
 /** How long the stand-ins take, in milliseconds; a test that slows one puts it back. */
-const delays = { guard: 0, linger: 0 };
+const delays = { guard: 0, linger: 0, reader: 0 };
 
 class Refused extends Schema.TaggedError<Refused>()("Refused", {
   why: Schema.String,
@@ -279,7 +279,7 @@ const engine = serve(
       }),
     }),
     ({ uri }) =>
-      Effect.succeed({
+      Effect.as(Effect.sleep(Duration.millis(delays.reader)), {
         _meta: { ui: { prefersBorder: true } },
         mimeType: "text/html;profile=mcp-app",
         text: "<html>greet</html>",
@@ -302,6 +302,7 @@ interface Hooks {
     | "deny"
     | "needs_approval"
     | "maybe"
+    | "marked"
     | "absent"
     | "broken"
     | "verdictless";
@@ -356,7 +357,8 @@ const hookStandIns = (hooks: Hooks) => {
       }
       return {
         reason: `${MARKER} a rule says ${hooks.gate}`,
-        verdict: hooks.gate,
+        // A verdict that is itself someone's text: never repeated, only named "unrecognised".
+        verdict: hooks.gate === "marked" ? `${MARKER} allow` : hooks.gate,
       };
     })
   );
@@ -1212,6 +1214,7 @@ test("no reason from agent-guard or approval-gate reaches the answer or the wide
     { gate: "deny", guard: "continue" },
     { gate: "needs_approval", guard: "continue" },
     { gate: "broken", guard: "continue" },
+    { gate: "marked", guard: "continue" },
   ];
   const runOne = async (hooks: Hooks) => {
     const events: WideEvent[] = [];
@@ -1418,4 +1421,39 @@ test("an MCP server's view needs mcp-client's own internal reader of that server
     reader: "mcp::board::ui::read",
     uri: "ui://board/app.html",
   });
+});
+
+test("a hook gets the shorter of its own limit and the request's time left", async () => {
+  calls.length = 0;
+  delays.guard = 3000;
+  const started = Date.now();
+  // The guard's own limit is 5 s; the request has 1 s, so the door stops waiting at about 1 s.
+  const answer = await callTool("shop__shout", {
+    callTimeoutSeconds: 1,
+  }).finally(() => {
+    delays.guard = 0;
+  });
+  assert.equal(answer.isError, true, answer.text);
+  assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
+  assert.deepEqual(calls, []);
+});
+
+test("a view's reader gets only the request's time left, not a fresh budget", async () => {
+  delays.guard = 500;
+  delays.reader = 700;
+  // Given its own second after the guard, the read would answer at about 1.2 s.
+  const read = await rpc(
+    "shop",
+    "resources/read",
+    { uri: "ui://shop/greet.html" },
+    { callTimeoutSeconds: 1 }
+  ).finally(() => {
+    delays.guard = 0;
+    delays.reader = 0;
+  });
+  assert.equal(read.result, undefined);
+  assert.match(
+    read.error?.message ?? "",
+    /shop::ui-read did not answer \(TIMEOUT\)/u
+  );
 });

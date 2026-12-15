@@ -249,7 +249,8 @@ const answer = (
         }
         // The reader is a call the door makes for the MCP host, so it passes the same checks.
         const log = yield* EvlogLogger;
-        log.set({ door: { function: reader, resource: uri } });
+        // The reader's id only: the view's address after `ui://` is a server's own text.
+        log.set({ door: { function: reader } });
         const read = yield* admitted(reader, { uri }, turn, (within) =>
           call(viewRead(reader), { uri }, { timeout: within })
         );
