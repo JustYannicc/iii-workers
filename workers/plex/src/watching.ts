@@ -13,9 +13,9 @@ import {
   removeFromListLive,
 } from "./lists.ts";
 import { accountUsed, metadataOf, nextOf, paging, who } from "./paging.ts";
-import { iso, machineId, Page, toItem } from "./plex.ts";
+import { iso, Page, toItem } from "./plex.ts";
 import type { Metadata } from "./plex.ts";
-import { server } from "./service.ts";
+import { machineId, server, toServer } from "./server.ts";
 
 const watching = providerContracts("plex");
 const LIBRARY = "com.plexapp.plugins.library";
@@ -45,14 +45,12 @@ export const releasesLive = implement(
         const machine = yield* machineId(account);
         const size = limit ?? 50;
         const start = Number(cursor ?? 0) || 0;
-        const page = yield* server
-          .send({
-            ...who(account),
-            method: "GET",
-            path: "/library/recentlyAdded",
-            query: { ...paging(start, size), includeGuids: 1 },
-          })
-          .pipe(server.as(Page));
+        const page = yield* toServer({
+          ...who(account),
+          method: "GET",
+          path: "/library/recentlyAdded",
+          query: { ...paging(start, size), includeGuids: 1 },
+        }).pipe(server.as(Page));
         const after = Date.parse(since) / 1000;
         const found = metadataOf(page);
         const items = found
@@ -80,14 +78,12 @@ export const progressLive = implement(
         item_ids.map((itemId) =>
           Effect.gen(function* one() {
             const id = yield* plexId(itemId);
-            const page = yield* server
-              .send({
-                ...who(account),
-                method: "GET",
-                params: { id },
-                path: `/library/metadata/{id}`,
-              })
-              .pipe(server.as(Page));
+            const page = yield* toServer({
+              ...who(account),
+              method: "GET",
+              params: { id },
+              path: `/library/metadata/{id}`,
+            }).pipe(server.as(Page));
             const metadata: Metadata | undefined = metadataOf(page)[0];
             const updated = iso(metadata?.lastViewedAt);
             return {
@@ -122,7 +118,7 @@ export const setProgressLive = implement(
       Effect.gen(function* setProgress() {
         const id = yield* plexId(item_id);
         yield* note({ item: id, position_seconds });
-        yield* server.send({
+        yield* toServer({
           ...who(account),
           method: "GET",
           path: "/:/progress",
@@ -145,7 +141,7 @@ export const setWatchedLive = implement(
       Effect.gen(function* setWatched() {
         const id = yield* plexId(item_id);
         yield* note({ item: id, watched });
-        yield* server.send({
+        yield* toServer({
           ...who(account),
           method: "GET",
           path: watched ? "/:/scrobble" : "/:/unscrobble",

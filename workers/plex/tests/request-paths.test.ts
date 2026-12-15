@@ -1,10 +1,11 @@
 // Where each function whose path is a template sends its requests, as connect fills the template:
-// the exact method, path and query of every request a call makes (the server's id first where a
-// link needs it, the item read before it is changed), through connect's stand-in.
+// the exact method, path and query of every request a call makes (the item read before it is
+// changed), through connect's stand-in; the server's id comes from plex.tv's list of servers.
 import assert from "node:assert/strict";
 
 import { wentTo, withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
+import { Layer } from "effect";
 import type { Effect } from "effect";
 import { call, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -30,11 +31,11 @@ import {
   listItemsLive,
   removeFromListLive,
 } from "../src/lists.ts";
-import { server } from "../src/service.ts";
+import { plexTv } from "../src/service.ts";
 import { progressLive } from "../src/watching.ts";
+import { isListing, reaching, testSettings } from "./servers.ts";
 
 const plex = providerContracts("plex");
-const MACHINE = "abc123machine";
 const SESSION = "s_1";
 const RATING = {
   account: "home",
@@ -54,7 +55,6 @@ const film = {
 
 /** The server by path: a film (101), a show (300) and playlist 900 holding the film once. */
 const routes = new Map([
-  ["/", { MediaContainer: { machineIdentifier: MACHINE } }],
   ["/library/metadata/101", { MediaContainer: { Metadata: [film] } }],
   [
     "/library/metadata/300",
@@ -79,9 +79,9 @@ const routes = new Map([
 
 const answers = (sent: Sent) => ({
   body:
-    sent.service === server.id
-      ? (routes.get(sent.path) ?? { MediaContainer: {} })
-      : {},
+    sent.target === undefined
+      ? {}
+      : (routes.get(sent.path) ?? { MediaContainer: {} }),
   status: 200,
 });
 
@@ -96,7 +96,6 @@ const cases: readonly (readonly [
     "listing a library's items",
     call(listLibraryItems, { library: "2" }),
     [
-      "GET /",
       "GET /library/sections/2/all?X-Plex-Container-Size=50&X-Plex-Container-Start=0&includeGuids=1",
     ],
   ],
@@ -109,20 +108,18 @@ const cases: readonly (readonly [
       unwatched: true,
     }),
     [
-      "GET /",
       "GET /library/sections/2/all?X-Plex-Container-Size=25&X-Plex-Container-Start=50&includeGuids=1&unwatched=1",
     ],
   ],
   [
     "getting a film",
     call(getItem, { id: "101" }),
-    ["GET /", "GET /library/metadata/101?includeGuids=1"],
+    ["GET /library/metadata/101?includeGuids=1"],
   ],
   [
     "getting a show and its seasons",
     call(getItem, { id: "300" }),
     [
-      "GET /",
       "GET /library/metadata/300?includeGuids=1",
       "GET /library/metadata/300/children",
     ],
@@ -153,13 +150,12 @@ const cases: readonly (readonly [
   [
     "listing a collection's items",
     call(listCollectionItems, { collection: "77" }),
-    ["GET /", "GET /library/collections/77/children?includeGuids=1"],
+    ["GET /library/collections/77/children?includeGuids=1"],
   ],
   [
     "adding an item to a collection",
     call(addToCollection, { collection: "77", item_id: "101" }),
     [
-      "GET /",
       "PUT /library/collections/77/items?uri=server%3A%2F%2Fabc123machine%2Fcom.plexapp.plugins.library%2Flibrary%2Fmetadata%2F101",
     ],
   ],
@@ -172,7 +168,6 @@ const cases: readonly (readonly [
     "listing a playlist's items",
     call(plex.listItems, { list: "playlist:900" }),
     [
-      "GET /",
       "GET /playlists/900/items?X-Plex-Container-Size=50&X-Plex-Container-Start=0&includeGuids=1",
     ],
   ],
@@ -180,7 +175,6 @@ const cases: readonly (readonly [
     "listing On Deck",
     call(plex.listItems, { cursor: "10", limit: 5, list: "on-deck" }),
     [
-      "GET /",
       "GET /library/onDeck?X-Plex-Container-Size=5&X-Plex-Container-Start=10&includeGuids=1",
     ],
   ],
@@ -188,7 +182,6 @@ const cases: readonly (readonly [
     "putting an item on a playlist",
     call(plex.addToList, { item_id: "101", list: "playlist:900" }),
     [
-      "GET /",
       "PUT /playlists/900/items?uri=server%3A%2F%2Fabc123machine%2Fcom.plexapp.plugins.library%2Flibrary%2Fmetadata%2F101",
     ],
   ],
@@ -226,11 +219,15 @@ for (const [name, effect, expected] of cases) {
         removeFromListLive,
         progressLive,
         gate.consume
-      ),
-      answers,
-      { caller: { worker: "harness" }, service: server.service }
+      ).pipe(Layer.provide(testSettings)),
+      reaching(answers),
+      { caller: { worker: "harness" }, service: plexTv.service }
     );
     await run(effect);
-    assert.deepEqual(sent.map(wentTo), expected);
+    // What went to Plex, leaving out plex.tv's list of the account's servers.
+    assert.deepEqual(
+      sent.filter((one) => !isListing(one)).map(wentTo),
+      expected
+    );
   });
 }

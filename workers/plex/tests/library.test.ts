@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
+import { Layer } from "effect";
 import { call, serve } from "iii-effect";
 import { test } from "vitest";
 import { NotOffered } from "watching/backend";
@@ -19,24 +20,18 @@ import {
 } from "../src/contracts.ts";
 import { libraryLive } from "../src/library.ts";
 import { playbackLive } from "../src/playback.ts";
-import { server } from "../src/service.ts";
+import { plexTv } from "../src/service.ts";
+import { MACHINE, reaching, testSettings } from "./servers.ts";
 
-const MACHINE = "abc123machine";
-
-const answers = (routes: Record<string, unknown>) => (sent: Sent) => {
-  if (sent.path === "/") {
-    return {
-      body: { MediaContainer: { machineIdentifier: MACHINE } },
-      status: 200,
-    };
-  }
-  return { body: routes[sent.path] ?? {}, status: 200 };
-};
+const answers = (routes: Record<string, unknown>) =>
+  reaching((sent: Sent) => ({ body: routes[sent.path] ?? {}, status: 200 }));
 
 const standIn = (routes: Record<string, unknown> = {}) =>
-  withConnect(serve(...libraryLive, ...playbackLive), answers(routes), {
-    service: server.service,
-  });
+  withConnect(
+    serve(...libraryLive, ...playbackLive).pipe(Layer.provide(testSettings)),
+    answers(routes),
+    { service: plexTv.service }
+  );
 
 test("a playlist is made from the server's own item addresses, in order", async () => {
   const { run, sent } = standIn({

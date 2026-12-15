@@ -13,8 +13,7 @@ import type { PlayEvent, Session } from "./contracts.ts";
 import { sessionsNow } from "./functions.ts";
 import { followedIds, historyPage, viewerOf } from "./history.ts";
 import { accountUsed } from "./paging.ts";
-import { machineId } from "./plex.ts";
-import { server } from "./service.ts";
+import { machineId, server } from "./server.ts";
 import { settings } from "./settings.ts";
 
 interface Seen {

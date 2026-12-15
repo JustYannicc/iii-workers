@@ -10,7 +10,7 @@ import {
 } from "connect/contracts";
 import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Predicate } from "effect";
 import type { WideEvent } from "evlog";
 import { call, CallFailed, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
@@ -27,12 +27,12 @@ import { checkPlays, onPlay } from "../src/contracts.ts";
 import type { PlayEvent } from "../src/contracts.ts";
 import { makeFollower } from "../src/follow.ts";
 import { functionsLive } from "../src/functions.ts";
-import { account, server } from "../src/service.ts";
+import { community, discover, metadata, plexTv } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 import { watchingLive } from "../src/watching.ts";
+import { HOME, isListing, MACHINE, reaching } from "./servers.ts";
 
 const plex = providerContracts("plex");
-const MACHINE = "abc123machine";
 
 const film = {
   Guid: [{ id: "imdb://tt0000001" }, { id: "tmdb://42" }],
@@ -55,18 +55,12 @@ const episode = {
   viewOffset: 600_000,
 };
 
-/** A Plex server and plex.tv as connect would answer for them: `server` and `tv` by path. */
+/** A Plex server and Plex's Discover as connect would answer for them: `server` and `tv` by path. */
 const plexAnswers =
   (routes: Record<string, unknown>, tv: Record<string, unknown> = {}) =>
   (sent: Sent) => {
-    if (sent.service === "plex-tv") {
+    if (sent.service === "plex-discover") {
       return { body: tv[sent.path] ?? {}, status: 200 };
-    }
-    if (sent.path === "/") {
-      return {
-        body: { MediaContainer: { machineIdentifier: MACHINE } },
-        status: 200,
-      };
     }
     const body = routes[sent.path];
     return body === undefined
@@ -116,32 +110,30 @@ const worker = (users: readonly string[] = []) => {
         account: "",
         catch_up_hours: 24,
         poll_seconds: 0,
+        server: "",
         users,
       })
     )
   );
 };
 
+/** The worker with connect standing in: plex.tv lists the person's own server, `answer` the rest. */
 const standIn = (
   answer: Parameters<typeof withConnect>[1],
   users: readonly string[] = []
-) => withConnect(worker(users), answer, { service: server.service });
+) =>
+  withConnect(
+    worker(users),
+    Predicate.isFunction(answer) ? reaching(answer) : answer,
+    { service: plexTv.service }
+  );
 
-test("connect takes both descriptions: the server at a site of the person's own, and plex.tv", () => {
-  assert.doesNotThrow(() =>
-    withConnect(
-      worker(),
-      { body: {}, status: 200 },
-      { service: server.service }
-    )
-  );
-  assert.doesNotThrow(() =>
-    withConnect(
-      worker(),
-      { body: {}, status: 200 },
-      { service: account.service }
-    )
-  );
+test("connect takes every description of the suite: one sign-in by code at plex.tv, its servers discovered", () => {
+  for (const one of [plexTv, discover, metadata, community]) {
+    assert.doesNotThrow(() =>
+      withConnect(worker(), { body: {}, status: 200 }, { service: one.service })
+    );
+  }
 });
 
 test("lists On Deck, the watchlist and the server's video playlists", async () => {
@@ -225,7 +217,7 @@ test("putting a server film on the watchlist finds its plex.tv id and asks plex.
     method: "PUT",
     path: "/actions/addToWatchlist",
     query: { ratingKey: "5d776be17a53e9001e732ab9" },
-    service: "plex-tv",
+    service: "plex-discover",
   });
 });
 
@@ -549,7 +541,9 @@ const intercepted = (
   const connect = serve(
     implement(connectRequest, (input) =>
       Effect.sync(() => {
-        const reply = answer(input);
+        const reply = isListing(input)
+          ? { body: [HOME], status: 200 }
+          : answer(input);
         return {
           account: input.account ?? "work",
           body: reply.body,

@@ -20,7 +20,7 @@ import {
   shareLibrary,
 } from "./playback.contracts.ts";
 import { container } from "./plex.ts";
-import { server } from "./service.ts";
+import { server, toServer } from "./server.ts";
 
 const who = (account: string | undefined) =>
   account === undefined ? {} : { account };
@@ -44,9 +44,11 @@ const Clients = container({
 
 export const listPlayersLive = implement(listPlayers, ({ account }) =>
   Effect.gen(function* players() {
-    const answer = yield* server
-      .send({ ...who(account), method: "GET", path: "/clients" })
-      .pipe(server.as(Clients));
+    const answer = yield* toServer({
+      ...who(account),
+      method: "GET",
+      path: "/clients",
+    }).pipe(server.as(Clients));
     const found = (answer.MediaContainer.Server ?? []).map(
       ({ machineIdentifier, name, product }) => ({
         id: machineIdentifier,
@@ -84,7 +86,7 @@ export const controlPlaybackLive = implement(
   ({ account, action, player }) =>
     Effect.gen(function* control() {
       yield* note({ action, player });
-      yield* server.send({
+      yield* toServer({
         ...who(account),
         method: "GET",
         path: `/player/playback/${COMMANDS[action]}`,
@@ -99,7 +101,7 @@ export const seekPlaybackLive = implement(
   ({ account, player, position_seconds }) =>
     Effect.gen(function* seek() {
       yield* note({ player, position_seconds });
-      yield* server.send({
+      yield* toServer({
         ...who(account),
         method: "GET",
         path: "/player/playback/seekTo",
@@ -154,9 +156,11 @@ const KINDS: Record<number, string> = { 1: "film", 2: "show", 4: "airing" };
 
 export const listRecordingsLive = implement(listRecordings, ({ account }) =>
   Effect.gen(function* recordings() {
-    const answer = yield* server
-      .send({ ...who(account), method: "GET", path: "/media/subscriptions" })
-      .pipe(server.as(Subscriptions));
+    const answer = yield* toServer({
+      ...who(account),
+      method: "GET",
+      path: "/media/subscriptions",
+    }).pipe(server.as(Subscriptions));
     const found = (answer.MediaContainer.MediaSubscription ?? []).map(
       ({ key, title, type }) => ({
         id: key,

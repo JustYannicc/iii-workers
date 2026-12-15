@@ -11,15 +11,9 @@ import type { Entry, List } from "watching/backend";
 
 import { plexId, watchingFailures } from "./failures.ts";
 import { accountUsed, metadataOf, nextOf, paging, who } from "./paging.ts";
-import {
-  container,
-  machineId,
-  Page,
-  Playlist,
-  toDiscoverItem,
-  toItem,
-} from "./plex.ts";
-import { account as plexTv, server } from "./service.ts";
+import { container, Page, Playlist, toDiscoverItem, toItem } from "./plex.ts";
+import { machineId, server, toServer } from "./server.ts";
+import { discover as plexTv } from "./service.ts";
 
 const watching = providerContracts("plex");
 const LIBRARY = "com.plexapp.plugins.library";
@@ -40,21 +34,19 @@ export const listsLive = implement(
       Effect.gen(function* lists() {
         const size = limit ?? 50;
         const start = Number(cursor ?? 0) || 0;
-        const playlists = yield* server
-          .send({
-            ...who(account),
-            method: "GET",
-            path: "/playlists",
-            query: { ...paging(start, size), playlistType: "video" },
-          })
-          .pipe(
-            server.as(
-              container({
-                Metadata: Schema.optionalKey(Schema.Array(Playlist)),
-                totalSize: Schema.optionalKey(Schema.Finite),
-              })
-            )
-          );
+        const playlists = yield* toServer({
+          ...who(account),
+          method: "GET",
+          path: "/playlists",
+          query: { ...paging(start, size), playlistType: "video" },
+        }).pipe(
+          server.as(
+            container({
+              Metadata: Schema.optionalKey(Schema.Array(Playlist)),
+              totalSize: Schema.optionalKey(Schema.Finite),
+            })
+          )
+        );
         const own: List[] = (playlists.MediaContainer.Metadata ?? []).map(
           (each) => ({
             ...(each.leafCount === undefined ? {} : { count: each.leafCount }),
@@ -145,14 +137,12 @@ export const listItemsLive = implement(
             service: "plex",
           });
         }
-        const page = yield* server
-          .send({
-            ...who(account),
-            method: "GET",
-            ...where,
-            query: { ...paging(start, size), includeGuids: 1 },
-          })
-          .pipe(server.as(Page));
+        const page = yield* toServer({
+          ...who(account),
+          method: "GET",
+          ...where,
+          query: { ...paging(start, size), includeGuids: 1 },
+        }).pipe(server.as(Page));
         const found = metadataOf(page);
         return {
           account: yield* accountUsed(account, server),
@@ -176,14 +166,12 @@ const discoverId = (account: string | undefined, itemId: string) =>
     if (/^[0-9a-f]{24}$/u.test(itemId)) {
       return itemId;
     }
-    const page = yield* server
-      .send({
-        ...who(account),
-        method: "GET",
-        params: { itemId },
-        path: `/library/metadata/{itemId}`,
-      })
-      .pipe(server.as(Page));
+    const page = yield* toServer({
+      ...who(account),
+      method: "GET",
+      params: { itemId },
+      path: `/library/metadata/{itemId}`,
+    }).pipe(server.as(Page));
     const guid = metadataOf(page)[0]?.guid ?? "";
     const id = /^plex:\/\/[a-z]+\/(?<id>[0-9a-f]{24})$/u.exec(guid)?.groups?.id;
     if (id === undefined) {
@@ -226,7 +214,7 @@ const change = (direction: "add" | "remove") =>
                 service: "plex",
               });
             }
-            yield* server.send({
+            yield* toServer({
               ...who(account),
               method: "PUT",
               path: "/actions/removeFromContinueWatching",
@@ -244,7 +232,7 @@ const change = (direction: "add" | "remove") =>
           }
           if (direction === "add") {
             const machine = yield* machineId(account);
-            yield* server.send({
+            yield* toServer({
               ...who(account),
               method: "PUT",
               params: { playlist },
@@ -255,19 +243,17 @@ const change = (direction: "add" | "remove") =>
             });
             return {};
           }
-          const items = yield* server
-            .send({
-              ...who(account),
-              method: "GET",
-              params: { playlist },
-              path: `/playlists/{playlist}/items`,
-            })
-            .pipe(server.as(Page));
+          const items = yield* toServer({
+            ...who(account),
+            method: "GET",
+            params: { playlist },
+            path: `/playlists/{playlist}/items`,
+          }).pipe(server.as(Page));
           const entries = metadataOf(items).filter(
             (metadata) => metadata.ratingKey === id
           );
           for (const entry of entries) {
-            yield* server.send({
+            yield* toServer({
               ...who(account),
               method: "DELETE",
               params: { playlist, playlistItemID: entry.playlistItemID },

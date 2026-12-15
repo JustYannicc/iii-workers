@@ -20,6 +20,7 @@ import { checkPlays, onAccountChanged } from "../src/contracts.ts";
 import { makeFollower } from "../src/follow.ts";
 import { makePolling } from "../src/poll.ts";
 import { settings } from "../src/settings.ts";
+import { HOME } from "./servers.ts";
 
 const POLL_SECONDS = 30;
 // Every time a look is due at is a multiple of this.
@@ -64,12 +65,12 @@ const follower = () => {
       Effect.sync(() => ({ accounts: [...accounts] }))
     ),
     implement(getAccount, () => Effect.succeed(home)),
-    // A server that answers has nothing playing and no history.
-    implement(connectRequest, () =>
+    // plex.tv lists one server; a server that answers has nothing playing and no history.
+    implement(connectRequest, (input) =>
       up.server
         ? Effect.succeed({
             account: "home",
-            body: { MediaContainer: { machineIdentifier: "m1" } },
+            body: input.target === undefined ? [HOME] : { MediaContainer: {} },
             content_type: "application/json",
             headers: {},
             labels: [],
@@ -93,6 +94,7 @@ const follower = () => {
         account: "",
         catch_up_hours: 24,
         poll_seconds: POLL_SECONDS,
+        server: "",
         users: [],
       })
     ),
@@ -224,9 +226,9 @@ test("connect not answering at start is said once over every retry, and once whe
     })
   );
   assert.deepEqual(said(logged, "Warn"), [
-    "asking connect for the Plex server account failed: connect is not running",
+    "asking connect for the Plex account failed: connect is not running",
   ]);
   assert.deepEqual(said(logged, "Info"), [
-    "asking connect for the Plex server account works again",
+    "asking connect for the Plex account works again",
   ]);
 });

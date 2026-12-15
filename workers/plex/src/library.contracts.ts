@@ -9,9 +9,9 @@ import {
 } from "person-approval/contract";
 import { Item } from "watching/backend";
 
-import { server } from "./service.ts";
+import { plexTv } from "./service.ts";
 
-const { account, Failure } = server;
+const { account, Failure } = plexTv;
 
 const PlexId = Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u)).annotate(
   { description: "A Plex item's id on the server (its ratingKey)." }

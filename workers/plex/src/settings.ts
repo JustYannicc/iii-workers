@@ -3,11 +3,17 @@ import { Effect, Schema } from "effect";
 import { defineSettings } from "iii-effect";
 
 export const settings = defineSettings({
-  description: "Which Plex plays the worker follows and how often it looks.",
+  description:
+    "Which Plex server the worker uses, which plays it follows and how often it looks.",
   schema: Schema.Struct({
     account: Schema.String.annotate({
       description:
         "The connected Plex account whose server is followed for plays; empty for the default account.",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
+    server: Schema.String.annotate({
+      title: "Server",
+      description:
+        "Which of the servers the Plex account reaches the worker uses, by name or by id (plex::servers::list shows them); empty for the only one, or the one the account owns when it reaches several.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     catch_up_hours: Schema.Int.check(
       Schema.isBetween({ maximum: 8760, minimum: 0 })

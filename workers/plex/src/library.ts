@@ -18,9 +18,9 @@ import {
   removeFromCollection,
   renamePlaylist,
 } from "./library.contracts.ts";
-import { container, machineId, Page, toItem } from "./plex.ts";
+import { container, Page, toItem } from "./plex.ts";
 import type { Metadata } from "./plex.ts";
-import { server } from "./service.ts";
+import { machineId, server, toServer } from "./server.ts";
 
 const LIBRARY = "com.plexapp.plugins.library";
 const who = (account: string | undefined) =>
@@ -67,19 +67,17 @@ export const rateItemLive = implement(rateItem, (input) =>
     const log = yield* EvlogLogger;
     log.set({ plex: { item: id, rating } });
     yield* requirePersonApproval(rateItem);
-    const page = yield* server
-      .send({
-        ...who(account),
-        method: "GET",
-        params: { id },
-        path: `/library/metadata/{id}`,
-      })
-      .pipe(server.as(Page));
+    const page = yield* toServer({
+      ...who(account),
+      method: "GET",
+      params: { id },
+      path: `/library/metadata/{id}`,
+    }).pipe(server.as(Page));
     if (!isApproved(page.MediaContainer.Metadata?.[0], input)) {
       yield* note({ not_that_item: true });
       return yield* new NotThatItem({ approved: naming(input), id });
     }
-    yield* server.send({
+    yield* toServer({
       ...who(account),
       method: "PUT",
       path: "/:/rate",
@@ -109,19 +107,17 @@ export const createPlaylistLive = implement(
   ({ account, item_ids, title }) =>
     Effect.gen(function* create() {
       const machine = yield* machineId(account);
-      const answer = yield* server
-        .send({
-          ...who(account),
-          method: "POST",
-          path: "/playlists",
-          query: {
-            smart: 0,
-            title,
-            type: "video",
-            uri: itemsUri(machine, item_ids),
-          },
-        })
-        .pipe(server.as(Created));
+      const answer = yield* toServer({
+        ...who(account),
+        method: "POST",
+        path: "/playlists",
+        query: {
+          smart: 0,
+          title,
+          type: "video",
+          uri: itemsUri(machine, item_ids),
+        },
+      }).pipe(server.as(Created));
       const id = answer.MediaContainer.Metadata?.[0]?.ratingKey;
       if (id === undefined) {
         return yield* new UnexpectedAnswer({
@@ -140,7 +136,7 @@ export const renamePlaylistLive = implement(
   ({ account, id, title }) =>
     Effect.gen(function* rename() {
       yield* note({ playlist: id });
-      yield* server.send({
+      yield* toServer({
         ...who(account),
         method: "PUT",
         params: { id },
@@ -154,7 +150,7 @@ export const renamePlaylistLive = implement(
 export const deletePlaylistLive = implement(deletePlaylist, ({ account, id }) =>
   Effect.gen(function* remove() {
     yield* note({ playlist: id });
-    yield* server.send({
+    yield* toServer({
       ...who(account),
       method: "DELETE",
       params: { id },
@@ -180,14 +176,12 @@ export const listCollectionsLive = implement(
   listCollections,
   ({ account, library }) =>
     Effect.gen(function* collections() {
-      const answer = yield* server
-        .send({
-          ...who(account),
-          method: "GET",
-          params: { library },
-          path: `/library/sections/{library}/collections`,
-        })
-        .pipe(server.as(Collections));
+      const answer = yield* toServer({
+        ...who(account),
+        method: "GET",
+        params: { library },
+        path: `/library/sections/{library}/collections`,
+      }).pipe(server.as(Collections));
       const found = (answer.MediaContainer.Metadata ?? []).map(
         ({ childCount, ratingKey, title }) => ({
           ...(childCount === undefined
@@ -207,15 +201,13 @@ export const listCollectionItemsLive = implement(
   ({ account, collection }) =>
     Effect.gen(function* items() {
       const machine = yield* machineId(account);
-      const page = yield* server
-        .send({
-          ...who(account),
-          method: "GET",
-          params: { collection },
-          path: `/library/collections/{collection}/children`,
-          query: { includeGuids: 1 },
-        })
-        .pipe(server.as(Page));
+      const page = yield* toServer({
+        ...who(account),
+        method: "GET",
+        params: { collection },
+        path: `/library/collections/{collection}/children`,
+        query: { includeGuids: 1 },
+      }).pipe(server.as(Page));
       const found = page.MediaContainer.Metadata ?? [];
       yield* note({ collection, items: found.length });
       return { items: found.map((metadata) => toItem(metadata, machine)) };
@@ -228,7 +220,7 @@ export const addToCollectionLive = implement(
     Effect.gen(function* add() {
       const machine = yield* machineId(account);
       yield* note({ collection, item: item_id });
-      yield* server.send({
+      yield* toServer({
         ...who(account),
         method: "PUT",
         params: { collection },
@@ -244,7 +236,7 @@ export const removeFromCollectionLive = implement(
   ({ account, collection, item_id }) =>
     Effect.gen(function* remove() {
       yield* note({ collection, item: item_id });
-      yield* server.send({
+      yield* toServer({
         ...who(account),
         method: "DELETE",
         params: { collection, item_id },

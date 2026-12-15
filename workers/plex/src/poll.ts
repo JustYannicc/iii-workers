@@ -1,4 +1,4 @@
-// When the follower looks at the server: every poll_seconds, and only while a Plex server account
+// When the follower looks at the server: every poll_seconds, and only while a Plex account
 // is connected in connect. Whether one is, connect is asked once at start, again when it says an
 // account changed (connect::accounts::on-changed) and when the engine connection comes back;
 // never on the interval. Without one, nothing is asked and nothing is logged. A server that does
@@ -15,7 +15,7 @@ import {
 } from "iii-effect";
 
 import { checkPlays, onAccountChanged } from "./contracts.ts";
-import { server } from "./service.ts";
+import { SUITE } from "./service.ts";
 import { settings } from "./settings.ts";
 
 /** The longest wait between looks at a server that does not answer, as changes() has it. */
@@ -33,12 +33,12 @@ const nextWait = (every: Duration.Duration, failures: number) =>
       );
 
 export const makePolling = () => {
-  // Open while a Plex server account is connected: the loop waits on it, asking nobody.
+  // Open while a Plex account is connected: the loop waits on it, asking nobody.
   const connected = Latch.makeUnsafe(false);
 
-  /** Asks connect once whether a Plex server account is connected, and opens or closes the latch. */
-  const learn = call(listAccounts, { service: server.id }).pipe(
-    sayingChanges("asking connect for the Plex server account"),
+  /** Asks connect once whether a Plex account is connected, and opens or closes the latch. */
+  const learn = call(listAccounts, { service: SUITE.id }).pipe(
+    sayingChanges("asking connect for the Plex account"),
     Effect.map(({ accounts }) =>
       accounts.some(({ status }) => status === "connected")
     ),
@@ -46,7 +46,7 @@ export const makePolling = () => {
   );
 
   const accountChangedLive = implement(onAccountChanged, ({ input }) =>
-    input.service === server.id
+    input.service === SUITE.id
       ? learn.pipe(
           // connect did not answer (said by learn): what was known stands, and the next change
           // asks again.
@@ -67,7 +67,7 @@ export const makePolling = () => {
     yield* observe(
       {
         capture: ["input"],
-        filters: { "input.service": { $eq: server.id } },
+        filters: { "input.service": { $eq: SUITE.id } },
         function_id: accountChanged.id,
       },
       onAccountChanged,
@@ -116,7 +116,7 @@ export const makePolling = () => {
     }
   });
 
-  /** Hears connect, then follows while a Plex server account is connected. */
+  /** Hears connect, then follows while a Plex account is connected. */
   const polling = Layer.effectDiscard(
     Effect.gen(function* start() {
       yield* Effect.forkScoped(told);

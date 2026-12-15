@@ -11,7 +11,7 @@ import { functionsLive } from "./functions.ts";
 import { libraryLive } from "./library.ts";
 import { playbackLive } from "./playback.ts";
 import { makePolling } from "./poll.ts";
-import { account, server } from "./service.ts";
+import { community, discover, metadata, plexTv } from "./service.ts";
 import { settings } from "./settings.ts";
 import { watchingLive } from "./watching.ts";
 
@@ -60,7 +60,14 @@ runMain(
         accountChangedLive
       )
     ),
-    Layer.provideMerge(Layer.mergeAll(server.registered, account.registered)),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        plexTv.registered,
+        discover.registered,
+        metadata.registered,
+        community.registered
+      )
+    ),
     Layer.provide(settings.layer),
     Layer.provide(worker)
   )
