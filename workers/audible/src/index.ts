@@ -9,6 +9,7 @@ import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 
 import manifest from "../package.json" with { type: "json" };
 import { functions, spending } from "./functions.ts";
+import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { SCOPE, watch } from "./watch.ts";
 
@@ -24,9 +25,9 @@ runMain(
   Layer.mergeAll(
     functions,
     spending,
-    watch.layer.pipe(Layer.provide(keyValueStore({ scope: SCOPE })))
-    // Not registered with Connect or web-sessions yet: Connect has no Amazon device sign-in, so
-    // the service's row could only ask for a store address and a key nobody can give. The worker
-    // registers again once that sign-in kind is there.
+    watch.layer.pipe(Layer.provide(keyValueStore({ scope: SCOPE }))),
+    // Registered as not yet connectable, so the Connections page says why and offers no form. The
+    // website is not registered with web-sessions until the worker signs in as an Amazon device.
+    service.registered
   ).pipe(Layer.provide(settings.layer), Layer.provide(worker))
 );
