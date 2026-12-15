@@ -4,12 +4,20 @@
 // taken. connect/testing's checkIdentity runs the same check against a stand-in.
 import assert from "node:assert/strict";
 
-import { test } from "vitest";
+import { Effect, Exit, Option } from "effect";
+import { onTestFinished, test } from "vitest";
 
+import { services, storedAccount } from "../src/accounts.ts";
 import { checkPasses } from "../src/api.ts";
+import { checkAccount } from "../src/check.ts";
 import type { Service } from "../src/contracts.ts";
+import { link } from "../src/keys.ts";
 import { whyNot } from "../src/services.ts";
 import { checkIdentity } from "../src/testing.ts";
+import { makeWorld, open } from "./harness.ts";
+import { startProvider } from "./provider.ts";
+
+const provider = await startProvider();
 
 const keyed = (identity: NonNullable<Service["identity"]>): Service => ({
   api: { base_url: "https://api.keyed.example.com" },
@@ -121,4 +129,46 @@ test("a check-only key of a suite is named for the suite, not the one member it 
     { fetch: answering(200, "application/json", '{"id":"x"}') }
   );
   assert.equal(works?.identity?.name, "Maps");
+});
+
+test("the daily check of a check-only key notes an answer that is not the service's own, and signs nobody out", async () => {
+  provider.keys.set("k-daily", { email: "daily@example.com", id: "u-daily" });
+  const world = makeWorld();
+  world.secrets.set("DAILY_KEY", "k-daily");
+  const opened = open(world);
+  onTestFinished(opened.close);
+  const linkedWith: Service = {
+    ...keyed({ check_only: true, expect: "/email", path: "/api/me" }),
+    api: { base_url: provider.service.api.base_url },
+  };
+  const exit = await opened.run(
+    Effect.gen(function* daily() {
+      yield* services.set(linkedWith.id, linkedWith);
+      const record = yield* link({
+        secret: "secret://DAILY_KEY",
+        service: linkedWith.id,
+      });
+      const stored = yield* storedAccount({
+        account: record.account,
+        service: "keyed",
+      });
+      assert.ok(Option.isSome(stored));
+      // The same answer, judged now by a pointer it does not hold: not the service's own.
+      const elsewhere: Service = {
+        ...linkedWith,
+        identity: { check_only: true, expect: "/missing", path: "/api/me" },
+      };
+      const outcome = yield* checkAccount(elsewhere, stored.value);
+      const after = yield* storedAccount({
+        account: record.account,
+        service: "keyed",
+      });
+      return { after, outcome };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.outcome, "unreachable");
+  assert.ok(Option.isSome(exit.value.after));
+  assert.equal(exit.value.after.value.status, "connected");
+  assert.match(exit.value.after.value.last_error ?? "", /not as Keyed does/u);
 });

@@ -21,6 +21,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import {
+  checkPasses,
   identityBound,
   identityOrigin,
   identityRequest,
@@ -85,7 +86,22 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
     return "unreachable";
   }
   const { status } = answer.success;
-  if (status === 403) {
+  // A key a service only checks is judged by working alone: a 403 there can be a feature the
+  // account lacks, not a refused key, and a 200 counts only when it is the service's own answer.
+  const checkOnly = service.identity?.check_only === true;
+  if (
+    checkOnly &&
+    status === 200 &&
+    !checkPasses(service.identity, answer.success)
+  ) {
+    yield* noted(
+      record,
+      `Something answered, but not as ${service.name} does`,
+      at
+    );
+    return "unreachable";
+  }
+  if (status === 403 && !checkOnly) {
     yield* credentials.broken(
       service,
       record,
