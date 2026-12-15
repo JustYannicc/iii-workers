@@ -14,6 +14,7 @@ import { copyBook } from "./download.ts";
 import type { Stage } from "./download.ts";
 import { storedCopy } from "./files.ts";
 import { note } from "./service.ts";
+import type { Marketplace } from "./service.ts";
 import { settings } from "./settings.ts";
 
 type CopyFailure = DownloadFailed | typeof Failure.Type;
@@ -46,13 +47,18 @@ const recentFailure = (id: string): CopyFailure | null => {
 };
 
 /** Start a copy of one book in the background, as the one job for it. */
-const start = (id: string, account: string | undefined, asin: string) =>
+const start = (
+  id: string,
+  account: string | undefined,
+  marketplace: Marketplace | undefined,
+  asin: string
+) =>
   Effect.gen(function* starting() {
     const done = yield* Deferred.make<Copy, CopyFailure>();
     const job: Job = { done, stage: "licence", started: Date.now() };
     jobs.set(id, job);
     failures.delete(id);
-    const run = copyBook(account, asin, (stage) =>
+    const run = copyBook(account, marketplace, asin, (stage) =>
       Effect.sync(() => {
         job.stage = stage;
       })
@@ -82,11 +88,11 @@ const start = (id: string, account: string | undefined, asin: string) =>
 
 export const downloadBookLive = implement(
   downloadBook,
-  ({ account, asin, fresh, wait_seconds }) =>
+  ({ account, asin, fresh, marketplace, wait_seconds }) =>
     Effect.gen(function* downloading() {
       const log = yield* EvlogLogger;
       const current = yield* settings.get;
-      yield* note({ asin, fresh: fresh ?? false });
+      yield* note({ asin, fresh: fresh ?? false, marketplace });
       const id = asin;
 
       let job = jobs.get(id);
@@ -105,7 +111,7 @@ export const downloadBookLive = implement(
         job = jobs.get(id);
       }
       // A copy under way is joined, even by a call that asks for a fresh one.
-      job ??= yield* start(id, account, asin);
+      job ??= yield* start(id, account, marketplace, asin);
 
       const waited = yield* Deferred.await(job.done).pipe(
         Effect.timeoutOption(

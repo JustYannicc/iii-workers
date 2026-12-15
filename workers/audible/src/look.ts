@@ -1,16 +1,17 @@
-// What a check reads of an account: the whole library, the pending pre-orders and the whole
-// wishlist, a page at a time up to a bound.
+// What a check reads of an account in one marketplace: the whole library, the pending pre-orders
+// and the whole wishlist, a page at a time up to a bound.
 import { Effect, Schema } from "effect";
 
 import { PRODUCT_GROUPS, RawProduct } from "./answers.ts";
 import { ordersOf } from "./library.ts";
-import { service } from "./service.ts";
+import { at, service } from "./service.ts";
+import type { Marketplace } from "./service.ts";
 
 const PAGE = 1000;
 const LIBRARY_PAGES = 20;
 const WISHLIST_PAGES = 20;
 
-const library = (account: string | undefined) =>
+const library = (account: string | undefined, marketplace: Marketplace) =>
   Effect.gen(function* readLibrary() {
     const items: (typeof RawProduct.Type)[] = [];
     for (let page = 1; page <= LIBRARY_PAGES; page += 1) {
@@ -25,6 +26,7 @@ const library = (account: string | undefined) =>
             response_groups: "contributors,product_attrs,origin_asin",
             sort_by: "-PurchaseDate",
           },
+          ...at(marketplace),
         })
         .pipe(service.as(Schema.Struct({ items: Schema.Array(RawProduct) })));
       items.push(...answer.items);
@@ -35,7 +37,7 @@ const library = (account: string | undefined) =>
     return items;
   });
 
-const wishlist = (account: string | undefined) =>
+const wishlist = (account: string | undefined, marketplace: Marketplace) =>
   Effect.gen(function* readWishlist() {
     const items: (typeof RawProduct.Type)[] = [];
     for (let page = 0; page < WISHLIST_PAGES; page += 1) {
@@ -50,6 +52,7 @@ const wishlist = (account: string | undefined) =>
             response_groups: PRODUCT_GROUPS,
             sort_by: "-DateAdded",
           },
+          ...at(marketplace),
         })
         .pipe(
           service.as(Schema.Struct({ products: Schema.Array(RawProduct) }))
@@ -63,10 +66,14 @@ const wishlist = (account: string | undefined) =>
   });
 
 /** The library, the books pre-ordered and not yet released, and the wishlist, read together. */
-export const look = (account: string | undefined) =>
+export const look = (account: string | undefined, marketplace: Marketplace) =>
   Effect.gen(function* lookAtAccount() {
     const [items, orders, wished] = yield* Effect.all(
-      [library(account), ordersOf(account), wishlist(account)],
+      [
+        library(account, marketplace),
+        ordersOf(account, marketplace),
+        wishlist(account, marketplace),
+      ],
       { concurrency: 3 }
     );
     const preorders = [

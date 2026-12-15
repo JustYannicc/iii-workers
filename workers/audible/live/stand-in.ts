@@ -1,22 +1,24 @@
 // A stand-in for Audible, for a proof on a throwaway engine: an HTTP server on loopback answering
 // the API paths this worker uses, in Audible's shapes, and serving one book you made as AAXC. It
-// also registers `connect::accounts::device`, which connect does not offer yet, with the device
-// the book's voucher is sealed for. Nothing here reaches Audible.
+// also registers `connect::accounts::device` with the device the book's voucher is sealed for,
+// the same id connect serves for its Amazon device sign-ins: run it on an engine where connect's
+// own registration does not answer for the account. Nothing here reaches Audible.
 //
 //   AUDIBLE_PROOF_BOOK=<encrypted .aaxc> AUDIBLE_PROOF_KEY=<hex> AUDIBLE_PROOF_IV=<hex> \
-//   AUDIBLE_PROOF_COVER=<jpg> AUDIBLE_PROOF_TOKEN=<what the linked key holds> \
+//   AUDIBLE_PROOF_COVER=<jpg> AUDIBLE_PROOF_TOKEN=<the access token connect sends> \
 //   III_URL=ws://127.0.0.1:<scratch port> node live/stand-in.ts
 //
 // Then run the worker with AUDIBLE_API_URL=http://localhost:4710 and
-// AUDIBLE_ALLOW_PRIVATE_CONTENT=1, and link an account in connect with the same token.
+// AUDIBLE_ALLOW_PRIVATE_CONTENT=1, and connect with CONNECT_AMAZON_API_URL at a stand-in of
+// Amazon's device API that issues that token.
 // POST /admin/buy {asin} and POST /admin/sale {asin, price} change the account as Audible would.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
+import { accountDevice } from "connect/contracts";
 import { Effect, Layer, Schema } from "effect";
 import { implement, layer, runMain, serve } from "iii-effect";
 
-import { accountDevice } from "../src/device.ts";
 import { sealVoucher } from "../src/voucher.ts";
 
 const env = (name: string) => {
@@ -333,7 +335,7 @@ server.listen(PORT, "127.0.0.1", () => {
   process.stdout.write(`stand-in Audible on ${BASE}\n`);
 });
 
-// What connect will answer once it holds Audible registrations.
+// The device facts the stand-in's voucher is sealed for, as connect answers an account's.
 runMain(
   serve(implement(accountDevice, () => Effect.succeed(device))).pipe(
     Layer.provide(

@@ -12,7 +12,15 @@ import {
 } from "person-approval/contract";
 import { Failure as WebFailure } from "web-sessions/contracts";
 
-import { account, Asin, Failure, Money } from "./shapes.ts";
+import {
+  account,
+  Asin,
+  Failure,
+  Marketplace,
+  marketplace,
+  Money,
+  optional,
+} from "./shapes.ts";
 
 export { NeedsPersonApproval } from "person-approval/contract";
 export {
@@ -73,6 +81,7 @@ export const buyBook = defineFunction({
   input: Schema.Struct({
     account,
     asin: Asin,
+    marketplace,
     pay: Payment,
     title: Schema.NonEmptyString.annotate({
       description: "The title exactly as audible::book::get gives it.",
@@ -81,6 +90,7 @@ export const buyBook = defineFunction({
   onBehalf: "spends",
   output: Schema.Struct({
     asin: Asin,
+    marketplace: Marketplace,
     order_id: Schema.optionalKey(Schema.String),
     paid: Payment,
     title: Schema.String,
@@ -139,15 +149,27 @@ const Named = Schema.String.check(
 /** The failures of a call that goes through Audible's website. */
 const Web = Schema.Union([Failure, WebFailure]);
 
+/** The marketplace whose website a call goes to: the one the worker serves on the web. */
+const onTheWeb = optional(
+  Marketplace,
+  "The marketplace the title or balance is in; the one the worker serves on the web unless given, and any other fails with UnknownSite."
+);
+
 export const previewReturn = defineFunction({
   description:
     "Reads what returning a book would give back, from Audible's website as the account, for the reason given: the title and what was paid from the purchase history, and the refund the return form shows. Opens the form and chooses the reason, which nobody else sees, and stops before the confirm click: nothing is returned. Then call audible::book::return with exactly these. Fails with NeedsPerson when the account's web session needs its person (show its fix), PageChanged when the purchase is not on the page or Audible's page changed, UnknownSite when the store is not served on the web.",
   error: Web,
   id: "audible::returns::preview",
-  input: Schema.Struct({ account, asin: Asin, reason: Reason }),
+  input: Schema.Struct({
+    account,
+    asin: Asin,
+    marketplace: onTheWeb,
+    reason: Reason,
+  }),
   output: Schema.Struct({
     account: Named,
     asin: Asin,
+    marketplace: Marketplace,
     reason: Reason,
     ...Shown,
   }),
@@ -157,12 +179,13 @@ export const previewReturn = defineFunction({
 export const returnBook = defineFunction({
   approvalDescribe: describeId({ id: "audible::book::return" }),
   description:
-    "Returns a book the person bought, for the credit or money it cost, on Audible's website: the book leaves their library, and Audible takes back a title bought with a credit within a year. Read audible::returns::preview first, with the reason, and pass its account, title, paid, refund and reason exactly. It returns only after the person allowed this very call in approval-gate, once (NeedsPersonApproval otherwise; nothing was returned), and only while Audible's pages show exactly that purchase and refund right before the confirm click (NotAsAgreed otherwise: preview again and ask again). PageChanged: Audible's page did not look as expected before the confirm click, so nothing was returned. MaybeDone: the return was confirmed but did not finish as expected, and the book is still in the library; check audible::library::get later, never ask again as if nothing happened. NeedsPerson: show its fix; never retry.",
+    "Returns a book the person bought, for the credit or money it cost, on Audible's website: the book leaves their library, and Audible takes back a title bought with a credit within a year. Read audible::returns::preview first, with the reason, and pass its account, marketplace, title, paid, refund and reason exactly. It returns only after the person allowed this very call in approval-gate, once (NeedsPersonApproval otherwise; nothing was returned), and only while Audible's pages show exactly that purchase and refund right before the confirm click (NotAsAgreed otherwise: preview again and ask again). PageChanged: Audible's page did not look as expected before the confirm click, so nothing was returned. MaybeDone: the return was confirmed but did not finish as expected, and the book is still in the library; check audible::library::get later, never ask again as if nothing happened. NeedsPerson: show its fix; never retry.",
   error: Schema.Union([Web, NeedsPersonApproval]),
   id: "audible::book::return",
   input: Schema.Struct({
     account: Named,
     asin: Asin,
+    marketplace: onTheWeb,
     reason: Reason,
     ...Shown,
   }),
@@ -190,11 +213,11 @@ export const getCredits = defineFunction({
     "Reads how many credits the person has to spend now, from Audible's website as the account (Audible's app API has no balance). Fails with NeedsPerson when the account's web session needs its person (show its fix), UnknownSite when the store is not served on the web.",
   error: Web,
   id: "audible::credits::get",
-  input: Schema.Struct({ account }),
+  input: Schema.Struct({ account, marketplace: onTheWeb }),
   output: Schema.Struct({
     credits: Schema.Int.annotate({ description: "Credits available now." }),
-    marketplace: Schema.String.annotate({
-      description: "The store the account shops in, such as us, de or uk.",
+    marketplace: Marketplace.annotate({
+      description: "The marketplace whose balance it is, such as us, de or uk.",
     }),
   }),
   readOnly: true,

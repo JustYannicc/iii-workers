@@ -197,6 +197,7 @@ test("a preview opens the form and reads the purchase and refund, and returns no
   assert.deepEqual(input, {
     account: ACCOUNT,
     asin: ASIN,
+    marketplace: "us",
     paid: "1 Credit",
     reason: "accidental",
     refund: { amount: "1", currency: "Credit" },
@@ -357,14 +358,10 @@ test("what the person reads names the title and ASIN, the account, what leaves a
   await h.close();
 });
 
-test("a store not served on the web is UnknownSite, and nothing runs", async () => {
-  const { run } = standIn(
-    { body: {}, status: 200 },
-    Layer.empty,
-    {},
-    "api.audible.fr"
-  );
-  const result = await run(call(getCredits, {}));
+test("a marketplace not served on the web is UnknownSite, and nothing runs", async () => {
+  const { run, sent } = standIn({ body: {}, status: 200 });
+  const result = await run(call(getCredits, { marketplace: "fr" }));
   assert.ok(result._tag === "Failure" && result.failure instanceof UnknownSite);
   assert.equal(result.failure.site, "audible (fr)");
+  assert.equal(sent.length, 0);
 });

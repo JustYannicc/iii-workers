@@ -19,13 +19,15 @@ import {
   returnBook,
   UnexpectedAnswer,
 } from "./contracts.ts";
-import { accountWords, note, service, storeOf } from "./service.ts";
+import { accountWords, note, service } from "./service.ts";
+import type { Marketplace } from "./service.ts";
 import { owns } from "./store.ts";
 import {
   creditSteps,
   PURCHASE,
   REFUND,
   returnSteps,
+  servedOnTheWeb,
   websiteOf,
 } from "./web.ts";
 
@@ -37,14 +39,18 @@ const unexpected = (reason: string) =>
   new UnexpectedAnswer({ reason, service: service.id });
 
 /**
- * The account's store, that store's website, and the account's name, which names its web account
- * too: a person signs each store's web account in on Connect's page under the name of its Audible
- * account. A write binds to the account by name, so both calls of a return use this one.
+ * The marketplace asked (the one served on the web unless given), its website, and the account's
+ * name, which names its web account too: a person signs the web account in on Connect's page under
+ * the name of its Audible account. A marketplace the worker does not serve on the web is
+ * UnknownSite. A write binds to the account by name, so both calls of a return use this one.
  */
-const websiteFor = (account: string | undefined) =>
+const websiteFor = (
+  account: string | undefined,
+  marketplace: Marketplace | undefined
+) =>
   Effect.gen(function* finding() {
     const found = yield* service.find(account);
-    const store = storeOf(found.site);
+    const store = marketplace ?? servedOnTheWeb();
     yield* note({ store });
     return { name: found.account, site: yield* websiteOf(store), store };
   });
@@ -95,10 +101,10 @@ const wordsOf = (asin: string, name: string, reason: Reason) =>
 
 export const previewReturnLive = implement(
   previewReturn,
-  ({ account, asin, reason }) =>
+  ({ account, asin, marketplace, reason }) =>
     Effect.gen(function* previewing() {
       yield* note({ asin, reason });
-      const { name, site } = yield* websiteFor(account);
+      const { name, site, store } = yield* websiteFor(account, marketplace);
       const answer = yield* site.run({
         account: name,
         intent: { write: wordsOf(asin, name, reason) },
@@ -119,7 +125,14 @@ export const previewReturnLive = implement(
         answer.results[REFUND],
         "the refund"
       );
-      return { account: name, asin, reason, refund, ...shown };
+      return {
+        account: name,
+        asin,
+        marketplace: store,
+        reason,
+        refund,
+        ...shown,
+      };
     })
 );
 
@@ -129,8 +142,13 @@ const Confirmation = Schema.Struct({ message: Schema.String });
  * After the confirm click, a run that failed may still have returned the book: the library says
  * whether it did. Gone from it, the return went through; still there, the MaybeDone stands.
  */
-const settled = (maybe: MaybeDone, account: string | undefined, asin: string) =>
-  owns(account, asin).pipe(
+const settled = (
+  maybe: MaybeDone,
+  account: string | undefined,
+  marketplace: Marketplace,
+  asin: string
+) =>
+  owns(account, marketplace, asin).pipe(
     Effect.flatMap((still) =>
       still ? Effect.fail(maybe) : Effect.succeed({ message: "" })
     )
@@ -139,10 +157,10 @@ const settled = (maybe: MaybeDone, account: string | undefined, asin: string) =>
 export const returnBookLive = implement(returnBook, (input) =>
   Effect.gen(function* returning() {
     const proof = yield* requirePersonApproval(returnBook);
-    const { account, asin, paid, reason, refund, title } = input;
+    const { account, asin, marketplace, paid, reason, refund, title } = input;
     yield* note({ asin, reason });
     // The account the person approved, by name: never one resolved for them here.
-    const { site } = yield* websiteFor(account);
+    const { site, store } = yield* websiteFor(account, marketplace);
     const steps = returnSteps(asin, reason);
     const intent = yield* site.approvedWrite(proof, {
       account,
@@ -154,7 +172,9 @@ export const returnBookLive = implement(returnBook, (input) =>
       Effect.flatMap((answer) =>
         resultOf(Confirmation, answer.results.confirmation, "a confirmation")
       ),
-      Effect.catchTag("MaybeDone", (maybe) => settled(maybe, account, asin))
+      Effect.catchTag("MaybeDone", (maybe) =>
+        settled(maybe, account, store, asin)
+      )
     );
     // Audible's confirmation should name what comes back; say so when it names something else.
     const confirmed =
@@ -172,28 +192,30 @@ export const returnBookLive = implement(returnBook, (input) =>
 
 const Balance = Schema.Struct({ balance: Schema.String });
 
-export const getCreditsLive = implement(getCredits, ({ account }) =>
-  Effect.gen(function* reading() {
-    const { name, site, store } = yield* websiteFor(account);
-    const answer = yield* site.run({
-      account: name,
-      intent: "read",
-      steps: creditSteps,
-    });
-    const { balance } = yield* resultOf(
-      Balance,
-      answer.results.credits,
-      "a credit balance"
-    );
-    const count = /\d+/u.exec(balance)?.[0];
-    // An account with none left reads "no credits" there, without a number.
-    if (count === undefined && !/\bno\b/iu.test(balance)) {
-      return yield* unexpected(
-        "the credit balance on its page is not a number"
+export const getCreditsLive = implement(
+  getCredits,
+  ({ account, marketplace }) =>
+    Effect.gen(function* reading() {
+      const { name, site, store } = yield* websiteFor(account, marketplace);
+      const answer = yield* site.run({
+        account: name,
+        intent: "read",
+        steps: creditSteps,
+      });
+      const { balance } = yield* resultOf(
+        Balance,
+        answer.results.credits,
+        "a credit balance"
       );
-    }
-    const credits = count === undefined ? 0 : Number(count);
-    yield* note({ credits });
-    return { credits, marketplace: store };
-  })
+      const count = /\d+/u.exec(balance)?.[0];
+      // An account with none left reads "no credits" there, without a number.
+      if (count === undefined && !/\bno\b/iu.test(balance)) {
+        return yield* unexpected(
+          "the credit balance on its page is not a number"
+        );
+      }
+      const credits = count === undefined ? 0 : Number(count);
+      yield* note({ credits });
+      return { credits, marketplace: store };
+    })
 );

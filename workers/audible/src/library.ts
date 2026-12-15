@@ -22,14 +22,29 @@ import {
   removeFromCollection,
 } from "./contracts.ts";
 import type { LibraryItem, Plan } from "./contracts.ts";
-import { note, service } from "./service.ts";
+import { reached } from "./reach.ts";
+import { at, note, service } from "./service.ts";
+import type { Marketplace } from "./service.ts";
 import { settings } from "./settings.ts";
 
 /** What the library groups add to a book's: progress, whether it can still go back, origin. */
 export const LIBRARY_GROUPS = `${PRODUCT_GROUPS},listening_status,percent_complete,is_finished,is_returnable,origin_asin`;
 
-/** One page of the library as Audible keeps it, newest purchase first. */
-const libraryPage = (account: string | undefined, size: number, page: number) =>
+/** One book of the library, with the marketplace it is in. */
+export const libraryItemOf =
+  (marketplace: Marketplace) =>
+  (raw: typeof RawProduct.Type): LibraryItem => ({
+    ...toLibraryItem(raw),
+    marketplace,
+  });
+
+/** One page of a marketplace's library as Audible keeps it, newest purchase first. */
+const libraryPage = (
+  account: string | undefined,
+  marketplace: Marketplace,
+  size: number,
+  page: number
+) =>
   service
     .send({
       account,
@@ -42,59 +57,90 @@ const libraryPage = (account: string | undefined, size: number, page: number) =>
         response_groups: LIBRARY_GROUPS,
         sort_by: "-PurchaseDate",
       },
+      ...at(marketplace),
     })
     .pipe(
       service.as(Schema.Struct({ items: Schema.Array(RawProduct) })),
-      Effect.map(({ items }) => items.map(toLibraryItem))
+      Effect.map(({ items }) => items.map(libraryItemOf(marketplace)))
     );
 
 /** Audible's pages read to fill a page of finished or unfinished books: 2,500 books at most. */
 const SCAN_PAGE = 50;
 const SCAN_PAGES = 50;
 
+type Status = "all" | "finished" | "unfinished";
+
+/** One page of one marketplace's library, only the books of a status when one is asked. */
+const pageIn = (
+  account: string | undefined,
+  marketplace: Marketplace,
+  size: number,
+  wanted: number,
+  status: Status
+) =>
+  Effect.gen(function* onePage() {
+    if (status === "all") {
+      return yield* libraryPage(account, marketplace, size, wanted);
+    }
+    // Audible cannot filter by finished, so its pages are read until this page of matches is
+    // full or the library ends: a page of only unfinished books never hides finished ones.
+    const finished = status === "finished";
+    const matches: LibraryItem[] = [];
+    for (let scan = 1; scan <= SCAN_PAGES; scan += 1) {
+      const items = yield* libraryPage(account, marketplace, SCAN_PAGE, scan);
+      matches.push(...items.filter((item) => item.finished === finished));
+      if (items.length < SCAN_PAGE || matches.length >= wanted * size) {
+        break;
+      }
+    }
+    return matches.slice((wanted - 1) * size, wanted * size);
+  });
+
+/** Books of several marketplaces in one list, newest purchase first; undated ones last. */
+const newestFirst = (items: readonly LibraryItem[]) =>
+  items.toSorted((a, b) =>
+    (b.purchased_at ?? "").localeCompare(a.purchased_at ?? "")
+  );
+
+const MARKETPLACES_AT_ONCE = 4;
+
 export const listLibraryLive = implement(
   listLibrary,
-  ({ account, limit, page, status }) =>
+  ({ account, limit, marketplace, page, status }) =>
     Effect.gen(function* listing() {
       const size = limit ?? (yield* settings.get).pageSize;
       const wanted = page ?? 1;
       yield* note({ page: wanted, status: status ?? "all" });
-      if (status === undefined || status === "all") {
-        const items = yield* libraryPage(account, size, wanted);
-        yield* note({ count: items.length });
-        return { items };
-      }
-      // Audible cannot filter by finished, so its pages are read until this page of matches is
-      // full or the library ends: a page of only unfinished books never hides finished ones.
-      const finished = status === "finished";
-      const matches: LibraryItem[] = [];
-      for (let scan = 1; scan <= SCAN_PAGES; scan += 1) {
-        const items = yield* libraryPage(account, SCAN_PAGE, scan);
-        matches.push(...items.filter((item) => item.finished === finished));
-        if (items.length < SCAN_PAGE || matches.length >= wanted * size) {
-          break;
-        }
-      }
-      const items = matches.slice((wanted - 1) * size, wanted * size);
-      yield* note({ count: items.length });
+      // Without a marketplace, every one the account reaches: page and limit apply in each.
+      const markets =
+        marketplace === undefined ? yield* reached(account) : [marketplace];
+      const pages = yield* Effect.forEach(
+        markets,
+        (each) => pageIn(account, each, size, wanted, status ?? "all"),
+        { concurrency: MARKETPLACES_AT_ONCE }
+      );
+      const items =
+        markets.length === 1 ? pages.flat() : newestFirst(pages.flat());
+      yield* note({ count: items.length, marketplaces: markets.join(",") });
       return { items };
     })
 );
 
 export const getLibraryItemLive = implement(
   getLibraryItem,
-  ({ account, asin }) =>
+  ({ account, asin, marketplace }) =>
     Effect.gen(function* reading() {
-      yield* note({ asin });
+      yield* note({ asin, marketplace });
       const answer = yield* service
         .send({
           account,
           method: "GET",
           path: `/1.0/library/${encodeURIComponent(asin)}`,
           query: { image_sizes: "500", response_groups: LIBRARY_GROUPS },
+          ...at(marketplace),
         })
         .pipe(service.as(Schema.Struct({ item: RawProduct })));
-      return toLibraryItem(answer.item);
+      return libraryItemOf(marketplace ?? "us")(answer.item);
     })
 );
 
@@ -115,37 +161,40 @@ const LastPositions = Schema.Struct({
   ),
 });
 
-export const getPositionsLive = implement(getPositions, ({ account, asins }) =>
-  Effect.gen(function* positions() {
-    yield* note({ asins: asins.join(",") });
-    const answer = yield* service
-      .send({
-        account,
-        method: "GET",
-        path: "/1.0/annotations/lastpositions",
-        query: { asins: asins.join(",") },
-      })
-      .pipe(service.as(LastPositions));
-    // A book never opened answers DoesNotExist and no position: it is left out.
-    return {
-      positions: answer.asin_last_position_heard_annots.flatMap(
-        ({ asin, last_position_heard }) =>
-          typeof last_position_heard?.position_ms === "number" &&
-          last_position_heard.status !== "DoesNotExist"
-            ? [
-                {
-                  asin,
-                  position_ms: Math.round(last_position_heard.position_ms),
-                  ...(typeof last_position_heard.last_updated === "string" &&
-                  last_position_heard.last_updated !== ""
-                    ? { updated_at: last_position_heard.last_updated }
-                    : {}),
-                },
-              ]
-            : []
-      ),
-    };
-  })
+export const getPositionsLive = implement(
+  getPositions,
+  ({ account, asins, marketplace }) =>
+    Effect.gen(function* positions() {
+      yield* note({ asins: asins.join(","), marketplace });
+      const answer = yield* service
+        .send({
+          account,
+          method: "GET",
+          path: "/1.0/annotations/lastpositions",
+          query: { asins: asins.join(",") },
+          ...at(marketplace),
+        })
+        .pipe(service.as(LastPositions));
+      // A book never opened answers DoesNotExist and no position: it is left out.
+      return {
+        positions: answer.asin_last_position_heard_annots.flatMap(
+          ({ asin, last_position_heard }) =>
+            typeof last_position_heard?.position_ms === "number" &&
+            last_position_heard.status !== "DoesNotExist"
+              ? [
+                  {
+                    asin,
+                    position_ms: Math.round(last_position_heard.position_ms),
+                    ...(typeof last_position_heard.last_updated === "string" &&
+                    last_position_heard.last_updated !== ""
+                      ? { updated_at: last_position_heard.last_updated }
+                      : {}),
+                  },
+                ]
+              : []
+        ),
+      };
+    })
 );
 
 const RawOrders = Schema.Struct({
@@ -174,29 +223,38 @@ export const isPending = (order: (typeof RawOrders.Type.orders)[number]) =>
       `${order.state ?? ""} ${order.detail_state ?? ""}`
     ));
 
-export const ordersOf = (account: string | undefined) =>
-  service.send({ account, method: "GET", path: "/1.0/orders" }).pipe(
-    service.as(RawOrders),
-    Effect.map(({ orders }) =>
-      orders.map((order) => ({
-        asins: (order.items ?? [])
-          .map((item) => item.asin)
-          .filter((asin) => /^[A-Z0-9]{10}$/u.test(asin)),
-        ordered_at: order.date ?? "",
-        preorder: isPending(order),
-        state: order.state ?? order.detail_state ?? "",
-      }))
-    )
-  );
+/** The account's orders in one marketplace, us unless given. */
+export const ordersOf = (
+  account: string | undefined,
+  marketplace: Marketplace | undefined
+) =>
+  service
+    .send({ account, method: "GET", path: "/1.0/orders", ...at(marketplace) })
+    .pipe(
+      service.as(RawOrders),
+      Effect.map(({ orders }) =>
+        orders.map((order) => ({
+          asins: (order.items ?? [])
+            .map((item) => item.asin)
+            .filter((asin) => /^[A-Z0-9]{10}$/u.test(asin)),
+          marketplace: marketplace ?? ("us" as const),
+          ordered_at: order.date ?? "",
+          preorder: isPending(order),
+          state: order.state ?? order.detail_state ?? "",
+        }))
+      )
+    );
 
-export const listOrdersLive = implement(listOrders, ({ account, preorders }) =>
-  Effect.gen(function* listing() {
-    const orders = yield* ordersOf(account);
-    const kept =
-      preorders === true ? orders.filter((order) => order.preorder) : orders;
-    yield* note({ count: kept.length, preorders: preorders ?? false });
-    return { orders: kept };
-  })
+export const listOrdersLive = implement(
+  listOrders,
+  ({ account, marketplace, preorders }) =>
+    Effect.gen(function* listing() {
+      const orders = yield* ordersOf(account, marketplace);
+      const kept =
+        preorders === true ? orders.filter((order) => order.preorder) : orders;
+      yield* note({ count: kept.length, preorders: preorders ?? false });
+      return { orders: kept };
+    })
 );
 
 export const listBookmarksLive = implement(listBookmarks, () =>

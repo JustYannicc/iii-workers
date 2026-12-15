@@ -6,7 +6,7 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
-import { account, Asin, Failure } from "./shapes.ts";
+import { account, Asin, Failure, marketplace } from "./shapes.ts";
 
 export const Chapter = Schema.Struct({
   length_ms: Schema.Int,
@@ -69,6 +69,7 @@ export const downloadBook = defineFunction({
         description: "Copy it again even if storage has it.",
       })
     ),
+    marketplace,
     wait_seconds: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ maximum: 600, minimum: 0 })).annotate(
         {

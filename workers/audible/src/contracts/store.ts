@@ -9,6 +9,8 @@ import {
   Asin,
   Book,
   Failure,
+  Marketplace,
+  marketplace,
   Money,
   optional,
   paging,
@@ -21,6 +23,10 @@ export const Product = Schema.Struct({
     description:
       "Whether a Plus membership lets the person listen without buying it.",
   }),
+  marketplace: Marketplace.annotate({
+    description:
+      "The marketplace it was read in: buy it, wishlist it or read it again there.",
+  }),
   price: Schema.NullOr(Price).annotate({
     description: "Null when Audible does not sell it to this account.",
   }),
@@ -29,13 +35,14 @@ export type Product = typeof Product.Type;
 
 export const searchCatalog = defineFunction({
   description:
-    "Searches Audible's catalogue in the account's marketplace by words, title, author or narrator, with each title's price and whether a credit buys it.",
+    "Searches Audible's catalogue in one marketplace (us unless given) by words, title, author or narrator, with each title's price and whether a credit buys it.",
   error: Failure,
   id: "audible::catalog::search",
   input: Schema.Struct({
     account,
     author: optional(Schema.NonEmptyString, "Only titles by this author."),
     keywords: optional(Schema.NonEmptyString, "Words to search for anywhere."),
+    marketplace,
     narrator: optional(
       Schema.NonEmptyString,
       "Only titles read by this narrator."
@@ -73,7 +80,7 @@ export const getBook = defineFunction({
     "Reads one Audible title in full: authors, narrators, length, series, summary, rating, its price for this account, whether a credit buys it, and whether the person owns it.",
   error: Failure,
   id: "audible::book::get",
-  input: Schema.Struct({ account, asin: Asin }),
+  input: Schema.Struct({ account, asin: Asin, marketplace }),
   output: Schema.Struct({
     ...Product.fields,
     owned: Schema.Boolean,
@@ -88,10 +95,10 @@ export const WishlistItem = Schema.Struct({
 
 export const listWishlist = defineFunction({
   description:
-    "Lists the person's Audible wishlist, most recently added first, with each title's current price.",
+    "Lists the person's Audible wishlist in one marketplace (us unless given), most recently added first, with each title's current price.",
   error: Failure,
   id: "audible::wishlist::list",
-  input: Schema.Struct({ account, ...paging }),
+  input: Schema.Struct({ account, marketplace, ...paging }),
   output: Schema.Struct({
     items: Schema.Array(WishlistItem),
     total: Schema.Int,
@@ -104,7 +111,7 @@ export const addToWishlist = defineFunction({
     "Puts a title on the person's Audible wishlist. Adding one already there changes nothing.",
   error: Failure,
   id: "audible::wishlist::add",
-  input: Schema.Struct({ account, asin: Asin }),
+  input: Schema.Struct({ account, asin: Asin, marketplace }),
   output: Schema.Struct({ asin: Asin, wishlisted: Schema.Literal(true) }),
 });
 
@@ -113,7 +120,7 @@ export const removeFromWishlist = defineFunction({
     "Takes a title off the person's Audible wishlist. Removing one not there changes nothing.",
   error: Failure,
   id: "audible::wishlist::remove",
-  input: Schema.Struct({ account, asin: Asin }),
+  input: Schema.Struct({ account, asin: Asin, marketplace }),
   output: Schema.Struct({ asin: Asin, wishlisted: Schema.Literal(false) }),
 });
 
@@ -131,13 +138,13 @@ export const Membership = Schema.Struct({
 
 export const getAccount = defineFunction({
   description:
-    "Reads the person's Audible membership: their plan, its status, when the next credit and bill come. For the credit balance, audible::credits::get.",
+    "Reads the person's Audible membership in one marketplace (us unless given): their plan, its status, when the next credit and bill come. For the credit balance, audible::credits::get.",
   error: Failure,
   id: "audible::account::get",
-  input: Schema.Struct({ account }),
+  input: Schema.Struct({ account, marketplace }),
   output: Schema.Struct({
-    marketplace: Schema.String.annotate({
-      description: "Where the account shops, such as us, de or uk.",
+    marketplace: Marketplace.annotate({
+      description: "The marketplace read, such as us, de or uk.",
     }),
     membership: Schema.NullOr(Membership),
   }),

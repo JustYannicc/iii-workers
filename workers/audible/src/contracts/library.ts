@@ -9,6 +9,8 @@ import {
   Asin,
   Book,
   Failure,
+  Marketplace,
+  marketplace,
   optional,
   paging,
   Refusal,
@@ -21,6 +23,10 @@ export const LibraryItem = Schema.Struct({
   kind: Schema.Literals(["owned", "plus", "free"]).annotate({
     description:
       "owned: bought, with a credit or money. plus: borrowed from the Plus catalogue while the membership lasts. free: a free title or podcast.",
+  }),
+  marketplace: Marketplace.annotate({
+    description:
+      "The marketplace it is in the library of: download, return or read it again there.",
   }),
   percent_complete: Schema.optionalKey(Schema.Finite),
   purchased_at: Schema.optionalKey(
@@ -38,11 +44,15 @@ export type LibraryItem = typeof LibraryItem.Type;
 
 export const listLibrary = defineFunction({
   description:
-    "Lists the books in the person's Audible library, newest purchase first, with how far they are in each. Pre-orders are not in it until they are released: audible::orders::list has them.",
+    "Lists the books in the person's Audible library, newest purchase first, with how far they are in each and the marketplace each is in. Without a marketplace it reads every marketplace the account reaches and merges them; page and limit then apply in each marketplace, so a page holds up to limit items from each. Pre-orders are not in it until they are released: audible::orders::list has them.",
   error: Failure,
   id: "audible::library::list",
   input: Schema.Struct({
     account,
+    marketplace: optional(
+      Marketplace,
+      "Only this marketplace's library; every marketplace the account reaches unless given."
+    ),
     ...paging,
     status: optional(
       Schema.Literals(["all", "finished", "unfinished"]),
@@ -65,7 +75,7 @@ export const getLibraryItem = defineFunction({
     "Reads one book in the person's Audible library: whether it is theirs, how far they are, whether it can still be returned.",
   error: Failure,
   id: "audible::library::get",
-  input: Schema.Struct({ account, asin: Asin }),
+  input: Schema.Struct({ account, asin: Asin, marketplace }),
   output: LibraryItem,
   readOnly: true,
 });
@@ -89,6 +99,7 @@ export const getPositions = defineFunction({
       Schema.isMinLength(1),
       Schema.isMaxLength(25)
     ),
+    marketplace,
   }),
   output: Schema.Struct({ positions: Schema.Array(Position) }),
   readOnly: true,
@@ -131,6 +142,9 @@ export const Order = Schema.Struct({
   preorder: Schema.Boolean.annotate({
     description: "Ordered before release and not released yet.",
   }),
+  marketplace: Marketplace.annotate({
+    description: "The marketplace it was ordered in.",
+  }),
   state: Schema.String.annotate({
     description: "Audible's own state for the order, as given.",
   }),
@@ -138,11 +152,12 @@ export const Order = Schema.Struct({
 
 export const listOrders = defineFunction({
   description:
-    "Lists the person's Audible orders of about the last six months, pre-orders among them: the only place a pre-order shows before it is released.",
+    "Lists the person's Audible orders of about the last six months in one marketplace (us unless given), pre-orders among them: the only place a pre-order shows before it is released.",
   error: Failure,
   id: "audible::orders::list",
   input: Schema.Struct({
     account,
+    marketplace,
     preorders: optional(Schema.Boolean, "Only pre-orders not released yet."),
   }),
   output: Schema.Struct({ orders: Schema.Array(Order) }),

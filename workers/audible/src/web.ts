@@ -16,7 +16,8 @@ import type { Site, Step } from "web-sessions/site";
 
 import { REASONS } from "./contracts.ts";
 import type { Reason } from "./contracts.ts";
-import { STORES } from "./service.ts";
+import { MARKETPLACES, service as app, STORES } from "./service.ts";
+import type { Marketplace } from "./service.ts";
 
 /**
  * Each store's website, beside its API (`api.audible.<tld>` is `www.audible.<tld>`), and the
@@ -65,10 +66,16 @@ const SITE = "audible";
  * The store served on the web, from the worker's environment: `AUDIBLE_WEB_STORE`, such as `de`,
  * `us` when unset. The machine's choice, never a caller's.
  */
-const webStore = () => {
+const webStore = (): Marketplace => {
   const named = (process.env.AUDIBLE_WEB_STORE ?? "us").trim();
-  return named in WEBSITES ? named : "us";
+  return MARKETPLACES.find((marketplace) => marketplace === named) ?? "us";
 };
+
+/**
+ * The marketplace whose website the worker serves: AUDIBLE_WEB_STORE, `us` unless set. A stand-in
+ * site serves every marketplace, and answers as `us` when none is named.
+ */
+export const servedOnTheWeb = (): Marketplace => webStore();
 
 /**
  * The stand-in's sign-in form (`live/website.ts`), so a proof signs in from the vault. Real
@@ -159,12 +166,14 @@ const registering = (site: Website) =>
 /**
  * Each site's `web_session` service in Connect, of the site's own id, where the person's web
  * accounts for that store are kept. Its address is the store's website; Connect sends nothing to
- * it, since web-sessions acts on the pages.
+ * it, since web-sessions acts on the pages. Connect draws it on the app's row: to a person the
+ * website and the app are one Audible.
  */
 const webServiceOf = (site: Website, store: string) =>
   defineService({
     api: { base_url: WEBSITES[store]?.[0] ?? "https://www.audible.com" },
     auth: { site: site.site.id, type: "web_session" },
+    connecting: { part_of: app.id },
     id: site.site.id,
     name: site.site.name,
   });

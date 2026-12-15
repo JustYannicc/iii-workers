@@ -19,7 +19,8 @@ import type { Copy } from "./contracts.ts";
 import { deviceOf } from "./device.ts";
 import { keysOf, recordCopy, StorageTroubleError, upload } from "./files.ts";
 import { LIBRARY_GROUPS } from "./library.ts";
-import { note, service } from "./service.ts";
+import { at, note, service } from "./service.ts";
+import type { Marketplace } from "./service.ts";
 import { settings } from "./settings.ts";
 import { BadVoucherError, openVoucher } from "./voucher.ts";
 
@@ -329,6 +330,7 @@ const chaptersOf = (licence: LicenceAnswer) => {
 /** Make a copy of one book in storage; `onStage` hears each stage as it starts. */
 export const copyBook = (
   account: string | undefined,
+  marketplace: Marketplace | undefined,
   asin: string,
   onStage: (stage: Stage) => Effect.Effect<void>
 ) =>
@@ -344,6 +346,7 @@ export const copyBook = (
           method: "GET",
           path: `/1.0/library/${encodeURIComponent(asin)}`,
           query: { image_sizes: "500", response_groups: LIBRARY_GROUPS },
+          ...at(marketplace),
         })
         .pipe(
           service.as(Schema.Struct({ item: RawProduct })),
@@ -353,7 +356,7 @@ export const copyBook = (
                 ? failed(
                     asin,
                     "not_owned",
-                    `${asin} is not in this account's library`
+                    `${asin} is not in this account's library in ${marketplace ?? "us"}`
                   )
                 : refused
             )
@@ -366,6 +369,7 @@ export const copyBook = (
           body: LICENCE_BODY,
           method: "POST",
           path: `/1.0/content/${encodeURIComponent(asin)}/licenserequest`,
+          ...at(marketplace),
         })
         .pipe(
           service.as(Licence),

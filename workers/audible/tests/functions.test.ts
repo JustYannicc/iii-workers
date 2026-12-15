@@ -2,6 +2,7 @@
 // connect to send, and what they make of Audible's answers. No engine, no Audible.
 import assert from "node:assert/strict";
 
+import { Effect } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -54,7 +55,12 @@ test("the library comes back as books with their progress, the summary as plain 
     status: 200,
   });
   const result = await run(
-    call(listLibrary, { limit: 5, status: "unfinished" })
+    call(listLibrary, { limit: 5, marketplace: "de", status: "unfinished" })
+  );
+  // One marketplace named: its store alone, and no other is asked.
+  assert.deepEqual(
+    sent.map((one) => one.site),
+    ["api.audible.de"]
   );
   assert.equal(sent[0]?.path, "/1.0/library");
   // A status filter reads Audible in pages of 50 until this page of matches is full.
@@ -72,6 +78,7 @@ test("the library comes back as books with their progress, the summary as plain 
       finished: false,
       kind: "owned",
       language: "english",
+      marketplace: "de",
       narrators: ["Ned Narrator"],
       percent_complete: 42.5,
       publisher: "Stand-in House",
@@ -166,8 +173,8 @@ test("a search with nothing to search for is refused before anything is sent", a
 });
 
 test("a title says whether the person owns it: the library's 404 means no", async () => {
-  const { run } = standIn((sent) =>
-    sent.path.startsWith("/1.0/library/")
+  const { run, sent } = standIn((one) =>
+    one.path.startsWith("/1.0/library/")
       ? { body: { message: "Not found" }, status: 404 }
       : { body: { product: product("B000000004") }, status: 200 }
   );
@@ -175,6 +182,100 @@ test("a title says whether the person owns it: the library's 404 means no", asyn
   assert.ok(result._tag === "Success");
   assert.equal(result.success.owned, false);
   assert.equal(result.success.price?.on_sale, true);
+  // No marketplace: the US store, which a request naming no site goes to.
+  assert.equal(result.success.marketplace, "us");
+  assert.deepEqual(
+    sent.map((one) => one.site),
+    [undefined, undefined]
+  );
+});
+
+test("a title in another marketplace is read, and owned, at that marketplace's store", async () => {
+  const { run, sent } = standIn((one) =>
+    one.path.startsWith("/1.0/library/")
+      ? { body: { item: product("B000000004") }, status: 200 }
+      : { body: { product: product("B000000004") }, status: 200 }
+  );
+  const result = await run(
+    call(getBook, { asin: "B000000004", marketplace: "de" })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.owned, true);
+  assert.equal(result.success.marketplace, "de");
+  assert.deepEqual(
+    sent.map((one) => one.site),
+    ["api.audible.de", "api.audible.de"]
+  );
+});
+
+/** The library at each store, by its host; every other store refuses the account. */
+const libraries =
+  (stores: Readonly<Record<string, readonly string[]>>) =>
+  (one: { readonly site?: string; readonly query?: unknown }) => {
+    const asins = stores[one.site ?? "api.audible.com"];
+    return asins === undefined
+      ? { body: { message: "Customer not found" }, status: 403 }
+      : {
+          body: {
+            items: asins.map((asin) =>
+              product(asin, {
+                origin_type: "Purchase",
+                purchase_date: `2026-${asin.slice(-2)}-01T10:00:00Z`,
+              })
+            ),
+          },
+          status: 200,
+        };
+  };
+
+test("the library without a marketplace merges every marketplace the account reaches, newest first", async () => {
+  const { run, sent } = standIn(
+    libraries({
+      "api.audible.com": ["B000000003", "B000000001"],
+      "api.audible.de": ["B000000002"],
+      // Reaches no books: not reached.
+      "api.audible.fr": [],
+    })
+  );
+  // The reach is kept: a second list asks no store again.
+  const result = await run(
+    Effect.all([call(listLibrary, {}), call(listLibrary, {})])
+  );
+  assert.ok(
+    result._tag === "Success",
+    String(result._tag === "Failure" && result.failure)
+  );
+  const [first, second] = result.success;
+  assert.deepEqual(
+    first.items.map(({ asin, marketplace }) => [marketplace, asin]),
+    [
+      ["us", "B000000003"],
+      ["de", "B000000002"],
+      ["us", "B000000001"],
+    ]
+  );
+  assert.deepEqual(second.items, first.items);
+  // Every store was asked for one book once, the refusing ones and the empty one included.
+  const probes = sent.filter((one) => one.query?.num_results === "1");
+  assert.equal(probes.length, 11);
+  assert.ok(probes.some((one) => one.site === "api.audible.it"));
+  const pages = sent.filter((one) => one.query?.num_results === "20");
+  assert.deepEqual(
+    pages.map((one) => one.site ?? "").toSorted((a, b) => a.localeCompare(b)),
+    ["api.audible.com", "api.audible.com", "api.audible.de", "api.audible.de"]
+  );
+});
+
+test("an account that reaches no marketplace's books is read in the US store", async () => {
+  const { run, sent } = standIn(libraries({ "api.audible.com": [] }));
+  const result = await run(call(listLibrary, {}));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.items, []);
+  const pages = sent.filter((one) => one.query?.num_results === "20");
+  assert.deepEqual(
+    pages.map((one) => one.site),
+    ["api.audible.com"]
+  );
 });
 
 test("the wishlist counts pages from 0 at Audible and from 1 here", async () => {
@@ -212,7 +313,7 @@ test("adding and removing a wishlist title are safe to repeat", async () => {
   );
 });
 
-test("the account says its store and membership, and no credit balance it cannot know", async () => {
+test("the account says the marketplace read and its membership, and no credit balance it cannot know", async () => {
   const { run, sent } = standIn({
     body: {
       account: {
@@ -229,8 +330,9 @@ test("the account says its store and membership, and no credit balance it cannot
     },
     status: 200,
   });
-  const result = await run(call(getAccount, {}));
+  const result = await run(call(getAccount, { marketplace: "de" }));
   assert.equal(sent[0]?.query?.source, "Credit");
+  assert.equal(sent[0]?.site, "api.audible.de");
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
     marketplace: "de",

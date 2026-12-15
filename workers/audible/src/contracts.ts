@@ -1,6 +1,6 @@
 // What the worker offers: ids, typed input and output, typed failures, for callers to import as
 // `audible/contracts`. Every function takes `account`, the name of a connected Audible account;
-// without it the default account is used.
+// without it the default account is used. Every function that asks Audible takes `marketplace`.
 export {
   onPreorderArrived,
   onPurchase,
@@ -69,6 +69,7 @@ export {
   Asin,
   Book,
   Failure,
+  Marketplace,
   Money,
   NotOffered,
   Price,
