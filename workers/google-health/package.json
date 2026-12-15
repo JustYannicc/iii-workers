@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
+    "gmail": "workspace:*",
     "typescript": "7.0.2"
   },
   "connections": {
