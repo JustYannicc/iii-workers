@@ -209,6 +209,7 @@ export const DEFAULT_DENY: readonly string[] = [
   "tailscale::api::call",
   "tailscale::api::get",
   "tailscale::egress::use",
+  "tailscale::egress::routes::remove",
   "tailscale::on-config-change",
   "tailscale::ui-content",
   "tailscale::egress::on-changed",
