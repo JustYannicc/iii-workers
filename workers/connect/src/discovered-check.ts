@@ -10,6 +10,7 @@ import { Option, Schema } from "effect";
 import type { ApiResponse } from "./api.ts";
 import type { Discovered, Service } from "./contracts.ts";
 import type { Item } from "./discovered-bounds.ts";
+import { plain } from "./plain-text.ts";
 
 /** What a blanked value reads as. */
 export const WITHHELD = "[withheld]";
@@ -18,6 +19,7 @@ export const WITHHELD = "[withheld]";
 const CREDENTIAL_WORDS = ["token", "secret", "password"] as const;
 
 const isText = Schema.is(Schema.String);
+const isScalar = Schema.is(Schema.Union([Schema.Finite, Schema.Boolean]));
 // Shallow: each checks one node's own keys or elements, not what they hold, so a walk that meets
 // every node once stays linear.
 const JsonRecord = Schema.Record(Schema.String, Schema.Unknown);
@@ -75,39 +77,6 @@ const isCredential = (judged: Judged, name: string) => {
   );
 };
 
-const PERCENT = /%(?<hex>[0-9a-f]{2})/giu;
-const UNICODE_ESCAPE = /\\u(?<hex>[0-9a-f]{4})/giu;
-// A numeric entity with or without its closing ;, as a browser reads it, leading zeros and all.
-const HEX_ENTITY = /&#x0*(?<hex>[0-9a-f]{1,6});?/giu;
-const DECIMAL_ENTITY = /&#0*(?<decimal>\d{1,7});?/gu;
-
-const fromCode = (code: number) =>
-  code <= 0x10_ff_ff ? String.fromCodePoint(code) : "";
-
-/**
- * Text as a reader would take it, in lower case: percent-encoding (twice over), JSON's \u escapes
- * and HTML's numeric entities decoded, so a name spelled through them is still seen.
- */
-const plain = (text: string): string => {
-  let decoded = text;
-  for (let pass = 0; pass < 2; pass += 1) {
-    decoded = decoded.replaceAll(PERCENT, (_, hex: string) =>
-      fromCode(Number.parseInt(hex, 16))
-    );
-  }
-  return decoded
-    .replaceAll(UNICODE_ESCAPE, (_, hex: string) =>
-      fromCode(Number.parseInt(hex, 16))
-    )
-    .replaceAll(HEX_ENTITY, (_, hex: string) =>
-      fromCode(Number.parseInt(hex, 16))
-    )
-    .replaceAll(DECIMAL_ENTITY, (_, decimal: string) =>
-      fromCode(Math.trunc(Number(decimal)))
-    )
-    .toLowerCase();
-};
-
 /** The names a text must not mention to be safe without a structure: credentials, and items. */
 const namesOf = (judged: Judged, withId: boolean): readonly string[] => [
   ...CREDENTIAL_WORDS,
@@ -118,12 +87,15 @@ const namesOf = (judged: Judged, withId: boolean): readonly string[] => [
 /** What may follow a blanked value: the end of a value, never more of one. */
 const VALUE_CHARACTER = /[\w.~+/%=-]/u;
 
-/** Characters that may stand between a name and its value: quotes and space. */
+/** Characters that may stand between a name and its value: quotes, their escapes, and space. */
 const isPadding = (character: string | undefined) =>
   character === '"' ||
   character === "'" ||
+  character === "\\" ||
   character === " " ||
-  character === "\t";
+  character === "\t" ||
+  character === "\r" ||
+  character === "\n";
 
 /**
  * Whether a text assigns a credential a value that is not blanked, as a URL, a form, a header or
@@ -176,6 +148,50 @@ const blankValue = Schema.is(
   ])
 );
 
+/** A value still to walk, and how many times over JSON written into a string it was read. */
+interface Waiting {
+  readonly value: (typeof JsonList.Type)[number];
+  readonly nested: number;
+}
+
+/**
+ * One object of an answer: an id none of the items has, or a credential's value that is not
+ * blanked, makes it unsafe; every other value waits to be walked.
+ */
+const judgedRecord = (
+  judged: Judged,
+  record: typeof JsonRecord.Type,
+  ids: ReadonlySet<string>,
+  waiting: Waiting[],
+  nested: number
+): Unsafe | undefined => {
+  for (const [name, inner] of Object.entries(record)) {
+    if (
+      name.toLowerCase() === judged.idField &&
+      !(isText(inner) && ids.has(inner))
+    ) {
+      return "id";
+    }
+    if (!isCredential(judged, name)) {
+      waiting.push({ nested, value: inner });
+    } else if (!blankValue(inner)) {
+      return "token";
+    }
+  }
+  return undefined;
+};
+
+/** Whether a string may be JSON itself: an object, a list, or a string written as JSON. */
+const looksLikeJson = (text: string) => {
+  const start = text.trimStart();
+  return (
+    start.startsWith("{") || start.startsWith("[") || start.startsWith('"')
+  );
+};
+
+/** How many times over JSON written into a string is read: deeper is withheld. */
+const MOST_NESTED = 2;
+
 /**
  * Walk a parsed JSON answer, key by key and each node once, without recursion: an id that none of
  * the items has, a credential's value that is not blanked, or a string that assigns a credential
@@ -187,37 +203,32 @@ const walk = (
   json: Walked,
   ids: ReadonlySet<string>
 ): Unsafe | undefined => {
-  const waiting: unknown[] = [json];
+  const waiting: Waiting[] = [{ nested: 0, value: json }];
   while (waiting.length > 0) {
-    const value = waiting.pop();
+    const next = waiting.pop();
+    const value = next?.value;
+    const nested = next?.nested ?? 0;
     if (isText(value)) {
-      if (assignsCredential(judged, value)) {
-        return "token";
-      }
-      const inner = value.trimStart();
-      if (inner.startsWith("{") || inner.startsWith("[")) {
-        const parsed = parseJson(value);
-        if (Option.isSome(parsed)) {
-          waiting.push(parsed.value);
+      // JSON written into a string is walked rather than read as text: what it holds is judged
+      // the same way, and the text is not decoded once per level. It is read a few times over
+      // and no more, since each level costs a parse: one written deeper is not known to be safe.
+      const parsed = looksLikeJson(value) ? parseJson(value) : Option.none();
+      if (Option.isSome(parsed)) {
+        if (nested >= MOST_NESTED) {
+          return "opaque";
         }
+        waiting.push({ nested: nested + 1, value: parsed.value });
+      } else if (assignsCredential(judged, value)) {
+        return "token";
       }
     } else if (isList(value)) {
       for (const each of value) {
-        waiting.push(each);
+        waiting.push({ nested, value: each });
       }
     } else if (isRecord(value)) {
-      for (const [name, inner] of Object.entries(value)) {
-        const lower = name.toLowerCase();
-        if (lower === judged.idField && !(isText(inner) && ids.has(inner))) {
-          return "id";
-        }
-        if (isCredential(judged, name)) {
-          if (!blankValue(inner)) {
-            return "token";
-          }
-        } else {
-          waiting.push(inner);
-        }
+      const found = judgedRecord(judged, value, ids, waiting, nested);
+      if (found !== undefined) {
+        return found;
       }
     }
   }
@@ -255,5 +266,6 @@ export const unsafeIn = (
   if (isList(body) || isRecord(body)) {
     return walk(judged, body, new Set(items.map(({ id }) => id)));
   }
-  return "opaque";
+  // A bare number or yes or no holds no credential.
+  return isScalar(body) ? undefined : "opaque";
 };

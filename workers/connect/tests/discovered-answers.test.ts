@@ -165,7 +165,7 @@ const listReads = (stand: { readonly seen: readonly { what: string }[] }) =>
   stand.seen.filter(({ what }) => what.startsWith("GET /api/v2/resources"))
     .length;
 
-test("a server added inside the cache window has its token blanked: the list is read again first", async () => {
+test("a server added inside the cache window has its token blanked: its answer makes connect read the list again", async () => {
   const { run, signIn, stand } = await signedIn();
   const exit = await run(
     Effect.gen(function* addedSince() {
@@ -328,7 +328,7 @@ test("a header the service passes on and names as a credential is withheld when 
 
 test("a long answer of unclosed tags named like a credential is judged in time, and withheld", async () => {
   const { run, signIn, stand } = await signedIn();
-  // Quadratic for a pattern that scans past the next tag from every start: minutes at this size.
+  // Judged by whether it mentions a credential at all, in one pass however its tags are left.
   stand.olderBody = "<accessToken a ".repeat(80_000);
   const exit = await run(
     Effect.gen(function* unclosed() {
@@ -405,6 +405,28 @@ const IN_A_STRING = [
     JSON.stringify({ value: `X-Plex-Token: ${ADDED_TOKEN}` }),
   ],
   [
+    "an escaped quote before its value",
+    JSON.stringify({ note: `token=\\"${ADDED_TOKEN}` }),
+  ],
+  [
+    "a line break after its name",
+    JSON.stringify({ note: `accessToken:\n  ${ADDED_TOKEN}` }),
+  ],
+  [
+    "an XML attribute escaped into a string",
+    JSON.stringify({ note: `accessToken=&quot;${ADDED_TOKEN}&quot;` }),
+  ],
+  [
+    "JSON written into a string twice",
+    JSON.stringify({
+      note: JSON.stringify(JSON.stringify({ accessToken: ADDED_TOKEN })),
+    }),
+  ],
+  [
+    "a name spelled through an entity and then a percent",
+    JSON.stringify({ thumb: `/photo?X-Plex-&#x25;54oken=${ADDED_TOKEN}` }),
+  ],
+  [
     "a value following the blanked one",
     JSON.stringify({ thumb: `/photo?X-Plex-Token=[withheld]${ADDED_TOKEN}` }),
   ],
@@ -451,4 +473,32 @@ test("an empty or blanked credential in an address passes, and the rest of the a
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("JSON written into a string more times over than are read is withheld", async () => {
+  const { run, signIn, stand } = await signedIn();
+  stand.olderBody = JSON.stringify({
+    note: JSON.stringify(JSON.stringify(JSON.stringify({ any: "thing" }))),
+  });
+  const exit = await run(
+    Effect.gen(function* deepInStrings() {
+      yield* signIn;
+      return yield* devicesList;
+    })
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit), /is withheld/u);
+});
+
+test("a bare number answers as it is", async () => {
+  const { run, signIn, stand } = await signedIn();
+  stand.olderBody = "5";
+  const exit = await run(
+    Effect.gen(function* bareNumber() {
+      yield* signIn;
+      return yield* devicesList;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.body, 5);
 });
