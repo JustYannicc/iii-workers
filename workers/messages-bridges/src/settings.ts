@@ -4,59 +4,73 @@
 import { Effect, Schema } from "effect";
 import { defineSettings } from "iii-effect";
 
-const between = (least: number, most: number, usual: number, what: string) =>
+const between = (
+  least: number,
+  most: number,
+  usual: number,
+  title: string,
+  description: string
+) =>
   Schema.Int.check(Schema.isBetween({ maximum: most, minimum: least }))
-    .annotate({ description: what })
+    .annotate({ description, title })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(usual)));
 
 export const settings = defineSettings({
   description:
-    "What messages-bridges passes on, how long it waits for the homeserver and the bridges, and how large a file it hands over.",
+    "What messages-bridges passes on, how long it waits for the networks' connections, and how large a file it hands over.",
   schema: Schema.Struct({
     events: Schema.Boolean.annotate({
-      description: "Pass new messages on to messages::on-message.",
+      description: "Pass new messages on to Messages as they arrive.",
+      title: "Pass on new messages",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
     mostAttachmentMegabytes: between(
       1,
       25,
       10,
-      "The largest attachment messages::attachments::get hands over; the hub's own limit applies too."
+      "Largest attachment (MB)",
+      "The largest attachment handed over, in megabytes; Messages' own limit applies too."
     ),
     mostWaiting: between(
       1,
       1000,
       100,
-      "How many new messages may wait to be passed on at once; past it the sync token stays where it is until some went out."
+      "Most messages waiting",
+      "How many new messages may wait to be passed on at once; past it, newer ones are fetched only once some went out."
     ),
     raiseAttempts: between(
       1,
       50,
       5,
-      "How many times the same message may be passed on without knowing it arrived (a timeout, a lost answer) before it is given up and reported as gave_up. A message the engine refused is not counted."
+      "Attempts per message",
+      "How many times the same message may be passed on without knowing it arrived (a timeout, a lost answer) before it is given up and reported. A message that was refused outright is not counted."
     ),
     raisesPerLook: between(
       1,
       1000,
       25,
-      "How many waiting messages one look passes on at most, oldest first; the rest wait, unclaimed, for the next look."
+      "Messages passed on per look",
+      "How many waiting messages one look passes on at most, oldest first; the rest wait for the next look."
     ),
     retrySeconds: between(
       1,
       600,
       15,
-      "How long the worker waits before looking again after a look that did not end cleanly, or while events are off."
+      "Wait before retrying (seconds)",
+      "How long the worker waits before looking again after a look that did not end cleanly, or while passing on is off."
     ),
     stepWaitSeconds: between(
       1,
       25,
       20,
-      "How long one sign-in step waits for the bridge (a QR code scanned, a new code) before answering what is shown now again."
+      "Sign-in step wait (seconds)",
+      "How long one sign-in step waits for the network (a QR code scanned, a new code) before showing what is current again."
     ),
     syncSeconds: between(
       1,
       60,
       25,
-      "How long one look's /sync waits at the homeserver for something new before it answers empty."
+      "Wait for new messages (seconds)",
+      "How long one look waits for something new before it answers empty and looks again."
     ),
   }),
 });
