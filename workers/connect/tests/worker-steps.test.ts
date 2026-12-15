@@ -112,11 +112,23 @@ test("a step that asks too much, shows too much, or names a time badly is refuse
 
 test("a step takes at most as many answers as it may ask for", () => {
   const input = Schema.decodeUnknownExit(workerSteps("bridge").step.input);
-  assert.ok(Exit.isSuccess(input({ account: "main", input: answers(4) })));
-  assert.ok(Exit.isFailure(input({ account: "main", input: answers(5) })));
+  assert.ok(
+    Exit.isSuccess(
+      input({ account: "main", input: answers(4), service: "bridge-chat" })
+    )
+  );
   assert.ok(
     Exit.isFailure(
-      input({ account: "main", input: { field: "x".repeat(600) } })
+      input({ account: "main", input: answers(5), service: "bridge-chat" })
+    )
+  );
+  assert.ok(
+    Exit.isFailure(
+      input({
+        account: "main",
+        input: { field: "x".repeat(600) },
+        service: "bridge-chat",
+      })
     )
   );
 });
@@ -142,4 +154,18 @@ test("a code's link is drawn only as an https address at an origin the service l
     assert.equal(shownLink(link, origins), undefined, String(link));
   }
   assert.equal(shownLink("https://link.example.com/pair", []), undefined);
+});
+
+test("a step names the row's service beside the account, so one worker serves a row per network", () => {
+  const steps = workerSteps("bridge");
+  const step = Schema.decodeUnknownExit(steps.step.input);
+  const forget = Schema.decodeUnknownExit(steps.forget.input);
+  assert.ok(Exit.isFailure(step({ account: "main" })));
+  assert.ok(
+    Exit.isSuccess(step({ account: "main", service: "bridge-whatsapp" }))
+  );
+  assert.ok(Exit.isFailure(forget({ account: "main" })));
+  assert.ok(
+    Exit.isSuccess(forget({ account: "main", service: "bridge-signal" }))
+  );
 });

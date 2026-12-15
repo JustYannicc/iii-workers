@@ -34,6 +34,15 @@ const Text = (most: number, description: string) =>
     { description }
   );
 
+/**
+ * The service whose row the sign-in is for: one worker may register several (one per network), and
+ * an account is that service's, so (service, account) names it. Connect passes the row's own
+ * service, never one a page or a caller chose.
+ */
+const RowService = slug(
+  "The service whose row it is, such as messages-matrix-whatsapp."
+);
+
 /** The id connect and the worker name one sign-in in progress by. */
 export const SignInId = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/u)
@@ -124,7 +133,11 @@ export const workerSteps = (worker: string) => ({
       "Stops a sign-in in progress, for connect alone; nothing is kept of it.",
     error: Schema.Union([NotConnect, StepUnavailable]),
     id: `${worker}::sign-in::cancel`,
-    input: Schema.Struct({ account: AccountLabel, sign_in_id: SignInId }),
+    input: Schema.Struct({
+      account: AccountLabel,
+      service: RowService,
+      sign_in_id: SignInId,
+    }),
     internal: true,
     observable: false,
     onBehalf: "nobody_else",
@@ -135,7 +148,7 @@ export const workerSteps = (worker: string) => ({
       "Signs an account out where it is kept, for connect alone, as the person removes it. Connect forgets the account whatever this answers.",
     error: Schema.Union([NotConnect, StepUnavailable]),
     id: `${worker}::sign-in::forget`,
-    input: Schema.Struct({ account: AccountLabel }),
+    input: Schema.Struct({ account: AccountLabel, service: RowService }),
     internal: true,
     observable: false,
     onBehalf: "nobody_else",
@@ -148,6 +161,7 @@ export const workerSteps = (worker: string) => ({
     id: `${worker}::sign-in::step`,
     input: Schema.Struct({
       account: AccountLabel,
+      service: RowService,
       input: Schema.optionalKey(
         Schema.Record(
           slug("An asked field's name."),
