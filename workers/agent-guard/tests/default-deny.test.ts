@@ -616,9 +616,14 @@ test("on the worker: an asks the gate holds only in its mode, not in its floor, 
   assert.match(answer.reason ?? "", /approval-gate would not hold it/u);
 });
 
-test("on the worker: classify records nothing for a worker connected on two versions", async () => {
+test("on the worker: classify records nothing for a worker connected on two versions", async ({
+  onTestFinished,
+}) => {
   const { gate, listed } = fresh();
   await Effect.runPromise(Ref.set(secondCopies, ["kanban"]));
+  onTestFinished(async () => {
+    await Effect.runPromise(Ref.set(secondCopies, []));
+  });
   const result = await runWorker(
     Effect.gen(function* twoVersions() {
       const answer = yield* call(classify, {
@@ -632,7 +637,6 @@ test("on the worker: classify records nothing for a worker connected on two vers
     listed,
     gate
   );
-  await Effect.runPromise(Ref.set(secondCopies, []));
   assert.equal(result.answer.classified, 0);
   assert.deepEqual(result.answer.several_versions, [
     "default/kanban::ticket::list",
