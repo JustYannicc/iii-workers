@@ -92,6 +92,19 @@ const aws = (sent: Sent): Answer => {
   };
 };
 
+test("the AWS row says where to find both values for device sign-in", () => {
+  const source = description.connecting.site_from;
+  assert.equal(
+    source.url,
+    "https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html"
+  );
+  assert.match(source.how, /SSO Start URL/u);
+  assert.match(source.how, /SSO Region/u);
+  assert.match(source.how, /without the scheme or path/u);
+  assert.match(description.site.name, /SSO Start URL host from Access keys/u);
+  assert.match(description.site.region, /SSO Region from IAM Identity Center/u);
+});
+
 const site = { site: "example.awsapps.com" } as const;
 
 test("connect takes the description, and the accounts are read from the portal at the sign-in's address", async () => {

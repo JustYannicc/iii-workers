@@ -60,13 +60,19 @@ export const description = {
     scopes: ["sso:account:access"],
     type: "aws_identity_center",
   },
+  connecting: {
+    site_from: {
+      how: "In the AWS access portal, choose Access keys for a permission set, then IAM Identity Center credentials. Enter the host of the SSO Start URL, without the scheme or path, and the SSO Region shown there.",
+      url: "https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html",
+    },
+  },
   id: "aws",
   name: "AWS",
   site: {
     example: "example.awsapps.com",
     kind: "host",
-    name: "AWS access portal",
-    region: "Identity Center region",
+    name: "SSO Start URL host from Access keys in the AWS access portal",
+    region: "SSO Region from IAM Identity Center credentials",
   },
 } as const;
 
