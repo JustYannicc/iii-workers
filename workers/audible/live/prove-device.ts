@@ -1,26 +1,37 @@
 // The proof of an Audible account signed in with Amazon, end to end on a throwaway engine, as a
 // person connects one: nothing but stand-ins on loopback (live/stand-in.ts). It reads connect's
-// services, opens connect's start page for audible-app, reads the code off the waiting page, plays
-// the person entering it at Amazon, and reloads the page until it says connected. Then it lists
-// the library, reads a title and the membership, copies a book (connect answering the registered
-// device, whose voucher must open), looks through the engine's logs and the workers' own logs for
-// the refresh token, the ADP token and the device key, removes the account and checks the device
-// was removed at Amazon. It starts from an engine where no Audible account is connected.
+// services, follows a link to connect's start page for audible-app, which shows where the sign-in
+// goes, and presses its Continue: the page's own form, a POST to its action with the page's Origin,
+// as a browser sends it. It reads the code off the waiting page, plays the person entering it at
+// Amazon, and reloads the page until it says connected. Then it lists the library, reads a title
+// and the membership, copies a book (connect answering the registered device, whose voucher must
+// open), and looks through the engine's logs and the workers' own logs for the refresh token, the
+// ADP token and the device key. It starts from an engine where no Audible account is connected.
+//
+// It does not remove the account. A person removes one on the Connections page in iii's console,
+// whose calls of connect::accounts::remove come from the console's own browser connection, and
+// connect takes that call from nothing else; a script would have to pose as that connection. So
+// whether removing the account deregisters the device at Amazon is not proven here: remove it on
+// the Connections page and read the Amazon stand-in's /admin/state, or throw the engine away.
 //
 //   pnpm engine --with secrets --with cron
-//   node live/stand-in.ts                                   # the proof server
+//   node workers/audible/live/stand-in.ts                   # the proof server
 //   CONNECT_AMAZON_API_URL=http://127.0.0.1:4712 pnpm --dir workers/connect dev
 //   AUDIBLE_API_URL=http://127.0.0.1:4710 AUDIBLE_ALLOW_PRIVATE_CONTENT=1 \
 //     pnpm --dir workers/audible dev
 //   pnpm call configuration::set '{"id":"audible","value":{"bucket":"scratch"}}'
+//   cd workers/audible
 //   III_HTTP_URL=<the http worker's address, which pnpm engine prints> \
 //   AUDIBLE_PROOF_LOGS=<the connect and audible workers' logs, comma-separated> \
 //     pnpm exec node --env-file=../../.env live/prove-device.ts
+//   pnpm engine stop
 //
-// AUDIBLE_PROOF_AMAZON_URL is the Amazon stand-in, http://127.0.0.1:4712 unless set.
+// AUDIBLE_PROOF_AMAZON_URL is the Amazon stand-in, http://127.0.0.1:4712 unless set. Connect's
+// public_url, when set, must be the address III_HTTP_URL names: its form takes a POST only with
+// its own Origin.
 import { readFileSync } from "node:fs";
 
-import { listServices, removeAccount } from "connect/contracts";
+import { listServices } from "connect/contracts";
 import { Effect, Schema } from "effect";
 import { call, defineFunction, layer } from "iii-effect";
 
@@ -78,18 +89,86 @@ const words = (html: string) =>
     .replaceAll(/\s+/gu, " ")
     .trim();
 
-/** One request to connect's pages as the person's browser sends it from connect's own page. */
+interface Page {
+  readonly html: string;
+  readonly location: string | null;
+  readonly status: number;
+  readonly text: string;
+  readonly url: string;
+}
+
+const pageOf = async (url: string, answer: Response): Promise<Page> => {
+  const html = await answer.text();
+  return {
+    html,
+    location: answer.headers.get("location"),
+    status: answer.status,
+    text: words(html),
+    url,
+  };
+};
+
+/** A link to connect's pages followed as the person's browser follows it from connect's own page. */
 const open = (url: string) =>
+  Effect.promise(
+    async () =>
+      await pageOf(
+        url,
+        await fetch(url, {
+          headers: { "sec-fetch-site": "same-origin" },
+          redirect: "manual",
+        })
+      )
+  );
+
+const FORM =
+  /<form method="post" action="(?<action>[^"]+)">(?<fields>.*?)<\/form>/su;
+const HIDDEN =
+  /<input type="hidden" name="(?<name>[^"]*)" value="(?<value>[^"]*)">/gu;
+const ENTITIES = new Map([
+  ["&#39;", "'"],
+  ["&amp;", "&"],
+  ["&gt;", ">"],
+  ["&lt;", "<"],
+  ["&quot;", '"'],
+]);
+const ENTITY = /&(?:amp|lt|gt|quot|#39);/gu;
+const unescaped = (text: string) =>
+  text.replaceAll(ENTITY, (entity) => ENTITIES.get(entity) ?? entity);
+
+/**
+ * Press the submit button of the one form on `page`, as a browser does: a POST of its hidden
+ * fields, urlencoded, to its action, carrying the Origin of the page the form is on.
+ */
+const submit = (page: Page) =>
   Effect.promise(async () => {
-    const answer = await fetch(url, {
-      headers: { "sec-fetch-site": "same-origin" },
-      redirect: "manual",
-    });
-    return {
-      location: answer.headers.get("location"),
-      status: answer.status,
-      text: words(await answer.text()),
-    };
+    const form = FORM.exec(page.html)?.groups;
+    if (form === undefined) {
+      throw new Error(`no form on ${page.url}: ${page.text.slice(0, 200)}`);
+    }
+    const fields = new URLSearchParams();
+    for (const { groups } of (form.fields ?? "").matchAll(HIDDEN)) {
+      fields.append(
+        unescaped(groups?.name ?? ""),
+        unescaped(groups?.value ?? "")
+      );
+    }
+    const action = new URL(unescaped(form.action ?? ""), page.url).href;
+    return await pageOf(
+      action,
+      await fetch(action, {
+        body: fields.toString(),
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          origin: new URL(page.url).origin,
+          "sec-fetch-dest": "document",
+          "sec-fetch-mode": "navigate",
+          "sec-fetch-site": "same-origin",
+        },
+        method: "POST",
+        redirect: "manual",
+      })
+    );
   });
 
 const amazonAdmin = (path: string, method = "GET") =>
@@ -136,7 +215,9 @@ const signIn = Effect.gen(function* signingIn() {
     account: ACCOUNT,
     service: "audible-app",
   }).toString();
-  const started = yield* open(start.href);
+  // A link is shown where its sign-in goes; the page's own button starts it.
+  const shown = yield* open(start.href);
+  const started = yield* submit(shown);
   const waitingUrl = new URL(started.location ?? "", http).href;
   const waiting = yield* open(waitingUrl);
   const code = /enter this code[^:]*: (?<code>[A-Z0-9]+)/u.exec(waiting.text)
@@ -163,8 +244,9 @@ const signIn = Effect.gen(function* signingIn() {
     30
   );
   verdict(
-    "(b) the start page sends to the waiting page with Amazon's code, which waits through Amazon's 401 and says connected once the code is entered",
-    started.status === 302 &&
+    "(b) a link shows the start page's form, whose POST sends to the waiting page with Amazon's code, which waits through Amazon's 401 and says connected once the code is entered",
+    shown.status === 200 &&
+      started.status === 302 &&
       waiting.status === 200 &&
       asked === true &&
       reloaded.text.includes("Waiting for Amazon") &&
@@ -172,11 +254,15 @@ const signIn = Effect.gen(function* signingIn() {
       connected?.status === 200,
     JSON.stringify(
       {
-        connected,
+        connected: connected && {
+          status: connected.status,
+          text: connected.text,
+        },
         entered,
+        shown: { status: shown.status, text: shown.text },
         start: { location: started.location, status: started.status },
         still_waiting_after_a_401: reloaded.status,
-        waiting,
+        waiting: { status: waiting.status, text: waiting.text },
       },
       null,
       1
@@ -278,53 +364,14 @@ const nothingLeaked = Effect.gen(function* looking() {
   );
 });
 
-/** (e) Removing the account removes the device at Amazon. */
-const removed = Effect.gen(function* removing() {
-  const gone = yield* call(removeAccount, {
-    account: ACCOUNT,
-    service: "audible-app",
-  });
-  const state = yield* amazonAdmin("/admin/state");
-  const deregisters = Schema.decodeUnknownSync(
-    Schema.Array(
-      Schema.Struct({ body: Schema.Unknown, liveToken: Schema.Boolean })
-    )
-  )(state.deregisters);
-  verdict(
-    "(e) removing the account deregisters this device only, with its own live token",
-    deregisters.length === 1 &&
-      deregisters[0]?.liveToken === true &&
-      JSON.stringify(deregisters[0]?.body) ===
-        JSON.stringify({ deregister_all_existing_accounts: false }),
-    JSON.stringify(
-      {
-        amazon: { deregisters, renewals: state.renewals, seen: state.seen },
-        removed: gone,
-      },
-      null,
-      1
-    )
-  );
-});
-
-const asWorker = (name: string, description: string) =>
-  layer({ description, name, version: "0.0.0" });
-
 await Effect.runPromise(
   Effect.all([theRow, signIn, useIt, nothingLeaked], { discard: true }).pipe(
     Effect.provide(
-      asWorker("audible-device-proof", "audible device sign-in proof")
-    ),
-    Effect.scoped,
-    Effect.orDie
-  )
-);
-// The person removes the account on the Connections page, whose calls come from the console's
-// browser connection: connect::accounts::remove takes no other worker's call.
-await Effect.runPromise(
-  removed.pipe(
-    Effect.provide(
-      asWorker("browser:audible-device-proof", "the console, removing it")
+      layer({
+        description: "audible device sign-in proof",
+        name: "audible-device-proof",
+        version: "0.0.0",
+      })
     ),
     Effect.scoped,
     Effect.orDie
