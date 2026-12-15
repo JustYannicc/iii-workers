@@ -12,5 +12,3 @@ rules:
   - "!mcp-apps::mcp"
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!mcp-apps::on-config-change"
-  # The door's observer of approval-gate's resolutions runs it; it releases nothing for anyone else.
-  - "!mcp-apps::approval-resolved"

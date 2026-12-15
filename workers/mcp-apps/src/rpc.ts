@@ -1,14 +1,14 @@
 // The JSON-RPC methods of one app's MCP address: initialize, tools, resources. What the address
 // offers comes in as `offer`, read from the engine once per HTTP request by mcp.ts.
-import { Data, Effect, Option, Schema } from "effect";
-import { CallFailed, call, EvlogLogger, VIEW_MIME } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
+import type { Duration } from "effect";
+import { Data, Effect, Exit, Option, Schema } from "effect";
+import { call, EvlogLogger, VIEW_MIME } from "iii-effect";
+import type { CallFailed, IIIWorker } from "iii-effect";
 
-import { admit } from "./admit.ts";
+import { admit, codeOf, idOf } from "./admit.ts";
 import type { Turn } from "./admit.ts";
 import { anyFunction, functionsInfo, INFO_BATCH, viewRead } from "./engine.ts";
 import type { FunctionInfo } from "./engine.ts";
-import type { HeldCalls } from "./held.ts";
 import { isRecord, viewsOf } from "./offer.ts";
 import type { Offer, Offered } from "./offer.ts";
 
@@ -33,17 +33,45 @@ const objectSchema = (schema: unknown) =>
     ? withoutDialect(schema)
     : undefined;
 
-/** A failure as the MCP host shows it: what the function said, never a stack. */
-const failureText = (failure: unknown): string => {
-  if (failure instanceof CallFailed) {
-    return `${failure.code}: ${failure.message}`;
-  }
-  if (isRecord(failure)) {
-    const { _tag: tag, ...fields } = failure;
-    return `${String(tag)} ${JSON.stringify(fields)}`;
-  }
-  return String(failure);
-};
+/**
+ * A failed call as the MCP host and the wide event see it: the function's id and the failure's
+ * code, never what another worker said, which may quote anything.
+ */
+const failedText = (functionId: string, code: string) =>
+  `${functionId} did not answer (${code}).`;
+
+/** A call the door makes for the MCP host: refused, failed (both in fixed words), or answered. */
+type Outcome<A> =
+  | { readonly _tag: "refused" | "failed"; readonly text: string }
+  | { readonly _tag: "answered"; readonly value: A };
+
+/**
+ * Call `functionId` for the MCP host: only once `admit` lets it, and only for the request's time
+ * left. A failure is reported by its code alone.
+ */
+const admitted = <A, E>(
+  functionId: string,
+  args: Schema.Json,
+  turn: Turn,
+  run: (within: Duration.Duration) => Effect.Effect<A, E, IIIWorker>
+) =>
+  Effect.gen(function* callAdmitted() {
+    const admission = yield* admit(functionId, args, turn);
+    if (admission._tag === "refused") {
+      return admission satisfies Outcome<A>;
+    }
+    const ran = yield* Effect.exit(run(admission.within));
+    if (Exit.isSuccess(ran)) {
+      return { _tag: "answered", value: ran.value } satisfies Outcome<A>;
+    }
+    const code = codeOf(ran);
+    const log = yield* EvlogLogger;
+    log.set({ door: { failed: code } });
+    return {
+      _tag: "failed",
+      text: failedText(functionId, code),
+    } satisfies Outcome<A>;
+  });
 
 /**
  * An MCP server's tool result as mcp-client hands it on, back in MCP's own shape: its blocks
@@ -104,12 +132,7 @@ const answer = (
   method: string,
   params: Readonly<Record<string, unknown>>,
   turn: Turn
-): Effect.Effect<
-  unknown,
-  RpcError | CallFailed,
-  IIIWorker | EvlogLogger | HeldCalls
-> => {
-  const timeout = turn.timeouts.call;
+): Effect.Effect<unknown, RpcError | CallFailed, IIIWorker | EvlogLogger> => {
   switch (method) {
     case "initialize": {
       const asked = params.protocolVersion;
@@ -179,31 +202,22 @@ const answer = (
           );
         }
         // Nobody at the door is proven, so every call is an agent's: agent-guard, then
-        // approval-gate, before it runs.
-        const refused = yield* admit(tool, args.value, turn);
-        if (refused !== undefined) {
-          log.set({ door: { refused } });
-          return { content: [{ text: refused, type: "text" }], isError: true };
-        }
-        return yield* call(anyFunction(tool.id), args.value, {
-          timeout,
-        }).pipe(
-          Effect.map((output) =>
-            tool.toolResult && isRecord(output) && Array.isArray(output.content)
-              ? resultOf(output, output.content)
-              : {
-                  content: [{ text: JSON.stringify(output), type: "text" }],
-                  ...(isRecord(output) ? { structuredContent: output } : {}),
-                }
-          ),
-          Effect.catch((error) => {
-            log.set({ door: { failed: failureText(error) } });
-            return Effect.succeed({
-              content: [{ text: failureText(error), type: "text" }],
-              isError: true,
-            });
-          })
+        // approval-gate, before it runs, and only for the request's time left.
+        const ran = yield* admitted(tool.id, args.value, turn, (within) =>
+          call(anyFunction(tool.id), args.value, { timeout: within })
         );
+        if (ran._tag !== "answered") {
+          return { content: [{ text: ran.text, type: "text" }], isError: true };
+        }
+        const output = ran.value;
+        return tool.toolResult &&
+          isRecord(output) &&
+          Array.isArray(output.content)
+          ? resultOf(output, output.content)
+          : {
+              content: [{ text: JSON.stringify(output), type: "text" }],
+              ...(isRecord(output) ? { structuredContent: output } : {}),
+            };
       });
     }
     case "resources/list": {
@@ -233,7 +247,21 @@ const answer = (
             })
           );
         }
-        const view = yield* call(viewRead(reader), { uri }, { timeout });
+        // The reader is a call the door makes for the MCP host, so it passes the same checks.
+        const log = yield* EvlogLogger;
+        log.set({ door: { function: reader, resource: uri } });
+        const read = yield* admitted(reader, { uri }, turn, (within) =>
+          call(viewRead(reader), { uri }, { timeout: within })
+        );
+        if (read._tag !== "answered") {
+          return yield* Effect.fail(
+            new RpcError({
+              code: read._tag === "refused" ? -32_001 : -32_603,
+              message: read.text,
+            })
+          );
+        }
+        const view = read.value;
         return {
           contents: [
             {
@@ -279,7 +307,10 @@ export const handle = (
         error:
           failure instanceof RpcError
             ? { code: failure.code, message: failure.message }
-            : { code: -32_603, message: failureText(failure) },
+            : {
+                code: -32_603,
+                message: `Internal error: the engine did not answer (${idOf(failure.code)}).`,
+              },
         id,
         jsonrpc: "2.0",
       }),

@@ -1,5 +1,5 @@
-// The door's offer, built from contracts as serve registers them: never a page-only function or
-// one whose answer is a credential. `pnpm check:worker` runs the same check on every worker.
+// The door's offer, built from contracts as serve registers them: never a page-only function, one
+// whose answer is a credential, or one that needs a person's approval of each call. `pnpm check:worker` runs the same check on every worker.
 import assert from "node:assert/strict";
 
 import { Schema } from "effect";
@@ -40,6 +40,14 @@ const SHOP = [
   defineFunction({
     ...base,
     callers: "any",
+    description: "Pays for the order.",
+    id: "shop::pay",
+    onBehalf: "spends",
+    visibility: ["model", "app"],
+  }),
+  defineFunction({
+    ...base,
+    callers: "any",
     description: "Shouts, for the view.",
     id: "shop::shout",
     readOnly: true,
@@ -75,7 +83,7 @@ const everything = (
   ),
 });
 
-test("the door's offer of a worker's contracts leaves out callers: \"app\" and returnsCredential functions", () => {
+test("the door's offer of a worker's contracts leaves out callers: \"app\", returnsCredential and receipt onBehalf functions", () => {
   const offer = offerOf("shop", listedOf("shop", SHOP));
   assert.deepEqual([...offer.tools.keys()].toSorted(), [
     "shop__shout",
@@ -86,9 +94,10 @@ test("the door's offer of a worker's contracts leaves out callers: \"app\" and r
 
 test("a door that offered every function with ui would be caught, naming the fix", () => {
   const problems = doorOfferProblems("shop", SHOP, everything);
-  assert.equal(problems.length, 2);
+  assert.equal(problems.length, 3);
   assert.match(problems[0] ?? "", /^shop::cancel is callers: "app"/u);
   assert.match(problems[1] ?? "", /^shop::sign-in is returnsCredential/u);
+  assert.match(problems[2] ?? "", /^shop::pay is onBehalf: "spends"/u);
   for (const problem of problems) {
     assert.match(problem, /Fix: /u);
   }

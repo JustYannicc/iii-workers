@@ -1,6 +1,7 @@
 // An app standing in for one with a page-only write, for the door's proof on a scratch engine: a
 // worker named `shop` whose `shop::cancel` only its worker and console page may call, beside a
-// view-only read and a write any caller may ask for. None of them is a real app's.
+// view-only read, a write any caller may ask for, and a payment that runs only on a person's
+// approval of each call. None of them is a real app's.
 //
 //   node --env-file=../../.env live/page-only.ts     (from workers/mcp-apps, III_URL set)
 import { Effect, Layer, Schema } from "effect";
@@ -41,11 +42,24 @@ const rename = defineFunction({
   visibility: ["model", "app"],
 });
 
+// A payment: it spends the person's money, so only the agent harness, carrying a person's
+// approval of exactly this call, may run it. The door never offers it.
+const pay = defineFunction({
+  callers: "any",
+  description: "Pays for an order.",
+  id: "shop::pay",
+  input: Order,
+  onBehalf: "spends",
+  output: Schema.Struct({ paid: Schema.String }),
+  visibility: ["model", "app"],
+});
+
 runMain(
   serve(
     implement(cancel, ({ order }) => Effect.succeed({ cancelled: order })),
     implement(peek, ({ order }) => Effect.succeed({ state: `${order}: open` })),
-    implement(rename, ({ order }) => Effect.succeed({ renamed: order }))
+    implement(rename, ({ order }) => Effect.succeed({ renamed: order })),
+    implement(pay, ({ order }) => Effect.succeed({ paid: order }))
   ).pipe(
     Layer.provide(
       layer({

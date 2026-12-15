@@ -942,7 +942,7 @@
     "workers/luma/tests/fixtures.ts": 1,
     "workers/mcp-apps/src/mcp-client.ts": 1,
     "workers/mcp-apps/src/mcp.ts": 1,
-    "workers/mcp-apps/src/rpc.ts": 3,
+    "workers/mcp-apps/src/rpc.ts": 2,
     "workers/mcp-apps/tests/door.test.ts": 1,
     "workers/media/src/captions.ts": 3,
     "workers/media/src/work.ts": 1,

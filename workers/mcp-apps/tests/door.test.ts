@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 
 import { preCall } from "agent-guard/contracts";
-import { ConfigProvider, Effect, Layer, Schema } from "effect";
+import { ConfigProvider, Duration, Effect, Layer, Schema } from "effect";
 import { createLogger } from "evlog";
+import type { WideEvent } from "evlog";
 import {
   call,
   defineFunction,
@@ -12,23 +13,14 @@ import {
   implement,
   serve,
   testLayer,
+  waitFor,
 } from "iii-effect";
 import { test } from "vitest";
 
-import { approvalResolved, mcp, PendingResolved } from "../src/contracts.ts";
-import {
-  approvalGate,
-  approvalResolve,
-  functionsInfo,
-  functionsList,
-} from "../src/engine.ts";
+import { NEEDS_A_PERSON } from "../src/admit.ts";
+import { mcp } from "../src/contracts.ts";
+import { functionsInfo, functionsList } from "../src/engine.ts";
 import type { ListedFunction } from "../src/engine.ts";
-import {
-  approvalResolvedLive,
-  HeldCalls,
-  heldCallsLayer,
-  RESOLVED_EVENT,
-} from "../src/held.ts";
 import { offerOfServer } from "../src/mcp-client.ts";
 import { mcpLive } from "../src/mcp.ts";
 import { offerOf } from "../src/offer.ts";
@@ -75,6 +67,14 @@ const LISTING: Record<string, readonly ListedFunction[]> = {
       function_id: "shop::rename",
       metadata: { ui: { visibility: ["model", "app"] } },
     },
+    {
+      function_id: "shop::linger",
+      metadata: {
+        callers: "any",
+        read_only: true,
+        ui: { visibility: ["app"] },
+      },
+    },
     { function_id: "shop::welcome", metadata: null },
     // Never offered, whatever their ui says: page-only, a credential, an event, plumbing.
     {
@@ -88,6 +88,10 @@ const LISTING: Record<string, readonly ListedFunction[]> = {
         returns_credential: "the person's browser, to sign in",
         ui: { visibility: ["model", "app"] },
       },
+    },
+    {
+      function_id: "shop::pay",
+      metadata: { on_behalf: "spends", ui: { visibility: ["model", "app"] } },
     },
     {
       function_id: "shop::on-sold",
@@ -154,6 +158,9 @@ const LISTING: Record<string, readonly ListedFunction[]> = {
 
 const calls: string[] = [];
 let listings = 0;
+
+/** How long the stand-ins take, in milliseconds; a test that slows one puts it back. */
+const delays = { guard: 0, linger: 0 };
 
 class Refused extends Schema.TaggedError<Refused>()("Refused", {
   why: Schema.String,
@@ -243,6 +250,17 @@ const engine = serve(
   echo("shop::greet"),
   echo("shop::shout", (m) => m.toUpperCase()),
   echo("shop::rename"),
+  implement(fn("shop::linger"), ({ message }) =>
+    Effect.sleep(Duration.millis(delays.linger)).pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          calls.push("shop::linger");
+          return { message };
+        })
+      )
+    )
+  ),
+  echo("shop::pay"),
   echo("shop::cancel"),
   echo("shop::token", () => "secret"),
   echo("shop::on-sold"),
@@ -274,114 +292,92 @@ const engine = serve(
 const HTTP = { function: "http::on-request", worker: "http" };
 
 /**
- * How agent-guard and approval-gate answer in a test: `absent` registers no function. A held
- * call is decided by a person (`allow` or `deny`), whose decision approval-gate's event hands to
- * the door's observer, or never; `forged` sends an allow through the observer from something
- * other than that event.
+ * How agent-guard and approval-gate's probe answer in a test: `absent` registers no function,
+ * `broken` fails, `shapeless` answers without a verdict, and any other verdict is passed on.
  */
 interface Hooks {
   readonly guard: "continue" | "deny" | "absent";
   readonly gate:
-    | "continue"
+    | "allow"
     | "deny"
+    | "needs_approval"
+    | "maybe"
     | "absent"
-    | "hold-allow"
-    | "hold-deny"
-    | "hold-never"
-    | "hold-forged"
-    | "hold-wrong-observer"
-    | "broken";
+    | "broken"
+    | "verdictless";
 }
-const ANSWERING: Hooks = { gate: "continue", guard: "continue" };
+const ANSWERING: Hooks = { gate: "allow", guard: "continue" };
 
-/** What the hooks were asked, and what the door told approval-gate, in order. */
+/** Text that agent-guard and the gate put in their reasons, which the door must never repeat. */
+const MARKER = "MARKER-7f3c";
+
+/** What the hooks were asked, and anything the door asked of approval-gate, in order. */
 const asked: { readonly id: string; readonly payload: unknown }[] = [];
 
-/** `approval::on-pending-resolved`, as approval-gate raises it. */
-const resolvedEvent = defineFunction({
-  description: "approval-gate's event, standing in.",
-  id: RESOLVED_EVENT,
-  input: PendingResolved,
-  output: PendingResolved,
+/** approval-gate's probe as a stand-in: it answers any shape a test asks for. */
+const evaluateStandIn = defineFunction({
+  description: "approval-gate's probe, standing in.",
+  id: "approval::evaluate",
+  input: Schema.Record(Schema.String, Schema.Json),
+  output: Schema.Record(Schema.String, Schema.Json),
 });
+
+/** approval-gate's functions that write a pending record or decide one: never to be called. */
+const pendingWriters = ["approval::gate", "approval::resolve"].map((id) =>
+  defineFunction({
+    description: id,
+    id,
+    input: Schema.Unknown,
+    output: Schema.Record(Schema.String, Schema.Json),
+  })
+);
 
 const hookStandIns = (hooks: Hooks) => {
   const guard = implement(preCall, (input) =>
-    Effect.sync(() => {
+    Effect.gen(function* standInGuard() {
       asked.push({ id: preCall.id, payload: input });
+      yield* Effect.sleep(Duration.millis(delays.guard));
       return hooks.guard === "deny"
-        ? { decision: "deny" as const, reason: "shop is not for agents here" }
+        ? {
+            decision: "deny" as const,
+            reason: `${MARKER} shop is not for agents here`,
+          }
         : { decision: "continue" as const };
     })
   );
-  const gate = implement(approvalGate, (input) =>
-    Effect.gen(function* standInGate() {
-      asked.push({ id: approvalGate.id, payload: input });
+  const gate = implement(evaluateStandIn, (input) =>
+    Effect.gen(function* standInProbe() {
+      asked.push({ id: evaluateStandIn.id, payload: input });
       if (hooks.gate === "broken") {
-        return yield* Effect.die(new Error("the gate broke"));
+        return yield* Effect.die(new Error(`${MARKER} the gate broke`));
       }
-      if (hooks.gate === "continue" || hooks.gate === "deny") {
-        return hooks.gate === "deny"
-          ? { decision: "deny" as const, reason: "a rule says no" }
-          : { decision: "continue" as const };
+      if (hooks.gate === "verdictless") {
+        return { reason: `${MARKER} no verdict` };
       }
-      const decision = {
-        function_call_id: input.call.id,
-        outcome: hooks.gate === "hold-deny" ? "deny" : "allow",
-        reason: hooks.gate === "hold-deny" ? "not today" : null,
-        session_id: input.session_id,
+      return {
+        reason: `${MARKER} a rule says ${hooks.gate}`,
+        verdict: hooks.gate,
       };
-      if (
-        hooks.gate === "hold-allow" ||
-        hooks.gate === "hold-deny" ||
-        hooks.gate === "hold-wrong-observer"
-      ) {
-        // A person decides in the console; approval-gate raises its event.
-        yield* Effect.forkDetach(call(resolvedEvent, decision));
-      }
-      if (hooks.gate === "hold-forged") {
-        // The door's observer, but not approval-gate's event calling.
-        const { observerId } = yield* HeldCalls;
-        yield* Effect.forkDetach(
-          call(
-            approvalResolved,
-            { input: decision },
-            { metadata: { __test_observer: observerId } }
-          )
-        );
-      }
-      return { decision: "hold" as const };
     })
   );
-  // approval-gate's event; the engine hands it to the door's observer, the event named as caller.
-  const event = implement(resolvedEvent, (decision) =>
-    Effect.gen(function* raise() {
-      const { observerId } = yield* HeldCalls;
-      // approval-gate's own event, but delivered through an observer that is not the door's.
-      const through =
-        hooks.gate === "hold-wrong-observer"
-          ? "mcp-apps::approvals::someone-else"
-          : observerId;
-      yield* call(
-        approvalResolved,
-        { input: decision },
-        { metadata: { __test_observer: through } }
-      ).pipe(Effect.orDie);
-      return decision;
-    })
-  );
-  const resolve = implement(approvalResolve, (input) =>
-    Effect.sync(() => {
-      asked.push({ id: approvalResolve.id, payload: input });
-      return { resolved: true };
-    })
+  const writers = pendingWriters.map((writer) =>
+    implement(writer, (input) =>
+      Effect.sync(() => {
+        asked.push({ id: writer.id, payload: input });
+        return { decision: "continue" };
+      })
+    )
   );
   return [
     ...(hooks.guard === "absent" ? [] : [guard]),
     ...(hooks.gate === "absent" ? [] : [gate]),
-    event,
-    resolve,
+    ...writers,
   ];
+};
+
+/** A test that does not read the wide events. */
+const ignoreEvent = (_event: WideEvent) => {
+  // Nothing to keep.
 };
 
 const door = (
@@ -392,10 +388,11 @@ const door = (
     readonly env?: Readonly<Record<string, string>>;
     readonly hooks?: Hooks;
     readonly callTimeoutSeconds?: number;
+    readonly onEvent?: (event: WideEvent) => void;
   } = {}
 ) =>
   Layer.mergeAll(
-    serve(mcpLive, approvalResolvedLive),
+    serve(mcpLive),
     serve(...hookStandIns(options.hooks ?? ANSWERING)),
     engine
   ).pipe(
@@ -404,20 +401,21 @@ const door = (
       ConfigProvider.layer(ConfigProvider.fromEnv({ env: options.env ?? {} }))
     ),
     Layer.provide(
-      Layer.mergeAll(
-        settings.of({
-          callTimeoutSeconds: options.callTimeoutSeconds ?? 5,
-          closedApps,
-          hookTimeoutSeconds: 5,
-          mcpClient: "mcp-client",
-          openServers: options.openServers ?? ["board"],
-          origins: ["http://127.0.0.1:8418"],
-        }),
-        heldCallsLayer
-      )
+      settings.of({
+        callTimeoutSeconds: options.callTimeoutSeconds ?? 5,
+        closedApps,
+        hookTimeoutSeconds: 5,
+        mcpClient: "mcp-client",
+        openServers: options.openServers ?? ["board"],
+        origins: ["http://127.0.0.1:8418"],
+      })
     ),
     Layer.provideMerge(
-      testLayer({ caller: options.caller ?? HTTP, name: "mcp-apps" })
+      testLayer({
+        caller: options.caller ?? HTTP,
+        name: "mcp-apps",
+        onEvent: options.onEvent ?? ignoreEvent,
+      })
     )
   );
 
@@ -433,8 +431,12 @@ const post = async (
     env?: Readonly<Record<string, string>>;
     hooks?: Hooks;
     callTimeoutSeconds?: number;
+    onEvent?: (event: WideEvent) => void;
+    /** What to wait for before the door's test worker closes, such as its wide event. */
+    until?: () => boolean;
   } = {}
 ) => {
+  const { until } = options;
   const answer = await Effect.runPromise(
     call(mcp, {
       body: Schema.decodeUnknownSync(Schema.Json)(body ?? null),
@@ -444,12 +446,18 @@ const post = async (
       path_params: { app },
       query_params: {},
     }).pipe(
+      Effect.tap(() =>
+        until === undefined
+          ? Effect.void
+          : waitFor("what the test waits for", until)
+      ),
       Effect.provide(
         door(options.closed, {
           caller: options.caller ?? HTTP,
           callTimeoutSeconds: options.callTimeoutSeconds ?? 5,
           env: options.env ?? {},
           hooks: options.hooks ?? ANSWERING,
+          onEvent: options.onEvent ?? ignoreEvent,
           openServers: options.openServers ?? ["board"],
         })
       )
@@ -553,7 +561,6 @@ test("the door run outside any invocation answers nobody: it fails closed", asyn
               openServers: [],
               origins: [],
             }),
-            heldCallsLayer,
             testLayer({ name: "mcp-apps" })
           )
         )
@@ -582,6 +589,7 @@ test("an app's address lists its functions with ui metadata, and only them", asy
       ["shop__refuse", { ui: { visibility: ["app"] } }],
       // Open to both and not read-only: offered to the model alone, so views may not call it.
       ["shop__rename", { ui: { visibility: ["model"] } }],
+      ["shop__linger", { ui: { visibility: ["app"] } }],
     ]
   );
   assert.deepEqual(tools[0]?.annotations, { readOnlyHint: true });
@@ -707,7 +715,7 @@ test("an MCP server whose view has no reader of its own is offered without the v
     { function_id: "mcp::other::ui::read", metadata: { internal: true } },
   ]);
   assert.equal(offer.tools.get("draw_board")?.view, undefined);
-  assert.match(offer.left.join("\n"), /no reader of board/u);
+  assert.match(offer.left.join("\n"), /no reader mcp::board::ui::read/u);
 });
 
 test("an MCP server has no address until a person opens it", async () => {
@@ -869,26 +877,25 @@ test("a browser page is let in only from a listed origin; a request with no orig
   assert.equal(await from(), 200);
 });
 
-test("a failing function answers isError with what it said", async () => {
+test("a failing function answers isError with its id and the failure's code, never what it said", async () => {
   const { result } = await rpc("shop", "tools/call", {
     arguments: { message: 42 },
     name: "shop__greet",
   });
   assert.equal(result?.isError, true);
-  assert.match(
-    JSON.stringify(result?.content),
-    /invalid_input: invalid input for shop::greet/u
-  );
+  assert.deepEqual(result?.content, [
+    { text: "shop::greet did not answer (invalid_input).", type: "text" },
+  ]);
 });
 
-test("a typed failure answers isError with its tag and fields", async () => {
+test("a typed failure answers isError with its tag only, never its fields", async () => {
   const { result } = await rpc("shop", "tools/call", {
     arguments: { message: "x" },
     name: "shop__refuse",
   });
   assert.equal(result?.isError, true);
   assert.deepEqual(result?.content, [
-    { text: 'Refused {"why":"never"}', type: "text" },
+    { text: "shop::refuse did not answer (Refused).", type: "text" },
   ]);
 });
 
@@ -945,6 +952,7 @@ test("page-only, credential-returning, private and internal functions are never 
   const hidden = [
     "shop::cancel",
     "shop::token",
+    "shop::pay",
     "shop::on-sold",
     "shop::sweep",
   ];
@@ -975,13 +983,13 @@ test("page-only, credential-returning, private and internal functions are never 
   );
 });
 
-test("each call asks agent-guard, then approval-gate, under the door's own session and a call id of its own", async () => {
+test("each call asks agent-guard, then approval-gate's probe, under the door's own session and a call id of its own", async () => {
   asked.length = 0;
   const answer = await callTool("shop__shout");
   assert.equal(answer.isError, false);
   assert.deepEqual(
     asked.map(({ id }) => id),
-    ["agent-guard::pre-call", "approval::gate"]
+    ["agent-guard::pre-call", "approval::evaluate"]
   );
   const guard = Schema.decodeUnknownSync(
     Schema.Struct({
@@ -992,29 +1000,31 @@ test("each call asks agent-guard, then approval-gate, under the door's own sessi
       session_id: Schema.String,
     })
   )(asked[0]?.payload);
-  const gate = Schema.decodeUnknownSync(approvalGate.input)(asked[1]?.payload);
   assert.deepEqual(guard.call, {
     function_id: "shop::shout",
     namespace: "default",
   });
   assert.match(guard.session_id, /^mcp-apps:[0-9a-f-]{36}$/u);
-  assert.equal(gate.session_id, guard.session_id);
-  assert.equal(gate.turn_id, guard.session_id);
-  assert.equal(gate.point, "pre_call");
-  assert.deepEqual(gate.call.arguments, { message: "hi" });
-  assert.equal(gate.call.function_id, "shop::shout");
-  assert.match(gate.call.id, /^[0-9a-f-]{36}$/u);
+  assert.deepEqual(asked[1]?.payload, {
+    arguments: { message: "hi" },
+    function_id: "shop::shout",
+    implicit_namespace: "default",
+    namespace: "default",
+    session_id: guard.session_id,
+  });
 });
 
-test("agent-guard's deny refuses the call with its reason; the function never runs", async () => {
+test("agent-guard's deny refuses the call without asking the gate; the function never runs", async () => {
   calls.length = 0;
+  asked.length = 0;
   const answer = await callTool("shop__shout", {
-    hooks: { gate: "continue", guard: "deny" },
+    hooks: { gate: "allow", guard: "deny" },
   });
   assert.equal(answer.isError, true);
-  assert.match(
-    answer.text,
-    /Refused by agent-guard: shop is not for agents here/u
+  assert.match(answer.text, /Refused by agent-guard/u);
+  assert.deepEqual(
+    asked.map(({ id }) => id),
+    ["agent-guard::pre-call"]
   );
   assert.deepEqual(calls, []);
 });
@@ -1022,7 +1032,7 @@ test("agent-guard's deny refuses the call with its reason; the function never ru
 test("with no agent-guard to answer, every call is refused, a read-only one too", async () => {
   calls.length = 0;
   const answer = await callTool("shop__shout", {
-    hooks: { gate: "continue", guard: "absent" },
+    hooks: { gate: "allow", guard: "absent" },
   });
   assert.equal(answer.isError, true);
   assert.match(
@@ -1032,116 +1042,262 @@ test("with no agent-guard to answer, every call is refused, a read-only one too"
   assert.deepEqual(calls, []);
 });
 
-test("with no approval-gate running, a read-only function runs and one that may change things is refused", async () => {
+test("with no approval-gate running, every call is refused, a read-only one too", async () => {
   calls.length = 0;
   const hooks: Hooks = { gate: "absent", guard: "continue" };
-  const read = await callTool("shop__shout", { hooks });
-  assert.equal(read.isError, false);
-  assert.match(read.text, /HI/u);
-  const write = await callTool("shop__rename", { hooks });
-  assert.equal(write.isError, true);
-  assert.match(write.text, /no approval-gate runs on this engine/u);
-  assert.deepEqual(calls, ["shop::shout"]);
-});
-
-test("approval-gate's deny refuses the call with its reason", async () => {
-  calls.length = 0;
-  const answer = await callTool("shop__rename", {
-    hooks: { gate: "deny", guard: "continue" },
-  });
-  assert.equal(answer.isError, true);
-  assert.match(answer.text, /Refused by approval-gate: a rule says no/u);
+  const [read, write] = await Promise.all([
+    callTool("shop__shout", { hooks }),
+    callTool("shop__rename", { hooks }),
+  ]);
+  for (const answer of [read, write]) {
+    assert.equal(answer.isError, true);
+    assert.match(
+      answer.text,
+      /approval-gate did not answer \(function_not_found\)/u
+    );
+  }
   assert.deepEqual(calls, []);
 });
 
-test("a held call waits for the person: allowed, it runs", async () => {
+test("only the probe's allow runs a call: deny, needs_approval, any other verdict, no verdict and a failure refuse", async () => {
+  const refusing: readonly (readonly [Hooks["gate"], string])[] = [
+    ["broken", "approval-gate did not answer (invocation_failed)"],
+    ["deny", "Refused by approval-gate"],
+    ["maybe", NEEDS_A_PERSON],
+    ["needs_approval", NEEDS_A_PERSON],
+    ["verdictless", "approval-gate did not answer ("],
+  ];
   calls.length = 0;
-  const answer = await callTool("shop__rename", {
-    // The stand-in gate's event comes from this test worker, standing in for approval-gate.
-    hooks: { gate: "hold-allow", guard: "continue" },
-  });
-  assert.equal(answer.isError, false, answer.text);
+  const answers = await Promise.all(
+    refusing.map(
+      async ([gate]) =>
+        await callTool("shop__rename", { hooks: { gate, guard: "continue" } })
+    )
+  );
+  for (const [index, [gate, expected]] of refusing.entries()) {
+    const answer = answers[index];
+    assert.equal(answer?.isError, true, gate);
+    assert.ok(answer?.text.includes(expected), `${gate}: ${answer?.text}`);
+  }
+  assert.deepEqual(calls, []);
+  const allowed = await callTool("shop__rename");
+  assert.equal(allowed.isError, false, allowed.text);
   assert.deepEqual(calls, ["shop::rename"]);
 });
 
-test("a held call the person denies is refused with their reason", async () => {
+test("resources/read goes through the same checks: a guard deny or a missing gate refuses the read", async () => {
+  const read = { uri: "ui://shop/greet.html" };
+  asked.length = 0;
+  const fine = await rpc("shop", "resources/read", read);
+  assert.ok(fine.result !== undefined);
+  assert.deepEqual(
+    asked.map(({ id, payload }) => [id, JSON.stringify(payload)]),
+    [
+      [
+        "agent-guard::pre-call",
+        JSON.stringify(
+          Schema.decodeUnknownSync(
+            Schema.Struct({
+              call: Schema.Struct({
+                function_id: Schema.String,
+                namespace: Schema.String,
+              }),
+              session_id: Schema.String,
+            })
+          )(asked[0]?.payload)
+        ),
+      ],
+      ["approval::evaluate", JSON.stringify(asked[1]?.payload)],
+    ]
+  );
+  assert.match(JSON.stringify(asked[0]?.payload), /"shop::ui-read"/u);
+  assert.match(
+    JSON.stringify(asked[1]?.payload),
+    /"arguments":\{"uri":"ui:\/\/shop\/greet.html"\}/u
+  );
+  const denied = await rpc("shop", "resources/read", read, {
+    hooks: { gate: "allow", guard: "deny" },
+  });
+  assert.equal(denied.result, undefined);
+  assert.match(denied.error?.message ?? "", /Refused by agent-guard/u);
+  const ungated = await rpc(
+    "mcp::board",
+    "resources/read",
+    {
+      uri: "ui://board/app.html",
+    },
+    { hooks: { gate: "absent", guard: "continue" } }
+  );
+  assert.equal(ungated.result, undefined);
+  assert.match(ungated.error?.message ?? "", /approval-gate did not answer/u);
+  const needs = await rpc("shop", "resources/read", read, {
+    hooks: { gate: "needs_approval", guard: "continue" },
+  });
+  assert.ok((needs.error?.message ?? "").includes(NEEDS_A_PERSON));
+});
+
+test("an MCP server's tool goes through the same checks", async () => {
+  const { result } = await rpc(
+    "mcp::board",
+    "tools/call",
+    { arguments: {}, name: "draw_board" },
+    { hooks: { gate: "deny", guard: "continue" } }
+  );
+  assert.equal(result?.isError, true);
+  assert.match(JSON.stringify(result?.content), /Refused by approval-gate/u);
+});
+
+test("a slow guard eats the request's time: the call is refused and never starts, the gate never asked", async () => {
   calls.length = 0;
-  const answer = await callTool("shop__rename", {
-    hooks: { gate: "hold-deny", guard: "continue" },
+  asked.length = 0;
+  delays.guard = 1500;
+  const answer = await callTool("shop__shout", {
+    callTimeoutSeconds: 1,
+  }).finally(() => {
+    delays.guard = 0;
   });
   assert.equal(answer.isError, true);
   assert.match(
     answer.text,
-    /a person denied shop::rename in approval-gate: not today/u
+    /this request's 1s ran out before the call could start/u
+  );
+  assert.deepEqual(
+    asked.map(({ id }) => id),
+    ["agent-guard::pre-call"]
   );
   assert.deepEqual(calls, []);
 });
 
-test("a held call nobody decides in time is refused, taken off the person's list, and never runs", async () => {
+test("the function gets only the request's time left, not a fresh budget", async () => {
   calls.length = 0;
-  asked.length = 0;
-  const answer = await callTool("shop__rename", {
+  delays.guard = 500;
+  delays.linger = 700;
+  // Given its own second after the guard, it would answer at about 1.2 s.
+  const answer = await callTool("shop__linger", {
     callTimeoutSeconds: 1,
-    hooks: { gate: "hold-never", guard: "continue" },
+  }).finally(() => {
+    delays.guard = 0;
+    delays.linger = 0;
   });
-  assert.equal(answer.isError, true);
-  assert.match(answer.text, /Not approved in time: shop::rename waited 1s/u);
-  assert.deepEqual(calls, []);
-  const gate = Schema.decodeUnknownSync(approvalGate.input)(asked[1]?.payload);
-  assert.deepEqual(asked[2], {
-    id: "approval::resolve",
-    payload: {
-      decision: "deny",
-      function_call_id: gate.call.id,
-      reason:
-        "not approved in time: the MCP host's call through mcp-apps stopped waiting",
-      session_id: gate.session_id,
-    },
-  });
+  assert.equal(answer.isError, true, answer.text);
+  assert.match(answer.text, /shop::linger did not answer \(TIMEOUT\)/u);
 });
 
-test("a release other than approval-gate's event through the door's own observer releases nothing", async () => {
+test("the messages of one batch share the request's deadline", async () => {
   calls.length = 0;
-  // Through the observer, but not from the event: the gate's own function calls it.
-  const answer = await callTool("shop__rename", {
-    callTimeoutSeconds: 1,
-    hooks: { gate: "hold-forged", guard: "continue" },
+  delays.linger = 600;
+  // Four run at once and take 0.6 s; the fifth starts then, with 0.4 s of the second left.
+  const { body } = await post(
+    "shop",
+    Array.from({ length: 5 }, (_, index) => ({
+      id: index + 1,
+      jsonrpc: "2.0",
+      method: "tools/call",
+      params: { arguments: { message: "m" }, name: "shop__linger" },
+    })),
+    { callTimeoutSeconds: 1 }
+  ).finally(() => {
+    delays.linger = 0;
   });
-  assert.equal(answer.isError, true);
-  assert.match(answer.text, /Not approved in time/u);
-  assert.deepEqual(calls, []);
-  // Called directly, not through the observer, it releases nothing either.
-  const direct = await Effect.runPromise(
-    call(approvalResolved, {
-      input: {
-        function_call_id: "c-1",
-        outcome: "allow",
-        session_id: "mcp-apps:s-1",
+  const answers = Schema.decodeUnknownSync(Schema.Array(Answer))(body);
+  assert.deepEqual(
+    answers.map(({ result }) => result?.isError === true),
+    [false, false, false, false, true]
+  );
+});
+
+test("no reason from agent-guard or approval-gate reaches the answer or the wide event", async () => {
+  const cases: readonly Hooks[] = [
+    { gate: "allow", guard: "deny" },
+    { gate: "deny", guard: "continue" },
+    { gate: "needs_approval", guard: "continue" },
+    { gate: "broken", guard: "continue" },
+  ];
+  const runOne = async (hooks: Hooks) => {
+    const events: WideEvent[] = [];
+    // The door's own event: the stand-ins' events are theirs, and say what they like.
+    const doorEvents = () => events.filter((event) => event.door !== undefined);
+    const answer = await callTool("shop__rename", {
+      hooks,
+      onEvent: (event) => {
+        events.push(event);
       },
-    }).pipe(Effect.provide(door()))
+      until: () => doorEvents().length > 0,
+    });
+    return { answer, doorEvents: doorEvents(), hooks };
+  };
+  // One at a time (Effect.all is sequential): evlog's drain is the process's, so test workers
+  // at once would share it.
+  const runs = await Effect.runPromise(
+    Effect.all(
+      cases.map((hooks) => Effect.promise(async () => await runOne(hooks)))
+    )
   );
-  assert.deepEqual(direct, { released: false });
+  for (const { answer, doorEvents, hooks } of runs) {
+    assert.equal(answer.isError, true);
+    assert.ok(!answer.text.includes(MARKER), answer.text);
+    assert.equal(doorEvents.length, 1, JSON.stringify(hooks));
+    assert.ok(
+      !JSON.stringify(doorEvents).includes(MARKER),
+      JSON.stringify(hooks)
+    );
+    assert.match(JSON.stringify(doorEvents), /"refused":"/u);
+  }
 });
 
-test("approval-gate's own event through another observer releases nothing", async () => {
-  calls.length = 0;
-  const answer = await callTool("shop__rename", {
-    callTimeoutSeconds: 1,
-    hooks: { gate: "hold-wrong-observer", guard: "continue" },
-  });
-  assert.equal(answer.isError, true);
-  assert.match(answer.text, /Not approved in time/u);
-  assert.deepEqual(calls, []);
+test("nothing is ever put on a person's pending list: neither approval::gate nor approval::resolve is called", async () => {
+  asked.length = 0;
+  const verdicts = ["allow", "deny", "needs_approval", "maybe"] as const;
+  await Promise.all(
+    verdicts.flatMap((gate) => [
+      callTool("shop__rename", { hooks: { gate, guard: "continue" } }),
+      rpc(
+        "shop",
+        "resources/read",
+        { uri: "ui://shop/greet.html" },
+        {
+          hooks: { gate, guard: "continue" },
+        }
+      ),
+    ])
+  );
+  assert.ok(asked.length > 0);
+  assert.deepEqual(
+    asked.filter(
+      ({ id }) => id === "approval::gate" || id === "approval::resolve"
+    ),
+    []
+  );
 });
 
-test("an approval-gate that fails is not an absent one: a read-only call is refused too", async () => {
-  calls.length = 0;
-  const answer = await callTool("shop__shout", {
-    hooks: { gate: "broken", guard: "continue" },
+test("a function marked to need a person's approval of each call is never offered", async () => {
+  const { result } = await rpc("shop", "tools/list");
+  const names = Schema.decodeUnknownSync(Tools)(result?.tools).map(
+    (tool) => tool.name
+  );
+  assert.ok(!names.includes("shop__pay"));
+  const unknown = await rpc("shop", "tools/call", {
+    arguments: { message: "x" },
+    name: "shop__pay",
   });
-  assert.equal(answer.isError, true);
-  assert.match(answer.text, /approval-gate did not answer/u);
-  assert.deepEqual(calls, []);
+  assert.equal(unknown.error?.code, -32_602);
+  for (const mark of ["spends", "sends", "acts_physically", "administers"]) {
+    const offer = offerOf("pay", [
+      {
+        function_id: "pay::it",
+        metadata: { callers: "any", on_behalf: mark, ui: {} },
+      },
+    ]);
+    assert.equal(offer.tools.size, 0, mark);
+    assert.match(offer.left.join("\n"), /needs a person's approval/u);
+  }
+  const offer = offerOf("pay", [
+    {
+      function_id: "pay::note",
+      metadata: { callers: "any", on_behalf: "nobody_else", ui: {} },
+    },
+  ]);
+  assert.equal(offer.tools.size, 1);
 });
 
 test("a view-only function whose build says nothing of its callers is never offered", () => {
@@ -1197,5 +1353,69 @@ test("a view whose reader is page-only, returns a credential or is private is of
   assert.deepEqual(offer.tools.get("pad__draw")?.view, {
     reader: "pad::ui-read",
     uri: "ui://pad/pad.html",
+  });
+});
+
+test("a view whose reader is not the app's own internal ui-read is offered without the view", () => {
+  const readers = [
+    // Not internal.
+    { function_id: "pad::ui-read", metadata: {} },
+    // Internal, but not the app's own reader.
+    { function_id: "pad::draw-html", metadata: { internal: true } },
+    // The right id, with a mark that needs a person's approval.
+    {
+      function_id: "pad::ui-read",
+      metadata: { internal: true, on_behalf: "sends" },
+    },
+  ];
+  for (const reader of readers) {
+    const offer = offerOf("pad", [padTool(reader.function_id), reader]);
+    assert.equal(
+      offer.tools.get("pad__draw")?.view,
+      undefined,
+      JSON.stringify(reader)
+    );
+  }
+  // Named, but not in the app's listing.
+  const absent = offerOf("pad", [padTool("pad::ui-read")]);
+  assert.equal(absent.tools.get("pad__draw")?.view, undefined);
+});
+
+test("an MCP server's view needs mcp-client's own internal reader of that server", () => {
+  const draw = {
+    function_id: "mcp::board::draw_board",
+    metadata: {
+      mcp: { server: "board", tool: "draw_board" },
+      ui: { resourceUri: "ui://board/app.html" },
+      ui_read: "mcp::board::ui::read",
+    },
+  };
+  const readers = [
+    { internal: true, mcp: { server: "board" } },
+    { internal: true, mcp: { server: "other", views: true } },
+    { mcp: { server: "board", views: true } },
+    { internal: true, mcp: { server: "board", views: "yes" } },
+  ];
+  for (const metadata of readers) {
+    const offer = offerOfServer("board", [
+      draw,
+      { function_id: "mcp::board::ui::read", metadata },
+    ]);
+    assert.equal(
+      offer.tools.get("draw_board")?.view,
+      undefined,
+      JSON.stringify(metadata)
+    );
+  }
+  const offer = offerOfServer("board", [
+    draw,
+    {
+      function_id: "mcp::board::ui::read",
+      metadata: { internal: true, mcp: { server: "board", views: true } },
+    },
+  ]);
+  assert.deepEqual(offer.tools.get("draw_board")?.view, {
+    reader: "mcp::board::ui::read",
+    uri: "ui://board/app.html",
   });
 });

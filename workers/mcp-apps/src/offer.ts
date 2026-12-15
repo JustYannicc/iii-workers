@@ -2,7 +2,7 @@
 // Nothing of another app is ever in it, so a view (which MCP hosts let call only the server that
 // showed it) can reach only its own app.
 import { Option, Predicate, Schema } from "effect";
-import { VISIBILITIES } from "iii-effect";
+import { VISIBILITIES, viewReaderId } from "iii-effect";
 import type { Visibility } from "iii-effect";
 
 import type { ListedFunction } from "./engine.ts";
@@ -61,11 +61,34 @@ const visibilityOf = (
   return strange ? undefined : VISIBILITIES.filter((who) => named.has(who));
 };
 
+/** A metadata field that is text; none otherwise. */
+const decodeText = Schema.decodeUnknownOption(Schema.String);
+
+/**
+ * The `on_behalf` marks of a function that runs only on a person's approval of exactly that call,
+ * carried by the agent harness as a receipt (`administers` never runs for an agent at all). The
+ * door cannot ask a person, so it never offers one.
+ */
+export const RECEIPT_MARKS: ReadonlySet<string> = new Set([
+  "spends",
+  "sends",
+  "acts_physically",
+  "administers",
+]);
+
+/** Whether a listed function carries one of those marks. */
+const needsReceipt = (entry: ListedFunction) =>
+  Option.match(decodeText(entry.metadata?.on_behalf), {
+    onNone: () => false,
+    onSome: (mark) => RECEIPT_MARKS.has(mark),
+  });
+
 /**
  * Why a function with `ui` is never a tool here, whatever its `visibility`: every call through
  * the door is an agent's (a view's call reaches it as the model's would), so a function only its
- * worker and console page may call, one whose answer is a credential, and plumbing stay out. A
- * view's reader is internal too; `resources/read` calls it, never `tools/call`.
+ * worker and console page may call, one whose answer is a credential, one that needs a person's
+ * approval of the call, and plumbing stay out. A view's reader is internal too; `resources/read`
+ * calls it, never `tools/call`.
  */
 export const neverOffered = (entry: ListedFunction): string | undefined => {
   const metadata = entry.metadata ?? {};
@@ -74,6 +97,9 @@ export const neverOffered = (entry: ListedFunction): string | undefined => {
   }
   if (metadata.returns_credential !== undefined) {
     return "its answer carries a credential (returns_credential)";
+  }
+  if (needsReceipt(entry)) {
+    return "its on_behalf mark needs a person's approval of each call, which only the agent harness carries";
   }
   if (entry.private === true) {
     return "private";
@@ -86,21 +112,32 @@ export const neverOffered = (entry: ListedFunction): string | undefined => {
 };
 
 /**
- * Whether a view's reader may be called for `resources/read`: one of the app's own functions,
- * internal as readers are, and none of the marks that keep a function from the door.
+ * Whether `reader` may hand out `app`'s views for `resources/read`: exactly the app's own
+ * `<app>::ui-read`, in its listing, internal as `serve` registers it, and none of the marks that
+ * keep a function from the door.
  */
-const readerAllowed = (entry: ListedFunction | undefined): boolean => {
-  if (entry === undefined || entry.private === true) {
+const readerAllowed = (
+  app: string,
+  reader: string,
+  byId: ReadonlyMap<string, ListedFunction>
+): boolean => {
+  const entry = byId.get(reader);
+  if (
+    reader !== viewReaderId(app) ||
+    entry === undefined ||
+    entry.private === true
+  ) {
     return false;
   }
   const metadata = entry.metadata ?? {};
+  const { internal: plumbing } = metadata;
   return (
-    metadata.callers !== "app" && metadata.returns_credential === undefined
+    plumbing === true &&
+    metadata.callers !== "app" &&
+    metadata.returns_credential === undefined &&
+    !needsReceipt(entry)
   );
 };
-
-/** A metadata field that is text; none otherwise. */
-const decodeText = Schema.decodeUnknownOption(Schema.String);
 
 /**
  * A view-only function that says nothing of its callers is a worker built before `callers`
@@ -117,9 +154,9 @@ const tooOldToSay = (
     : undefined;
 
 /**
- * The view of a tool: its address must be this app's own, read by a function of this app that
- * is neither page-only, credential-returning nor private. Nothing when it names no view; why not,
- * as text, when it names one that is not so.
+ * The view of a tool: its address must be this app's own, read by the app's own internal
+ * `<app>::ui-read`. Nothing when it names no view; why not, as text, when it names one that is
+ * not so.
  */
 const viewOf = (
   app: string,
@@ -133,15 +170,16 @@ const viewOf = (
   return uri.startsWith(`ui://${app}/`) &&
     VIEW_FILE.test(uri.slice(`ui://${app}/`.length)) &&
     reader !== undefined &&
-    readerAllowed(byId.get(reader))
+    readerAllowed(app, reader, byId)
     ? { reader, uri }
-    : `its view ${uri} is not ui://${app}/<name>.html with a ui_read function of ${app} that is neither page-only, credential-returning nor private; offered without it`;
+    : `its view ${uri} is not ui://${app}/<name>.html read by ${viewReaderId(app)}, internal and none of page-only, credential-returning, private or needing a person's approval; offered without it`;
 };
 
 /**
  * The tools of `app`, from `functions`, its functions as the engine lists them (internal ones
  * included, so its view reader is known). A function is offered when its metadata has `ui`, and
- * it is neither `callers: "app"`, `returns_credential`, private nor internal. A view may call
+ * it is neither `callers: "app"`, `returns_credential`, a receipt `on_behalf`, private nor
+ * internal. A view may call
  * only the read-only and the view-only ones (decided 7 December 2026, until rules decide per
  * call): any other function open to both is offered to the model alone, which MCP hosts that
  * follow the standard then refuse to a view.
