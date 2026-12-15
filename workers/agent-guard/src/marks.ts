@@ -27,6 +27,7 @@ export type Mark =
 // names `tool` and carries the server's `annotations`; mcp-client's own reads of a server name
 // `resource`, `instructions` or `views` (its view reader, `mcp::<server>::ui::read`) instead.
 const McpMetadataSchema = Schema.Struct({
+  internal: Schema.optionalKey(Schema.Unknown),
   mcp: Schema.Struct({
     annotations: Schema.optionalKey(
       Schema.Struct({ readOnlyHint: Schema.optionalKey(Schema.Unknown) })
@@ -50,13 +51,14 @@ export const decodeMcpMetadata = Schema.decodeUnknownOption(McpMetadataSchema);
  * (its resources, its instructions, its views) are mcp-client's, and read whatever the server says.
  */
 export const markOf = (
+  functionId: string,
   decoded: Option.Option<McpMetadata>,
   trusted: readonly string[]
 ): Mark => {
   if (Option.isNone(decoded)) {
     return { kind: "unknown", why: "it carries no MCP server's marks" };
   }
-  const { mcp } = decoded.value;
+  const { internal, mcp } = decoded.value;
   if (mcp.tool !== undefined) {
     if (mcp.server === undefined || !trusted.includes(mcp.server)) {
       return {
@@ -72,10 +74,21 @@ export const markOf = (
         };
   }
   if (mcp.views === true) {
-    return {
-      kind: "read-only",
-      why: "mcp-client hands out the server's views with it",
-    };
+    // Only mcp-client's own reader of the server's views: its id, internal, as mcp-client
+    // registers it. Another function claiming the mark is not believed.
+    const reader =
+      mcp.server !== undefined &&
+      internal === true &&
+      functionId === `mcp::${mcp.server}::ui::read`;
+    return reader
+      ? {
+          kind: "read-only",
+          why: "mcp-client hands out the server's views with it",
+        }
+      : {
+          kind: "unknown",
+          why: "it claims to read a server's views but is not mcp-client's internal mcp::<server>::ui::read",
+        };
   }
   if (mcp.resource !== undefined || mcp.instructions !== undefined) {
     const what = mcp.resource === undefined ? "instructions" : "resources";
@@ -123,7 +136,7 @@ export const markOfFunction = (
           why: `the engine described it in ${answered}, not ${namespace}`,
         };
       }
-      return markOf(decodeMcpMetadata(info.metadata), trusted);
+      return markOf(functionId, decodeMcpMetadata(info.metadata), trusted);
     }),
     Effect.orElseSucceed((): Mark => ({
       kind: "unknown",

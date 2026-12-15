@@ -12,7 +12,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Request timeout (seconds)",
         description:
-          "How long one request to the door may take, in seconds, from when it arrives: agent-guard, approval-gate and the call itself, for every message of a batch. A call that would start with no time left is refused and never starts. Keep it below the http worker's own request limit (30 s by default), so nothing runs after the MCP host stopped waiting.",
+          "How long one request to the door may take, in seconds, from when it arrives: agent-guard, approval-gate and the call itself, for every message of a batch. A call that would start with no time left is refused and never starts. Keep it below the http worker's own request limit (30 s by default), so no call starts after the MCP host stopped waiting. A call that started and ran out of time is only no longer waited for: it may still finish, so a write the host saw time out may have happened.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(25))),
     hookTimeoutSeconds: Schema.Int.check(

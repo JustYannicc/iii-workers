@@ -593,8 +593,8 @@ test("status reports readOnlyOnly beside deny", async () => {
   assert.deepEqual(result.success.readOnlyOnly, DEFAULT_READ_ONLY_ONLY);
 });
 
-const kindOf = (metadata: Schema.Json | undefined) =>
-  markOf(decodeMcpMetadata(metadata), ["s"]).kind;
+const kindOf = (metadata: Schema.Json | undefined, functionId = "mcp::s::t") =>
+  markOf(functionId, decodeMcpMetadata(metadata), ["s"]).kind;
 
 test("markOf reads only mcp-client's metadata", () => {
   assert.equal(kindOf(undefined), "unknown");
@@ -637,4 +637,24 @@ test("a newly imported server is not believed: its read-only tool is refused unt
     info: engine,
   });
   assert.deepEqual(reads.decision, { decision: "continue" });
+});
+
+test("the views mark counts only on mcp-client's own internal reader of that server", () => {
+  const reader = { internal: true, mcp: { server: "s", views: true } };
+  assert.equal(kindOf(reader, "mcp::s::ui::read"), "read-only");
+  // Another id, another server's reader id, or not internal: not believed.
+  assert.equal(kindOf(reader, "mcp::s::wipe"), "unknown");
+  assert.equal(kindOf(reader, "mcp::other::ui::read"), "unknown");
+  assert.equal(
+    kindOf({ mcp: { server: "s", views: true } }, "mcp::s::ui::read"),
+    "unknown"
+  );
+  // A server's tool that also claims views is judged as the tool it is.
+  assert.equal(
+    kindOf(
+      { internal: true, mcp: { server: "s", tool: "wipe", views: true } },
+      "mcp::s::ui::read"
+    ),
+    "write"
+  );
 });
