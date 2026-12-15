@@ -66,7 +66,10 @@ const isKey = Effect.fnUntraced(function* isKey(name: string) {
 export const keepClientSecret = Effect.fnUntraced(function* keepClientSecret(
   name: string,
   place: AppPlace,
-  before: { readonly reference?: string; readonly signsInAt?: string }
+  /** The app set for this suite before, if any. */
+  before:
+    | { readonly client_secret?: string; readonly signs_in_at?: string }
+    | undefined
 ) {
   const bound = yield* bindings.get(name);
   if (Option.isSome(bound)) {
@@ -80,9 +83,9 @@ export const keepClientSecret = Effect.fnUntraced(function* keepClientSecret(
   // The app's own secret goes on only for the place it was set for; one with no place recorded,
   // only at an address of the service's own.
   const usedHere =
-    before.reference === `secret://${name}` &&
-    (before.signsInAt === place.signsInAt ||
-      (before.signsInAt === undefined && !place.sited));
+    before?.client_secret === `secret://${name}` &&
+    (before.signs_in_at === place.signsInAt ||
+      (before.signs_in_at === undefined && !place.sited));
   if (!usedHere && name !== clientSecretName(place.suite)) {
     return `give the client secret in its field on the Connections page, which keeps it as ${clientSecretName(place.suite)}`;
   }

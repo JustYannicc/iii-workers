@@ -370,16 +370,12 @@ const classify = (error: unknown): OAuthRejected | OAuthUnavailable => {
     });
   }
   // Its kind and status only: an exception's message may hold what the answer held.
-  return new OAuthUnavailable({ reason: failureKind(error) });
-};
-
-/** What kind of failure a sign-in step met, in connect's words and a code-like name. */
-const failureKind = (error: unknown): string => {
   const named = Predicate.hasProperty(error, "code") ? error.code : undefined;
   const fallback = error instanceof Error ? error.name : undefined;
-  const code = codeOf(typeof named === "string" ? named : fallback);
-  const status = refusedStatus(error);
-  return `the sign-in could not be finished (${code}${status === undefined ? "" : `, ${statusSaid(status)}`})`;
+  const kind = codeOf(typeof named === "string" ? named : fallback);
+  return new OAuthUnavailable({
+    reason: `the sign-in could not be finished (${kind}${status === undefined ? "" : `, ${statusSaid(status)}`})`,
+  });
 };
 
 const ask = <A>(run: (signal: AbortSignal) => Promise<A>) =>

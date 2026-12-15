@@ -784,7 +784,6 @@ export const setClientLive = implement(setClient, (input) =>
         });
       }
       // The secret is bound to this app and where it signs in, before anything can read it.
-      const before = Option.getOrUndefined(yield* operatorClients.get(suite));
       const why = yield* keepClientSecret(
         name,
         {
@@ -792,14 +791,7 @@ export const setClientLive = implement(setClient, (input) =>
           sited: service.site !== undefined,
           suite,
         },
-        {
-          ...(before?.client_secret === undefined
-            ? {}
-            : { reference: before.client_secret }),
-          ...(before?.signs_in_at === undefined
-            ? {}
-            : { signsInAt: before.signs_in_at }),
-        }
+        Option.getOrUndefined(yield* operatorClients.get(suite))
       );
       if (why !== undefined) {
         return yield* new ServiceRejected({ reason: why });
