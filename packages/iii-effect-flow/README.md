@@ -373,6 +373,15 @@ export const BriefingLive = job.layer.pipe(Layer.provideMerge(briefing.layer));
 
 `context` carries `key`, `visit` (one more on every move), `attempt`, and `idempotencyKey`: `<id>/<key>/<stage>/<visit>`, the same on every try of one visit and different on the next visit to the same stage. Pass it to every outside write that takes one.
 
+### What a work stage's code must be
+
+A lease keeps two copies of a flow from running the same try at once **while both processes keep running**: a try that cannot renew stops itself a third of `leaseFor` before another copy may take its lease. A process that does not run for longer than that third (a busy event loop, a long garbage collection, a suspended machine, a wall clock stepped forward) cannot stop itself in time, and another copy may start the same try while the stalled one still runs. No lease can prevent that; two things make it harmless:
+
+- **The flow's own record is fenced.** Every write to it is a compare-and-set of the whole record through the state worker, and a stalled try's record no longer matches once another copy holds the lease, so its result, its move and its lease are refused.
+- **What the code does outside the record is not fenced by the flow,** so make it safe to run twice. Pass `context.idempotencyKey` to every call that takes one, so a second run of the same try takes effect once. Or have the callee refuse a write older than one it has seen, using `context.visit` and `context.attempt` as the fencing token: both only grow for a record, and a try that takes over a lease has a higher `attempt` than the one it replaced. A call that is neither may happen twice.
+
+Lease times are each worker's wall clock (`Clock.currentTimeMillis`), compared across processes and machines, so the copies' clocks must agree to well within a third of `leaseFor`; a clock that is off or steps by more than that acts like a stall of that length.
+
 ## Questions to a person
 
 iii has no stock place where a question from a worker waits for a person. `approval-gate`'s pending list holds only calls the harness held for an agent (each has a session, a turn and a call), a worker cannot add to it, and its answer is allow or deny, not one of several options or typed text. So a flow with ask stages names how a question reaches the person: `askWith: (question) => Effect`, given `{ key, title, body?, options, answerWith }`. Point it at what the deployment has (a chat bridge such as the stock `slack` or `telegram-bot` workers, mail, a page of your own), and have the answer call `answerWith` (`<id>::answer`) with `{ key, choice, text? }`. A question is handed over again with the same `key` after a crash: what reaches the person should keep one per key. `defineFlow` refuses ask stages without `askWith`.
