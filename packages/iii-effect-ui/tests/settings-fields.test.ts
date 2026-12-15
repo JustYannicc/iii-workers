@@ -12,6 +12,8 @@ import {
   pointer,
   referenceState,
   requiresReference,
+  readOnlyValue,
+  sectionsOf,
   without,
 } from "../src/settings-fields.ts";
 
@@ -86,4 +88,27 @@ test("only entries that need a credential to be created require host setup", () 
   assert.equal(requiresReference({ anyOf: [group, { type: "string" }] }), true);
   assert.equal(requiresReference({ type: "array", items: group }), false);
   assert.equal(isReference(group), false);
+});
+
+test("sections preserve order, include ungrouped settings and never duplicate controls", () => {
+  const schema = { properties: { a: {}, b: {}, c: {}, d: {} } };
+  assert.deepEqual(sectionsOf(schema), []);
+  assert.deepEqual(
+    sectionsOf({
+      ...schema,
+      "x-sections": [
+        { title: "First", fields: ["c", "a", "missing"] },
+        { title: "Second", fields: ["c", "b"] },
+        { title: "", fields: ["d"] },
+      ],
+    }),
+    [
+      { title: "First", keys: ["c", "a"] },
+      { title: "Second", keys: ["b"] },
+      { title: "Other settings", keys: ["d"] },
+    ]
+  );
+  assert.equal(readOnlyValue(false), "Off");
+  assert.equal(readOnlyValue(0), "0");
+  assert.equal(readOnlyValue(""), "Not set");
 });

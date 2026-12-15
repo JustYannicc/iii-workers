@@ -171,3 +171,35 @@ export const missingLabels = (schema: Document | null, value: JsonValue) => {
     }
   );
 };
+
+/** Use the declared order once, keeping new or ungrouped fields accessible. */
+export const sectionsOf = (schema: Document) => {
+  const sections = schema["x-sections"];
+  if (!Array.isArray(sections)) {
+    return [];
+  }
+  const properties = node(schema.properties);
+  const remaining = new Set(Object.keys(properties));
+  const result = sections.flatMap((item) => {
+    const section = node(item);
+    const title = words(section.title).trim();
+    if (!title) {
+      return [];
+    }
+    const keys = choices(section.fields).filter((key) => remaining.delete(key));
+    return keys.length ? [{ title, keys }] : [];
+  });
+  if (remaining.size > 0 && result.length > 0) {
+    result.push({ title: "Other settings", keys: [...remaining] });
+  }
+  return result;
+};
+
+export const readOnlyValue = (value: JsonValue | undefined) => {
+  if (isBoolean(value)) {
+    return value ? "On" : "Off";
+  }
+  return isNumber(value) || (isString(value) && value !== "")
+    ? String(value)
+    : "Not set";
+};
