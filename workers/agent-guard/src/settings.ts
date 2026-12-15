@@ -22,6 +22,17 @@ export const DEFAULT_DENY: readonly string[] = defaultDeny.map(
  */
 export const DEFAULT_READ_ONLY_ONLY: readonly string[] = ["mcp::*"];
 
+/**
+ * judge::evaluate: one call is one model request over the state it is given (a typical judgment is
+ * about a hundred tokens in and ten out; the hub allows up to 8 MiB and five minutes), paid from the
+ * operator's model accounts. A person who has agents use TypeSafe for every bounded judgment makes
+ * dozens an hour on a busy day, a few hundred at most; 20 a minute and 500 a day leave that alone and
+ * stop a loop within a minute.
+ */
+export const DEFAULT_RATE_LIMITS = [
+  { functions: "judge::evaluate", perDay: 500, perMinute: 20 },
+] as const;
+
 const ids = (title: string, description: string) =>
   Schema.Array(Schema.String)
     .annotate({ description, title })
@@ -56,6 +67,35 @@ export const settings = defineSettings({
       .pipe(
         Schema.withDecodingDefaultKey(Effect.succeed<readonly string[]>([]))
       ),
+    rateLimits: Schema.Array(
+      Schema.Struct({
+        functions: Schema.String.annotate({
+          title: "Functions",
+          description:
+            "A function id, or a glob like deny's (* is any run of characters; namespace/pattern for one namespace). The first entry that matches a call is its limit.",
+        }),
+        perMinute: Schema.optionalKey(
+          Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+            title: "Calls a minute",
+            description:
+              "How many calls agents may make in one minute (UTC), counted on this engine. Leave out for no limit a minute.",
+          })
+        ),
+        perDay: Schema.optionalKey(
+          Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+            title: "Calls a day",
+            description:
+              "How many calls agents may make in one day, from 00:00 UTC, counted on this engine and kept across restarts. Leave out for no limit a day.",
+          })
+        ),
+      })
+    )
+      .annotate({
+        title: "Limits on agents' calls",
+        description:
+          "How often agents may call a function, a minute and a day, on this engine. A call counts when the guard lets it through, whether or not it then succeeds; a refused one does not. Past a limit the call is refused with which limit and when it resets. If the count cannot be read, the call is refused. A function no entry names has no limit.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_RATE_LIMITS))),
     mode: Schema.Literals(["list", "default_deny"])
       .annotate({
         title: "Mode",

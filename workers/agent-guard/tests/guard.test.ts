@@ -7,6 +7,7 @@ import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
+import { store } from "../src/classes.ts";
 import { preCall, status } from "../src/contracts.ts";
 import type { Choice, Registry } from "../src/decide.ts";
 import { firstMatch, matchesGlob } from "../src/globs.ts";
@@ -108,6 +109,7 @@ const run = async <A, E>(
     ),
     Layer.provide(
       settings.of({
+        rateLimits: [],
         asks: [],
         deny,
         mode: "list",
@@ -117,6 +119,7 @@ const run = async <A, E>(
         reviewedWorkers: [],
       })
     ),
+    Layer.provide(store),
     Layer.provideMerge(
       testLayer({
         name: manifest.name,
