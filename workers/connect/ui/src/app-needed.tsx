@@ -1,0 +1,163 @@
+// The OAuth app a suite's instance has not been given, given on the page: where to register it,
+// and its form. The client secret is pasted into a masked field, read from it once when the form is
+// sent and handed to connect, which keeps it. No React state ever holds it: the field is a native
+// input nothing controls, blanked as it is read, whatever the form does next, and blanked again
+// when the form goes. The console's Button and Input come in as `controls`, so this module imports
+// nothing of the console at run time and renders as it is in a test.
+import type { Button, Input } from "@iii-dev/console-ui";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import type { SubmitEvent } from "react";
+
+import { GetIt } from "./get-it.tsx";
+import type { Mutable, SuiteRow } from "./suites.ts";
+
+/** What the app form takes, the client secret as pasted. */
+export interface AppInput {
+  readonly clientId: string;
+  readonly secret?: string;
+  readonly site?: string;
+}
+
+/** The console's controls the form is drawn with. */
+export interface AppControls {
+  readonly Button: typeof Button;
+  readonly Input: typeof Input;
+}
+
+/** What a suite still needs for its app: where it sends people back, and the site when apps are per site. */
+type AppNeeds = NonNullable<SuiteRow["needsApp"]>;
+
+/** Why the app form cannot be saved as it is, if it cannot. */
+const whyNotApp = (clientId: string, site: string | undefined) => {
+  if (clientId === "") {
+    return "Give the app's client ID.";
+  }
+  return site === "" ? "Give the site the app was registered at." : null;
+};
+
+/** What the secret field holds, read once: the field is blank when this returns. */
+const takeSecret = (field: HTMLInputElement | null) => {
+  if (field === null) {
+    return "";
+  }
+  const { value } = field;
+  field.value = "";
+  return value;
+};
+
+const AppForm = ({
+  name,
+  needs,
+  controls: { Button: SaveButton, Input: TextInput },
+  onSave,
+}: {
+  name: string;
+  needs: AppNeeds;
+  controls: AppControls;
+  onSave: (given: AppInput) => void;
+}) => {
+  const [clientId, setClientId] = useState("");
+  const [site, setSite] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const secretField = useRef<HTMLInputElement>(null);
+  const id = useId();
+  // The form goes when the app is set, here or in another tab, or the page closes: what was
+  // pasted and never sent goes with it.
+  useLayoutEffect(() => {
+    const field = secretField.current;
+    return () => {
+      takeSecret(field);
+    };
+  }, []);
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const secret = takeSecret(secretField.current);
+    const given = needs.site === undefined ? undefined : site.trim();
+    const why = whyNotApp(clientId.trim(), given);
+    if (why !== null) {
+      setProblem(
+        secret === "" ? why : `${why} Then paste the client secret again.`
+      );
+      return;
+    }
+    setProblem(null);
+    const app: Mutable<AppInput> = { clientId: clientId.trim() };
+    if (secret !== "") {
+      app.secret = secret;
+    }
+    if (given !== undefined) {
+      app.site = given;
+    }
+    onSave(app);
+    setClientId("");
+  };
+  return (
+    <form className="connect-ui-give" onSubmit={submit}>
+      <p className="connect-ui-give-why">
+        Nobody can connect {name} until this instance has its OAuth app.
+        Register one at {name} with this redirect address, then give its client
+        ID and secret here.
+      </p>
+      <GetIt from={needs.from} what="the app" />
+      <code className="connect-ui-redirect">{needs.redirect}</code>
+      <label className="connect-ui-label" htmlFor={`${id}-client`}>
+        Client ID
+      </label>
+      <TextInput
+        id={`${id}-client`}
+        onChange={setClientId}
+        placeholder="The app's client ID"
+        value={clientId}
+      />
+      {needs.site !== undefined && (
+        <>
+          <label className="connect-ui-label" htmlFor={`${id}-site`}>
+            {needs.site}
+          </label>
+          <TextInput id={`${id}-site`} onChange={setSite} value={site} />
+        </>
+      )}
+      <label className="connect-ui-label" htmlFor={`${id}-secret`}>
+        Client secret
+      </label>
+      {/* Native and uncontrolled: the console's Input keeps its value in React state. */}
+      <input
+        autoComplete="off"
+        className="connect-ui-secret"
+        id={`${id}-secret`}
+        ref={secretField}
+        spellCheck={false}
+        type="password"
+      />
+      <div className="connect-ui-add-row">
+        <SaveButton size="sm" type="submit" variant="primary">
+          Save the app
+        </SaveButton>
+      </div>
+      {problem !== null && (
+        <p className="connect-ui-error" role="alert">
+          {problem}
+        </p>
+      )}
+    </form>
+  );
+};
+
+/** A suite nobody can sign in to until the instance has its OAuth app; nothing once it has one. */
+export const AppNeeded = ({
+  suite,
+  controls,
+  onSave,
+}: {
+  suite: SuiteRow;
+  controls: AppControls;
+  onSave: (given: AppInput) => void;
+}) =>
+  suite.needsApp === undefined ? null : (
+    <AppForm
+      controls={controls}
+      name={suite.name}
+      needs={suite.needsApp}
+      onSave={onSave}
+    />
+  );

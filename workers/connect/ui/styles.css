@@ -183,6 +183,31 @@
 [data-iii-ui="connect"] .connect-ui-give > input {
   width: min(100%, 360px);
 }
+/* The client secret's field is a native input, so no component keeps what is pasted; it is drawn
+   as the console's own Input draws (its shadcn input, the console's control height). */
+[data-iii-ui="connect"] .connect-ui-secret {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--color-control-edge);
+  border-radius: var(--radius-field);
+  background: light-dark(
+    transparent,
+    color-mix(in oklab, var(--color-control-edge) 30%, transparent)
+  );
+  color: inherit;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  outline: none;
+  transition-property: color, background-color, border-color;
+  transition-duration: var(--motion-duration-fast);
+}
+[data-iii-ui="connect"] .connect-ui-secret:focus-visible {
+  border-color: var(--color-ring);
+  outline: 3px solid color-mix(in oklab, var(--color-ring) 20%, transparent);
+  outline-offset: 0;
+}
 [data-iii-ui="connect"] .connect-ui-give-why {
   margin: 0 0 4px;
   font-size: 13px;
@@ -271,5 +296,10 @@
 @container (max-width: 720px) {
   [data-iii-ui="connect"] .connect-ui-content {
     padding: 16px 16px 40px;
+  }
+  /* The console's Input on a phone: its touch height, and 16px text so the field does not zoom. */
+  [data-iii-ui="connect"] .connect-ui-secret {
+    height: 48px;
+    font-size: var(--text-base);
   }
 }

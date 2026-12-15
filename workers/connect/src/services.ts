@@ -21,7 +21,7 @@ import {
 } from "./accounts.ts";
 import { isNearName, safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
-import { clientSecretName, keepClientSecret } from "./client-secrets.ts";
+import { keepClientSecret } from "./client-secrets.ts";
 import { whyNotConnecting } from "./connecting.ts";
 import {
   isOAuth,
@@ -37,7 +37,13 @@ import type { KeyField, Service } from "./contracts.ts";
 import { classOf, groupsIn } from "./discovered-bounds.ts";
 import { whyNotInputs } from "./inputs.ts";
 import { whyNotKept } from "./kept-declared.ts";
-import { bindClientSecret, bindings } from "./key-bindings-store.ts";
+import {
+  forgetUnnamed,
+  keptName,
+  sweepKept,
+  whileSaving,
+} from "./kept-client-secrets.ts";
+import { bindClientSecret } from "./key-bindings-store.ts";
 import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
 import { Operator } from "./operator.ts";
@@ -787,9 +793,10 @@ const appAt = Effect.fnUntraced(function* appAt(input: {
 
 /**
  * Sets a suite's OAuth app, its client secret named by reference, binding that reference to the
- * app and where it signs in before anything can read it.
+ * app and where it signs in before anything can read it. The app record is one write: once it
+ * lands, the app is set.
  */
-const installApp = Effect.fnUntraced(function* installApp(
+const commitApp = Effect.fnUntraced(function* commitApp(
   app: Effect.Success<ReturnType<typeof appAt>>,
   clientId: string,
   clientSecret: string | undefined
@@ -821,6 +828,10 @@ const installApp = Effect.fnUntraced(function* installApp(
     ...(clientSecret === undefined ? {} : { client_secret: clientSecret }),
     signs_in_at: signsInAt(service.auth),
   });
+});
+
+/** What the Accounts page shows of a suite's app. */
+const answerFor = Effect.fnUntraced(function* answerFor(suite: string) {
   const state = (yield* clientStates()).find(
     (client) => client.suite === suite
   );
@@ -835,9 +846,26 @@ export const setClientLive = implement(setClient, (input) =>
     const log = yield* EvlogLogger;
     const app = yield* appAt(input);
     log.set({ connect: { suite: app.suite } });
-    return yield* installApp(app, input.client_id, input.client_secret);
+    yield* commitApp(app, input.client_id, input.client_secret);
+    return yield* answerFor(app.suite);
   })
 );
+
+/** What the page is told of an app just set when its state cannot be read back. */
+const setAnswer = Effect.fnUntraced(function* setAnswer(
+  { service, suite }: Effect.Success<ReturnType<typeof appAt>>,
+  clientId: string
+) {
+  const answer: typeof keepClientSecretFn.output.Type = {
+    client_id: clientId,
+    name: suiteName(service),
+    redirect_uri: `${yield* publicUrl}/connect/callback`,
+    services: [service.id],
+    state: "set",
+    suite,
+  };
+  return answer;
+});
 
 const NOT_KEPT = "The client secret could not be kept. Try again in a moment.";
 
@@ -846,32 +874,39 @@ export const keepClientSecretLive = implement(keepClientSecretFn, (input) =>
     const log = yield* EvlogLogger;
     const app = yield* appAt(input);
     log.set({ connect: { suite: app.suite } });
-    // A name of its own each time, bound to this app and where it signs in before it holds
-    // anything: no other app, address or key ever reads it.
-    const name = `${clientSecretName(app.suite)}_${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-    if (
-      !(yield* bindClientSecret(name, app.suite, signsInAt(app.service.auth)))
-    ) {
-      return yield* new ServiceRejected({ reason: NOT_KEPT });
-    }
-    const store = yield* TokenStore;
-    // Stored and installed in one step: when either half fails, or the call is cut short, what
-    // was stored and its binding go, so no secret is left that no app names.
-    // The binding goes only once the secret has: a secret left behind stays bound to this app.
-    const forget = store.remove(name).pipe(
-      Effect.andThen(bindings.remove(name)),
-      Effect.catchCause(() =>
-        Effect.logWarning("a client secret connect kept could not be removed")
-      )
-    );
-    return yield* Effect.gen(function* keepAndInstall() {
-      const written = yield* store
-        .write(name, Redacted.make(input.secret), Option.none())
-        .pipe(Effect.orElseSucceed(() => false));
-      if (!written) {
+    const name = keptName(app.suite);
+    // A sweep leaves the secret alone while this call makes it; once the app names it, it is the
+    // app's, and once another save's app replaces this one, it is the sweep's.
+    yield* Effect.gen(function* untilCommitted() {
+      // Bound to this app and where it signs in before it holds anything: no other app, address
+      // or key ever reads it. A name already taken is somebody else's, and nothing is made.
+      if (
+        !(yield* bindClientSecret(name, app.suite, signsInAt(app.service.auth)))
+      ) {
         return yield* new ServiceRejected({ reason: NOT_KEPT });
       }
-      return yield* installApp(app, input.client_id, `secret://${name}`);
-    }).pipe(Effect.onError(() => forget));
+      // Until the app record names it, anything that fails or cuts the call short takes back what
+      // this call made, and the app set before stays exactly as it was.
+      yield* Effect.gen(function* storeAndCommit() {
+        const written = yield* (yield* TokenStore)
+          .write(name, Redacted.make(input.secret), Option.none())
+          .pipe(Effect.orElseSucceed(() => false));
+        if (!written) {
+          return yield* new ServiceRejected({ reason: NOT_KEPT });
+        }
+        // The commit point: one write of the app record naming it.
+        yield* commitApp(app, input.client_id, `secret://${name}`);
+      }).pipe(Effect.onError(() => forgetUnnamed(app.suite, name)));
+    }).pipe(whileSaving(name));
+    // Past it nothing takes the new secret back. The one it displaced goes in the sweep, and an
+    // answer that cannot be read says the app is set all the same.
+    yield* sweepKept;
+    return yield* answerFor(app.suite).pipe(
+      Effect.catchCause(() =>
+        Effect.logWarning("the app was set; its state could not be read").pipe(
+          Effect.andThen(setAnswer(app, input.client_id))
+        )
+      )
+    );
   })
 );

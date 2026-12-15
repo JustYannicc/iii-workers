@@ -13,8 +13,10 @@ import { ExternalLink, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
-import { AppNeeded, InputForm, KeyForm } from "./give.tsx";
-import type { AppInput, InputValue, KeyInput, SecretField } from "./give.tsx";
+import { AppNeeded } from "./app-needed.tsx";
+import type { AppControls, AppInput } from "./app-needed.tsx";
+import { InputForm, KeyForm } from "./give.tsx";
+import type { InputValue, KeyInput, SecretField } from "./give.tsx";
 import { ImportAccount } from "./import-account.tsx";
 import { AccountMenu } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
@@ -22,6 +24,9 @@ import { tidyName } from "./suites.ts";
 import type { AccountRow, Action, InputRow, SuiteRow } from "./suites.ts";
 
 export type Start = (suite: SuiteRow, action: Action) => void;
+
+/** The console's controls the app form is drawn with. */
+const APP_CONTROLS: AppControls = { Button, Input };
 
 /** What the page does with what a suite still needs, given on the page. */
 export interface Give {
@@ -507,6 +512,7 @@ export const SuiteView = ({
       <Card>
         {suite.notYet === undefined && (
           <AppNeeded
+            controls={APP_CONTROLS}
             onSave={(app) => {
               give.saveApp(suite, app);
             }}
