@@ -8,6 +8,7 @@ import { waitFor } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { services } from "../src/accounts.ts";
+import type { Kept } from "../src/answer-kept.ts";
 import type { Discovered, Service, Withheld } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { PinSignIns } from "../src/pin-sign-in.ts";
@@ -34,6 +35,28 @@ const DISCOVERED: Discovered = {
   token: "/accessToken",
   uri: "/uri",
   uris: "/connections",
+  answers: [
+    {
+      keeps: {
+        list: { fields: { clientIdentifier: "string", name: "string" } },
+      },
+      path: "/api/v2/devices",
+    },
+    {
+      keeps: {
+        fields: {
+          blanked: "string",
+          empty: "string",
+          next: "string",
+          note: "string",
+          notes: { list: "string" },
+          thumb: "string",
+          value: "string",
+        },
+      },
+      path: "/api/v2/note",
+    },
+  ],
 };
 
 /** The stand-in plex.tv's account, its servers declared, signed in by code. */
@@ -146,6 +169,9 @@ test("two requests at once, with nothing kept, read the list once", async () => 
 /** A server's token the list did not hold when it was read. */
 const ADDED_TOKEN = "stand-in-added-server-0123456789";
 
+/** A server's token with no credential's word in it, so only where it is written gives it away. */
+const PLAIN_TOKEN = "plainvalue0123456789abcdef";
+
 /** The older list of the account's servers, asked for as a worker would. */
 /** The same servers as JSON at another path, asked for as a worker would. */
 const devicesList = requestLive.handler({
@@ -154,11 +180,26 @@ const devicesList = requestLive.handler({
   service: "plex-tv",
 });
 
+/** Whatever the test answers, at a path whose string fields are declared. */
+const noteRead = requestLive.handler({
+  method: "GET",
+  path: "/api/v2/note",
+  service: "plex-tv",
+});
+
 const olderList = requestLive.handler({
   method: "GET",
   path: "/api/resources",
   service: "plex-tv",
 });
+
+/** That a value reached the caller in no form: neither in an answer handed back nor a failure. */
+const reachedNobody = (exit: Exit.Exit<unknown, unknown>, value: string) => {
+  assert.equal(String(exit).includes(value), false);
+  if (Exit.isSuccess(exit)) {
+    assert.equal(JSON.stringify(exit.value).includes(value), false);
+  }
+};
 
 /** How often the declared list was read. */
 const listReads = (stand: { readonly seen: readonly { what: string }[] }) =>
@@ -196,13 +237,13 @@ test("an answer naming a server the list does not hold is withheld, not sent unb
   assert.ok(Exit.isFailure(exit));
   const failure = String(exit);
   assert.match(failure, /ServiceUnavailable/u);
-  assert.match(failure, /does not account for, so the answer is withheld/u);
+  assert.match(failure, /does not account for/u);
   assert.equal(failure.includes(ADDED_TOKEN), false);
   // Read once to blank, and once more because the answer named a server it did not hold.
   assert.equal(listReads(stand), 2);
 });
 
-test("a token under the item's field that connect does not know is withheld, even beside a known id", async () => {
+test("a token under the item's field that connect does not know never reaches the caller, even beside a known id", async () => {
   const { run, signIn, stand } = await signedIn();
   stand.olderOnly.push({ id: "rented", token: ADDED_TOKEN });
   const exit = await run(
@@ -211,12 +252,10 @@ test("a token under the item's field that connect does not know is withheld, eve
       return yield* devicesList;
     })
   );
-  assert.ok(Exit.isFailure(exit));
-  assert.match(String(exit), /is withheld/u);
-  assert.equal(String(exit).includes(ADDED_TOKEN), false);
+  reachedNobody(exit, ADDED_TOKEN);
 });
 
-test("a token under another credential field the service names is withheld when connect does not know it", async () => {
+test("a token under another credential field the service names never reaches the caller: the field is not one the worker keeps", async () => {
   // A name with no token, secret or password in it: only the service's withhold says it is one,
   // and at another path, so nothing blanks it here by structure.
   const { run, signIn, stand } = await signedIn([
@@ -233,9 +272,7 @@ test("a token under another credential field the service names is withheld when 
       return yield* devicesList;
     })
   );
-  assert.ok(Exit.isFailure(exit));
-  assert.match(String(exit), /is withheld/u);
-  assert.equal(String(exit).includes(ADDED_TOKEN), false);
+  reachedNobody(exit, ADDED_TOKEN);
 });
 
 test("a short token of a server added inside the cache window is blanked too", async () => {
@@ -364,37 +401,32 @@ const SPELLED_THROUGH = [
 ] as const;
 
 for (const [how, body] of SPELLED_THROUGH) {
-  test(`a credential spelled through ${how} is withheld`, async () => {
+  test(`a credential spelled through ${how} never reaches the caller`, async () => {
     const { run, signIn, stand } = await signedIn();
     stand.olderBody = body;
     const exit = await run(
       Effect.gen(function* spelled() {
         yield* signIn;
-        return yield* devicesList;
+        return yield* noteRead;
       })
     );
-    assert.ok(Exit.isFailure(exit));
-    assert.match(String(exit), /is withheld/u);
-    assert.equal(String(exit).includes(ADDED_TOKEN), false);
+    reachedNobody(exit, ADDED_TOKEN);
+    reachedNobody(exit, PLAIN_TOKEN);
   });
 }
 
-test("a value of megabytes under a credential's name is judged without a pattern's stack, and withheld", async () => {
+test("a value of megabytes under a credential's name is dropped, without a pattern's stack", async () => {
   const { run, signIn, stand } = await signedIn();
   stand.olderBody = `{"token":"${"a".repeat(9 * 1024 * 1024)}"}`;
   const exit = await run(
     Effect.gen(function* large() {
       yield* signIn;
-      return yield* devicesList;
+      return yield* noteRead;
     })
   );
-  assert.ok(Exit.isFailure(exit));
-  assert.match(String(exit).slice(0, 2000), /ServiceUnavailable|is withheld/u);
-  assert.doesNotMatch(String(exit).slice(0, 2000), /RangeError/u);
+  assert.ok(Exit.isSuccess(exit), String(exit).slice(0, 300));
+  assert.deepEqual(exit.value.body, {});
 });
-
-/** A server's token with no credential's word in it, so only where it is written gives it away. */
-const PLAIN_TOKEN = "plainvalue0123456789abcdef";
 
 const IN_A_STRING = [
   [
@@ -474,19 +506,17 @@ const IN_A_STRING = [
 ] as const;
 
 for (const [how, body] of IN_A_STRING) {
-  test(`a credential in ${how} is withheld`, async () => {
+  test(`a credential in ${how} never reaches the caller`, async () => {
     const { run, signIn, stand } = await signedIn();
     stand.olderBody = body;
     const exit = await run(
       Effect.gen(function* inString() {
         yield* signIn;
-        return yield* devicesList;
+        return yield* noteRead;
       })
     );
-    assert.ok(Exit.isFailure(exit));
-    assert.match(String(exit), /is withheld/u);
-    assert.equal(String(exit).includes(ADDED_TOKEN), false);
-    assert.equal(String(exit).includes(PLAIN_TOKEN), false);
+    reachedNobody(exit, ADDED_TOKEN);
+    reachedNobody(exit, PLAIN_TOKEN);
   });
 }
 
@@ -511,7 +541,7 @@ test("an empty or blanked credential in an address passes, and the rest of the a
   const exit = await run(
     Effect.gen(function* emptyOrBlanked() {
       yield* signIn;
-      return yield* devicesList;
+      return yield* noteRead;
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -525,6 +555,20 @@ test("JSON written into a string more times over than are read is withheld", asy
   const exit = await run(
     Effect.gen(function* deepInStrings() {
       yield* signIn;
+      return yield* noteRead;
+    })
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit), /is withheld/u);
+});
+
+test("an answer not of the declared kind at its top is withheld whole", async () => {
+  const { run, signIn, stand } = await signedIn();
+  // A list of servers was declared; this is a number.
+  stand.olderBody = "5";
+  const exit = await run(
+    Effect.gen(function* notDeclared() {
+      yield* signIn;
       return yield* devicesList;
     })
   );
@@ -532,26 +576,15 @@ test("JSON written into a string more times over than are read is withheld", asy
   assert.match(String(exit), /is withheld/u);
 });
 
-test("a bare number answers as it is", async () => {
-  const { run, signIn, stand } = await signedIn();
-  stand.olderBody = "5";
-  const exit = await run(
-    Effect.gen(function* bareNumber() {
-      yield* signIn;
-      return yield* devicesList;
-    })
-  );
-  assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.equal(exit.value.body, 5);
-});
-
 test("an answer of more strings that look like JSON than are tried is withheld, and judged quickly", async () => {
   const { run, signIn, stand } = await signedIn();
-  stand.olderBody = JSON.stringify(Array.from({ length: 2000 }, () => "[]"));
+  stand.olderBody = JSON.stringify({
+    notes: Array.from({ length: 2000 }, () => "[]"),
+  });
   const exit = await run(
     Effect.gen(function* manyLookAlikes() {
       yield* signIn;
-      return yield* devicesList;
+      return yield* noteRead;
     })
   );
   assert.ok(Exit.isFailure(exit));
@@ -560,11 +593,13 @@ test("an answer of more strings that look like JSON than are tried is withheld, 
 
 test("strings that only start like JSON are not tried as JSON, however many", async () => {
   const { run, signIn, stand } = await signedIn();
-  stand.olderBody = JSON.stringify(Array.from({ length: 300_000 }, () => "{"));
+  stand.olderBody = JSON.stringify({
+    notes: Array.from({ length: 300_000 }, () => "{"),
+  });
   const exit = await run(
     Effect.gen(function* halfOpen() {
       yield* signIn;
-      return yield* devicesList;
+      return yield* noteRead;
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit).slice(0, 300));
@@ -581,4 +616,95 @@ test("a content type the service answers with is judged as a header", async () =
   );
   assert.ok(Exit.isFailure(exit));
   assert.equal(String(exit).includes(ADDED_TOKEN), false);
+});
+
+test("an answer at a path its worker did not declare is withheld whole", async () => {
+  const { run, signIn } = await signedIn();
+  const exit = await run(
+    Effect.gen(function* undeclared() {
+      yield* signIn;
+      return yield* requestLive.handler({
+        method: "GET",
+        path: "/api/v2/user",
+        service: "plex-tv",
+      });
+    })
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit), /did not declare it/u);
+});
+
+test("only the fields a worker declared reach the caller, of the declared types", async () => {
+  const { run, signIn, stand } = await signedIn();
+  stand.olderBody = JSON.stringify({
+    note: "kept",
+    notes: ["one", 2, "three"],
+    thumb: 7,
+    undeclared: "dropped",
+  });
+  const exit = await run(
+    Effect.gen(function* declaredOnly() {
+      yield* signIn;
+      return yield* noteRead;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value.body, { note: "kept", notes: ["one", "three"] });
+});
+
+/** A declaration this many lists deep. */
+const listsDeep = (levels: number): Kept => {
+  let kept: Kept = "string";
+  for (let level = 0; level < levels; level += 1) {
+    kept = { list: kept };
+  }
+  return kept;
+};
+
+const KEPT_REFUSED = [
+  ["a field named like a credential", { fields: { authToken: "string" } }],
+  ["the item token's field", { list: { fields: { accesstoken: "string" } } }],
+  ["a field the service withholds", { fields: { serverKey: "string" } }],
+  ["fields deeper than are read", listsDeep(17)],
+] as const;
+
+for (const [what, keeps] of KEPT_REFUSED) {
+  test(`a declaration keeping ${what} is refused when the service registers`, async () => {
+    const stand = await startPinStandIn();
+    onTestFinished(stand.close);
+    const plain = describePin(stand.url);
+    const service: Service = {
+      ...plain,
+      api: {
+        ...plain.api,
+        discovered: { ...DISCOVERED, answers: [{ keeps, path: "/api/x" }] },
+        withhold: ["serverKey"],
+      },
+    };
+    assert.match(whyNot(service) ?? "", /api\.discovered\.answers/u);
+  });
+}
+
+test("a declaration naming a path twice, or with a query, is refused", async () => {
+  const stand = await startPinStandIn();
+  onTestFinished(stand.close);
+  const plain = describePin(stand.url);
+  const declared = (answers: Discovered["answers"]): Service => ({
+    ...plain,
+    api: { ...plain.api, discovered: { ...DISCOVERED, answers } },
+  });
+  assert.equal(whyNot(declared(DISCOVERED.answers)), undefined);
+  assert.match(
+    whyNot(
+      declared([
+        { keeps: "string", path: "/api/x" },
+        { keeps: "number", path: "/api/x" },
+      ])
+    ) ?? "",
+    /twice/u
+  );
+  assert.match(
+    whyNot(declared([{ keeps: "string", path: "/api/x?y=1" }])) ?? "",
+    /no query/u
+  );
 });

@@ -35,6 +35,7 @@ import {
 import type { KeyField, Service } from "./contracts.ts";
 import { classOf, groupsIn } from "./discovered-bounds.ts";
 import { whyNotInputs } from "./inputs.ts";
+import { whyNotKept } from "./kept-declared.ts";
 import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
 import { Operator } from "./operator.ts";
@@ -271,7 +272,7 @@ const whyNotDiscovered = ({ api, auth }: Service): string | undefined => {
   if (same > groups || address > groups || same === address) {
     return `api.discovered.bounds names groups ${same} and ${address}; host has ${groups}, and the two differ`;
   }
-  return undefined;
+  return whyNotKept(api);
 };
 
 /** Whether a host is one on the internet: a public address, or a name not kept for near hosts. */

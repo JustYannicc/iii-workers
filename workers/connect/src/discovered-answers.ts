@@ -10,6 +10,7 @@ import { Effect, Option, Redacted, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import type { AccountRecord } from "./accounts.ts";
+import { copiedOut } from "./answer-kept.ts";
 import { scrubAll } from "./api.ts";
 import type { ApiResponse } from "./api.ts";
 import { ServiceUnavailable } from "./contracts.ts";
@@ -63,20 +64,54 @@ const blankedWith = (
     : undefined;
 };
 
+/** The request an answer is for, as the check needs it: its path as named, and whether base64. */
+interface Asked {
+  readonly path: string;
+  readonly base64: boolean;
+}
+
 /**
- * An answer of a service that lists discovered items, with every item's token blanked: `answer`
- * sends the request and blanks the tokens it is given. The list kept for cache_seconds is used,
- * or read before the request when none is kept that recently. When the answer names an item that
- * read did not hold or still holds a credential's value, the list is read again (once within the
- * few seconds a read stands in, however often it is asked) and the answer blanked with what it
- * now holds. Still unsafe, or not JSON and mentioning a credential or an item at all, the answer
- * is withheld: what to blank in it is not known. The request was sent all the same.
+ * The answer as the caller may have it: only what its worker declared its path keeps, copied out;
+ * nothing when the path is not declared, the answer is text or bytes rather than JSON, or it is
+ * not of the declared kind at its top. An empty answer stays empty.
+ */
+const keptOf = (
+  discovered: Discovered,
+  asked: Asked,
+  response: ApiResponse
+): ApiResponse | undefined => {
+  const declared = discovered.answers.find(({ path }) => path === asked.path);
+  if (declared === undefined) {
+    return undefined;
+  }
+  const { body } = response;
+  if (body === null || body === undefined) {
+    return response;
+  }
+  if (asked.base64 || isText(body)) {
+    return undefined;
+  }
+  const copy = copiedOut(declared.keeps, body);
+  return copy === undefined ? undefined : { ...response, body: copy.value };
+};
+
+/**
+ * An answer of a service that lists discovered items, as its caller may have it: nothing of it
+ * reaches the caller except the fields its worker declared for that path, of the declared types,
+ * copied out of it, with every item token connect knows blanked; `answer` sends the request and
+ * blanks the tokens it is given. An answer at a path not declared, not JSON, or not of the
+ * declared kind is withheld whole. What is kept is judged again (discovered-check.ts): when it
+ * names an item the list read did not hold or still holds a credential's value, the list is read
+ * again (once within the few seconds a read stands in, however often it is asked), the answer
+ * blanked with what it now holds and copied out again; still unsafe, it is withheld. The list
+ * kept for cache_seconds is used, or read before the request when none is kept that recently.
+ * The request was sent all the same.
  */
 export const answeredWithItems = <E, R>(
   service: Service,
   discovered: Discovered,
   record: AccountRecord,
-  base64: boolean,
+  asked: Asked,
   answer: (
     blank: readonly Redacted.Redacted[]
   ) => Effect.Effect<ApiResponse, E, R>
@@ -90,25 +125,35 @@ export const answeredWithItems = <E, R>(
       kept?.items ?? (yield* readList(service, discovered, record)).items.items;
     const judged = judgedBy(service, discovered);
     const response = yield* answer(tokensOf(known));
-    const found = unsafeIn(judged, response, base64, known);
-    if (found === undefined) {
-      return response;
-    }
     const log = yield* EvlogLogger;
-    log.set({ connect: { discovered: { unsafe_answer: found } } });
     const withheld = new ServiceUnavailable({
-      reason: `${service.name} answered with an item or a credential the account's list does not account for, so the answer is withheld: what in it to blank is not known. The request was sent; do not repeat a write on this failure alone.`,
+      reason: `${service.name}'s answer is withheld: its worker did not declare it, or it holds an item or a credential the account's list does not account for. The request was sent; do not repeat a write on this failure alone.`,
       service: service.id,
     });
-    // An answer that is not JSON and mentions a credential is not made safe by any read.
+    const copy = keptOf(discovered, asked, response);
+    if (copy === undefined) {
+      log.set({ connect: { discovered: { withheld: "undeclared" } } });
+      return yield* withheld;
+    }
+    const found = unsafeIn(judged, copy, false, known);
+    if (found === undefined) {
+      return copy;
+    }
+    log.set({ connect: { discovered: { unsafe_answer: found } } });
     if (found === "opaque") {
       return yield* withheld;
     }
+    const againKept = (items: readonly Item[]) => {
+      const blanked = blankedWith(response, asked.base64, tokensOf(items));
+      return blanked === undefined
+        ? undefined
+        : keptOf(discovered, asked, blanked);
+    };
     const holds = (items: readonly Item[]) => {
-      const tried = blankedWith(response, base64, tokensOf(items));
+      const tried = againKept(items);
       return (
         tried !== undefined &&
-        unsafeIn(judged, tried, base64, items) === undefined
+        unsafeIn(judged, tried, false, items) === undefined
       );
     };
     // The request went out before this read: a read that fails withholds the answer the same way,
@@ -122,14 +167,12 @@ export const answeredWithItems = <E, R>(
       Effect.mapError(() => withheld)
     );
     const { items } = fresh.items;
-    const blanked = blankedWith(response, base64, tokensOf(items));
+    const again = againKept(items);
     const still =
-      blanked === undefined
-        ? "token"
-        : unsafeIn(judged, blanked, base64, items);
-    if (blanked === undefined || still !== undefined) {
+      again === undefined ? "token" : unsafeIn(judged, again, false, items);
+    if (again === undefined || still !== undefined) {
       log.set({ connect: { discovered: { withheld: still } } });
       return yield* withheld;
     }
-    return blanked;
+    return again;
   });

@@ -357,7 +357,7 @@ const routed = (
       service,
       discovered,
       record,
-      input.answer === "base64",
+      { base64: input.answer === "base64", path: input.path },
       (blank) => sendAs(service, record, input, store, blank)
     );
   });

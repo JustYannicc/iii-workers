@@ -104,6 +104,15 @@ const servesItems = (
     );
     return true;
   }
+  // Whatever the test answers, as JSON, at a path a service may declare it keeps fields of.
+  if (url.pathname === "/api/v2/note") {
+    response.writeHead(200, {
+      "content-type": "application/json",
+      ...stand.olderHeaders,
+    });
+    response.end(stand.olderBody ?? "{}");
+    return true;
+  }
   // The same servers as JSON at another path, as plex.tv's devices list holds them.
   if (url.pathname === "/api/v2/devices") {
     response.writeHead(200, {
