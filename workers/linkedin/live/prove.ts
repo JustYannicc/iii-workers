@@ -1,8 +1,8 @@
 // The proof of a LinkedIn account added through Connect and a change saved on the person's allow,
 // on a real engine, against the stand-in only. Running against III_URL: the stock state, secrets,
 // http, cron and browser workers, connect, web-sessions and this worker, and the stand-in on
-// loopback (`live/stand-in.ts`). The worker runs with LINKEDIN_SITE_ORIGIN pointing at it and
-// LINKEDIN_ALLOW_ENGINE_ADDRESS=1; web-sessions with WEB_SESSIONS_ALLOW_LOOPBACK=1 and
+// loopback (`live/stand-in.ts`). The worker runs with LINKEDIN_SITE_ORIGIN pointing at it,
+// web-sessions with WEB_SESSIONS_ALLOW_LOOPBACK=1 and
 // WEB_SESSIONS_MANAGERS=connect,linkedin-proof (this proof passes a vault login, as Connect would).
 // The site is `linkedin`, the worker's own name, so neither web-sessions nor Connect needs a pin.
 //

@@ -7,7 +7,6 @@ import { PageChanged, UnexpectedPage } from "web-sessions/site";
 import type { Field, Step } from "web-sessions/site";
 
 import { getProfile } from "./contracts.ts";
-import { runOnLinkedIn } from "./egress.ts";
 import { detailsPath, ENTRY, idOf, ME, PROFILE, vanityOf } from "./pages.ts";
 import type { Section } from "./shapes.ts";
 import { linkedin } from "./site.ts";
@@ -68,7 +67,7 @@ export const vanity = (account: string | undefined) =>
     if (cached !== undefined) {
       return cached;
     }
-    const ran = yield* runOnLinkedIn({
+    const ran = yield* linkedin.run({
       ...asAccount(account),
       intent: "read",
       steps: [go(ME), { as: "me", do: "read", fields: link }],
@@ -113,7 +112,7 @@ export const shownOn = (
   ms: number
 ) =>
   Effect.gen(function* show() {
-    const { results } = yield* runOnLinkedIn({
+    const { results } = yield* linkedin.run({
       ...asAccount(account),
       intent: "read",
       steps: [go(path), appears(ready, ms), { as: "form", do: "read", fields }],
@@ -186,7 +185,7 @@ export const readProfile = (input: typeof getProfile.input.Type) =>
     log.set({ linkedin: { lists } });
     const known = (yield* Vanities).get(keyOf(input.account))?.name;
     // With the address known, one run reads everything; else the top first, which gives it.
-    const first = yield* runOnLinkedIn({
+    const first = yield* linkedin.run({
       ...asAccount(input.account),
       intent: "read",
       steps: [
@@ -203,7 +202,7 @@ export const readProfile = (input: typeof getProfile.input.Type) =>
     const { name } = yield* learned(input.account, first.account, top.link);
     const results =
       known === undefined && lists.length > 0
-        ? (yield* runOnLinkedIn({
+        ? (yield* linkedin.run({
             ...asAccount(input.account),
             intent: "read",
             steps: lists.flatMap((section) => readList(name, section)),

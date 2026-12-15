@@ -56,7 +56,6 @@ export {
   previewAddExperience,
 } from "./adds.ts";
 export { NeedsAnotherRoute } from "./another-route.ts";
-export { ExitNodeRequired } from "./exit-node.ts";
 export { NotPossible } from "./not-possible.ts";
 export {
   addReaction,

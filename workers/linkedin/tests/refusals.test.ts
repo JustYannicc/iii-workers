@@ -1,6 +1,6 @@
 // What a person does in LinkedIn's app and this worker does not: each function refuses with
 // NeedsAnotherRoute, naming the route that does it and why this worker does not, and opens no page
-// on web-sessions, whatever the machine's egress says. What would reach another person is declared
+// on web-sessions. What would reach another person is declared
 // as the send it would be and refuses before it asks anyone, a person's allow included.
 import assert from "node:assert/strict";
 
@@ -110,8 +110,7 @@ const TABLE = [
 ];
 
 test("each thing this worker does not do refuses with NeedsAnotherRoute, naming the route and why, and opens no page", async () => {
-  // With nowhere to leave from: a refusal sends nothing, so the machine's egress does not matter.
-  const h = harness(undefined, { engineAddress: false });
+  const h = harness();
   const results = await Promise.all(
     TABLE.map(async (row) => await h.go(row.call()))
   );
@@ -139,7 +138,7 @@ const SENDS = TABLE.filter(
 );
 
 test("each that would reach another person is a send that refuses before it asks: marked, described, its allow left unspent", async () => {
-  const h = harness(undefined, { engineAddress: false });
+  const h = harness();
   for (const row of SENDS) {
     assert.equal(row.fn.onBehalf, "sends", row.id);
     assert.equal(row.fn.readOnly, undefined, row.id);

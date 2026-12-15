@@ -419,6 +419,7 @@ test("sets the headline in two calls with the same input: its preview, which sav
     change: sentence,
     status: "saved",
   });
+  assert.ok(h.runs.every((run) => run.require_egress === undefined));
   // The save's write is built by approvedWrite: an approval for the preview, the same steps and words.
   const [save] = saves(h.runs);
   assert.deepEqual(only(save).steps, steps);

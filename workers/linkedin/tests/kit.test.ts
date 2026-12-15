@@ -13,7 +13,6 @@ import { test } from "vitest";
 import { withWebSessions } from "web-sessions/testing";
 
 import { addSkill, previewAddSkill } from "../src/contracts.ts";
-import { EgressRoute } from "../src/egress.ts";
 import { functions } from "../src/functions.ts";
 import { Vanities } from "../src/profile.ts";
 import { settings } from "../src/settings.ts";
@@ -30,8 +29,7 @@ const linkedinFunctions = Layer.mergeAll(
   Layer.provide(
     Layer.mergeAll(
       settings.of({ pace_ms: 250, save_wait_ms: 2000 }),
-      Vanities.layer,
-      Layer.succeed(EgressRoute, { engineAddress: true, route: "" })
+      Vanities.layer
     )
   )
 );

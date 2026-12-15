@@ -66,7 +66,6 @@ import {
   setHeadline,
   setOpenToWork,
 } from "../src/contracts.ts";
-import { EgressRoute } from "../src/egress.ts";
 import { functions } from "../src/functions.ts";
 import { Vanities } from "../src/profile.ts";
 import { settings } from "../src/settings.ts";
@@ -131,9 +130,7 @@ const engine = (
           // As shipped: Connect manages accounts, and no site is pinned to another worker.
           Layer.succeed(Operator)({ managers: ["connect"], owners: {} }),
           settings.of({ pace_ms: 250, save_wait_ms: 2000 }),
-          Vanities.layer,
-          // The operator's allow for the engine's own address: the stand-in is on loopback.
-          Layer.succeed(EgressRoute, { engineAddress: true, route: "" })
+          Vanities.layer
         )
       ),
       Layer.provideMerge(

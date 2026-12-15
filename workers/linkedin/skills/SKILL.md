@@ -35,8 +35,7 @@ Each change changes exactly one thing, in two calls with the same input. First i
 - `TooFast` carries `retry_after_ms`; wait that long before the next call.
 - An edit changes only the fields it names. A field cannot be emptied; set new text instead.
 - Turning Open to work off refuses with `NeedsAnotherRoute`, opening no page and asking no approval: LinkedIn's form shows nothing to hold the save to. The person turns it off in LinkedIn's own app.
-- `ExitNodeRequired`: the machine names no egress route for LinkedIn and does not allow the engine's own address. Nothing was sent (a save has spent the person's allow by then); whoever runs the machine sets it, so tell the person, do not retry.
-- `RouteUnavailable`: the machine requires an egress route the account does not leave by. Nothing was sent; tell the person, do not retry.
+- `RouteUnavailable`: web-sessions cannot use the selected route. Nothing was sent. A save has already used the approval. Tell the person and do not retry.
 - Typeahead fields (location, school, skill) take LinkedIn's first suggestion only when it reads exactly as given; open-to-work roles take the first suggestion and are not read back. Be specific.
 - Featuring an uploaded file is refused with `NeedsAnotherRoute`; feature a link to it instead.
 
