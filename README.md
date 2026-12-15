@@ -59,7 +59,6 @@ Layers and tools beside iii's own workers.
 | [photos](workers/photos) | One photo library for every caller, whatever library is behind it. |
 | [reader](workers/reader) | Reads a link and returns what it says as text - pages, PDFs, office files, video and audio, posts on X. |
 | [rules](workers/rules) | Rules a person can read, answering continue, deny or hold for a call about to run, as the policy of approval-gate for agents and of the guard for everyone else. |
-| [sbb](workers/sbb) | A person's own SBB account, from tickets and travelcards to buying a ticket and EasyRide, behind the routes that reach it. |
 | [swiss-open-data](workers/swiss-open-data) | Switzerland's public data as functions, from open-data catalogues and public transport in real time to weather warnings, addresses, holidays and waste collection. |
 | [watching](workers/watching) | One place for everything a person watches across services, with their lists, subscriptions, what is new, progress and a watch history of their own. |
 
@@ -115,6 +114,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [patreon](workers/patreon) | A patron's Patreon memberships, tiers and the creators they support, as functions and behind the watching layer. |
 | [planetscale](workers/planetscale) | PlanetScale's organizations, databases, branches, metrics and Query Insights as functions, for any PlanetScale account connected through connect. |
 | [plex](workers/plex) | A person's own Plex Media Server and Plex account, with On Deck, the watchlist, history, progress and plays as they happen. |
+| [sbb](workers/sbb) | A person's own SBB account, from tickets and travelcards to buying a ticket and EasyRide, behind the routes that reach it. |
 | [simplelogin](workers/simplelogin) | SimpleLogin email aliases as functions, including an alias for a website in one call, for any SimpleLogin account connected through the connect worker. |
 | [spotify](workers/spotify) | Spotify search, playlists and playback control as functions, for any Spotify account connected through connect. |
 | [todoist](workers/todoist) | Todoist's tasks, projects, sections, labels and comments as functions, for any Todoist account connected through the connect worker. |
