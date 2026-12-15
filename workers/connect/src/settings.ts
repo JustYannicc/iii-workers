@@ -9,49 +9,56 @@ const Fields = Schema.Struct({
   app_name: withDefault(
     Schema.NonEmptyString.annotate({
       description:
-        "The name a person sees on a service's consent page when the worker registers itself there.",
+        "The name a person sees on a service's consent page when connect registers an app there itself.",
+      title: "App name on consent pages",
     }),
     "Signalbox"
   ),
   check_every_hours: withDefault(
     Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
       description:
-        "How often each account is checked against its service, so a revoked sign-in is noticed before something needs it.",
+        "How often each account is checked against its service, in hours, so a revoked sign-in is noticed before something needs it.",
+      title: "Check accounts every",
     }),
     24
   ),
   most_answer_megabytes: withDefault(
     Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
       description:
-        "The largest answer connect hands on, in megabytes. Every answer travels through the engine as one message; a file larger than this fails with AnswerTooLarge.",
+        "The largest answer from a service connect passes on, in megabytes; a larger file fails as too large.",
+      title: "Largest answer",
     }),
     10
   ),
   public_url: withDefault(
     Schema.String.annotate({
       description:
-        "The address a person's browser reaches this engine's http worker at, for example https://engine.example.com (no trailing slash). Empty: the http worker's own address, which only works in a browser on the engine's machine.",
+        "The https address your browser reaches this engine at, with no trailing slash; sign-in links and the address services send you back to are made from it. Empty works only in a browser on the engine's own machine.",
+      title: "Public address",
     }),
     ""
   ),
   renew_again_seconds: withDefault(
     Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
       description:
-        "After a service could not be reached to renew a sign-in, how long calls for that account fail at once before it is asked again.",
+        "After a service could not be reached to renew a sign-in, how long, in seconds, calls for that account fail at once before it is asked again.",
+      title: "Wait before asking again",
     }),
     10
   ),
   renew_ahead_seconds: withDefault(
     Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
       description:
-        "How long before an access token runs out it is renewed, so a request never goes out with one about to expire.",
+        "How long before a sign-in's token runs out it is renewed, in seconds, so a request never goes out with one about to expire.",
+      title: "Renew ahead by",
     }),
     120
   ),
   sign_in_minutes: withDefault(
     Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
       description:
-        "How long a person has to finish signing in after they click Connect.",
+        "How long you have to finish signing in after you press Connect, in minutes.",
+      title: "Time to finish a sign-in",
     }),
     10
   ),
