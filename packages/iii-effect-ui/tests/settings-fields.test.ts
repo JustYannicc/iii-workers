@@ -63,12 +63,9 @@ test("credential fields only show the storage location and link by worker", () =
   assert.ok(isReference({ anyOf: [secret, { type: "null" }] }));
   assert.ok(isReference({ allOf: [{ writeOnly: true }] }));
   assert.equal(isReference({ properties: { secret } }), false);
-  assert.equal(referenceState("Env://HIDDEN"), "Set through the environment");
-  assert.equal(
-    referenceState("secret://HIDDEN"),
-    "Reference set in the secrets worker"
-  );
-  assert.equal(referenceState(undefined), "No reference set");
+  assert.equal(referenceState("Env://HIDDEN"), "Server key selected");
+  assert.equal(referenceState("secret://HIDDEN"), "Key selected");
+  assert.equal(referenceState(undefined), "No key yet");
   assert.equal(referenceState("HIDDEN"), "Check the credential in Connections");
   const link = connectionsLink("example & more");
   assert.equal(
