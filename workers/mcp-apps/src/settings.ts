@@ -11,9 +11,9 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How long a tool call through the door may take, in seconds. A call held for a person in approval-gate first waits up to this long for the decision.",
+          "How long a tool call through the door may take, in seconds. A call held for a person in approval-gate first waits up to this long for the decision. Keep it below the http worker's own request limit (30 s by default), or the MCP host is told the request timed out while a held call may still be allowed and run.",
       })
-      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(30))),
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(25))),
     hookTimeoutSeconds: Schema.Int.check(
       Schema.isBetween({ maximum: 60, minimum: 1 })
     )
