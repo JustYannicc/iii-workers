@@ -1,0 +1,112 @@
+// The subset of JSON Schema emitted by the settings declarations. A draft belongs to ADE.
+import type { ConfigFormProps, JsonValue } from "@iii-dev/console-ui";
+import { isBoolean, isNumber, isObject, isString } from "effect/Predicate";
+
+export type Document = NonNullable<ConfigFormProps["schema"]>;
+export type Fields = Exclude<
+  JsonValue,
+  string | boolean | number | null | JsonValue[]
+>;
+
+export const objectValue = (value: JsonValue | undefined): Fields =>
+  isObject(value) && !Array.isArray(value) ? value : {};
+
+export const node = (value: Document[string]): Document =>
+  isObject(value) && !Array.isArray(value) ? value : {};
+
+export const words = (value: Document[string]) =>
+  isString(value) ? value : "";
+export const choices = (value: Document[string]): string[] =>
+  Array.isArray(value) ? value.filter(isString) : [];
+
+export const displayName = (name: string) => {
+  const label = name
+    .replaceAll(/(?<lower>[a-z0-9])(?<upper>[A-Z])/gu, "$<lower> $<upper>")
+    .replaceAll("_", " ")
+    .toLowerCase();
+  return label.charAt(0).toUpperCase() + label.slice(1);
+};
+
+export const limits = (schema: Document) => {
+  const hints = [];
+  if (isNumber(schema.minimum) && schema.minimum > Number.MIN_SAFE_INTEGER) {
+    hints.push(`Minimum ${schema.minimum}`);
+  }
+  if (isNumber(schema.maximum) && schema.maximum < Number.MAX_SAFE_INTEGER) {
+    hints.push(`Maximum ${schema.maximum}`);
+  }
+  if (isNumber(schema.exclusiveMinimum)) {
+    hints.push(`Greater than ${schema.exclusiveMinimum}`);
+  }
+  if (isNumber(schema.exclusiveMaximum)) {
+    hints.push(`Less than ${schema.exclusiveMaximum}`);
+  }
+  if (schema.type === "integer") {
+    hints.push("Whole numbers");
+  }
+  return hints.join(" · ");
+};
+
+export const pointer = (path: readonly string[]) =>
+  path
+    .map((key) => `/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`)
+    .join("");
+
+export const without = (value: Fields, key: string) => {
+  const { [key]: omitted, ...rest } = value;
+  return rest;
+};
+
+export const initial = (schema: Document): JsonValue => {
+  const first = choices(schema.enum).at(0);
+  if (first !== undefined) {
+    return first;
+  }
+  if (Array.isArray(schema.anyOf)) {
+    return initial(node(schema.anyOf[0]));
+  }
+  switch (schema.type) {
+    case "object": {
+      return Object.fromEntries(
+        choices(schema.required).map((key) => [
+          key,
+          initial(node(node(schema.properties)[key])),
+        ])
+      );
+    }
+    case "array": {
+      return [];
+    }
+    case "boolean": {
+      return false;
+    }
+    case "number":
+    case "integer": {
+      return isNumber(schema.minimum) ? Math.max(0, schema.minimum) : 0;
+    }
+    default: {
+      return "";
+    }
+  }
+};
+
+export const isReference = (schema: Document) =>
+  words(schema.pattern).includes("[Ss][Ee][Cc][Rr][Ee][Tt]") ||
+  schema.writeOnly === true;
+
+const isJson = (value: Document[string]): value is JsonValue => {
+  if (
+    value === null ||
+    isString(value) ||
+    isNumber(value) ||
+    isBoolean(value)
+  ) {
+    return true;
+  }
+  return (
+    (Array.isArray(value) || isObject(value)) &&
+    Object.values(value).every(isJson)
+  );
+};
+export const defaultValue = (schema: Document) =>
+  isJson(schema.default) ? schema.default : undefined;

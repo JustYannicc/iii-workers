@@ -1,7 +1,7 @@
 /* oxlint-disable max-classes-per-file -- the two ways a reload fails, one line each. */
 // A worker's entry in iii's configuration worker: its contracts (iii 0.27), the JSON Schema the
 // console builds its form from, and the rule that turns a stored value into settings.
-import { Config, Effect, Schedule, Schema } from "effect";
+import { Config, Effect, Schedule, Schema, SchemaAST } from "effect";
 
 import { defineFunction, jsonFormat } from "./contract.ts";
 import type { WireSchema } from "./contract.ts";
@@ -59,6 +59,7 @@ export const ensureEntry = defineFunction({
     description: Schema.String,
     id: Schema.String,
     initial_value: Schema.Unknown,
+    metadata: Schema.Struct({ ui_form: Schema.String }),
     name: Schema.String,
     schema: Schema.Record(Schema.String, Schema.Unknown),
   }),
@@ -117,14 +118,32 @@ export const settingsFormat = (
 ): Record<string, unknown> => {
   const format = jsonFormat(schema);
   const properties = isObject(format.properties) ? format.properties : {};
+  // Effect omits annotations on checks without a JSON Schema equivalent (e.g. time zones).
+  const ast = SchemaAST.toEncoded(schema.ast);
+  const fields = SchemaAST.isObjects(ast) ? ast.propertySignatures : [];
   const known = isObject(defaults) ? defaults : {};
   const withDefaults = Object.fromEntries(
-    Object.entries(properties).map(([key, property]) => [
-      key,
-      key in known && isObject(property)
-        ? { ...property, default: known[key] }
-        : property,
-    ])
+    Object.entries(properties).map(([key, property]) => {
+      if (!isObject(property)) {
+        return [key, property];
+      }
+      const field = fields.find((item) => item.name === key);
+      const item = { ...property };
+      if (field) {
+        const title = SchemaAST.resolveTitle(field.type);
+        const description = SchemaAST.resolveDescription(field.type);
+        if (title !== undefined) {
+          item.title = title;
+        }
+        if (description !== undefined) {
+          item.description = description;
+        }
+      }
+      if (Object.hasOwn(known, key)) {
+        item.default = known[key];
+      }
+      return [key, item];
+    })
   );
   return { ...format, properties: withDefaults };
 };

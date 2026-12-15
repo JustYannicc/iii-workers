@@ -13,7 +13,7 @@ import {
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import { Option } from "effect";
+import { Option, Schema } from "effect";
 import { parse as parseJsonc } from "jsonc-parser";
 import type { ParseError } from "jsonc-parser";
 
@@ -25,8 +25,11 @@ import {
 import {
   configChangeId,
   connectionsId,
+  settingsContentId,
+  settingsStatusId,
   uiContentId,
 } from "../packages/iii-effect/src/ids.ts";
+import { settingsFormat } from "../packages/iii-effect/src/settings-entry.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
 import { DEFAULT_DENY } from "../workers/agent-guard/src/settings.ts";
 import { administersProblems } from "./administers.ts";
@@ -84,6 +87,8 @@ import { RAISE_PENDING } from "./raise-pending.ts";
 import { refusingMarkProblems } from "./refusing-rule.ts";
 import { PENDING_FILE, readPending } from "./request-paths-pending.ts";
 import { requestPathProblems } from "./request-paths.ts";
+import pendingSettings from "./settings-pending.json" with { type: "json" };
+import { settingsProblems } from "./settings-problems.ts";
 import { importsOf as importsIn } from "./source-tree.ts";
 import {
   goneUnits,
@@ -486,6 +491,31 @@ const functionNamed = async (
       };
 };
 
+const panelProblems = async (
+  name: string,
+  settingsPath: string,
+  sources: readonly { text: string }[]
+) => {
+  const exists = existsSync(settingsPath);
+  if (
+    !exists &&
+    !sources.some((file) => /\bdefineSettings\s*\(/u.test(file.text))
+  ) {
+    return [];
+  }
+  const declaration: unknown = exists ? await import(settingsPath) : undefined;
+  const settings = isRecord(declaration) ? declaration.settings : undefined;
+  if (!isRecord(settings) || !Schema.isSchema(settings.schema)) {
+    return [
+      "Export settings from src/settings.ts so the console form can be checked.",
+    ];
+  }
+  const exceptions =
+    Object.entries(pendingSettings).find(([worker]) => worker === name)?.[1] ??
+    [];
+  return settingsProblems(settingsFormat(settings.schema, {}), exceptions);
+};
+
 const checkWorker = async (folder: string): Promise<string[]> => {
   const dir = path.join(root, "workers", folder);
   const missing = missingFiles(dir);
@@ -541,7 +571,8 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       responseFormat: form.response_format,
     };
   });
-  const reloadHook = existsSync(path.join(dir, "src/settings.ts"))
+  const settingsPath = path.join(dir, "src/settings.ts");
+  const reloadHook = existsSync(settingsPath)
     ? configChangeId(name)
     : undefined;
   // What a function answers, as the credential rule reads it.
@@ -574,7 +605,9 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     text: readFileSync(file, "utf-8"),
   }));
   const hooks = [
-    ...(reloadHook === undefined ? [] : [reloadHook]),
+    ...(reloadHook === undefined
+      ? []
+      : [reloadHook, settingsContentId(name), settingsStatusId(name)]),
     // layer() serves what the worker needs to be connected, from package.json.
     connectionsId(name),
     ...(usesChanges
@@ -622,6 +655,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   );
   return [
     ...naming,
+    ...(await panelProblems(name, settingsPath, sources)),
     ...(layered
       ? layerProblems({
           backends: await backendsOf(name),
@@ -765,6 +799,14 @@ const problems = [
         ...lintDirectiveProblems(root),
         ...malformedModes(KEY_GUARD_MODES),
         ...goneWorkers(baseline, folders),
+        ...Object.keys(pendingSettings).flatMap((worker) =>
+          folders.includes(worker) &&
+          existsSync(path.join(root, "workers", worker, "src/settings.ts"))
+            ? []
+            : [
+                `Remove ${worker} from scripts/settings-pending.json. It no longer declares settings.`,
+              ]
+        ),
         ...[...pending.keys()].flatMap((worker) =>
           folders.includes(worker)
             ? []

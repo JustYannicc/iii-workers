@@ -22,6 +22,7 @@ import { reportFailure } from "./report.ts";
 import { makeRunning } from "./running.ts";
 import { CurrentInvocation, IIIWorker, InvocationNotes } from "./service.ts";
 import type { IncomingCall } from "./service.ts";
+import { Activity } from "./settings-status.ts";
 import { VIEW_MIME } from "./view-spec.ts";
 import type { ViewOptions } from "./view-spec.ts";
 import {
@@ -248,6 +249,7 @@ export function serve(
       const worker = yield* IIIWorker;
       const self = yield* engineName(worker);
       const notes = yield* InvocationNotes;
+      const finished = yield* Activity;
       // Every call passes its guard between decoding and its handler, inside its invocation;
       // with no `guard()` provided the guard does nothing.
       const policy = yield* Guarding;
@@ -295,6 +297,10 @@ export function serve(
               await runPromise(abandonedEvent(servable, incoming, cell));
             }
           );
+          const { internal, private: hidden } = servable.spec;
+          if (internal !== true && !hidden) {
+            finished?.(servable.spec.id, Exit.isSuccess(exit));
+          }
           if (Exit.isSuccess(exit)) {
             return exit.value;
           }

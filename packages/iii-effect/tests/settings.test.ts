@@ -140,6 +140,7 @@ const standIn = (sdkOptions: Parameters<typeof fakeSdk>[0] = {}) => {
         if (away.ensure) {
           throw unavailable("configuration::ensure");
         }
+        assert.deepEqual(payload.metadata, { ui_form: "test-worker" });
         const id = String(payload.id);
         if (store.get(id) === undefined) {
           store.set(id, payload.initial_value);
@@ -241,7 +242,7 @@ test("first boot seeds the defaults, reads the entry raw and observes its own en
         yield* started(tools.events);
         yield* waitFor(
           "the observer of the entry",
-          () => tools.sdk.observed.length === 1,
+          () => tools.sdk.observed.length === 2,
           { seen: () => tools.sdk.observed }
         );
         return yield* settings.get;
@@ -264,6 +265,13 @@ test("first boot seeds the defaults, reads the entry raw and observes its own en
     { id: "test-worker", raw: true },
   ]);
   assert.deepEqual(tools.sdk.observed, [
+    {
+      source: {
+        function_id: "ade::ui::asset",
+        args: { kind: "script", path: "test-worker/settings.js" },
+      },
+      target: "test-worker::settings-content",
+    },
     {
       source: {
         capture: ["input", "caller"],

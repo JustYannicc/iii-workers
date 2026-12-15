@@ -271,7 +271,7 @@ A ✔ means `pnpm check:worker` ([#43](https://github.com/JustYannicc/iii-worker
 | --- | --- | --- | --- | --- |
 | `configuration::ensure` with a JSON Schema and defaults at start, observe `configuration::on-updated` filtered to the entry, re-read with `configuration::get`; hot reload by default. | `defineSettings` does exactly that. | same | iii's SDK has no helper; `worker-node-ade` writes it by hand. | docs, source |
 | Secrets as `secret://NAME` references the secrets worker resolves. | The same (`SecretRef`). | same |  | docs |
-| The 0.27 docs say the console builds a form from the schema; the current console page says it builds none without a worker's own form. | The template's settings comment told every copy the console shows a form. | accident | Fixed in the template ([#46](https://github.com/JustYannicc/iii-workers/pull/46)). | docs |
+| The configuration docs describe forms from schemas. ADE needs a worker to register a form, as `judge` does. | `defineSettings` registers the worker family in `metadata.ui_form` and serves a shared schema-driven form as an independent script through `ade::ui::asset`. | same | The console handles validation and saving. | source, scratch engine |
 | `<worker>::on-config-change` denied to agents in `iii-permissions.yaml` ("required for every integrated worker"). | The same in every worker with settings. | same ✔ |  | docs |
 
 ### Permissions (`iii-permissions.yaml`)

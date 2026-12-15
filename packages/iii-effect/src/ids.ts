@@ -9,3 +9,9 @@ export const uiContentId = (worker: string) => `${worker}::ui-content`;
 
 /** The function that says what a worker needs to be connected, for the Connections overview. */
 export const connectionsId = (worker: string) => `${worker}::connections`;
+
+/** The console loads the settings form independently of any page. */
+export const settingsContentId = (worker: string) =>
+  `${worker}::settings-content`;
+export const settingsStatusId = (worker: string) =>
+  `${worker}::settings-status`;
