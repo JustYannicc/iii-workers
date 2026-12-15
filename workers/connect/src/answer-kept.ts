@@ -104,7 +104,13 @@ const copyOf = (kept: Kept, value: Answered): Copy | typeof DROPPED => {
     if (Object.hasOwn(value, name)) {
       const copied = copyOf(inner, value[name]);
       if (copied !== DROPPED) {
-        copy[name] = copied;
+        // Defined, not assigned: a field named __proto__ is a field like any other.
+        Object.defineProperty(copy, name, {
+          configurable: true,
+          enumerable: true,
+          value: copied,
+          writable: true,
+        });
       }
     }
   }

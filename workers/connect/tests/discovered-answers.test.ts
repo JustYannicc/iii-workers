@@ -290,7 +290,7 @@ test("a short token of a server added inside the cache window is blanked too", a
   assert.equal(JSON.stringify(exit.value).includes(short), false);
 });
 
-test("a token in a header the service answers with is withheld when connect does not know it", async () => {
+test("a token in a header the service answers with never reaches the caller: headers are no declared field", async () => {
   const { run, signIn, stand } = await signedIn();
   stand.olderHeaders.link = `<https://plex.tv/next?X-Plex-Token=${ADDED_TOKEN}>; rel="next"`;
   const exit = await run(
@@ -299,9 +299,7 @@ test("a token in a header the service answers with is withheld when connect does
       return yield* devicesList;
     })
   );
-  assert.ok(Exit.isFailure(exit));
-  assert.match(String(exit), /is withheld/u);
-  assert.equal(String(exit).includes(ADDED_TOKEN), false);
+  reachedNobody(exit, ADDED_TOKEN);
 });
 
 test("asking again and again for what the list does not hold reads it again once, not each time", async () => {
@@ -346,7 +344,7 @@ for (const [how, body] of ODDLY_HELD) {
   });
 }
 
-test("a header the service passes on and names as a credential is withheld when connect does not know its value", async () => {
+test("a header the service passes on and names as a credential never reaches the caller", async () => {
   const { run, signIn, stand } = await signedIn(
     ["x-server-key"],
     ["x-server-key"]
@@ -358,9 +356,7 @@ test("a header the service passes on and names as a credential is withheld when 
       return yield* devicesList;
     })
   );
-  assert.ok(Exit.isFailure(exit));
-  assert.match(String(exit), /is withheld/u);
-  assert.equal(String(exit).includes(ADDED_TOKEN), false);
+  reachedNobody(exit, ADDED_TOKEN);
 });
 
 test("a long answer of unclosed tags named like a credential is judged in time, and withheld", async () => {
@@ -605,7 +601,7 @@ test("strings that only start like JSON are not tried as JSON, however many", as
   assert.ok(Exit.isSuccess(exit), String(exit).slice(0, 300));
 });
 
-test("a content type the service answers with is judged as a header", async () => {
+test("a content type the service answers with never reaches the caller", async () => {
   const { run, signIn, stand } = await signedIn();
   stand.olderHeaders["content-type"] = `application/json; token=${ADDED_TOKEN}`;
   const exit = await run(
@@ -614,8 +610,7 @@ test("a content type the service answers with is judged as a header", async () =
       return yield* devicesList;
     })
   );
-  assert.ok(Exit.isFailure(exit));
-  assert.equal(String(exit).includes(ADDED_TOKEN), false);
+  reachedNobody(exit, ADDED_TOKEN);
 });
 
 test("an answer at a path its worker did not declare is withheld whole", async () => {
@@ -707,4 +702,45 @@ test("a declaration naming a path twice, or with a query, is refused", async () 
     whyNot(declared([{ keeps: "string", path: "/api/x?y=1" }])) ?? "",
     /no query/u
   );
+});
+
+const HEADERS_DROPPED = [
+  ["a Retry-After that is no number", { "retry-after": ADDED_TOKEN }],
+  ["a location", { location: `https://example.com/next/${ADDED_TOKEN}` }],
+  ["a header the service passes on", { "x-server-key": ADDED_TOKEN }],
+] as const;
+
+for (const [what, headers] of HEADERS_DROPPED) {
+  test(`${what} never reaches the caller: only counts are kept of the headers`, async () => {
+    const { run, signIn, stand } = await signedIn([], ["x-server-key"]);
+    Object.assign(stand.olderHeaders, headers);
+    stand.olderBody = JSON.stringify({ note: "kept" });
+    const exit = await run(
+      Effect.gen(function* headerDropped() {
+        yield* signIn;
+        return yield* noteRead;
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    reachedNobody(exit, ADDED_TOKEN);
+    assert.equal(exit.value.content_type, "application/json");
+  });
+}
+
+test("a count in Retry-After and a rate limit's headers reach the caller", async () => {
+  const { run, signIn, stand } = await signedIn();
+  Object.assign(stand.olderHeaders, {
+    "retry-after": "30",
+    "x-ratelimit-remaining": "99",
+  });
+  stand.olderBody = JSON.stringify({ note: "kept" });
+  const exit = await run(
+    Effect.gen(function* counted() {
+      yield* signIn;
+      return yield* noteRead;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.headers?.["retry-after"], "30");
+  assert.equal(exit.value.headers?.["x-ratelimit-remaining"], "99");
 });
