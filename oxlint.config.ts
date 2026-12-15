@@ -7,6 +7,13 @@ import react from "ultracite/oxlint/react";
 
 import countsFile from "./lint-counts.json" with { type: "json" };
 
+// The type-aware rules run on tsrs-lint (the `tsrs` package; oxlint finds it in node_modules/.bin),
+// in its default mode, never its fast preset: under fast mode a TS2589 in one file can leave types
+// in another as `any` (oxc-project/tsrs#1067), and a finite recursive type can be refused
+// (oxc-project/tsrs#1035). Set here because every oxlint run loads this file and starts tsrs-lint
+// with its environment: `pnpm check`, `pnpm lint:counts`, the edit hook and CI alike.
+process.env.TSRS_FAST = "0";
+
 // @interfere/landmines: rules against the shortcuts that make a check green without making it
 // true (a mocked subject, a fixed sleep, a retried flake, a raised timeout). Every rule of its
 // recommended set is an error; docs/iii-way.md has the table of the others and why each is on or
