@@ -5,6 +5,9 @@
 //   node scripts/heavy-slot.ts <script> [args…]    runs `pnpm run <script> [args…]` once a slot is free
 // III_HEAVY_SLOTS sets the pool's size (default 3). What a run starts runs inside its slot. On CI,
 // where each job has a machine of its own, there is no pool.
+//   node scripts/heavy-slot.ts --pool land <script> [args…]
+// takes the one slot of the land pool instead: landings go one at a time, and one waiting on CI
+// holds no heavy slot, while the gates it runs take a heavy slot each like any other run.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import {
@@ -21,24 +24,37 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { Option, Schema } from "effect";
 
-/** Set for everything a run starts, so a heavy script inside a heavy run takes no second slot. */
-const HELD = "III_HEAVY_SLOT";
 const DEFAULT_SLOTS = 3;
 const POLL_MS = 2000;
 // A slot taken by a process that died before it wrote its owner, after this long, is free again.
 const UNOWNED_GRACE_MS = 30_000;
 
-export const poolDir = (home = homedir()) =>
-  path.join(
-    process.env.XDG_CACHE_HOME ?? path.join(home, ".cache"),
-    "iii-workers",
-    "heavy-slots"
-  );
-
 export const slotCount = (value = process.env.III_HEAVY_SLOTS): number => {
   const count = Number(value);
   return Number.isInteger(count) && count > 0 ? count : DEFAULT_SLOTS;
 };
+
+export interface Pool {
+  /** Its folder under the cache folder. */
+  readonly folder: string;
+  /** Set for everything a run starts, so the same pool inside it takes no second slot. */
+  readonly held: string;
+  readonly slots: () => number;
+}
+
+export const POOLS = {
+  heavy: { folder: "heavy-slots", held: "III_HEAVY_SLOT", slots: slotCount },
+  land: { folder: "land-slot", held: "III_LAND_SLOT", slots: () => 1 },
+} as const satisfies Record<string, Pool>;
+
+const byName: ReadonlyMap<string, Pool> = new Map(Object.entries(POOLS));
+
+export const poolDir = (pool: Pool = POOLS.heavy, home = homedir()) =>
+  path.join(
+    process.env.XDG_CACHE_HOME ?? path.join(home, ".cache"),
+    "iii-workers",
+    pool.folder
+  );
 
 /** Whether a process is still running. */
 export const alive = (pid: number): boolean => {
@@ -118,16 +134,13 @@ export const ahead = (queue: string, me: string): number =>
 
 const runIt = async (
   script: string,
+  args: readonly string[],
   env: NodeJS.ProcessEnv
 ): Promise<number> => {
-  const child = spawn(
-    "pnpm",
-    ["run", "--silent", script, ...process.argv.slice(3)],
-    {
-      env,
-      stdio: "inherit",
-    }
-  );
+  const child = spawn("pnpm", ["run", "--silent", script, ...args], {
+    env,
+    stdio: "inherit",
+  });
   const forward = (signal: NodeJS.Signals) => () => {
     child.kill(signal);
   };
@@ -169,15 +182,49 @@ const waitForSlot = async (
   return await waitForSlot(wait, before);
 };
 
-const main = async (script: string | undefined): Promise<number> => {
-  if (script === undefined) {
-    console.error("Usage: node scripts/heavy-slot.ts <package.json script>");
+/** The pool an invocation names (`--pool <name>` first, else heavy) and what follows it. */
+export const parseArgs = (
+  argv: readonly string[]
+):
+  | {
+      readonly pool: Pool;
+      readonly script: string;
+      readonly args: readonly string[];
+    }
+  | undefined => {
+  const [first, second, ...rest] = argv;
+  if (first === "--pool") {
+    const pool = second === undefined ? undefined : byName.get(second);
+    const [script, ...args] = rest;
+    return pool === undefined || script === undefined
+      ? undefined
+      : { args, pool, script };
+  }
+  return first === undefined
+    ? undefined
+    : {
+        args: second === undefined ? rest : [second, ...rest],
+        pool: POOLS.heavy,
+        script: first,
+      };
+};
+
+const main = async (argv: readonly string[]): Promise<number> => {
+  const parsed = parseArgs(argv);
+  if (parsed === undefined) {
+    console.error(
+      `Usage: node scripts/heavy-slot.ts [--pool ${Object.keys(POOLS).join("|")}] <package.json script> [args…]`
+    );
     return 2;
   }
-  if (process.env[HELD] !== undefined || process.env.CI !== undefined) {
-    return await runIt(script, process.env);
+  const { args, script } = parsed;
+  if (
+    process.env[parsed.pool.held] !== undefined ||
+    process.env.CI !== undefined
+  ) {
+    return await runIt(script, args, process.env);
   }
-  const pool = poolDir();
+  const pool = poolDir(parsed.pool);
   const queue = path.join(pool, "waiting");
   mkdirSync(queue, { recursive: true });
   const me = `${process.hrtime.bigint().toString().padStart(20, "0")}-${process.pid}`;
@@ -190,7 +237,7 @@ const main = async (script: string | undefined): Promise<number> => {
       pool,
       queue,
       script,
-      slots: slotCount(),
+      slots: parsed.pool.slots(),
     });
   } finally {
     rmSync(ticket, { force: true });
@@ -200,12 +247,15 @@ const main = async (script: string | undefined): Promise<number> => {
   };
   process.on("exit", free);
   try {
-    return await runIt(script, { ...process.env, [HELD]: taken });
+    return await runIt(script, args, {
+      ...process.env,
+      [parsed.pool.held]: taken,
+    });
   } finally {
     free();
   }
 };
 
 if (import.meta.main) {
-  process.exitCode = await main(process.argv[2]);
+  process.exitCode = await main(process.argv.slice(2));
 }
