@@ -86,6 +86,7 @@ import {
   listClientsLive,
   listServicesLive,
   registerServiceLive,
+  keepClientSecretLive,
   setClientLive,
 } from "./services.ts";
 import { settings } from "./settings.ts";
@@ -190,6 +191,7 @@ const functions = serve(
   importLive,
   checkImportLive,
   listClientsLive,
+  keepClientSecretLive,
   setClientLive,
   accountChangedLive,
   requestLive,

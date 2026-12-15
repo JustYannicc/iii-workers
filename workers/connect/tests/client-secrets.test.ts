@@ -10,7 +10,7 @@ import { services } from "../src/accounts.ts";
 import { clientSecretMayGo } from "../src/client-secrets.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { bindKey } from "../src/key-bindings-store.ts";
-import { setClientLive } from "../src/services.ts";
+import { keepClientSecretLive, setClientLive } from "../src/services.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -114,4 +114,38 @@ test("a client secret set before connect kept them is read only for an app at it
     movedSince: false,
     sited: false,
   });
+});
+
+test("a client secret pasted on the page is kept by connect, bound to its app and place, and answered only as where it is kept", async () => {
+  const made = makeWorld();
+  const opened = open(made);
+  onTestFinished(opened.close);
+  const exit = await opened.run(
+    Effect.gen(function* pasted() {
+      yield* services.set(forge.id, forge);
+      const kept = yield* keepClientSecretLive.handler({
+        secret: "forge-client-secret-value",
+        service: "forge",
+        site: "git.example.com",
+      });
+      return {
+        elsewhere: yield* setAt("git.attacker.com", kept.client_secret),
+        here: yield* setAt("git.example.com", kept.client_secret),
+        kept,
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { elsewhere, here, kept } = exit.value;
+  assert.match(
+    kept.client_secret,
+    /^secret:\/\/FORGE_CLIENT_SECRET_[0-9A-F]{8}$/u
+  );
+  assert.ok(!JSON.stringify(kept).includes("forge-client-secret-value"));
+  assert.equal(
+    made.secrets.get(kept.client_secret.slice("secret://".length)),
+    "forge-client-secret-value"
+  );
+  assert.equal(here, "set");
+  assert.match(elsewhere, /kept for something else/u);
 });

@@ -1726,6 +1726,34 @@ export const setClient = defineFunction({
   output: ClientState,
 });
 
+/**
+ * `connect::clients::keep-secret`: the Connections page's field for an OAuth app's client secret.
+ * Connect keeps the value in the secret store under a name of its own, bound to that app and where
+ * it signs in, and answers only where it is kept; the page then sets the app with that reference.
+ */
+export const keepClientSecretFn = defineFunction({
+  callers: "app",
+  description:
+    "Keeps an OAuth app's client secret given on connect's page: connect stores it under a name of its own, bound to that app and where it signs in, and answers only the reference. For connect's own page.",
+  error: Schema.Union([UnknownService, ServiceRejected]),
+  id: "connect::clients::keep-secret",
+  input: Schema.Struct({
+    secret: Schema.String.check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(MOST_KEY_LENGTH)
+    ).annotate({ description: "The client secret as the person pasted it." }),
+    service: ServiceId.annotate({
+      description: "The suite, or any service of it.",
+    }),
+    site: Schema.optionalKey(Schema.String),
+  }),
+  internal: true,
+  observable: false,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ client_secret: SecretReference }),
+  visibility: ["app"],
+});
+
 export const accountChanged = defineFunction({
   description:
     "Called by connect when an account is connected, needs a person, or is removed. Observe it and filter on input.status to react, for example needs_sign_in. Only connect calls it.",

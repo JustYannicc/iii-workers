@@ -507,7 +507,6 @@ export const SuiteView = ({
       <Card>
         {suite.notYet === undefined && (
           <AppNeeded
-            field={give.field}
             onSave={(app) => {
               give.saveApp(suite, app);
             }}

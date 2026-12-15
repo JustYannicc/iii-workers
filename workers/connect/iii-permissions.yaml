@@ -27,6 +27,8 @@ rules:
   - "!connect::accounts::import"
   - "!connect::accounts::import-check"
   - "!connect::clients::set"
+  # An app's client secret passes through it, from the page to the secret store.
+  - "!connect::clients::keep-secret"
   # For whoever runs the engine: forgetting the description of a service no worker serves.
   - "!connect::services::remove"
   # A service's own worker says whether its account works; it refuses every other caller.

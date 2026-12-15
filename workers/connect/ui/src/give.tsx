@@ -9,7 +9,6 @@ import type { ComponentType, SubmitEvent } from "react";
 
 import { inputSecret } from "../../src/input-names.ts";
 import { GetIt } from "./get-it.tsx";
-import { secretName } from "./suites.ts";
 import type { InputRow, Mutable, SuiteRow } from "./suites.ts";
 
 /** The console's secrets field, when this console has one (older ones do not). */
@@ -88,16 +87,9 @@ export interface AppInput {
 }
 
 /** Why the app form cannot be saved as it is, if it cannot. */
-const whyNotApp = (
-  clientId: string,
-  secret: string | undefined,
-  site: string | undefined
-) => {
+const whyNotApp = (clientId: string, site: string | undefined) => {
   if (clientId === "") {
     return "Give the app's client ID.";
-  }
-  if (secret !== undefined && !REFERENCE.test(secret)) {
-    return "Give the secret as secret://NAME.";
   }
   return site === "" ? "Give the site the app was registered at." : null;
 };
@@ -105,15 +97,13 @@ const whyNotApp = (
 /** A suite nobody can sign in to until the instance has its OAuth app: where to register it, and the form. */
 export const AppNeeded = ({
   suite,
-  field,
   onSave,
 }: {
   suite: SuiteRow;
-  field: SecretField;
   onSave: (given: AppInput) => void;
 }) => {
   const [clientId, setClientId] = useState("");
-  const [secret, setSecret] = useState<string | undefined>(undefined);
+  const [secret, setSecret] = useState("");
   const [site, setSite] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const id = useId();
@@ -124,7 +114,7 @@ export const AppNeeded = ({
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const given = needs.site === undefined ? undefined : site.trim();
-    const why = whyNotApp(clientId.trim(), secret, given);
+    const why = whyNotApp(clientId.trim(), given);
     setProblem(why);
     if (why !== null) {
       return;
@@ -132,7 +122,7 @@ export const AppNeeded = ({
     const app: Mutable<AppInput> = {
       clientId: clientId.trim(),
     };
-    if (secret !== undefined) {
+    if (secret !== "") {
       app.secret = secret;
     }
     if (given !== undefined) {
@@ -140,7 +130,7 @@ export const AppNeeded = ({
     }
     onSave(app);
     setClientId("");
-    setSecret(undefined);
+    setSecret("");
   };
   return (
     <form className="connect-ui-give" onSubmit={submit}>
@@ -168,12 +158,16 @@ export const AppNeeded = ({
           <Input id={`${id}-site`} onChange={setSite} value={site} />
         </>
       )}
-      <SecretInput
-        field={field}
+      <label className="connect-ui-label" htmlFor={`${id}-secret`}>
+        Client secret
+      </label>
+      {/* A plain masked field: connect keeps the value, and nothing of it is shown again. */}
+      <Input
+        autoComplete="off"
         id={`${id}-secret`}
-        label="Client secret"
-        name={secretName(suite.id, "client_secret")}
         onChange={setSecret}
+        spellCheck={false}
+        type="password"
         value={secret}
       />
       <div className="connect-ui-add-row">

@@ -313,6 +313,7 @@ const writes = (answer: Answer) => {
   const console = fakeConsole((functionId, payload) => {
     if (
       functionId === "connect::clients::set" ||
+      functionId === "connect::clients::keep-secret" ||
       functionId === "connect::accounts::link" ||
       functionId === "connect::accounts::link-new-key"
     ) {
@@ -324,20 +325,24 @@ const writes = (answer: Answer) => {
   return { asked, console };
 };
 
-test("an app given on the page goes to connect with the secret's reference only, and is said out loud", async () => {
-  const { asked, console } = writes(() => ({
-    client_id: "zd-app",
-    name: "Zendesk",
-    redirect_uri: `${BASE}/connect/callback`,
-    services: ["zendesk"],
-    state: "set",
-    suite: "zendesk",
-  }));
+test("an app's secret goes once to connect, which keeps it; the app is set with the reference connect answered, and is said out loud", async () => {
+  const { asked, console } = writes((functionId) =>
+    functionId === "connect::clients::keep-secret"
+      ? { client_secret: "secret://ZENDESK_CLIENT_SECRET_AB12CD34" }
+      : {
+          client_id: "zd-app",
+          name: "Zendesk",
+          redirect_uri: `${BASE}/connect/callback`,
+          services: ["zendesk"],
+          state: "set",
+          suite: "zendesk",
+        }
+  );
   const registry = console.registry();
   registry.set(problems, { zendesk: "an earlier failure" });
   registry.set(saveApp, {
     clientId: "zd-app",
-    secret: "secret://ZENDESK_CLIENT_SECRET",
+    secret: "zd-pasted-secret",
     site: "acme",
     suite: suite("zendesk"),
   });
@@ -346,10 +351,14 @@ test("an app given on the page goes to connect with the secret's reference only,
   );
   assert.deepEqual(asked, [
     {
+      functionId: "connect::clients::keep-secret",
+      payload: { secret: "zd-pasted-secret", service: "zendesk", site: "acme" },
+    },
+    {
       functionId: "connect::clients::set",
       payload: {
         client_id: "zd-app",
-        client_secret: "secret://ZENDESK_CLIENT_SECRET",
+        client_secret: "secret://ZENDESK_CLIENT_SECRET_AB12CD34",
         service: "zendesk",
         site: "acme",
       },

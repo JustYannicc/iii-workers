@@ -208,6 +208,10 @@
     "why": "The key itself passes through it, on its way from the page to the secret store."
   },
   {
+    "glob": "connect::clients::keep-secret",
+    "why": "An OAuth app's client secret passes through it, on its way from the page to the secret store."
+  },
+  {
     "glob": "connect::mcp-clients::*",
     "why": "The MCP door's clients: a bearer is made, and the digests that let one in are listed."
   },
