@@ -60,7 +60,7 @@ Entry `gateway` in iii's configuration worker. A change applies to the next call
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `instances` | `[]` | The instances, the first one the default and the one the front door relays to. Each has `name`, `url`, `managementKey` (`secret://NAME`), `labels` (account index to name) and, when model traffic goes elsewhere than `url`, `trafficUrl`. |
-| `listen` | `127.0.0.1:8317` | Where the front door listens, `host:port`; empty turns it off |
+| `listen` | `127.0.0.1:8317` | Where the front door listens, `host:port`; clearing it disconnects clients that rely on this gateway |
 | `connectSeconds` | `10` | How long the front door waits for the proxy to accept a connection |
 | `streamIdleSeconds` | `120` | How long an answer may be silent before it is cut |
 | `streamTotalMinutes` | `25` | The longest one answer may stream |
@@ -96,6 +96,8 @@ Entry `gateway` in iii's configuration worker. A change applies to the next call
 ```
 
 `url` is where `/v0/management/` is answered (a trailing `/v0/management` is ignored): the proxy itself, with `remote-management.allow-remote: true` and a key set, or a management front that forwards `/v0/management/` with its own copy of the proxy's key, such as CPA Manager Plus (then `managementKey` is the front's admin key). Store the key in iii's `secrets` worker with `gateway` among its consumers.
+
+Add each instance to the server definition with a reference for `managementKey`. The proxy list in Settings is read-only. Adding usage history also needs a reference for `history.adminKey`. Settings shows whether each reference is present and links to Connections. It leaves credential values and references out of the editor.
 
 The first instance is the default. The front door uses its `trafficUrl` or the origin of its `url`. The worker checks the configured origin and secret name against `GATEWAY_INSTANCES` before resolving a secret or opening a connection. `DestinationNotAllowed` names the instance and the setting to correct. The front door returns this error with HTTP 503.
 
