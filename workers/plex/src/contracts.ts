@@ -75,7 +75,27 @@ export const listServers = defineFunction({
   error: Failure,
   id: "plex::servers::list",
   input: Schema.Struct({ account }),
-  output: Schema.Struct({ servers: Schema.Array(PlexServer) }),
+  output: Schema.Struct({
+    servers: Schema.Array(PlexServer),
+    watch_history: Schema.Struct({
+      from: Schema.Literals(["server", "account"]).annotate({
+        description:
+          "Where the person's plays are followed from: the server's own plays and history when the account owns the server used, else the account's watch history at plex.tv.",
+      }),
+      note: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "What the person has to do for plays to be followed, in one sentence, when something is missing.",
+        })
+      ),
+      synced: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description:
+            "For the account's watch history: whether Plex keeps it (Sync My Watch State and Ratings). Left out when plex.tv did not say.",
+        })
+      ),
+    }),
+  }),
   readOnly: true,
 });
 
@@ -206,7 +226,7 @@ export type PlayEvent = typeof PlayEvent.Type;
 
 export const checkPlays = defineFunction({
   description:
-    "Looks at the Plex server now: records what plays and what finished in the watch history (watching::history::record) and raises plex::on-play for each change. It runs by itself every poll_seconds while a Plex server account is connected.",
+    "Looks at the Plex server now: records what plays and what finished in the watch history (watching::history::record) and raises plex::on-play for each change. On a server shared with the account it reads the account's own watch history at plex.tv instead (finished plays only, no plex::on-play), which needs Sync My Watch State and Ratings on in Plex. It runs by itself every poll_seconds while a Plex account is connected.",
   error: Failure,
   id: "plex::plays::check",
   input: Schema.Struct({}),

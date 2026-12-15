@@ -1,7 +1,8 @@
 // A stand-in for plex.tv on loopback, for a proof on a scratch engine: the worker started with
 // PLEX_TV_STAND_IN set to its address signs in by code here, and lists the servers here. It
 // answers a code (POST /api/v2/pins), whether it was confirmed (GET /api/v2/pins/{id}), who signed
-// in, the servers the account reaches and whether watch state syncs. POST /confirm stands for the
+// in, the servers the account reaches, whether watch state syncs and the account's watch history
+// (POST /api, as community.plex.tv). POST /confirm stands for the
 // person allowing the code at plex.tv. Run it: node tests/plex-tv-stand-in.ts [port]
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -44,8 +45,35 @@ const SERVERS = [
   },
 ];
 
+/** community.plex.tv's answer to GetWatchHistoryHub: one film the account watched. */
+const HISTORY = {
+  data: {
+    user: {
+      watchHistory: {
+        nodes: [
+          {
+            date: new Date().toISOString(),
+            id: "stand-in-activity-1",
+            metadataItem: {
+              grandparent: null,
+              id: "5d776be17a53e9001e732ab9",
+              index: null,
+              parent: null,
+              title: "A Film Watched Elsewhere",
+              type: "MOVIE",
+              year: 1999,
+            },
+          },
+        ],
+        pageInfo: { endCursor: null, hasNextPage: false },
+      },
+    },
+  },
+};
+
 /** What the stand-in answers: JSON as plex.tv sends it. */
 type Body =
+  | typeof HISTORY
   | Readonly<Record<string, string | number | boolean | null>>
   | readonly (typeof SERVERS)[number][];
 
@@ -86,6 +114,8 @@ export const startPlexTvStandIn = async (port: number) => {
       answer(response, 200, SERVERS);
     } else if (route === "GET /api/v2/user/view_state_sync") {
       answer(response, 200, { consent: true });
+    } else if (route === "POST /api") {
+      answer(response, 200, HISTORY);
     } else {
       answer(response, 404, { error: "not found" });
     }

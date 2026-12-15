@@ -8,6 +8,7 @@ import { copiedOut } from "connect/answer-kept";
 import { Schema } from "effect";
 import { test } from "vitest";
 
+import { Sync, User } from "../src/account-history.ts";
 import { Resources } from "../src/server.ts";
 import { plexTv } from "../src/service.ts";
 
@@ -88,4 +89,27 @@ test("the servers the worker reads survive connect's copy with plex-tv's declara
   for (const dropped of [SERVER_TOKEN, "plex.direct", "198.51.100.7"]) {
     assert.equal(kept.includes(dropped), false, dropped);
   }
+});
+
+test("the account's id and whether it syncs survive the copy, and its token does not", () => {
+  // plex.tv's /api/v2/user, trimmed: the account's token, and services each with a token.
+  const user = copiedOut(keptAt("/api/v2/user"), {
+    authToken: "an-account-token-0123456789",
+    email: "someone@example.com",
+    services: [{ identifier: "metadata", token: "a-service-token-01234" }],
+    username: "someone",
+    uuid: "a1b2c3d4e5f6",
+  });
+  assert.ok(user);
+  assert.deepEqual(Schema.decodeUnknownSync(User)(user.value), {
+    uuid: "a1b2c3d4e5f6",
+  });
+  assert.deepEqual(user.value, { uuid: "a1b2c3d4e5f6" });
+  const sync = copiedOut(keptAt("/api/v2/user/view_state_sync"), {
+    consent: true,
+  });
+  assert.ok(sync);
+  assert.deepEqual(Schema.decodeUnknownSync(Sync)(sync.value), {
+    consent: true,
+  });
 });
