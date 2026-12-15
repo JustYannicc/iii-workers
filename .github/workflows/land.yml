@@ -40,6 +40,8 @@ jobs:
     # branch's copy, so it does nothing.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # Every call is bounded too; a stuck job must not hold the queue.
+    timeout-minutes: 10
     cache-mode: none
     permissions:
       # Push the rebased head to land-queue/<number>, for CI to check out.
@@ -50,6 +52,8 @@ jobs:
       # Read the checks on a head.
       checks: read
       statuses: read
+      # Start the lander again when main's workflows changed under this run.
+      actions: write
     outputs:
       number: ${{ steps.pick.outputs.number }}
       head: ${{ steps.pick.outputs.head }}
@@ -89,6 +93,8 @@ jobs:
     needs: [pick, prove]
     if: ${{ !cancelled() && needs.pick.outputs.number != '' }}
     runs-on: ubuntu-latest
+    # Every call is bounded too; a stuck job must not hold the queue.
+    timeout-minutes: 10
     cache-mode: none
     permissions:
       # Merge, and delete the queue branch.

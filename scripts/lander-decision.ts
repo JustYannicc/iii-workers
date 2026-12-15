@@ -149,6 +149,8 @@ export interface Proof {
   readonly open: boolean;
   readonly queued: boolean;
   readonly headNow: string;
+  /** The branch it merges into now: its author can change that during the proof. */
+  readonly baseNow: string;
   /** Main's tip as it is now. */
   readonly mainNow: string;
 }
@@ -160,6 +162,12 @@ export type Verdict =
 
 /** What to do with a pull request once CI has run on it rebased onto main. */
 export const afterProof = (proof: Proof): Verdict => {
+  if (proof.baseNow !== "main") {
+    return {
+      kind: "bounce",
+      reason: `it now merges into ${quoted(proof.baseNow)}, and the lander lands into \`main\` only`,
+    };
+  }
   if (!(proof.open && proof.queued)) {
     return {
       kind: "keep",
@@ -199,7 +207,11 @@ export const afterProof = (proof: Proof): Verdict => {
 // the token's allowance ran out. Anything else says something about the pull request.
 const PASSING_REFUSAL =
   /base branch was modified|HTTP 5\d\d|HTTP 429|rate limit/iu;
+const HTTP_STATUS = /HTTP \d{3}/u;
 
-/** Whether a refused merge keeps the pull request queued, to be proved again, or bounces it. */
+/**
+ * Whether a refused merge keeps the pull request queued, to be proved again, or bounces it. An
+ * answer with no HTTP status never reached GitHub's decision (a dropped connection), so it passes.
+ */
 export const refusalPasses = (message: string): boolean =>
-  PASSING_REFUSAL.test(message);
+  PASSING_REFUSAL.test(message) || !HTTP_STATUS.test(message);

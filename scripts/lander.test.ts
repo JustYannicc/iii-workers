@@ -37,6 +37,7 @@ const candidate = (overrides: Partial<Candidate> = {}): Candidate => ({
 
 const proof = (overrides: Partial<Proof> = {}): Proof => ({
   base: BASE,
+  baseNow: "main",
   head: HEAD,
   headNow: HEAD,
   mainNow: BASE,
@@ -188,5 +189,20 @@ test("a merge refused while main moved or GitHub failed stays queued; any other 
   assert.equal(
     refusalPasses("gh: Pull Request is not mergeable (HTTP 405)"),
     false
+  );
+});
+
+test("a base changed to another branch during the proof bounces instead of merging there", () => {
+  const moved = afterProof(proof({ baseNow: "release" }));
+  assert.equal(moved.kind, "bounce");
+  assert.match(moved.kind === "bounce" ? moved.reason : "", /`release`/u);
+});
+
+test("a refusal that never reached GitHub's decision stays queued", () => {
+  assert.equal(
+    refusalPasses(
+      'Put "https://api.github.com/x": net/http: TLS handshake timeout'
+    ),
+    true
   );
 });

@@ -21,6 +21,8 @@ jobs:
     if: >-
       inputs.landed || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    # Every call is bounded too; a stuck job must not hold the queue.
+    timeout-minutes: 10
     cache-mode: none
     permissions:
       contents: write

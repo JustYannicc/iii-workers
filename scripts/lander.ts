@@ -29,12 +29,22 @@ import {
   refusalPasses,
 } from "./lander-decision.ts";
 
+// No one call may hold the queue: a stalled fetch, push or API call is ended after this long.
+const CALL_TIMEOUT_MS = 5 * 60 * 1000;
+
 const run = (command: string, args: readonly string[], cwd?: string): string =>
   execFileSync(command, args, {
     cwd,
     encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
+    timeout: CALL_TIMEOUT_MS,
   }).trim();
+
+/** What gh said about a failed call: its own `gh:` line, not the command it ran. */
+const ghSaid = (message: string): string => {
+  const lines = message.split("\n").filter((line) => line.trim() !== "");
+  return lines.findLast((line) => line.startsWith("gh:")) ?? lines.at(-1) ?? "";
+};
 
 // Every git call runs with hooks and filters off: a hook in the pull request's tree (core.hooksPath
 // is a path inside the working tree) would otherwise run its code with this job's token, and a
@@ -406,7 +416,49 @@ const entryOf = (number: number): QueueEntry => {
   }
 };
 
+/** Starts the lander again while pull requests are queued; one waiting run is all GitHub keeps. */
+const again = (): void => {
+  try {
+    if (queuedNumbers().length > 0) {
+      attempt("gh", ["workflow", "run", "land.yml", "--ref", "main"]);
+    }
+  } catch (error) {
+    // The schedule and the next CI run start the lander anyway.
+    console.log(
+      `Starting the lander again failed: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`
+    );
+  }
+};
+
+/**
+ * Whether main's workflows are the ones this run started from. The proof runs this run's own
+ * ci.yml, while pick reads main as it is now: when a change to .github/ landed in between, the
+ * next run, which starts from the new main, proves instead.
+ */
+const workflowsCurrent = (): boolean => {
+  const started = process.env.GITHUB_SHA ?? "";
+  if (!/^[0-9a-f]{40}$/u.test(started)) {
+    return true;
+  }
+  git([
+    "fetch",
+    "--quiet",
+    "origin",
+    "+refs/heads/main:refs/remotes/origin/main",
+  ]);
+  return (
+    git(["diff", "--name-only", started, "origin/main", "--", ".github"]) === ""
+  );
+};
+
 const pick = (): void => {
+  if (!workflowsCurrent()) {
+    console.log(
+      "Main's workflows changed since this run started; the next run proves with them."
+    );
+    again();
+    return;
+  }
   const queued = queueOrder(
     queuedNumbers().map((number) => {
       const { at, queued: by } = entryOf(number);
@@ -443,6 +495,7 @@ const given = (name: string, pattern: RegExp): string => {
 };
 
 const FinishPull = Schema.Struct({
+  baseRefName: Schema.String,
   headRefOid: Schema.String,
   labels: Schema.Array(Schema.Struct({ name: Schema.String })),
   state: Schema.String,
@@ -497,7 +550,11 @@ const merge = (
     // GitHub can carry a merge out and still answer with an error: trust the pull request's state.
     const state = mergedAs(number);
     return state === ""
-      ? { refused: error instanceof Error ? error.message : String(error) }
+      ? {
+          refused: ghSaid(
+            error instanceof Error ? error.message : String(error)
+          ),
+        }
       : { sha: state };
   }
 };
@@ -522,12 +579,13 @@ const finish = (): void => {
       "view",
       String(number),
       "--json",
-      "headRefOid,labels,state",
+      "baseRefName,headRefOid,labels,state",
     ])
   );
   const verdict = afterProof({
     base,
     head,
+    baseNow: pull.baseRefName,
     headNow: pull.headRefOid,
     mainNow: api([`repos/${repo()}/git/ref/heads/main`, "--jq", ".object.sha"]),
     open: pull.state === "OPEN",
@@ -608,20 +666,6 @@ const finish = (): void => {
     );
   }
   console.log(`#${number} landed as ${merged.sha}`);
-};
-
-/** Starts the lander again while pull requests are queued; one waiting run is all GitHub keeps. */
-const again = (): void => {
-  try {
-    if (queuedNumbers().length > 0) {
-      attempt("gh", ["workflow", "run", "land.yml", "--ref", "main"]);
-    }
-  } catch (error) {
-    // The schedule and the next CI run start the lander anyway.
-    console.log(
-      `Starting the lander again failed: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`
-    );
-  }
 };
 
 if (import.meta.main) {
