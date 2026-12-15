@@ -15,6 +15,7 @@ import {
   messageOf,
   millis,
   move,
+  neverStarted,
   newToken,
   same,
   unserved,
@@ -166,11 +167,15 @@ const failed = <D, R>(
 ) =>
   Effect.gen(function* afterFailure() {
     const reason = messageOf(cause);
-    // A try whose call reached no function did nothing: it does not count, and is tried again
-    // until the function is served.
-    const notRun = unserved(cause, stage.calls);
+    // A try whose call reached no function, or that never started because its lease came too
+    // late, did nothing: it does not count, and is tried again soon.
+    const unservedCall = unserved(cause, stage.calls);
+    const notRun = unservedCall || neverStarted(cause);
+    const why = unservedCall
+      ? "nobody serves the function yet"
+      : "it never started, its lease was written too late";
     yield* Effect.logWarning(
-      `${rt.id}: ${record.key} failed try ${record.attempts} of ${record.stage}${notRun ? " (not counted: nobody serves the function yet)" : ""}: ${reason}`
+      `${rt.id}: ${record.key} failed try ${record.attempts} of ${record.stage}${notRun ? ` (not counted: ${why})` : ""}: ${reason}`
     );
     if (!notRun && record.attempts >= (stage.attempts ?? 3)) {
       yield* giveUp(rt, record, stage, reason, lease);

@@ -12,6 +12,7 @@ import {
   messageOf,
   millis,
   move,
+  neverStarted,
   newToken,
   same,
   unserved,
@@ -112,7 +113,9 @@ export const remind = <D, R>(
         });
         return;
       }
-      const neverRan = unserved(sent.cause, reminder.calls);
+      // Nobody served its call, or it never started: either way it was not sent.
+      const neverRan =
+        unserved(sent.cause, reminder.calls) || neverStarted(sent.cause);
       const lost = atMostOnce && !neverRan;
       yield* Effect.logWarning(
         `${rt.id}: reminder for ${record.key} failed${lost ? ", and is not sent again (at most once)" : ""}: ${messageOf(sent.cause)}`
