@@ -27,6 +27,7 @@ import {
   displayName,
   initial,
   isReference,
+  itemTitle,
   limits,
   missingLabels,
   needsSetup,
@@ -36,6 +37,7 @@ import {
   readOnlyValue,
   referenceState,
   requiresReference,
+  sectionNeedsAttention,
   sectionsOf,
   without,
   words,
@@ -145,7 +147,7 @@ const list = (field: Field) => {
             {editor({
               worker: field.worker,
               overrides: field.overrides,
-              label: `Item ${index + 1}`,
+              label: itemTitle(schema, entry) || `Item ${index + 1}`,
               path: child,
               value: entry,
               schema: item,
@@ -158,6 +160,9 @@ const list = (field: Field) => {
           </SettingsSection>
         );
       })}
+      {field.readOnly && items.length === 0 && requiresReference(item) && (
+        <ConnectionsButton worker={field.worker} />
+      )}
       {!field.readOnly &&
         (requiresReference(item) ? (
           <HostSetup worker={field.worker} />
@@ -595,7 +600,13 @@ const formFields = (field: Field) => {
   return sections.length === 0
     ? group(field)
     : sections.map(({ title, keys }, index) => (
-        <details key={pointer(keys)} open={index === 0}>
+        <details
+          key={pointer(keys)}
+          open={
+            index === 0 ||
+            sectionNeedsAttention(field.schema, keys, field.value, field.errors)
+          }
+        >
           <summary>
             <strong>{title}</strong>
           </summary>

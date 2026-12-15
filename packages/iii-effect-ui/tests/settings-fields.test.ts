@@ -7,12 +7,14 @@ import {
   defaultValue,
   initial,
   isReference,
+  itemTitle,
   limits,
   missingLabels,
   pointer,
   referenceState,
   requiresReference,
   readOnlyValue,
+  sectionNeedsAttention,
   sectionsOf,
   without,
 } from "../src/settings-fields.ts";
@@ -111,4 +113,36 @@ test("sections preserve order, include ungrouped settings and never duplicate co
   assert.equal(readOnlyValue(false), "Off");
   assert.equal(readOnlyValue(0), "0");
   assert.equal(readOnlyValue(""), "Not set");
+});
+
+test("list headings use declared, non-secret names only", () => {
+  const publicName = { type: "string" };
+  const schema = {
+    "x-item-title": "name",
+    items: {
+      properties: { name: publicName, key: { ...publicName, writeOnly: true } },
+    },
+  };
+  assert.equal(itemTitle(schema, { name: "Sample" }), "Sample");
+  assert.equal(itemTitle(schema, { name: "secret://HIDDEN" }), "");
+  assert.equal(itemTitle(schema, { name: `\${NAME}` }), "");
+  assert.equal(
+    itemTitle({ ...schema, "x-item-title": "key" }, { key: "hidden" }),
+    ""
+  );
+  assert.equal(
+    itemTitle({ ...schema, "x-item-title": "other" }, { other: "hidden" }),
+    ""
+  );
+});
+
+test("sections open on nested validation errors and missing setup in the draft", () => {
+  const schema = { properties: { items: { "x-required-for-use": true } } };
+  const errors = new Map([["/limits/time", "Required"]]);
+  assert.ok(sectionNeedsAttention(schema, ["limits"], {}, errors));
+  assert.ok(!sectionNeedsAttention(schema, ["limit"], {}, errors));
+  assert.ok(sectionNeedsAttention(schema, ["items"], { items: [] }, undefined));
+  assert.ok(
+    !sectionNeedsAttention(schema, ["items"], { items: ["one"] }, undefined)
+  );
 });

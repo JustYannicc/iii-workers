@@ -132,6 +132,12 @@ export const defineSettings = <A>(spec: {
   }[];
   /** Fields shown for inspection in ADE, including all their children. */
   readonly readOnlyFields?: readonly (keyof A & string)[];
+  /** Name a list item after one of its public fields. */
+  readonly itemTitles?: {
+    readonly [Key in keyof A]?: A[Key] extends readonly (infer Item)[]
+      ? keyof Item & string
+      : never;
+  };
   /** Explain the consequences of clearing a field before a person saves. */
   readonly emptyWarnings?: Partial<Record<keyof A & string, string>>;
 }): Settings<A> => {

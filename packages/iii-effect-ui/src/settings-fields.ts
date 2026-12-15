@@ -203,3 +203,38 @@ export const readOnlyValue = (value: JsonValue | undefined) => {
     ? String(value)
     : "Not set";
 };
+
+export const itemTitle = (schema: Document, value: JsonValue) => {
+  const key = words(schema["x-item-title"]);
+  const field = node(node(node(schema.items).properties)[key]);
+  if (!key || field.type !== "string" || isReference(field)) {
+    return "";
+  }
+  const title = words(objectValue(value)[key]).trim();
+  return title.includes("${") || /^(?:secret|env):\/\//iu.test(title)
+    ? ""
+    : title;
+};
+
+export const sectionNeedsAttention = (
+  schema: Document,
+  keys: readonly string[],
+  value: JsonValue | undefined,
+  errors: ConfigFormProps["errors"]
+) => {
+  const stored = objectValue(value);
+  const paths = [...(errors?.keys() ?? [])];
+  return keys.some((key) => {
+    const path = pointer([key]);
+    const field = node(node(schema.properties)[key]);
+    return (
+      paths.some(
+        (candidate) => candidate === path || candidate.startsWith(`${path}/`)
+      ) ||
+      needsSetup(
+        field,
+        Object.hasOwn(stored, key) ? stored[key] : defaultValue(field)
+      )
+    );
+  });
+};

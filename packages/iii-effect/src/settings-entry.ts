@@ -122,6 +122,7 @@ export const settingsFormat = (
       readonly fields: readonly string[];
     }[];
     readonly readOnlyFields?: readonly string[];
+    readonly itemTitles?: Readonly<Partial<Record<string, string>>>;
     readonly emptyWarnings?: Readonly<Partial<Record<string, string>>>;
   } = {}
 ): Record<string, unknown> => {
@@ -153,6 +154,9 @@ export const settingsFormat = (
       }
       if (layout.readOnlyFields?.includes(key) === true) {
         item.readOnly = true;
+      }
+      if (layout.itemTitles && Object.hasOwn(layout.itemTitles, key)) {
+        item["x-item-title"] = layout.itemTitles[key];
       }
       if (layout.emptyWarnings && Object.hasOwn(layout.emptyWarnings, key)) {
         item["x-empty-warning"] = layout.emptyWarnings[key];
