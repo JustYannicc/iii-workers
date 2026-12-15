@@ -74,11 +74,31 @@ const cookiesOf = (s: Saved) =>
  */
 export const rebased = (stored: Saved, before: Saved, after: Saved): Saved => {
   const merged = mergedOnto(stored, before, after);
-  // The origins the stored session was signed in on: only a sign-in adds one.
-  const signedInOn = stored.signed_in_on ?? after.signed_in_on;
+  const signedInOn = signedInOnAfter(stored, before, after);
   return signedInOn === undefined
     ? merged
     : { ...merged, signed_in_on: signedInOn };
+};
+
+/**
+ * The origins a session is signed in on after a call: the stored ones, with any this call signed
+ * in on (in `after`, not in `before`) added, so a sign-in that overlapped another call keeps its
+ * origin. Only a sign-in adds one.
+ */
+const signedInOnAfter = (
+  stored: Saved,
+  before: Saved,
+  after: Saved
+): readonly string[] | undefined => {
+  if (stored.signed_in_on === undefined) {
+    return after.signed_in_on;
+  }
+  const had = new Set(before.signed_in_on);
+  const added = (after.signed_in_on ?? []).filter((o) => !had.has(o));
+  if (added.length === 0) {
+    return stored.signed_in_on;
+  }
+  return [...new Set([...stored.signed_in_on, ...added])];
 };
 
 /** `rebased` without the origins a session was signed in on. */

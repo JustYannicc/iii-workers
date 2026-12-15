@@ -2,7 +2,7 @@
 // endpoints without a host of their own then go there, as they go to the first origin otherwise.
 // A site whose origins each sign in on a provider of their own (`sign_in_at`) keeps, in each
 // session, the origins it was signed in on, and a call on another is refused before any page.
-import { Context, Effect } from "effect";
+import { Context, Effect, Option, Schema } from "effect";
 
 import { NeedsPerson, NotAllowed } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
@@ -18,23 +18,40 @@ export const OriginAlias = Context.Reference<(origin: string) => string>(
   { defaultValue: () => (origin: string) => origin }
 );
 
-/** The first origin of the site as registered, for a site seen from another of its origins. */
-const registeredFirst = new WeakMap<Site, string>();
+/**
+ * A site as a call on one of its origins sees it: that origin first, and the origins as
+ * registered kept beside them. Internal: no schema names `registered_origins`, so it is never sent
+ * or stored, and a copy of the site (`{ ...site }`) carries it along.
+ */
+interface SeenFrom extends Site {
+  readonly registered_origins: readonly string[];
+}
+
+/** The site's origins as registered, whichever origin a call put first. */
+/** What `registeredOf` reads from a site a call sees from another of its origins. */
+const Registered = Schema.Struct({
+  registered_origins: Schema.Array(Schema.String),
+});
+
+const registeredOf = (site: Site): readonly string[] =>
+  Option.match(Schema.decodeUnknownOption(Registered)(site), {
+    onNone: () => site.origins,
+    onSome: (seen) => seen.registered_origins,
+  });
 
 /** The site's first origin as registered, whichever origin a call put first. */
-export const firstOrigin = (site: Site): string =>
-  registeredFirst.get(site) ?? site.origins[0] ?? "";
+export const firstOrigin = (site: Site): string => registeredOf(site)[0] ?? "";
 
 /** The site as a call on `home` sees it: that origin first. `home` is one of its origins. */
 export const reorder = (site: Site, home: string): Site => {
   if (home === site.origins[0] || !site.origins.includes(home)) {
     return site;
   }
-  const seen: Site = {
+  const seen: SeenFrom = {
     ...site,
     origins: [home, ...site.origins.filter((o) => o !== home)],
+    registered_origins: registeredOf(site),
   };
-  registeredFirst.set(seen, firstOrigin(site));
   return seen;
 };
 
