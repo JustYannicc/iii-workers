@@ -31,6 +31,26 @@ export const countFindings = (findings: readonly Finding[]): Counts => {
   return found;
 };
 
+/**
+ * The counts of the files under `paths` only (folders or files, relative to the root), for a lint
+ * of those paths alone: a counted file it did not lint has no findings in its report, which is not
+ * fewer findings.
+ */
+export const within = (counts: Counts, paths: readonly string[]): Counts =>
+  new Map(
+    [...counts].map(([rule, files]) => [
+      rule,
+      new Map(
+        [...files].filter(([file]) =>
+          paths.some(
+            (dir) =>
+              file === dir || file.startsWith(`${dir.replace(/\/+$/u, "")}/`)
+          )
+        )
+      ),
+    ])
+  );
+
 const copy = (counts: Counts): Counts =>
   new Map([...counts].map(([rule, files]) => [rule, new Map(files)]));
 

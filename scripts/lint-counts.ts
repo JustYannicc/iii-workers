@@ -13,13 +13,21 @@
 //   pnpm lint:counts --since <ref>   fail when, since the merge base with <ref>, a count rose, a
 //                              new one appeared or an override turned a rule off for a file
 //                              (pull-request CI); lint-since.ts says what passes
+//   pnpm lint:counts --in <path>…   check the files under these paths only, for a lint of them
+//                              alone (scripts/scope.ts, on a branch)
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { Schema } from "effect";
 
-import { adopt, compare, countFindings, move } from "./lint-counts-core.ts";
+import {
+  adopt,
+  compare,
+  countFindings,
+  move,
+  within,
+} from "./lint-counts-core.ts";
 import type { Counts, Finding } from "./lint-counts-core.ts";
 import { blessingsSince } from "./lint-since.ts";
 
@@ -74,12 +82,12 @@ const ruleOf = (code: string): string => {
   return `${plugin === "react-hooks" ? "react" : plugin}/${match?.groups?.name ?? ""}`;
 };
 
-/** Every finding with the counted rules on everywhere. */
-const findings = (): Finding[] => {
+/** Every finding under `paths` with the counted rules on everywhere. */
+const findings = (paths: readonly string[]): Finding[] => {
   // oxlint exits 1 when it finds anything; its report is on stdout either way.
   const { stdout } = spawnSync(
     "pnpm",
-    ["exec", "oxlint", "--format", "json", "."],
+    ["exec", "oxlint", "--format", "json", ...paths],
     {
       cwd: root,
       encoding: "utf-8",
@@ -128,8 +136,16 @@ if (args[0] === "--since") {
   }
 }
 
-const counts = readCounts();
-const found = findings();
+// `--in` checks the files under its paths only; the other modes read the whole repository.
+const only =
+  args[0] === "--in"
+    ? args.slice(1).map((file) => path.normalize(file).replace(/\/+$/u, ""))
+    : undefined;
+if (only !== undefined && only.length === 0) {
+  fail([], "Usage: pnpm lint:counts --in <path>…");
+}
+const counts = only === undefined ? readCounts() : within(readCounts(), only);
+const found = findings(only ?? ["."]);
 
 if (args[0] === "--adopt") {
   const adopted = adopt(counts, countFindings(found), args.slice(1));
@@ -178,4 +194,6 @@ if (problems.length > 0) {
 const total = [...counts.values()]
   .flatMap((files) => [...files.values()])
   .reduce((sum, count) => sum + count, 0);
-console.log(`${total} counted lint findings, none new.`);
+console.log(
+  `${total} counted lint findings${only === undefined ? "" : ` in ${only.join(", ")}`}, none new.`
+);

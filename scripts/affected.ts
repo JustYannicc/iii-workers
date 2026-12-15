@@ -121,11 +121,17 @@ const isPackage = (value: unknown): value is { name: string; path: string } =>
   typeof value.path === "string";
 
 /** The workspace's packages pnpm selects, the root left out. */
-export const pnpmPackages = (filter?: string): Package[] => {
-  const args = ["ls", "--recursive", "--depth", "-1", "--json"];
+export const pnpmPackages = (filters: readonly string[] = []): Package[] => {
   const output = execFileSync(
     "pnpm",
-    filter === undefined ? args : [...args, "--filter", filter],
+    [
+      "ls",
+      "--recursive",
+      "--depth",
+      "-1",
+      "--json",
+      ...filters.flatMap((item) => ["--filter", item]),
+    ],
     { cwd: root, encoding: "utf-8" }
   );
   const listed: unknown = JSON.parse(output);
@@ -160,7 +166,7 @@ const plan = (since: string | undefined): Plan => {
   if (touchesEverything(changed)) {
     return plan(undefined);
   }
-  return planFor(false, pnpmPackages(`...[${base}]`));
+  return planFor(false, pnpmPackages([`...[${base}]`]));
 };
 
 if (import.meta.main) {

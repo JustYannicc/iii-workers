@@ -20,6 +20,7 @@ import {
   START_A_RUN,
 } from "./land-decision.ts";
 import type { MergedTree } from "./land-decision.ts";
+import { FULL_RUN } from "./scope.ts";
 
 const run = (command: string, args: readonly string[], cwd?: string): string =>
   execFileSync(command, args, {
@@ -81,6 +82,8 @@ const proveMerge = (head: string): MergedTree => {
       return { files, kind: "conflict" };
     }
     run("pnpm", ["install", "--frozen-lockfile", "--prefer-offline"], folder);
+    // The gates prove the full run, never a branch's partial one (scripts/scope.ts).
+    process.env[FULL_RUN] = "1";
     const gates = GATES.flatMap(([name, command, args]) =>
       succeeds(command, args, folder) ? [] : [name]
     );
