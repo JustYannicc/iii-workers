@@ -1,47 +1,79 @@
-// A stand-in for Audible, for a proof on a throwaway engine: an HTTP server on loopback answering
-// the API paths this worker uses, in Audible's shapes, and serving one book you made as AAXC. It
-// also registers `connect::accounts::device` with the device the book's voucher is sealed for,
-// the same id connect serves for its Amazon device sign-ins: run it on an engine where connect's
-// own registration does not answer for the account. Nothing here reaches Audible.
+// The proof server, for a proof on a throwaway engine: one process serving two stand-ins on
+// loopback. A stand-in of Amazon's device API (live/amazon.ts) on one port, which connect's Amazon
+// device sign-in registers with; and a stand-in of Audible's API on another, answering the paths
+// this worker uses in Audible's shapes and serving one book as AAXC. The Audible side takes only
+// the access tokens the Amazon side issued (renewals included, none after the device is removed),
+// and seals each licence's voucher for the device that registered: the serial connect made up and
+// the customer the stand-in named. Nothing here reaches Amazon or Audible.
 //
-//   AUDIBLE_PROOF_BOOK=<encrypted .aaxc> AUDIBLE_PROOF_KEY=<hex> AUDIBLE_PROOF_IV=<hex> \
-//   AUDIBLE_PROOF_COVER=<jpg> AUDIBLE_PROOF_TOKEN=<the access token connect sends> \
-//   III_URL=ws://127.0.0.1:<scratch port> node live/stand-in.ts
+//   node live/stand-in.ts
 //
-// Then run the worker with AUDIBLE_API_URL=http://localhost:4710 and
-// AUDIBLE_ALLOW_PRIVATE_CONTENT=1, and connect with CONNECT_AMAZON_API_URL at a stand-in of
-// Amazon's device API that issues that token.
-// POST /admin/buy {asin} and POST /admin/sale {asin, price} change the account as Audible would.
-import { readFileSync } from "node:fs";
+// Ports: AUDIBLE_PROOF_PORT (Audible, 4710 unless set) and AUDIBLE_PROOF_AMAZON_PORT (Amazon, 4712).
+// The book is tests/fixtures/book.m4b, encrypted at start with a fresh key, unless
+// AUDIBLE_PROOF_BOOK (an encrypted .aaxc), AUDIBLE_PROOF_KEY and AUDIBLE_PROOF_IV (hex) name one;
+// AUDIBLE_PROOF_COVER is an optional cover image; AUDIBLE_PROOF_TOKEN_SECONDS how long an access
+// token lasts (an hour; 125 has connect renew it within seconds). Run connect with
+// CONNECT_AMAZON_API_URL=http://127.0.0.1:4712 and this worker with
+// AUDIBLE_API_URL=http://127.0.0.1:4710 and AUDIBLE_ALLOW_PRIVATE_CONTENT=1; live/prove-device.ts
+// walks the rest.
+//
+// On the Amazon port, POST /admin/enter-code plays the person entering the code, and GET
+// /admin/state says what was registered, renewed and removed. On the Audible port, POST
+// /admin/buy {asin} and POST /admin/sale {asin, price} change the account as Audible would.
+import { randomBytes } from "node:crypto";
+import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import nodePath from "node:path";
 
-import { accountDevice } from "connect/contracts";
-import { Effect, Layer, Schema } from "effect";
-import { implement, layer, runMain, serve } from "iii-effect";
+import { Schema } from "effect";
 
+import { encryptInPlace } from "../src/aaxc.ts";
 import { sealVoucher } from "../src/voucher.ts";
-
-const env = (name: string) => {
-  const value = process.env[name];
-  if (value === undefined || value === "") {
-    throw new Error(`${name} is not set`);
-  }
-  return value;
-};
+import { amazonState, answerAmazon, CUSTOMER_ID, isLive } from "./amazon.ts";
 
 const PORT = Number(process.env.AUDIBLE_PROOF_PORT ?? "4710");
-const BASE = `http://localhost:${PORT}`;
-const book = readFileSync(env("AUDIBLE_PROOF_BOOK"));
-const cover = readFileSync(env("AUDIBLE_PROOF_COVER"));
-const key = Buffer.from(env("AUDIBLE_PROOF_KEY"), "hex");
-const iv = Buffer.from(env("AUDIBLE_PROOF_IV"), "hex");
-const token = env("AUDIBLE_PROOF_TOKEN");
-const device = {
-  customer_id: "amzn1.account.PROOF",
-  device_serial_number: "PROOF00000000000000000000000000000000000",
-  device_type: "A2CZJZGLK2JJVM",
+const AMAZON_PORT = Number(process.env.AUDIBLE_PROOF_AMAZON_PORT ?? "4712");
+const BASE = `http://127.0.0.1:${PORT}`;
+
+/** The book as Audible serves it, and its key: one given, or the fixture sealed now. */
+const theBook = async () => {
+  const given = process.env.AUDIBLE_PROOF_BOOK;
+  if (given !== undefined && given !== "") {
+    return {
+      book: await readFile(given),
+      iv: Buffer.from(process.env.AUDIBLE_PROOF_IV ?? "", "hex"),
+      key: Buffer.from(process.env.AUDIBLE_PROOF_KEY ?? "", "hex"),
+    };
+  }
+  const key = randomBytes(16);
+  const iv = randomBytes(16);
+  const folder = await mkdtemp(nodePath.join(tmpdir(), "audible-proof-"));
+  const path = nodePath.join(folder, "book.aaxc");
+  await copyFile(new URL("../tests/fixtures/book.m4b", import.meta.url), path);
+  await encryptInPlace(path, key, iv);
+  const book = await readFile(path);
+  await rm(folder, { force: true, recursive: true });
+  return { book, iv, key };
 };
 
+const { book, iv, key } = await theBook();
+const coverFile = process.env.AUDIBLE_PROOF_COVER;
+const cover =
+  coverFile === undefined || coverFile === ""
+    ? Buffer.from("not really a jpeg")
+    : await readFile(coverFile);
+const amazon = amazonState();
+
+/** The device the voucher is sealed for: the one registered with the Amazon stand-in. */
+const deviceNow = () =>
+  amazon.registered === undefined
+    ? undefined
+    : {
+        customer_id: CUSTOMER_ID,
+        device_serial_number: amazon.registered.serial,
+        device_type: amazon.registered.type,
+      };
 const title = (asin: string) =>
   ({
     B0PROOF001: "Lighthouses: A Stand-in",
@@ -150,6 +182,10 @@ const libraryAnswer = (
 const licenceAnswer = (asin: string) => {
   if (!account.library.has(asin)) {
     return json(403, { message: "Not owned" });
+  }
+  const device = deviceNow();
+  if (device === undefined) {
+    return json(403, { message: "No device registered" });
   }
   return json(200, {
     content_license: {
@@ -310,8 +346,8 @@ const server = createServer((request, response) => {
       response.writeHead(204).end();
       return;
     }
-    // The access token in the header Audible reads now; anything else is refused as Audible does.
-    if (request.headers["x-amz-access-token"] !== token) {
+    // An access token the Amazon stand-in issued and still takes; anything else is refused.
+    if (!isLive(amazon, request.headers["x-amz-access-token"])) {
       response
         .writeHead(401, { "content-type": "application/json" })
         .end(JSON.stringify({ message: "Unauthorized" }));
@@ -335,15 +371,11 @@ server.listen(PORT, "127.0.0.1", () => {
   process.stdout.write(`stand-in Audible on ${BASE}\n`);
 });
 
-// The device facts the stand-in's voucher is sealed for, as connect answers an account's.
-runMain(
-  serve(implement(accountDevice, () => Effect.succeed(device))).pipe(
-    Layer.provide(
-      layer({
-        description: "Stands in for connect::accounts::device in a proof.",
-        name: "audible-proof-device",
-        version: "0.0.1",
-      })
-    )
-  )
-);
+const amazonServer = createServer((request, response) => {
+  void answerAmazon(amazon)(request, response);
+});
+amazonServer.listen(AMAZON_PORT, "127.0.0.1", () => {
+  process.stdout.write(
+    `stand-in Amazon device API on http://127.0.0.1:${AMAZON_PORT}\n`
+  );
+});
