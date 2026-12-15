@@ -1,8 +1,9 @@
 // Plex's own functions: what plays now, libraries, items and search. Each is one or two requests
 // through connect to the person's server.
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { watchStateSync } from "./account-history.ts";
 import {
   getItem,
   listLibraries,
@@ -14,6 +15,7 @@ import {
 import type { Session } from "./contracts.ts";
 import { container, Directory, Metadata, Page, toItem } from "./plex.ts";
 import { choose, machineId, server, serversOf, toServer } from "./server.ts";
+import type { PlexServer } from "./server.ts";
 import { settings } from "./settings.ts";
 
 const who = (account: string | undefined) =>
@@ -177,23 +179,46 @@ export const searchItemsLive = implement(
     })
 );
 
+/** Where plays are followed from for the server used, and what the person must do, if anything. */
+const followedFrom = (
+  account: string | undefined,
+  used: PlexServer | undefined
+) =>
+  Effect.gen(function* watchHistory() {
+    if (used === undefined || used.owned) {
+      return { from: "server" as const };
+    }
+    const synced = yield* watchStateSync(account).pipe(Effect.option);
+    if (Option.isNone(synced)) {
+      return { from: "account" as const };
+    }
+    return synced.value
+      ? { from: "account" as const, synced: true }
+      : {
+          from: "account" as const,
+          note: `Turn on Sync My Watch State and Ratings in Plex's settings, so plays on "${used.name}", which is shared with this account, are followed.`,
+          synced: false,
+        };
+  });
+
 export const listServersLive = implement(listServers, ({ account }) =>
   Effect.gen(function* listServersHandler() {
     const log = yield* EvlogLogger;
     const servers = yield* serversOf(account);
     const { server: wanted } = yield* settings.get;
     const picked = choose(servers, wanted);
+    const used = "none" in picked ? undefined : picked;
+    const watchHistory = yield* followedFrom(account, used);
     log.set({
       plex: {
+        followed_from: watchHistory.from,
         servers: servers.length,
         shared: servers.filter(({ owned }) => !owned).length,
       },
     });
     return {
-      servers: servers.map((one) => ({
-        ...one,
-        chosen: !("none" in picked) && picked.id === one.id,
-      })),
+      servers: servers.map((one) => ({ ...one, chosen: used?.id === one.id })),
+      watch_history: watchHistory,
     };
   })
 );

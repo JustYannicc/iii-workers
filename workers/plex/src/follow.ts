@@ -5,15 +5,15 @@
 // as plex::on-play. The watching layer merges a play reported both ways into one.
 import { Effect } from "effect";
 import { call, EvlogLogger, implement, raise as raiseEvent } from "iii-effect";
-import type { Play } from "watching/backend";
-import { record } from "watching/contracts";
 
 import { checkPlays, onPlay, webhook } from "./contracts.ts";
 import type { PlayEvent, Session } from "./contracts.ts";
+import { makeAccountLook } from "./follow-account.ts";
 import { sessionsNow } from "./functions.ts";
 import { followedIds, historyPage, viewerOf } from "./history.ts";
+import { keep } from "./keep.ts";
 import { accountUsed } from "./paging.ts";
-import { machineId, server } from "./server.ts";
+import { machineId, server, serverFor } from "./server.ts";
 import { settings } from "./settings.ts";
 
 interface Seen {
@@ -24,25 +24,6 @@ interface Seen {
 
 /** At most this many pages of 100 of the server's history are read in one check. */
 const HISTORY_PAGES = 50;
-
-/** Records a play; whether the history took it, and whether that changed anything. */
-const keep = (play: Play, account: string | undefined) =>
-  call(record, {
-    ...play,
-    ...(account === undefined ? {} : { account }),
-    source: "live",
-  }).pipe(
-    Effect.map(({ change }) => ({
-      changed: change === "unchanged" ? 0 : 1,
-      ok: true,
-    })),
-    Effect.catch(({ message }) =>
-      Effect.as(Effect.logWarning(`a Plex play was not recorded: ${message}`), {
-        changed: 0,
-        ok: false,
-      })
-    )
-  );
 
 /** Tells observers; a raise that fails is said on the look's wide event with the engine's code. */
 const raise = (event: PlayEvent) =>
@@ -85,117 +66,132 @@ export const makeFollower = () => {
   let busy = false;
   let again = false;
 
-  const look = Effect.gen(function* lookOnce() {
-    const { account, catch_up_hours, users } = yield* settings.get;
-    const who = account === "" ? undefined : account;
-    // Plays are kept under the account's name, the default's included, as an import keeps them.
-    const named = yield* accountUsed(who, server);
-    const viewers = yield* followedIds(who, users);
-    const now = new Date().toISOString();
-    let recorded = 0;
-    let lost = 0;
+  const lookAtAccount = makeAccountLook(HISTORY_PAGES);
 
-    const machine = yield* machineId(who);
-    const sessions = (yield* sessionsNow(who, machine)).filter(({ user_id }) =>
-      viewers.includes(user_id)
-    );
-    const live = new Set<string>();
-    for (const session of sessions) {
-      const id = `${session.session}:${session.item.id}`;
-      live.add(id);
-      const before = seen.get(id);
-      // A play first seen part way in began no later than now less its position.
-      const started =
-        before?.started ??
-        new Date(
-          Date.parse(now) - session.position_seconds * 1000
-        ).toISOString();
-      // Plex's session id outlives a restart of this worker, so the same play keeps its key;
-      // a server that gives only its reused session number gets the time the play was first seen.
-      const stable = !session.session.startsWith("key-");
-      const key =
-        before?.key ??
-        (stable ? `session:${id}` : `session:${id}:${Date.parse(now)}`);
-      const kept = yield* keep(
-        {
-          at: now,
-          device: session.device,
-          item: session.item,
-          key,
-          position_seconds: session.position_seconds,
-          started_at: started,
-          viewer: viewerOf(machine, session.user_id),
-        },
-        named
-      );
-      recorded += kept.changed;
-      if (before?.last.state !== session.state) {
-        yield* raise(eventOf(session, now, stateOf(session)));
-      }
-      seen.set(id, { key, last: session, started });
-    }
-    for (const [id, gone] of seen) {
-      if (!live.has(id)) {
-        seen.delete(id);
-        yield* raise(eventOf(gone.last, now, "stopped"));
-      }
-    }
+  /** A look at a server the account owns: its plays now, and its own history. */
+  const lookAtServer = (
+    who: string | undefined,
+    named: string | undefined,
+    catch_up_hours: number,
+    users: readonly string[]
+  ) =>
+    Effect.gen(function* lookOnce() {
+      const viewers = yield* followedIds(who, users);
+      const now = new Date().toISOString();
+      let recorded = 0;
+      let lost = 0;
 
-    // Finished plays, from the server's own history: new ones since the mark, which follows the
-    // server's own clock (the newest viewedAt read, less a minute); at start, catch_up_hours
-    // back. A play the history could not take holds the mark just before it, so it is read again.
-    const since =
-      historyFrom ??
-      new Date(Date.parse(now) - catch_up_hours * 3_600_000).toISOString();
-    let finished = 0;
-    let start = 0;
-    let more = false;
-    let newest = Number.NEGATIVE_INFINITY;
-    let oldestLost = Number.POSITIVE_INFINITY;
-    for (let page = 0; page < HISTORY_PAGES; page += 1) {
-      const { next_cursor, plays } = yield* historyPage(
-        who,
-        start,
-        100,
-        since,
-        { machine, viewers }
+      const machine = yield* machineId(who);
+      const sessions = (yield* sessionsNow(who, machine)).filter(
+        ({ user_id }) => viewers.includes(user_id)
       );
-      for (const play of plays) {
-        finished += 1;
-        const at = Date.parse(play.at);
-        newest = Math.max(newest, at);
-        const kept = yield* keep(play, named);
+      const live = new Set<string>();
+      for (const session of sessions) {
+        const id = `${session.session}:${session.item.id}`;
+        live.add(id);
+        const before = seen.get(id);
+        // A play first seen part way in began no later than now less its position.
+        const started =
+          before?.started ??
+          new Date(
+            Date.parse(now) - session.position_seconds * 1000
+          ).toISOString();
+        // Plex's session id outlives a restart of this worker, so the same play keeps its key;
+        // a server that gives only its reused session number gets the time the play was first seen.
+        const stable = !session.session.startsWith("key-");
+        const key =
+          before?.key ??
+          (stable ? `session:${id}` : `session:${id}:${Date.parse(now)}`);
+        const kept = yield* keep(
+          {
+            at: now,
+            device: session.device,
+            item: session.item,
+            key,
+            position_seconds: session.position_seconds,
+            started_at: started,
+            viewer: viewerOf(machine, session.user_id),
+          },
+          named
+        );
         recorded += kept.changed;
-        if (!kept.ok) {
-          lost += 1;
-          oldestLost = Math.min(oldestLost, at);
+        if (before?.last.state !== session.state) {
+          yield* raise(eventOf(session, now, stateOf(session)));
+        }
+        seen.set(id, { key, last: session, started });
+      }
+      for (const [id, gone] of seen) {
+        if (!live.has(id)) {
+          seen.delete(id);
+          yield* raise(eventOf(gone.last, now, "stopped"));
         }
       }
-      more = next_cursor !== null;
-      if (!more) {
-        break;
+
+      // Finished plays, from the server's own history: new ones since the mark, which follows the
+      // server's own clock (the newest viewedAt read, less a minute); at start, catch_up_hours
+      // back. A play the history could not take holds the mark just before it, so it is read again.
+      const since =
+        historyFrom ??
+        new Date(Date.parse(now) - catch_up_hours * 3_600_000).toISOString();
+      let finished = 0;
+      let start = 0;
+      let more = false;
+      let newest = Number.NEGATIVE_INFINITY;
+      let oldestLost = Number.POSITIVE_INFINITY;
+      for (let page = 0; page < HISTORY_PAGES; page += 1) {
+        const { next_cursor, plays } = yield* historyPage(
+          who,
+          start,
+          100,
+          since,
+          { machine, viewers }
+        );
+        for (const play of plays) {
+          finished += 1;
+          const at = Date.parse(play.at);
+          newest = Math.max(newest, at);
+          const kept = yield* keep(play, named);
+          recorded += kept.changed;
+          if (!kept.ok) {
+            lost += 1;
+            oldestLost = Math.min(oldestLost, at);
+          }
+        }
+        more = next_cursor !== null;
+        if (!more) {
+          break;
+        }
+        start = Number(next_cursor);
       }
-      start = Number(next_cursor);
-    }
-    if (more) {
-      yield* Effect.logWarning(
-        `the Plex server's history since ${since} holds more than ${HISTORY_PAGES * 100} plays; the oldest were not read. watching::history::import reads them.`
-      );
-    }
-    if (lost > 0) {
-      historyFrom = new Date(oldestLost - 1000).toISOString();
-    } else if (Number.isFinite(newest)) {
-      historyFrom = new Date(newest - 60_000).toISOString();
-    } else {
-      historyFrom = since;
-    }
-    return {
-      finished,
-      joined: false,
-      lost,
-      playing: sessions.length,
-      recorded,
-    };
+      if (more) {
+        yield* Effect.logWarning(
+          `the Plex server's history since ${since} holds more than ${HISTORY_PAGES * 100} plays; the oldest were not read. watching::history::import reads them.`
+        );
+      }
+      if (lost > 0) {
+        historyFrom = new Date(oldestLost - 1000).toISOString();
+      } else if (Number.isFinite(newest)) {
+        historyFrom = new Date(newest - 60_000).toISOString();
+      } else {
+        historyFrom = since;
+      }
+      return {
+        finished,
+        joined: false,
+        lost,
+        playing: sessions.length,
+        recorded,
+      };
+    });
+
+  // Plays are kept under the account's name, the default's included, as an import keeps them.
+  const look = Effect.gen(function* lookWhere() {
+    const { account, catch_up_hours, users } = yield* settings.get;
+    const who = account === "" ? undefined : account;
+    const named = yield* accountUsed(who, server);
+    return (yield* serverFor(who)).owned
+      ? yield* lookAtServer(who, named, catch_up_hours, users)
+      : yield* lookAtAccount(who, named, catch_up_hours);
   });
 
   // One look at a time. A check asked for while one runs (the webhook, the poll) joins it, and
