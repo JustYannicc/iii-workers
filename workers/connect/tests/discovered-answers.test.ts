@@ -427,6 +427,26 @@ const IN_A_STRING = [
     JSON.stringify({ thumb: `/photo?X-Plex-&#x25;54oken=${ADDED_TOKEN}` }),
   ],
   [
+    "a value opening with a bracket",
+    JSON.stringify({ note: `error: {"accessToken":["${ADDED_TOKEN}"]}` }),
+  ],
+  [
+    "a value in angle brackets",
+    JSON.stringify({ note: `token=<${ADDED_TOKEN}>` }),
+  ],
+  [
+    "a second separator before its value",
+    JSON.stringify({ note: `X-Plex-Token: : ${ADDED_TOKEN}` }),
+  ],
+  [
+    "a name encoded four times over",
+    JSON.stringify({ next: `/x?X-Plex-Token%2525253D${ADDED_TOKEN}` }),
+  ],
+  [
+    "a named entity for its equals sign",
+    JSON.stringify({ next: `/x?X-Plex-Token&equals;${ADDED_TOKEN}` }),
+  ],
+  [
     "a value following the blanked one",
     JSON.stringify({ thumb: `/photo?X-Plex-Token=[withheld]${ADDED_TOKEN}` }),
   ],
@@ -501,4 +521,29 @@ test("a bare number answers as it is", async () => {
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.equal(exit.value.body, 5);
+});
+
+test("an answer of more strings that look like JSON than are tried is withheld, and judged quickly", async () => {
+  const { run, signIn, stand } = await signedIn();
+  stand.olderBody = JSON.stringify(Array.from({ length: 2000 }, () => "[]"));
+  const exit = await run(
+    Effect.gen(function* manyLookAlikes() {
+      yield* signIn;
+      return yield* devicesList;
+    })
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit), /is withheld/u);
+});
+
+test("strings that only start like JSON are not tried as JSON, however many", async () => {
+  const { run, signIn, stand } = await signedIn();
+  stand.olderBody = JSON.stringify(Array.from({ length: 300_000 }, () => "{"));
+  const exit = await run(
+    Effect.gen(function* halfOpen() {
+      yield* signIn;
+      return yield* devicesList;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit).slice(0, 300));
 });

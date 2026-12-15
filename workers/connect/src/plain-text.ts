@@ -17,9 +17,14 @@ const DECIMAL_DIGIT = /^\d$/u;
 const NAMED = [
   ["amp;", "&"],
   ["apos;", "'"],
+  ["colon;", ":"],
+  ["equals;", "="],
   ["gt;", ">"],
   ["lt;", "<"],
+  ["num;", "#"],
+  ["quest;", "?"],
   ["quot;", '"'],
+  ["sol;", "/"],
 ] as const;
 
 /** What an escape at a place in a text stands for, and how long it is. */
@@ -113,21 +118,24 @@ const ENCODED = /[%&\\]/u;
 
 /**
  * Text as a reader would take it, in lower case: percent-encoding, JSON's \u escapes and HTML's
- * entities decoded, round after round in any order they were applied in, up to MOST_ROUNDS, so a
- * name spelled through them is still seen. A text with nothing to decode is not passed over.
+ * entities decoded, round after round in any order they were applied in, so a name spelled
+ * through them is still seen. A text with nothing to decode is not passed over. One that would
+ * still decode after MOST_ROUNDS is not known: nothing, and the caller takes it as unsafe.
  */
-export const plain = (text: string): string => {
+export const plain = (text: string): string | undefined => {
   let decoded = text;
-  for (
-    let round = 0;
-    round < MOST_ROUNDS && ENCODED.test(decoded);
-    round += 1
-  ) {
+  for (let round = 0; round <= MOST_ROUNDS; round += 1) {
+    if (!ENCODED.test(decoded)) {
+      return decoded.toLowerCase();
+    }
     const next = decodedOnce(decoded);
     if (next === decoded) {
-      break;
+      return decoded.toLowerCase();
+    }
+    if (round === MOST_ROUNDS) {
+      return undefined;
     }
     decoded = next;
   }
-  return decoded.toLowerCase();
+  return undefined;
 };
