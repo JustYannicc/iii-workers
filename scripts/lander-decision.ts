@@ -4,8 +4,22 @@
 import type { Check } from "./land-decision.ts";
 import { nameOf, newestPerCheck, outcomeOf, short } from "./land-decision.ts";
 
-/** The label that queues a pull request. */
+/** The label that lists a pull request in the queue. */
 export const LABEL = "land";
+
+/**
+ * The comment that queues a pull request at one exact head. Only one from someone who can write to
+ * the repository counts, and only while it names the head: a push after it takes the pull request
+ * out of the queue, so nobody's later commits land on an earlier approval.
+ */
+export const queueComment = (head: string): string =>
+  `Queued to land at ${head}.`;
+
+const QUEUE_COMMENT = /^Queued to land at (?<head>[0-9a-f]{40})\.$/u;
+
+/** The head a comment queues, if it is a queue comment. */
+export const queuedHead = (body: string): string | undefined =>
+  QUEUE_COMMENT.exec(body.trim())?.groups?.head;
 
 /** The branch the lander pushes a rebased head to, so CI can check that exact commit out. */
 export const queueBranch = (number: number): string => `land-queue/${number}`;
@@ -16,18 +30,24 @@ const WRITERS = new Set(["admin", "maintain", "write"]);
 export const canWrite = (permission: string): boolean =>
   WRITERS.has(permission);
 
+/**
+ * A name from GitHub (a check, a file, a login) as it goes into a comment: in code quotes, with
+ * nothing that could close them, mention someone or start a new line.
+ */
+export const quoted = (text: string): string =>
+  `\`${text.replaceAll(/[`@\r\n]/gu, "").slice(0, 200)}\``;
+
 export interface Queued {
   readonly number: number;
-  /** When the label was last added (ISO 8601). */
-  readonly labeledAt: string;
+  /** When the queue comment was written (ISO 8601). */
+  readonly queuedAt: string;
 }
 
-/** Oldest label first, so pull requests land in the order they were queued. */
+/** Oldest queue comment first, so pull requests land in the order they were queued. */
 export const queueOrder = <T extends Queued>(queued: readonly T[]): T[] =>
   queued.toSorted(
     (left, right) =>
-      left.labeledAt.localeCompare(right.labeledAt) ||
-      left.number - right.number
+      left.queuedAt.localeCompare(right.queuedAt) || left.number - right.number
   );
 
 export type Readiness =
@@ -38,17 +58,40 @@ export type Readiness =
 export interface Candidate {
   readonly isDraft: boolean;
   readonly checks: readonly Check[];
-  /** Who added the label, and whether they can write to the repository. */
-  readonly labeledBy: string;
-  readonly labelerCanWrite: boolean;
+  /** The pull request's head now. */
+  readonly head: string;
+  /**
+   * The newest queue comment from someone who can write, if any: the head it names and who wrote
+   * it. `unknown` when GitHub could not say who may write.
+   */
+  readonly queued:
+    | { readonly kind: "by-writer"; readonly head: string; readonly by: string }
+    | { readonly kind: "none" }
+    | { readonly kind: "unknown" };
 }
+
+const withNames = (checks: readonly Check[]): string =>
+  checks.map((check) => quoted(nameOf(check))).join(", ");
 
 /** Whether a queued pull request can be proved now, must wait, or leaves the queue. */
 export const readiness = (candidate: Candidate): Readiness => {
-  if (!candidate.labelerCanWrite) {
+  const { queued } = candidate;
+  if (queued.kind === "unknown") {
+    return {
+      kind: "wait",
+      reason: "GitHub did not say who may write to the repository",
+    };
+  }
+  if (queued.kind === "none") {
     return {
       kind: "bounce",
-      reason: `the \`${LABEL}\` label was added by \`${candidate.labeledBy}\`, who cannot write to this repository; only someone who can queues a pull request`,
+      reason: `it carries the ${quoted(LABEL)} label but no queue comment from someone who can write to this repository; \`pnpm land <number>\` queues it`,
+    };
+  }
+  if (queued.head !== candidate.head) {
+    return {
+      kind: "bounce",
+      reason: `its head moved from ${short(queued.head)} to ${short(candidate.head)} after it was queued; queue it again once the new head is ready`,
     };
   }
   if (candidate.isDraft) {
@@ -62,7 +105,7 @@ export const readiness = (candidate: Candidate): Readiness => {
   if (failed.length > 0) {
     return {
       kind: "bounce",
-      reason: `checks that did not pass on its head: ${failed.map(nameOf).join(", ")}`,
+      reason: `checks that did not pass on its head: ${withNames(failed)}`,
     };
   }
   if (checks.length === 0) {
@@ -73,7 +116,7 @@ export const readiness = (candidate: Candidate): Readiness => {
     ? { kind: "ready" }
     : {
         kind: "wait",
-        reason: `checks still running on its head: ${pending.map(nameOf).join(", ")}`,
+        reason: `checks still running on its head: ${withNames(pending)}`,
       };
 };
 
@@ -102,6 +145,12 @@ export const afterProof = (proof: Proof): Verdict => {
   if (!(proof.open && proof.queued)) {
     return { kind: "keep", reason: "it left the queue while it was proved" };
   }
+  if (proof.headNow !== proof.head) {
+    return {
+      kind: "bounce",
+      reason: `its head moved from ${short(proof.head)} to ${short(proof.headNow)} while it was proved; queue it again once the new head is ready`,
+    };
+  }
   if (proof.proved === "cancelled") {
     return {
       kind: "keep",
@@ -112,12 +161,6 @@ export const afterProof = (proof: Proof): Verdict => {
     return {
       kind: "bounce",
       reason: `CI failed on it rebased onto main's ${short(proof.base)}: ${proof.runUrl}. Rebase on main, fix, push, and queue it again`,
-    };
-  }
-  if (proof.headNow !== proof.head) {
-    return {
-      kind: "keep",
-      reason: `its head moved from ${short(proof.head)} to ${short(proof.headNow)} while it was proved; the new head is proved once its checks pass`,
     };
   }
   if (proof.mainNow !== proof.base) {

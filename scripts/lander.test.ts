@@ -8,7 +8,10 @@ import {
   afterProof,
   canWrite,
   queueBranch,
+  queueComment,
+  queuedHead,
   queueOrder,
+  quoted,
   readiness,
 } from "./lander-decision.ts";
 
@@ -25,9 +28,9 @@ const passed = (name: string): Check => ({
 
 const candidate = (overrides: Partial<Candidate> = {}): Candidate => ({
   checks: [passed("static"), passed("check")],
+  head: HEAD,
   isDraft: false,
-  labeledBy: "writer",
-  labelerCanWrite: true,
+  queued: { by: "writer", head: HEAD, kind: "by-writer" },
   ...overrides,
 });
 
@@ -50,11 +53,41 @@ test("only someone who can write to the repository queues a pull request", () =>
   assert.equal(canWrite("triage"), false);
   assert.equal(canWrite("read"), false);
   assert.equal(canWrite("none"), false);
-  const ready = readiness(
-    candidate({ labeledBy: "stranger", labelerCanWrite: false })
+  // A label with no queue comment from a writer is not a queue entry.
+  assert.equal(
+    readiness(candidate({ queued: { kind: "none" } })).kind,
+    "bounce"
   );
-  assert.equal(ready.kind, "bounce");
-  assert.match(ready.kind === "bounce" ? ready.reason : "", /stranger/u);
+});
+
+test("a queue comment holds the exact head, and nothing else reads as one", () => {
+  assert.equal(queuedHead(queueComment(HEAD)), HEAD);
+  assert.equal(queuedHead(`${queueComment(HEAD)}\n`), HEAD);
+  assert.equal(queuedHead(`${queueComment(HEAD)} please`), undefined);
+  assert.equal(queuedHead("Queued to land at main."), undefined);
+  assert.equal(queuedHead(`Queued to land at ${"A".repeat(40)}.`), undefined);
+});
+
+test("a head pushed after it was queued leaves the queue: an approval is for one head", () => {
+  const moved = readiness(candidate({ head: "c".repeat(40) }));
+  assert.equal(moved.kind, "bounce");
+  assert.match(
+    moved.kind === "bounce" ? moved.reason : "",
+    /moved from aaaaaaaa to cccccccc/u
+  );
+});
+
+test("when GitHub does not say who may write, it waits instead of bouncing", () => {
+  assert.equal(
+    readiness(candidate({ queued: { kind: "unknown" } })).kind,
+    "wait"
+  );
+});
+
+test("names from GitHub go into comments quoted, unable to mention anyone or break out", () => {
+  assert.equal(quoted("static"), "`static`");
+  assert.equal(quoted("evil`@someone\n# heading"), "`evilsomeone# heading`");
+  assert.equal(quoted("x".repeat(500)).length, 202);
 });
 
 test("a ready pull request has every newest check passed and is no draft", () => {
@@ -81,11 +114,11 @@ test("a running check waits, a failed one bounces, none reported waits", () => {
   );
 });
 
-test("the queue is oldest label first, then lowest number", () => {
+test("the queue is oldest queue comment first, then lowest number", () => {
   const order = queueOrder([
-    { labeledAt: "2026-12-15T10:05:00Z", number: 3 },
-    { labeledAt: "2026-12-15T10:00:00Z", number: 9 },
-    { labeledAt: "2026-12-15T10:05:00Z", number: 2 },
+    { number: 3, queuedAt: "2026-12-15T10:05:00Z" },
+    { number: 9, queuedAt: "2026-12-15T10:00:00Z" },
+    { number: 2, queuedAt: "2026-12-15T10:05:00Z" },
   ]).map((each) => each.number);
   assert.deepEqual(order, [9, 2, 3]);
 });
@@ -104,8 +137,12 @@ test("a failed proof bounces with the run, a cancelled one stays queued", () => 
   assert.equal(afterProof(proof({ proved: "cancelled" })).kind, "keep");
 });
 
-test("a head or main that moved while it was proved keeps it queued, unmerged", () => {
-  assert.equal(afterProof(proof({ headNow: "c".repeat(40) })).kind, "keep");
+test("a head that moved while it was proved leaves the queue; a main that moved keeps it", () => {
+  assert.equal(afterProof(proof({ headNow: "c".repeat(40) })).kind, "bounce");
+  assert.equal(
+    afterProof(proof({ headNow: "c".repeat(40), proved: "cancelled" })).kind,
+    "bounce"
+  );
   assert.equal(afterProof(proof({ mainNow: "c".repeat(40) })).kind, "keep");
 });
 

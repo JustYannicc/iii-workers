@@ -10,6 +10,10 @@ on:
         description: The commit to check out.
         type: string
         required: true
+      since:
+        description: The branch the lists that only shrink are held against, as a pull request's base is.
+        type: string
+        required: true
   # The lander starts a run on main when what it merged is not what CI ran on.
   workflow_dispatch:
 # A newer push to a pull request cancels the run it replaces. Every other run gets a group of its
@@ -72,24 +76,24 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       # A pull request does not raise a lint count, add one, or turn a rule off for a file.
-      - if: github.event_name == 'pull_request'
+      - if: github.event_name == 'pull_request' || inputs.since != ''
         env:
-          BASE: ${{ github.base_ref }}
+          BASE: ${{ github.base_ref || inputs.since }}
         run: pnpm lint:counts --since "origin/$BASE"
       # Nor does it add a write to the on-behalf baseline, which only shrinks.
-      - if: github.event_name == 'pull_request'
+      - if: github.event_name == 'pull_request' || inputs.since != ''
         env:
-          BASE: ${{ github.base_ref }}
+          BASE: ${{ github.base_ref || inputs.since }}
         run: node scripts/on-behalf-baseline.ts --since "origin/$BASE"
       # Nor does it add a worker to the request-path list, or relabel one from words to ids.
-      - if: github.event_name == 'pull_request'
+      - if: github.event_name == 'pull_request' || inputs.since != ''
         env:
-          BASE: ${{ github.base_ref }}
+          BASE: ${{ github.base_ref || inputs.since }}
         run: node scripts/request-paths-pending.ts --since "origin/$BASE"
       # Nor does it add a file to the list of swallowed failures in loops, or raise a count on it.
-      - if: github.event_name == 'pull_request'
+      - if: github.event_name == 'pull_request' || inputs.since != ''
         env:
-          BASE: ${{ github.base_ref }}
+          BASE: ${{ github.base_ref || inputs.since }}
         run: node scripts/swallowed-loops.ts --since "origin/$BASE"
       - run: pnpm check:public
       # Every worker keeps the shape docs/iii-way.md agrees on.
@@ -97,9 +101,9 @@ jobs:
       # Every test file is run by exactly one runner, the one its imports are written for.
       - run: pnpm check:runners
       # A layer that lands before its first backend is listed by name; a pull request shows each one it adds.
-      - if: github.event_name == 'pull_request'
+      - if: github.event_name == 'pull_request' || inputs.since != ''
         env:
-          BASE: ${{ github.base_ref }}
+          BASE: ${{ github.base_ref || inputs.since }}
         run: pnpm layers:listed --since "origin/$BASE"
       # Every entry in docs/upstream.md has one status, and says nothing private.
       - run: pnpm upstream --check

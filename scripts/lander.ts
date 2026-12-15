@@ -1,7 +1,7 @@
 // The lander: lands queued pull requests one at a time, in GitHub Actions (.github/workflows/land.yml),
-// so main only ever moves to a tree CI passed on. A pull request is queued by the `land` label
-// (`pnpm land <number>` adds it); a label counts only when someone who can write to the repository
-// added it.
+// so main only ever moves to a tree CI passed on. The `land` label lists a pull request in the queue;
+// what queues it is a comment `Queued to land at <head>.` from someone who can write to the
+// repository, naming its exact head. A push after that takes it out of the queue.
 //   node scripts/lander.ts pick     the oldest ready pull request, rebased onto main's tip and pushed
 //                                   to land-queue/<number> for CI; its facts go to $GITHUB_OUTPUT
 //   node scripts/lander.ts finish   after CI on that commit: merge with GitHub's rebase pinned to the
@@ -16,12 +16,15 @@ import path from "node:path";
 import { Schema } from "effect";
 
 import { decodePullRequest, short } from "./land-decision.ts";
+import type { Candidate } from "./lander-decision.ts";
 import {
   afterProof,
   canWrite,
   LABEL,
   queueBranch,
+  queuedHead,
   queueOrder,
+  quoted,
   readiness,
 } from "./lander-decision.ts";
 
@@ -94,40 +97,32 @@ const bounce = (number: number, reason: string): void => {
   comment(number, `Not landed: ${reason}.`);
 };
 
-const Issue = Schema.Struct({
-  number: Schema.Int,
-  pull_request: Schema.optional(Schema.Unknown),
-});
-const decodeIssues = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Array(Issue))
-);
+const Numbers = Schema.fromJsonString(Schema.Int);
+const decodeNumber = Schema.decodeUnknownSync(Numbers);
 
-const Labeled = Schema.Struct({ at: Schema.String, by: Schema.String });
-const decodeLabeled = Schema.decodeUnknownSync(Schema.fromJsonString(Labeled));
-
-/** The open pull requests with the label. */
+/** The open pull requests with the label, every page of them. */
 const queuedNumbers = (): number[] =>
-  decodeIssues(
-    api([`repos/${repo()}/issues?labels=${LABEL}&state=open&per_page=100`])
-  )
-    .filter((issue) => issue.pull_request !== undefined)
-    .map((issue) => issue.number);
-
-/** When the label was last added to a pull request, and by whom. */
-const lastLabeled = (number: number): { at: string; by: string } => {
-  const pages = api([
+  api([
     "--paginate",
-    `repos/${repo()}/issues/${number}/events?per_page=100`,
+    `repos/${repo()}/issues?labels=${LABEL}&state=open&per_page=100`,
     "--jq",
-    `[.[] | select(.event == "labeled" and .label.name == "${LABEL}") | {at: .created_at, by: (.actor.login // "")}] | last`,
+    ".[] | select(.pull_request != null) | .number",
   ])
     .split("\n")
-    .filter((line) => line !== "" && line !== "null");
-  const last = pages.at(-1);
-  return last === undefined ? { at: "", by: "" } : decodeLabeled(last);
-};
+    .filter((line) => line !== "")
+    .map((line) => decodeNumber(line));
 
-const permissionOf = (login: string): string => {
+const QueueCommentSchema = Schema.Struct({
+  at: Schema.String,
+  body: Schema.String,
+  by: Schema.String,
+});
+const decodeQueueComment = Schema.decodeUnknownSync(
+  Schema.fromJsonString(QueueCommentSchema)
+);
+
+/** What GitHub says someone may do in the repository; undefined when it did not answer. */
+const permissionOf = (login: string): string | undefined => {
   if (!/^[\w-]+(?:\[bot\])?$/u.test(login)) {
     return "none";
   }
@@ -137,9 +132,43 @@ const permissionOf = (login: string): string => {
       "--jq",
       ".permission",
     ]);
-  } catch {
-    return "none";
+  } catch (error) {
+    // Someone GitHub does not know as a collaborator; anything else (a rate limit, a 5xx) is no
+    // answer, and the pull request waits for one.
+    return error instanceof Error && /HTTP 404/u.test(error.message)
+      ? "none"
+      : undefined;
   }
+};
+
+/** The newest queue comment on a pull request from someone who can write, and when it was written. */
+interface QueueEntry {
+  readonly queued: Candidate["queued"];
+  readonly at: string;
+}
+
+const queueOf = (number: number): QueueEntry => {
+  const comments = api([
+    "--paginate",
+    `repos/${repo()}/issues/${number}/comments?per_page=100`,
+    "--jq",
+    `.[] | select(.body | startswith("Queued to land at ")) | {at: .created_at, body: .body, by: (.user.login // "")}`,
+  ])
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => decodeQueueComment(line))
+    .toReversed();
+  for (const each of comments) {
+    const head = queuedHead(each.body);
+    const permission = head === undefined ? "none" : permissionOf(each.by);
+    if (permission === undefined) {
+      return { at: each.at, queued: { kind: "unknown" } };
+    }
+    if (head !== undefined && canWrite(permission)) {
+      return { at: each.at, queued: { by: each.by, head, kind: "by-writer" } };
+    }
+  }
+  return { at: "", queued: { kind: "none" } };
 };
 
 type Rebased =
@@ -210,7 +239,7 @@ const prove = (number: number, head: string): boolean => {
   if (rebased.kind === "conflict") {
     bounce(
       number,
-      `it does not rebase onto main's ${short(base)} cleanly (${rebased.files.join(", ")}): rebase on main, resolve, push, and queue it again`
+      `it does not rebase onto main's ${short(base)} cleanly (${rebased.files.map(quoted).join(", ")}): rebase on main, resolve, push, and queue it again`
     );
     return false;
   }
@@ -241,8 +270,8 @@ const prove = (number: number, head: string): boolean => {
 const pick = (): void => {
   const queued = queueOrder(
     queuedNumbers().map((number) => {
-      const { at, by } = lastLabeled(number);
-      return { by, labeledAt: at, number };
+      const { at, queued: by } = queueOf(number);
+      return { by, number, queuedAt: at };
     })
   );
   if (queued.length === 0) {
@@ -261,9 +290,9 @@ const pick = (): void => {
     );
     const ready = readiness({
       checks: pull.statusCheckRollup,
+      head: pull.headRefOid,
       isDraft: pull.isDraft,
-      labeledBy: by,
-      labelerCanWrite: canWrite(permissionOf(by)),
+      queued: by,
     });
     if (ready.kind === "bounce") {
       bounce(number, ready.reason);
@@ -375,7 +404,7 @@ const finish = (): void => {
   }
   const merged = merge(number, head);
   if ("refused" in merged) {
-    bounce(number, `GitHub refused the merge: ${merged.refused}`);
+    bounce(number, `GitHub refused the merge: ${quoted(merged.refused)}`);
     output({ landed: "false" });
     return;
   }
@@ -392,10 +421,16 @@ const finish = (): void => {
     );
   } else {
     // Main moved between the last look and the merge, so what landed is not what CI ran on.
-    attempt("gh", ["workflow", "run", "ci.yml", "--ref", "main"]);
+    const started = attempt("gh", [
+      "workflow",
+      "run",
+      "ci.yml",
+      "--ref",
+      "main",
+    ]);
     comment(
       number,
-      `Landed as ${merged.sha}, but main moved while it merged, so its tree differs from the one CI passed (${runUrl}); CI runs on main's tip now.`
+      `Landed as ${merged.sha}, but main moved while it merged, so its tree differs from the one CI passed (${runUrl}); ${started ? "CI runs on main's tip now" : "starting CI on main's tip failed, so start it by hand: gh workflow run ci.yml --ref main"}.`
     );
   }
   console.log(`#${number} landed as ${merged.sha}`);
@@ -414,8 +449,12 @@ if (import.meta.main) {
   if (step === "pick") {
     pick();
   } else if (step === "finish") {
-    finish();
-    again();
+    try {
+      finish();
+    } finally {
+      // Whatever happened to this one, the rest of the queue goes on.
+      again();
+    }
   } else {
     console.error("Usage: node scripts/lander.ts pick|finish");
     process.exitCode = 2;
