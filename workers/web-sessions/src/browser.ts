@@ -114,10 +114,12 @@ export interface Tab {
   readonly field: (css: string) => Run<Option.Option<FieldInfo>>;
   /** The current origin's localStorage or sessionStorage. */
   readonly storage: (area: Area) => Run<Readonly<Record<string, string>>>;
+  /** Writes into the page's storage only while it is on `origin`; false, writing nothing, otherwise. */
   readonly setStorage: (
     area: Area,
-    entries: Readonly<Record<string, string>>
-  ) => Run<void>;
+    entries: Readonly<Record<string, string>>,
+    origin: string
+  ) => Run<boolean>;
   /** The cookies the current page can see. */
   readonly cookies: Run<readonly Cookie[]>;
   readonly setCookies: (cookies: readonly Cookie[]) => Run<void>;

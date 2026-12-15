@@ -171,8 +171,17 @@ export const restore = <E, R>(
           site,
         });
       }
-      yield* tab.setStorage("local", local);
-      yield* tab.setStorage("session", tabOnly);
+      // The write checks the origin again in the page itself: a page that moved on after the check
+      // above gets nothing.
+      const wroteLocal = yield* tab.setStorage("local", local, origin);
+      const wroteSession = yield* tab.setStorage("session", tabOnly, origin);
+      if (!wroteLocal || !wroteSession) {
+        return yield* new NotAllowed({
+          reason:
+            "restoring the session stopped: the page went to another origin",
+          site,
+        });
+      }
     }
   });
 
