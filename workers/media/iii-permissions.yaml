@@ -13,8 +13,9 @@
 # media::transcript reads stored files only from the buckets of the fileBuckets setting, so an
 # agent allowed to call it cannot read every recording in storage.
 #
-# media::download is not listed: it writes files of up to maxDownloadMb into storage, so it waits
-# for approval where the gate asks for it.
+# media::download writes into the person's own storage only, and is bounded: one file of at
+# most maxDownloadMb, read from the link's site under the same guard, deleted after keepFileHours.
+# It charges nothing and reaches nobody else (onBehalf: nobody_else), so it is allowed too.
 #
 # media::status reads nothing but whether the container, the image and the storage worker are
 # there. media::on-job is an event: only the worker raises it.
@@ -30,4 +31,5 @@ rules:
   - media::details
   - media::captions
   - media::transcript
+  - media::download
   - media::status
