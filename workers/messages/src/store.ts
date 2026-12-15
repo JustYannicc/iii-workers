@@ -37,7 +37,8 @@ const MIGRATIONS = {
 
 /**
  * Creates or updates the tables with Effect's Migrator, which on PostgreSQL locks its table and
- * runs every pending migration in one transaction; each runs once. Run before anything is served.
+ * runs every pending migration in one transaction. Each is recorded once; a retry after a
+ * rollback can run its body again. Run before anything is served.
  */
 export const migrate = Migrator.make({})({
   loader: Migrator.fromRecord(MIGRATIONS),
