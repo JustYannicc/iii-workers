@@ -329,6 +329,7 @@ const makeTab = (tabId: string): Tab => {
         new BrowserFailed({ reason: "the stand-in's pages call no endpoint" })
       ),
     go: (target) => attempt("go", async () => await load("GET", target)),
+    confirm: Effect.succeed(false),
     handoff: () => Effect.succeed(false),
     id: tabId,
     locate: (target, select) =>
@@ -417,6 +418,7 @@ export const formBrowser = (): FormBrowser => {
     layer: Layer.succeed(
       Browser,
       Browser.of({
+        ready: Effect.succeed(true),
         open: () =>
           Effect.acquireRelease(
             Effect.sync(() => {

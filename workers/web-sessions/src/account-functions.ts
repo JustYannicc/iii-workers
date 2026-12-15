@@ -48,6 +48,7 @@ import { ownPage } from "./rules.ts";
 import { empty } from "./saved.ts";
 import { capture, FIX } from "./session.ts";
 import { settings } from "./settings.ts";
+import { waitsForPerson } from "./sign-in-ready.ts";
 import { isSignedIn } from "./signing.ts";
 import { Sessions } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
@@ -244,6 +245,8 @@ const byPerson = (
         visible: true,
       });
       yield* Deferred.succeed(opened, tab.id);
+      // Continue can be pressed from the account manager's page too, while the tab waits.
+      yield* waitsForPerson(site.id, rec.account, tab.confirm);
       yield* pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs);
       yield* tab.go(
         ownPage(site, site.sign_in?.path ?? "/") ?? `${site.origins[0]}/`

@@ -1,0 +1,139 @@
+// Before and during a sign-in by the person: whether it can start, said with its reason, and
+// Continue pressed from an account manager's page as the tab's own banner presses it.
+import assert from "node:assert/strict";
+
+import { Effect } from "effect";
+import { call } from "iii-effect";
+import { afterAll, test } from "vitest";
+
+import {
+  canSignIn,
+  CONTRACT,
+  continueSignIn,
+  listAccounts,
+  register,
+  signIn,
+} from "../src/contracts.ts";
+import { harness, until } from "./harness.ts";
+import {
+  describeStandIn,
+  PASSWORD,
+  startStandIn,
+  USER,
+} from "./stand-in/site.ts";
+import type { StandIn } from "./stand-in/site.ts";
+
+const site: StandIn = await startStandIn();
+afterAll(async () => {
+  await site.close();
+});
+
+const as = { account: "personal", site: "stand-in" };
+
+test("a registered site with nothing in its way can start a sign-in", async () => {
+  const h = harness();
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* call(register, describeStandIn(site.origin));
+      return yield* call(canSignIn, as);
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, { ready: true });
+});
+
+test("a site nobody registered: an account manager hears why, anyone else is refused", async () => {
+  const h = harness();
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      const manager = yield* call(canSignIn, { site: "asvz" });
+      return { manager };
+    })
+  );
+  // A call from a worker that manages no accounts, from outside any invocation of the shop.
+  const other = await Effect.runPromise(
+    Effect.result(call(canSignIn, { site: "asvz" })).pipe(
+      Effect.provide(harness({ caller: "someone-else" }).worker)
+    )
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.manager.ready, false);
+  assert.equal(result.success.manager.why, "unknown_site");
+  assert.match(result.success.manager.reason ?? "", /asvz is not described/u);
+  assert.ok(other._tag === "Failure", JSON.stringify(other));
+  assert.equal(other.failure._tag, "UnknownSite");
+});
+
+test("a site that requires a route the account is not set to says so, naming the route", async () => {
+  const h = harness();
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* call(register, {
+        ...describeStandIn(site.origin),
+        contract: CONTRACT,
+        require_egress: "home",
+      });
+      return yield* call(canSignIn, as);
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.ready, false);
+  assert.equal(result.success.why, "route_unavailable");
+  assert.match(result.success.reason ?? "", /egress route home/u);
+});
+
+test("Continue from the manager's page finishes a sign-in the person did in the tab", async () => {
+  const h = harness();
+  let submitted = false;
+  // The person signs in in the tab and leaves it there: they never press the tab's own banner.
+  h.browser.person = async (tab) => {
+    await Effect.runPromise(
+      Effect.gen(function* person() {
+        for (const [css, value] of [
+          ["#email", USER],
+          ["#pw", PASSWORD],
+        ] as const) {
+          const at = yield* tab.locate({ css }, true);
+          if (at._tag === "Some") {
+            yield* tab.type(value);
+          }
+        }
+        const submit = yield* tab.locate({ css: "button[type=submit]" }, false);
+        if (submit._tag === "Some") {
+          yield* tab.click(submit.value);
+        }
+        submitted = true;
+      })
+    );
+    // …and never presses the banner: only Continue from the page ends the wait.
+    return await Effect.runPromise(Effect.never);
+  };
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* call(register, describeStandIn(site.origin));
+      const before = yield* call(continueSignIn, as);
+      const started = yield* call(signIn, as);
+      assert.equal(started.state, "signing_in");
+      yield* until(
+        "the person to submit the form in the tab",
+        Effect.sync(() => submitted),
+        (done) => done
+      );
+      const pressed = yield* until(
+        "Continue to find the tab waiting",
+        call(continueSignIn, as),
+        (out) => out.continued
+      );
+      const accounts = yield* until(
+        "the account to turn connected",
+        call(listAccounts, {}),
+        (found) => found.accounts[0]?.state === "connected"
+      );
+      return { accounts, before, pressed };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.before, { continued: false });
+  assert.deepEqual(result.success.pressed, { continued: true });
+  assert.equal(result.success.accounts.accounts[0]?.state, "connected");
+});

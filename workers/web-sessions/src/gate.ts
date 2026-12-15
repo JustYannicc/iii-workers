@@ -45,6 +45,12 @@ export const openTab = (
     return yield* browser.open(options);
   });
 
+/** Whether iii's browser answers with a Chromium to run: no tab, nothing sent to any site. */
+export const browserAnswers = Effect.gen(function* answers() {
+  const browser = yield* Browser;
+  return yield* browser.ready.pipe(Effect.orElseSucceed(() => false));
+});
+
 /** An HTTP call carrying the account's session, once its route allows one. */
 export const sendAs = (
   site: Site,

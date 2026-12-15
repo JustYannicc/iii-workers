@@ -29,6 +29,7 @@ import { Operator } from "../src/owners.ts";
 import { paceWith } from "../src/pace.ts";
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
+import { canSignInLive, continueSignInLive } from "../src/sign-in-ready.ts";
 import type { Approval } from "../src/step-shape.ts";
 import { memorySessions, Sessions, StoreFailed } from "../src/store.ts";
 import type { Saved } from "../src/store.ts";
@@ -145,6 +146,8 @@ export const harness = (
     registerLive,
     listAccountsLive,
     signInLive,
+    canSignInLive,
+    continueSignInLive,
     checkLive,
     forgetLive,
     changedLive,

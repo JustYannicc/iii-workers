@@ -2,7 +2,7 @@
 // linkedom, forms submitted on click or Enter. No layout and no JavaScript beyond the one
 // localStorage line the stand-in writes; enough to run web-sessions' flows for real. Used by
 // web-sessions' own tests and by `web-sessions/testing`; the worker itself never loads it.
-import { Effect, Layer, Option, Schema } from "effect";
+import { Deferred, Effect, Layer, Option, Schema } from "effect";
 import { parseHTML } from "linkedom";
 
 import { Browser, BrowserFailed } from "../browser.ts";
@@ -196,6 +196,7 @@ export const fakeBrowser = (
 
   const makeTab = (id: string): Tab => {
     let jar: Cookie[] = [];
+    let waitingContinue: Deferred.Deferred<boolean> | undefined;
     const requested: Requested[] = [];
     const storage = new Map<string, Record<string, string>>();
     let url = "about:blank";
@@ -468,7 +469,27 @@ export const fakeBrowser = (
           };
         }),
       go: (target) => run("go", async () => await load("GET", target)),
-      handoff: () => Effect.promise(async () => await state.person(tab)),
+      handoff: () =>
+        Effect.gen(function* handingOff() {
+          // Continue pressed from outside the tab (confirm) ends the wait as the banner does.
+          const pressed = yield* Deferred.make<boolean>();
+          waitingContinue = pressed;
+          return yield* Effect.raceFirst(
+            Effect.promise(async () => await state.person(tab)),
+            Deferred.await(pressed)
+          );
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              waitingContinue = undefined;
+            })
+          )
+        ),
+      confirm: Effect.suspend(() =>
+        waitingContinue === undefined
+          ? Effect.succeed(false)
+          : Deferred.succeed(waitingContinue, true)
+      ),
       id,
       locate: (target, select) =>
         run("locate", () => {
@@ -572,6 +593,7 @@ export const fakeBrowser = (
     layer: Layer.succeed(
       Browser,
       Browser.of({
+        ready: Effect.succeed(true),
         open: () =>
           Effect.acquireRelease(
             Effect.sync(() => {

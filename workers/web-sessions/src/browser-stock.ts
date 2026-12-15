@@ -8,8 +8,10 @@ import {
   act,
   cookiesList,
   cookiesSet,
+  chromiumStatus,
   execute,
   handoff,
+  handoffConfirm,
   navigate,
   networkRead,
   start,
@@ -139,6 +141,11 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
             Effect.mapError(failed("waiting for a person")),
             provide
           ),
+        confirm: call(handoffConfirm, { session_id }).pipe(
+          Effect.map((out) => out.ok),
+          Effect.mapError(failed("pressing continue")),
+          provide
+        ),
         id: session_id,
         locate: (target, select) =>
           exec(session_id, script.locate(target, select)).pipe(
@@ -238,6 +245,12 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
       });
 
       return Browser.of({
+        // A Chromium it can run, from a browser that answers within seconds; anything else is not.
+        ready: call(chromiumStatus, {}, { timeout: "5 seconds" }).pipe(
+          Effect.map((out) => out.found !== false),
+          Effect.orElseSucceed(() => false),
+          provide
+        ),
         open: ({ visible, ttlMs }) =>
           Effect.acquireRelease(
             call(

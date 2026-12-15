@@ -117,6 +117,20 @@ export const handoff = defineFunction({
   }),
 });
 
+export const handoffConfirm = defineFunction({
+  description: "Confirm a pending handoff, as its Continue banner does.",
+  id: "browser::handoff::confirm",
+  input: Schema.Struct({ session_id: Schema.String }),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+
+export const chromiumStatus = defineFunction({
+  description: "Whether the browser has a Chromium to run.",
+  id: "browser::chromium::status",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ found: Schema.optionalKey(Schema.Boolean) }),
+});
+
 export const networkRead = defineFunction({
   description: "The tab's recorded requests.",
   id: "browser::network::read",

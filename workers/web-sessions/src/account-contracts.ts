@@ -120,6 +120,56 @@ export const check = defineFunction({
   }),
 });
 
+export const canSignIn = defineFunction({
+  description:
+    "Whether a sign-in to a site can start now, and if not, why in words: the site described to web-sessions, its route available, the browser answering. For an account manager (Connect) to offer a sign-in only when it can start. Changes nothing.",
+  error: Schema.Union([UnknownSite, SiteUnavailable, NotAllowed, CallFailed]),
+  guard: {
+    facts: ({ account }) =>
+      account === undefined ? { effect: "read" } : { account, effect: "read" },
+  },
+  id: "web-sessions::accounts::can-sign-in",
+  input: Schema.Struct({
+    account: Schema.optionalKey(AccountName),
+    site: SiteId,
+  }),
+  output: Schema.Struct({
+    ready: Schema.Boolean,
+    why: Schema.optionalKey(
+      Schema.Literals([
+        "unknown_site",
+        "route_unavailable",
+        "browser_unavailable",
+      ]).annotate({
+        description:
+          "unknown_site: no worker has described the site; route_unavailable: the egress route it needs is not up; browser_unavailable: iii's browser does not answer",
+      })
+    ),
+    reason: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "What is missing, in words a person reads",
+      })
+    ),
+  }),
+  readOnly: true,
+});
+
+export const continueSignIn = defineFunction({
+  // Ends the person's own sign-in, as the Continue banner in its tab does.
+  onBehalf: "nobody_else",
+  description:
+    "Presses Continue on an account's waiting sign-in tab, as the banner in the tab does, once the person has signed in there: for an account manager's page (Connect's row). The account then turns connected or needs_person.",
+  error: Schema.Union([UnknownSite, SiteUnavailable, NotAllowed, CallFailed]),
+  guard: { facts: ({ account }) => ({ account, effect: "write" }) },
+  id: "web-sessions::accounts::continue",
+  input: Schema.Struct({ account: AccountName, site: SiteId }),
+  output: Schema.Struct({
+    continued: Schema.Boolean.annotate({
+      description: "False when no sign-in of that account was waiting",
+    }),
+  }),
+});
+
 export const signOut = defineFunction({
   // Forgets the person's own session; the site is not told.
   onBehalf: "nobody_else",
