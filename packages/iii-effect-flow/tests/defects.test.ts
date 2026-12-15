@@ -3,10 +3,11 @@
 // are respected, one bad record not stopping the sweep, a reminder after a crash, and more.
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Option, Schema } from "effect";
+import { Deferred, Effect, Fiber, Option, Schema } from "effect";
 import { CallFailed, memoryState } from "iii-effect";
 import { test } from "vitest";
 
+import { whileHeld } from "../src/runtime.ts";
 import { mailFlow, setFlow } from "./flows.ts";
 import {
   boot,
@@ -902,6 +903,167 @@ test("10d. a try whose start was slow keeps running while its renewals are answe
     await app.close();
     await clock.close();
   }
+});
+
+test("10e. a visit whose lease is written too late every time gives up, saying leaseFor is too short", async () => {
+  const state = memoryState();
+  const ledger = newLedger();
+  const clock = await virtualClock();
+  const seen = { running: false, stoppedAt: 0 };
+  const pending: Deferred.Deferred<boolean>[] = [];
+  const flow = mailFlow({
+    draft: untilStopped(clock, seen),
+  });
+  // Every write that takes the lease lands only when the test says: a state worker too slow for
+  // this leaseFor.
+  const app = await boot(flow.layer, {
+    clock,
+    intercept: (made, proceed) =>
+      made.functionId === "state::compare-and-set" &&
+      Option.isSome(leaseWritten(made.payload))
+        ? Effect.gen(function* slowTake() {
+            const landed = yield* Deferred.make<boolean>();
+            pending.push(landed);
+            yield* Deferred.await(landed);
+          }).pipe(Effect.andThen(proceed))
+        : proceed,
+    ledger,
+    state,
+  });
+  try {
+    await app.run(flow.start("e", { from: "ve", text: "bug" }));
+    // Each of five takes lands with two thirds of the lease gone: never enough left to start on.
+    const landLate = async (late: number): Promise<void> => {
+      if (late >= 5) {
+        return;
+      }
+      await clock.stepUntil(
+        `take ${late + 1} is being written`,
+        () => pending.length > late,
+        { within: 5000 }
+      );
+      await clock.adjust("200 millis");
+      const landed = pending[late];
+      assert.ok(landed !== undefined, "a take is waiting");
+      await Effect.runPromise(Deferred.succeed(landed, true));
+      await landLate(late + 1);
+    };
+    await landLate(0);
+    await clock.stepUntil(
+      "the record gave up",
+      () => stored(state, "flow.mail", "e")?.failed !== undefined,
+      { within: 5000 }
+    );
+    assert.match(
+      String(stored(state, "flow.mail", "e")?.failed),
+      /leaseFor is too short/u,
+      "it says why"
+    );
+    assert.equal(seen.stoppedAt, 0, "the stage never ran");
+  } finally {
+    await app.close();
+    await clock.close();
+  }
+});
+
+/** A compare-and-set that writes a reminder's claim. */
+const reminderClaimed = Schema.decodeUnknownOption(
+  Schema.Struct({
+    value: Schema.Struct({
+      reminding: Schema.Struct({ until: Schema.Finite }),
+    }),
+  })
+);
+
+test("9b. an at-most-once reminder refused at its start is sent later, not dropped", async () => {
+  const state = memoryState();
+  const ledger = newLedger();
+  const clock = await virtualClock();
+  const landed = await Effect.runPromise(Deferred.make<boolean>());
+  const seen = { claims: 0 };
+  const flow = mailFlow({
+    remindAfter: "50 millis",
+    remindDelivery: "at-most-once",
+  });
+  // The first claim of the reminder lands only when the test says; later ones land at once.
+  const app = await boot(flow.layer, {
+    clock,
+    intercept: (made, proceed) => {
+      if (
+        made.functionId !== "state::compare-and-set" ||
+        Option.isNone(reminderClaimed(made.payload))
+      ) {
+        return proceed;
+      }
+      seen.claims += 1;
+      return seen.claims === 1
+        ? Deferred.await(landed).pipe(Effect.andThen(proceed))
+        : proceed;
+    },
+    ledger,
+    state,
+  });
+  try {
+    await app.run(flow.start("q", { from: "qu", text: "bug" }));
+    await clock.stepUntil(
+      "the reminder is being claimed",
+      () => seen.claims >= 1,
+      {
+        within: 5000,
+      }
+    );
+    // Too much of the claim's lease is gone when it lands: the reminder is not started.
+    await clock.adjust("250 millis");
+    await Effect.runPromise(Deferred.succeed(landed, true));
+    await clock.stepUntil(
+      "the reminder sent after all",
+      () => effectsOf(ledger, "notify").length >= 1,
+      { within: 5000 }
+    );
+    assert.equal(effectsOf(ledger, "notify").length, 1, "sent once");
+    assert.equal(
+      stored(state, "flow.mail", "q")?.reminded,
+      true,
+      "marked sent once it was"
+    );
+  } finally {
+    await app.close();
+    await clock.close();
+  }
+});
+
+test("10f. a held run interrupted from outside ends its work before the caller's own cleanup runs", async () => {
+  const order: string[] = [];
+  const program = Effect.gen(function* interrupted() {
+    const started = yield* Deferred.make<boolean>();
+    const work = Deferred.succeed(started, true).pipe(
+      Effect.andThen(Effect.never),
+      Effect.ensuring(
+        Effect.sleep("30 millis").pipe(
+          Effect.andThen(Effect.sync(() => order.push("work ended")))
+        )
+      )
+    );
+    const now = Date.now();
+    // The caller's cleanup, as a try's: the token leaves `running`, so this process sees the lease
+    // as free. It must come after the work has ended.
+    const held = yield* Effect.forkChild(
+      whileHeld(
+        { id: "test", leaseMillis: 60_000 },
+        now + 60_000,
+        () => Effect.succeed(true),
+        work
+      ).pipe(Effect.ensuring(Effect.sync(() => order.push("lease freed"))))
+    );
+    yield* Deferred.await(started);
+    yield* Fiber.interrupt(held);
+  });
+  await Effect.runPromise(program);
+  assert.deepEqual(
+    order,
+    ["work ended", "lease freed"],
+    "the work, its finalizer included, ended before the caller let go of the lease"
+  );
 });
 
 test("10c. a try whose lease another copy took stops at its next renewal", async () => {

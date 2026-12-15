@@ -12,6 +12,7 @@ import {
   holds,
   messageOf,
   millis,
+  neverStarted,
   newToken,
   whileHeld,
 } from "./runtime.ts";
@@ -147,13 +148,18 @@ export const makeSets = <D, S extends string, R>(
       // have changed it since this process last wrote it.
       yield* settle(mine, row.set, (stored) => {
         const { closing: _claim, ...unclaimed } = stored;
-        return result._tag === "Success"
-          ? { ...unclaimed, closedAt, state: "closed" }
-          : {
-              ...unclaimed,
-              attempts: stored.attempts + 1,
-              retryAt: closedAt + 1000 * 2 ** Math.min(stored.attempts, 8),
-            };
+        if (result._tag === "Success") {
+          return { ...unclaimed, closedAt, state: "closed" };
+        }
+        // It never started, its claim written too late: not a try, so soon again.
+        if (neverStarted(result.cause)) {
+          return { ...unclaimed, retryAt: closedAt + 1000 };
+        }
+        return {
+          ...unclaimed,
+          attempts: stored.attempts + 1,
+          retryAt: closedAt + 1000 * 2 ** Math.min(stored.attempts, 8),
+        };
       });
     });
 

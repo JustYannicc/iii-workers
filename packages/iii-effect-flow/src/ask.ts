@@ -93,9 +93,10 @@ export const remind = <D, R>(
             (stored) => ({ ...stored, reminding: { owner: mine, until } })
           )
           .pipe(Effect.map(Option.isSome));
-      const work = reminder.run(
-        yield* dataOf(rt, claim.value),
-        contextOf(rt, claim.value, "/remind")
+      const data = yield* dataOf(rt, claim.value);
+      // Built inside, so nothing of the reminder runs when it is refused at its start.
+      const work = Effect.suspend(() =>
+        reminder.run(data, contextOf(rt, claim.value, "/remind"))
       );
       const sent = yield* whileHeld(
         rt,

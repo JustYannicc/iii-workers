@@ -24,6 +24,9 @@ import {
 import type { Runtime, TryInput } from "./runtime.ts";
 import type { Stored } from "./store.ts";
 
+/** Tries of one visit refused at their start, their lease written too late, before it gives up. */
+const LATE_STARTS = 5;
+
 /** One try of a work stage: `<id>::<stage>`'s handler. The lease is taken before the try is made. */
 export const tryStage = <D, R>(
   rt: Runtime<D, R>,
@@ -131,7 +134,10 @@ const tryWithPlace = <D, R>(
         rt,
         takeAt + rt.leaseMillis,
         renew,
-        stage.run(data, contextOf(rt, mineNow)).pipe(Effect.timeout(timeout))
+        // Built inside, so nothing of the stage runs for a try refused at its start.
+        Effect.suspend(() => stage.run(data, contextOf(rt, mineNow))).pipe(
+          Effect.timeout(timeout)
+        )
       ).pipe(Effect.exit);
       if (result._tag === "Success") {
         const moved = yield* move(rt, mineNow, result.value, mine).pipe(
@@ -170,7 +176,9 @@ const failed = <D, R>(
     // A try whose call reached no function, or that never started because its lease came too
     // late, did nothing: it does not count, and is tried again soon.
     const unservedCall = unserved(cause, stage.calls);
-    const notRun = unservedCall || neverStarted(cause);
+    const late = !unservedCall && neverStarted(cause);
+    const notRun = unservedCall || late;
+    const lateStarts = late ? (record.lateStarts ?? 0) + 1 : record.lateStarts;
     const why = unservedCall
       ? "nobody serves the function yet"
       : "it never started, its lease was written too late";
@@ -181,6 +189,18 @@ const failed = <D, R>(
       yield* giveUp(rt, record, stage, reason, lease);
       return "failed";
     }
+    // A lease that keeps landing too late to start on will not get better by itself: `leaseFor` is
+    // too short for how long this state worker takes to write one.
+    if (late && (lateStarts ?? 0) >= LATE_STARTS) {
+      yield* giveUp(
+        rt,
+        record,
+        stage,
+        `its lease was written too late to start ${LATE_STARTS} times: leaseFor is too short for this state worker`,
+        lease
+      );
+      return "failed";
+    }
     const now = yield* Clock.currentTimeMillis;
     const pause =
       millis(stage.backoff ?? "1 second") * 2 ** (record.attempts - 1);
@@ -189,11 +209,15 @@ const failed = <D, R>(
     const written = yield* rt.store.update(
       record.key,
       (other) => same(record)(other) && other.lease?.owner === lease,
-      () => ({
-        ...rest,
-        attempts: notRun ? record.attempts - 1 : record.attempts,
-        retryAt,
-      })
+      () => {
+        const next = {
+          ...rest,
+          attempts: notRun ? record.attempts - 1 : record.attempts,
+          retryAt,
+        };
+        // A late start is counted apart from the stage's tries, and kept until the record moves.
+        return late ? { ...next, lateStarts: lateStarts ?? 1 } : next;
+      }
     );
     if (Option.isSome(written)) {
       yield* rt.arm(record.key, retryAt);
