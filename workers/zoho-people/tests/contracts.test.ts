@@ -8,6 +8,14 @@ import { test } from "vitest";
 import { parseExact } from "../src/answers.ts";
 import * as contractsModule from "../src/contracts.ts";
 import { dayOf, formatDate, hoursOf, timeOf } from "../src/dates.ts";
+import { service } from "../src/service.ts";
+
+test("Zoho People explains why sign-in is unavailable instead of asking for an app", () => {
+  const { connecting } = service.service;
+  assert.match(connecting?.not_yet ?? "", /account ID and email/u);
+  assert.equal(connecting?.app_from, undefined);
+  assert.equal(connecting?.site_from, undefined);
+});
 
 const WRITES = new Set([
   "zoho-people::remote-work::create",
