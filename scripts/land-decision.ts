@@ -91,10 +91,10 @@ const PASSED = new Set(["SUCCESS", "SKIPPED", "NEUTRAL"]);
 // What may change on main after its newest run without a run of its own.
 const GENERATED_ON_MAIN = new Set(["README.md"]);
 
-const nameOf = (check: Check): string =>
+export const nameOf = (check: Check): string =>
   check.name ?? check.context ?? "a check";
 
-const outcomeOf = (check: Check): "passed" | "pending" | "failed" => {
+export const outcomeOf = (check: Check): "passed" | "pending" | "failed" => {
   if (check.state !== undefined) {
     if (check.state === "SUCCESS") {
       return "passed";

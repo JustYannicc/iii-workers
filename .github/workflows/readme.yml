@@ -1,0 +1,35 @@
+name: README
+# The README's tables come from the workers' manifests: write them and commit what changed. It runs
+# on main's code only: after a push to main, and from the lander (land.yml) once it has merged. A
+# push with this token starts no new run.
+on:
+  push:
+    branches: [main]
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  readme:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Regenerate the README's tables, and commit them if they changed
+        run: |
+          pnpm readme
+          if ! git diff --quiet README.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Regenerate the README's tables" README.md
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi

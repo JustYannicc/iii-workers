@@ -1,0 +1,109 @@
+name: Land
+# The lander: lands the pull requests queued with the `land` label (pnpm land <number>) one at a
+# time, oldest first. Each run takes the next ready one, rebases it onto main's tip, runs all of CI
+# on that exact commit, and merges it with GitHub's rebase, pinned to the head it proved, only if
+# main has not moved meanwhile; otherwise it says on the pull request why not. scripts/lander.ts
+# does the work and says who may queue.
+#
+# Who runs what with which token: pick and finish run main's own code (this workflow always runs
+# from main) and are the only jobs that can write; the pull request's code runs only in CI's jobs,
+# which are read-only, and is never installed or run in pick or finish.
+on:
+  workflow_dispatch:
+  # A pull request's checks finishing can make a queued one ready.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  schedule:
+    - cron: "7,37 * * * *"
+# One lander at a time. GitHub keeps at most one run waiting behind it, which is all it needs: each
+# run reads the queue as it is when it starts.
+concurrency:
+  group: land
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    permissions:
+      # Push the rebased head to land-queue/<number>, for CI to check out.
+      contents: write
+      # Comment, and take the label off, when one leaves the queue.
+      pull-requests: write
+      issues: write
+      # Read the checks on a head.
+      checks: read
+      statuses: read
+    outputs:
+      number: ${{ steps.pick.outputs.number }}
+      head: ${{ steps.pick.outputs.head }}
+      base: ${{ steps.pick.outputs.base }}
+      rebased: ${{ steps.pick.outputs.rebased }}
+      tree: ${{ steps.pick.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/lander.ts pick
+
+  prove:
+    needs: pick
+    if: needs.pick.outputs.number != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.pick.outputs.rebased }}
+
+  finish:
+    needs: [pick, prove]
+    if: always() && needs.pick.outputs.number != ''
+    runs-on: ubuntu-latest
+    permissions:
+      # Merge, and delete the queue branch.
+      contents: write
+      pull-requests: write
+      issues: write
+      # Start CI on main when what merged is not what CI ran on, and the lander again.
+      actions: write
+    outputs:
+      landed: ${{ steps.finish.outputs.landed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - id: finish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAND_NUMBER: ${{ needs.pick.outputs.number }}
+          LAND_HEAD: ${{ needs.pick.outputs.head }}
+          LAND_BASE: ${{ needs.pick.outputs.base }}
+          LAND_TREE: ${{ needs.pick.outputs.tree }}
+          LAND_PROVED: ${{ needs.prove.result }}
+          LAND_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/lander.ts finish
+
+  # Main's code, once merged: the README's tables.
+  readme:
+    needs: finish
+    if: needs.finish.outputs.landed == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/readme.yml
