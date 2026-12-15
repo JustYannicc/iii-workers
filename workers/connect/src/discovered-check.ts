@@ -5,27 +5,26 @@
 // bytes (XML, a page, text, a download, JSON sent as another type) is safe only when it does not
 // mention a credential or an item at all, so what is judged is what the caller reads. Every pass
 // is linear in the answer's size.
-import { Option, Schema } from "effect";
+import { Option, Predicate, Schema } from "effect";
 
 import type { ApiResponse } from "./api.ts";
 import type { Discovered, Service } from "./contracts.ts";
+import { WITHHELD, assignsCredential, mentionsAny } from "./credential-text.ts";
 import type { Item } from "./discovered-bounds.ts";
-import { plain } from "./plain-text.ts";
-
-/** What a blanked value reads as. */
-export const WITHHELD = "[withheld]";
 
 /** Words that make a field a credential's, whatever else its name says. */
 const CREDENTIAL_WORDS = ["token", "secret", "password"] as const;
 
-const isText = Schema.is(Schema.String);
+const isText = Predicate.isString;
 const isScalar = Schema.is(Schema.Union([Schema.Finite, Schema.Boolean]));
 // Shallow: each checks one node's own keys or elements, not what they hold, so a walk that meets
 // every node once stays linear.
 const JsonRecord = Schema.Record(Schema.String, Schema.Unknown);
 const JsonList = Schema.Array(Schema.Unknown);
-const isRecord = Schema.is(JsonRecord);
-const isList = Schema.is(JsonList);
+const isList = (value: Waiting["value"]): value is typeof JsonList.Type =>
+  Array.isArray(value);
+const isRecord = (value: Waiting["value"]): value is typeof JsonRecord.Type =>
+  Predicate.isObject(value) && !Array.isArray(value);
 
 /** A JSON object or list as connect parsed it: where a walk starts. */
 type Walked = typeof JsonList.Type | typeof JsonRecord.Type;
@@ -84,59 +83,6 @@ const namesOf = (judged: Judged, withId: boolean): readonly string[] => [
   ...(withId && judged.idField !== "" ? [judged.idField] : []),
 ];
 
-/** What may follow a blanked value: the end of a value, never more of one. */
-const VALUE_CHARACTER = /[\w.~+/%=-]/u;
-
-/** Characters that may stand between a name and its value: quotes, their escapes, and space. */
-const isPadding = (character: string | undefined) =>
-  character === '"' ||
-  character === "'" ||
-  character === "\\" ||
-  character === " " ||
-  character === "\t" ||
-  character === "\r" ||
-  character === "\n";
-
-/**
- * Whether a text assigns a credential a value that is not blanked, as a URL, a form, a header or
- * a JSON string written into a string does: every credential name followed by = or : (quotes and
- * space aside) must be followed by nothing, or by the blanked value and then no more of a value.
- */
-const assignsCredential = (judged: Judged, text: string): boolean => {
-  const read = plain(text);
-  return namesOf(judged, false).some((name) => {
-    for (
-      let at = read.indexOf(name);
-      at !== -1;
-      at = read.indexOf(name, at + name.length)
-    ) {
-      let next = at + name.length;
-      while (isPadding(read[next])) {
-        next += 1;
-      }
-      if (read[next] === "=" || read[next] === ":") {
-        next += 1;
-        while (isPadding(read[next])) {
-          next += 1;
-        }
-        const after = read.startsWith(WITHHELD, next)
-          ? read[next + WITHHELD.length]
-          : read[next];
-        if (after !== undefined && VALUE_CHARACTER.test(after)) {
-          return true;
-        }
-      }
-    }
-    return false;
-  });
-};
-
-/** Whether a text mentions a credential, or an item when `withId`, at all. */
-const mentions = (judged: Judged, text: string, withId: boolean): boolean => {
-  const read = plain(text);
-  return namesOf(judged, withId).some((name) => read.includes(name));
-};
-
 /** Whether a credential's value is blanked, or none: an empty or absent value, or a yes or no. */
 const blankValue = Schema.is(
   Schema.Union([
@@ -183,10 +129,61 @@ const judgedRecord = (
 
 /** Whether a string may be JSON itself: an object, a list, or a string written as JSON. */
 const looksLikeJson = (text: string) => {
-  const start = text.trimStart();
+  const trimmed = text.trim();
+  const first = trimmed.at(0);
+  const last = trimmed.at(-1);
   return (
-    start.startsWith("{") || start.startsWith("[") || start.startsWith('"')
+    trimmed.length >= 2 &&
+    trimmed !== WITHHELD &&
+    ((first === "{" && last === "}") ||
+      (first === "[" && last === "]") ||
+      (first === '"' && last === '"'))
   );
+};
+
+/**
+ * How many strings of an answer are tried as JSON: each try costs a parse, so an answer of more
+ * strings that look like JSON than this is not known to be safe.
+ */
+const MOST_PARSES = 1000;
+
+/**
+ * What one walk has spent and kept: the strings tried as JSON, and every other string, judged
+ * together at the end, one per line: no escape spans a line, so joining hides no name, and a
+ * value running on into the next line only withholds more.
+ */
+interface Spent {
+  parses: number;
+  readonly texts: string[];
+}
+
+/**
+ * One string of an answer: JSON written into it is walked rather than read as text, so what it
+ * holds is judged the same way and the text is not decoded once per level, a few times over and
+ * no more (each level and each try costs a parse); any other string must assign no credential.
+ */
+const judgedText = (
+  text: string,
+  nested: number,
+  waiting: Waiting[],
+  spent: Spent
+): Unsafe | undefined => {
+  if (looksLikeJson(text)) {
+    spent.parses += 1;
+    if (spent.parses > MOST_PARSES) {
+      return "opaque";
+    }
+    const parsed = parseJson(text);
+    if (Option.isSome(parsed)) {
+      if (nested >= MOST_NESTED) {
+        return "opaque";
+      }
+      waiting.push({ nested: nested + 1, value: parsed.value });
+      return undefined;
+    }
+  }
+  spent.texts.push(text);
+  return undefined;
 };
 
 /** How many times over JSON written into a string is read: deeper is withheld. */
@@ -204,22 +201,15 @@ const walk = (
   ids: ReadonlySet<string>
 ): Unsafe | undefined => {
   const waiting: Waiting[] = [{ nested: 0, value: json }];
+  const spent: Spent = { parses: 0, texts: [] };
   while (waiting.length > 0) {
     const next = waiting.pop();
     const value = next?.value;
     const nested = next?.nested ?? 0;
     if (isText(value)) {
-      // JSON written into a string is walked rather than read as text: what it holds is judged
-      // the same way, and the text is not decoded once per level. It is read a few times over
-      // and no more, since each level costs a parse: one written deeper is not known to be safe.
-      const parsed = looksLikeJson(value) ? parseJson(value) : Option.none();
-      if (Option.isSome(parsed)) {
-        if (nested >= MOST_NESTED) {
-          return "opaque";
-        }
-        waiting.push({ nested: nested + 1, value: parsed.value });
-      } else if (assignsCredential(judged, value)) {
-        return "token";
+      const found = judgedText(value, nested, waiting, spent);
+      if (found !== undefined) {
+        return found;
       }
     } else if (isList(value)) {
       for (const each of value) {
@@ -232,7 +222,9 @@ const walk = (
       }
     }
   }
-  return undefined;
+  return assignsCredential(namesOf(judged, false), spent.texts.join("\n"))
+    ? "token"
+    : undefined;
 };
 
 /**
@@ -250,7 +242,7 @@ export const unsafeIn = (
   for (const [name, value] of Object.entries(response.headers)) {
     if (
       (isCredential(judged, name) && !blankValue(value)) ||
-      assignsCredential(judged, value)
+      assignsCredential(namesOf(judged, false), value)
     ) {
       return "token";
     }
@@ -261,7 +253,7 @@ export const unsafeIn = (
   }
   if (isText(body)) {
     const text = base64 ? Buffer.from(body, "base64").toString("latin1") : body;
-    return mentions(judged, text, true) ? "opaque" : undefined;
+    return mentionsAny(namesOf(judged, true), text) ? "opaque" : undefined;
   }
   if (isList(body) || isRecord(body)) {
     return walk(judged, body, new Set(items.map(({ id }) => id)));
