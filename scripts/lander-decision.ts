@@ -1,6 +1,7 @@
 // What the lander (.github/workflows/land.yml, scripts/lander.ts) decides from what it found: which
-// queued pull request goes next, whether it is ready, and what to do once CI has run on it rebased
-// onto main. Pure, so each answer has a test (lander.test.ts).
+// queued pull requests make the next train, whether each is ready, what CI said about each prefix of
+// the train, and what to do with each pull request once it has. Pure, so each answer has a test
+// (lander.test.ts).
 import type { Check } from "./land-decision.ts";
 import { nameOf, newestPerCheck, outcomeOf, short } from "./land-decision.ts";
 
@@ -21,8 +22,47 @@ const QUEUE_COMMENT = /^Queued to land at (?<head>[0-9a-f]{40})\.$/u;
 export const queuedHead = (body: string): string | undefined =>
   QUEUE_COMMENT.exec(body.trim())?.groups?.head;
 
-/** The branch the lander pushes a rebased head to, so CI can check that exact commit out. */
-export const queueBranch = (number: number): string => `land-queue/${number}`;
+/** How many queued pull requests one run proves together, each prefix of them in parallel. */
+export const TRAIN_SIZE = 3;
+
+/** Where every branch the lander pushes lives; a run clears what an earlier one left behind. */
+export const QUEUE_BRANCHES = "land-queue/";
+
+/**
+ * The branch a prefix of a run's train is pushed to (1-based: prefix 2 is the first two pull
+ * requests stacked onto main), so CI can check that exact commit out.
+ */
+export const trainBranch = (runId: string, prefix: number): string =>
+  `${QUEUE_BRANCHES}train-${runId}-${prefix}`;
+
+/**
+ * The name the proof's matrix gives a prefix's jobs (`name:` of the `prove` job in land.yml): GitHub
+ * names each job of the called ci.yml `<this> / <its job>`, so `prefix-2 / check`.
+ */
+export const prefixLabel = (prefix: number): string => `prefix-${prefix}`;
+
+/**
+ * The train: the queue walked in order, each pull request offered to `join` with those already
+ * taken, until `size` have joined. `join` answers what joined, or undefined for one left out
+ * (waiting, bounced, not rebasing onto the rest); nothing after the train is full is read at all.
+ */
+export const takeTrain = <T, R>(
+  ordered: readonly T[],
+  join: (each: T, taken: readonly R[]) => R | undefined,
+  size: number = TRAIN_SIZE
+): R[] => {
+  const taken: R[] = [];
+  for (const each of ordered) {
+    if (taken.length >= size) {
+      break;
+    }
+    const joined = join(each, taken);
+    if (joined !== undefined) {
+      taken.push(joined);
+    }
+  }
+  return taken;
+};
 
 /** Repository roles that may queue a pull request: those that can push to it anyway. */
 const WRITERS = new Set(["admin", "maintain", "write"]);
@@ -142,8 +182,15 @@ export interface Proof {
   /** The result of CI on the rebased head: `success`, `failure`, `cancelled`, `skipped`. */
   readonly proved: string;
   readonly runUrl: string;
+  /** The prefix of the train that ends with it, 1-based, and the pull requests ahead of it there. */
+  readonly prefix: number;
+  readonly ahead: readonly number[];
   /** The head that was rebased, and main's tip it was rebased onto. */
   readonly head: string;
+  /**
+   * The commit main must be on for it to merge: main's tip the train started from for the first,
+   * the commit the one before it merged as for the rest.
+   */
   readonly base: string;
   /** The pull request as it is now. */
   readonly open: boolean;
@@ -160,7 +207,16 @@ export type Verdict =
   | { readonly kind: "keep"; readonly reason: string }
   | { readonly kind: "bounce"; readonly reason: string };
 
-/** What to do with a pull request once CI has run on it rebased onto main. */
+/** Where a proof ran, as a comment says it: the train's prefix in the Land run. */
+const provedAt = (proof: Proof): string => {
+  const ahead =
+    proof.ahead.length === 0
+      ? ""
+      : ` behind ${proof.ahead.map((number) => `#${number}`).join(", ")}`;
+  return `rebased onto main's ${short(proof.base)}${ahead} (${quoted(prefixLabel(proof.prefix))} of ${proof.runUrl})`;
+};
+
+/** What to do with a pull request once CI has run on its prefix of the train. */
 export const afterProof = (proof: Proof): Verdict => {
   if (proof.baseNow !== "main") {
     return {
@@ -185,13 +241,13 @@ export const afterProof = (proof: Proof): Verdict => {
     // A job that runs out of time ends cancelled too: proving it again would hold up the queue.
     return {
       kind: "bounce",
-      reason: `its proof was cancelled or ran out of time: ${proof.runUrl}. Queue it again once that is understood`,
+      reason: `its proof was cancelled or ran out of time, ${provedAt(proof)}. Queue it again once that is understood`,
     };
   }
   if (proof.proved !== "success") {
     return {
       kind: "bounce",
-      reason: `CI failed on it rebased onto main's ${short(proof.base)}: ${proof.runUrl}. Rebase on main, fix, push, and queue it again`,
+      reason: `CI failed on it ${provedAt(proof)}. Rebase on main, fix, push, and queue it again`,
     };
   }
   if (proof.mainNow !== proof.base) {
@@ -215,3 +271,103 @@ const HTTP_STATUS = /HTTP \d{3}/u;
  */
 export const refusalPasses = (message: string): boolean =>
   PASSING_REFUSAL.test(message) || !HTTP_STATUS.test(message);
+
+/** One job of the Land run, as the Actions API lists it. */
+export interface Job {
+  readonly name: string;
+  /** `queued`, `in_progress`, `completed`, … */
+  readonly status: string;
+  /** `success`, `failure`, `cancelled`, `timed_out`, `skipped`, …; null until completed. */
+  readonly conclusion: string | null;
+}
+
+const JOB_NAME = /^prefix-(?<prefix>[1-9]\d*) \/ (?<job>\S.*)$/u;
+
+/** The prefix and the ci.yml job a Land run's job belongs to, or undefined for pick, finish, … */
+export const parseJobName = (
+  name: string
+): { readonly prefix: number; readonly job: string } | undefined => {
+  const groups = JOB_NAME.exec(name)?.groups;
+  return groups?.prefix === undefined || groups.job === undefined
+    ? undefined
+    : { job: groups.job, prefix: Number(groups.prefix) };
+};
+
+/**
+ * What CI said about one prefix: `missing` when GitHub's list of jobs does not settle it (no
+ * `check` job for it, or one not finished), so nothing is decided about that prefix.
+ */
+export type PrefixOutcome = "passed" | "failed" | "cancelled" | "missing";
+
+const PASSES = new Set(["success", "skipped", "neutral"]);
+const CANCELLED = new Set(["cancelled", "timed_out"]);
+
+/**
+ * Each prefix's outcome, from the jobs named for it. It passed when its `check` job passed and so
+ * did every other job of it (ci.yml's `templates` is not among `check`'s needs); it was cancelled
+ * when any of its jobs was cancelled or ran out of time; it failed when any concluded otherwise.
+ * `proved` is the matrix's result as a whole: `success` only when every prefix succeeded, which
+ * settles a prefix whose jobs the list did not name.
+ */
+export const prefixOutcomes = (
+  jobs: readonly Job[],
+  count: number,
+  proved: string
+): PrefixOutcome[] =>
+  Array.from({ length: count }, (_, index): PrefixOutcome => {
+    const own = jobs.filter(
+      (job) => parseJobName(job.name)?.prefix === index + 1
+    );
+    const done = own.filter((job) => job.status === "completed");
+    if (done.some((job) => CANCELLED.has(job.conclusion ?? ""))) {
+      return "cancelled";
+    }
+    if (done.some((job) => !PASSES.has(job.conclusion ?? ""))) {
+      return "failed";
+    }
+    const check = own.find((job) => parseJobName(job.name)?.job === "check");
+    const settled = check?.status === "completed" && done.length === own.length;
+    if (settled && check.conclusion === "success") {
+      return "passed";
+    }
+    return proved === "success" ? "passed" : "missing";
+  });
+
+export interface TrainVerdict {
+  /** How many of the train merge, in order: the longest prefix that passed with every shorter one. */
+  readonly merge: number;
+  /** The prefix right after those, and what CI said about it, when there is one. */
+  readonly next?: {
+    readonly index: number;
+    readonly outcome: Exclude<PrefixOutcome, "passed">;
+  };
+}
+
+export const trainVerdict = (
+  outcomes: readonly PrefixOutcome[]
+): TrainVerdict => {
+  const merge = outcomes.findIndex((outcome) => outcome !== "passed");
+  if (merge === -1) {
+    return { merge: outcomes.length };
+  }
+  const outcome = outcomes[merge];
+  return outcome === undefined || outcome === "passed"
+    ? { merge }
+    : { merge, next: { index: merge, outcome } };
+};
+
+/**
+ * The pull request (0-based in the train) that leaves the queue for breaking its prefix: the one
+ * whose prefix failed or was cancelled while the one before passed, once every pull request ahead
+ * of it landed. While one ahead of it did not land, what failed was a stack that will not be main,
+ * so it stays queued and the next train proves it again; one whose result is missing stays too.
+ */
+export const breaker = (
+  verdict: TrainVerdict,
+  landed: number
+): number | undefined =>
+  verdict.next !== undefined &&
+  verdict.next.outcome !== "missing" &&
+  landed === verdict.merge
+    ? verdict.next.index
+    : undefined;

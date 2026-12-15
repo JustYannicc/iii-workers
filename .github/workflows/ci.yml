@@ -17,9 +17,10 @@ on:
   # The lander starts a run on main when what it merged is not what CI ran on.
   workflow_dispatch:
 # A newer push to a pull request cancels the run it replaces. Every other run gets a group of its
-# own, so none is cancelled or held back.
+# own, so none is cancelled or held back: the lander calls this once per prefix of its train within
+# one run, so its calls are told apart by the commit they prove.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  group: ci-${{ github.event.pull_request.number || format('{0}-{1}', github.run_id, inputs.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # Read-only: no job here writes, so a pull request's code never runs with a token that can.
 permissions:

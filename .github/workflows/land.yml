@@ -1,9 +1,13 @@
 name: Land
-# The lander: lands the pull requests queued with the `land` label and a writer's queue comment one
-# at a time, oldest first. Each run takes the next ready one, rebases it onto main's tip, runs all of CI
-# on that exact commit, and merges it with GitHub's rebase, pinned to the head it proved, only if
-# main has not moved meanwhile; otherwise it says on the pull request why not. scripts/lander.ts
-# does the work and says who may queue.
+# The lander: lands the pull requests queued with the `land` label and a writer's queue comment in
+# trains, oldest first. Each run takes up to three ready ones (TRAIN_SIZE), stacks them onto main's
+# tip in queue order, each rebased onto the one before, and runs all of CI on every prefix of that
+# stack at once: the first alone, the first two, all three. It then merges, in order, the pull
+# requests of the longest prefix that passed with every shorter one, each with GitHub's rebase pinned
+# to the head it proved, and only while main is the commit the one before left it on; the pull
+# request whose prefix failed after that leaves the queue with the run's link, and those after it stay
+# queued. Nothing carries over from one run to the next. scripts/lander.ts does the work and says who
+# may queue.
 #
 # Who runs what with which token: pick and finish run main's own code (pick refuses to run from any
 # other branch) and are the only jobs that can write; the pull request's code runs only in CI's
@@ -14,11 +18,12 @@ name: Land
 # after it takes the pull request out of the queue.
 #
 # The proof runs main's ci.yml (`uses: ./` resolves to this workflow's own commit), never the pull
-# request's. A pull request that changes a workflow is not landed here at all: this job's token can
-# neither push nor merge one, so the lander says so and the maintainer merges it.
+# request's, once per prefix. A pull request that changes a workflow is not landed here at all: this
+# job's token can neither push nor merge one, so the lander says so and the maintainer merges it.
 #
 # The proof's checks are reported on the Land run, whose commit is main's tip: a red mark there
-# from a Land run is a queued pull request that failed, not main.
+# from a Land run is a queued pull request that failed, not main. Each prefix's jobs are named
+# `prefix-<n> / <ci.yml job>`, which is how finish reads them.
 on:
   workflow_dispatch:
   # A pull request's checks finishing can make a queued one ready.
@@ -44,7 +49,7 @@ jobs:
     timeout-minutes: 10
     cache-mode: none
     permissions:
-      # Push the rebased head to land-queue/<number>, for CI to check out.
+      # Push each prefix to land-queue/train-<run>-<n>, for CI to check out, and clear old ones.
       contents: write
       # Comment, and take the label off, when one leaves the queue.
       pull-requests: write
@@ -55,11 +60,10 @@ jobs:
       # Start the lander again when main's workflows changed under this run.
       actions: write
     outputs:
-      number: ${{ steps.pick.outputs.number }}
-      head: ${{ steps.pick.outputs.head }}
-      base: ${{ steps.pick.outputs.base }}
-      rebased: ${{ steps.pick.outputs.rebased }}
-      tree: ${{ steps.pick.outputs.tree }}
+      # The train for finish: main's tip and each pull request's head, prefix commit and tree.
+      train: ${{ steps.pick.outputs.train }}
+      # The matrix: [{prefix, ref}], one entry per prefix.
+      prefixes: ${{ steps.pick.outputs.prefixes }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -78,30 +82,39 @@ jobs:
 
   prove:
     needs: pick
-    if: needs.pick.outputs.number != ''
+    if: needs.pick.outputs.prefixes != ''
+    # finish finds each prefix's jobs by this name: GitHub calls them `prefix-<n> / <ci.yml job>`.
+    name: prefix-${{ matrix.prefix }}
+    strategy:
+      # Every prefix reports, so the longest green one is known.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.pick.outputs.prefixes) }}
     permissions:
       contents: read
     # The pull request's code runs here: it may restore main's cache, never save to it.
     cache-mode: read
     uses: ./.github/workflows/ci.yml
     with:
-      ref: ${{ needs.pick.outputs.rebased }}
+      ref: ${{ matrix.ref }}
       # The lists that only shrink are held against main, as on a pull request.
       since: main
 
   finish:
     needs: [pick, prove]
-    if: ${{ !cancelled() && needs.pick.outputs.number != '' }}
+    if: ${{ !cancelled() && needs.pick.outputs.train != '' }}
     runs-on: ubuntu-latest
-    # Every call is bounded too; a stuck job must not hold the queue.
-    timeout-minutes: 10
+    # Every call is bounded too; a stuck job must not hold the queue. Up to three merges, each
+    # with its reads and comments.
+    timeout-minutes: 15
     cache-mode: none
     permissions:
-      # Merge, and delete the queue branch.
+      # Merge, and delete the queue branches.
       contents: write
       pull-requests: write
       issues: write
-      # Start CI on main when what merged is not what CI ran on, and the lander again.
+      # Read each prefix's jobs; start CI on main when what merged is not what CI ran on, and the
+      # lander again.
       actions: write
     outputs:
       landed: ${{ steps.finish.outputs.landed }}
@@ -118,10 +131,8 @@ jobs:
       - id: finish
         env:
           GH_TOKEN: ${{ github.token }}
-          LAND_NUMBER: ${{ needs.pick.outputs.number }}
-          LAND_HEAD: ${{ needs.pick.outputs.head }}
-          LAND_BASE: ${{ needs.pick.outputs.base }}
-          LAND_TREE: ${{ needs.pick.outputs.tree }}
+          LAND_TRAIN: ${{ needs.pick.outputs.train }}
+          # The matrix as a whole: success only when every prefix passed.
           LAND_PROVED: ${{ needs.prove.result }}
           LAND_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/lander.ts finish
