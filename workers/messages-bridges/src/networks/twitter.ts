@@ -4,7 +4,7 @@
 import type { NetworkModule } from "./network.ts";
 
 export const twitter: NetworkModule = {
-  browserSignIn: { site: "twitter" },
+  browserSignIn: { site: "messages-bridges-twitter" },
   fields: {
     pin: { kind: "password", label: "4-digit X Chat PIN" },
   },
