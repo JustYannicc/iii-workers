@@ -21,6 +21,7 @@ import {
 } from "./accounts.ts";
 import { isNearName, safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
+import { keepClientSecret } from "./client-secrets.ts";
 import { whyNotConnecting } from "./connecting.ts";
 import {
   isOAuth,
@@ -596,17 +597,21 @@ export const registerServiceLive = implement(registerService, (service) =>
   })
 );
 
-/** A key saved on the page for a service and never connected, offered on its row. */
+/** A key saved on the page for a service and never connected: offered, or said to be unusable. */
 interface SavedShown {
   saved_key?: true;
+  saved_key_unusable?: true;
 }
 
-const savedKeyOf = (id: string, saved: ReadonlySet<string>): SavedShown => {
-  const shown: SavedShown = {};
-  if (saved.has(id)) {
-    shown.saved_key = true;
+const savedKeyOf = (
+  id: string,
+  saved: ReadonlyMap<string, boolean>
+): SavedShown => {
+  const usable = saved.get(id);
+  if (usable === undefined) {
+    return {};
   }
-  return shown;
+  return usable ? { saved_key: true } : { saved_key_unusable: true };
 };
 
 /** The worker that registered a service, when connect knows it. */
@@ -650,12 +655,12 @@ export const listServicesLive = implement(listServices, () =>
     }
     // Keys a person saved on the page and never connected: offered as one step on their row.
     const store = yield* TokenStore;
-    const saved = new Set<string>();
+    // Offered only where connecting it is allowed (savedKeyUsable); elsewhere the row says to
+    // paste it again.
+    const saved = new Map<string, boolean>();
     for (const service of known) {
-      // Offered only where connecting it is allowed: see savedKeyUsable.
       const unconnected =
         service.auth.type === "api_key" &&
-        savedKeyUsable(service, known) &&
         !records.some((record) => record.service === suiteOf(service));
       const kept = unconnected
         ? yield* store
@@ -663,7 +668,7 @@ export const listServicesLive = implement(listServices, () =>
             .pipe(Effect.orElseSucceed(() => Option.none()))
         : Option.none();
       if (Option.isSome(kept)) {
-        saved.add(service.id);
+        saved.set(service.id, savedKeyUsable(service, known));
       }
     }
     const off = yield* SelfFetch.use((self) => self.last);
@@ -771,23 +776,26 @@ export const setClientLive = implement(setClient, (input) =>
         reason: `${suiteName(service)} takes a key; it has no OAuth app`,
       });
     }
-    if (
-      input.client_secret !== undefined &&
-      keyName(input.client_secret) === undefined
-    ) {
-      return yield* new ServiceRejected({
-        reason: `${input.client_secret} names a sign-in; a client secret is kept under a name of its own`,
-      });
-    }
-    const asKey = (yield* accountsOf()).find(
-      (record) =>
-        input.client_secret !== undefined &&
-        record.secret === input.client_secret
-    );
-    if (asKey !== undefined) {
-      return yield* new ServiceRejected({
-        reason: `${input.client_secret} is the key of ${asKey.service} "${asKey.account}", not a client secret`,
-      });
+    if (input.client_secret !== undefined) {
+      const name = keyName(input.client_secret);
+      if (name === undefined) {
+        return yield* new ServiceRejected({
+          reason: `${input.client_secret} names a sign-in; a client secret is kept under a name of its own`,
+        });
+      }
+      // The secret is bound to this app and where it signs in, before anything can read it.
+      const why = yield* keepClientSecret(
+        name,
+        {
+          signsInAt: signsInAt(service.auth),
+          sited: service.site !== undefined,
+          suite,
+        },
+        Option.getOrUndefined(yield* operatorClients.get(suite))
+      );
+      if (why !== undefined) {
+        return yield* new ServiceRejected({ reason: why });
+      }
     }
     // Accounts signed in with the app used before keep it until they sign in again.
     yield* operatorClients.set(suite, {

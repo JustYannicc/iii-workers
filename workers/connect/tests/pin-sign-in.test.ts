@@ -404,17 +404,14 @@ test("a sign-in that asks for its code anywhere but a public host is refused whe
   );
 });
 
-/** The one-use token a confirm page carries, read off the page. */
-const CONFIRM_FIELD = /name="confirm" value="(?<token>[^"]+)"/u;
-
-test("a browser that does not say where a request comes from continues once with the token its confirm page carries", async () => {
+test("a sign-in by code starts only from the page's own POST: a confirm page carries nothing a link could reuse", async () => {
   const { plex, run, stand } = await setUp();
   if (plex.auth.type !== "pin") {
     assert.fail("described as a sign-in by code");
   }
   const pinService = { ...plex, auth: plex.auth };
   const exit = await run(
-    Effect.gen(function* noOriginHeader() {
+    Effect.gen(function* onlyFromThePage() {
       yield* services.set(plex.id, plex);
       const shown = yield* startPinSignIn(
         PUBLIC_URL,
@@ -423,30 +420,28 @@ test("a browser that does not say where a request comes from continues once with
         {},
         false
       );
-      const token = CONFIRM_FIELD.exec(
-        JSON.stringify(shown).replaceAll(String.raw`\"`, '"')
-      )?.groups?.token;
-      assert.ok(token !== undefined, "the confirm page carries a token");
+      // What the confirm page carries, sent again from anywhere, starts nothing.
+      const replayed = yield* startPinSignIn(
+        PUBLIC_URL,
+        pinService,
+        "home",
+        { confirm: "anything" },
+        false
+      );
       const started = yield* startPinSignIn(
         PUBLIC_URL,
         pinService,
         "home",
-        { confirm: token },
-        false
+        {},
+        true
       );
-      const spent = yield* startPinSignIn(
-        PUBLIC_URL,
-        pinService,
-        "other",
-        { confirm: token },
-        false
-      );
-      return { spent, started };
+      return { replayed, shown, started };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.doesNotMatch(JSON.stringify(exit.value.shown), /name=\\"confirm\\"/u);
+  assert.doesNotMatch(JSON.stringify(exit.value.replayed), /pin=/u);
   assert.match(JSON.stringify(exit.value.started), /pin=/u);
-  assert.match(JSON.stringify(exit.value.spent), /name=\\"confirm\\"/u);
   assert.equal(
     stand.seen.filter(({ what }) => what.startsWith("POST")).length,
     1

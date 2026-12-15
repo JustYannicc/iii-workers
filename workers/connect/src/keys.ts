@@ -22,6 +22,7 @@ import {
   suiteName,
   suiteOf,
   publicUrl,
+  unnamedId,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
@@ -31,10 +32,15 @@ import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
 import {
   bindKey,
+  isReserved,
+  releaseKey,
+  reserveKey,
+} from "./key-bindings-store.ts";
+import {
+  destinationsOf,
   keyMayGo,
   savedKeyName,
   takenTogether,
-  unbindKey,
 } from "./key-bindings.ts";
 import { operatorClients } from "./oauth.ts";
 import { atSite, siteOf, placeOf } from "./sites.ts";
@@ -77,7 +83,7 @@ const whoseKey = Effect.fnUntraced(function* whoseKey(
     const { status, withheld } = answer.value;
     return yield* refused(
       withheld === true
-        ? `${service.name} answered with a name connect will not keep: it holds the key, or something like one.`
+        ? `${service.name} said who the key is for in a form connect will not keep: it could hold the key. Try once more; if it says so again, the description of ${service.name} reads the wrong field for who signed in, and whoever runs this engine should correct it.`
         : keyCheckRefusal(service.name, status)
     );
   }
@@ -288,7 +294,9 @@ const namedFor = (
   others: readonly AccountRecord[]
 ) =>
   labelFrom(
-    identity.id === secret ? service.name : identity.name,
+    identity.id === unnamedId(secret) || identity.id === secret
+      ? service.name
+      : identity.name,
     others.map((record) => record.account)
   );
 
@@ -413,27 +421,39 @@ export const link = (
       input.site,
       placeOf(yield* publicUrl)
     );
-    // A key goes only where it was kept for; one this call itself kept is bound when it connects.
-    if (options.fresh !== keptAs) {
-      yield* keyMayGo(keptAs, input.secret, given, site, yield* services.list);
-    }
     const service = atSite(given, site);
+    // A key goes only where it was kept for; one this call itself kept is bound when it connects.
+    const approved =
+      options.fresh === keptAs
+        ? undefined
+        : yield* keyMayGo(keptAs, input.secret, {
+            at: service,
+            given,
+            known: yield* services.list,
+            site,
+          });
+    // The suite's services the key turns on with it, only at origins it was approved for.
+    const together = (yield* turnedOnTogether(given)).filter(
+      (member) =>
+        approved === undefined ||
+        destinationsOf(member).every((origin) => approved.includes(origin))
+    );
     const user = yield* userOf(service, input.user ?? existing?.user);
     const kept = yield* fieldsOf(service, input.fields, existing);
     const at = yield* now;
     const trial: AccountRecord = {
       account,
       connected_at: existing?.connected_at ?? at,
-      identity: existing?.identity ?? { id: input.secret, name: account },
+      identity: existing?.identity ?? {
+        id: unnamedId(input.secret),
+        name: account,
+      },
       ...identityBinding(service),
       ...(existing?.labels === undefined ? {} : { labels: existing.labels }),
       on: {
         ...(existing === undefined ? {} : onOf(existing)),
         ...Object.fromEntries(
-          (yield* turnedOnTogether(given)).map((member) => [
-            member.id,
-            originOf(member.api.base_url),
-          ])
+          together.map((member) => [member.id, originOf(member.api.base_url)])
         ),
         [service.id]: originOf(service.api.base_url),
       },
@@ -451,8 +471,13 @@ export const link = (
       { ...trial, checked_at: at, identity },
       { byIdentity, existing, given, secret: input.secret, site, suite }
     );
-    // From now on the key goes only to this service, at this site.
-    yield* bindKey(keptAs, given.id, site);
+    // From now on the key goes only to these services, at this site and these origins.
+    yield* bindKey(
+      keptAs,
+      given.id,
+      site,
+      [service, ...together].flatMap(destinationsOf)
+    );
     if (placed.first) {
       yield* setDefault(suite, placed.record.account);
     }
@@ -506,9 +531,17 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
       );
     }
     const name = keptKeyName(suiteOf(service));
+    // The name is reserved first: no other call uses it until this one binds or releases it.
+    if (!(yield* reserveKey(name, service.id))) {
+      return yield* new SignInFailed({
+        kind: "store",
+        reason: "The key could not be kept. Try again in a moment.",
+      });
+    }
     const written = yield* store
       .write(name, Redacted.make(input.key), Option.none())
       .pipe(
+        Effect.tapError(() => releaseKey(name).pipe(Effect.ignore)),
         Effect.mapError(
           () =>
             new SignInFailed({
@@ -519,6 +552,7 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
         )
       );
     if (!written) {
+      yield* releaseKey(name).pipe(Effect.ignore);
       return yield* new SignInFailed({
         kind: "store",
         reason:
@@ -534,12 +568,15 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
     ).pipe(
       Effect.tapError(() =>
         Effect.gen(function* takeBack() {
+          // Only while still reserved, which nobody else can use, and never a key an account
+          // holds; the reservation is held until the key is gone, then released.
+          const reserved = yield* isReserved(name);
           const held = (yield* accountsOf()).some(
             (record) => record.secret === secret
           );
-          if (!held) {
+          if (reserved && !held) {
             yield* store.remove(name);
-            yield* unbindKey(name);
+            yield* releaseKey(name);
           }
         }).pipe(Effect.ignore)
       )

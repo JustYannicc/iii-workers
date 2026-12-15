@@ -118,12 +118,11 @@ const once = Effect.gen(function* runOnce() {
   probeItems.clear();
   probeNames.clear();
   probeNames.add(name);
-  // Set from the create on: a create that fails without an answer may still have made the probe,
-  // and deleting this run's own name when it did not is a no-op.
+  // Set once the create is confirmed: only a probe this run is known to own is deleted. A create
+  // that failed without an answer may have made one; its name is the run's own, left for a person.
   let made = false;
   const steps = Effect.gen(function* steps() {
     const first = probeValue();
-    made = true;
     const created = yield* call(compareAndSet, {
       consumers: [WORKER],
       expected: null,
@@ -131,6 +130,7 @@ const once = Effect.gen(function* runOnce() {
       value: first,
     }).pipe(Effect.mapError(failed("create")));
     yield* expect("create", created.swapped);
+    made = true;
     const record = yield* call(getSecret, { name }).pipe(
       Effect.mapError(failed("kept-by"))
     );

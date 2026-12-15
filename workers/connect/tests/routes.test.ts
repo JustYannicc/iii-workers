@@ -38,7 +38,8 @@ import type { OAuthService, Service } from "../src/contracts.ts";
 import { deliverAllowPageLive, deliverPageLive } from "../src/deliver-page.ts";
 import { confirmDelivery, deliverAll } from "../src/deliver.ts";
 import { removeAccountLive, requestLive } from "../src/functions.ts";
-import { bindKey } from "../src/key-bindings.ts";
+import { bindKey } from "../src/key-bindings-store.ts";
+import { destinationsOf } from "../src/key-bindings.ts";
 import { link } from "../src/keys.ts";
 import { operatorClients } from "../src/oauth.ts";
 import { Operator, operatorFromEnv } from "../src/operator.ts";
@@ -62,7 +63,7 @@ import type { Machine, probe, SelfFetchRefusal } from "../src/self-fetch.ts";
 import { removeServiceLive } from "../src/service-owners.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { defaults } from "../src/settings.ts";
-import { connect, makeWorld, open, PUBLIC_URL } from "./harness.ts";
+import { connect, makeWorld, open, POSTED, PUBLIC_URL } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
@@ -290,6 +291,10 @@ test("the allow is a POST with a one-time token for what was shown: not a link, 
   assert.equal(v.afterLink, false, "a link allows nothing");
   assert.match(v.page.body, /method="post"/u);
   assert.match(v.page.body, /ada@example\.com/u);
+  // No secret's name on the page itself: it is behind the disclosure, for tracing.
+  const [shownPart = ""] = v.page.body.split("<details>");
+  assert.doesNotMatch(shownPart, /secret:\/\//u);
+  assert.match(v.page.body, /<summary>For tracing<\/summary>/u);
   assert.equal(v.forged.status_code, 403);
   assert.equal(v.otherOrigin.status_code, 403);
   assert.equal(v.noOrigin.status_code, 403);
@@ -371,7 +376,7 @@ test("each name connect must not write is refused with its reason", async () => 
       // A key linked as an account of another service, kept as CHAT_KEY.
       provider.keys.set("k-1", { email: "kay@example.com", id: "u-kay" });
       yield* services.set(keyed.id, keyed);
-      yield* bindKey("CHAT_KEY", "keyed", undefined);
+      yield* bindKey("CHAT_KEY", "keyed", undefined, destinationsOf(keyed));
       yield* link({
         account: "main",
         secret: "secret://CHAT_KEY",
@@ -649,7 +654,7 @@ test("an MCP server is connected from connect's page: mcp-client starts and fini
     Effect.gen(function* mcp() {
       yield* services.set(linear.id, linear);
       const started = yield* startPageLive
-        .handler({ headers: {}, query_params: query })
+        .handler({ ...POSTED, query_params: query })
         .pipe(
           Effect.provide(
             servedFunctions({ "mcp-client::login::start": "mcp-client" })
@@ -658,14 +663,14 @@ test("an MCP server is connected from connect's page: mcp-client starts and fini
       // Answered by another worker than mcp-client, or listed under its name while no worker by
       // that name is connected: nobody is sent anywhere.
       const impostor = yield* startPageLive
-        .handler({ headers: {}, query_params: query })
+        .handler({ ...POSTED, query_params: query })
         .pipe(
           Effect.provide(
             servedFunctions({ "mcp-client::login::start": "other" })
           )
         );
       const unnamed = yield* startPageLive
-        .handler({ headers: {}, query_params: query })
+        .handler({ ...POSTED, query_params: query })
         .pipe(
           Effect.provide(
             servedFunctions({ "mcp-client::login::start": "mcp-client" }, [
@@ -679,7 +684,7 @@ test("an MCP server is connected from connect's page: mcp-client starts and fini
         api: { base_url: "https://elsewhere.example.com" },
       });
       const elsewhere = yield* startPageLive
-        .handler({ headers: {}, query_params: query })
+        .handler({ ...POSTED, query_params: query })
         .pipe(
           Effect.provide(
             servedFunctions({ "mcp-client::login::start": "mcp-client" })
@@ -696,7 +701,7 @@ test("an MCP server is connected from connect's page: mcp-client starts and fini
         },
       });
       const declared = yield* startPageLive
-        .handler({ headers: {}, query_params: query })
+        .handler({ ...POSTED, query_params: query })
         .pipe(
           Effect.provide(
             servedFunctions({ "mcp-client::login::start": "mcp-client" })
@@ -795,7 +800,7 @@ test("a key can be picked from the vault on this engine only, and the page says 
       });
       // Something answers the function, but nothing lists it as served: not offered.
       const unlisted = yield* pickPageLive
-        .handler({ headers: {}, query_params: query })
+        .handler({ ...POSTED, query_params: query })
         .pipe(
           Effect.provide(
             serve(
@@ -806,12 +811,12 @@ test("a key can be picked from the vault on this engine only, and the page says 
           )
         );
       const offered = yield* pickPageLive
-        .handler({ headers: {}, query_params: query })
+        .handler({ ...POSTED, query_params: query })
         .pipe(
           Effect.provide(vault((service) => `${PUBLIC_URL}/pick/${service}`))
         );
       const away = yield* pickPageLive
-        .handler({ headers: {}, query_params: query })
+        .handler({ ...POSTED, query_params: query })
         .pipe(
           Effect.provide(vault(() => "https://elsewhere.example.com/pick"))
         );

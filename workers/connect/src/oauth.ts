@@ -1,15 +1,25 @@
 /* oxlint-disable max-classes-per-file -- three one-line failures beside the service that raises them. */
 // OAuth 2 against a service's authorization server: discovery, client registration, the
 // authorization link, the code exchange and renewal. The protocol itself is oauth4webapi's.
-import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
+import {
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Schema,
+} from "effect";
 import type { IIIWorker } from "iii-effect";
 import * as oauth from "oauth4webapi";
 
 import { signedInAt, suiteName, suiteOf } from "./accounts.ts";
 import { isLoopbackHttp } from "./addresses.ts";
 import { readAnswerJson } from "./answer-json.ts";
+import { clientSecretMayGo } from "./client-secrets.ts";
 import type { MachineService, OAuthService as Service } from "./contracts.ts";
 import { collection } from "./records.ts";
+import { codeOf, codeSaid, statusSaid } from "./said.ts";
 import { keyName, TokenStore } from "./token-store.ts";
 
 /** The authorization server said no for good: the grant, the client or the person's consent. */
@@ -183,6 +193,8 @@ const FINAL = new Set([
   "bad_verification_code",
   "invalid_code",
   "invalid_refresh_token",
+  // Connect's own: the token answer held none for the person.
+  "no_person_token",
 ]);
 
 const TIMEOUT_MS = 20_000;
@@ -245,11 +257,7 @@ const unreadTokenAnswer = (
   unread === "not_json"
     ? new Response(read, response)
     : Response.json(
-        {
-          error: "server_error",
-          error_description:
-            "the token answer could not be read with certainty",
-        },
+        { error: "unreadable_answer" },
         // A body of its own, so none of the service's headers (its length, its encoding) go with it.
         { status: 400 }
       );
@@ -291,10 +299,7 @@ const tokenAnswer =
     // which would be the app's own.
     if (typeof nested === "object" && nested !== null) {
       return Response.json(
-        {
-          error: "invalid_grant",
-          error_description: `the answer held no token for the person under ${path ?? ""}`,
-        },
+        { error: "no_person_token" },
         // A body of its own, so none of the service's headers (its length, its encoding) go with it.
         { status: 400 }
       );
@@ -312,12 +317,9 @@ const tokenAnswer =
       typeof error === "string" &&
       typeof Reflect.get(body, "access_token") !== "string"
     ) {
-      const described: unknown = Reflect.get(body, "error_description");
+      // Its code alone: a description is the service's words, which may carry a code or a token.
       return Response.json(
-        {
-          error,
-          error_description: typeof described === "string" ? described : error,
-        },
+        { error },
         // A body of its own, so none of the service's headers (its length, its encoding) go with it.
         { status: 400 }
       );
@@ -351,10 +353,12 @@ const classify = (error: unknown): OAuthRejected | OAuthUnavailable => {
     error instanceof oauth.ResponseBodyError ||
     error instanceof oauth.AuthorizationResponseError
   ) {
-    const reason = error.error_description ?? error.error;
-    return FINAL.has(error.error)
-      ? new OAuthRejected({ code: error.error, reason })
-      : new OAuthUnavailable({ reason: `${error.error}: ${reason}` });
+    // The code alone, in connect's words: a description may echo a code or a token.
+    const code = codeOf(error.error);
+    const reason = codeSaid(code);
+    return FINAL.has(code)
+      ? new OAuthRejected({ code, reason })
+      : new OAuthUnavailable({ reason: `${code}: ${reason}` });
   }
   // A client refused at the token endpoint, said with a challenge header (RFC 6749 5.2) or with
   // no body to read, is refused for good: asking again changes nothing.
@@ -365,8 +369,12 @@ const classify = (error: unknown): OAuthRejected | OAuthUnavailable => {
       reason: `the token endpoint answered HTTP ${status}`,
     });
   }
+  // Its kind and status only: an exception's message may hold what the answer held.
+  const named = Predicate.hasProperty(error, "code") ? error.code : undefined;
+  const fallback = error instanceof Error ? error.name : undefined;
+  const kind = codeOf(typeof named === "string" ? named : fallback);
   return new OAuthUnavailable({
-    reason: error instanceof Error ? error.message : String(error),
+    reason: `the sign-in could not be finished (${kind}${status === undefined ? "" : `, ${statusSaid(status)}`})`,
   });
 };
 
@@ -445,6 +453,21 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
       if (name === undefined) {
         return yield* new OAuthUnavailable({
           reason: `${suiteName(service)}'s client secret cannot be a sign-in (${reference})`,
+        });
+      }
+      // Only a secret kept as this app's client secret, for exactly where it signs in, is read.
+      const mayGo = yield* clientSecretMayGo(
+        name,
+        {
+          signsInAt: signedInAt(service) ?? "",
+          sited: service.site !== undefined,
+          suite: suiteOf(service),
+        },
+        Option.isSome(operator) ? operator.value.signs_in_at : undefined
+      );
+      if (!mayGo) {
+        return yield* new OAuthUnavailable({
+          reason: `${suiteName(service)}'s client secret was not kept for this app at this address. Give the app's client secret again on the Connections page.`,
         });
       }
       const secret = yield* store

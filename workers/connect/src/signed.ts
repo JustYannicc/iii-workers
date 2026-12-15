@@ -20,6 +20,7 @@ import { isRegion, safeAddress } from "./addresses.ts";
 import { AnswerNamesTrusted } from "./answer-json.ts";
 import {
   answerOf,
+  contentTypeOf,
   passedOn,
   protocolHeaders,
   readCapped,
@@ -343,7 +344,7 @@ export const sendSigned = Effect.fn("connect.sendSigned")(function* sendSigned(
   const client = yield* HttpClient.HttpClient;
   return yield* Effect.gen(function* exchange() {
     const response = yield* client.execute(outgoing);
-    const type = response.headers["content-type"] ?? null;
+    const type = contentTypeOf(response.headers["content-type"]);
     const bytes = scrubAll(
       yield* readCapped(response, most, tooLarge),
       secrets

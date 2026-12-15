@@ -450,7 +450,7 @@
     "packages/iii-effect/src/guard-view.ts": 2,
     "packages/iii-effect/src/running.ts": 1,
     "packages/iii-effect/src/wide-event.ts": 1,
-    "workers/connect/src/oauth.ts": 8,
+    "workers/connect/src/oauth.ts": 7,
     "workers/connect/tests/bytes.test.ts": 2,
     "workers/connect/tests/exports.test.ts": 3,
     "workers/connect/tests/service-fits.test.ts": 1,

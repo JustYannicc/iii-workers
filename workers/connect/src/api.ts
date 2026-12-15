@@ -21,6 +21,7 @@ import {
 } from "./contracts.ts";
 import type { Service, Withheld } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { safeIdentity } from "./identity-filter.ts";
 import { afterAnswer, fillInputs } from "./inputs.ts";
 import { fillPath, shownTemplate } from "./path-template.ts";
 import { passedNames, sentHeaders } from "./request-headers.ts";
@@ -63,6 +64,16 @@ export interface ApiResponse {
 const PASSED =
   /^(?:link|location|retry-after|x-ratelimit-.+|ratelimit(?:-.+)?)$/u;
 
+/** Headers that only ever hold a count, a time or a date: anything else in them is dropped. */
+const COUNTED = /^(?:retry-after|x-ratelimit-.+|ratelimit(?:-.+)?)$/u;
+
+/** What such a header may hold: a count or an HTTP date, or a short policy of small words and numbers. */
+const COUNTS =
+  /^(?:\d{1,12}|[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT|[a-z0-9_";=,. :-]{1,128})$/u;
+
+/** A run long enough to be a token, which no count or policy holds. */
+const LONG_RUN = /[a-z0-9]{20,}/u;
+
 /** The answer's headers a caller gets: connect's own and those the service declared. */
 export const passedOn = (
   service: Service,
@@ -77,6 +88,11 @@ export const passedOn = (
         ([name]) =>
           PASSED.test(name.toLowerCase()) || declared.has(name.toLowerCase())
       )
+      .filter(
+        ([name, value]) =>
+          !COUNTED.test(name.toLowerCase()) ||
+          (COUNTS.test(value) && !LONG_RUN.test(value))
+      )
       .map(([name, value]) => [
         name,
         scrubAll(Buffer.from(value, "latin1"), secrets, inputs).toString(
@@ -84,6 +100,48 @@ export const passedOn = (
         ),
       ])
   );
+};
+
+/** A media type as a caller may rely on it: `type/subtype`, and a charset when one is given. */
+const MEDIA_TYPE =
+  /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/u;
+
+/** The parameters of a media type that are passed on, each with the values it may hold. */
+const MEDIA_PARAMETERS = new Map<string, RegExp>([
+  ["boundary", /^[0-9A-Za-z'()+_,./:=?-]{1,70}$/u],
+  ["charset", /^[a-z0-9_.:-]{1,40}$/u],
+]);
+
+/** A parameter as `name=value`, its value unquoted. */
+const parameterOf = (part: string) => {
+  const at = part.indexOf("=");
+  const name = part.slice(0, at).trim().toLowerCase();
+  const raw = part
+    .slice(at + 1)
+    .trim()
+    .replaceAll(/^"|"$/gu, "");
+  return { name, value: name === "charset" ? raw.toLowerCase() : raw };
+};
+
+/**
+ * An answer's Content-Type as connect passes it on: its media type with its charset and multipart
+ * boundary alone, since its other parameters are the service's words. One that is not a media type
+ * is left out.
+ */
+export const contentTypeOf = (type: string | undefined): string | null => {
+  const [media = "", ...rest] = (type ?? "").split(";");
+  const kept = media.trim().toLowerCase();
+  if (!MEDIA_TYPE.test(kept)) {
+    return null;
+  }
+  const passed = rest
+    .filter((part) => part.includes("="))
+    .map(parameterOf)
+    .filter(
+      ({ name, value }) => MEDIA_PARAMETERS.get(name)?.test(value) === true
+    )
+    .map(({ name, value }) => `; ${name}=${value}`);
+  return `${kept}${passed.join("")}`;
 };
 
 /** The Accept a request goes with: its own, the description's, or JSON. */
@@ -298,43 +356,12 @@ export interface WhoAnswer {
   readonly withheld?: true;
 }
 
-/** The shortest piece of a key that, found in an answer, counts as the key echoed back. */
-const ECHO = 8;
-
-/** Letters and digits only, in lowercase: a key echoed with its case or separators changed. */
-const folded = (text: string) =>
-  text.toLowerCase().replaceAll(/[^a-z0-9]/gu, "");
-
-/** A run that reads as a key: long, unbroken, with capitals, small letters and digits in it. */
-const KEY_LIKE = /[A-Za-z0-9_+/=]{24,}/gu;
-
-const looksLikeKey = (text: string) =>
-  (text.match(KEY_LIKE) ?? []).some(
-    (run) => /[A-Z]/u.test(run) && /[a-z]/u.test(run) && /\d/u.test(run)
-  );
-
 /** What of a token is the secret: the key of a user:key pair, else all of it. */
 const secretPart = (service: Service, token: string) =>
   (service.auth.type === "api_key" && service.auth.in === "basic") ||
   service.auth.type === "client_credentials"
     ? token.slice(token.indexOf(":") + 1)
     : token;
-
-/** Whether any piece of the key, however short a part of it, is in the text, case and separators aside. */
-const echoes = (text: string, key: string) => {
-  const inText = folded(text);
-  const inKey = folded(key);
-  // A key shorter than a piece counts as echoed only whole.
-  if (inKey.length < ECHO) {
-    return inKey !== "" && inText.includes(inKey);
-  }
-  for (let at = 0; at + ECHO <= inKey.length; at += 1) {
-    if (inText.includes(inKey.slice(at, at + ECHO))) {
-      return true;
-    }
-  }
-  return false;
-};
 
 /**
  * The identity a service named, only when it holds nothing of the key and nothing that reads as
@@ -344,13 +371,8 @@ export const keptIdentity = (
   service: Service,
   identity: { readonly id: string; readonly name: string },
   token: Redacted.Redacted
-): { readonly id: string; readonly name: string } | undefined => {
-  const key = secretPart(service, Redacted.value(token));
-  const unsafe = [identity.id, identity.name].some(
-    (text) => echoes(text, key) || looksLikeKey(text)
-  );
-  return unsafe ? undefined : identity;
-};
+): { readonly id: string; readonly name: string } | undefined =>
+  safeIdentity(identity, [secretPart(service, Redacted.value(token))]);
 
 /** The token as the service wants it: a bearer token, or a key in a header or the query. */
 export const credential = (
@@ -1009,7 +1031,7 @@ export const send = Effect.fn("connect.send")(function* send(
             carried: true,
             response: yield* manual(client.execute(outgoing)),
           };
-    const type = response.headers["content-type"] ?? null;
+    const type = contentTypeOf(response.headers["content-type"]);
     // A size the service announces is refused before anything is read.
     const announced = Number(response.headers["content-length"] ?? Number.NaN);
     if (announced > most) {

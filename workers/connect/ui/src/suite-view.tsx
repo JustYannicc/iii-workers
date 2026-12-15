@@ -162,6 +162,13 @@ const NoAccount = ({
             </Button>
           </div>
         )}
+        {suite.keyHere.savedUnusable === true && (
+          <span className="connect-ui-note">
+            You saved a {suite.name} key here before, but it cannot be reused
+            here: connect sends a key only to where it was given. Paste it
+            again.
+          </span>
+        )}
         <KeyForm
           onLink={(key) => {
             give.linkKey(suite, key);

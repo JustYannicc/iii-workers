@@ -114,6 +114,8 @@ export interface KeyHere {
   readonly siteFrom?: GetItRow;
   /** A key the person saved on the page before and never connected: connected in one step. */
   readonly saved?: boolean;
+  /** A key saved here before that connect will not send for this service: give it again. */
+  readonly savedUnusable?: boolean;
 }
 
 export interface SuiteRow {
@@ -311,6 +313,9 @@ const keyHereOf = (first: ServiceEntry): KeyHere => {
   }
   if (first.saved_key === true) {
     keyHere.saved = true;
+  }
+  if (first.saved_key_unusable === true) {
+    keyHere.savedUnusable = true;
   }
   return keyHere;
 };

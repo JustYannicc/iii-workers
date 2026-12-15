@@ -367,14 +367,17 @@ export const deliverPage = (
 ): PageResponse => {
   const action = new URL(`${base}/connect/deliver`);
   action.searchParams.set("offer", delivery.offer);
+  // In plain words: what the worker would do as whom. The secret's own name, and which settings
+  // read it, are there for tracing only, behind a disclosure.
   const read =
     delivery.bindings.length === 0
-      ? `Nothing reads <code>secret://${escape(delivery.secret)}</code> yet; point ${escape(delivery.worker)}'s setting at it afterwards.`
-      : `${escape(delivery.worker)}'s settings (${delivery.bindings.map((entry) => `<code>${escape(entry)}</code>`).join(", ")}) already read <code>secret://${escape(delivery.secret)}</code>: allowing this is what fills it.`;
+      ? `${escape(delivery.worker)} is not set up to read it yet: once you allow it, point ${escape(delivery.worker)}'s setting at the name under For tracing.`
+      : `${escape(delivery.worker)} is already set up to read it: allowing this is what fills it.`;
+  const traced = `<details><summary>For tracing</summary><p>Kept as <code>secret://${escape(delivery.secret)}</code>${delivery.bindings.length === 0 ? "" : `, read by ${delivery.bindings.map((entry) => `<code>${escape(entry)}</code>`).join(", ")}`}.</p></details>`;
   return page(
     200,
-    `Let ${delivery.worker} use ${delivery.name}?`,
-    `<h1>Let ${escape(delivery.worker)} use ${escape(delivery.name)}?</h1><p>The worker <code>${escape(delivery.worker)}</code> would read the ${escape(delivery.name)} sign-in of <code>${escape(delivery.account)}</code> (${escape(delivery.identity)}) as <code>secret://${escape(delivery.secret)}</code>, and act as that account at ${escape(delivery.name)} with it. Connect keeps it current, and takes it back if any of this changes.</p><p>${read}</p>${delivery.scopes.length === 0 ? "" : `<p>What it may do there: ${delivery.scopes.map((scope) => `<code>${escape(scope)}</code>`).join(", ")}.</p>`}<p>Allow it only if you use ${escape(delivery.worker)} for ${escape(delivery.name)}.</p><form method="post" action="${escape(action.href)}"><p class="actions"><button class="button" type="submit">Allow ${escape(delivery.worker)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+    `Let ${delivery.worker} use your ${delivery.name} sign-in?`,
+    `<h1>Let ${escape(delivery.worker)} use your ${escape(delivery.name)} sign-in?</h1><p>${escape(delivery.worker)} wants to use your ${escape(delivery.name)} sign-in for the account ${escape(delivery.account)} (${escape(delivery.identity)}), and act as that account at ${escape(delivery.name)}. Connect keeps it current, and takes it back if any of this changes.</p><p>${read}</p>${delivery.scopes.length === 0 ? "" : `<p>What it may do there: ${delivery.scopes.map((scope) => `<code>${escape(scope)}</code>`).join(", ")}.</p>`}<p>Allow it only if you use ${escape(delivery.worker)} for ${escape(delivery.name)}.</p>${traced}<form method="post" action="${escape(action.href)}"><p class="actions"><button class="button" type="submit">Allow ${escape(delivery.worker)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
   );
 };
 
@@ -397,9 +400,9 @@ export const homePage = (
   );
 };
 
-/** What the connected page says of keeping the sign-in going, by how it is kept. */
-const renewal = (account: Account, renews: boolean) => {
-  if (account.secret !== undefined) {
+/** What the connected page says of keeping the sign-in going, by how it is kept: a key, nothing. */
+const renewal = (isKey: boolean, renews: boolean) => {
+  if (isKey) {
     return "";
   }
   return renews
@@ -414,12 +417,14 @@ export const connectedPage = (
   /** Services that were asked for but not granted. */
   withheld: readonly string[] = [],
   /** Whether connect renews the sign-in: false for one by code, which the person makes again. */
-  renews = true
+  renews = true,
+  /** Whether the account is a key linked here, which nothing renews. */
+  isKey = false
 ): PageResponse =>
   page(
     200,
     `${serviceName} is connected`,
-    `<h1>${escape(serviceName)} is connected</h1><p>${account.secret === undefined ? "Signed in" : "Linked"} as ${escape(account.identity.name)} and saved as <code>${escape(account.account)}</code>.${account.default ? ` It is the default ${escape(serviceName)} account.` : ` Say "${escape(account.account)}" when you mean this account.`}</p>${withheld.length === 0 ? "" : `<p class="note">${escape(withheld.join(" and "))} ${withheld.length === 1 ? "was" : "were"} not turned on: the access ${withheld.length === 1 ? "it needs" : "they need"} was not given. Turn ${withheld.length === 1 ? "it" : "them"} on from the accounts page when you want.</p>`}<p class="muted">${renewal(account, renews)}You can close this tab.</p><p><a class="button" href="${escape(base)}/connect">All accounts</a></p>`
+    `<h1>${escape(serviceName)} is connected</h1><p>${isKey ? "Linked" : "Signed in"} as ${escape(account.identity.name)} and saved as <code>${escape(account.account)}</code>.${account.default ? ` It is the default ${escape(serviceName)} account.` : ` Say "${escape(account.account)}" when you mean this account.`}</p>${withheld.length === 0 ? "" : `<p class="note">${escape(withheld.join(" and "))} ${withheld.length === 1 ? "was" : "were"} not turned on: the access ${withheld.length === 1 ? "it needs" : "they need"} was not given. Turn ${withheld.length === 1 ? "it" : "them"} on from the accounts page when you want.</p>`}<p class="muted">${renewal(isKey, renews)}You can close this tab.</p><p><a class="button" href="${escape(base)}/connect">All accounts</a></p>`
   );
 
 /**

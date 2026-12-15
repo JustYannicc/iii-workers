@@ -9,6 +9,7 @@ import { isRegion } from "./addresses.ts";
 import { readAnswerJson } from "./answer-json.ts";
 import { OAuthRejected, OAuthUnavailable } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
+import { codeOf, codeSaid, statusSaid } from "./said.ts";
 
 /** Where Identity Center's OIDC API is for a region: AWS's own, or a stand-in's in a test. */
 export const awsOidc = (region: string) =>
@@ -163,19 +164,11 @@ const tokensOf = (created: {
   scopes: Option.none(),
 });
 
-/** What AWS's refusal says, without anything the request carried. */
-const refusalOf = (text: string) =>
-  Option.match(readRefusal(text), {
-    onNone: () => ({ code: "unknown", reason: "no reason given" }),
-    onSome: (refusal) => ({
-      code: refusal.error ?? "unknown",
-      reason:
-        refusal.error_description ??
-        refusal.message ??
-        refusal.error ??
-        "no reason given",
-    }),
-  });
+/** What AWS's refusal says, by its code alone: its description and message are AWS's words. */
+const refusalOf = (text: string) => {
+  const code = codeOf(Option.getOrUndefined(readRefusal(text))?.error);
+  return { code, reason: codeSaid(code) };
+};
 
 const SERVER_ERROR = 500;
 const TOO_MANY = 429;
@@ -185,7 +178,7 @@ const failed = (status: number, text: string): Failure => {
   const { code, reason } = refusalOf(text);
   return status >= SERVER_ERROR || status === TOO_MANY
     ? new OAuthUnavailable({
-        reason: `AWS answered ${status}: ${reason}`,
+        reason: `AWS answered ${statusSaid(status)}: ${reason}`,
       })
     : new OAuthRejected({ code, reason });
 };

@@ -278,3 +278,23 @@ test("a product few accounts need is left unticked", () => {
   assert.match(body, /name="on\.admin" value="1">/u);
   assert.match(body, /name="on\.mail" value="1" checked>/u);
 });
+
+test("a linked key says it is linked and promises no renewal; a sign-in says it renews", () => {
+  const linked = connectedPage(
+    BASE,
+    "Notes",
+    account({ identity: { id: "1", name: "ada@example.com" } }),
+    [],
+    true,
+    true
+  ).body;
+  assert.match(linked, /Linked as ada@example\.com/u);
+  assert.doesNotMatch(linked, /renews by itself/u);
+  const signedIn = connectedPage(
+    BASE,
+    "Notes",
+    account({ identity: { id: "1", name: "ada@example.com" } })
+  ).body;
+  assert.match(signedIn, /Signed in as ada@example\.com/u);
+  assert.match(signedIn, /renews by itself/u);
+});

@@ -1,6 +1,6 @@
 // The start page's part in a sign-in by code: starting it, then the page that shows the service's
 // code and link and updates by itself until the sign-in is saved or given up.
-import { Clock, Effect } from "effect";
+import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import { publicAccount, signInUrl } from "./accounts.ts";
@@ -60,34 +60,6 @@ const stateOf = Effect.fnUntraced(function* stateOf(
   );
 });
 
-/** How long the token a confirm page carries may be used. */
-const CONFIRM_MS = 10 * 60 * 1000;
-/** Tokens offered and not yet used, at most this many. */
-const MOST_OFFERED = 50;
-const offered = new Map<string, number>();
-
-/** A token for one confirm page: whoever has the page may continue, once. */
-const offer = (moment: number) => {
-  for (const [token, until] of offered) {
-    if (until <= moment || offered.size >= MOST_OFFERED) {
-      offered.delete(token);
-    }
-  }
-  const token = crypto.randomUUID();
-  offered.set(token, moment + CONFIRM_MS);
-  return token;
-};
-
-/** Whether `token` was offered and is still good; it is spent either way. */
-const redeem = (token: string | undefined, moment: number) => {
-  if (token === undefined) {
-    return false;
-  }
-  const until = offered.get(token);
-  offered.delete(token);
-  return until !== undefined && until > moment;
-};
-
 /** Start a sign-in by code from connect's own page, or show the one a `pin` id names. */
 export const startPinSignIn = Effect.fnUntraced(function* startPinSignIn(
   base: string,
@@ -100,18 +72,12 @@ export const startPinSignIn = Effect.fnUntraced(function* startPinSignIn(
   if (query.pin !== undefined) {
     return yield* stateOf(base, service, account, query.pin);
   }
-  // A code is asked for only from connect's own page: a link from anywhere else is shown first,
-  // so a page elsewhere cannot start sign-ins that poll the service. A browser that does not say
-  // where a request comes from continues with the one-use token the page it was shown carries.
-  const moment = yield* Clock.currentTimeMillis;
-  if (!fromThisPage && !redeem(query.confirm, moment)) {
+  // A code is asked for only from connect's own page's form, posted from its own address: a link
+  // from anywhere is shown first, so a page elsewhere cannot start sign-ins that poll the service.
+  if (!fromThisPage) {
     const where = new URL(service.auth.link.replaceAll(/\{\w+\}/gu, "x"))
       .origin;
-    const { confirm: _old, ...rest } = query;
-    return pages.confirmPage(base, service.name, where, {
-      ...rest,
-      confirm: offer(moment),
-    });
+    return pages.confirmPage(base, service.name, where, query);
   }
   return yield* (yield* PinSignIns).begin(service, account).pipe(
     Effect.map((id) => {

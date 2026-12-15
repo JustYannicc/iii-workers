@@ -6,12 +6,19 @@ import { Deferred, Effect, Exit, Option } from "effect";
 import { stateGet } from "iii-effect/state";
 import { test } from "vitest";
 
-import { findAccount, onOf, services, signsInAt } from "../src/accounts.ts";
+import {
+  findAccount,
+  findService,
+  onOf,
+  services,
+  signsInAt,
+} from "../src/accounts.ts";
 import { sendAs } from "../src/api.ts";
 import { checkAccount, recoverKeys } from "../src/check.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
-import { bindKey } from "../src/key-bindings.ts";
+import { bindKey } from "../src/key-bindings-store.ts";
+import { destinationsOf } from "../src/key-bindings.ts";
 import { link } from "../src/keys.ts";
 import { suites } from "../src/kit.ts";
 import { operatorClients } from "../src/oauth.ts";
@@ -21,17 +28,23 @@ import {
   setClientLive,
 } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
+import { atSite } from "../src/sites.ts";
 import { tokenName } from "../src/token-store.ts";
 import { connect, inScope, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 /** A key connect kept for the service, as the page's key form keeps one, then linked. */
 const linkKept = (input: Parameters<typeof link>[0]) =>
-  bindKey(
-    input.secret.slice("secret://".length),
-    input.service,
-    input.site
-  ).pipe(Effect.andThen(link(input)));
+  Effect.gen(function* kept() {
+    const service = yield* findService(input.service);
+    yield* bindKey(
+      input.secret.slice("secret://".length),
+      input.service,
+      input.site,
+      destinationsOf(atSite(service, input.site))
+    );
+    return yield* link(input);
+  });
 
 const provider = await startProvider();
 const ADA = { email: "ada@example.com", id: "u-1" };
@@ -266,7 +279,11 @@ test("a key picked from the secret store becomes an account, and is sent only by
   await close();
   assert.ok(Exit.isSuccess(exit));
   assert.equal(exit.value.account.identity.name, "ada@example.com");
-  assert.equal(exit.value.account.secret, "secret://NOTES_KEY");
+  assert.equal(
+    "secret" in exit.value.account,
+    false,
+    "no answer names where a key is kept"
+  );
   assert.equal(exit.value.response.status, 200);
   assert.equal(provider.headers.at(-1)?.["notes-version"], "2");
   assert.ok(
