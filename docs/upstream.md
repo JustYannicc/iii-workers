@@ -593,7 +593,7 @@ The vault keeps values in its own encrypted file and `Store` is concrete (`store
 
 ### `approval-gate`: ask a policy function, and keep a floor no mode lifts
 
-Status: **filed** [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116), open.
+Status: **filed** [iii-hq/workers#2116](https://github.com/iii-hq/workers/pull/2116), merged as `eb6f37f6a`.
 
 Review (11 December): both maintainer comments taken (`f966892a3`): an unreadable `--config` is told from an omitted one, and a malformed policy answer is reported without its value.
 
