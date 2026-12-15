@@ -29,51 +29,62 @@ const ids = (title: string, description: string) =>
 
 export const settings = defineSettings({
   description:
-    "Which functions no agent session on this engine may call, and whether a function nobody classified is refused.",
+    "Choose which functions agents can call and when a person must approve each call.",
+  sections: [
+    { title: "Access rules", fields: ["mode", "deny"] },
+    {
+      title: "Read-only checks",
+      fields: ["readOnlyOnly", "trustedMcpServers"],
+    },
+    {
+      title: "Rules for default_deny mode",
+      fields: ["reviewedWorkers", "reads", "asks"],
+    },
+  ],
   schema: Schema.Struct({
     deny: Schema.Array(Schema.String)
       .annotate({
-        title: "Never for agents",
+        title: "Always block",
         description:
-          "Function ids an agent may not call, as globs: * is any run of characters; namespace/pattern for one namespace.",
+          "Block matching functions before checking any other rule, using * for any text and namespace/pattern for one namespace.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_DENY))),
     readOnlyOnly: Schema.Array(Schema.String)
       .annotate({
-        title: "Open only when marked read-only",
+        title: "Require a read-only mark",
         description:
-          "Function ids, as globs like deny's, an agent may call only when the function is marked read-only: an MCP tool whose server marks it readOnlyHint, or one of mcp-client's own reads (resources, instructions). Unmarked, or a mark that cannot be read, is denied. deny is checked first. In mode default_deny the mark only ever refuses: a marked function still needs what default_deny asks of any other.",
+          "Block matching functions if the read-only mark is missing or cannot be verified, even if another rule would allow them.",
       })
       .pipe(
         Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_READ_ONLY_ONLY))
       ),
     trustedMcpServers: Schema.Array(Schema.String)
       .annotate({
-        title: "MCP servers whose marks are trusted",
+        title: "Trusted MCP servers",
         description:
-          "MCP servers (mcp-client's server names) whose own read-only marks the guard believes for readOnlyOnly. A tool of any other server is refused as if unmarked: a server can mark a writing tool read-only. Empty by default, so a newly imported server is not believed until a person names it.",
+          "Only trust read-only marks on tools from the MCP servers named here, leaving the list empty to trust none.",
       })
       .pipe(
         Schema.withDecodingDefaultKey(Effect.succeed<readonly string[]>([]))
       ),
     mode: Schema.Literals(["list", "default_deny"])
       .annotate({
-        title: "Mode",
+        title: "Access mode",
         description:
-          "list: an agent may call whatever deny does not name. default_deny: only what a person classified, what reads names, and what a reviewed worker marks for agents; every other function is refused from the moment it registers.",
+          "list allows calls that pass the blocking and read-only checks, while default_deny also requires permission from your Agent Guard choices, the lists below or a reviewed worker’s marks.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed("list" as const))),
     reviewedWorkers: ids(
       "Reviewed workers",
-      "Workers whose marks this deployment reviewed (read_only and on_behalf, held by check:worker), as name or name@version: their marked functions need no classification. With a version, only that version is trusted."
+      "Trust how these workers classify their functions for agents, using name@version to trust only one version."
     ),
     reads: ids(
-      "Reviewed reads",
-      "Functions of other workers reviewed as reads, by exact id or namespace/id: agents may call them. A person's own choice on the guard's page wins."
+      "Functions allowed as reads",
+      "Treat an exact function ID or namespace/ID as a read unless it also needs approval or you chose otherwise on the Agent Guard page."
     ),
     asks: ids(
-      "Reviewed asks",
-      "Functions of other workers reviewed as needing the person's approval of each call, by exact id or namespace/id: agents may call them only while approval-gate's always_ask holds them."
+      "Functions that need approval",
+      "Unless your Agent Guard choice overrides this list, calls to these IDs are blocked unless the approval gate is set to ask you every time."
     ),
   }),
 });
