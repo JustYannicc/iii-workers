@@ -9,7 +9,7 @@ import { call, defineFunction, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { NeedsPersonApproval, requirePersonApproval } from "person-approval";
 import { engineInfo, GateStandIn } from "person-approval/testing";
-import { afterAll, test } from "vitest";
+import { afterAll, onTestFinished, test } from "vitest";
 
 import { approvedIntent } from "../src/approval.ts";
 import { register, signIn } from "../src/contracts.ts";
@@ -96,6 +96,16 @@ const placeWithCopy = defineFunction({
   output: Ended,
 });
 
+/**
+ * Where a write is approved for and where it runs: left out, the site's first origin for both.
+ * Read by the shop's functions as each test sets it.
+ */
+interface Origins {
+  approved: string | undefined;
+  run: string | undefined;
+}
+const origins: Origins = { approved: undefined, run: undefined };
+
 /** The write from the proof, run, and how it ended. */
 const writeFrom = (
   proof: Parameters<typeof shop.approvedWrite>[0],
@@ -104,6 +114,7 @@ const writeFrom = (
   shop
     .approvedWrite(proof, {
       account,
+      origin: origins.approved,
       shows: {
         order: order.items.map((i) => ({ name: i.name, price: i.price })),
         pays: { amount: order.total, currency: order.currency },
@@ -112,7 +123,13 @@ const writeFrom = (
       write: wordsFor(order),
     })
     .pipe(
-      Effect.flatMap((intent) => shop.run({ account, intent, steps })),
+      Effect.flatMap((intent) =>
+        shop.run(
+          origins.run === undefined
+            ? { account, intent, steps }
+            : { account, intent, origin: origins.run, steps }
+        )
+      ),
       Effect.result,
       Effect.map((r) => ({
         ended: r._tag === "Success" ? "ok" : r.failure._tag,
@@ -179,6 +196,43 @@ test("a person's allow gives the spend a proof, and the write it builds goes up 
   assert.deepEqual(
     { ended: answer.success.ended, clicked },
     { clicked: 1, ended: "NeedsPerson" }
+  );
+});
+
+test("an approval that names no origin is for the first: a run that names the first goes ahead", async () => {
+  origins.approved = undefined;
+  origins.run = site.origin;
+  onTestFinished(() => {
+    origins.run = undefined;
+  });
+  const gate = new GateStandIn();
+  gate.allow(placeOrder, cart, "s_1");
+  const { answer, clicked } = await spendAs(
+    gate,
+    call(placeOrder, cart, session)
+  );
+  assert.ok(answer._tag === "Success", JSON.stringify(answer));
+  assert.deepEqual(
+    { ended: answer.success.ended, clicked },
+    { clicked: 1, ended: "NeedsPerson" }
+  );
+});
+
+test("a write approved for another origin than the run's is refused, and nothing is clicked", async () => {
+  origins.approved = "https://www.shop.example.org";
+  onTestFinished(() => {
+    origins.approved = undefined;
+  });
+  const gate = new GateStandIn();
+  gate.allow(placeOrder, cart, "s_1");
+  const { answer, clicked } = await spendAs(
+    gate,
+    call(placeOrder, cart, session)
+  );
+  assert.ok(answer._tag === "Success", JSON.stringify(answer));
+  assert.deepEqual(
+    { ended: answer.success.ended, clicked },
+    { clicked: 0, ended: "NotAllowed" }
   );
 });
 

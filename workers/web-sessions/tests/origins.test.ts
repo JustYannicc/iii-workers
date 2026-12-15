@@ -18,6 +18,9 @@ import {
   run,
   signIn,
 } from "../src/contracts.ts";
+import { firstOrigin, reorder } from "../src/origin.ts";
+import { rebased } from "../src/saved.ts";
+import type { Saved } from "../src/store.ts";
 import { until } from "./harness.ts";
 
 const COM = "https://www.market.com";
@@ -396,4 +399,36 @@ test("the person signs in on another origin at that origin's provider, and the f
   } finally {
     await h.close();
   }
+});
+
+test("a copy of a site seen from another origin keeps the origin it was registered with first", () => {
+  const seen = reorder(market.site, DE);
+  assert.equal(seen.origins[0], DE);
+  // Spread, as any later step may copy it: the registered first origin goes along.
+  const copied = { ...seen, pages: [...seen.pages] };
+  assert.equal(firstOrigin(copied), COM);
+  assert.equal(firstOrigin(reorder(copied, ID_DE)), COM);
+  assert.equal(firstOrigin(market.site), COM);
+});
+
+/** A saved session signed in on `on`, its one cookie and its time `value`. */
+const session = (on: readonly string[], value: string): Saved => ({
+  cookies: [{ domain: "market.com", name: "s", path: "/", value }],
+  saved_at: value,
+  signed_in_on: on,
+  storage: {},
+});
+
+test("a sign-in on one origin saved over a session another call changed meanwhile keeps both origins", () => {
+  // The sign-in started from the session signed in on the first store and added the second.
+  const before = session([COM], "1");
+  const after = session([COM, DE], "3");
+  // Meanwhile a run saved a rotated cookie: the store holds the first store's list.
+  const stored = session([COM], "2");
+  assert.deepEqual(rebased(stored, before, after).signed_in_on, [COM, DE]);
+  // A call that signed in nowhere new keeps the stored list as it is.
+  assert.deepEqual(
+    rebased(session([COM, DE], "2"), before, session([COM], "3")).signed_in_on,
+    [COM, DE]
+  );
 });
