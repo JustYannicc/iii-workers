@@ -11,6 +11,17 @@ import { PROVIDER } from "./ha/connect.ts";
 export const homeAssistant = defineService({
   // Connect tests the token here when it is linked, and carries Home Assistant's REST API.
   api: { base_url: "https://{site}" },
+  // What the Connections page tells a person on this row.
+  connecting: {
+    key_from: {
+      how: "In Home Assistant, open your profile (bottom left), then Security, then Long-lived access tokens, Create token. Make it as a Home Assistant user who is not an administrator.",
+      url: "https://www.home-assistant.io/docs/authentication/",
+    },
+    site_from: {
+      how: "Its address over HTTPS: its Home Assistant Cloud address (https://<id>.ui.nabu.casa) or your own domain. A Home Assistant on your home network only: install the Tailscale add-on in Home Assistant, serve it over HTTPS, and give its tailnet name with the port.",
+      url: "https://github.com/hassio-addons/addon-tailscale",
+    },
+  },
   auth: {
     in: "header",
     name: "Authorization",

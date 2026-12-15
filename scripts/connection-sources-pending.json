@@ -1,6 +1,5 @@
 {
   "audible": ["audible-app"],
-  "home-assistant": ["home-assistant"],
   "luma": ["luma-api", "luma-feed"],
   "messages-beeper": ["beeper"],
   "plex": ["plex", "plex-tv"]

@@ -69,7 +69,7 @@ Every function is a provider operation of the home layer, marked internal; agent
 
 `reach` says, for each entity, its kind and device class, its own name and the name of its device, for a heater or a hot-water tank the unit Home Assistant keeps temperatures in (from `get_config`), whether it is hidden (the switch behind a "Switch as X" lock or cover, or an add-on's own switch), whether it is opaque (a script, an automation, a template entity, a scene from an integration), and the other entities on its device; and whether nobody is home (no `person` is `home`).
 
-`act`, `reach` and `image` take calls from the worker `home` alone, read from the invocation: any other caller is refused before anything reaches Home Assistant. A named old-style `group.*` is reported beside the members Home Assistant expands it to, since the layer wants every entity a call names reported back.
+Every operation (`act`, `reach`, `image` and each read: `info`, `areas`, `devices`, `states`, `actions`, `history`, `media::search`, `media::browse`) takes calls from the worker `home` alone, read from the invocation: any other caller is refused before anything reaches Home Assistant. `on-config-change` is the configuration worker's. A named old-style `group.*` is reported beside the members Home Assistant expands it to, since the layer wants every entity a call names reported back.
 
 Every id is checked where it enters (an entity id is two plain parts, other ids plain), and a picture is fetched only from a path of plain segments at Home Assistant's address, no redirect followed.
 
@@ -108,7 +108,7 @@ Through an API: 19 rows. Another route: 8. Not possible: 2.
 
 ## Permissions
 
-`iii-permissions.yaml` denies agents every `home-assistant::home::…` function, and agent-guard denies `home-assistant::*` by default: `act` runs any action, a lock's included, and only the layer judges a call first. Neither is the only defence: `act`, `reach` and `image` refuse every caller but `home` themselves (`fromLayer()`), and `act` runs only the entities the layer judged, by id: the layer sends it what `reach` resolved an area or a device to, never the area or device to resolve again. That check is a name: the engine's name for the calling worker. While `home` is not running, another process the engine lets in (a worker of the same user, say) can register as `home` and pass it; it holds as far as the engine's workers are trusted to be who they say. `home-assistant::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
+`iii-permissions.yaml` denies agents every `home-assistant::home::…` function, and agent-guard denies `home-assistant::*` by default: `act` runs any action, a lock's included, and only the layer judges a call first. Neither is the only defence: every operation refuses every caller but `home` itself (`fromLayer()`), and `act` runs only the entities the layer judged, by id: the layer sends it what `reach` resolved an area or a device to, never the area or device to resolve again. That check is a name: the engine's name for the calling worker. While `home` is not running, another process the engine lets in (a worker of the same user, say) can register as `home` and pass it; it holds as far as the engine's workers are trusted to be who they say. `home-assistant::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
 
 ## Observability
 

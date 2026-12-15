@@ -1,6 +1,7 @@
 // Searching and browsing what the players can play: through Music Assistant when Home Assistant
 // has it, else through a player that searches itself.
 import { Effect, Schema } from "effect";
+import { fromLayer } from "home/backend";
 import { NotFound, Refused } from "home/errors";
 import type { Found } from "home/shapes";
 import { EvlogLogger, implement } from "iii-effect";
@@ -140,6 +141,7 @@ export const searchLive = implement(
   search,
   ({ player, query, type, ...paging }) =>
     Effect.gen(function* searchMedia() {
+      yield* fromLayer();
       const log = yield* EvlogLogger;
       const { end } = yield* bounds(paging);
       const named = player === undefined ? undefined : yield* entityId(player);
@@ -202,6 +204,7 @@ export const searchLive = implement(
 
 export const browseLive = implement(browse, ({ id, player, type, ...paging }) =>
   Effect.gen(function* browseMedia() {
+    yield* fromLayer();
     const checked = yield* entityId(player);
     const raw = yield* rawStates;
     if (!players(raw).some((state) => state.entity_id === checked)) {
