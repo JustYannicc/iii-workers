@@ -186,7 +186,7 @@ test("an answer naming a server the list does not hold is withheld, not sent unb
   assert.ok(Exit.isFailure(exit));
   const failure = String(exit);
   assert.match(failure, /ServiceUnavailable/u);
-  assert.match(failure, /does not hold, so the answer is withheld/u);
+  assert.match(failure, /does not account for, so the answer is withheld/u);
   assert.equal(failure.includes(ADDED_TOKEN), false);
   // Read once to blank, and once more because the answer named a server it did not hold.
   assert.equal(listReads(stand), 2);
@@ -202,6 +202,7 @@ test("a token under the item's field that connect does not know is withheld, eve
     })
   );
   assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit), /is withheld/u);
   assert.equal(String(exit).includes(ADDED_TOKEN), false);
 });
 
@@ -221,4 +222,50 @@ test("a token under another credential field the service names is withheld when 
   assert.ok(Exit.isFailure(exit));
   assert.match(String(exit), /is withheld/u);
   assert.equal(String(exit).includes(ADDED_TOKEN), false);
+});
+
+test("a short token of a server added inside the cache window is blanked too", async () => {
+  const { run, signIn, stand } = await signedIn();
+  const short = "abc1234";
+  const exit = await run(
+    Effect.gen(function* shortToken() {
+      yield* signIn;
+      yield* olderList;
+      stand.items.push({ id: "added", token: short });
+      return yield* olderList;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(JSON.stringify(exit.value).includes(short), false);
+});
+
+test("a token in a header the service answers with is withheld when connect does not know it", async () => {
+  const { run, signIn, stand } = await signedIn();
+  stand.olderHeaders.link = `<https://plex.tv/next?X-Plex-Token=${ADDED_TOKEN}>; rel="next"`;
+  const exit = await run(
+    Effect.gen(function* inHeader() {
+      yield* signIn;
+      return yield* olderList;
+    })
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.match(String(exit), /is withheld/u);
+  assert.equal(String(exit).includes(ADDED_TOKEN), false);
+});
+
+test("asking again and again for what the list does not hold reads it again once, not each time", async () => {
+  const { run, signIn, stand } = await signedIn();
+  stand.olderOnly.push({ id: "unlisted", token: ADDED_TOKEN });
+  const exit = await run(
+    Effect.gen(function* again() {
+      yield* signIn;
+      const tries = [olderList, olderList, olderList].map(Effect.exit);
+      return yield* Effect.all(tries);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(exit.value.every(Exit.isFailure));
+  // One read to blank the first answer, and one more because it named a server the list did not
+  // hold; the later answers are withheld on that read.
+  assert.equal(listReads(stand), 2);
 });

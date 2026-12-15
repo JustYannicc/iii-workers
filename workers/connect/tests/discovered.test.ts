@@ -722,7 +722,7 @@ test("whatever a pattern lets through, an address outside its fixed domain is re
   assert.deepEqual(choice?.refused, { host: 1 });
 });
 
-test("an answer at another path, once cache_seconds have passed, is blanked with a list read before the request", async () => {
+test("once cache_seconds have passed, the list is read before the request, so it is sent with the new server's token to blank", async () => {
   let listing = 0;
   const { exchanges, run } = world((url) => {
     listing += url.hostname === "clients.plex.tv" ? 1 : 0;
