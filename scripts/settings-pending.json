@@ -211,13 +211,6 @@
     "quoteMinutes",
     "mostHostedEvents"
   ],
-  "mcp-apps": [
-    "callTimeoutSeconds",
-    "closedApps",
-    "mcpClient",
-    "openServers",
-    "origins"
-  ],
   "media": [
     "bucket",
     "fileBuckets",
