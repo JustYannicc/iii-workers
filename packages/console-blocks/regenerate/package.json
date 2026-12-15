@@ -7,6 +7,7 @@
   "scripts": {
     "record": "node generate.ts --record",
     "generate": "node generate.ts",
+    "pin": "node pin.ts",
     "lint": "oxlint -c lint.config.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run"

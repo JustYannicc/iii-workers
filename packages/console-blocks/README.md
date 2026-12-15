@@ -87,9 +87,12 @@ Dashboard Blocks' free blocks are MIT (https://github.com/LGLabGreg/dashboardblo
 pnpm install
 pnpm generate   # src/generated from registry-source/, on this machine
 pnpm record     # the same, first fetching what registry-source/ lacks
-pnpm test       # src/generated is the CLI's output from registry-source/, byte for byte
+pnpm pin <sha>  # dashboardblocks-pin.json from that commit of the registry's public repository
+pnpm test       # src/generated is the CLI's output from registry-source/, and the free items are the pinned commit's, byte for byte
 ```
 
 `generate.ts` runs `shadcn add` for every item in `items.ts` in a scratch copy of this package, against `registry.ts`, a server on 127.0.0.1 that answers from `registry-source/` and points the items' links back at itself, with package managers that install nothing; only `src/generated` is kept. `record` fetches a missing item from its registry first and keeps its bytes. To add a free block: name it in `items.ts`, `pnpm record`, then `pnpm --filter console-blocks types` from the repository and commit the three folders. To take a newer version of an item: delete its file under `registry-source/` and `pnpm record`; the diff of `src/generated` is the change.
+
+`pnpm check:public` does not read `registry-source/dashboardblocks/` or `src/generated/` (the blocks' example data holds made-up addresses), so both are held to something public. `src/generated` is the CLI's output from `registry-source/`, byte for byte. The free items in `registry-source/dashboardblocks/base/` are held by `dashboardblocks-pin.json`: a commit of the registry's public repository ([LGLabGreg/dashboardblocks](https://github.com/LGLabGreg/dashboardblocks)) and each item's git blob id under `public/r/base/` there, which `tests/pin.test.ts` checks without the network, so an item edited here fails whatever else changed with it. After `pnpm record`, `pnpm pin <commit>` writes the pin again from that commit's tree and refuses unless every item is that commit's file byte for byte; a newer item the repository has not committed yet waits until it has.
 
 `components.json` puts every alias under `console-blocks/generated`, a folder the repository's linter and formatter leave as the CLI wrote it; `console-blocks/ui/*` and `console-blocks/blocks/*` are the same files under shorter names.
