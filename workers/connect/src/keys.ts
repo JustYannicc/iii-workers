@@ -61,17 +61,26 @@ const whoseKey = Effect.fnUntraced(function* whoseKey(
     )
   );
   if (Option.isSome(answer) && answer.value.identity === undefined) {
-    const { status } = answer.value;
-    return yield* refused(
-      status === 401 || status === 403
-        ? `${service.name} refused the key.`
-        : `${service.name} answered HTTP ${status} when asked whose the key is.`
-    );
+    const { said, status } = answer.value;
+    return yield* refused(keyCheckRefusal(service.name, status, said));
   }
   return Option.isSome(answer)
     ? (answer.value.identity ?? trial.identity)
     : trial.identity;
 });
+
+/**
+ * What a person reads when a service does not say whose a key is. Only a 401 says the key itself
+ * is wrong; any other answer is the service's own, word for word, and the key stays saved.
+ */
+export const keyCheckRefusal = (
+  name: string,
+  status: number,
+  said: string | undefined
+): string =>
+  status === 401
+    ? `${name} refused the key (HTTP 401${said === undefined ? "" : `, ${said}`}). Check it was copied whole.`
+    : `${name} answered HTTP ${status} when connect asked whose the key is${said === undefined ? "" : `: "${said}"`}. The key is kept; this is the check, not necessarily your key.`;
 
 /** The user a key sent as basic auth goes with; none for other keys. */
 const userOf = (

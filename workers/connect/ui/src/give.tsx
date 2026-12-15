@@ -247,8 +247,9 @@ export const KeyForm = ({
         asked.map((each) => [each.name, (values[each.name] ?? "").trim()])
       );
     }
+    // The key stays given: a check that fails is tried again with the same key, never pasted
+    // twice. The form goes once the account is connected.
     onLink(key);
-    setSecret(undefined);
   };
   return (
     <form className="connect-ui-give" onSubmit={submit}>

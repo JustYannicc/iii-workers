@@ -1,6 +1,6 @@
 // Requests to a service's API as one of its accounts. The token or key goes only to the
 // service's own origin, and a refused token is renewed once before the answer is given up on.
-import { Effect, Option, Predicate, Redacted, Stream } from "effect";
+import { Effect, Option, Predicate, Redacted, Schema, Stream } from "effect";
 import {
   FetchHttpClient,
   HttpClient,
@@ -263,19 +263,67 @@ export const whoIs = (
   return asked === undefined
     ? Effect.succeed(Option.none<WhoAnswer>())
     : send(withClientId(service, clientId), token, asked).pipe(
-        Effect.map(({ body, status }) =>
-          Option.some<WhoAnswer>({
-            identity: status === 200 ? identityOf(service, body) : undefined,
-            status,
-          })
-        )
+        Effect.map(({ body, status }) => {
+          const identity =
+            status === 200 ? identityOf(service, body) : undefined;
+          const said =
+            status === 200
+              ? undefined
+              : vendorSaid({ body }, Redacted.value(token));
+          return Option.some<WhoAnswer>(
+            said === undefined
+              ? { identity, status }
+              : { identity, said, status }
+          );
+        })
       );
 };
 
 export interface WhoAnswer {
   readonly status: number;
   readonly identity: { readonly id: string; readonly name: string } | undefined;
+  /** What the service said when it did not answer who, in its own short plain words. */
+  readonly said?: string;
 }
+
+/** Text, as a service's answer may hold it. */
+const isText = Schema.is(Schema.String);
+
+/** The longest message of a service's that connect passes on. */
+const MOST_SAID = 160;
+/** Words a person can read: no control characters, no markup. */
+const PLAIN_SAID = /^[^\p{Cc}<>]+$/u;
+/** A run long enough to be a key or a token, which a service may echo back. */
+const TOKEN_LIKE = /[A-Za-z0-9_\-.~+/=]{20,}/u;
+
+/**
+ * A service's own message in a refusal (a plain text body, or its message field), when short and
+ * plain, and never one that could hold the credential: none that contains it, or any run long
+ * enough to be a key.
+ */
+export const vendorSaid = (
+  answer: Pick<ApiResponse, "body">,
+  credential: string
+): string | undefined => {
+  const { body } = answer;
+  const fields = ["message", "error_description", "error"] as const;
+  const found = isText(body)
+    ? body
+    : fields
+        .map((name) =>
+          Predicate.hasProperty(body, name) ? body[name] : undefined
+        )
+        .find(isText);
+  const said = found?.trim();
+  return said !== undefined &&
+    said !== "" &&
+    said.length <= MOST_SAID &&
+    PLAIN_SAID.test(said) &&
+    !TOKEN_LIKE.test(said) &&
+    (credential === "" || !said.includes(credential))
+    ? said
+    : undefined;
+};
 
 /** The token as the service wants it: a bearer token, or a key in a header or the query. */
 export const credential = (
