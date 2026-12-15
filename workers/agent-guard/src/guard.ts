@@ -1,6 +1,7 @@
-// The guard: the harness asks it before every function an agent calls, in every session, and it
-// answers deny for a function on its list. It reads only the function's id and namespace: the
-// hook is registered asking for those two fields, so a call's arguments never reach this worker.
+// The guard: the harness asks it before every function an agent calls, in every session. In mode
+// `list` it denies a function on its list; in mode `default_deny` it also denies every function
+// nobody classified for agents (src/decide.ts). It reads only the function's id and namespaces:
+// the hook is registered asking for those fields, so a call's arguments never reach this worker.
 import { Effect, Layer, Ref, Schema } from "effect";
 import {
   call,
@@ -10,56 +11,141 @@ import {
   observe,
 } from "iii-effect";
 
+import type { ClassesRef } from "./classes.ts";
 import { preCall, status } from "./contracts.ts";
+import { decide, decideRegistered } from "./decide.ts";
+import type { Basis, Known, Verdict } from "./decide.ts";
+import { gateHolds } from "./gate.ts";
 import { firstMatch } from "./globs.ts";
 import { markOfFunction } from "./marks.ts";
+import type { RegistryRef } from "./registry.ts";
 import { settings } from "./settings.ts";
 
-const denied = (functionId: string, why: string) => ({
-  decision: "deny" as const,
-  reason: `${functionId} is not for agents on this engine (agent-guard: ${why}). Ask the person to do it, or use a function made for it.`,
-});
+/** What the guard knows now: its settings, the engine's functions and the person's choices. */
+export const knownNow = (registry: RegistryRef, classes: ClassesRef) =>
+  Effect.gen(function* known() {
+    const current = yield* settings.get;
+    return {
+      asks: current.asks,
+      classes: yield* Ref.get(classes),
+      deny: current.deny,
+      mode: current.mode,
+      reads: current.reads,
+      registry: yield* Ref.get(registry),
+      reviewedWorkers: current.reviewed_workers,
+    } satisfies Known;
+  });
 
-export const preCallLive = implement(preCall, ({ call: request, session_id }) =>
-  Effect.gen(function* decide() {
-    const log = yield* EvlogLogger;
-    const { deny, readOnlyOnly } = yield* settings.get;
-    const namespace = request.namespace ?? undefined;
-    const functionId = request.function_id;
-    const session = session_id === undefined ? {} : { session: session_id };
-    const matched = firstMatch(deny, functionId, namespace);
-    if (matched !== undefined) {
+const FOR_THE_PERSON =
+  "Ask the person to do it, or use a function made for it.";
+
+/** What an agent is told for each reason a call is refused: the function, and whose it is. */
+const REFUSED: Readonly<
+  Record<Basis, (id: string, by: string, matched: string) => string>
+> = {
+  definition: (id, by) =>
+    `${id}${by} is never for agents on this engine (agent-guard). ${FOR_THE_PERSON}`,
+  list: (id, _by, matched) =>
+    `${id} is not for agents on this engine (agent-guard: ${matched}). ${FOR_THE_PERSON}`,
+  not_registered: (id) =>
+    `${id} is not a function agent-guard knows on this engine, so it is refused. Check the id with engine::functions::list.`,
+  person: (id, by) =>
+    `${id}${by} is never for agents on this engine (agent-guard). ${FOR_THE_PERSON}`,
+  reviewed_mark: (id, by) => `${id}${by} is refused (agent-guard).`,
+  reviewed_unmarked: (id, by) =>
+    `${id}${by} is a write without a mark saying who it reaches, so it is not for agents. ${FOR_THE_PERSON}`,
+  starting: (id) =>
+    `${id} is refused while agent-guard is still reading the engine's functions. Try again shortly.`,
+  unclassified: (id, by) =>
+    `${id}${by} is not classified for agents on this engine, so it is refused. The person decides on agent-guard's page whether agents may use it.`,
+};
+
+const reasonOf = (functionId: string, verdict: Verdict): string =>
+  verdict.decision === "continue"
+    ? ""
+    : REFUSED[verdict.basis](
+        functionId,
+        verdict.worker === undefined ? "" : ` of ${verdict.worker}`,
+        verdict.matched ?? "list"
+      );
+
+export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
+  implement(preCall, ({ call: request, session_id }) =>
+    Effect.gen(function* guard() {
+      const log = yield* EvlogLogger;
+      const loaded = yield* settings.loaded;
+      const known = yield* knownNow(registry, classes);
+      const namespace =
+        request.namespace ?? request.implicit_namespace ?? undefined;
+      const verdict: Verdict = loaded
+        ? decide(known, { functionId: request.function_id, namespace })
+        : { basis: "starting", decision: "deny" };
+      // A function classified `asks` goes on only while the gate holds it for the person.
+      const held =
+        verdict.decision === "continue" && verdict.asks
+          ? yield* gateHolds(request.function_id, namespace ?? "default")
+          : true;
       log.set({
-        guard: { decision: "deny", function: functionId, matched, ...session },
+        guard: {
+          basis: verdict.basis,
+          decision: held ? verdict.decision : "deny",
+          function: request.function_id,
+          mode: known.mode,
+        },
       });
-      return denied(functionId, matched);
-    }
-    // A function judged by its mark: open only when it says it reads, as the engine has it now.
-    const byMark = firstMatch(readOnlyOnly, functionId, namespace);
-    if (byMark === undefined) {
-      log.set({
-        guard: { decision: "continue", function: functionId, ...session },
-      });
-      return { decision: "continue" as const };
-    }
-    const mark = yield* markOfFunction(functionId, namespace);
-    log.set({
-      guard: {
-        decision: mark.kind === "read-only" ? "continue" : "deny",
-        function: functionId,
-        mark: mark.kind,
-        matched: byMark,
-        ...session,
-      },
-    });
-    return mark.kind === "read-only"
-      ? { decision: "continue" as const }
-      : denied(
-          functionId,
-          `${byMark} is open only when marked read-only, and ${mark.why}`
-        );
-  })
-);
+      if (verdict.decision === "deny" && verdict.matched !== undefined) {
+        log.set({ guard: { matched: verdict.matched } });
+      }
+      if (!held) {
+        log.set({ guard: { gate_holds: false } });
+      }
+      if (session_id !== undefined) {
+        log.set({ guard: { session: session_id } });
+      }
+      if (!held) {
+        return {
+          decision: "deny" as const,
+          reason: `${request.function_id} may be used by agents only with the person's approval of each call, and approval-gate does not hold it now, so it is refused.`,
+        };
+      }
+      if (verdict.decision === "deny") {
+        return {
+          decision: "deny" as const,
+          reason: reasonOf(request.function_id, verdict),
+        };
+      }
+      // A function judged by its mark (an MCP server's tools): open only when it says it reads,
+      // as the engine has it now. In mode default_deny this only ever refuses.
+      const { readOnlyOnly } = yield* settings.get;
+      const byMark = firstMatch(readOnlyOnly, request.function_id, namespace);
+      if (byMark === undefined) {
+        return { decision: "continue" as const };
+      }
+      const mark = yield* markOfFunction(request.function_id, namespace);
+      log.set({ guard: { mark: mark.kind, matched: byMark } });
+      if (mark.kind === "read-only") {
+        return { decision: "continue" as const };
+      }
+      log.set({ guard: { decision: "deny" } });
+      return {
+        decision: "deny" as const,
+        reason: `${request.function_id} is not for agents on this engine (agent-guard: ${byMark} is open only when marked read-only, and ${mark.why}). ${FOR_THE_PERSON}`,
+      };
+    })
+  );
+
+/**
+ * How many registered functions the deny list does not name and nobody classified: those an agent
+ * cannot call in mode default_deny until the person decides, counted in either mode.
+ */
+export const unclassifiedCount = (known: Known): number =>
+  known.registry === undefined
+    ? 0
+    : [...known.registry.values()].filter(
+        (fn) =>
+          firstMatch(known.deny, fn.function_id, fn.namespace) === undefined &&
+          decideRegistered(known, fn).basis === "unclassified"
+      ).length;
 
 /** The engine's own list of observers, as `engine::functions::info` describes it on 0.27.1. */
 const listObservers = defineFunction({
@@ -80,10 +166,15 @@ const listObservers = defineFunction({
  * Whether the hook is in place, as the engine has it now: a flag set at start would still say
  * yes after the observer was disposed or refused. Reported falsy when the engine cannot say.
  */
-export const statusLive = (registered: Ref.Ref<boolean>) =>
+export const statusLive = (
+  registered: Ref.Ref<boolean>,
+  registry: RegistryRef,
+  classes: ClassesRef
+) =>
   implement(status, () =>
     Effect.gen(function* report() {
-      const { deny, readOnlyOnly } = yield* settings.get;
+      const known = yield* knownNow(registry, classes);
+      const { readOnlyOnly } = yield* settings.get;
       const observers = yield* call(listObservers, {
         function_id: "harness::hook::on-pre-call",
       }).pipe(
@@ -96,10 +187,13 @@ export const statusLive = (registered: Ref.Ref<boolean>) =>
         Effect.orElseSucceed(() => 0)
       );
       return {
-        deny: [...deny],
+        deny: [...known.deny],
         hooked: observers === 1 && (yield* Ref.get(registered)),
+        mode: known.mode,
         observers,
         readOnlyOnly: [...readOnlyOnly],
+        registry_loaded: known.registry !== undefined,
+        unclassified: unclassifiedCount(known),
       };
     })
   );
@@ -117,7 +211,11 @@ export const hook = (hooked: Ref.Ref<boolean>) =>
         {
           args: {
             functions: ["*"],
-            input: ["call.function_id", "call.namespace"],
+            input: [
+              "call.function_id",
+              "call.namespace",
+              "call.implicit_namespace",
+            ],
             on_error: "fail_closed",
             // Before any other pre-call hook, so a deny here is not preceded by a rewrite.
             priority: -1000,

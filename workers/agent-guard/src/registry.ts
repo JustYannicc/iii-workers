@@ -1,0 +1,167 @@
+// The engine's functions as the guard knows them: read at start, again each time the engine says
+// its set changed (engine::on-functions-changed) and each time the connection comes back. The
+// event's own payload is never used: whoever calls the refresh target can only make the guard read
+// the engine's list again, never tell it what is registered.
+import { Effect, Layer, Ref, Schema, Stream } from "effect";
+import {
+  call,
+  defineFunction,
+  EvlogLogger,
+  implement,
+  observe,
+  reconnects,
+  saidOnce,
+} from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+
+import { readClasses } from "./classes.ts";
+import type { ClassesRef } from "./classes.ts";
+import { refresh } from "./contracts.ts";
+import { keyOf } from "./decide.ts";
+import type { Registered, Registry } from "./decide.ts";
+
+/** What the guard reads of each function: who registered it, and its own marks. */
+const listFunctions = defineFunction({
+  description: "The functions on the engine, internal ones included.",
+  id: "engine::functions::list",
+  input: Schema.Struct({ include_internal: Schema.Boolean }),
+  output: Schema.Struct({
+    functions: Schema.Array(
+      Schema.Struct({
+        function_id: Schema.String,
+        namespace: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        worker_name: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        description: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        private: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+        metadata: Schema.optionalKey(
+          Schema.NullOr(
+            Schema.Struct({
+              read_only: Schema.optionalKey(Schema.Unknown),
+              on_behalf: Schema.optionalKey(Schema.Unknown),
+            })
+          )
+        ),
+      })
+    ),
+  }),
+});
+
+/** Who is connected, with the version each worker reports. */
+const listWorkers = defineFunction({
+  description: "The workers connected to the engine.",
+  id: "engine::workers::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    workers: Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        version: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      })
+    ),
+  }),
+});
+
+const DEFAULT_NAMESPACE = "default";
+const isText = Schema.is(Schema.String);
+/** Two connected copies of one name on different versions: no version holds for either. */
+const MIXED = "(several versions)";
+
+const versionsOf = (
+  workers: readonly {
+    readonly name: string;
+    readonly version?: string | null;
+  }[]
+): ReadonlyMap<string, string | undefined> => {
+  const versions = new Map<string, string | undefined>();
+  for (const { name, version } of workers) {
+    const own = version ?? undefined;
+    versions.set(
+      name,
+      versions.has(name) && versions.get(name) !== own ? MIXED : own
+    );
+  }
+  return versions;
+};
+
+/** Reads the engine's lists into a registry. A private function is the engine's to refuse. */
+export const readRegistry: Effect.Effect<Registry, unknown, IIIWorker> =
+  Effect.all([
+    call(listFunctions, { include_internal: true }),
+    call(listWorkers, {}),
+  ]).pipe(
+    Effect.map(([{ functions: listed }, { workers }]) => {
+      const versions = versionsOf(workers);
+      const registry = new Map<string, Registered>();
+      for (const fn of listed) {
+        const namespace = fn.namespace ?? DEFAULT_NAMESPACE;
+        const onBehalf = fn.metadata?.on_behalf;
+        registry.set(keyOf(namespace, fn.function_id), {
+          description: fn.description ?? "",
+          function_id: fn.function_id,
+          marks: {
+            onBehalf: isText(onBehalf) ? onBehalf : undefined,
+            readOnly: fn.metadata?.read_only === true,
+          },
+          namespace,
+          version: versions.get(fn.worker_name ?? ""),
+          worker: fn.worker_name ?? "",
+        });
+      }
+      return registry;
+    })
+  );
+
+export type RegistryRef = Ref.Ref<Registry | undefined>;
+
+/**
+ * Reads the person's choices and the engine's list, then sets both. The registry is set last, so
+ * until both have been read once the guard refuses every call in mode default_deny. On a failure
+ * the last list stays: a function that registered since is not in it, and so is refused.
+ */
+const load = (ref: RegistryRef, classes: ClassesRef) =>
+  Effect.gen(function* loadBoth() {
+    const chosen = yield* readClasses;
+    const registry = yield* readRegistry;
+    yield* Ref.set(classes, chosen);
+    yield* Ref.set(ref, registry);
+    return registry.size;
+  });
+
+export const refreshLive = (ref: RegistryRef, classes: ClassesRef) =>
+  implement(refresh, () =>
+    Effect.gen(function* reread() {
+      const log = yield* EvlogLogger;
+      const size = yield* load(ref, classes).pipe(
+        Effect.mapError(
+          (cause) => new Error(`engine::functions::list: ${String(cause)}`)
+        ),
+        Effect.orDie
+      );
+      log.set({ registry: { functions: size } });
+      return { functions: size };
+    })
+  );
+
+/**
+ * Reads the list now and whenever the engine says it changed, or the connection comes back. Until
+ * the first read lands the registry is undefined, and mode default_deny refuses every call.
+ */
+export const following = (ref: RegistryRef, classes: ClassesRef) =>
+  Layer.effectDiscard(
+    Effect.gen(function* follow() {
+      yield* observe({ function_id: "engine::on-functions-changed" }, refresh, {
+        id: "agent-guard-functions-changed",
+      });
+      yield* load(ref, classes).pipe(
+        saidOnce("agent-guard reading the engine's functions")
+      );
+      yield* reconnects.pipe(
+        Stream.runForEach(() =>
+          load(ref, classes).pipe(
+            saidOnce("agent-guard reading the engine's functions again")
+          )
+        ),
+        Effect.forkScoped
+      );
+    })
+  );

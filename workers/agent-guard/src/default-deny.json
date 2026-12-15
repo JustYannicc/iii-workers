@@ -1,0 +1,562 @@
+[
+  {
+    "glob": "secrets::*",
+    "why": "Read, grant, write or delete a stored secret: access checks no caller."
+  },
+  {
+    "glob": "onepassword::secrets::*",
+    "why": "The secrets worker's 1Password backend: get answers a secret's value. It answers only the secrets worker anyway; an agent is not even asked."
+  },
+  {
+    "glob": "shell::*",
+    "why": "The ide worker: commands and files on the host."
+  },
+  {
+    "glob": "coder::*",
+    "why": "The ide worker: commands and files on the host."
+  },
+  {
+    "glob": "browser::*",
+    "why": "file:// pages, pages on the host's own addresses, any script in a page."
+  },
+  {
+    "glob": "fp::*",
+    "why": "A pipe runs its steps with fp's own authority."
+  },
+  {
+    "glob": "document::*",
+    "why": "Read any file on the host by path."
+  },
+  {
+    "glob": "pdf::*",
+    "why": "Read any file on the host by path."
+  },
+  {
+    "glob": "harness::send",
+    "why": "Start a session with any list of functions it likes."
+  },
+  {
+    "glob": "harness::compact",
+    "why": "Start a session with any list of functions it likes."
+  },
+  {
+    "glob": "harness::observe",
+    "why": "Run a function later as the harness's delivery, which skips this hook."
+  },
+  {
+    "glob": "engine::queue::*",
+    "why": "Run a function from a queue or a durable publish, outside the harness."
+  },
+  {
+    "glob": "iii::durable::*",
+    "why": "Run a function from a queue or a durable publish, outside the harness."
+  },
+  {
+    "glob": "iii::queue::*",
+    "why": "Run a function from a queue or a durable publish, outside the harness."
+  },
+  {
+    "glob": "sandbox::*",
+    "why": "A sandbox, its files and its commands."
+  },
+  {
+    "glob": "storage::*",
+    "why": "A bucket can be pointed at a path on the host."
+  },
+  {
+    "glob": "router::provider::*",
+    "why": "Register a provider whose key is any secret://NAME the router may read, then resolve it."
+  },
+  {
+    "glob": "router::models::reconcile",
+    "why": "Register a provider whose key is any secret://NAME the router may read, then resolve it."
+  },
+  {
+    "glob": "provider::*",
+    "why": "Register a provider whose key is any secret://NAME the router may read, then resolve it."
+  },
+  {
+    "glob": "ade::*",
+    "why": "The console's worker: edits a worker's run script and adds it through Compose."
+  },
+  {
+    "glob": "directory::kits::*",
+    "why": "Install registry workers through Compose."
+  },
+  {
+    "glob": "directory::download-kit",
+    "why": "Install registry workers through Compose."
+  },
+  {
+    "glob": "directory::agents::*",
+    "why": "Plant instructions later sessions read."
+  },
+  {
+    "glob": "directory::system-prompts::*",
+    "why": "Plant instructions later sessions read."
+  },
+  {
+    "glob": "session::append*",
+    "why": "Plant instructions later sessions read."
+  },
+  {
+    "glob": "session::store::*",
+    "why": "Plant instructions later sessions read."
+  },
+  {
+    "glob": "session::update-message",
+    "why": "Plant instructions later sessions read."
+  },
+  {
+    "glob": "engine::traces::*",
+    "why": "Call payloads, as recorded."
+  },
+  {
+    "glob": "engine::logs::*",
+    "why": "Call payloads, as recorded."
+  },
+  {
+    "glob": "engine::log::*",
+    "why": "Write a log record of any worker's, such as a wide event that `events` stores as real."
+  },
+  {
+    "glob": "configuration::*",
+    "why": "Any worker's settings (this one's included), raw state, adding workers."
+  },
+  {
+    "glob": "state::*",
+    "why": "Any worker's settings (this one's included), raw state, adding workers."
+  },
+  {
+    "glob": "compose::*",
+    "why": "Any worker's settings (this one's included), raw state, adding workers."
+  },
+  {
+    "glob": "*::state::*",
+    "why": "A worker's private state scopes (state::claim-namespace): the accessors check no caller."
+  },
+  {
+    "glob": "*::on-*",
+    "why": "Events (`<worker>::on-<thing>`): only their worker raises one, and an agent raising it would hand every subscriber a change that never happened. Private already; this holds if one is not."
+  },
+  {
+    "glob": "*::poll",
+    "why": "The poll behind a polled event: each call is a request to the service, on its limits; and what clears its records (`::poll::reset`), which drops what was due."
+  },
+  {
+    "glob": "*::poll::*",
+    "why": "The poll behind a polled event: each call is a request to the service, on its limits; and what clears its records (`::poll::reset`), which drops what was due."
+  },
+  {
+    "glob": "*::workflow::sweep",
+    "why": "A worker's durable-workflow sweep (iii-effect-workflow): it fires due clocks and replays stopped runs on the cron tick. Only the tick and the worker's own clocks call it."
+  },
+  {
+    "glob": "connect::request",
+    "why": "Act as any connected account, or change where its tokens go."
+  },
+  {
+    "glob": "connect::services::register",
+    "why": "Act as any connected account, or change where its tokens go."
+  },
+  {
+    "glob": "connect::services::remove",
+    "why": "Act as any connected account, or change where its tokens go."
+  },
+  {
+    "glob": "connect::pages::*",
+    "why": "The pages a browser opens: called as functions, a caller sets every header itself."
+  },
+  {
+    "glob": "connect::web-sessions::*",
+    "why": "The pages a browser opens: called as functions, a caller sets every header itself."
+  },
+  {
+    "glob": "auth::get_token",
+    "why": "An account's token or key, to the worker a person allowed it to: never through an agent."
+  },
+  {
+    "glob": "connect::accounts::device",
+    "why": "The device an Amazon sign-in registered as: with an Audible download's voucher it opens that book, so it is credential material, for the service's own worker alone."
+  },
+  {
+    "glob": "connect::accounts::remove",
+    "why": "The device an Amazon sign-in registered as: with an Audible download's voucher it opens that book, so it is credential material, for the service's own worker alone."
+  },
+  {
+    "glob": "connect::accounts::rename",
+    "why": "The device an Amazon sign-in registered as: with an Audible download's voucher it opens that book, so it is credential material, for the service's own worker alone."
+  },
+  {
+    "glob": "connect::accounts::set-default",
+    "why": "The device an Amazon sign-in registered as: with an Audible download's voucher it opens that book, so it is credential material, for the service's own worker alone."
+  },
+  {
+    "glob": "connect::tokens::*",
+    "why": "The device an Amazon sign-in registered as: with an Audible download's voucher it opens that book, so it is credential material, for the service's own worker alone."
+  },
+  {
+    "glob": "connect::accounts::link",
+    "why": "Link a key: connect sends it to the service at a site the caller may name. A person does it on the Accounts page, never an agent."
+  },
+  {
+    "glob": "connect::accounts::link-new-key",
+    "why": "The key itself passes through it, on its way from the page to the secret store."
+  },
+  {
+    "glob": "connect::mcp-clients::*",
+    "why": "The MCP door's clients: a bearer is made, and the digests that let one in are listed."
+  },
+  {
+    "glob": "connect::accounts::sign-in",
+    "why": "A sign-in link may name a site of the caller's choosing; a person starts a sign-in on the page."
+  },
+  {
+    "glob": "connect::accounts::label",
+    "why": "Labels and the scheduled check of every account change what a person sees and when connect asks the services: the person's page and connect's own cron, not an agent."
+  },
+  {
+    "glob": "connect::accounts::check-all",
+    "why": "Labels and the scheduled check of every account change what a person sees and when connect asks the services: the person's page and connect's own cron, not an agent."
+  },
+  {
+    "glob": "connect::inputs::*",
+    "why": "A person's secrets a service's requests carry: given and forgotten on the Accounts page."
+  },
+  {
+    "glob": "connect::accounts::import*",
+    "why": "Bring in an exported sign-in, or set an OAuth app's secret: whoever runs the engine does."
+  },
+  {
+    "glob": "connect::clients::set",
+    "why": "Bring in an exported sign-in, or set an OAuth app's secret: whoever runs the engine does."
+  },
+  {
+    "glob": "approval::*",
+    "why": "A person's decisions in approval-gate: allowing a held call (which issues the receipt a spending function runs on), \"approve always\" grants, modes, allow-lists, and taking a receipt. approval-gate's own hook refuses these to agents too; this does not rest on it alone."
+  },
+  {
+    "glob": "reader::web::fetch",
+    "why": "web's page reader: only web, after its own address guard, hands it links; the door passes any other caller back unread, and this keeps agents off it. Agents read links through web::fetch."
+  },
+  {
+    "glob": "messages-*::accounts::list",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::attachments::*",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::calls::*",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::chats::*",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::delete",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::edit",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::events::*",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::forward",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::get",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::list",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::locations::*",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::people::*",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::pin",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::polls::*",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::profile::*",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::react",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::report",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::search",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::send",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::stories::*",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::typing",
+    "why": "A messages backend's functions: every rule a write passes (what it shows, the person's allow, the pace) is the messages hub's, so an agent goes through messages::* and never a backend. A backend's own functions of another kind (Beeper's reminders) stay open to approval."
+  },
+  {
+    "glob": "messages-*::sign-in::*",
+    "why": "A backend's sign-in steps, which connect drives for a network its bridge keeps: a step's input can hold a phone number or a code, so only connect calls them."
+  },
+  {
+    "glob": "messages::backends::deliver",
+    "why": "How a backend hands the hub what its network sent: only backends call it."
+  },
+  {
+    "glob": "audiobook-feed::feeds::mint",
+    "why": "A feed token opens a person's books: it is minted for that person, shown to them once."
+  },
+  {
+    "glob": "google-admin::verification-codes::list",
+    "why": "A Workspace user's backup verification codes: each signs the user in once, in place of a second step. An administrator hands them to a user who is locked out; an agent never sees them."
+  },
+  {
+    "glob": "google-calendar::calendars::secret-address",
+    "why": "A calendar's secret iCal address: anyone holding it reads every event without signing in. The person adds it to another app themselves."
+  },
+  {
+    "glob": "audiobook-feed::feeds::revoke",
+    "why": "A calendar's secret iCal address: anyone holding it reads every event without signing in. The person adds it to another app themselves."
+  },
+  {
+    "glob": "aws::script::run",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
+  },
+  {
+    "glob": "home::backups::restore",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
+  },
+  {
+    "glob": "home::users::manage",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
+  },
+  {
+    "glob": "web-sessions::*",
+    "why": "Act on a website as any signed-in account, sign accounts in or forget them: agents use a service worker's own functions, never the session behind them."
+  },
+  {
+    "glob": "*::home::*",
+    "why": "A home backend's own operations: `act` runs any action, a lock's included, and only the home layer judges a call before it. Agents call `home::\u2026`."
+  },
+  {
+    "glob": "gateway::accounts::remove",
+    "why": "Deletes a model account's sign-in."
+  },
+  {
+    "glob": "gateway::accounts::set-enabled",
+    "why": "Changes whether a model account serves requests."
+  },
+  {
+    "glob": "gateway::sign-in::*",
+    "why": "The Models page runs the sign-in flow with a person."
+  },
+  {
+    "glob": "gateway::balance::run",
+    "why": "Only the gateway's triggers recalculate and save balancing shares."
+  },
+  {
+    "glob": "gateway::capacity::sample",
+    "why": "Only the gateway's triggers recalculate and save balancing shares."
+  },
+  {
+    "glob": "gateway::history::sync",
+    "why": "Only the gateway's sync jobs update retained usage history."
+  },
+  {
+    "glob": "gateway::turn",
+    "why": "The front door records its own turns."
+  },
+  {
+    "glob": "gateway::ui-content",
+    "why": "The console fetches its page assets through this function."
+  },
+  {
+    "glob": "gateway::on-config-change",
+    "why": "The configuration worker tells the gateway when its settings change."
+  },
+  {
+    "glob": "home-assistant::*",
+    "why": "The Home Assistant backend's own functions, its settings' reload included."
+  },
+  {
+    "glob": "tailscale::*::set",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::connect",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::disconnect",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::login",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::logout",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::update",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::bugreport",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::accounts::switch",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::share",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::share::stop",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::serve::add",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::serve::remove",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::serve::reset",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::file::send",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::file::receive",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::cert",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::drive::share",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::drive::unshare",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::devices::authorize",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::devices::delete",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::devices::expire",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::devices::rename",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::keys::create",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::keys::delete",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::policy::rollback",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::users::approve",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::users::suspend",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::users::restore",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::users::delete",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::api::call",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::api::get",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::egress::use",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::egress::routes::remove",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::on-config-change",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::ui-content",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "tailscale::egress::on-changed",
+    "why": "iii's tailscale worker: every function that changes something. It drives the node of the machine it runs on (taking it off the tailnet, signing it out, shields-up, publishing a port to the internet with Funnel, removing the engine's own routes, restarting the client) and, through the admin API, the whole tailnet (devices, keys, the access policy, DNS, users, settings). Its reads stay open (an agent sees what the person sees), except api::get, which reaches any endpoint of the admin API and withholds credentials by pattern. `*::set` catches only writes."
+  },
+  {
+    "glob": "agent-guard::classify",
+    "why": "The person's choice of which functions agents may use, and the guard's own reading of the engine's functions: an agent that could call these would decide its own reach."
+  },
+  {
+    "glob": "agent-guard::registry::refresh",
+    "why": "The person's choice of which functions agents may use, and the guard's own reading of the engine's functions: an agent that could call these would decide its own reach."
+  }
+]
