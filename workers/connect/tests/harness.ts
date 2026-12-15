@@ -79,6 +79,8 @@ export interface World {
   afterRemove: ((name: string) => void) | undefined;
   /** Runs after a write landed, as what happens right after would. */
   afterWrite: ((name: string) => void) | undefined;
+  /** Runs as a write arrives, before the store looks at the name: what someone else wrote first. */
+  beforeWrite: ((name: string) => void) | undefined;
   /** Names whose readers the token store refuses to set, as a store failing on one would. */
   readonly refuseReaders: Set<string>;
   /** How many values the token store has taken. */
@@ -105,6 +107,7 @@ type StoreWorld = Pick<
   World,
   | "afterRemove"
   | "afterWrite"
+  | "beforeWrite"
   | "refuseReaders"
   | "failNextWrite"
   | "readersOf"
@@ -206,6 +209,7 @@ const makeLayer = (
             })
           );
         }
+        world.beforeWrite?.(name);
         const current = Option.fromNullishOr(secrets.get(name));
         const same = Option.match(expected, {
           onNone: () => Option.isNone(current),
@@ -337,6 +341,7 @@ export const makeWorld = (
   const world: StoreWorld = {
     afterRemove: undefined,
     afterWrite: undefined,
+    beforeWrite: undefined,
     refuseReaders: new Set<string>(),
     failNextWrite: false,
     reads: 0,
