@@ -26,6 +26,11 @@ export const isSignedIn = (tab: Tab, site: Site, account: string, turn: Turn) =>
       "css" in site.signed_in ? at(site, site.signed_in.path) : home(site)
     );
     const seen = yield* tab.probe(checksFor(site));
+    // Off the site, nothing on the page says this account is signed in: an identity provider
+    // still showing after a redirect can match the same selector.
+    if (!site.origins.includes(seen.origin)) {
+      return false;
+    }
     const what = classify(seen.matched);
     // A payment waiting on the page is about one order: the account is signed in all the same.
     if (

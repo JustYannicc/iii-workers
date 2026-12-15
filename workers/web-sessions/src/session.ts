@@ -75,7 +75,7 @@ export const FIX: Record<Why, string> = {
   second_factor:
     "the site asks for a second factor: sign in again with web-sessions::accounts::sign-in and enter it in iii's Browser app",
   sign_in_failed:
-    "signing in from the vault did not work: sign in with web-sessions::accounts::sign-in without a login and finish in iii's Browser app",
+    "the sign-in did not leave the account signed in: sign in again with web-sessions::accounts::sign-in, and finish it in iii's Browser app (without a login, to type it yourself)",
   signed_out:
     "the site signed the account out: web-sessions::accounts::sign-in, then finish in iii's Browser app",
 };
