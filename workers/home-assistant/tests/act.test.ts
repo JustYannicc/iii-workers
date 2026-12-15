@@ -268,12 +268,13 @@ test("the action's data never reaches the wide event", async () => {
   const { events, result } = await run(
     call(act, {
       action: "lock.unlock",
-      data: { code: "4711" },
+      data: { code: "secret-service-data-zq" },
       target: { entities: ["lock.front_door"] },
     })
   );
   assert.ok(result._tag === "Success");
-  assert.ok(!JSON.stringify(events).includes("4711"));
+  // A sentinel with letters no trace id, span id or timestamp holds, so only a leak matches it.
+  assert.ok(!JSON.stringify(events).includes("secret-service-data-zq"));
 });
 
 test("act and reach log target counts without target ids", async () => {
