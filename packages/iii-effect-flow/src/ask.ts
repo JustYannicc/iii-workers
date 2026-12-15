@@ -126,8 +126,11 @@ export const remind = <D, R>(
         return lost ? { ...unclaimed, reminded: true } : unclaimed;
       });
       if (!lost) {
-        // A call that reached no function is tried again soon: its worker is on its way back.
-        const pause = neverRan ? UNSERVED_RETRY : REMIND_RETRY;
+        // A call that reached no function is tried again soon: its worker is on its way back. One
+        // that never started waits as a failure does: its state worker is slow, and soon again
+        // would only add to its load.
+        const pause =
+          neverRan && !neverStarted(sent.cause) ? UNSERVED_RETRY : REMIND_RETRY;
         yield* rt.arm(
           record.key,
           (yield* Clock.currentTimeMillis) + Duration.toMillis(pause)
