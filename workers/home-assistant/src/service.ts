@@ -18,7 +18,7 @@ export const homeAssistant = defineService({
       url: "https://www.home-assistant.io/docs/authentication/",
     },
     site_from: {
-      how: "Its address over HTTPS: its Home Assistant Cloud address (https://<id>.ui.nabu.casa) or your own domain. A Home Assistant on your home network only: install the Tailscale add-on in Home Assistant, serve it over HTTPS, and give its tailnet name with the port.",
+      how: "Its address over HTTPS: its Home Assistant Cloud address (it ends in ui.nabu.casa) or your own domain. A Home Assistant on your home network only: install the Tailscale add-on in Home Assistant, serve it over HTTPS, and give its tailnet name with the port.",
       url: "https://github.com/hassio-addons/addon-tailscale",
     },
   },
