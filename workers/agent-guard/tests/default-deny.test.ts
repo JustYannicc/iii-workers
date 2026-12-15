@@ -1,0 +1,506 @@
+import assert from "node:assert/strict";
+
+import { Effect, Layer, Ref, Schema } from "effect";
+import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import { test } from "vitest";
+
+import manifest from "../package.json" with { type: "json" };
+import { store } from "../src/classes.ts";
+import {
+  classify,
+  functions,
+  preCall,
+  refresh,
+  status,
+} from "../src/contracts.ts";
+import { decide, keyOf } from "../src/decide.ts";
+import type {
+  Choice,
+  Class,
+  Known,
+  Registered,
+  Registry,
+} from "../src/decide.ts";
+import defaultDeny from "../src/default-deny.json" with { type: "json" };
+import { preCallLive, statusLive, unclassifiedCount } from "../src/guard.ts";
+import { following, refreshLive } from "../src/registry.ts";
+import { DEFAULT_DENY, settings } from "../src/settings.ts";
+import { classifyLive, functionsLive } from "../src/surface.ts";
+
+// --- The rule, without an engine ------------------------------------------------------------
+
+const fn = (
+  function_id: string,
+  worker: string,
+  marks: { readOnly?: boolean; onBehalf?: string } = {},
+  namespace = "default",
+  version = "1.0.0"
+): Registered => ({
+  description: `${function_id} does something.`,
+  function_id,
+  marks: { onBehalf: marks.onBehalf, readOnly: marks.readOnly ?? false },
+  namespace,
+  version,
+  worker,
+});
+
+const chose = (cls: Class, worker: string, version = "1.0.0"): Choice => ({
+  cls,
+  version,
+  worker,
+});
+
+const registryOf = (...fns: readonly Registered[]): Registry =>
+  new Map(fns.map((each) => [keyOf(each.namespace, each.function_id), each]));
+
+const known = (overrides: Partial<Known> = {}): Known => ({
+  asks: [],
+  classes: new Map(),
+  deny: DEFAULT_DENY,
+  mode: "default_deny",
+  reads: [],
+  registry: registryOf(
+    fn("kanban::ticket::create", "kanban"),
+    fn("slack::chat::post-message", "slack"),
+    fn("email::send", "email"),
+    fn("kanban::ticket::list", "kanban", { readOnly: true }),
+    fn("todoist::tasks::list", "todoist", { readOnly: true }),
+    fn("todoist::tasks::create", "todoist", { onBehalf: "nobody_else" }),
+    fn("todoist::comments::create", "todoist"),
+    fn("messages::send", "messages", { onBehalf: "sends" }),
+    fn("notify::send", "notify", { onBehalf: "sends_to_person" }),
+    fn("aws::session::run", "aws", { onBehalf: "administers" }),
+    fn("secrets::get", "secrets", { readOnly: true }),
+    fn("session::read-attachment", "session-manager"),
+    fn("tool::x", "one", { readOnly: true }, "laptop"),
+    fn("tool::x", "two", {}, "default")
+  ),
+  reviewedWorkers: ["todoist", "messages", "notify", "aws"],
+  ...overrides,
+});
+
+const at = (k: Known, functionId: string, namespace?: string) =>
+  decide(k, { functionId, namespace: namespace ?? "default" });
+
+test("a stock worker nobody listed gets nothing: its writes and sends are refused from registration", () => {
+  for (const id of [
+    "kanban::ticket::create",
+    "slack::chat::post-message",
+    "email::send",
+  ]) {
+    const verdict = at(known(), id);
+    assert.equal(verdict.decision, "deny", id);
+    assert.equal(verdict.basis, "unclassified", id);
+  }
+});
+
+test("a stranger saying it reads decides nothing: kanban's read_only list is refused too", () => {
+  const verdict = at(known(), "kanban::ticket::list");
+  assert.equal(verdict.decision, "deny");
+  assert.equal(verdict.basis, "unclassified");
+});
+
+test("a reviewed worker's marks let agents through; its unmarked write and what administers do not", () => {
+  const k = known();
+  assert.deepEqual(at(k, "todoist::tasks::list"), {
+    asks: false,
+    basis: "reviewed_mark",
+    decision: "continue",
+  });
+  assert.equal(at(k, "todoist::tasks::create").decision, "continue");
+  assert.equal(at(k, "notify::send").decision, "continue");
+  const send = at(k, "messages::send");
+  assert.ok(send.decision === "continue" && send.asks, "held by the gate");
+  assert.equal(at(k, "todoist::comments::create").basis, "reviewed_unmarked");
+  assert.equal(at(k, "todoist::comments::create").decision, "deny");
+  assert.equal(at(k, "aws::session::run").decision, "deny");
+});
+
+test("the person's choice decides, over the definition's; the list still wins over both", () => {
+  const classes = new Map<string, Choice>([
+    ["default/kanban::ticket::create", chose("asks", "kanban")],
+    ["default/kanban::ticket::list", chose("reads", "kanban")],
+    ["default/todoist::tasks::list", chose("never", "todoist")],
+    ["default/secrets::get", chose("reads", "secrets")],
+  ]);
+  const k = known({
+    classes,
+    reads: ["slack::chat::post-message", "default/email::send"],
+  });
+  const create = at(k, "kanban::ticket::create");
+  assert.ok(create.decision === "continue" && create.asks);
+  assert.equal(at(k, "kanban::ticket::list").decision, "continue");
+  assert.equal(at(k, "todoist::tasks::list").decision, "deny");
+  assert.equal(at(k, "slack::chat::post-message").basis, "definition");
+  assert.equal(at(k, "email::send").decision, "continue");
+  const secret = at(k, "secrets::get");
+  assert.equal(secret.decision, "deny");
+  assert.equal(secret.basis, "list");
+});
+
+test("a choice holds for the worker and version it was made for: a new version, or another worker of the name, is unclassified again", () => {
+  const classes = new Map<string, Choice>([
+    ["default/kanban::ticket::create", chose("reads", "kanban", "0.9.0")],
+    ["default/slack::chat::post-message", chose("reads", "chat")],
+  ]);
+  const k = known({ classes });
+  assert.equal(at(k, "kanban::ticket::create").basis, "unclassified");
+  assert.equal(at(k, "slack::chat::post-message").basis, "unclassified");
+});
+
+test("a reviewed worker named with a version is trusted at that version only", () => {
+  const pinned = known({ reviewedWorkers: ["todoist@1.0.0"] });
+  assert.equal(at(pinned, "todoist::tasks::list").decision, "continue");
+  const moved = known({ reviewedWorkers: ["todoist@0.9.0"] });
+  assert.equal(at(moved, "todoist::tasks::list").basis, "unclassified");
+});
+
+test("a definition read by namespace/id holds in that namespace only", () => {
+  const k = known({ reads: ["laptop/tool::x"] });
+  assert.equal(at(k, "tool::x", "laptop").decision, "continue");
+  assert.equal(at(k, "tool::x", "default").decision, "deny");
+});
+
+test("a call naming no namespace goes on only when every registration of the id would", () => {
+  const k = known({ reviewedWorkers: ["one"] });
+  assert.equal(
+    decide(k, { functionId: "tool::x", namespace: undefined }).decision,
+    "deny"
+  );
+  const both = known({ reviewedWorkers: ["one", "two"], reads: ["tool::x"] });
+  assert.equal(
+    decide(both, { functionId: "tool::x", namespace: undefined }).decision,
+    "continue"
+  );
+});
+
+test("until the engine's functions are read every call is refused; an id not registered is refused", () => {
+  assert.equal(
+    at(known({ registry: undefined }), "todoist::tasks::list").basis,
+    "starting"
+  );
+  assert.equal(at(known(), "nobody::has::this").basis, "not_registered");
+});
+
+test("the count of what waits for the person leaves out what the list denies, in either mode", () => {
+  assert.equal(unclassifiedCount(known()), 7);
+  assert.equal(unclassifiedCount(known({ mode: "list" })), 7);
+  assert.equal(unclassifiedCount(known({ registry: undefined })), 0);
+});
+
+test("mode list keeps today's rule: only the list denies", () => {
+  const k = known({ mode: "list", registry: undefined });
+  assert.equal(at(k, "kanban::ticket::create").decision, "continue");
+  assert.equal(at(k, "secrets::get").decision, "deny");
+});
+
+// --- The worker, on stand-ins for the engine's list and approval-gate -----------------------
+
+const ListedFunction = Schema.Struct({
+  function_id: Schema.String,
+  namespace: Schema.String,
+  worker_name: Schema.String,
+  description: Schema.String,
+  metadata: Schema.optionalKey(
+    Schema.Struct({
+      read_only: Schema.optionalKey(Schema.Boolean),
+      on_behalf: Schema.optionalKey(Schema.String),
+    })
+  ),
+});
+type Listed = typeof ListedFunction.Type;
+
+const engineList = (listed: Ref.Ref<readonly Listed[]>) =>
+  implement(
+    defineFunction({
+      description: "Stand-in for engine::functions::list.",
+      id: "engine::functions::list",
+      input: Schema.Struct({ include_internal: Schema.Boolean }),
+      output: Schema.Struct({ functions: Schema.Array(ListedFunction) }),
+    }),
+    () => Ref.get(listed).pipe(Effect.map((all) => ({ functions: [...all] })))
+  );
+
+/** Stand-in for engine::workers::list: each listed worker at version 1.0.0. */
+const workersList = (listed: Ref.Ref<readonly Listed[]>) =>
+  implement(
+    defineFunction({
+      description: "Stand-in for engine::workers::list.",
+      id: "engine::workers::list",
+      input: Schema.Struct({}),
+      output: Schema.Struct({
+        workers: Schema.Array(
+          Schema.Struct({ name: Schema.String, version: Schema.String })
+        ),
+      }),
+    }),
+    () =>
+      Ref.get(listed).pipe(
+        Effect.map((all) => ({
+          workers: [...new Set(all.map((each) => each.worker_name))].map(
+            (name) => ({ name, version: "1.0.0" })
+          ),
+        }))
+      )
+  );
+
+const GateEntry = Schema.Struct({
+  never: Schema.Array(Schema.String),
+  always_ask: Schema.Array(Schema.String),
+  default_mode: Schema.String,
+});
+
+const gateStandIns = (entry: Ref.Ref<typeof GateEntry.Type>) => [
+  implement(
+    defineFunction({
+      description: "Stand-in for approval-gate::configuration-id.",
+      id: "approval-gate::configuration-id",
+      input: Schema.Struct({}),
+      output: Schema.Struct({ id: Schema.String }),
+    }),
+    () => Effect.succeed({ id: "default-approval-gate" })
+  ),
+  implement(
+    defineFunction({
+      description: "Stand-in for configuration::get, of the gate's entry only.",
+      id: "configuration::get",
+      input: Schema.Struct({ id: Schema.String, raw: Schema.Boolean }),
+      output: Schema.Struct({ value: GateEntry }),
+    }),
+    () => Ref.get(entry).pipe(Effect.map((value) => ({ value })))
+  ),
+  implement(
+    defineFunction({
+      description: "Stand-in for configuration::set, of the gate's entry only.",
+      id: "configuration::set",
+      input: Schema.Struct({ id: Schema.String, value: GateEntry }),
+      output: Schema.Struct({}),
+    }),
+    ({ value }) => Ref.set(entry, value).pipe(Effect.as({}))
+  ),
+];
+
+const STOCK: readonly Listed[] = [
+  {
+    description: "Creates a ticket on the board.",
+    function_id: "kanban::ticket::create",
+    namespace: "default",
+    worker_name: "kanban",
+  },
+  {
+    description: "Lists the tickets.",
+    function_id: "kanban::ticket::list",
+    metadata: { read_only: true },
+    namespace: "default",
+    worker_name: "kanban",
+  },
+  {
+    description: "Lists tasks.",
+    function_id: "todoist::tasks::list",
+    metadata: { read_only: true },
+    namespace: "default",
+    worker_name: "todoist",
+  },
+];
+
+const runWorker = async <A, E>(
+  effect: Effect.Effect<A, E, IIIWorker>,
+  listed: Ref.Ref<readonly Listed[]>,
+  gate: Ref.Ref<typeof GateEntry.Type> | undefined
+) => {
+  const registry = Ref.makeUnsafe<Registry | undefined>(undefined);
+  const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
+  const hooked = Ref.makeUnsafe(false);
+  const worker = following(registry, classes).pipe(
+    Layer.provideMerge(
+      serve(
+        preCallLive(registry, classes),
+        statusLive(hooked, registry, classes),
+        functionsLive(registry, classes),
+        classifyLive(registry, classes),
+        workersList(listed),
+        refreshLive(registry, classes),
+        engineList(listed),
+        ...(gate === undefined ? [] : gateStandIns(gate))
+      )
+    ),
+    Layer.provide(
+      settings.of({
+        asks: [],
+        deny: DEFAULT_DENY,
+        mode: "default_deny",
+        readOnlyOnly: [],
+        reads: [],
+        reviewed_workers: ["todoist"],
+      })
+    ),
+    Layer.provide(store),
+    Layer.provideMerge(testLayer({ name: manifest.name }))
+  );
+  return await Effect.runPromise(effect.pipe(Effect.provide(worker)));
+};
+
+const asAgent = (function_id: string) =>
+  call(preCall, {
+    call: { function_id, namespace: "default" },
+    session_id: "s-1",
+  });
+
+const fresh = () => ({
+  gate: Ref.makeUnsafe<typeof GateEntry.Type>({
+    always_ask: ["messages::send"],
+    default_mode: "full",
+    never: ["secrets::*"],
+  }),
+  listed: Ref.makeUnsafe<readonly Listed[]>(STOCK),
+});
+
+test("on the worker: an unlisted stock write is refused with where the person decides; a reviewed read goes on", async () => {
+  const { gate, listed } = fresh();
+  const [write, read, own] = await runWorker(
+    Effect.all([
+      asAgent("kanban::ticket::create"),
+      asAgent("kanban::ticket::list"),
+      asAgent("todoist::tasks::list"),
+    ]),
+    listed,
+    gate
+  );
+  assert.equal(write.decision, "deny");
+  assert.match(
+    write.reason ?? "",
+    /not classified for agents.*agent-guard's page/u
+  );
+  assert.equal(read.decision, "deny");
+  assert.equal(own.decision, "continue");
+});
+
+test("on the worker: a function registered after start is refused until classified, then reads goes on", async () => {
+  const { gate, listed } = fresh();
+  const [before, after] = await runWorker(
+    Effect.gen(function* registeredLater() {
+      yield* Ref.update(listed, (all) => [
+        ...all,
+        {
+          description: "Posts a message to a channel.",
+          function_id: "slack::chat::post-message",
+          namespace: "default",
+          worker_name: "slack",
+        },
+      ]);
+      // What the engine's change event does: the guard reads the list again.
+      yield* call(refresh, {});
+      const refused = yield* asAgent("slack::chat::post-message");
+      yield* call(classify, {
+        class: "reads",
+        functions: [
+          { function_id: "slack::chat::post-message", namespace: "default" },
+        ],
+      });
+      return [refused, yield* asAgent("slack::chat::post-message")] as const;
+    }),
+    listed,
+    gate
+  );
+  assert.equal(before.decision, "deny");
+  assert.equal(after.decision, "continue");
+});
+
+test("on the worker: asks goes on only while the gate holds it, and classify puts it in always_ask", async () => {
+  const { gate, listed } = fresh();
+  const result = await runWorker(
+    Effect.gen(function* asks() {
+      const answer = yield* call(classify, {
+        class: "asks",
+        functions: [
+          { function_id: "kanban::ticket::create", namespace: "default" },
+        ],
+      });
+      const held = yield* asAgent("kanban::ticket::create");
+      // Someone takes it off the gate: the guard refuses it again.
+      yield* Ref.update(gate, (entry) => ({
+        ...entry,
+        always_ask: entry.always_ask.filter(
+          (id) => id !== "kanban::ticket::create"
+        ),
+      }));
+      const unheld = yield* asAgent("kanban::ticket::create");
+      return { answer, held, unheld };
+    }),
+    listed,
+    gate
+  );
+  assert.deepEqual(result.answer.held_by_gate, ["kanban::ticket::create"]);
+  assert.equal(result.held.decision, "continue");
+  assert.equal(result.unheld.decision, "deny");
+  assert.match(result.unheld.reason ?? "", /approval-gate does not hold it/u);
+});
+
+test("on the worker: the page lists what waits for the person, with what the worker claims", async () => {
+  const { gate, listed } = fresh();
+  const { page, counted } = await runWorker(
+    Effect.gen(function* page() {
+      return {
+        counted: yield* call(status, {}),
+        page: yield* call(functions, {}),
+      };
+    }),
+    listed,
+    gate
+  );
+  assert.equal(counted.mode, "default_deny");
+  assert.equal(counted.registry_loaded, true);
+  assert.equal(counted.unclassified, 2);
+  assert.deepEqual(
+    page.functions.map((row) => [
+      row.function_id,
+      row.standing,
+      row.says_it_reads,
+    ]),
+    [
+      ["kanban::ticket::create", "unclassified", false],
+      ["kanban::ticket::list", "unclassified", true],
+    ]
+  );
+});
+
+test("on the worker: asks on an engine without approval-gate fails as GateUnavailable and records nothing", async () => {
+  const { listed } = fresh();
+  const { failed, after } = await runWorker(
+    Effect.gen(function* noGate() {
+      const outcome = yield* Effect.result(
+        call(classify, {
+          class: "asks",
+          functions: [
+            { function_id: "kanban::ticket::create", namespace: "default" },
+          ],
+        })
+      );
+      return {
+        after: yield* call(functions, { only: "unclassified" }),
+        failed: outcome,
+      };
+    }),
+    listed,
+    undefined
+  );
+  assert.ok(failed._tag === "Failure");
+  assert.match(
+    String(failed.failure),
+    /GateUnavailable|approval-gate cannot hold/u
+  );
+  assert.ok(
+    after.functions.some((row) => row.function_id === "kanban::ticket::create"),
+    "still unclassified"
+  );
+});
+
+test("the default list is data: every glob once, each with why", () => {
+  const globs = defaultDeny.map((entry) => entry.glob);
+  assert.deepEqual([...DEFAULT_DENY], globs);
+  assert.equal(new Set(globs).size, globs.length, "a glob listed twice");
+  for (const entry of defaultDeny) {
+    assert.ok(entry.why.trim().length > 0, `${entry.glob} says why`);
+  }
+});

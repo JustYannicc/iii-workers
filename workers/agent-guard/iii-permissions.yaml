@@ -1,7 +1,7 @@
 # Agent permissions for the agent-guard worker. First match wins.
 #
-# The hook is the harness's to call, and the list is a person's to change: an agent may only read
-# the status. The worker's own default list denies agents configuration::*, so its settings stay
+# The hook is the harness's to call, and the list and the classifications are a person's to change:
+# an agent may only read the status and what agents may call. The worker's own default list denies agents configuration::*, so its settings stay
 # out of their reach too.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
@@ -11,4 +11,9 @@ version: 1
 rules:
   - "!agent-guard::pre-call"
   - "!agent-guard::on-config-change"
+  # Deciding which functions agents may call is the person's: an agent never classifies its reach.
+  - "!agent-guard::classify"
+  # The target of the guard's observer of the engine's function list.
+  - "!agent-guard::registry::refresh"
   - agent-guard::status
+  - agent-guard::functions

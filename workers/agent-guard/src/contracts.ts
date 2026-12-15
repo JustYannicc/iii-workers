@@ -1,5 +1,5 @@
 // What the guard offers: the hook the agent harness calls before every function an agent asks
-// for, and its status.
+// for, its status, and what a person needs to decide which functions agents may use.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -8,6 +8,7 @@ export const PreCallInput = Schema.Struct({
   call: Schema.Struct({
     function_id: Schema.String,
     namespace: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    implicit_namespace: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
   session_id: Schema.optionalKey(Schema.String),
   agent_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -15,7 +16,7 @@ export const PreCallInput = Schema.Struct({
 
 export const preCall = defineFunction({
   description:
-    "The agent harness's pre-call hook: denies a call to a function on the guard's list, for every agent session. Run by the harness; not for agents.",
+    "The agent harness's pre-call hook: denies a call to a function on the guard's list, and in mode default_deny every function nobody classified for agents, for every agent session. Run by the harness; not for agents.",
   id: "agent-guard::pre-call",
   input: PreCallInput,
   output: Schema.Struct({
@@ -27,9 +28,11 @@ export const preCall = defineFunction({
   readOnly: true,
 });
 
+const Mode = Schema.Literals(["list", "default_deny"]);
+
 export const status = defineFunction({
   description:
-    "Whether the guard's hook is registered with the agent harness, and the functions it denies to agents.",
+    "Whether the guard's hook is registered with the agent harness, its mode, the functions it denies to agents, and how many functions wait for a person to classify them.",
   id: "agent-guard::status",
   input: Schema.Struct({}),
   output: Schema.Struct({
@@ -40,6 +43,117 @@ export const status = defineFunction({
     deny: Schema.Array(Schema.String),
     /** Globs of functions open to agents only when marked read-only (an MCP server's mark). */
     readOnlyOnly: Schema.Array(Schema.String),
+    mode: Mode,
+    /** Whether the guard has read the engine's functions; until then mode default_deny denies all. */
+    registry_loaded: Schema.Boolean,
+    /** Registered functions an agent cannot call until a person classifies them. */
+    unclassified: Schema.Int,
   }),
   readOnly: true,
 });
+
+const Class = Schema.Literals(["reads", "asks", "never"]);
+
+/** Why an agent may or may not call a function, as the page shows it. */
+const Standing = Schema.Literals([
+  "denied_by_list",
+  "reads",
+  "asks",
+  "never",
+  "reviewed_mark",
+  "reviewed_unmarked",
+  "unclassified",
+]);
+
+export const FunctionRow = Schema.Struct({
+  function_id: Schema.String,
+  namespace: Schema.String,
+  worker: Schema.String,
+  /** The version its worker reports, when it reports one. A person's choice holds for this version only. */
+  version: Schema.optionalKey(Schema.String),
+  /** The function's own description, as it registered it. */
+  description: Schema.String,
+  standing: Standing,
+  /** Who decided: the guard's list, the person, the definition, or a reviewed worker's mark. */
+  decided_by: Schema.Literals([
+    "list",
+    "person",
+    "definition",
+    "mark",
+    "nobody",
+  ]),
+  /** What the worker says of the function, which pre-fills a person's choice and decides nothing. */
+  says_it_reads: Schema.Boolean,
+  /** For `asks`: whether approval-gate holds it now. An `asks` the gate does not hold is denied. */
+  gate_holds: Schema.optionalKey(Schema.Boolean),
+  /** A choice the person made for another worker or version of it, which no longer holds. */
+  earlier_choice: Schema.optionalKey(
+    Schema.Struct({
+      class: Class,
+      worker: Schema.String,
+      version: Schema.optionalKey(Schema.String),
+    })
+  ),
+});
+
+export const functions = defineFunction({
+  description:
+    "The engine's functions as agents meet them: which may be called, which wait for the person's approval, which are refused, and which nobody classified yet, grouped for the guard's page.",
+  id: "agent-guard::functions",
+  input: Schema.Struct({
+    only: Schema.optionalKey(
+      Schema.Literals(["unclassified", "classified", "all"])
+    ),
+  }),
+  output: Schema.Struct({
+    mode: Mode,
+    registry_loaded: Schema.Boolean,
+    functions: Schema.Array(FunctionRow),
+  }),
+  readOnly: true,
+});
+
+/** `asks` needs approval-gate to hold each call; without a gate to hold it, nothing is recorded. */
+export class GateUnavailable extends Schema.TaggedError<GateUnavailable>()(
+  "GateUnavailable",
+  { reason: Schema.String }
+) {
+  override get message() {
+    return `approval-gate cannot hold these calls (${this.reason}), so asks was not recorded: install or start approval-gate, or choose never`;
+  }
+}
+
+export const classify = defineFunction({
+  description:
+    "A person's choice for functions agents call: reads (agents may use them), asks (each call waits for the person's approval in approval-gate) or never; clear forgets the choice. A choice holds for the worker and version registered now. Not for agents.",
+  id: "agent-guard::classify",
+  input: Schema.Struct({
+    functions: Schema.Array(
+      Schema.Struct({ function_id: Schema.String, namespace: Schema.String })
+    ).check(Schema.isMinLength(1)),
+    class: Schema.Literals(["reads", "asks", "never", "clear"]),
+  }),
+  output: Schema.Struct({
+    classified: Schema.Int,
+    /** Functions not registered now: a choice binds to the worker and version that registered it. */
+    not_registered: Schema.Array(Schema.String),
+    /** For `asks`: the ids added to approval-gate's always_ask, which holds each call for the person. */
+    held_by_gate: Schema.Array(Schema.String),
+  }),
+  error: GateUnavailable,
+  // It changes what agents may call on the person's own engine, and reaches nobody else. Only a
+  // person sets it: the guard's own list denies it to agents.
+  onBehalf: "nobody_else",
+});
+
+export const refresh = defineFunction({
+  description:
+    "Reads the engine's functions again. The target of the guard's observer of engine::on-functions-changed; it takes nothing from its input.",
+  id: "agent-guard::registry::refresh",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ functions: Schema.Int }),
+  internal: true,
+  onBehalf: "nobody_else",
+});
+
+export type GuardClass = typeof Class.Type;

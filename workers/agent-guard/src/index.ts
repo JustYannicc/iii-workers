@@ -4,12 +4,17 @@ import { Effect, Layer, Ref } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { store } from "./classes.ts";
+import type { Choice, Registry } from "./decide.ts";
 import { hook, preCallLive, statusLive } from "./guard.ts";
+import { following, refreshLive } from "./registry.ts";
 import { settings } from "./settings.ts";
+import { classifyLive, functionsLive } from "./surface.ts";
 
 const worker = layer({
   connections: manifest.connections,
-  description: "Keeps every agent session away from the functions on its list.",
+  description:
+    "Keeps every agent session away from the functions on its list, and in mode default_deny from every function nobody classified for agents.",
   name: manifest.name,
   version: manifest.version,
 });
@@ -19,9 +24,24 @@ runMain(
     Effect.gen(function* guard() {
       // Set once the harness has the hook; agent-guard::status reports it.
       const hooked = yield* Ref.make(false);
-      return hook(hooked).pipe(
-        Layer.provideMerge(serve(preCallLive, statusLive(hooked)))
+      // The engine's functions and the person's choices: unset until both are read once.
+      const registry = yield* Ref.make<Registry | undefined>(undefined);
+      const classes = yield* Ref.make<ReadonlyMap<string, Choice>>(new Map());
+      return Layer.mergeAll(hook(hooked), following(registry, classes)).pipe(
+        Layer.provideMerge(
+          serve(
+            preCallLive(registry, classes),
+            statusLive(hooked, registry, classes),
+            functionsLive(registry, classes),
+            classifyLive(registry, classes),
+            refreshLive(registry, classes)
+          )
+        )
       );
     })
-  ).pipe(Layer.provide(settings.layer), Layer.provide(worker))
+  ).pipe(
+    Layer.provide(settings.layer),
+    Layer.provide(store),
+    Layer.provide(worker)
+  )
 );

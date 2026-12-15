@@ -1,0 +1,205 @@
+// What the guard answers for one call, from what it knows: pure, so every rule is tested without
+// an engine. In mode `list` a call is denied only when a glob on the list matches it. In mode
+// `default_deny` a call goes on only when something trustworthy says the function may be used by
+// an agent: the person's own choice, the definition's reviewed reads and asks, or the mark of a
+// worker this deployment reviewed. A function nobody classified is denied the moment it registers.
+import { firstMatch } from "./globs.ts";
+
+/** What a person (or the definition, for reviewed stock functions) decided for a function. */
+export type Class = "reads" | "asks" | "never";
+
+/** What a function's registration says of itself: trusted only for a reviewed worker. */
+export interface Marks {
+  readonly readOnly: boolean;
+  readonly onBehalf: string | undefined;
+}
+
+/** One registered function, as the engine lists it, with its worker's version when it has one. */
+export interface Registered {
+  readonly function_id: string;
+  readonly namespace: string;
+  readonly worker: string;
+  readonly version: string | undefined;
+  readonly description: string;
+  readonly marks: Marks;
+}
+
+/**
+ * A person's choice, bound to the worker and version it was made for: a worker replaced by
+ * another version, or by another worker of the same name, offers its functions unclassified again.
+ */
+export interface Choice {
+  readonly cls: Class;
+  readonly worker: string;
+  readonly version: string | undefined;
+}
+
+/** `worker@version`, or the worker alone when it reports no version. */
+export const releaseOf = (fn: {
+  readonly worker: string;
+  readonly version: string | undefined;
+}): string =>
+  fn.version === undefined ? fn.worker : `${fn.worker}@${fn.version}`;
+
+/** The engine's functions, by namespace and id. */
+export type Registry = ReadonlyMap<string, Registered>;
+
+export const keyOf = (namespace: string, functionId: string): string =>
+  `${namespace}/${functionId}`;
+
+export interface Known {
+  readonly mode: "list" | "default_deny";
+  readonly deny: readonly string[];
+  /**
+   * Workers whose marks this deployment reviewed (ours, built where `check:worker` holds them), as
+   * `name` or `name@version`; with a version, only that version is trusted.
+   */
+  readonly reviewedWorkers: readonly string[];
+  /** The definition's reviewed classes, by exact id or `namespace/id`. */
+  readonly reads: readonly string[];
+  readonly asks: readonly string[];
+  /** The person's choices, by `namespace/id`. They win over the definition's while they hold. */
+  readonly classes: ReadonlyMap<string, Choice>;
+  /** The engine's functions; undefined until the guard has read them. */
+  readonly registry: Registry | undefined;
+}
+
+export interface Call {
+  readonly functionId: string;
+  readonly namespace: string | undefined;
+}
+
+/** Why a call went on or was refused, for the wide event and the page. */
+export type Basis =
+  | "list"
+  | "starting"
+  | "not_registered"
+  | "person"
+  | "definition"
+  | "reviewed_mark"
+  | "reviewed_unmarked"
+  | "unclassified";
+
+export type Verdict =
+  | {
+      readonly decision: "continue";
+      readonly basis: Basis;
+      readonly asks: boolean;
+    }
+  | {
+      readonly decision: "deny";
+      readonly basis: Basis;
+      readonly matched?: string;
+      readonly worker?: string;
+    };
+
+/** Marks of a reviewed worker that let an agent call the function (the gate holds the last three). */
+const MARKS_FOR_AGENTS: ReadonlySet<string | undefined> = new Set([
+  "nobody_else",
+  "sends_to_person",
+  "spends",
+  "sends",
+  "acts_physically",
+]);
+const HELD_BY_GATE: ReadonlySet<string | undefined> = new Set([
+  "spends",
+  "sends",
+  "acts_physically",
+]);
+
+const named = (list: readonly string[], fn: Registered): boolean =>
+  list.includes(fn.function_id) ||
+  list.includes(keyOf(fn.namespace, fn.function_id));
+
+/**
+ * The class the person or the definition gave a function, the person's first. A person's choice
+ * made for another worker or version of it no longer holds.
+ */
+export const classOf = (
+  known: Known,
+  fn: Registered
+):
+  | {
+      readonly cls: Class;
+      readonly basis: "person" | "definition";
+    }
+  | undefined => {
+  const own = known.classes.get(keyOf(fn.namespace, fn.function_id));
+  if (own !== undefined && releaseOf(own) === releaseOf(fn)) {
+    return { basis: "person", cls: own.cls };
+  }
+  if (named(known.asks, fn)) {
+    return { basis: "definition", cls: "asks" };
+  }
+  if (named(known.reads, fn)) {
+    return { basis: "definition", cls: "reads" };
+  }
+  return undefined;
+};
+
+/** What a registered function's own registration lets through, in mode `default_deny`. */
+export const decideRegistered = (known: Known, fn: Registered): Verdict => {
+  const classified = classOf(known, fn);
+  if (classified !== undefined) {
+    return classified.cls === "never"
+      ? { basis: classified.basis, decision: "deny", worker: fn.worker }
+      : {
+          asks: classified.cls === "asks",
+          basis: classified.basis,
+          decision: "continue",
+        };
+  }
+  if (
+    known.reviewedWorkers.includes(fn.worker) ||
+    known.reviewedWorkers.includes(releaseOf(fn))
+  ) {
+    const mark = fn.marks.onBehalf;
+    if (fn.marks.readOnly || MARKS_FOR_AGENTS.has(mark)) {
+      return {
+        asks: HELD_BY_GATE.has(mark),
+        basis: "reviewed_mark",
+        decision: "continue",
+      };
+    }
+    return { basis: "reviewed_unmarked", decision: "deny", worker: fn.worker };
+  }
+  return { basis: "unclassified", decision: "deny", worker: fn.worker };
+};
+
+/**
+ * The verdict for one call. A call that names no namespace may reach any registration of the id,
+ * so it goes on only when every one of them would.
+ */
+export const decide = (known: Known, call: Call): Verdict => {
+  const matched = firstMatch(known.deny, call.functionId, call.namespace);
+  if (matched !== undefined) {
+    return { basis: "list", decision: "deny", matched };
+  }
+  if (known.mode === "list") {
+    return { asks: false, basis: "list", decision: "continue" };
+  }
+  if (known.registry === undefined) {
+    return { basis: "starting", decision: "deny" };
+  }
+  const candidates =
+    call.namespace === undefined
+      ? [...known.registry.values()].filter(
+          (fn) => fn.function_id === call.functionId
+        )
+      : [known.registry.get(keyOf(call.namespace, call.functionId))].filter(
+          (fn): fn is Registered => fn !== undefined
+        );
+  if (candidates.length === 0) {
+    return { basis: "not_registered", decision: "deny" };
+  }
+  const verdicts = candidates.map((fn) => decideRegistered(known, fn));
+  const refused = verdicts.find((v) => v.decision === "deny");
+  if (refused !== undefined) {
+    return refused;
+  }
+  return {
+    asks: verdicts.some((v) => v.decision === "continue" && v.asks),
+    basis: verdicts[0]?.basis ?? "unclassified",
+    decision: "continue",
+  };
+};

@@ -8,6 +8,7 @@ import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { preCall, status } from "../src/contracts.ts";
+import type { Choice, Registry } from "../src/decide.ts";
 import { firstMatch, matchesGlob } from "../src/globs.ts";
 import { hook, preCallLive, statusLive } from "../src/guard.ts";
 import { decodeMcpMetadata, functionInfo, markOf } from "../src/marks.ts";
@@ -93,21 +94,25 @@ const run = async <A, E>(
   const events: WideEvent[] = [];
   const observers: unknown[] = [];
   const hooked = Ref.makeUnsafe(false);
+  const registry = Ref.makeUnsafe<Registry | undefined>(undefined);
+  const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
   const worker = hook(hooked).pipe(
     Layer.provideMerge(
-      info === undefined
-        ? serve(preCallLive, statusLive(hooked), observersOf(targets))
-        : serve(
-            preCallLive,
-            statusLive(hooked),
-            observersOf(targets),
-            infoOf(info, infoCalls)
-          )
+      serve(
+        preCallLive(registry, classes),
+        statusLive(hooked, registry, classes),
+        observersOf(targets),
+        ...(info === undefined ? [] : [infoOf(info, infoCalls)])
+      )
     ),
     Layer.provide(
       settings.of({
+        asks: [],
         deny,
+        mode: "list",
         readOnlyOnly: readOnlyOnly ?? DEFAULT_READ_ONLY_ONLY,
+        reads: [],
+        reviewed_workers: [],
       })
     ),
     Layer.provideMerge(
@@ -315,7 +320,7 @@ test("reads the list at each call: a call off the default list is denied when th
   assert.equal(result.success.decision, "deny");
 });
 
-test("registers one pre-call hook for every function, fail closed, reading only the id and namespace", async () => {
+test("registers one pre-call hook for every function, fail closed, reading only the id and namespaces", async () => {
   const { observers, result } = await run(call(status, {}));
   assert.ok(result._tag === "Success");
   assert.equal(result.success.hooked, true);
@@ -325,7 +330,11 @@ test("registers one pre-call hook for every function, fail closed, reading only 
   assert.equal(source.function_id, "harness::hook::on-pre-call");
   assert.deepEqual(source.args.functions, ["*"]);
   assert.equal(source.args.on_error, "fail_closed");
-  assert.deepEqual(source.args.input, ["call.function_id", "call.namespace"]);
+  assert.deepEqual(source.args.input, [
+    "call.function_id",
+    "call.namespace",
+    "call.implicit_namespace",
+  ]);
   assert.equal(source.args.sessions, undefined);
 });
 
