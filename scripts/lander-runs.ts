@@ -13,7 +13,7 @@ import {
   LANDER_JOBS,
   parseVerdictNote,
   VERDICT_TITLE,
-  VERDICT_WINDOW_DAYS,
+  windowStart,
 } from "./lander-queue.ts";
 
 const RunSchema = Schema.Struct({
@@ -49,11 +49,11 @@ const decodeAnnotation = Schema.decodeUnknownSync(
 /** How many of the latest Land runs are read back for the last finish that settled. */
 const RUNS_READ_BACK = 30;
 
-/** The completed Land runs of the last VERDICT_WINDOW_DAYS, newest first, other than this one. */
+/** The completed Land runs of the queue's window, newest first, other than this one. */
 const landRuns = (runId: string): (typeof RunSchema.Type)[] => {
-  const since = new Date(Date.now() - VERDICT_WINDOW_DAYS * 24 * 3600 * 1000)
-    .toISOString()
-    .slice(0, 10);
+  // A day earlier than the window: a run that ended an approval inside it may have started
+  // before it, and the filter takes whole days.
+  const since = windowStart(Date.now() - 24 * 3600 * 1000).slice(0, 10);
   return lines(
     api([
       "--paginate",

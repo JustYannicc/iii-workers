@@ -1,8 +1,9 @@
 // The lander: lands queued pull requests in trains, in GitHub Actions (.github/workflows/land.yml),
 // so main only ever moves to a tree CI passed on. What is queued is read from comments, which are
 // only added (lander-queue.ts): a writer's `Queued to land at <head>.`, never edited, queues that
-// exact head until the lander's verdict on it, `Not landed at <head>: …`, follows. The `land` label
-// only lists where to look; the lander never takes it off.
+// exact head until the lander's verdict on it, `Not landed at <head>: …`, follows, or until it lapses
+// (QUEUE_WINDOW_DAYS). The `land` label only lists where to look; nothing takes it off, so a pick
+// reads only open pull requests active inside that window, at most MOST_READ (toRead).
 //   node scripts/lander.ts pick     up to TRAIN_SIZE of the oldest ready pull requests (one after a
 //                                   train CI gave no complete answer on, or when that is not known),
 //                                   stacked onto main's tip in queue order, each rebased onto the one
@@ -16,10 +17,11 @@
 //                                   only while main is the commit the one before left it on; gives
 //                                   the one whose prefix failed after them its verdict
 // Every verdict, whatever found it, goes out only once the pull request and its queue entry, read
-// again, still say so; a verdict that cannot be posted is left as an annotation of the run, which
-// the next picks read (lander-runs.ts), and the run fails so it shows. No code of a pull request
-// runs here: the rebase happens in a throwaway worktree with hooks off, and CI runs it read-only.
-// The decisions are pure, in lander-queue.ts and lander-decision.ts.
+// again, still say so; a verdict that cannot be posted, or whose pull request cannot be read again,
+// is left as an annotation of the run, which the next picks read (lander-runs.ts), and the run
+// fails so it shows. No code of a pull request runs here: the rebase happens in a throwaway
+// worktree with hooks off, and CI runs it read-only. The decisions are pure, in lander-queue.ts and
+// lander-decision.ts.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -27,17 +29,13 @@ import path from "node:path";
 import { Schema } from "effect";
 
 import { decodePullRequest, short } from "./land-decision.ts";
-import type {
-  Job,
-  MergeAnswer,
-  Proof,
-  TrainVerdict,
-} from "./lander-decision.ts";
+import type { Job, MergeAnswer, TrainVerdict } from "./lander-decision.ts";
 import {
   afterConflict,
   afterProof,
   breaker,
   confirmsLanding,
+  failedProof,
   finishDeadline,
   mayMergeAnother,
   mergeRefusal,
@@ -76,11 +74,14 @@ import {
   queueOrder,
   quoted,
   readiness,
+  toRead,
+  UNMATCHED_TITLE,
   VERDICT_TITLE,
   verdictComment,
   verdictNote,
   verdictRecord,
-  verdictStands,
+  verdictStep,
+  windowStart,
 } from "./lander-queue.ts";
 import { earlierRuns } from "./lander-runs.ts";
 
@@ -98,19 +99,41 @@ const comment = (number: number, body: string): boolean =>
     `body=${body}`,
   ]);
 
-const Numbers = Schema.fromJsonString(Schema.Int);
-const decodeNumber = Schema.decodeUnknownSync(Numbers);
+const ListedSchema = Schema.Struct({
+  number: Schema.Int,
+  state: Schema.String,
+  updatedAt: Schema.String,
+});
+const decodeListed = Schema.decodeUnknownSync(
+  Schema.fromJsonString(ListedSchema)
+);
 
-/** The open pull requests with the label, every page of them. */
-const listedNumbers = (): number[] =>
-  lines(
-    api([
-      "--paginate",
-      `repos/${repo()}/issues?labels=${LABEL}&state=open&per_page=100`,
-      "--jq",
-      ".[] | select(.pull_request != null) | .number",
-    ])
-  ).map((line) => decodeNumber(line));
+/** The window's start for this run: approvals before it have lapsed (queueEntry). */
+const OLDEST = windowStart(Date.now());
+
+/**
+ * The labelled pull requests this run reads (toRead): open, active inside the window, the least
+ * recently active first, at most MOST_READ. GitHub lists only those active since the window began.
+ */
+const listedNumbers = (): readonly number[] => {
+  const { read, unread } = toRead(
+    lines(
+      api([
+        "--paginate",
+        `repos/${repo()}/issues?labels=${LABEL}&state=open&sort=updated&direction=asc&since=${OLDEST}&per_page=100`,
+        "--jq",
+        ".[] | select(.pull_request != null) | {number, state, updatedAt: .updated_at}",
+      ])
+    ).map((line) => decodeListed(line)),
+    OLDEST
+  );
+  if (unread > 0) {
+    console.log(
+      `${unread} more listed pull requests are read by a later run: one reads at most ${read.length}`
+    );
+  }
+  return read;
+};
 
 const CommentSchema = Schema.Struct({
   at: Schema.String,
@@ -179,7 +202,7 @@ const entryOf = (
         `.[] | select(((.body | startswith("Queued to land at ")) or (.body | startswith("Not landed at "))) and ((.author_association as $a | ${MAY_WRITE} | index($a)) or .user.login == "${ACTIONS_LOGIN}")) | {id, at: .created_at, updatedAt: .updated_at, body: .body, by: (.user.login // "")}`,
       ])
     ).map((line) => decodeComment(line));
-    return queueEntry(comments, noted.get(number) ?? [], permission);
+    return queueEntry(comments, noted.get(number) ?? [], permission, OLDEST);
   } catch (error) {
     console.log(
       `#${number}: reading its queue entry failed: ${firstLine(String(error))}`
@@ -211,12 +234,20 @@ const candidateOf = (number: number, queued: Queued): Reread => {
   };
 };
 
-/** Whether any verdict of this run went to an annotation: the run then fails, so it shows. */
+/** Whether anything this run had to say went to an annotation: the run then fails, so it shows. */
 let unsaid = false;
 
+/** Leaves what could not be said on the pull request as an error annotation, and fails the run. */
+const unsaidNote = (title: string, message: string): void => {
+  unsaid = true;
+  output({ unsaid: "true" });
+  console.log(`::error title=${title}::${commandText(message)}`);
+};
+
 /**
- * Gives a pull request its verdict on `head`: read again first, and said only if it still stands
- * (verdictStands); as a comment, else as an annotation of this run that the next picks read.
+ * Gives a pull request its verdict on `head`, once it is read again (verdictStep): as a comment,
+ * else as an annotation of this run that the next picks read. A read that failed notes it as an
+ * annotation, never drops it.
  */
 const verdict = (
   number: number,
@@ -224,36 +255,29 @@ const verdict = (
   reason: string,
   byReadiness = false
 ): void => {
-  let stands: { readonly reason: string } | undefined;
+  let now: Reread | undefined;
   try {
-    stands = verdictStands(
-      { byReadiness, head, reason },
-      candidateOf(number, entryOf(number, permissionOf))
-    );
+    now = candidateOf(number, entryOf(number, permissionOf));
   } catch (error) {
     console.log(
-      `#${number}: reading it again before its verdict failed, so the next run decides again: ${firstLine(String(error))}`
+      `#${number}: reading it again before its verdict failed, so the verdict is left as an annotation: ${firstLine(String(error))}`
     );
-    return;
   }
-  if (stands === undefined) {
+  const step = verdictStep({ byReadiness, head, reason }, now);
+  if (step.kind === "drop") {
     console.log(
-      `#${number}: no verdict, since it changed or GitHub did not say once read again; the next run reads it: ${reason}`
+      `#${number}: no verdict, since it changed once read again; the next run reads it: ${reason}`
     );
     return;
   }
   const record = verdictRecord(
-    comment(number, verdictComment(head, stands.reason))
+    step.kind === "post" && comment(number, verdictComment(head, step.reason))
   );
   if (record === "annotation") {
-    unsaid = true;
-    output({ unsaid: "true" });
-    console.log(
-      `::error title=${VERDICT_TITLE}::${commandText(verdictNote(number, head, stands.reason))}`
-    );
+    unsaidNote(VERDICT_TITLE, verdictNote(number, head, step.reason));
   }
   console.log(
-    `#${number} is not landed at ${short(head)} (said as ${record === "comment" ? "a comment" : "an annotation of this run"}): ${stands.reason}`
+    `#${number} is not landed at ${short(head)} (said as ${record === "comment" ? "a comment" : "an annotation of this run"}): ${step.reason}`
   );
 };
 
@@ -780,10 +804,12 @@ interface InTrain {
   readonly runUrl: string;
 }
 
-/** afterProof on the pull request as it is now. `base` is the commit main must be on for it. */
+/**
+ * afterProof on a pull request whose prefix passed, as it is now. `base` is the commit main must be
+ * on for it.
+ */
 const verdictOn = (
   { ahead, prefix, pull, runUrl }: InTrain,
-  proved: Proof["proved"],
   base: string,
   mainNow: () => string
 ): ReturnType<typeof afterProof> => {
@@ -808,7 +834,7 @@ const verdictOn = (
     mainNow: mainNow(),
     open: now.state === "OPEN",
     prefix,
-    proved,
+    proved: "success",
     queued: entry.kind === "approved" && entry.head === pull.head,
     runUrl,
   });
@@ -820,7 +846,7 @@ const verdictOn = (
  */
 const landOne = (one: InTrain, expected: string): string | undefined => {
   const { number, head, tree } = one.pull;
-  const after = verdictOn(one, "success", expected, () =>
+  const after = verdictOn(one, expected, () =>
     api([`repos/${repo()}/git/ref/heads/main`, "--jq", ".object.sha"])
   );
   if (after.kind === "keep") {
@@ -878,10 +904,10 @@ const landOne = (one: InTrain, expected: string): string | undefined => {
   }
   // Main moved between the last look and the merge, or its tree could not be read: what landed
   // may not be what CI ran on, so the rest of the train, proved on top of it, stops here.
-  comment(
-    number,
-    `Landed as ${answer.sha}, but its tree could not be matched to the one CI passed (${where}): main moved while it merged, or GitHub did not answer; ${ciOnMain()}. The rest of this train stays queued.`
-  );
+  const unmatched = `Landed as ${answer.sha}, but its tree could not be matched to the one CI passed (${where}): main moved while it merged, or GitHub did not answer; ${ciOnMain()}. The rest of this train stays queued.`;
+  if (verdictRecord(comment(number, unmatched)) === "annotation") {
+    unsaidNote(UNMATCHED_TITLE, `#${number}: ${unmatched}`);
+  }
   return undefined;
 };
 
@@ -925,20 +951,19 @@ const settleNext = (
     );
     return;
   }
-  // Proved on main's tip the train started from with those ahead of it; main is not asked, since a
-  // failed proof is decided before main's tip matters.
-  const failed = verdictOn(
-    one,
-    next.outcome === "cancelled" ? "cancelled" : "failure",
-    base,
-    () => base
+  // Proved on main's tip the train started from with those ahead of it. Its verdict goes through
+  // verdict() alone, which reads it again: one that cannot be read gets it as an annotation.
+  verdict(
+    one.pull.number,
+    one.pull.head,
+    failedProof({
+      ahead: one.ahead,
+      base,
+      prefix: one.prefix,
+      proved: next.outcome === "cancelled" ? "cancelled" : "failure",
+      runUrl: one.runUrl,
+    })
   );
-  if (failed.kind === "bounce") {
-    verdict(one.pull.number, one.pull.head, failed.reason);
-  }
-  if (failed.kind === "keep") {
-    console.log(`#${one.pull.number} stays as it is: ${failed.reason}`);
-  }
 };
 
 /** Lands what the train proved; whether the lander should start again. */

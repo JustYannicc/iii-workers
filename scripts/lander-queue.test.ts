@@ -6,6 +6,7 @@ import type { Check } from "./land-decision.ts";
 import { takeTrain } from "./lander-decision.ts";
 import type {
   Candidate,
+  Listed,
   NotedVerdict,
   Queued,
   SeenComment,
@@ -15,18 +16,22 @@ import {
   ACTIONS_LOGIN,
   canWrite,
   isLandRun,
+  MOST_READ,
   parseVerdictNote,
+  QUEUE_WINDOW_DAYS,
   queueComment,
   queuedHead,
   queueEntry,
   queueOrder,
   quoted,
   readiness,
+  toRead,
   verdictComment,
   verdictHead,
   verdictNote,
   verdictRecord,
-  verdictStands,
+  verdictStep,
+  windowStart,
 } from "./lander-queue.ts";
 
 const HEAD = "a".repeat(40);
@@ -270,46 +275,131 @@ test("names from GitHub go into comments quoted, unable to mention anyone or bre
   assert.equal(quoted("x".repeat(300)).length, 202);
 });
 
-test("every verdict stands only on the pull request read again, still queued at that head", () => {
+test("every verdict is posted only on the pull request read again, still queued at that head", () => {
   const fixed = { byReadiness: false, head: HEAD, reason: "it conflicts" };
   const now = { candidate: candidate(), open: true };
-  assert.deepEqual(verdictStands(fixed, now), { reason: "it conflicts" });
+  assert.deepEqual(verdictStep(fixed, now), {
+    kind: "post",
+    reason: "it conflicts",
+  });
   // Queued again at a new head since it was read: the verdict on the old one is not said.
-  assert.equal(
-    verdictStands(fixed, {
+  assert.deepEqual(
+    verdictStep(fixed, {
       candidate: candidate({
         head: OTHER,
         queued: { ...approved, head: OTHER },
       }),
       open: true,
     }),
-    undefined
+    { kind: "drop" }
   );
-  // A verdict, or a push, already took it out; it closed; GitHub did not say.
-  assert.equal(
-    verdictStands(fixed, {
+  // A verdict, or a push, already took it out; it closed.
+  assert.deepEqual(
+    verdictStep(fixed, {
       candidate: candidate({ queued: { kind: "none" } }),
       open: true,
     }),
-    undefined
+    { kind: "drop" }
   );
-  assert.equal(verdictStands(fixed, { ...now, open: false }), undefined);
-  assert.equal(
-    verdictStands(fixed, {
+  assert.deepEqual(verdictStep(fixed, { ...now, open: false }), {
+    kind: "drop",
+  });
+  // One readiness found is said only if readiness, read again, still finds one, as it says now.
+  const draft = { byReadiness: true, head: HEAD, reason: "it is a draft" };
+  assert.deepEqual(verdictStep(draft, now), { kind: "drop" });
+  const bounced = verdictStep(draft, {
+    candidate: candidate({ base: "release" }),
+    open: true,
+  });
+  assert.equal(bounced.kind, "post");
+  assert.match(bounced.kind === "post" ? bounced.reason : "", /`release`/u);
+});
+
+// Reproduction: finish re-read a pull request's checks before a verdict without the permission to
+// read them, the re-read failed, and the verdict returned before anything was said: the pull
+// request whose prefix failed stayed queued and was proved, and failed, on every run. A failed
+// re-read, or one that did not say who may write, now notes the verdict as an annotation, which
+// the next pick reads as one on that head.
+test("a verdict whose re-read failed falls through to an annotation, never to nothing", () => {
+  const failed = {
+    byReadiness: false,
+    head: HEAD,
+    reason: "CI failed on it",
+  };
+  assert.deepEqual(verdictStep(failed, undefined), {
+    kind: "note",
+    reason: "CI failed on it",
+  });
+  assert.deepEqual(
+    verdictStep(failed, {
       candidate: candidate({ queued: { kind: "unknown" } }),
       open: true,
     }),
-    undefined
+    { kind: "note", reason: "CI failed on it" }
   );
-  // One readiness found is said only if readiness, read again, still finds one, as it says now.
-  const draft = { byReadiness: true, head: HEAD, reason: "it is a draft" };
-  assert.equal(verdictStands(draft, now), undefined);
-  assert.match(
-    verdictStands(draft, {
-      candidate: candidate({ base: "release" }),
-      open: true,
-    })?.reason ?? "",
-    /`release`/u
+  // The annotation takes out that head's approval, so the next train goes on without it.
+  assert.equal(
+    queueEntry(
+      thread(approve()),
+      [{ at: "2026-12-15T11:00:00Z", head: HEAD }],
+      roles
+    ).kind,
+    "none"
+  );
+});
+
+const listed = (number: number, updatedAt: string, state = "open"): Listed => ({
+  number,
+  state,
+  updatedAt,
+});
+
+// The label is never taken off, so the listed set only grows; a pick reads only what can still be
+// queued, and a bounded number of those.
+test("a pick reads open pull requests active in the window, least recently active first, at most a few", () => {
+  const oldest = windowStart(Date.parse("2026-12-15T12:00:00Z"));
+  assert.equal(oldest, "2026-12-12T12:00:00Z");
+  assert.equal(QUEUE_WINDOW_DAYS, 3);
+  const { read, unread } = toRead(
+    [
+      listed(1, "2026-12-15T10:00:00Z"),
+      listed(2, "2026-12-13T10:00:00Z"),
+      // Closed or merged: never read, however recent.
+      listed(3, "2026-12-15T11:00:00Z", "closed"),
+      // No activity in the window: any approval on it has lapsed.
+      listed(4, "2026-12-01T10:00:00Z"),
+      listed(5, "2026-12-14T10:00:00Z"),
+    ],
+    oldest
+  );
+  assert.deepEqual(read, [2, 5, 1]);
+  assert.equal(unread, 0);
+  const many = Array.from({ length: MOST_READ + 4 }, (_, index) =>
+    listed(index + 1, `2026-12-14T10:${String(index).padStart(2, "0")}:00Z`)
+  );
+  const capped = toRead(many, oldest);
+  assert.equal(capped.read.length, MOST_READ);
+  assert.equal(capped.read[0], 1);
+  assert.equal(capped.unread, 4);
+});
+
+// An approval outlives no verdict that could end it: annotations are read back only as far as the
+// window, so an approval older than that has lapsed, and `pnpm land` queues it again.
+test("an approval written before the window has lapsed", () => {
+  const history = thread(approve());
+  assert.equal(
+    queueEntry(history, [], roles, "2026-12-15T09:59:59Z").kind,
+    "approved"
+  );
+  assert.equal(
+    queueEntry(history, [], roles, "2026-12-15T10:00:01Z").kind,
+    "none"
+  );
+  // A fresh approval after a lapsed one queues it again.
+  assert.equal(
+    queueEntry(thread(approve(), approve()), [], roles, "2026-12-15T10:00:30Z")
+      .kind,
+    "approved"
   );
 });
 

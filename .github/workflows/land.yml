@@ -17,10 +17,13 @@ name: Land
 #
 # The queue is comments, only ever added (scripts/lander-queue.ts): a writer's `Queued to land at
 # <head>.`, never edited, queues that exact head until a verdict on it, `Not landed at <head>: …`,
-# follows. The `land` label only lists where to look, and the lander never takes it off. Every
-# verdict goes out only once the pull request and its queue entry, read again, still say so. A
-# verdict that cannot be posted is left as an annotation of pick or finish, which the next runs read
-# (only from this workflow's own runs on main), and the `unsaid` job fails the run so it shows.
+# follows, or it lapses after QUEUE_WINDOW_DAYS. The `land` label only lists where to look, and
+# nothing takes it off; a pick reads only open pull requests active inside that window, at most
+# MOST_READ of them. Every verdict goes out only once the pull request and its queue entry, read
+# again, still say so. A verdict that cannot be posted, or whose pull request cannot be read again,
+# is left as an annotation of pick or finish, which the next runs read (only from this workflow's
+# own runs on main), and the `unsaid` job fails the run so it shows; so is a comment that what
+# landed is not the tree CI passed, when it cannot be posted.
 #
 # The proof runs main's ci.yml (`uses: ./` resolves to this workflow's own commit), never the pull
 # request's, once per prefix. A pull request that changes a workflow is not landed here at all: this
@@ -135,6 +138,10 @@ jobs:
       contents: write
       pull-requests: write
       issues: write
+      # Read a pull request's checks again before its verdict, as pick does: without them that read
+      # fails, and the verdict is only an annotation.
+      checks: read
+      statuses: read
       # Read each prefix's jobs; start CI on main when what merged is not what CI ran on, and the
       # lander again.
       actions: write
@@ -167,8 +174,9 @@ jobs:
           LAND_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/lander.ts finish
 
-  # A verdict that could not be posted is an annotation of pick or finish: this fails the run, so it
-  # shows, and so the next runs, which read annotations only from runs that did not succeed, find it.
+  # A verdict, or a note that what landed is not what CI passed, that could not be posted is an
+  # annotation of pick or finish: this fails the run, so it shows, and so the next runs, which read
+  # verdicts' annotations only from runs that did not succeed, find it.
   unsaid:
     needs: [pick, finish]
     if: ${{ always() && (needs.pick.outputs.unsaid == 'true' || needs.finish.outputs.unsaid == 'true') }}
@@ -177,7 +185,7 @@ jobs:
     permissions: {}
     steps:
       - run: |
-          echo "::error::A verdict could not be posted on its pull request; it is an annotation of this run's pick or finish."
+          echo "::error::Something the lander had to say could not be posted on its pull request; it is an annotation of this run's pick or finish."
           exit 1
 
   # Main's code, once merged: the README's tables. Only after a merge GitHub confirmed, also when

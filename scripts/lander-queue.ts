@@ -41,7 +41,14 @@ export const verdictHead = (body: string): string | undefined =>
  */
 export const VERDICT_TITLE = "Lander verdict";
 
-/** The message of that annotation; the reason follows for whoever reads the run. */
+/**
+ * The title of the annotation finish leaves when it could not comment that what landed is not the
+ * tree CI passed. It is no verdict (the pull request merged), so no run reads it back; it fails
+ * the run, as an unsaid verdict does, so a person sees it.
+ */
+export const UNMATCHED_TITLE = "Lander landed unmatched";
+
+/** The message of a verdict's annotation; the reason follows for whoever reads the run. */
 export const verdictNote = (
   number: number,
   head: string,
@@ -123,12 +130,14 @@ const after = (
  * edited comment does not count: what was approved is what was written, and an edit could name
  * another head under the same approval. A verdict counts when the lander wrote it, or a writer
  * (`pnpm land --cancel`). `permission` answers what GitHub says someone may do, undefined when it
- * did not answer.
+ * did not answer. An approval written before `oldest` (windowStart; the lander always gives it) has
+ * lapsed: the verdicts that could have ended it may no longer be read.
  */
 export const queueEntry = (
   comments: readonly SeenComment[],
   noted: readonly NotedVerdict[],
-  permission: (login: string) => string | undefined
+  permission: (login: string) => string | undefined,
+  oldest = ""
 ): Queued => {
   let unknown = false;
   const writes = (login: string): boolean => {
@@ -142,6 +151,7 @@ export const queueEntry = (
       (each) =>
         queuedHead(each.body) !== undefined &&
         each.updatedAt === each.at &&
+        each.at >= oldest &&
         writes(each.by)
     );
   if (approval === undefined) {
@@ -247,35 +257,55 @@ export interface Reread {
 }
 
 /**
- * Whether a verdict still stands once the pull request and its queue entry are read again: every
- * verdict, whatever found it (readiness, a rebase, a push, CI, a merge), goes through this. It
- * stands only while the pull request is open and still queued at the very head the verdict is on;
- * one found by readiness stands only if readiness, read again, still finds one, and says what it
- * says now. Anything else (a new head, closed, GitHub not saying) posts nothing: the next run reads
- * the pull request as it is then.
+ * What becomes of a verdict once the pull request is read again: `post` it as a comment (an
+ * annotation when that fails), `note` it only as an annotation of the run, or `drop` it.
  */
-export const verdictStands = (
+export type VerdictStep =
+  | { readonly kind: "post"; readonly reason: string }
+  | { readonly kind: "note"; readonly reason: string }
+  | { readonly kind: "drop" };
+
+/**
+ * Every verdict, whatever found it (readiness, a rebase, a push, CI, a merge), goes through this
+ * with the pull request read again (`now`, undefined when that read failed). It is posted only
+ * while the pull request is open and still queued at the very head the verdict is on; one found
+ * by readiness only if readiness, read again, still finds one, and as it says now. A new head or a
+ * close drops it: the next run reads the pull request as it is then. When the read failed, or did
+ * not say who may write, it is noted as an annotation only: that names its head, so it takes out
+ * no later head and no approval written after the run, and without it the same pull request
+ * would be proved, and fail, on every run.
+ */
+export const verdictStep = (
   verdict: {
     readonly head: string;
     readonly reason: string;
     readonly byReadiness: boolean;
   },
-  now: Reread
-): { readonly reason: string } | undefined => {
+  now: Reread | undefined
+): VerdictStep => {
+  if (now === undefined) {
+    return { kind: "note", reason: verdict.reason };
+  }
   const { candidate } = now;
-  const still =
-    now.open &&
-    candidate.head === verdict.head &&
-    candidate.queued.kind === "approved" &&
-    candidate.queued.head === verdict.head;
-  if (!still) {
-    return undefined;
+  if (!now.open || candidate.head !== verdict.head) {
+    return { kind: "drop" };
+  }
+  if (candidate.queued.kind === "unknown") {
+    return { kind: "note", reason: verdict.reason };
+  }
+  if (
+    candidate.queued.kind === "none" ||
+    candidate.queued.head !== verdict.head
+  ) {
+    return { kind: "drop" };
   }
   if (!verdict.byReadiness) {
-    return { reason: verdict.reason };
+    return { kind: "post", reason: verdict.reason };
   }
   const ready = readiness(candidate);
-  return ready.kind === "bounce" ? { reason: ready.reason } : undefined;
+  return ready.kind === "bounce"
+    ? { kind: "post", reason: ready.reason }
+    : { kind: "drop" };
 };
 
 /** Where a verdict went: a comment on the pull request, else an annotation of the run. */
@@ -311,5 +341,59 @@ export const isLandRun = (seen: SeenRun, repository: string): boolean =>
 /** The jobs of a Land run whose annotations say anything: main's code runs only in these. */
 export const LANDER_JOBS: ReadonlySet<string> = new Set(["pick", "finish"]);
 
-/** How far back verdicts left as annotations are read. */
-export const VERDICT_WINDOW_DAYS = 3;
+/**
+ * How long an approval queues a pull request, and so how far back verdicts left as annotations
+ * are read: one window, so an annotation never ages out while the approval it ended still counts.
+ * A pull request still waiting after this is queued again with `pnpm land`.
+ */
+export const QUEUE_WINDOW_DAYS = 3;
+
+/** The oldest moment (ISO 8601) an approval written at `nowMs` or later still counts from. */
+export const windowStart = (nowMs: number): string =>
+  new Date(nowMs - QUEUE_WINDOW_DAYS * 24 * 3600 * 1000)
+    .toISOString()
+    .replace(/\.\d{3}Z$/u, "Z");
+
+/**
+ * At most how many listed pull requests one pick reads the comments of. The label is never taken
+ * off, so the listed set only grows: pick reads only open ones with activity inside the window (an
+ * approval is activity), and of those at most this many, each a call or two, well inside pick's ten
+ * minutes with the train's rebases and pushes.
+ */
+export const MOST_READ = 25;
+
+/** A pull request as the label's listing shows it: open, and when anything last happened on it. */
+export interface Listed {
+  readonly number: number;
+  readonly state: string;
+  readonly updatedAt: string;
+}
+
+/**
+ * Which listed pull requests a pick reads: open, active since `oldest`, least recently active first
+ * (the queue lands its oldest approval first, so a cap that read the newest would starve its head
+ * until it lapsed), at most `most`. A closed or merged one is never read.
+ */
+/** The listed pull requests a pick reads, and how many more it leaves for a later run. */
+export interface ToRead {
+  readonly read: readonly number[];
+  readonly unread: number;
+}
+
+export const toRead = (
+  listed: readonly Listed[],
+  oldest: string,
+  most: number = MOST_READ
+): ToRead => {
+  const live = listed
+    .filter((each) => each.state === "open" && each.updatedAt >= oldest)
+    .toSorted(
+      (left, right) =>
+        left.updatedAt.localeCompare(right.updatedAt) ||
+        left.number - right.number
+    );
+  return {
+    read: live.slice(0, most).map((each) => each.number),
+    unread: Math.max(0, live.length - most),
+  };
+};

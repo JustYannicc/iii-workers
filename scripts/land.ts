@@ -3,7 +3,8 @@
 // each prefix of the stack, and merges each whose prefix passed with GitHub's rebase pinned to the
 // head it proved; or it comments its verdict, `Not landed at <head>: …`, which ends that queueing.
 // Nothing runs on this machine but a few calls to GitHub, and nothing here waits: watch the pull
-// request for the lander's comment. After a verdict, or a push, `pnpm land` queues it again.
+// request for the lander's comment. After a verdict, a push, or QUEUE_WINDOW_DAYS days, `pnpm land`
+// queues it again.
 //   pnpm land <number>            check it can be queued, comment `Queued to land at <head>.`
 //                                 naming its exact head, add the `land` label, start the lander
 //   pnpm land <number> --cancel   comment a verdict on its head, which takes it out of the queue
@@ -14,7 +15,12 @@ import { execFileSync } from "node:child_process";
 import { Schema } from "effect";
 
 import { checkState, decodePullRequest, short } from "./land-decision.ts";
-import { LABEL, queueComment, verdictComment } from "./lander-queue.ts";
+import {
+  LABEL,
+  QUEUE_WINDOW_DAYS,
+  queueComment,
+  verdictComment,
+} from "./lander-queue.ts";
 
 /** What the command reaches outside itself: git and gh, and the terminal. */
 export interface LandIo {
@@ -178,7 +184,7 @@ export const main = (argv: readonly string[], io: LandIo = system): number => {
       ? ` Its checks still running (${pending.join(", ")}) have to pass first.`
       : "";
   io.log(
-    `#${number} is queued at ${short(pull.headRefOid)} (${queued(run).length} listed in all).${waiting} The lander rebases it onto main's tip, runs CI there and merges it, or comments its verdict, \`Not landed at <head>: …\`, saying why not. Nothing more to run here: watch the pull request. A verdict, or a push to it while queued, takes it out of the queue: run pnpm land ${number} again once it is ready.`
+    `#${number} is queued at ${short(pull.headRefOid)} (${queued(run).length} listed in all).${waiting} The lander rebases it onto main's tip, runs CI there and merges it, or comments its verdict, \`Not landed at <head>: …\`, saying why not. Nothing more to run here: watch the pull request. A verdict, a push to it while queued, or ${QUEUE_WINDOW_DAYS} days without landing takes it out of the queue: run pnpm land ${number} again once it is ready.`
   );
   return 0;
 };

@@ -39,7 +39,11 @@ import {
   trainVerdict,
   wantsSmallTrain,
 } from "./lander-decision.ts";
-import { VERDICT_TITLE } from "./lander-queue.ts";
+import {
+  UNMATCHED_TITLE,
+  VERDICT_TITLE,
+  verdictRecord,
+} from "./lander-queue.ts";
 
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
@@ -322,6 +326,44 @@ test("land.yml names each prefix so its all-green reads `prefix-<n> / all-green`
   assert.match(land.jobs.prove.name, /^prefix-\$\{\{ matrix\.prefix \}\}$/u);
   assert.equal(land.jobs.prove.uses, "./.github/workflows/ci.yml");
   assert.equal(land.jobs.finish["timeout-minutes"], FINISH_TIMEOUT_MINUTES);
+});
+
+const Permissions = Schema.Record(Schema.String, Schema.String);
+const landJobs = () =>
+  Schema.decodeUnknownSync(
+    Schema.Struct({
+      jobs: Schema.Struct({
+        finish: Schema.Struct({ permissions: Permissions }),
+        pick: Schema.Struct({ permissions: Permissions }),
+        unsaid: Schema.Struct({
+          if: Schema.String,
+          steps: Schema.Array(Schema.Struct({ run: Schema.String })),
+        }),
+      }),
+    })
+  )(parse(readFileSync(".github/workflows/land.yml", "utf-8"))).jobs;
+
+// Reproduction: finish read a pull request's checks again before its verdict without the
+// permission to, so the read failed and a failed prefix's verdict was never said.
+test("finish may read checks and statuses, read only, as pick may", () => {
+  const { finish, pick } = landJobs();
+  for (const scope of ["checks", "statuses"]) {
+    assert.equal(pick.permissions[scope], "read", `pick ${scope}`);
+    assert.equal(finish.permissions[scope], "read", `finish ${scope}`);
+  }
+});
+
+// Reproduction: when the comment that what landed is not the tree CI passed could not be posted,
+// nothing said so. It is now an annotation of its own title, never read back as a verdict, and
+// fails the run through the `unsaid` job, as an unsaid verdict does.
+test("a landing note that could not be posted is an annotation that fails the run", () => {
+  assert.equal(verdictRecord(false), "annotation");
+  assert.doesNotMatch(UNMATCHED_TITLE, /[:,]/u);
+  assert.notEqual(UNMATCHED_TITLE, VERDICT_TITLE);
+  const { unsaid } = landJobs();
+  assert.match(unsaid.if, /needs\.finish\.outputs\.unsaid == 'true'/u);
+  assert.match(unsaid.if, /needs\.pick\.outputs\.unsaid == 'true'/u);
+  assert.match(unsaid.steps.at(-1)?.run ?? "", /exit 1/u);
 });
 
 test("finish's timeout covers two merges at every call's limit, and it stops merging when time runs short", () => {

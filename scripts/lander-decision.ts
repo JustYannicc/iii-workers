@@ -131,13 +131,29 @@ export type Verdict =
   | { readonly kind: "bounce"; readonly reason: string };
 
 /** Where a proof ran, as a comment says it: the train's prefix in the Land run. */
-const provedAt = (proof: Proof): string => {
+const provedAt = (
+  proof: Pick<Proof, "ahead" | "base" | "prefix" | "runUrl">
+): string => {
   const ahead =
     proof.ahead.length === 0
       ? ""
       : ` behind ${proof.ahead.map((number) => `#${number}`).join(", ")}`;
   return `rebased onto main's ${short(proof.base)}${ahead} (${quoted(prefixLabel(proof.prefix))} of ${proof.runUrl})`;
 };
+
+/**
+ * The verdict on a proof that did not pass, from the proof alone: what finish says when the pull
+ * request cannot be read again to weigh it (afterProof), so it still gets one.
+ */
+export const failedProof = (
+  proof: Pick<Proof, "ahead" | "base" | "prefix" | "runUrl"> & {
+    readonly proved: "failure" | "cancelled";
+  }
+): string =>
+  // A job that runs out of time ends cancelled too: proving it again would hold up the queue.
+  proof.proved === "cancelled"
+    ? `its proof was cancelled or ran out of time, ${provedAt(proof)}. Queue it again once that is understood`
+    : `CI failed on it ${provedAt(proof)}. Rebase on main, fix, push, and queue it again`;
 
 /** What to do with a pull request once CI has run on its prefix of the train. */
 export const afterProof = (proof: Proof): Verdict => {
@@ -155,17 +171,10 @@ export const afterProof = (proof: Proof): Verdict => {
       reason: `it now merges into ${quoted(proof.baseNow)}, and the lander lands into \`main\` only`,
     };
   }
-  if (proof.proved === "cancelled") {
-    // A job that runs out of time ends cancelled too: proving it again would hold up the queue.
+  if (proof.proved !== "success") {
     return {
       kind: "bounce",
-      reason: `its proof was cancelled or ran out of time, ${provedAt(proof)}. Queue it again once that is understood`,
-    };
-  }
-  if (proof.proved === "failure") {
-    return {
-      kind: "bounce",
-      reason: `CI failed on it ${provedAt(proof)}. Rebase on main, fix, push, and queue it again`,
+      reason: failedProof({ ...proof, proved: proof.proved }),
     };
   }
   if (proof.mainNow !== proof.base) {
