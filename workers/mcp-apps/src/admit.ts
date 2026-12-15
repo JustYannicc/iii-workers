@@ -1,18 +1,26 @@
-// What every tool call through the door passes before it runs. Nobody at the door is proven: an
-// MCP host forwards a view's call as it forwards the model's, so the door treats each one as an
-// agent's call and asks what the agent harness asks, in the same order, each failing closed:
-// agent-guard's pre-call hook, then approval-gate's `approval::gate`.
+// What every call the door makes for an MCP host passes before it runs: a tool, a view's reader,
+// an MCP server's tool or reader. Nobody at the door is proven: an MCP host forwards a view's call
+// as it forwards the model's, so the door treats each one as an agent's call and asks what the
+// agent harness asks, in the same order, each failing closed: agent-guard's pre-call hook, then
+// approval-gate's probe `approval::evaluate`, which decides as `approval::gate` does but writes no
+// pending record. The door cannot ask a person, so anything but `allow` refuses.
+//
+// Every refusal and every field it puts on the wide event is a fixed sentence naming only ids:
+// a reason from agent-guard or the gate, or another worker's failure text, is never repeated.
 import { randomUUID } from "node:crypto";
 
 import { preCall } from "agent-guard/contracts";
-import { Config, Deferred, Duration, Effect, Exit, Option } from "effect";
-import type { Schema } from "effect";
+import { Clock, Config, Duration, Effect, Exit, Option, Schema } from "effect";
 import { call, CallFailed, EvlogLogger } from "iii-effect";
 
-import { approvalGate, approvalResolve } from "./engine.ts";
-import { expect, forget } from "./held.ts";
-import type { Resolution } from "./held.ts";
-import type { Offered } from "./offer.ts";
+import { approvalEvaluate } from "./engine.ts";
+
+/** The session ids the door asks the hooks under: its own, one per HTTP request. */
+export const SESSION_PREFIX = "mcp-apps:";
+
+/** The door's answer when the gate says a person must approve the call. */
+export const NEEDS_A_PERSON =
+  "This needs a person's approval for this exact call, which the door cannot ask for: do it where the agent harness runs, or in iii's console.";
 
 /** Where the door's calls run: its own namespace, as the SDK routes a call that names none. */
 const ownNamespace = Config.String("III_NAMESPACE").pipe(
@@ -21,149 +29,149 @@ const ownNamespace = Config.String("III_NAMESPACE").pipe(
   Effect.orElseSucceed(() => "default")
 );
 
-const codeOf = (cause: unknown) =>
-  cause instanceof CallFailed ? cause.code : "failed";
+const ID = /^[A-Za-z0-9_.:-]{1,64}$/u;
 
-const failureOf = <A, E>(exit: Exit.Exit<A, E>) =>
-  Exit.isFailure(exit)
-    ? Option.getOrUndefined(Exit.findErrorOption(exit))
-    : undefined;
+/** An error code or verdict as the door repeats it: an id, or `unrecognised`. */
+export const idOf = (text: string) => (ID.test(text) ? text : "unrecognised");
 
-export interface Timeouts {
-  /** How long each hook may take to answer. */
-  readonly hook: Duration.Duration;
-  /** How long a held call waits for a person; also the call's own limit. */
-  readonly call: Duration.Duration;
-}
+/** A typed failure as it travelled, `{ _tag, …fields }`: only its tag is read. */
+const Tagged = Schema.Struct({ _tag: Schema.String });
+const decodeTagged = Schema.decodeUnknownOption(Tagged);
 
-/** One HTTP request's calls: the door's own session id for the hooks, and its limits. */
+/**
+ * A failed call's error code, or a typed failure's tag, never its message or fields; `failed`
+ * for a defect.
+ */
+export const codeOf = <A, E>(exit: Exit.Exit<A, E>) => {
+  if (Exit.isSuccess(exit)) {
+    return "ok";
+  }
+  const failure = Option.getOrUndefined(Exit.findErrorOption(exit));
+  if (failure instanceof CallFailed) {
+    return idOf(failure.code);
+  }
+  return decodeTagged(failure).pipe(
+    Option.match({ onNone: () => "failed", onSome: ({ _tag }) => idOf(_tag) })
+  );
+};
+
+/** One HTTP request's calls: the door's own session for the hooks, and its one deadline. */
 export interface Turn {
   readonly session: string;
-  readonly timeouts: Timeouts;
+  /** When the request's time runs out, in the clock's milliseconds. */
+  readonly deadline: number;
+  /** The whole request's budget, for the words of a refusal. */
+  readonly budget: Duration.Duration;
+  /** How long each hook may take, at most; never past the deadline. */
+  readonly hook: Duration.Duration;
 }
 
-/**
- * Take a held call off the person's list: the door will never run it now. A failure leaves the
- * record to approval-gate's own cleanup.
- */
-const withdraw = (session: string, callId: string, timeouts: Timeouts) =>
-  call(
-    approvalResolve,
-    {
-      decision: "deny",
-      function_call_id: callId,
-      reason:
-        "not approved in time: the MCP host's call through mcp-apps stopped waiting",
-      session_id: session,
-    },
-    { timeout: timeouts.hook }
-  ).pipe(Effect.ignore);
+/** The time left before the deadline; none when it has passed. */
+export const timeLeft = (turn: Turn) =>
+  Clock.currentTimeMillis.pipe(
+    Effect.map((now) => {
+      const left = turn.deadline - now;
+      return left >= 1 ? Option.some(Duration.millis(left)) : Option.none();
+    })
+  );
+
+/** What `admit` decided: run within the time left, or refuse in a fixed sentence. */
+export type Admission =
+  | { readonly _tag: "run"; readonly within: Duration.Duration }
+  | { readonly _tag: "refused"; readonly text: string };
 
 /**
- * Whether `tool` may run with `args`, in the door's session (one per HTTP request): `undefined`
- * when it may, else why not, in words for the MCP host.
+ * Whether the door may call `functionId` with `args` now, in the door's session (one per HTTP
+ * request), and for how long.
  */
-export const admit = (tool: Offered, args: Schema.Json, turn: Turn) =>
+export const admit = (functionId: string, args: Schema.Json, turn: Turn) =>
   Effect.gen(function* admitCall() {
-    const { session, timeouts } = turn;
+    const { session } = turn;
     const log = yield* EvlogLogger;
     const namespace = yield* ownNamespace;
     const callId = randomUUID();
     log.set({ door: { call: callId, session } });
+    const ids = `Function ${functionId}, session ${session}, call ${callId}.`;
+    const refuse = (text: string): Admission => {
+      log.set({ door: { refused: text } });
+      return { _tag: "refused", text };
+    };
+    const outOfTime = () =>
+      refuse(
+        `Refused: this request's ${Duration.format(turn.budget)} ran out before the call could start, so it never ran. ${ids}`
+      );
+    // Each hook gets its own limit or the time left, whichever is shorter.
+    const hookLimit = timeLeft(turn).pipe(
+      Effect.map(Option.map((left) => Duration.min(left, turn.hook)))
+    );
 
     // 1. agent-guard: a deny refuses; no answer, or no guard running, refuses too.
+    const guardWithin = yield* hookLimit;
+    if (Option.isNone(guardWithin)) {
+      return outOfTime();
+    }
     const guarded = yield* Effect.exit(
       call(
         preCall,
-        {
-          call: { function_id: tool.id, namespace },
-          session_id: session,
-        },
-        { timeout: timeouts.hook }
+        { call: { function_id: functionId, namespace }, session_id: session },
+        { timeout: guardWithin.value }
       )
     );
-    if (Exit.isFailure(guarded)) {
-      const code = codeOf(failureOf(guarded));
-      log.set({ door: { guard: `unanswered: ${code}` } });
-      return `Refused: agent-guard did not answer (${code}), and the door runs nothing it has not checked.`;
+    if (Option.isNone(yield* timeLeft(turn))) {
+      return outOfTime();
     }
-    if (guarded.value.decision === "deny") {
+    if (Exit.isFailure(guarded)) {
+      const code = codeOf(guarded);
+      log.set({ door: { guard: `unanswered: ${code}` } });
+      return refuse(
+        `Refused: agent-guard did not answer (${code}), and the door runs nothing it has not checked. ${ids}`
+      );
+    }
+    if (guarded.value.decision !== "continue") {
       log.set({ door: { guard: "deny" } });
-      return `Refused by agent-guard: ${guarded.value.reason ?? `${tool.id} is not for agents on this engine.`}`;
+      return refuse(
+        `Refused by agent-guard: it does not let agents call this function here. ${ids}`
+      );
     }
     log.set({ door: { guard: "continue" } });
 
-    // 2. approval-gate. Registered before asking, so a decision that comes at once is kept, and
-    // forgotten however it ends.
-    const askGate = (decided: Deferred.Deferred<Resolution>) =>
-      Effect.gen(function* askGateFor() {
-        const gated = yield* Effect.exit(
-          call(
-            approvalGate,
-            {
-              call: {
-                arguments: args,
-                function_id: tool.id,
-                id: callId,
-                implicit_namespace: namespace,
-                namespace,
-              },
-              depth: 0,
-              point: "pre_call",
-              session_id: session,
-              turn_id: session,
-            },
-            { timeout: timeouts.hook }
-          )
-        );
-        if (Exit.isFailure(gated)) {
-          const code = codeOf(failureOf(gated));
-          // No gate on the engine: what changes nothing runs, anything else waits for one.
-          if (code === "function_not_found") {
-            log.set({ door: { gate: "absent" } });
-            return tool.readOnly
-              ? undefined
-              : `Refused: ${tool.id} may change things, and no approval-gate runs on this engine to ask a person.`;
-          }
-          log.set({ door: { gate: `unanswered: ${code}` } });
-          return `Refused: approval-gate did not answer (${code}), and the door runs nothing it has not checked.`;
-        }
-        const { decision, reason } = gated.value;
-        log.set({ door: { gate: decision } });
-        if (decision === "continue") {
-          return;
-        }
-        if (decision === "deny") {
-          return `Refused by approval-gate: ${reason ?? "denied"}`;
-        }
-        // Held: wait for the person, up to the door's call timeout, never longer, then take the
-        // call off the person's list. If the engine interrupts the request first, the same
-        // happens; whether it does when the http worker gives up was not seen.
-        const resolution = yield* Deferred.await(decided).pipe(
-          Effect.timeoutOption(timeouts.call),
-          // Detached: the interrupted request has nothing left to wait for it.
-          Effect.onInterrupt(() =>
-            Effect.forkDetach(withdraw(session, callId, timeouts))
-          )
-        );
-        if (Option.isNone(resolution)) {
-          log.set({ door: { held: "timeout" } });
-          yield* withdraw(session, callId, timeouts);
-          return `Not approved in time: ${tool.id} waited ${Duration.format(timeouts.call)} for a person in approval-gate and did not run. It will not run later.`;
-        }
-        const { outcome, reason: why } = resolution.value;
-        log.set({ door: { held: outcome } });
-        if (outcome === "allow") {
-          return;
-        }
-        const said = why === undefined ? "" : `: ${why}`;
-        return outcome === "deny"
-          ? `Not approved: a person denied ${tool.id} in approval-gate${said}.`
-          : `Not approved: ${tool.id} left approval-gate's pending list (${outcome}) without an allow${said}.`;
-      });
-    return yield* Effect.acquireUseRelease(
-      expect(session, callId),
-      askGate,
-      () => forget(session, callId)
+    // 2. approval-gate's probe: allow runs; anything else, or no answer, refuses.
+    const gateWithin = yield* hookLimit;
+    if (Option.isNone(gateWithin)) {
+      return outOfTime();
+    }
+    const evaluated = yield* Effect.exit(
+      call(
+        approvalEvaluate,
+        {
+          arguments: args,
+          function_id: functionId,
+          implicit_namespace: namespace,
+          namespace,
+          session_id: session,
+        },
+        { timeout: gateWithin.value }
+      )
     );
+    if (Exit.isFailure(evaluated)) {
+      const code = codeOf(evaluated);
+      log.set({ door: { gate: `unanswered: ${code}` } });
+      return refuse(
+        `Refused: approval-gate did not answer (${code}), and the door runs nothing it has not checked. ${ids}`
+      );
+    }
+    const verdict = idOf(evaluated.value.verdict);
+    log.set({ door: { gate: verdict } });
+    if (verdict === "deny") {
+      return refuse(
+        `Refused by approval-gate: its rules do not let agents call this function. ${ids}`
+      );
+    }
+    if (verdict !== "allow") {
+      return refuse(`${NEEDS_A_PERSON} ${ids}`);
+    }
+    const left = yield* timeLeft(turn);
+    return Option.isNone(left)
+      ? outOfTime()
+      : ({ _tag: "run", within: left.value } satisfies Admission);
   });

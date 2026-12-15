@@ -10,9 +10,9 @@ export const settings = defineSettings({
       Schema.isBetween({ maximum: 600, minimum: 1 })
     )
       .annotate({
-        title: "Call timeout (seconds)",
+        title: "Request timeout (seconds)",
         description:
-          "How long a tool call through the door may take, in seconds. A call held for a person in approval-gate first waits up to this long for the decision. Keep it below the http worker's own request limit (30 s by default), or the MCP host is told the request timed out while a held call may still be allowed and run.",
+          "How long one request to the door may take, in seconds, from when it arrives: agent-guard, approval-gate and the call itself, for every message of a batch. A call that would start with no time left is refused and never starts. Keep it below the http worker's own request limit (30 s by default), so nothing runs after the MCP host stopped waiting.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(25))),
     hookTimeoutSeconds: Schema.Int.check(
@@ -21,7 +21,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Hook timeout (seconds)",
         description:
-          "How long agent-guard and approval-gate may each take to answer before a tool call through the door is refused, in seconds.",
+          "How long agent-guard and approval-gate may each take to answer before a call through the door is refused, in seconds; never longer than the request's time left.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
     closedApps: Schema.Array(Schema.String)

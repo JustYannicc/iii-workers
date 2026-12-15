@@ -27,12 +27,25 @@ const visibilityOf = (ui: unknown): readonly Visibility[] | undefined => {
 /** The view reader mcp-client registers for a server with views. */
 export const viewReaderOf = (server: string) => `mcp::${server}::ui::read`;
 
+/**
+ * Whether mcp-client's `mcp::<server>::ui::read` may hand out `server`'s views: listed, internal,
+ * and marked by mcp-client as that server's view reader (`mcp.views`, `mcp.server`).
+ */
+const readerAllowed = (server: string, entry: ListedFunction | undefined) => {
+  if (entry === undefined || entry.private === true) {
+    return false;
+  }
+  const { internal: plumbing, mcp: marks } = entry.metadata ?? {};
+  const mcp = isRecord(marks) ? marks : {};
+  return plumbing === true && mcp.views === true && mcp.server === server;
+};
+
 /** One tool of `server` as the address offers it, or why it is left out. */
 const offered = (
   server: string,
   name: string,
   entry: ListedFunction,
-  ids: ReadonlySet<string>
+  byId: ReadonlyMap<string, ListedFunction>
 ): Offered | string => {
   const id = entry.function_id;
   const metadata = entry.metadata ?? {};
@@ -49,12 +62,12 @@ const offered = (
       : declared;
   const uri = isRecord(metadata.ui) ? metadata.ui.resourceUri : undefined;
   const reader = metadata.ui_read;
-  // A view is the server's own: its address is the server's, read by its own reader.
+  // A view is the server's own: its address is the server's, read by mcp-client's reader of it.
   const own =
     typeof uri === "string" &&
     uri.startsWith("ui://") &&
     reader === viewReaderOf(server) &&
-    ids.has(reader);
+    readerAllowed(server, byId.get(reader));
   return {
     annotations,
     // mcp-client registers a tool without a description with an empty one.
@@ -84,7 +97,7 @@ export const offerOfServer = (
   functions: readonly ListedFunction[]
 ): Offer => {
   const prefix = `mcp::${server}::`;
-  const ids = new Set(functions.map((entry) => entry.function_id));
+  const byId = new Map(functions.map((entry) => [entry.function_id, entry]));
   const tools = new Map<string, Offered>();
   const left: string[] = [];
   for (const entry of functions) {
@@ -98,7 +111,7 @@ export const offerOfServer = (
       const never = neverOffered(entry);
       const tool =
         never === undefined
-          ? offered(server, mcp.tool, entry, ids)
+          ? offered(server, mcp.tool, entry, byId)
           : `${entry.function_id}: never offered, ${never}`;
       const taken = typeof tool === "string" ? undefined : tools.get(tool.name);
       if (typeof tool === "string") {
@@ -110,7 +123,7 @@ export const offerOfServer = (
           : undefined;
         if (typeof uri === "string" && tool.view === undefined) {
           left.push(
-            `${tool.id}: its view ${uri} has no reader of ${server}; offered without it`
+            `${tool.id}: its view ${uri} has no reader ${viewReaderOf(server)} that mcp-client marks as ${server}'s; offered without it`
           );
         }
       } else {

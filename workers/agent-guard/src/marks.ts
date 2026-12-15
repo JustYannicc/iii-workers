@@ -25,7 +25,7 @@ export type Mark =
 
 // What mcp-client writes into a function's metadata, as far as the mark goes. A server's tool
 // names `tool` and carries the server's `annotations`; mcp-client's own reads of a server name
-// `resource` or `instructions` instead.
+// `resource`, `instructions` or `views` (its view reader, `mcp::<server>::ui::read`) instead.
 const McpMetadataSchema = Schema.Struct({
   mcp: Schema.Struct({
     annotations: Schema.optionalKey(
@@ -35,6 +35,7 @@ const McpMetadataSchema = Schema.Struct({
     resource: Schema.optionalKey(Schema.Unknown),
     server: Schema.optionalKey(Schema.String),
     tool: Schema.optionalKey(Schema.String),
+    views: Schema.optionalKey(Schema.Unknown),
   }),
 });
 export type McpMetadata = typeof McpMetadataSchema.Type;
@@ -46,7 +47,7 @@ export const decodeMcpMetadata = Schema.decodeUnknownOption(McpMetadataSchema);
  * The mark in a function's metadata, as mcp-client writes it for a server's tools and its reads.
  * A server's own mark counts only for a server named in `trusted`: any server can mark a writing
  * tool read-only, so a server nobody named is not believed. mcp-client's own reads of a server
- * (its resources, its instructions) are mcp-client's, and read whatever the server says.
+ * (its resources, its instructions, its views) are mcp-client's, and read whatever the server says.
  */
 export const markOf = (
   decoded: Option.Option<McpMetadata>,
@@ -69,6 +70,12 @@ export const markOf = (
           kind: "write",
           why: "its server does not mark it read-only (readOnlyHint)",
         };
+  }
+  if (mcp.views === true) {
+    return {
+      kind: "read-only",
+      why: "mcp-client hands out the server's views with it",
+    };
   }
   if (mcp.resource !== undefined || mcp.instructions !== undefined) {
     const what = mcp.resource === undefined ? "instructions" : "resources";

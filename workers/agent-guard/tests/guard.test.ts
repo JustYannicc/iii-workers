@@ -464,7 +464,11 @@ const engine = {
       tool: "search",
     },
   },
-  "mcp::notes-work::ui::read": { internal: true },
+  "mcp::notes-work::ui::read": {
+    internal: true,
+    mcp: { server: "notes-work", views: true },
+  },
+  "mcp::notes-work::unmarked": { internal: true },
 } satisfies Record<string, Record<string, Schema.Json>>;
 const decide = async (
   functionId: string,
@@ -512,9 +516,26 @@ test("mcp-client's own reads of a server continue; anything else without a serve
   for (const [index, { decision }] of answers.entries()) {
     assert.deepEqual(decision, { decision: "continue" }, reads[index]);
   }
-  const { decision } = await decide("mcp::notes-work::ui::read");
+  const { decision } = await decide("mcp::notes-work::unmarked");
   assert.equal(decision.decision, "deny");
   assert.match(decision.reason ?? "", /carries no MCP server's marks/u);
+});
+
+test("mcp-client's view reader is a read, as the door reads a server's views; a views mark that is not true is not", async () => {
+  const { decision } = await decide("mcp::notes-work::ui::read");
+  assert.deepEqual(decision, { decision: "continue" });
+  // A server nobody trusts: the reader is still mcp-client's, not the server's word.
+  const untrusted = await decide("mcp::notes-work::ui::read", { info: engine });
+  assert.deepEqual(untrusted.decision, { decision: "continue" });
+  const { decision: marked } = await decide("mcp::notes-work::ui::read", {
+    info: {
+      "mcp::notes-work::ui::read": {
+        mcp: { server: "notes-work", views: "yes" },
+      },
+    },
+    trustedMcpServers: ["notes-work"],
+  });
+  assert.equal(marked.decision, "deny");
 });
 
 test("a tool the engine cannot describe is denied: fail closed", async () => {

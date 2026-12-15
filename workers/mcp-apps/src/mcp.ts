@@ -3,7 +3,7 @@
 // without a restart; rpc.ts answers each JSON-RPC message.
 import { randomUUID } from "node:crypto";
 
-import { Config, Duration, Effect, Exit } from "effect";
+import { Clock, Config, Duration, Effect, Exit } from "effect";
 import {
   call,
   callerIs,
@@ -12,9 +12,10 @@ import {
   implement,
 } from "iii-effect";
 
+import { SESSION_PREFIX } from "./admit.ts";
+import type { Turn } from "./admit.ts";
 import { mcp } from "./contracts.ts";
 import { functionsList } from "./engine.ts";
-import { SESSION_PREFIX } from "./held.ts";
 import { offerOfServer, serverOf } from "./mcp-client.ts";
 import { isRecord, offerOf } from "./offer.ts";
 import { handle } from "./rpc.ts";
@@ -57,6 +58,9 @@ const originAllowed = (
 
 export const mcpLive = implement(mcp, (request) =>
   Effect.gen(function* door() {
+    // The request's one deadline starts when it arrives: every hook and call of it, in every
+    // message of a batch, shares it.
+    const arrived = yield* Clock.currentTimeMillis;
     const log = yield* EvlogLogger;
     const app = request.path_params.app ?? "";
     log.set({ door: { app } });
@@ -141,13 +145,12 @@ export const mcpLive = implement(mcp, (request) =>
         jsonrpc: "2.0",
       });
     }
-    // The door's own session for the hooks, one per request: approval-gate keys a held call on it.
-    const turn = {
+    // The door's own session for the hooks, one per request, and the request's deadline.
+    const turn: Turn = {
+      budget: Duration.seconds(current.callTimeoutSeconds),
+      deadline: arrived + current.callTimeoutSeconds * 1000,
+      hook: Duration.seconds(current.hookTimeoutSeconds),
       session: `${SESSION_PREFIX}${randomUUID()}`,
-      timeouts: {
-        call: Duration.seconds(current.callTimeoutSeconds),
-        hook: Duration.seconds(current.hookTimeoutSeconds),
-      },
     };
     const messages: readonly unknown[] = Array.isArray(body) ? body : [body];
     if (messages.length === 0) {
