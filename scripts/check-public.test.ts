@@ -15,6 +15,7 @@ import {
   INLINE_ALLOW,
   problems,
 } from "./public-patterns.ts";
+import type { Exception } from "./public-rule.ts";
 
 const j = (...parts: string[]) => parts.join("");
 
@@ -228,28 +229,73 @@ test("a marker allows a line of a file, never a line of a description or a commi
   );
 });
 
-test("a file's own words are taken out, and every rule reads the rest of the line", () => {
-  // Built, so this file holds no address for the check to find.
+test("a file's exceptions pass only as a rule's whole finding, and every rule reads on", () => {
+  // Built, so this file holds no address or name for the check to find.
   const own = ["amara", "acme.com"].join("@");
+  const longer = ["s", own].join("");
+  const longerDomain = [own, "au"].join(".");
   const other = ["ops", "acme.com"].join("@");
+  const internalName = ["api", "internal"].join(".");
+  const prodName = ["prod-api", "internal"].join(".");
   const host = `http://${["192", "168", "1", "20"].join(".")}:8080`;
   const lines = [
     `owner: "${own}",`,
     `owner: "${own}", backup: "${other}",`,
     `url: "${host}",`,
     "name: plover-box",
+    `owner: "${longer}",`,
+    `owner: "${longerDomain}",`,
+    `this.${internalName};`,
+    `host: "${prodName}"`,
+    `this.${internalName}; host: "${prodName}"`,
+    `owner: "${own}" ${own}`,
   ];
   const name =
     "packages/console-blocks/src/generated/dashboardblocks/forms.tsx";
   const extra = [denyRule("plover-box")];
-  const flaggedAt = (words: readonly string[]) =>
-    flaggedLines({ lines, name, own: words, text: false }, extra).map(
+  const flaggedAt = (exceptions: readonly Exception[]) =>
+    flaggedLines({ exceptions, lines, name, text: false }, extra).map(
       (flag) => flag.split(":")[1]
     );
-  assert.deepEqual(flaggedAt([]), ["1", "2", "3", "4"]);
-  // Its own address passes; another address beside it, a private address and the private list's
-  // word are still caught.
-  assert.deepEqual(flaggedAt([own]), ["2", "3", "4"]);
+  assert.deepEqual(flaggedAt([]), [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "10",
+  ]);
+  // Its own address and name pass; another address beside them, a longer address or name that
+  // holds them, a private address and the private list's word are still caught.
+  assert.deepEqual(
+    flaggedAt([
+      { why: "email address", word: own },
+      { why: "local network name", word: internalName },
+    ]),
+    ["2", "3", "4", "5", "6", "8", "9"]
+  );
+  // An exception is bound to its rule: the same word listed for another rule passes nothing.
+  assert.deepEqual(
+    flaggedAt([{ why: "local network name", word: own }]).includes("1"),
+    true
+  );
+  // A description or a commit message takes no exceptions.
+  assert.equal(
+    flaggedLines(
+      {
+        exceptions: [{ why: "email address", word: own }],
+        lines: [own],
+        name: "description",
+        text: true,
+      },
+      []
+    ).length,
+    1
+  );
 });
 
 const exempted = [denyRule("/\\bplover\\b/i !workers/birds/** !docs/birds.md")];

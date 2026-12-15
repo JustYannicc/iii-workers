@@ -135,6 +135,8 @@ const DISABLE =
   /oxlint-disable(?:-next-line|-line)?\s+(?<rules>[^\n]*?)(?:\s+--.*)?$/u;
 const HUNK =
   /^@@ -\d+(?:,(?<removed>\d+))? \+(?<start>\d+)(?:,(?<added>\d+))? @@/u;
+// A line inside a hunk: added, removed, context, or git's `\\ No newline` note.
+const HUNK_LINE = /^[+ \\-]/u;
 const BLESSABLE = ["landmines/", ...ADOPTABLE];
 
 /** The landmines and counted preset rules a line's `oxlint-disable` comment turns off. */
@@ -142,6 +144,36 @@ const blessedIn = (text: string): string[] =>
   (DISABLE.exec(text)?.groups?.rules ?? "")
     .split(/[\s,]+/u)
     .filter((rule) => BLESSABLE.some((prefix) => rule.startsWith(prefix)));
+
+/** A hunk's header: the first line it adds at, and how many lines it removes and adds. */
+const hunkAt = (text: string) => {
+  const groups = HUNK.exec(text)?.groups;
+  return groups === undefined
+    ? undefined
+    : {
+        added: Number(groups.added ?? 1),
+        removed: Number(groups.removed ?? 1),
+        start: Number(groups.start),
+      };
+};
+
+/** The file a diff's header line outside a hunk names: the next file's, or `file` still. */
+const fileFrom = (text: string, file: string): string => {
+  if (text.startsWith("+++ ")) {
+    return text.replace(/^\+\+\+ (?:b\/)?/u, "");
+  }
+  return text.startsWith("diff --git ") ? "" : file;
+};
+
+/** What an added line of `file` blesses: nothing in pinned upstream code, its authors'. */
+const blessingAt = (file: string, line: number, text: string): string[] => {
+  const blessed = isPinnedUpstream(file) ? [] : blessedIn(text);
+  return blessed.length === 0
+    ? []
+    : [
+        `${file}:${line}: a comment turns ${blessed.join(", ")} off here and not at the merge base. Fix the finding instead of turning the rule off.`,
+      ];
+};
 
 /**
  * Lines a diff adds that turn a landmines rule or a counted preset's rule off in place
@@ -154,36 +186,64 @@ export const addedDisables = (diff: string): string[] => {
   let file = "";
   let line = 0;
   // The lines left in the current hunk, by its header's counts: a line of code that reads as a
-  // header (`+++ b/…`) is still a line of the file it is in.
+  // header (`+++ b/…`) is still a line of the file it is in. A context line counts against both,
+  // and a line that is none of a hunk's kinds ends it, so a hunk never runs on into the next file.
   let removedLeft = 0;
   let addedLeft = 0;
   for (const text of diff.split("\n")) {
-    const inHunk = removedLeft > 0 || addedLeft > 0;
-    const hunk = inHunk ? null : HUNK.exec(text);
-    if (!inHunk && text.startsWith("+++ ")) {
-      file = text.replace(/^\+\+\+ (?:b\/)?/u, "");
-    } else if (hunk) {
-      line = Number(hunk.groups?.start) - 1;
-      removedLeft = Number(hunk.groups?.removed ?? 1);
-      addedLeft = Number(hunk.groups?.added ?? 1);
-    } else if (inHunk && text.startsWith("-")) {
-      removedLeft -= 1;
-    } else if (inHunk && text.startsWith("+")) {
-      addedLeft -= 1;
-      line += 1;
-      if (isPinnedUpstream(file)) {
-        continue;
-      }
-      const blessed = blessedIn(text);
-      if (blessed.length > 0) {
-        problems.push(
-          `${file}:${line}: a comment turns ${blessed.join(", ")} off here and not at the merge base. Fix the finding instead of turning the rule off.`
-        );
-      }
+    const inHunk = (removedLeft > 0 || addedLeft > 0) && HUNK_LINE.test(text);
+    if (!inHunk) {
+      const hunk = hunkAt(text);
+      removedLeft = hunk?.removed ?? 0;
+      addedLeft = hunk?.added ?? 0;
+      line = hunk ? hunk.start - 1 : line;
+      file = hunk ? file : fileFrom(text, file);
+      continue;
+    }
+    const [mark] = text;
+    const old = mark === " " || mark === "-";
+    const added = mark === " " || mark === "+";
+    removedLeft -= old ? 1 : 0;
+    addedLeft -= added ? 1 : 0;
+    line += added ? 1 : 0;
+    if (mark === "+") {
+      problems.push(...blessingAt(file, line, text));
     }
   }
   return problems;
 };
+
+/**
+ * The `git diff` arguments `addedDisables` reads, against `base`: no context lines and git's own
+ * plain output, whatever the local or global git configuration says, so no setting changes what
+ * it parses.
+ */
+export const diffArgs = (base: string): string[] => [
+  "-c",
+  "diff.interHunkContext=0",
+  "-c",
+  "diff.context=0",
+  "-c",
+  "diff.noprefix=false",
+  "-c",
+  "diff.mnemonicPrefix=false",
+  "-c",
+  "diff.suppressBlankEmpty=false",
+  "diff",
+  "--no-color",
+  "--no-ext-diff",
+  "--no-textconv",
+  "--no-relative",
+  "--src-prefix=a/",
+  "--dst-prefix=b/",
+  "--unified=0",
+  base,
+  "--",
+  "*.ts",
+  "*.tsx",
+  "*.mjs",
+  "*.js",
+];
 
 /** Everything the change from `base` to `head` does to bless a finding. */
 export const blessings = (
@@ -248,21 +308,11 @@ export const blessingsSince = (
         { config: read("oxlint.config.ts"), counts: read("lint-counts.json") }
       ),
       ...addedDisables(
-        spawnSync(
-          "git",
-          [
-            "diff",
-            "--no-color",
-            "--unified=0",
-            base,
-            "--",
-            "*.ts",
-            "*.tsx",
-            "*.mjs",
-            "*.js",
-          ],
-          { cwd: root, encoding: "utf-8", maxBuffer: 256 * 1024 * 1024 }
-        ).stdout
+        spawnSync("git", diffArgs(base), {
+          cwd: root,
+          encoding: "utf-8",
+          maxBuffer: 256 * 1024 * 1024,
+        }).stdout
       ),
     ],
   };
