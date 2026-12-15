@@ -110,8 +110,11 @@ const keptOf = (
         : []
     )
   );
-  if (body === null || body === undefined) {
-    return { body, content_type: null, headers, status };
+  // A refusal, an error or a redirect is its status and its counts: what it says is no field
+  // the worker declared, and the caller still learns when to ask again.
+  const answered = status >= 200 && status < 300;
+  if (body === null || body === undefined || !answered) {
+    return { body: null, content_type: null, headers, status };
   }
   if (asked.base64 || isText(body)) {
     return undefined;

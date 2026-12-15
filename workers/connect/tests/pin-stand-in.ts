@@ -37,6 +37,8 @@ export interface PinStandIn {
   readonly olderHeaders: Record<string, string>;
   /** What /api/resources and /api/v2/devices answer instead of their lists, when set. */
   olderBody: string | undefined;
+  /** The status /api/v2/note and /api/v2/devices answer with. */
+  olderStatus: number;
   /** Every request's method, path and the client and token headers it came with. */
   readonly seen: {
     readonly what: string;
@@ -76,7 +78,12 @@ export interface StandInItem {
 const servesItems = (
   stand: Pick<
     PinStandIn,
-    "accepted" | "items" | "olderBody" | "olderHeaders" | "olderOnly"
+    | "accepted"
+    | "items"
+    | "olderBody"
+    | "olderHeaders"
+    | "olderOnly"
+    | "olderStatus"
   >,
   request: IncomingMessage,
   url: URL,
@@ -112,7 +119,7 @@ const servesItems = (
   }
   // Whatever the test answers, as JSON, at a path a service may declare it keeps fields of.
   if (url.pathname === "/api/v2/note") {
-    response.writeHead(200, {
+    response.writeHead(stand.olderStatus, {
       "content-type": "application/json",
       ...stand.olderHeaders,
     });
@@ -121,7 +128,7 @@ const servesItems = (
   }
   // The same servers as JSON at another path, as plex.tv's devices list holds them.
   if (url.pathname === "/api/v2/devices") {
-    response.writeHead(200, {
+    response.writeHead(stand.olderStatus, {
       "content-type": "application/json",
       ...stand.olderHeaders,
     });
@@ -186,6 +193,7 @@ export const startPinStandIn = async (): Promise<PinStandIn> => {
     dropPolls: 0,
     items: [{ id: "rented", token: ITEM_TOKEN }],
     olderBody: undefined,
+    olderStatus: 200,
     olderHeaders: {},
     olderOnly: [],
     pollAs: undefined,

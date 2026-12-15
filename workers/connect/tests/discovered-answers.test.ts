@@ -860,3 +860,21 @@ test("Plex's own declaration copies out the servers and the account's id", async
     user: { uuid: "plex-person-1" },
   });
 });
+
+test("a refusal whose body is not what was declared comes back as its status and counts", async () => {
+  const { run, signIn, stand } = await signedIn();
+  stand.olderStatus = 429;
+  Object.assign(stand.olderHeaders, { "retry-after": "30" });
+  stand.olderBody = JSON.stringify({ errors: [{ message: ADDED_TOKEN }] });
+  const exit = await run(
+    Effect.gen(function* refused() {
+      yield* signIn;
+      return yield* devicesList;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  reachedNobody(exit, ADDED_TOKEN);
+  assert.equal(exit.value.status, 429);
+  assert.equal(exit.value.body, null);
+  assert.deepEqual(exit.value.headers, { "retry-after": "30" });
+});
