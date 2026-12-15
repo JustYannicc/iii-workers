@@ -364,17 +364,6 @@
     "concurrent_requests"
   ],
   "watching": ["finished_fraction", "merge_minutes", "service_timeout_seconds"],
-  "web-sessions": [
-    "keep_alive_hours",
-    "max_steps",
-    "most_download_megabytes",
-    "most_wait_ms",
-    "pace_ms",
-    "routes",
-    "routes.*.egress",
-    "routes.*.runs_on",
-    "sign_in_minutes"
-  ],
   "withings": [
     "backfillFrom",
     "nightsPerPull",

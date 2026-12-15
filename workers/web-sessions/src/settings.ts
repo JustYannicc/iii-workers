@@ -5,73 +5,122 @@ import { defineSettings } from "iii-effect";
 const Route = Schema.Struct({
   egress: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
+      title: "Exit route",
       description:
-        "A named egress route of iii's tailscale worker (home, say): tabs need its held SOCKS gate and loopback proxy; requests and files need its held HTTP gate and loopback proxy. Both need a proof whose expected_by is list or tailnet. Otherwise the route is refused, naming it, unless on_down is direct. The browser takes the route's proxy only when its operator listed it in allowed_proxies",
+        "Leave blank to connect directly from the server or name a verified Tailscale route whose proxy the browser must also allow for tabs.",
     })
   ),
   on_down: Schema.optionalKey(
     Schema.Literals(["fail", "direct"]).annotate({
       title: "When the route is unavailable",
       description:
-        "When the route is unavailable or its needed gate is not held, fail (the default) blocks tabs and requests while direct sends them from the engine.",
+        "If the route cannot be used or verified, fail blocks traffic by default and direct lets traffic leave from the server instead.",
     })
   ),
   runs_on: Schema.Literals(["engine", "device", "hosted"]).annotate({
+    title: "Browser location",
     description:
-      "Where the browser runs: engine (the browser worker on the engine's machine, the only one available today), device (a browser on the person's own device) or hosted (a hosted browser service)",
+      "Choose engine because device and hosted are unavailable and block every call using this route.",
   }),
 });
 
 export const settings = defineSettings({
-  description: "How web-sessions paces, waits and keeps sessions alive.",
+  description:
+    "Choose how accounts stay signed in and where browser traffic leaves the network.",
+  sections: [
+    {
+      title: "Sign-in and sessions",
+      fields: ["sign_in_minutes", "keep_alive_hours"],
+    },
+    { title: "Network routes", fields: ["routes"] },
+    {
+      title: "Request limits",
+      fields: [
+        "pace_ms",
+        "most_wait_ms",
+        "max_steps",
+        "most_download_megabytes",
+      ],
+    },
+  ],
+  operator: [
+    {
+      env: "WEB_SESSIONS_MANAGERS",
+      title: "Custom account managers",
+      description:
+        "The server chooses which workers may manage account sign-ins, with Connect as the default.",
+    },
+    {
+      env: "WEB_SESSIONS_SITE_OWNERS",
+      title: "Assigned site owners",
+      description:
+        "A site belongs to the worker with the same name unless the server assigns it to a different worker.",
+    },
+    {
+      env: "WEB_SESSIONS_ALLOW_LOOPBACK",
+      title: "Local test sites",
+      description:
+        "Only a server value of 1 allows connections to test sites on the same machine.",
+    },
+  ],
   schema: Schema.Struct({
     keep_alive_hours: Schema.Int.check(
       Schema.isBetween({ maximum: 168, minimum: 1 })
     )
       .annotate({
+        title: "Session check interval (hours)",
         description:
-          "How often every connected account is opened to check it is still signed in and to save its renewed session",
+          "Check accounts whose last check is older than this and renew their sign-in if possible.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(12))),
     max_steps: Schema.Int.check(Schema.isBetween({ maximum: 500, minimum: 1 }))
-      .annotate({ description: "The most steps one run may take" })
+      .annotate({
+        title: "Steps per run",
+        description:
+          "Reject a run before it starts if it asks for more than this many steps.",
+      })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
     most_download_megabytes: Schema.Int.check(
       Schema.isBetween({ maximum: 50, minimum: 1 })
     )
       .annotate({
+        title: "Maximum download size (MiB)",
         description:
-          "The largest file web-sessions::download hands on; every answer travels through the engine as one message",
+          "Refuse files larger than this so each download fits in a single message.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
     most_wait_ms: Schema.Int.check(
       Schema.isBetween({ maximum: 600_000, minimum: 0 })
     )
       .annotate({
+        title: "Maximum wait for a turn (milliseconds)",
         description:
-          "How long a call waits for its turn at a person's pace before failing with TooFast",
+          "Reject the request if the required delay for this account exceeds this limit.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(30_000))),
     pace_ms: Schema.Int.check(
       Schema.isBetween({ maximum: 60_000, minimum: 1000 })
     )
       .annotate({
+        title: "Minimum gap between requests (milliseconds)",
         description:
-          "The least time between two page loads or JSON calls for one account, on any site. A site may ask for more, never less; below one second is never taken, whatever is set",
+          "Space page loads and data requests apart for each account, allowing longer gaps when a site requires them.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(2000))),
     routes: Schema.Record(Schema.String, Route)
       .annotate({
+        title: "Site and account routes",
         description:
-          "Where traffic leaves, by site (linkedin) for all its accounts and signed-out calls, or by site/account (linkedin/personal) for one account, which wins over its site. A site not listed leaves from the engine",
+          "Use a site name for all its accounts or site/account to override it for one account, with unlisted sites connecting directly from the server.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
     sign_in_minutes: Schema.Int.check(
       Schema.isBetween({ maximum: 120, minimum: 1 })
     )
       .annotate({
+        title: "Sign-in time limit (minutes)",
         description:
-          "How long a person has to finish signing in in the browser tab",
+          "Allow this much time to sign in and press Continue in the browser.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(15))),
   }),
