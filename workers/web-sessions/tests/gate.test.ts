@@ -25,6 +25,7 @@ import {
   discover,
   discoveries,
   download,
+  forHost,
   json,
   listAccounts,
   register,
@@ -503,6 +504,7 @@ const sendsNothing = new Set([
   listAccounts.id,
   register.id,
   signOut.id,
+  forHost.id,
 ]);
 
 test("every function the worker registers is either one that reaches a site or one that sends nothing", () => {

@@ -19,9 +19,9 @@ import type { Saved } from "./store.ts";
  * Fails RouteUnavailable unless the account's route is the engine's own network. A refusal here
  * means the route changed after the function's own check; the call's wide event says so.
  */
-const routed = (site: Site, account: string) =>
+const routed = (site: Site, account: string, use: "tab" | "http") =>
   settings.get.pipe(
-    Effect.flatMap((s) => routeOf(site, account, s)),
+    Effect.flatMap((s) => routeOf(site, account, s, use)),
     Effect.tapError(() =>
       Effect.serviceOption(EvlogLogger).pipe(
         Effect.flatMap((found) =>
@@ -41,20 +41,28 @@ const routed = (site: Site, account: string) =>
  */
 export const tabRoute = (site: Site, account: string) =>
   Effect.gen(function* forTab() {
-    const leave = yield* routed(site, account);
+    const leave = yield* routed(site, account, "tab");
     if (leave.via === "engine") {
       return leave;
+    }
+    const { route, socks } = leave;
+    if (socks === undefined) {
+      return yield* new RouteUnavailable({
+        reason: "the route's SOCKS gate is not held by the tailscale worker",
+        route: `egress route ${route}`,
+        site: site.id,
+      });
     }
     const browser = yield* Browser;
     if (!(yield* browser.takesProxy.pipe(Effect.orElseSucceed(() => false)))) {
       return yield* new RouteUnavailable({
         reason:
           "iii's browser here takes no proxy per tab, so the tab would leave from the engine; nothing was opened",
-        route: `egress route ${leave.route}`,
+        route: `egress route ${route}`,
         site: site.id,
       });
     }
-    return leave;
+    return { route, socks, via: "route" as const };
   });
 
 /** A private tab for the account, once its route allows one: through the route's proxy when it has one. */
@@ -73,7 +81,7 @@ export const openTab = (
 
 /** The HTTP proxy a request leaves through, or RouteUnavailable when the account's route has none. */
 const httpProxyOf = (site: Site, account: string) =>
-  routed(site, account).pipe(
+  routed(site, account, "http").pipe(
     Effect.flatMap((leave) => {
       if (leave.via === "engine") {
         return Effect.succeed(undefined);

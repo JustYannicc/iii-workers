@@ -24,6 +24,7 @@ import { freshNonce } from "../src/approval.ts";
 import { downloadLive, jsonLive } from "../src/calls.ts";
 import type { Step } from "../src/contracts.ts";
 import { discoverLive, discoveriesLive } from "../src/discovery.ts";
+import { forHostLive } from "../src/egress.ts";
 import { registerLive, runLive } from "../src/functions.ts";
 import { Operator } from "../src/owners.ts";
 import { paceWith } from "../src/pace.ts";
@@ -121,7 +122,7 @@ export const SHOP = "stand-in-shop";
 
 export const harness = (
   options: {
-    readonly vault?: Readonly<Record<string, string>>;
+    readonly vault?: Readonly<Record<string, string>> | Map<string, string>;
     readonly settings?: Partial<Settings>;
     /** Told of every call the worker makes to another worker, before it is answered. */
     readonly onCall?: (request: Intercepted) => void;
@@ -136,7 +137,10 @@ export const harness = (
   const browser = fakeBrowser();
   const sessions = memorySessions();
   const events: WideEvent[] = [];
-  const vault = new Map(Object.entries(options.vault ?? {}));
+  const vault =
+    options.vault instanceof Map
+      ? options.vault
+      : new Map(Object.entries(options.vault ?? {}));
   const held = heldSettings({ ...defaults, ...options.settings });
   const secrets = fakeSecrets(vault);
   const worker = serve(
@@ -153,6 +157,7 @@ export const harness = (
     changedLive,
     discoverLive,
     discoveriesLive,
+    forHostLive,
     implement(sweepNow, () => sweepDue.pipe(Effect.orDie))
   ).pipe(
     Layer.merge(options.functions ?? Layer.empty),

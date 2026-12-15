@@ -1,8 +1,8 @@
 # Agent permissions for the web-sessions worker. First match wins; no match needs approval.
 #
-# Agents act on a website through its service worker's functions, never through these: every
-# function here acts on a site as a person's account, signs one in or forgets it, or reads what a
-# person's browsing called. A person connects and forgets accounts on Connect's page.
+# Agents act through a service worker's functions, never through these. Site functions act as a
+# person's account, account functions manage sign-ins, and the host route answer is for browser.
+# A person connects and forgets accounts on Connect's page.
 #
 # No process loads this file at runtime. What holds is agent-guard, whose default deny list has
 # `web-sessions::*`, and web-sessions' own check that a call comes from the worker that
@@ -26,3 +26,5 @@ rules:
   - "!web-sessions::accounts::forget"
   - "!web-sessions::discover"
   - "!web-sessions::discoveries::get"
+  # The browser's filtering proxy asks before it dials a new host.
+  - "!web-sessions::routes::for-host"

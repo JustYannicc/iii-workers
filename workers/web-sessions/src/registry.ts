@@ -37,6 +37,21 @@ const secretDelete = defineFunction({
   output: Schema.Struct({ deleted: Schema.Boolean }),
 });
 
+const listSecrets = defineFunction({
+  description: "List secret metadata, never values.",
+  id: "secrets::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    secrets: Schema.Array(
+      Schema.Struct({
+        consumers: Schema.Array(Schema.String),
+        name: Schema.String,
+      })
+    ),
+  }),
+  readOnly: true,
+});
+
 const unavailable = (site: string) => (failure: { readonly message: string }) =>
   new SiteUnavailable({
     reason: `iii's secrets worker: ${failure.message}`,
@@ -96,6 +111,30 @@ const EntryJson = Schema.fromJsonString(Entry);
 
 /** A site's description and owner as kept, with the raw value a replacement expects. */
 export const siteEntry = (id: string) => read(`${SITES}.${id}`, EntryJson, id);
+
+/** The registered sites, from their secret names, with no secret values read or returned. */
+export const siteEntries = (site: string) =>
+  call(listSecrets, {}).pipe(
+    Effect.map(({ secrets }) => {
+      const prefix = `${SITES}.`;
+      return [
+        ...new Set(
+          secrets.flatMap(({ name }) =>
+            name.startsWith(prefix) && name.length > prefix.length
+              ? [name.slice(prefix.length)]
+              : []
+          )
+        ),
+      ];
+    }),
+    Effect.mapError(unavailable(site)),
+    Effect.flatMap((ids) => Effect.all(ids.map(siteEntry))),
+    Effect.map((entries) =>
+      entries.flatMap((entry) =>
+        Option.isSome(entry) ? [entry.value.value] : []
+      )
+    )
+  );
 
 /** Writes a site's entry if it still holds `expected` (null: only if there is none). */
 export const putSite = (expected: string | null, entry: Entry) =>
