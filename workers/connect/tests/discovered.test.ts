@@ -29,6 +29,9 @@ import { defaults, settings } from "../src/settings.ts";
 const OWN = "a".repeat(32);
 const OTHER = "b".repeat(32);
 
+/** A request at another path than the list's, as a worker sends it. */
+const AT_OTHER_PATH = { base64: false, path: "/other" } as const;
+
 const PLEX: Discovered = {
   bounds: {
     address_group: 1,
@@ -45,6 +48,12 @@ const PLEX: Discovered = {
   token: "/accessToken",
   uri: "/uri",
   uris: "/connections",
+  answers: [
+    {
+      keeps: { fields: { clientIdentifier: "string", note: "string" } },
+      path: "/other",
+    },
+  ],
 };
 
 const service: Service = {
@@ -741,9 +750,11 @@ test("once cache_seconds have passed, the list is read before the request, so it
       sent.push(exchanges.length);
       const tokens = blank.map((each) => Redacted.value(each));
       return {
-        body: tokens.includes("token-of-new-long-enough")
-          ? "[withheld]"
-          : "the new server's key, unblanked",
+        body: {
+          note: tokens.includes("token-of-new-long-enough")
+            ? "[withheld]"
+            : "the new server's key, unblanked",
+        },
         content_type: "text/plain",
         headers: {},
         status: 200,
@@ -751,13 +762,19 @@ test("once cache_seconds have passed, the list is read before the request, so it
     });
   const exit = await run(() =>
     Effect.gen(function* stale() {
-      yield* answeredWithItems(service, PLEX, RECORD, false, answer);
+      yield* answeredWithItems(service, PLEX, RECORD, AT_OTHER_PATH, answer);
       yield* TestClock.adjust(`${PLEX.cache_seconds} seconds`);
-      return yield* answeredWithItems(service, PLEX, RECORD, false, answer);
+      return yield* answeredWithItems(
+        service,
+        PLEX,
+        RECORD,
+        AT_OTHER_PATH,
+        answer
+      );
     }).pipe(Effect.provideService(EvlogLogger, createLogger()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.equal(exit.value.body, "[withheld]");
+  assert.deepEqual(exit.value.body, { note: "[withheld]" });
   // The second request was sent only after the list was read again.
   assert.equal(exchanges.filter(({ url }) => url === LISTING).length, 2);
   assert.deepEqual(sent, [1, 2]);
@@ -777,7 +794,7 @@ test("an answer that keeps naming what the list does not hold costs one read of 
     Response.json([server("rented", false, [address("93.184.216.7")])])
   );
   const ask = Effect.exit(
-    answeredWithItems(service, PLEX, RECORD, false, answersUnlisted)
+    answeredWithItems(service, PLEX, RECORD, AT_OTHER_PATH, answersUnlisted)
   );
   const exit = await run(() =>
     Effect.gen(function* keepsAsking() {
@@ -802,9 +819,13 @@ test("a read of the list that fails after the request went out says the request 
       : new Response("busy", { status: 503 });
   });
   const exit = await run(() =>
-    answeredWithItems(service, PLEX, RECORD, false, answersUnlisted).pipe(
-      Effect.provideService(EvlogLogger, createLogger())
-    )
+    answeredWithItems(
+      service,
+      PLEX,
+      RECORD,
+      AT_OTHER_PATH,
+      answersUnlisted
+    ).pipe(Effect.provideService(EvlogLogger, createLogger()))
   );
   assert.ok(Exit.isFailure(exit));
   assert.match(String(exit), /The request was sent; do not repeat a write/u);
