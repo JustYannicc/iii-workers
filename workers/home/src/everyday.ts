@@ -5,51 +5,93 @@
 // the `sensitive.everyday` setting.
 import { Schema } from "effect";
 
+const valueType = <T extends string>(kind: T) =>
+  Schema.Literal(kind).annotate({
+    title: "Value type",
+    description:
+      "This type determines which values the action accepts without asking.",
+  });
+
 /** What one data key may hold. */
 export const Allowed = Schema.Union([
   Schema.Struct({
-    kind: Schema.Literal("range"),
-    max: Schema.Finite,
-    min: Schema.Finite,
+    kind: valueType("range"),
+    max: Schema.Finite.annotate({
+      title: "Maximum value",
+      description: "Ask before allowing a number above this limit.",
+    }),
+    min: Schema.Finite.annotate({
+      title: "Minimum value",
+      description: "Ask before allowing a number below this limit.",
+    }),
   }).annotate({ description: "A number from min to max." }),
   Schema.Struct({
-    kind: Schema.Literal("oneOf"),
-    values: Schema.Array(Schema.Union([Schema.String, Schema.Finite])),
+    kind: valueType("oneOf"),
+    values: Schema.Array(Schema.Union([Schema.String, Schema.Finite])).annotate(
+      {
+        title: "Allowed values",
+        description: "Ask before allowing any value outside this list.",
+      }
+    ),
   }).annotate({ description: "Exactly one of these values." }),
-  Schema.Struct({ kind: Schema.Literal("flag") }).annotate({
+  Schema.Struct({
+    kind: valueType("flag"),
+  }).annotate({
     description: "true or false.",
   }),
-  Schema.Struct({ kind: Schema.Literal("text") }).annotate({
+  Schema.Struct({
+    kind: valueType("text"),
+  }).annotate({
     description:
       "Plain text of up to 255 characters: no template, no entity id.",
   }),
-  Schema.Struct({ kind: Schema.Literal("texts") }).annotate({
+  Schema.Struct({
+    kind: valueType("texts"),
+  }).annotate({
     description: "A list of plain texts, such as area ids.",
   }),
   Schema.Struct({
-    kind: Schema.Literal("numbers"),
-    max: Schema.Finite,
-    min: Schema.Finite,
-    most: Schema.Int,
+    kind: valueType("numbers"),
+    max: Schema.Finite.annotate({
+      title: "Maximum value",
+      description: "Ask before allowing a number above this limit.",
+    }),
+    min: Schema.Finite.annotate({
+      title: "Minimum value",
+      description: "Ask before allowing a number below this limit.",
+    }),
+    most: Schema.Int.annotate({
+      title: "Maximum list length",
+      description: "Ask before allowing more numbers than this.",
+    }),
   }).annotate({
     description:
       "A list of at most `most` numbers, each from min to max (a colour).",
   }),
   Schema.Struct({
-    kind: Schema.Literal("setpoint"),
-    of: Schema.Literals(["heating", "hotWater"]),
+    kind: valueType("setpoint"),
+    of: Schema.Literals(["heating", "hotWater"]).annotate({
+      title: "Temperature range",
+      description: "Apply the limits for heating or hot water.",
+    }),
   }).annotate({
     description:
       "A temperature within the `setpoint` setting's range for heating or hot water, read in the unit each entity reports.",
   }),
   Schema.Struct({
-    kind: Schema.Literal("media"),
-    patterns: Schema.Array(Schema.String),
+    kind: valueType("media"),
+    patterns: Schema.Array(Schema.String).annotate({
+      title: "Allowed media",
+      description:
+        "Allow matching media IDs without asking when the other checks pass.",
+    }),
   }).annotate({
     description:
       "A media id matching one of these patterns (`*` for any run of characters): a library item or a station, never an address or synthesised speech.",
   }),
-  Schema.Struct({ kind: Schema.Literal("targets") }).annotate({
+  Schema.Struct({
+    kind: valueType("targets"),
+  }).annotate({
     description: "A list of entity ids the call's target names too.",
   }),
 ]);
@@ -59,14 +101,15 @@ export type Allowed = typeof Allowed.Type;
 export const Only = Schema.Struct({
   deviceClasses: Schema.optionalKey(
     Schema.Array(Schema.String).annotate({
+      title: "Allowed device types",
       description:
-        "Only entities whose device class is one of these: an entity with none, or another, needs a person.",
+        "Ask before acting on a device with an unlisted or missing device type.",
     })
   ),
   trusted: Schema.optionalKey(
     Schema.Boolean.annotate({
-      description:
-        "Only entities the `trusted` setting names, by entity id or area id.",
+      title: "Require a trusted device",
+      description: "Apply this rule only to devices on the trusted list.",
     })
   ),
 });
@@ -74,12 +117,20 @@ export type Only = typeof Only.Type;
 
 export const Everyday = Schema.Struct({
   action: Schema.String.annotate({
-    description: "The action, as kind.verb, with * for any run of characters.",
+    title: "Action pattern",
+    description: "Match an action by name, using * for any text.",
   }),
   data: Schema.Record(Schema.String, Allowed).annotate({
-    description: "The data keys it may carry, and what each may hold.",
+    title: "Allowed inputs",
+    description: "Choose which inputs this action may use without asking.",
   }),
-  only: Schema.optionalKey(Only),
+  only: Schema.optionalKey(
+    Only.annotate({
+      title: "Device restrictions",
+      description:
+        "Apply this rule only to devices that meet these conditions.",
+    })
+  ),
 });
 export type Everyday = typeof Everyday.Type;
 

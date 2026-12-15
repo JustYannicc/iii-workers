@@ -8,32 +8,52 @@ import { EVERYDAY, Everyday } from "./everyday.ts";
 const withDefault = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
   schema.pipe(Schema.withDecodingDefaultKey(Effect.succeed(value)));
 
-const Patterns = (description: string) =>
-  Schema.Array(Schema.String).annotate({ description });
+const Patterns = (title: string, description: string) =>
+  Schema.Array(Schema.String).annotate({ title, description });
+
+const temperatures = (title: string) =>
+  Schema.Struct({
+    min: Schema.Finite.annotate({
+      title: "Minimum (°C)",
+      description: "Ask before setting a temperature below this value.",
+    }),
+    max: Schema.Finite.annotate({
+      title: "Maximum (°C)",
+      description: "Ask before setting a temperature above this value.",
+    }),
+  }).annotate({
+    title,
+    description:
+      "Choose the range that can be set without asking when all other checks pass.",
+  });
 
 export const Sensitive = Schema.Struct({
   everyday: withDefault(
     Schema.Array(Everyday).annotate({
+      title: "Everyday actions",
       description:
-        "The actions that run without asking, each with the data keys it may carry and what each may hold. Any other action, any other key, any value outside needs a person; the rules below still apply to these.",
+        "Only listed actions with allowed inputs can run without asking, and the other approval rules still apply.",
     }),
     EVERYDAY
   ),
   trusted: withDefault(
     Patterns(
-      "What runs actions of its author's choosing (scripts, automations, template entities, scenes a backend cannot see into), and the switches and remotes, that an agent may run without asking, by entity id (or, for switches and remotes, area id) with * for any run of characters. Others need a person. Trust never reaches what the floor in code guards."
+      "Trusted devices and automations",
+      "List the entities you trust to run without asking, using * for any text or an area ID for switches and remotes, subject to built-in restrictions."
     ),
     []
   ),
   actions: withDefault(
     Patterns(
-      "Actions that could do harm even when everyday names them, as kind.verb with * for any run of characters. Added to the floor in code (src/floor.ts), which no setting lowers."
+      "Always ask for these actions",
+      "Require approval for matching actions in addition to the built-in checks, using * for any text."
     ),
     []
   ),
   away: withDefault(
     Patterns(
-      "Actions that could do harm only when nobody is home (no person.* is home)."
+      "Ask when nobody is home",
+      "Require approval for matching actions when no person is reported home."
     ),
     [
       "vacuum.start",
@@ -45,23 +65,26 @@ export const Sensitive = Schema.Struct({
   ),
   entities: withDefault(
     Patterns(
-      "Entities any action on which could do harm, with * for any run of characters. Added to the floor in code (src/floor.ts), which no setting lowers."
+      "Always ask for these entities",
+      "Require approval for every action on a matching entity, using * for any text."
     ),
     []
   ),
   setpoint: withDefault(
     Schema.Struct({
-      heating: Schema.Struct({ max: Schema.Finite, min: Schema.Finite }),
-      hotWater: Schema.Struct({ max: Schema.Finite, min: Schema.Finite }),
+      heating: temperatures("Heating"),
+      hotWater: temperatures("Hot water"),
     }).annotate({
+      title: "Temperature ranges",
       description:
-        "The setpoints that run without asking, in °C: heating (climate) and hot water (water_heater). A setpoint is read in the unit its entity reports and converted; one whose entity reports no unit, or outside the range, needs a person.",
+        "Ask for approval if the device reports no temperature unit or the requested temperature falls outside the range after conversion.",
     }),
     { heating: { max: 30, min: 5 }, hotWater: { max: 60, min: 40 } }
   ),
   deviceClasses: withDefault(
     Patterns(
-      "Kinds of entity any action on which could do harm, as kind.device_class, such as cover.garage. Added to the floor in code (src/floor.ts), which no setting lowers."
+      "Always ask for these device types",
+      "Require approval for devices matching a type such as cover.garage, using * for any text."
     ),
     []
   ),
@@ -70,37 +93,80 @@ export const Sensitive = Schema.Struct({
 export const Appliances = Schema.Struct({
   finish: withDefault(
     Patterns(
-      "Entity ids or keys of a timestamp sensor saying when a programme ends."
+      "Program end time",
+      "Match the names or IDs of sensors that report when a program will finish."
     ),
     ["*finish*", "*end_time*", "*programme_end*", "*program_end*"]
   ),
-  phase: withDefault(Patterns("Keys of a programme's phase."), [
-    "*phase*",
-    "*step*",
-  ]),
-  program: withDefault(Patterns("Keys of the running programme."), [
-    "*program*",
-    "*programme*",
-  ]),
+  phase: withDefault(
+    Patterns(
+      "Program stage",
+      "Match the names that identify the current stage of an appliance program."
+    ),
+    ["*phase*", "*step*"]
+  ),
+  program: withDefault(
+    Patterns(
+      "Program name",
+      "Match the names that identify which program is running."
+    ),
+    ["*program*", "*programme*"]
+  ),
   remaining: withDefault(
-    Patterns("Keys of a duration sensor saying how long a programme has left."),
+    Patterns(
+      "Time remaining",
+      "Match the names of sensors that report how long a program has left."
+    ),
     ["*remaining*", "*time_left*"]
   ),
-  status: withDefault(Patterns("Keys of an appliance's status."), [
-    "*status*",
-    "*operation_state*",
-    "*state*",
-  ]),
+  status: withDefault(
+    Patterns(
+      "Appliance status",
+      "Match the names that report the current state of an appliance."
+    ),
+    ["*status*", "*operation_state*", "*state*"]
+  ),
 });
 
 export const settings = defineSettings({
   description:
-    "Which actions run without asking and which need a person, which changes home::on-change raises, how long a backend may take, and accepted picture size and lifetime.",
+    "Choose when to ask before controlling devices and which changes to report.",
+  sections: [
+    { title: "Approval", fields: ["quoteMinutes", "sensitive"] },
+    {
+      title: "Changes and appliances",
+      fields: ["attributeChanges", "ignore", "appliances"],
+    },
+    { title: "History and images", fields: ["historyHours", "pictures"] },
+    { title: "Limits and timeouts", fields: ["readLimit", "timeoutSeconds"] },
+  ],
+  operator: [
+    {
+      env: "HOME_BACKENDS",
+      title: "Connected home services",
+      description:
+        "The server chooses which services can receive device requests, and no devices are available without one.",
+    },
+    {
+      env: "HOME_PICTURES_BUCKET",
+      title: "Custom image storage",
+      description:
+        "The server chooses where to store pictures from your devices.",
+    },
+  ],
   schema: Schema.Struct({
-    appliances: withDefault(Appliances, {}),
+    appliances: withDefault(
+      Appliances.annotate({
+        title: "Appliance sensors",
+        description:
+          "Choose how to recognize appliance programs and their progress from sensor names.",
+      }),
+      {}
+    ),
     attributeChanges: withDefault(
       Patterns(
-        "Kinds whose attribute-only changes (a light dimmed, a new song) home::on-change raises; others raise only when the state itself changes."
+        "Detailed changes",
+        "Report changes such as brightness or track name for these device types even when their main state stays the same."
       ),
       [
         "light",
@@ -117,22 +183,29 @@ export const settings = defineSettings({
       Schema.Int.check(
         Schema.isBetween({ maximum: 1440, minimum: 1 })
       ).annotate({
+        title: "Approval time limit (minutes)",
         description:
-          "How long a quote from home::actions::ask stays usable for a person to allow.",
+          "An action request expires if you do not approve it within this time.",
       }),
       15
     ),
     pictures: withDefault(
       Schema.Struct({
         maxBytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
-          description: "The largest picture size accepted, in bytes.",
+          title: "Maximum image size (bytes)",
+          description: "Reject images larger than this limit.",
         }),
         minutes: Schema.Int.check(
           Schema.isBetween({ maximum: 60, minimum: 1 })
         ).annotate({
+          title: "Image lifetime (minutes)",
           description:
-            "How long home::image::link can open a picture, and how long before stored pictures are swept.",
+            "Limit how long an image link works and when stored pictures are due for removal.",
         }),
+      }).annotate({
+        title: "Images",
+        description:
+          "Choose how large a picture may be and how long it stays available.",
       }),
       { maxBytes: 10 * 1024 * 1024, minutes: 10 }
     ),
@@ -140,30 +213,43 @@ export const settings = defineSettings({
       Schema.Int.check(
         Schema.isBetween({ maximum: 8760, minimum: 1 })
       ).annotate({
-        description: "How far back home::history reads when not told.",
+        title: "Default history (hours)",
+        description:
+          "Choose how far back to look when a history request omits the time range.",
       }),
       24
     ),
     ignore: withDefault(
       Patterns(
-        "Entities home::on-change never raises, with * for any run of characters."
+        "Ignore changes",
+        "Skip change notifications for matching entities, using * for any text."
       ),
       ["sun.*", "update.*", "sensor.*_last_seen", "sensor.*_rssi"]
     ),
-    sensitive: withDefault(Sensitive, {}),
+    sensitive: withDefault(
+      Sensitive.annotate({
+        title: "Actions that need approval",
+        description:
+          "Choose when to ask before acting, while keeping the built-in safety checks in force.",
+      }),
+      {}
+    ),
     readLimit: withDefault(
       Schema.Int.check(
         Schema.isBetween({ maximum: 500_000, minimum: 100 })
       ).annotate({
+        title: "Maximum records per source",
         description:
-          "Most states, devices, areas or actions the layer reads from one backend to answer a list. A backend such as Home Assistant answers its states whole, so a page is cut from everything read; past this the backend is listed under problems instead.",
+          "Report a problem for a source that returns more states, devices, areas or actions than this in a list.",
       }),
       20_000
     ),
     timeoutSeconds: withDefault(
       Schema.Int.check(Schema.isBetween({ maximum: 120, minimum: 1 })).annotate(
         {
-          description: "How long the layer waits for a backend to answer.",
+          title: "Source timeout (seconds)",
+          description:
+            "Stop waiting for a connected home service after this long.",
         }
       ),
       10
