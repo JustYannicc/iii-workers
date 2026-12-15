@@ -62,6 +62,18 @@ const Results = Schema.Record(Schema.String, Schema.Json).annotate({
   description: "Each read or json step's result, under its `as`",
 });
 
+/** The origin a run acts on: its home, where its pages and paths go. */
+const RunOrigin = Schema.String.annotate({
+  description:
+    "Which of the site's origins the run acts on: its pages, go steps and endpoints without a host of their own go there. Exactly one of the site's origins, else NotAllowed with nothing sent; its first when left out. An approved write runs only on the origin it was approved for",
+});
+
+/** The origin a JSON call or a download acts on, or the host of the endpoint it means. */
+const CallOrigin = Schema.String.annotate({
+  description:
+    "Which of the site's origins the call acts on, as a run's origin: endpoints without a host of their own go there. Also the endpoint's host when two of the site's hosts declare the same path (an API host the site lists in apis). Its first origin when left out; any other host is refused with nothing sent",
+});
+
 export const run = defineFunction({
   description:
     "Runs steps on a website's own pages, signed in as an account, and returns what they read. Its effect is read from its steps: one that clicks, types or calls a non-GET endpoint is a write, refused under intent read, and must show a preview before it acts. web-sessions cannot know a person approved anything: the calling service worker builds intent.approved with its kit's approvedWrite from the facts the person approved, its own arguments, and succeeds only on a person's recorded allow for exactly those, used once. A failure after the step marked commits is MaybeDone: read the site back before trying again. For service workers, not agents: an agent calls the service worker's function.",
@@ -78,6 +90,7 @@ export const run = defineFunction({
     account: Schema.optionalKey(AccountName),
     guest: Schema.optionalKey(Guest),
     intent: Intent,
+    origin: Schema.optionalKey(RunOrigin),
     require_egress: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:
@@ -122,12 +135,7 @@ export const json = defineFunction({
       })
     ),
     method: Method,
-    origin: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "The endpoint's host, when two of the site's hosts declare the same path",
-      })
-    ),
+    origin: Schema.optionalKey(CallOrigin),
     path: Path,
     query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     require_egress: Schema.optionalKey(
@@ -192,7 +200,7 @@ export const download = defineFunction({
     account: Schema.optionalKey(AccountName),
     guest: Schema.optionalKey(Guest),
     headers: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-    origin: Schema.optionalKey(Schema.String),
+    origin: Schema.optionalKey(CallOrigin),
     path: Path,
     query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     require_egress: Schema.optionalKey(

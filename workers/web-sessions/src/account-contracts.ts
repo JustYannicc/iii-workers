@@ -38,8 +38,36 @@ export const listAccounts = defineFunction({
   guard: { facts: () => ({ effect: "read" }) },
   id: "web-sessions::accounts::list",
   input: Schema.Struct({ site: Schema.optionalKey(SiteId) }),
-  output: Schema.Struct({ accounts: Schema.Array(AccountState) }),
+  output: Schema.Struct({
+    accounts: Schema.Array(AccountState),
+    sites: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          origins: Schema.Array(Schema.String).annotate({
+            description:
+              "Where the site lives: a sign-in may name any of these as its origin",
+          }),
+          sign_in_at: Schema.optionalKey(
+            Schema.Record(Schema.String, Schema.String).annotate({
+              description:
+                "Which origin signs in on which provider, for a site whose origins sign in on their own (one store per country); each is signed in separately",
+            })
+          ),
+          site: Schema.String,
+        })
+      ).annotate({
+        description:
+          "Each site listed (the accounts' sites, and the one asked for), with its origins; absent from a web-sessions older than origins",
+      })
+    ),
+  }),
   readOnly: true,
+});
+
+/** An origin a call acts on, from the site's description; its first when left out. */
+const CallOrigin = Schema.String.annotate({
+  description:
+    "Which of the site's origins to sign in on (its sign-in page, on that origin's provider where the site names one); exactly one of the site's origins, its first when left out",
 });
 
 /**
@@ -78,6 +106,7 @@ export const signIn = defineFunction({
   input: Schema.Struct({
     account: AccountName,
     login: Schema.optionalKey(Login),
+    origin: Schema.optionalKey(CallOrigin),
     site: SiteId,
   }),
   output: Schema.Struct({
@@ -131,6 +160,7 @@ export const canSignIn = defineFunction({
   id: "web-sessions::accounts::can-sign-in",
   input: Schema.Struct({
     account: Schema.optionalKey(AccountName),
+    origin: Schema.optionalKey(CallOrigin),
     site: SiteId,
   }),
   output: Schema.Struct({

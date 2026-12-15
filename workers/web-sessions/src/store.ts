@@ -26,6 +26,12 @@ export const Saved = Schema.Struct({
    */
   hosts: Schema.optionalKey(Schema.Array(Schema.String)),
   saved_at: Schema.String,
+  /**
+   * The origins a sign-in finished on, for a site whose origins sign in on their own
+   * (`sign_in_at`): a call on another is refused before any page. A session saved before this was
+   * kept was signed in on the site's first origin.
+   */
+  signed_in_on: Schema.optionalKey(Schema.Array(Schema.String)),
   storage: Schema.Record(
     Schema.String,
     Schema.Record(Schema.String, Schema.String)

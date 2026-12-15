@@ -69,7 +69,9 @@ export const withRenewal = <A, E, R>(
 ) => {
   const fromVault = (failure: unknown) =>
     isSignedOut(failure) && rec.login !== undefined;
-  const key = (kind: string) => `${site.id}/${rec.account}/${kind}`;
+  // Per origin too: a renewal on one store's origin is no renewal of another's.
+  const key = (kind: string) =>
+    `${site.id}/${rec.account}/${site.origins[0]}/${kind}`;
   const viaVault = () =>
     shared(key("vault"), renew(site, rec, turn)).pipe(Effect.flatMap(work));
   // A call that started on a session another call has since renewed tries the newer one once

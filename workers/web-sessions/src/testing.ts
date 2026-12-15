@@ -28,6 +28,7 @@ import { CONTRACT, register } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
 import { discoverLive, discoveriesLive } from "./discovery.ts";
 import { registerLive, runLive } from "./functions.ts";
+import { OriginAlias } from "./origin.ts";
 import { Operator } from "./owners.ts";
 import { Pace } from "./pace.ts";
 import { saveAccount } from "./records.ts";
@@ -65,6 +66,11 @@ export interface Options {
   readonly functions?: Layer.Layer<never, never, IIIWorker>;
   /** web-sessions' settings, over its defaults. */
   readonly settings?: Partial<Settings>;
+  /**
+   * What the person does in a sign-in tab (`web-sessions::accounts::sign-in` without a login):
+   * whether they press Continue. They never do unless this says so.
+   */
+  readonly person?: () => Promise<boolean>;
   /**
    * Sites pinned to a worker of another name, by site id, as `WEB_SESSIONS_SITE_OWNERS` pins them
    * on an engine: for a service worker serving several sites, or named otherwise than its site.
@@ -114,6 +120,14 @@ const served = (site: Site, at: (origin: string) => string): Site => {
   if (site.apis !== undefined) {
     moved.apis = site.apis.map(api);
   }
+  if (site.sign_in_at !== undefined) {
+    moved.sign_in_at = Object.fromEntries(
+      Object.entries(site.sign_in_at).map(([home, provider]) => [
+        at(home),
+        at(provider),
+      ])
+    );
+  }
   return moved;
 };
 
@@ -149,7 +163,13 @@ export const withWebSessions = async (
       return await fetch(url, init);
     },
   });
+  if (options.person !== undefined) {
+    const { person } = options;
+    browser.person = async () => await person();
+  }
   const sessions = memorySessions();
+  // A call names the description's origins; web-sessions knows them by the addresses serving them.
+  const alias = (origin: string) => scripted.addressOf.get(origin) ?? origin;
   const state = memoryState();
   const vault = new Map<string, string>();
   const functions = serve(
@@ -179,6 +199,7 @@ export const withWebSessions = async (
         }),
         // The site is served on this machine.
         Layer.succeed(LoopbackAllowed)(true),
+        Layer.succeed(OriginAlias)(alias),
         settings.of({ ...defaults, ...options.settings })
       )
     )
@@ -233,29 +254,46 @@ export const withWebSessions = async (
     await scripted.close();
   };
 
-  /** Signs `account` in, as connect leaves an account a person signed in. */
-  const connect = async (account: string) => {
+  /**
+   * Signs `account` in, as connect leaves an account a person signed in. For a site whose origins
+   * sign in on their own (`sign_in_at`), `origins` are those it is signed in on; its first unless
+   * given.
+   */
+  const connect = async (
+    account: string,
+    signed: { readonly origins?: readonly string[] } = {}
+  ) => {
     signedOut.delete(account);
+    const key = `${site.id}/${account}`;
     const done = await run(
       Effect.gen(function* signedIn() {
         const at = new Date(yield* Clock.currentTimeMillis).toISOString();
-        yield* sessions.kept.has(`${site.id}/${account}`)
-          ? Effect.void
-          : Effect.sync(() => {
-              sessions.kept.set(`${site.id}/${account}`, {
-                cookies: [
-                  {
-                    domain: "127.0.0.1",
-                    name: SESSION_COOKIE,
-                    path: "/",
-                    value: account,
-                  },
-                ],
-                hosts: [...hostsOf(onThisMachine)],
-                saved_at: at,
-                storage: {},
-              });
-            });
+        const on =
+          signed.origins === undefined
+            ? {}
+            : { signed_in_on: signed.origins.map(alias) };
+        const kept = sessions.kept.get(key);
+        yield* Effect.sync(() => {
+          sessions.kept.set(
+            key,
+            kept === undefined
+              ? {
+                  cookies: [
+                    {
+                      domain: "127.0.0.1",
+                      name: SESSION_COOKIE,
+                      path: "/",
+                      value: account,
+                    },
+                  ],
+                  hosts: [...hostsOf(onThisMachine)],
+                  saved_at: at,
+                  storage: {},
+                  ...on,
+                }
+              : { ...kept, ...on }
+          );
+        });
         yield* saveAccount({
           account,
           checked_at: at,

@@ -64,7 +64,7 @@ export const defineSite = (site: Site) => ({
     /** How long to wait for web-sessions' answer, when a run's worst case is longer than the engine's default. */
     options?: CallOptions
   ) =>
-    wireIntent(site.id, input.intent, input).pipe(
+    wireIntent(site.id, input.intent, input, site.origins[0]).pipe(
       Effect.flatMap((intent) =>
         call(run, { ...input, intent, site: site.id }, options)
       )

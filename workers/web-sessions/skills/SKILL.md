@@ -53,7 +53,7 @@ Agents call none of these functions: agent-guard denies `web-sessions::*`. A sit
   );
   ```
 
-- Never retry a call that failed with `NeedsPerson`. The account fails fast until the person signs in again. Tell them the `fix`.
+- Never retry a call that failed with `NeedsPerson`. The account fails fast until the person signs in again. Tell them the `fix`. On a site whose origins each sign in on their own (one store per country), `never_signed_in` can name one origin while the account works on another: the person signs in for that origin on Connect's page.
 - `NeedsPerson` with `payment_confirmation` is about one order, not the account: tell the person to confirm the payment; do not place the order again.
 - `PageChanged` means the site changed and the service worker's steps need updating. Retrying doesn't help.
 - `TooFast` gives `retry_after_ms`. Wait at least that long, or don't retry. Nothing goes faster than one request a second per account.
@@ -61,12 +61,12 @@ Agents call none of these functions: agent-guard denies `web-sessions::*`. A sit
 
 ## Functions
 
-- `web-sessions::run` — for service workers: steps on a site's pages as an account; a write stops at its `preview`, and its spend or send function runs the same steps with `approvedWrite` built from the facts the person approved; `MaybeDone` after a step marked `commits`.
+- `web-sessions::run` — for service workers: steps on a site's pages as an account, on its first origin or the one `origin` names; a write stops at its `preview`, and its spend or send function runs the same steps with `approvedWrite` built from the facts the person approved; `MaybeDone` after a step marked `commits`.
 - `web-sessions::json` — for service workers: one of a site's own JSON endpoints as an account; an answer that is not JSON is refused.
 - `web-sessions::download` — for service workers: a file the site's pages offer, as base64.
 - `web-sessions::sites::register` — for service workers: declare a site; the first worker to register an id owns it.
-- `web-sessions::accounts::list` — for Connect and service workers: accounts with their state (`connected`, `needs_person` with `why`, `signing_in`); never a session.
-- `web-sessions::accounts::sign-in` — for Connect and service workers: sign an account in, from the vault when a login reference is given, else in a private tab the person finishes in iii's Browser app.
+- `web-sessions::accounts::list` — for Connect and service workers: accounts with their state (`connected`, `needs_person` with `why`, `signing_in`) and each site's `origins`; never a session.
+- `web-sessions::accounts::sign-in` — for Connect and service workers: sign an account in, from the vault when a login reference is given, else in a private tab the person finishes in iii's Browser app; `origin` picks which of the site's origins it is for.
 - `web-sessions::accounts::can-sign-in` — for Connect: whether a sign-in to a site can start now; when not, `why` (`unknown_site`, `route_unavailable`, `browser_unavailable`) and a reason in words to show the person.
 - `web-sessions::accounts::continue` — for Connect: presses Continue on the account's waiting sign-in tab, as its banner does; `continued: false` when none waits.
 - `web-sessions::accounts::check` — for Connect and service workers: open the site as the account to see whether it is still signed in; renews the saved session.

@@ -8,6 +8,7 @@ import type { Tab } from "./browser.ts";
 import type { Site } from "./contracts.ts";
 import { openTab } from "./gate.ts";
 import { loginAllowed } from "./logins.ts";
+import { signedInHere, signInBase } from "./origin.ts";
 import { Pace } from "./pace.ts";
 import type { Account } from "./records.ts";
 import { boundTo, differs, empty, rebased, strayHosts } from "./saved.ts";
@@ -126,6 +127,7 @@ export const renew = (site: Site, rec: Account, turn: Turn) =>
     if (Option.exists(stored, (s) => strayHosts(site, s).length > 0)) {
       return yield* needsPerson(site, rec.account, "sign_in_failed");
     }
+    const base = signInBase(site, Option.getOrUndefined(stored), empty);
     const saved = yield* Effect.scoped(
       Effect.gen(function* signIn() {
         const tab = yield* openTab(site, rec.account, {
@@ -134,13 +136,14 @@ export const renew = (site: Site, rec: Account, turn: Turn) =>
         });
         yield* vaultSignIn(tab, site, rec.account, login, turn);
         const pace = yield* Pace;
-        return yield* capture(
+        const captured = yield* capture(
           tab,
-          empty,
+          base,
           site,
           true,
           pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs)
         );
+        return signedInHere(site, base, captured);
       })
     );
     yield* sessions.write(site.id, rec.account, saved, { fresh: true });

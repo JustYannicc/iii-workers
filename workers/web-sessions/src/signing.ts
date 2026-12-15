@@ -4,15 +4,27 @@ import { resolveSecret } from "iii-effect-adapters/secrets";
 
 import type { Tab } from "./browser.ts";
 import type { Login, Site } from "./contracts.ts";
+import { providerOf, speaksFor } from "./origin.ts";
 import { Pace } from "./pace.ts";
 import { ownPage } from "./rules.ts";
 import { checksFor, classify, needsPerson } from "./session.ts";
 import type { Turn } from "./steps.ts";
 import { totp } from "./totp.ts";
 
+// The site as a call sees it: its first origin is the call's own (origin.ts).
 const home = (site: Site) => `${site.origins[0]}/`;
 // Registration refuses a description whose own paths leave the site; this is the second lock.
 const at = (site: Site, path: string) => ownPage(site, path) ?? home(site);
+
+/**
+ * Where the person signs in for the site's first origin: the sign-in form's page, on the origin's
+ * sign-in provider when the site names one (`sign_in_at`); the origin's home without a form.
+ */
+export const signInPage = (site: Site) =>
+  site.sign_in === undefined
+    ? home(site)
+    : (ownPage(site, site.sign_in.path, providerOf(site) ?? site.origins[0]) ??
+      home(site));
 
 /**
  * Whether the tab is signed in, by the site's own test: an element on a page, or an endpoint
@@ -27,8 +39,9 @@ export const isSignedIn = (tab: Tab, site: Site, account: string, turn: Turn) =>
     );
     const seen = yield* tab.probe(checksFor(site));
     // Off the site, nothing on the page says this account is signed in: an identity provider
-    // still showing after a redirect can match the same selector.
-    if (!site.origins.includes(seen.origin)) {
+    // still showing after a redirect can match the same selector. Nor does another of the site's
+    // origins that signs in on its own, or a provider (`sign_in_at`): only the call's origin.
+    if (!speaksFor(site, seen.origin)) {
       return false;
     }
     const what = classify(seen.matched);
@@ -120,7 +133,7 @@ export const vaultSignIn = (
     }
     const pace = yield* Pace;
     yield* pace.turn(site.id, account, turn.gapMs, turn.mostWaitMs);
-    yield* tab.go(at(site, form.path));
+    yield* tab.go(signInPage(site));
     const checks = checksFor(site);
     const first = classify((yield* tab.probe(checks)).matched);
     if (first !== "fine" && first !== "signed_out") {

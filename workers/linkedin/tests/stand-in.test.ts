@@ -18,7 +18,7 @@ import type { FunctionSpec, IIIWorker } from "iii-effect";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 import type { Mode } from "person-approval/testing";
 import { afterAll, test } from "vitest";
-import { register, run, signIn } from "web-sessions/contracts";
+import { CONTRACT, register, run, signIn } from "web-sessions/contracts";
 
 // oxlint-disable-next-line import/no-relative-packages -- the kit's own functions, run here as on an engine
 import { signInLive } from "../../web-sessions/src/account-functions.ts";
@@ -165,7 +165,7 @@ const engine = (
         )
       )
     );
-    assert.deepEqual(registered, { contract: 2, site: "linkedin" });
+    assert.deepEqual(registered, { contract: CONTRACT, site: "linkedin" });
     const out = ok(
       await asConnect(
         asWorker(

@@ -29,6 +29,7 @@ import type {
 } from "./contracts.ts";
 import { followOffSite, sendAs } from "./gate.ts";
 import type { callAsSession, Kind } from "./http.ts";
+import { forCall, namedOrigin, signedInThere } from "./origin.ts";
 import { Pace } from "./pace.ts";
 import { requestDigestOf } from "./preview.ts";
 import { withRenewal } from "./renewal.ts";
@@ -38,6 +39,7 @@ import {
   hostsOf,
   limited,
   onlyJson,
+  pathMatches,
   signedOut,
 } from "./rules.ts";
 import { boundTo } from "./saved.ts";
@@ -113,11 +115,14 @@ const callSite = (input: Request, kind: Kind) =>
   Effect.gen(function* handle() {
     const log = yield* EvlogLogger;
     const s = yield* settings.get;
-    const site = yield* siteFor(input.site, "site");
+    const registered = yield* siteFor(input.site, "site");
+    // The origin it names: an API host picks its endpoint; one of the site's is the call's home.
+    const origin = yield* namedOrigin(input.origin);
+    const site = yield* forCall(registered, input, origin, pathMatches);
     // A caller sets only the headers the description lets it set on this endpoint (none by
     // default), compared in lower case; registration refuses a reserved one there.
     const declared = new Set(
-      endpointOf(site, input.method, input.path, input.origin)?.headers
+      endpointOf(site, input.method, input.path, origin)?.headers
     );
     const refused = Object.keys(input.headers ?? {}).filter(
       (name) => !declared.has(name.toLowerCase())
@@ -154,13 +159,15 @@ const callSite = (input: Request, kind: Kind) =>
     yield* routeOf(site, rec.account, s);
     const query = new URLSearchParams(input.query ?? {}).toString();
     const path = query === "" ? input.path : `${input.path}?${query}`;
-    const url = new URL(
-      yield* endpointUrl(site, input.method, path, input.origin)
-    );
+    const url = new URL(yield* endpointUrl(site, input.method, path, origin));
     const turn = turnOf(site, s);
     const pace = yield* Pace;
     const sessions = yield* Sessions;
     const saved = yield* sessionOf(site, rec);
+    // An account never signed in on this origin (a site whose origins sign in on their own).
+    // An origin that only picked an API host's endpoint leaves the call on the first origin.
+    const home = site === registered ? undefined : input.origin;
+    yield* guest ? Effect.void : signedInThere(site, rec.account, saved, home);
     if (site.transport === "page" && !site.origins.includes(url.origin)) {
       return yield* new NotAllowed({
         reason: `a page calls only its own origin; ${url.origin} needs transport http`,
