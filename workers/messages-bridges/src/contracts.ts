@@ -1,0 +1,96 @@
+// The backend's functions: every one messages calls, under messages-bridges::, internal; the steps
+// connect drives to sign a network account in through its bridge; and the look for new messages,
+// which the worker's own timer calls.
+import { workerSteps } from "connect/worker-steps";
+import { Schema } from "effect";
+import { defineFunction } from "iii-effect/contract";
+import { BackendFailure, backendContracts } from "messages/backend";
+
+const backend = backendContracts("bridges");
+
+export const {
+  accounts,
+  admins,
+  arrange,
+  attachment,
+  block,
+  call,
+  chat,
+  chats,
+  create,
+  edit,
+  forward,
+  get,
+  leave,
+  list,
+  location,
+  markRead,
+  markUnread,
+  members,
+  people,
+  pin,
+  poll,
+  profile,
+  react,
+  report,
+  search,
+  send,
+  start,
+  story,
+  typing,
+  update,
+} = backend;
+export const remove = backend.delete;
+
+/** Signing a network account in through its bridge, step by step, for connect alone. */
+export const { step, cancel, forget } = workerSteps("messages-bridges");
+
+/** How a look ended when it did not take, raise and record everything. */
+export const LookCode = Schema.Literals([
+  "state_unavailable",
+  "record_unreadable",
+  "record_failed",
+  "record_conflict",
+  "homeserver_unavailable",
+  "not_raised",
+  "gave_up",
+  "full",
+  "cut_short",
+]).annotate({
+  description:
+    "state_unavailable: iii's state could not be read, so nothing was taken or raised; record_unreadable: the record is not one this worker wrote, so a new one starts from now and nothing that waited in it is raised; record_failed: a write of the record failed, so the look ended there and the next one carries on from the record as stored; record_conflict: another copy wrote the record first, so the look ended without raising more; homeserver_unavailable: the homeserver did not answer the sync, so nothing new was taken and what waited was raised; not_raised: the engine did not take an event, which stays waiting with its try given back; gave_up: events tried raiseAttempts times without the engine taking them are raised no more; full: mostWaiting events already wait, so the sync token stays where it is until there is room; cut_short: a room had more new messages than one sync answers (100), and the homeserver left the older ones out.",
+});
+
+/** One look for new messages; the worker calls it itself, one after another. */
+export const look = defineFunction({
+  description:
+    "Asks the homeserver once for messages that arrived since the last look (a /sync long-poll), records them in iii's state and hands each to the messages hub, which raises messages::on-message. The worker calls it itself. Each event is raised at least once.",
+  error: BackendFailure,
+  guard: {
+    unguarded:
+      "Called only by this worker's own timer; it reads, records and hands on what arrived.",
+  },
+  id: "messages-bridges::events::look",
+  input: Schema.Struct({}),
+  internal: true,
+  // It records what arrived in this worker's own state and hands it to the hub: nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    codes: Schema.Array(LookCode).annotate({
+      description:
+        "Why the look did not end with everything done; empty when it did.",
+    }),
+    first: Schema.Boolean.annotate({
+      description:
+        "True for the first look: where the homeserver is now is the starting point, and nothing was raised.",
+    }),
+    given_up: Schema.Array(Schema.String).annotate({
+      description: "The event_id of each event this look gave up.",
+    }),
+    new: Schema.Int.annotate({ description: "Messages this look took." }),
+    raised: Schema.Int.annotate({ description: "Events the engine took." }),
+    waiting: Schema.Int.annotate({
+      description: "Events still waiting to be raised.",
+    }),
+  }),
+});
