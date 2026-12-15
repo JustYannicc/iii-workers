@@ -1,8 +1,10 @@
 // Every answer of a service that lists discovered items has each item's token blanked, as the
-// list last read holds them. An answer can name an item that read did not hold: one added since,
-// whose token connect does not know and so could not blank. Before such an answer is handed
-// back, the list is read again and the answer blanked with what it now holds; when it still
-// names an item the list does not, or a token connect does not know, it is withheld.
+// list holds them: the list kept for cache_seconds, read again before the request once that has
+// passed. An answer can still name an item that read did not hold, one added since, whose token
+// connect does not know and so could not blank, at the list's path or any other (Plex's older
+// /api/resources lists the servers too). Before such an answer is handed back, the list is read
+// again and the answer blanked with what it now holds; when it still names an item the list does
+// not, or holds a credential connect does not know, it is withheld.
 import { Effect, Redacted, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
 
@@ -64,12 +66,27 @@ const textOf = (response: ApiResponse, base64: boolean): string => {
 };
 
 /**
- * What an answer names that these items do not hold: an id that is none of theirs, or a token
- * that is neither blanked nor theirs. Only the kind, never the value.
+ * The fields that hold a credential in the service's answers: its items' token field, and every
+ * field it names to withhold, at whatever path, since any of them may hold an item's token.
+ */
+const credentialFields = (service: Service, discovered: Discovered) => [
+  ...new Set([
+    fieldOf(discovered.token),
+    ...(service.api.withhold ?? []).flatMap((entry) =>
+      isText(entry) ? [entry] : entry.fields
+    ),
+  ]),
+];
+
+/**
+ * What an answer names that these items do not hold: an id that is none of theirs, or a value
+ * under a credential's field that is neither blanked nor one of their tokens. Only the kind,
+ * never the value.
  */
 const unknownIn = (
   text: string,
   discovered: Discovered,
+  fields: readonly string[],
   items: readonly Item[]
 ): "id" | "token" | undefined => {
   const ids = new Set(items.map(({ id }) => id));
@@ -77,8 +94,10 @@ const unknownIn = (
     return "id";
   }
   const tokens = new Set(items.map(({ token }) => token));
-  const unblanked = valuesNamed(text, fieldOf(discovered.token)).some(
-    (value) => value !== "" && value !== WITHHELD && !tokens.has(value)
+  const unblanked = fields.some((field) =>
+    valuesNamed(text, field).some(
+      (value) => value !== "" && value !== WITHHELD && !tokens.has(value)
+    )
   );
   return unblanked ? "token" : undefined;
 };
@@ -121,11 +140,12 @@ const blankedWith = (
 
 /**
  * An answer of a service that lists discovered items, with every item's token blanked: `answer`
- * sends the request and blanks the tokens it is given. The list as last read is used, or read now
- * when none was. When the answer names an item that read did not hold, the list is read again
- * (a read of the last few seconds stands in only if it holds what the answer names) and the
- * answer blanked with what it now holds. Still naming an item it does not hold, or a token connect
- * does not know, the answer is withheld: what to blank in it is not known.
+ * sends the request and blanks the tokens it is given. The list kept for cache_seconds is used,
+ * or read before the request when none is kept that recently. When the answer names an item that
+ * read did not hold, the list is read again (a read of the last few seconds stands in only if it
+ * holds what the answer names) and the answer blanked with what it now holds. Still naming an
+ * item it does not hold, or holding a credential connect does not know, the answer is withheld:
+ * what to blank in it is not known.
  */
 export const answeredWithItems = <E, R>(
   service: Service,
@@ -137,22 +157,32 @@ export const answeredWithItems = <E, R>(
   ) => Effect.Effect<ApiResponse, E, R>
 ) =>
   Effect.gen(function* checkedAnswer() {
-    const last = yield* (yield* Discovery).last(discoveryKey(service, record));
+    const kept = yield* (yield* Discovery).kept(
+      discoveryKey(service, record),
+      discovered.cache_seconds
+    );
     const known =
-      last?.items ?? (yield* readList(service, discovered, record)).items.items;
+      kept?.items ?? (yield* readList(service, discovered, record)).items.items;
+    const fields = credentialFields(service, discovered);
     const response = yield* answer(tokensOf(known));
-    const named = unknownIn(textOf(response, base64), discovered, known);
+    const named = unknownIn(
+      textOf(response, base64),
+      discovered,
+      fields,
+      known
+    );
     if (named === undefined) {
       return response;
     }
     const log = yield* EvlogLogger;
     log.set({ connect: { discovered: { unknown_in_answer: named } } });
     const holds = (items: readonly Item[]) =>
-      unknownIn(textOf(response, base64), discovered, items) === undefined;
+      unknownIn(textOf(response, base64), discovered, fields, items) ===
+      undefined;
     const fresh = (yield* readList(service, discovered, record, holds)).items
       .items;
     const blanked = blankedWith(response, base64, tokensOf(fresh));
-    const still = unknownIn(textOf(blanked, base64), discovered, fresh);
+    const still = unknownIn(textOf(blanked, base64), discovered, fields, fresh);
     if (still !== undefined) {
       log.set({ connect: { discovered: { withheld: still } } });
       return yield* new ServiceUnavailable({

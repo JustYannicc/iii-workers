@@ -61,6 +61,8 @@ export const ITEM_TOKEN = "stand-in-server-token-0123456789";
 export interface StandInItem {
   readonly id: string;
   readonly token: string;
+  /** The attribute the older list puts its token under: accessToken unless said. */
+  readonly field?: string;
 }
 
 /**
@@ -98,7 +100,7 @@ const servesItems = (
   if (url.pathname === "/api/resources") {
     const devices = [...stand.items, ...stand.olderOnly].map(
       (item) =>
-        `<Device clientIdentifier="${item.id}" accessToken="${item.token}"/>`
+        `<Device clientIdentifier="${item.id}" ${item.field ?? "accessToken"}="${item.token}"/>`
     );
     response.writeHead(200, { "content-type": "application/xml" });
     response.end(`<MediaContainer>${devices.join("")}</MediaContainer>`);

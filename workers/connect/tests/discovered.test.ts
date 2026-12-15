@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { Effect, Exit, Layer, Option, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
-import { testLayer } from "iii-effect";
+import { createLogger } from "evlog";
+import { EvlogLogger, testLayer } from "iii-effect";
 import { test } from "vitest";
 
 import { Announce, PublicUrl } from "../src/accounts.ts";
@@ -19,6 +20,7 @@ import {
 } from "../src/api.ts";
 import type { Discovered, Service } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
+import { answeredWithItems } from "../src/discovered-answers.ts";
 import { choose, itemsOf } from "../src/discovered-bounds.ts";
 import { discoveryLive, sendToTarget } from "../src/discovered.ts";
 import { whyNot } from "../src/services.ts";
@@ -718,4 +720,45 @@ test("whatever a pattern lets through, an address outside its fixed domain is re
   );
   assert.deepEqual(choice?.origins, []);
   assert.deepEqual(choice?.refused, { host: 1 });
+});
+
+test("an answer at another path, once cache_seconds have passed, is blanked with a list read before the request", async () => {
+  let listing = 0;
+  const { exchanges, run } = world((url) => {
+    listing += url.hostname === "clients.plex.tv" ? 1 : 0;
+    return Response.json([
+      server("rented", false, [address("93.184.216.7")]),
+      ...(listing > 1
+        ? [server("new", false, [address("93.184.216.20", "c".repeat(32))])]
+        : []),
+    ]);
+  });
+  // What the service answered at another path: the new server's token, which only the second
+  // read of the list knows.
+  const sent: number[] = [];
+  const answer = (blank: readonly Redacted.Redacted[]) =>
+    Effect.sync(() => {
+      sent.push(exchanges.length);
+      const tokens = blank.map((each) => Redacted.value(each));
+      return {
+        body: tokens.includes("token-of-new-long-enough")
+          ? "[withheld]"
+          : "token-of-new-long-enough",
+        content_type: "text/plain",
+        headers: {},
+        status: 200,
+      };
+    });
+  const exit = await run(() =>
+    Effect.gen(function* stale() {
+      yield* answeredWithItems(service, PLEX, RECORD, false, answer);
+      yield* TestClock.adjust(`${PLEX.cache_seconds} seconds`);
+      return yield* answeredWithItems(service, PLEX, RECORD, false, answer);
+    }).pipe(Effect.provideService(EvlogLogger, createLogger()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.body, "[withheld]");
+  // The second request was sent only after the list was read again.
+  assert.equal(exchanges.filter(({ url }) => url === LISTING).length, 2);
+  assert.deepEqual(sent, [1, 2]);
 });
