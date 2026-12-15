@@ -13,7 +13,7 @@ export const PRIVATE_CODE = "stand-in-private-code-0123456789";
 export const REFRESH_TOKEN = "Atnr|stand-in-refresh-token-0123456789";
 export const ADP_TOKEN = "{enc:stand-in-adp-token-0123456789}";
 export const PRIVATE_KEY = "stand-in-device-private-key-0123456789";
-export const CUSTOMER_ID = "amzn1.account.STANDIN0123456789";
+export const CUSTOMER_ID = "amzn1.account.AFQWERTY4LOVELACE";
 export const CUSTOMER_NAME = "Ada Lovelace";
 
 /** What the stand-in answers in a JSON body. */

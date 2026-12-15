@@ -79,7 +79,7 @@ const whoseKey = Effect.fnUntraced(function* whoseKey(
     const { status, withheld } = answer.value;
     return yield* refused(
       withheld === true
-        ? `${service.name} answered with a name connect will not keep: it holds the key, or something like one.`
+        ? `${service.name} said who the key is for in a form connect will not keep: it could hold the key. Try once more; if it says so again, the description of ${service.name} reads the wrong field for who signed in, and whoever runs this engine should correct it.`
         : keyCheckRefusal(service.name, status)
     );
   }

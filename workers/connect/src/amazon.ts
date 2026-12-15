@@ -7,6 +7,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { readAnswerJson } from "./answer-json.ts";
 import type { AmazonService } from "./contracts.ts";
+import { safeIdentity } from "./identity-filter.ts";
 import { OAuthRejected, OAuthUnavailable } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
 import { codeOf, statusSaid } from "./said.ts";
@@ -426,15 +427,33 @@ export const amazonLayer = (
               reason: "the registration belongs to another device",
             });
           }
-          const customer = extensions.customer_info;
+          // Who it is, only in a shape connect keeps and holding nothing of what came with it.
+          const customer = safeIdentity(
+            {
+              id: extensions.customer_info.user_id,
+              name:
+                extensions.customer_info.name ??
+                extensions.customer_info.user_id,
+            },
+            [
+              tokens.mac_dms.adp_token,
+              tokens.mac_dms.device_private_key,
+              tokens.bearer.access_token,
+              tokens.bearer.refresh_token,
+            ]
+          );
+          if (customer === undefined) {
+            return yield* new OAuthRejected({
+              code: "unknown_customer",
+              reason:
+                "Amazon said who signed in in a form connect will not keep. Remove the device at Amazon and sign in again.",
+            });
+          }
           return {
             _tag: "Done",
             registered: {
               adpToken: Redacted.make(tokens.mac_dms.adp_token),
-              customer: {
-                id: customer.user_id,
-                name: customer.name ?? customer.user_id,
-              },
+              customer,
               privateKey: Redacted.make(tokens.mac_dms.device_private_key),
               serial: device.device_serial_number,
               tokens: tokensOf(

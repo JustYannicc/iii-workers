@@ -55,15 +55,28 @@ test("a name that holds nothing of the key is kept", () => {
   });
 });
 
-test("a name that echoes the key, whole, in a piece, or with its case or separators changed, is not kept", () => {
-  assert.equal(kept("1", KEY), undefined);
-  assert.equal(kept("1", `key ${KEY.slice(4, 14)} is yours`), undefined);
-  assert.equal(kept(KEY.toUpperCase(), "Ada"), undefined);
-  assert.equal(kept("1", KEY.slice(0, 12).split("").join("-")), undefined);
+/** Only the id stands for whom: the name was dropped. */
+const idOnly = { id: "1", name: "1" };
+
+test("a name that echoes the key, whole, in a piece, or with its case or separators changed, is dropped for the id", () => {
+  assert.deepEqual(kept("1", KEY), idOnly);
+  assert.deepEqual(kept("1", `key ${KEY.slice(4, 14)} is yours`), idOnly);
+  assert.deepEqual(kept("1", KEY.slice(0, 12).split("").join("-")), idOnly);
 });
 
-test("a name that reads as a key is not kept, though it is not this one", () => {
-  assert.equal(kept("1", "sk_9fQ2LmZ8xR4vT1yB7nW3kP0a"), undefined);
+test("an id that echoes the key, or is not an id, refuses the identity", () => {
+  assert.equal(kept(KEY.toUpperCase(), "Ada"), undefined);
+  assert.equal(kept("<b>1</b>", "Ada"), undefined);
+  assert.equal(kept("1 2", "Ada"), undefined);
+});
+
+test("a name that reads as a key, or is neither an email nor a plain name, is dropped for the id", () => {
+  assert.deepEqual(kept("1", "sk_9fQ2LmZ8xR4vT1yB7nW3kP0a"), idOnly);
+  assert.deepEqual(kept("1", "<script>x</script>"), idOnly);
+  assert.deepEqual(kept("1", "Ada Lovelace"), {
+    id: "1",
+    name: "Ada Lovelace",
+  });
 });
 
 test("a basic key's user may be in the name; its key may not", () => {
@@ -73,10 +86,11 @@ test("a basic key's user may be in the name; its key may not", () => {
     id: "1",
     name: "ada@example.com",
   });
-  assert.equal(kept("1", "Q7rT2mXv9KpL", token, basic), undefined);
+  assert.deepEqual(kept("1", "Q7rT2mXv9KpL", token, basic), idOnly);
 });
 
 test("a key shorter than a piece is caught when echoed whole", () => {
-  assert.equal(kept("1", "your key is ab12x", "ab12x"), undefined);
+  assert.deepEqual(kept("1", "your key is ab12x", "ab12x"), idOnly);
+  assert.equal(kept("ab12x", "Ada", "ab12x"), undefined);
   assert.deepEqual(kept("1", "Ada", "ab12x"), { id: "1", name: "Ada" });
 });

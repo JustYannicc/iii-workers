@@ -1,7 +1,15 @@
 /* oxlint-disable max-classes-per-file -- three one-line failures beside the service that raises them. */
 // OAuth 2 against a service's authorization server: discovery, client registration, the
 // authorization link, the code exchange and renewal. The protocol itself is oauth4webapi's.
-import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
+import {
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Schema,
+} from "effect";
 import type { IIIWorker } from "iii-effect";
 import * as oauth from "oauth4webapi";
 
@@ -11,7 +19,7 @@ import { readAnswerJson } from "./answer-json.ts";
 import { clientSecretMayGo } from "./client-secrets.ts";
 import type { MachineService, OAuthService as Service } from "./contracts.ts";
 import { collection } from "./records.ts";
-import { codeOf, codeSaid } from "./said.ts";
+import { codeOf, codeSaid, statusSaid } from "./said.ts";
 import { keyName, TokenStore } from "./token-store.ts";
 
 /** The authorization server said no for good: the grant, the client or the person's consent. */
@@ -361,9 +369,17 @@ const classify = (error: unknown): OAuthRejected | OAuthUnavailable => {
       reason: `the token endpoint answered HTTP ${status}`,
     });
   }
-  return new OAuthUnavailable({
-    reason: error instanceof Error ? error.message : String(error),
-  });
+  // Its kind and status only: an exception's message may hold what the answer held.
+  return new OAuthUnavailable({ reason: failureKind(error) });
+};
+
+/** What kind of failure a sign-in step met, in connect's words and a code-like name. */
+const failureKind = (error: unknown): string => {
+  const named = Predicate.hasProperty(error, "code") ? error.code : undefined;
+  const fallback = error instanceof Error ? error.name : undefined;
+  const code = codeOf(typeof named === "string" ? named : fallback);
+  const status = refusedStatus(error);
+  return `the sign-in could not be finished (${code}${status === undefined ? "" : `, ${statusSaid(status)}`})`;
 };
 
 const ask = <A>(run: (signal: AbortSignal) => Promise<A>) =>
