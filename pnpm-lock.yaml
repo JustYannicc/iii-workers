@@ -204,8 +204,8 @@ importers:
         specifier: 0.1.0
         version: 0.1.0(oxlint@1.96.0(oxlint-tsgolint@7.0.2009))(typescript@7.0.2)
       '@iii-dev/helpers':
-        specifier: 0.27.1
-        version: 0.27.1
+        specifier: 0.28.0
+        version: 0.28.0
       '@interfere/landmines':
         specifier: 0.4.0
         version: 0.4.0(oxlint@1.96.0(oxlint-tsgolint@7.0.2009))
@@ -219,8 +219,8 @@ importers:
         specifier: ^0.27.0
         version: 0.27.7
       iii-sdk:
-        specifier: 0.27.1
-        version: 0.27.1
+        specifier: 0.28.0
+        version: 0.28.0
       jsonc-parser:
         specifier: 3.3.1
         version: 3.3.1
@@ -315,8 +315,8 @@ importers:
         specifier: 4.2.1
         version: 4.2.1(@opentelemetry/api@1.10.0)(@opentelemetry/semantic-conventions@1.45.0)(effect@4.2.1)
       '@iii-dev/helpers':
-        specifier: 0.27.1
-        version: 0.27.1
+        specifier: 0.28.0
+        version: 0.28.0
       '@opentelemetry/api':
         specifier: 1.10.0
         version: 1.10.0
@@ -327,8 +327,8 @@ importers:
         specifier: 2.39.0
         version: 2.39.0(effect@4.2.1)(react@19.3.1)(vite@8.4.2(@types/node@24.19.4)(esbuild@0.27.7)(yaml@2.9.1))
       iii-sdk:
-        specifier: 0.27.1
-        version: 0.27.1
+        specifier: 0.28.0
+        version: 0.28.0
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -355,8 +355,8 @@ importers:
   packages/iii-effect-adapters:
     dependencies:
       '@iii-dev/helpers':
-        specifier: 0.27.1
-        version: 0.27.1
+        specifier: 0.28.0
+        version: 0.28.0
       '@opentelemetry/api':
         specifier: 1.10.0
         version: 1.10.0
@@ -370,8 +370,8 @@ importers:
         specifier: workspace:*
         version: link:../iii-effect
       iii-sdk:
-        specifier: 0.27.1
-        version: 0.27.1
+        specifier: 0.28.0
+        version: 0.28.0
     devDependencies:
       '@effect/ai-openai-compat':
         specifier: 4.2.1
@@ -411,8 +411,8 @@ importers:
         specifier: ^24.10.0
         version: 24.19.4
       iii-sdk:
-        specifier: 0.27.1
-        version: 0.27.1
+        specifier: 0.28.0
+        version: 0.28.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -467,8 +467,8 @@ importers:
         specifier: workspace:*
         version: link:../iii-effect-adapters
       iii-sdk:
-        specifier: 0.27.1
-        version: 0.27.1
+        specifier: 0.28.0
+        version: 0.28.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -1880,8 +1880,8 @@ importers:
         specifier: ^24.10.0
         version: 24.19.4
       iii-browser-sdk:
-        specifier: 0.27.1
-        version: 0.27.1
+        specifier: 0.28.0
+        version: 0.28.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -1939,8 +1939,8 @@ importers:
         specifier: 8.18.2
         version: 8.18.2
       iii-sdk:
-        specifier: 0.27.1
-        version: 0.27.1
+        specifier: 0.28.0
+        version: 0.28.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -2172,8 +2172,8 @@ importers:
         specifier: ^24.10.0
         version: 24.19.4
       iii-sdk:
-        specifier: 0.27.1
-        version: 0.27.1
+        specifier: 0.28.0
+        version: 0.28.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -2244,8 +2244,8 @@ importers:
         specifier: ^24.10.0
         version: 24.19.4
       iii-sdk:
-        specifier: 0.27.1
-        version: 0.27.1
+        specifier: 0.28.0
+        version: 0.28.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -2300,8 +2300,8 @@ importers:
         specifier: ^24.10.0
         version: 24.19.4
       iii-sdk:
-        specifier: 0.27.1
-        version: 0.27.1
+        specifier: 0.28.0
+        version: 0.28.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -2443,8 +2443,8 @@ importers:
         specifier: ^24.10.0
         version: 24.19.4
       iii-sdk:
-        specifier: 0.27.1
-        version: 0.27.1
+        specifier: 0.28.0
+        version: 0.28.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -2860,8 +2860,8 @@ packages:
     peerDependencies:
       react: '>=19'
 
-  '@iii-dev/helpers@0.27.1':
-    resolution: {integrity: sha512-NK+jqPcmo4FUNzXWYMUA6TWcr+Ih7tqaRjtssUgjQ3FVT5STRdU56AStGZect4hhHiGrC0Ib+wjUVmf8BhV4eA==}
+  '@iii-dev/helpers@0.28.0':
+    resolution: {integrity: sha512-DpHHoCHvKSu4ZbXrEOSurk2nx4TNyMVOnDeOYQrzdWhNPavfMI6DaXzXejo/O6Vy//y2dJ7rUiZTPZuEc20SBA==}
 
   '@interfere/landmines@0.4.0':
     resolution: {integrity: sha512-/ylJn+5umWpQvnDJYtYQRq4ul1p3LevAf02r74tx0VBYJky61AQvfAjST6HVNXVWrMLg+PIKvg+fm0946GqfHg==}
@@ -4010,11 +4010,11 @@ packages:
     resolution: {integrity: sha512-eKCa6bwnJhvxj14kZk5NCPc6Hb6BdsU9DZcOnmQKSnO1VKrfV0zCvtttPZUsBvjmNDn8rpcJfpwSYnHBjc95MQ==}
     engines: {node: '>=18.18.0'}
 
-  iii-browser-sdk@0.27.1:
-    resolution: {integrity: sha512-hCTg9qAuvfoghZ7cwpYmkSWbBXY0QuT+7h2WWQUNPdY9aSj5jFXxs6aEvVLBZujyaPMCsp2XGOuXcJe9GROf8A==}
+  iii-browser-sdk@0.28.0:
+    resolution: {integrity: sha512-mbwTk83bzELaQZNu8b+RLczSZKu9urk1R59XWwBdmqXLdDOlWmgaYFXDk1gTzjawdgetTHBpo12WBENYRK4PPg==}
 
-  iii-sdk@0.27.1:
-    resolution: {integrity: sha512-Essx8B8+cGkwhxwzBGqdrbw7wAd2orE9vIQmJfDohCmF9OV8FJwUqqmTy2qnuS8yWHIdNY8z2xPjPBjdBoRyuw==}
+  iii-sdk@0.28.0:
+    resolution: {integrity: sha512-Xv+oIUMqFJOMU9Xsfi4G5YT+vlAMRVsz85Dtkcv1LGiCkKaFNl3nbkZOaA/u9Nb+OnRkO5b6dpq8jReQaChyZw==}
 
   import-in-the-middle@3.7.1:
     resolution: {integrity: sha512-Bxnb2pIpS1C2PdtpQH6rar03EPLcOWUSb1xH+3MLKcEBwe/OiKide3RzMYbTAiasYjzJriehz5rdPZ5KFJSN6w==}
@@ -5059,7 +5059,7 @@ snapshots:
     dependencies:
       react: 19.3.1
 
-  '@iii-dev/helpers@0.27.1':
+  '@iii-dev/helpers@0.28.0':
     dependencies:
       '@opentelemetry/api': 1.10.0
       '@opentelemetry/api-logs': 0.222.0
@@ -5857,11 +5857,11 @@ snapshots:
 
   human-signals@8.0.1: {}
 
-  iii-browser-sdk@0.27.1: {}
+  iii-browser-sdk@0.28.0: {}
 
-  iii-sdk@0.27.1:
+  iii-sdk@0.28.0:
     dependencies:
-      '@iii-dev/helpers': 0.27.1
+      '@iii-dev/helpers': 0.28.0
       '@opentelemetry/api': 1.10.0
       ws: 8.23.1
     transitivePeerDependencies:

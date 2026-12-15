@@ -12,4 +12,4 @@ tags:
   - presentations
 scripts:
   start: node dist/index.js
-iii_engine_version: ">=0.27.0 <0.28.0"
+iii_engine_version: ">=0.27.0 <0.29.0"

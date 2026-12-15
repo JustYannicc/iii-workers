@@ -105,8 +105,11 @@ test("a dev script loads the scratch-engine check before the worker", () => {
   assert.equal(guardedDev(guardedDev(dev)), guardedDev(dev));
 });
 
-test("the engine range is the pinned SDK's minor", () => {
+test("only the 0.28 SDK line supports the preceding engine", () => {
   assert.equal(engineRange("0.27.1"), ">=0.27.0 <0.28.0");
+  assert.equal(engineRange("0.28.0"), ">=0.27.0 <0.29.0");
+  assert.equal(engineRange("0.29.0"), ">=0.29.0 <0.30.0");
+  assert.equal(engineRange("1.28.0"), ">=1.28.0 <1.29.0");
 });
 
 test("a manifest in iii's shape passes", () => {

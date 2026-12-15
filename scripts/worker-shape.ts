@@ -70,9 +70,12 @@ export const readJson = (file: string): Record<string, unknown> => {
 export const text = (value: unknown): string =>
   typeof value === "string" ? value.trim() : "";
 
-/** The engine range a worker on `iii-sdk` `sdk` declares: that minor and no other. */
+/** Only the 0.28 migration accepts the previous engine. Later upgrades need their own proof. */
 export const engineRange = (sdk: string): string => {
   const [major, minor] = sdk.split(".").map(Number);
+  if (major === 0 && minor === 28) {
+    return ">=0.27.0 <0.29.0";
+  }
   return `>=${major}.${minor}.0 <${major}.${Number(minor) + 1}.0`;
 };
 
