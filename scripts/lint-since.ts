@@ -5,11 +5,13 @@
 // branched. A count that moves to another file with its code (`pnpm lint:counts --move`) keeps
 // its rule's total, and passes.
 import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { Schema } from "effect";
 
 import { ADOPTABLE } from "./lint-counts-core.ts";
-import { isPinnedUpstream } from "./pinned-upstream.ts";
+import { pinOf } from "./pinned-upstream.ts";
 
 /** `rule` and `file`, as one key. */
 const key = (rule: string, file: string) => `${rule}\u0000${file}`;
@@ -133,10 +135,6 @@ export const addedOffs = (
 
 const DISABLE =
   /oxlint-disable(?:-next-line|-line)?\s+(?<rules>[^\n]*?)(?:\s+--.*)?$/u;
-const HUNK =
-  /^@@ -\d+(?:,(?<removed>\d+))? \+(?<start>\d+)(?:,(?<added>\d+))? @@/u;
-// A line inside a hunk: added, removed, context, or git's `\\ No newline` note.
-const HUNK_LINE = /^[+ \\-]/u;
 const BLESSABLE = ["landmines/", ...ADOPTABLE];
 
 /** The landmines and counted preset rules a line's `oxlint-disable` comment turns off. */
@@ -145,105 +143,142 @@ const blessedIn = (text: string): string[] =>
     .split(/[\s,]+/u)
     .filter((rule) => BLESSABLE.some((prefix) => rule.startsWith(prefix)));
 
-/** A hunk's header: the first line it adds at, and how many lines it removes and adds. */
-const hunkAt = (text: string) => {
-  const groups = HUNK.exec(text)?.groups;
-  return groups === undefined
-    ? undefined
-    : {
-        added: Number(groups.added ?? 1),
-        removed: Number(groups.removed ?? 1),
-        start: Number(groups.start),
-      };
-};
-
-/** The file a diff's header line outside a hunk names: the next file's, or `file` still. */
-const fileFrom = (text: string, file: string): string => {
-  if (text.startsWith("+++ ")) {
-    return text.replace(/^\+\+\+ (?:b\/)?/u, "");
-  }
-  return text.startsWith("diff --git ") ? "" : file;
-};
-
-/** What an added line of `file` blesses: nothing in pinned upstream code, its authors'. */
-const blessingAt = (file: string, line: number, text: string): string[] => {
-  const blessed = isPinnedUpstream(file) ? [] : blessedIn(text);
-  return blessed.length === 0
-    ? []
-    : [
-        `${file}:${line}: a comment turns ${blessed.join(", ")} off here and not at the merge base. Fix the finding instead of turning the rule off.`,
-      ];
-};
-
-/**
- * Lines a diff adds that turn a landmines rule or a counted preset's rule off in place
- * (`oxlint-disable`, `-next-line`, `-line`): the third way to bless a finding. Disables of other
- * rules, given with their reason, are the code's own business, and so are those of pinned
- * upstream code (pinned-upstream.ts), which its authors wrote.
- */
-export const addedDisables = (diff: string): string[] => {
-  const problems: string[] = [];
-  let file = "";
-  let line = 0;
-  // The lines left in the current hunk, by its header's counts: a line of code that reads as a
-  // header (`+++ b/…`) is still a line of the file it is in. A context line counts against both,
-  // and a line that is none of a hunk's kinds ends it, so a hunk never runs on into the next file.
-  let removedLeft = 0;
-  let addedLeft = 0;
-  for (const text of diff.split("\n")) {
-    const inHunk = (removedLeft > 0 || addedLeft > 0) && HUNK_LINE.test(text);
-    if (!inHunk) {
-      const hunk = hunkAt(text);
-      removedLeft = hunk?.removed ?? 0;
-      addedLeft = hunk?.added ?? 0;
-      line = hunk ? hunk.start - 1 : line;
-      file = hunk ? file : fileFrom(text, file);
-      continue;
-    }
-    const [mark] = text;
-    const old = mark === " " || mark === "-";
-    const added = mark === " " || mark === "+";
-    removedLeft -= old ? 1 : 0;
-    addedLeft -= added ? 1 : 0;
-    line += added ? 1 : 0;
-    if (mark === "+") {
-      problems.push(...blessingAt(file, line, text));
+/** Each landmines or counted preset rule `text`'s comments turn off, with the lines that do. */
+export const disablesIn = (text: string): Map<string, number[]> => {
+  const found = new Map<string, number[]>();
+  for (const [index, line] of text.split(/\r?\n|\r/u).entries()) {
+    for (const rule of blessedIn(line)) {
+      found.set(rule, [...(found.get(rule) ?? []), index + 1]);
     }
   }
-  return problems;
+  return found;
 };
 
+/** A file as it is now and at the merge base (`undefined` where it did not exist). */
+export interface FileThen {
+  readonly file: string;
+  readonly base: string | undefined;
+  readonly head: string;
+}
+
 /**
- * The `git diff` arguments `addedDisables` reads, against `base`: no context lines and git's own
- * plain output, whatever the local or global git configuration says, so no setting changes what
- * it parses.
+ * The comments that turn a landmines rule or a counted preset's rule off in place
+ * (`oxlint-disable`, `-next-line`, `-line`) more often in a file now than at the merge base: the
+ * third way to bless a finding. Counted in each file's whole content, never read from a diff, so a
+ * binary file, a copy, a rename, a quoted path or a git setting changes nothing; a renamed file is
+ * a new one, counted against nothing. Disables of other rules, given with their reason, are the
+ * code's own business.
  */
-export const diffArgs = (base: string): string[] => [
-  "-c",
-  "diff.interHunkContext=0",
-  "-c",
-  "diff.context=0",
-  "-c",
-  "diff.noprefix=false",
-  "-c",
-  "diff.mnemonicPrefix=false",
-  "-c",
-  "diff.suppressBlankEmpty=false",
-  "diff",
-  "--no-color",
-  "--no-ext-diff",
-  "--no-textconv",
-  "--no-relative",
-  "--src-prefix=a/",
-  "--dst-prefix=b/",
-  "--unified=0",
-  base,
-  "--",
-  "*.ts",
-  "*.tsx",
-  "*.mjs",
-  "*.js",
-];
+export const raisedDisables = (files: readonly FileThen[]): string[] =>
+  files.flatMap(({ file, base, head }) => {
+    const before = disablesIn(base ?? "");
+    return [...disablesIn(head)].flatMap(([rule, lines]) => {
+      const was = before.get(rule)?.length ?? 0;
+      return lines.length > was
+        ? [
+            `${file}:${lines.join(",")}: comments turn ${rule} off ${lines.length} time(s) here and ${was} at the merge base. Fix the finding instead of turning the rule off.`,
+          ]
+        : [];
+    });
+  });
+
+/** Runs git in `root` and returns its output as bytes. */
+const gitBytes = (root: string, args: string[], input?: string): Buffer =>
+  execFileSync("git", args, {
+    cwd: root,
+    input,
+    maxBuffer: 1024 * 1024 * 1024,
+  });
+
+// Paths are read as latin1, one character per byte, so any path's bytes survive the round trip
+// to the file system and match between git's listings.
+
+/** The blob of each path in `commit`'s tree: NUL-separated, so no path is quoted or escaped. */
+const blobsAt = (root: string, commit: string): Map<string, string> => {
+  const blobs = new Map<string, string>();
+  for (const entry of gitBytes(root, [
+    "ls-tree",
+    "-r",
+    "-z",
+    "--full-tree",
+    commit,
+  ])
+    .toString("latin1")
+    .split("\0")) {
+    const tab = entry.indexOf("\t");
+    const [, type, oid] = entry.slice(0, tab).split(" ");
+    if (tab > 0 && type === "blob" && oid !== undefined) {
+      blobs.set(entry.slice(tab + 1), oid);
+    }
+  }
+  return blobs;
+};
+
+/** The content of each blob in `oids`, read in one `git cat-file --batch`. */
+const blobContents = (
+  root: string,
+  oids: readonly string[]
+): Map<string, string> => {
+  const contents = new Map<string, string>();
+  if (oids.length === 0) {
+    return contents;
+  }
+  const out = gitBytes(root, ["cat-file", "--batch"], `${oids.join("\n")}\n`);
+  let at = 0;
+  for (const oid of oids) {
+    const end = out.indexOf(10, at);
+    const size = Number(out.subarray(at, end).toString("utf-8").split(" ")[2]);
+    contents.set(oid, out.subarray(end + 1, end + 1 + size).toString("utf-8"));
+    at = end + 1 + size + 1;
+  }
+  return contents;
+};
+
+/** A tracked file's bytes in the working tree, or nothing when it is deleted there. */
+const readNow = (file: string): Buffer | undefined => {
+  try {
+    return readFileSync(Buffer.from(file, "latin1"));
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+};
+
+/** Source files lint reads, by extension. */
+const LINTED = /\.(?:ts|tsx|mjs|js)$/u;
+
+/**
+ * Every source file the checkout tracks, as it is in the working tree and at `base`, but pinned
+ * upstream code whose bytes are the ones recorded for it (pinned-upstream.ts), whose disables are
+ * its authors'.
+ */
+export const filesSince = (root: string, base: string): FileThen[] => {
+  const tracked = gitBytes(root, ["ls-files", "-z", "--cached"])
+    .toString("latin1")
+    .split("\0")
+    .filter((file) => LINTED.test(file));
+  const now = tracked.flatMap((file) => {
+    const bytes = readNow(path.join(root, file));
+    return bytes === undefined || pinOf(file, bytes) !== undefined
+      ? []
+      : [{ file, head: bytes.toString("utf-8") }];
+  });
+  // Only a file with a disable now can have more than at the base.
+  const counted = now.filter(({ head }) => disablesIn(head).size > 0);
+  const blobs = blobsAt(root, base);
+  const oids = counted.flatMap(({ file }) => blobs.get(file) ?? []);
+  const contents = blobContents(root, [...new Set(oids)]);
+  return counted.map(({ file, head }) => {
+    const oid = blobs.get(file);
+    return {
+      base: oid === undefined ? undefined : contents.get(oid),
+      file,
+      head,
+    };
+  });
+};
 
 /** Everything the change from `base` to `head` does to bless a finding. */
 export const blessings = (
@@ -307,13 +342,7 @@ export const blessingsSince = (
         },
         { config: read("oxlint.config.ts"), counts: read("lint-counts.json") }
       ),
-      ...addedDisables(
-        spawnSync("git", diffArgs(base), {
-          cwd: root,
-          encoding: "utf-8",
-          maxBuffer: 256 * 1024 * 1024,
-        }).stdout
-      ),
+      ...raisedDisables(filesSince(root, base)),
     ],
   };
 };
