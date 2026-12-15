@@ -90,6 +90,30 @@ const failingWrites = (
     })
   ).pipe(Layer.provide(sessions));
 
+/** Session reads that fail while `failing` is set, as a store that stopped answering. */
+const failingReads = (
+  sessions: Layer.Layer<Sessions>,
+  reads: { failing: boolean }
+) =>
+  Layer.effect(
+    Sessions,
+    Effect.gen(function* failing() {
+      const kept = yield* Sessions;
+      return Sessions.of({
+        ...kept,
+        read: (site, account) =>
+          reads.failing
+            ? Effect.fail(
+                new StoreFailed({
+                  operation: "read",
+                  reason: "the store did not answer",
+                })
+              )
+            : kept.read(site, account),
+      });
+    })
+  ).pipe(Layer.provide(sessions));
+
 /** A call the worker makes to another worker, as the test layer's `intercept` sees it. */
 export type Intercepted = Parameters<ReturnType<typeof fakeSecrets>>[0];
 
@@ -136,6 +160,8 @@ export const harness = (
     readonly onCall?: (request: Intercepted) => void;
     /** While `failing` is set, every session write fails, as a store that stopped answering. */
     readonly writes?: { failing: boolean };
+    /** While `failing` is set, every session read fails, as a store that stopped answering. */
+    readonly reads?: { failing: boolean };
     /** Who a call made from the test comes from (the agent harness, for an approval). */
     readonly caller?: string;
     /** Exact bridge origins the stand-in owner may receive cookies at. */
@@ -158,6 +184,12 @@ export const harness = (
   const held = heldSettings({ ...defaults, ...options.settings });
   const secrets = fakeSecrets(vault);
   const clock = options.testClock === true ? TestClock.layer() : Layer.empty;
+  const stored =
+    options.writes === undefined
+      ? sessions
+      : failingWrites(sessions, options.writes);
+  const sessionLayer =
+    options.reads === undefined ? stored : failingReads(stored, options.reads);
   const worker = serve(
     runLive,
     jsonLive,
@@ -184,9 +216,7 @@ export const harness = (
       Layer.mergeAll(
         browser.layer,
         handOversLayer,
-        options.writes === undefined
-          ? sessions
-          : failingWrites(sessions, options.writes),
+        sessionLayer,
         // Tests run below the floor to stay quick; the worker itself never does.
         paceWith(0),
         // The test layer names every caller by its own name: it is the stand-in shop's worker,

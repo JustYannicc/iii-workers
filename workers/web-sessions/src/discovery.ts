@@ -135,7 +135,7 @@ const browse = (
       yield* Deferred.succeed(opened, tab.id);
       const take = pace.turn(site.id, account, turn.gapMs, turn.mostWaitMs);
       yield* boundTo(site, account, saved);
-      yield* restore(tab, saved, take);
+      yield* restore(tab, saved, take, site.id);
       yield* take;
       yield* tab.go(`${site.origins[0] ?? ""}/`);
       yield* tab.handoff(

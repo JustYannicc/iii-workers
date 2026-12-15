@@ -23,6 +23,7 @@ import { pattern, summarise } from "../src/discovery.ts";
 import { parseSetCookie } from "../src/http.ts";
 import { isTokenEndpoint, signedOut } from "../src/rules.ts";
 import { rebased } from "../src/saved.ts";
+import type { Saved } from "../src/store.ts";
 import { totp } from "../src/totp.ts";
 import { withhold } from "../src/withhold.ts";
 import { approvalFrom, harness, until } from "./harness.ts";
@@ -261,6 +262,71 @@ test("the person signs in in the tab; the account is connected", async () => {
   assert.ok(
     result._tag === "Success",
     String(result._tag === "Failure" && result.failure)
+  );
+});
+
+test("a manual sign-in does not replace the session when its store read fails", async () => {
+  fresh();
+  const reads = { failing: false };
+  const h = harness({ reads });
+  const before: Saved = {
+    cookies: [
+      {
+        domain: new URL(site.origin).hostname,
+        name: "sid",
+        path: "/",
+        value: "stored-session",
+      },
+    ],
+    saved_at: "2026-12-14T00:00:00.000Z",
+    storage: {},
+  };
+  h.kept.set("stand-in/personal", before);
+
+  h.browser.person = async (tab) => {
+    await Effect.runPromise(
+      Effect.gen(function* person() {
+        for (const [css, value] of [
+          ["#email", USER],
+          ["#pw", PASSWORD],
+        ] as const) {
+          const at = yield* tab.locate({ css }, true);
+          if (at._tag === "Some") {
+            yield* tab.type(value);
+          }
+        }
+        const submit = yield* tab.locate({ css: "button[type=submit]" }, false);
+        if (submit._tag === "Some") {
+          yield* tab.click(submit.value);
+        }
+      })
+    );
+    reads.failing = true;
+    return true;
+  };
+
+  const started = await h.run(
+    Effect.gen(function* flow() {
+      yield* call(register, describeStandIn(site.origin));
+      const signing = yield* call(signIn, {
+        account: "personal",
+        site: "stand-in",
+      });
+      assert.equal(signing.state, "signing_in");
+      const accounts = yield* until(
+        "the manual sign-in to fail after its session read",
+        call(listAccounts, { site: "stand-in" }),
+        (found) => found.accounts[0]?.state === "needs_person"
+      );
+      return { accounts, signing };
+    })
+  );
+  assert.equal(started._tag, "Success", JSON.stringify(started));
+  assert.equal(started.success.accounts.accounts[0]?.why, "sign_in_failed");
+  assert.deepEqual(
+    h.kept.get("stand-in/personal"),
+    before,
+    "the session read failure never treats the store as empty"
   );
 });
 

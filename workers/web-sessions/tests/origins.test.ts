@@ -10,6 +10,7 @@ import type { Step } from "web-sessions/site";
 import { withWebSessions } from "web-sessions/testing";
 import type { Pages } from "web-sessions/testing";
 
+import { saveChanges, saveSignIn } from "../src/accounts.ts";
 import { approvedIntent } from "../src/approval.ts";
 import {
   canSignIn,
@@ -18,8 +19,9 @@ import {
   run,
   signIn,
 } from "../src/contracts.ts";
-import { firstOrigin, reorder } from "../src/origin.ts";
-import { rebased } from "../src/saved.ts";
+import { firstOrigin, reorder, signedInHere } from "../src/origin.ts";
+import { empty, rebased } from "../src/saved.ts";
+import { memorySessions } from "../src/store.ts";
 import type { Saved } from "../src/store.ts";
 import { until } from "./harness.ts";
 
@@ -431,4 +433,101 @@ test("a sign-in on one origin saved over a session another call changed meanwhil
     rebased(session([COM, DE], "2"), before, session([COM], "3")).signed_in_on,
     [COM, DE]
   );
+});
+
+const originSession = (origin: string, value: string): Saved =>
+  signedInHere(reorder(market.site, origin), empty, {
+    cookies: [
+      {
+        domain: new URL(origin).hostname,
+        name: "sid",
+        path: "/",
+        value,
+      },
+    ],
+    saved_at: value,
+    session_storage: { [origin]: { tab: value } },
+    storage: { [origin]: { token: value } },
+  });
+
+test("overlapping sign-ins on two origins retain both sessions and origin bindings", async () => {
+  const sessions = memorySessions();
+  const first = originSession(COM, "com-session");
+  const second = originSession(DE, "de-session");
+  const result = await Effect.runPromise(
+    Effect.result(
+      Effect.all(
+        [
+          saveSignIn(market.site, "personal", empty, first),
+          saveSignIn(reorder(market.site, DE), "personal", empty, second),
+        ],
+        { concurrency: 2 }
+      ).pipe(Effect.provide(sessions))
+    )
+  );
+
+  assert.equal(result._tag, "Success", JSON.stringify(result));
+  const saved = sessions.kept.get("market/personal");
+  assert.ok(saved);
+  assert.deepEqual(saved.signed_in_on?.toSorted(), [COM, DE]);
+  assert.deepEqual(saved.cookies.map((cookie) => cookie.value).toSorted(), [
+    "com-session",
+    "de-session",
+  ]);
+  assert.deepEqual(saved.storage, {
+    [COM]: { token: "com-session" },
+    [DE]: { token: "de-session" },
+  });
+  assert.deepEqual(saved.session_storage, {
+    [COM]: { tab: "com-session" },
+    [DE]: { tab: "de-session" },
+  });
+});
+
+test("a sign-in saved after an overlapping call keeps the call's rotated cookie", async () => {
+  const before: Saved = {
+    cookies: [
+      { domain: "market.com", name: "rotated", path: "/", value: "old" },
+    ],
+    saved_at: "1",
+    signed_in_on: [COM],
+    storage: {},
+  };
+  const callAfter: Saved = {
+    ...before,
+    cookies: [
+      { domain: "market.com", name: "rotated", path: "/", value: "call" },
+    ],
+    saved_at: "2",
+  };
+  const signInAfter: Saved = {
+    ...before,
+    cookies: [
+      ...before.cookies,
+      { domain: "market.de", name: "sid", path: "/", value: "sign-in" },
+    ],
+    saved_at: "3",
+    signed_in_on: [COM, DE],
+    storage: { [DE]: { token: "sign-in" } },
+  };
+  const sessions = memorySessions({ "market/personal": before });
+  const result = await Effect.runPromise(
+    Effect.result(
+      Effect.gen(function* overlapping() {
+        // Sign-in captured `before` while the call was in flight; it saves after the rotation.
+        yield* saveChanges(market.site, "personal", before, callAfter);
+        yield* saveSignIn(market.site, "personal", before, signInAfter);
+      }).pipe(Effect.provide(sessions))
+    )
+  );
+
+  assert.equal(result._tag, "Success", JSON.stringify(result));
+  const saved = sessions.kept.get("market/personal");
+  assert.ok(saved);
+  assert.equal(
+    saved.cookies.find((cookie) => cookie.name === "rotated")?.value,
+    "call"
+  );
+  assert.ok(saved.cookies.some((cookie) => cookie.value === "sign-in"));
+  assert.deepEqual(saved.signed_in_on?.toSorted(), [COM, DE]);
 });
