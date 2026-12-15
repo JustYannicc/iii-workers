@@ -1935,6 +1935,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/person-approval
     devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.6.1
+        version: 0.6.1
       '@types/node':
         specifier: ^24.10.0
         version: 24.19.4
@@ -3033,6 +3036,9 @@ packages:
     peerDependencies:
       effect: ^4.2.1
       vitest: '>=5.0.0 <6.0.0'
+
+  '@electric-sql/pglite@0.6.1':
+    resolution: {integrity: sha512-vdKk6mgzw8uqouCyPa20eNhPafF1OI5LXTvdWBj2plJhDHT2j5ohDdVdZUClJrWwU5MZZB018z68qZec/JmjRw==}
 
   '@emnapi/core@1.11.2':
     resolution: {integrity: sha512-TC8MkTuZUtcTSiFeuC0ksCh9QIJ5+F21MvZ4Wn4ORfYaFJ/0dsiudv5tVkejgwZlwQ39jL9WWDe2lz8x0WglOA==}
@@ -5772,6 +5778,8 @@ snapshots:
     dependencies:
       effect: 4.2.1
       vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.4)(happy-dom@21.0.4)(vite@8.4.2(@types/node@24.19.4)(esbuild@0.27.7)(jiti@2.7.0)(yaml@2.9.1))
+
+  '@electric-sql/pglite@0.6.1': {}
 
   '@emnapi/core@1.11.2':
     dependencies:

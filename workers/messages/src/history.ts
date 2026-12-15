@@ -14,6 +14,8 @@ import { note } from "./route.ts";
 import { settings } from "./settings.ts";
 import {
   decodeBody,
+  Exact,
+  foldWords,
   historyOf,
   keepMessages,
   moveHistory,
@@ -49,11 +51,14 @@ const placeOf = (cursor: string) =>
     }
   );
 
-interface Row {
-  readonly body: string;
-  readonly n: number;
-  readonly sent_ms: number;
-}
+/** A stored message as reads select it: its place (BIGINTs, as decimal strings) and its body. */
+const PageRow = Schema.Struct({
+  body: Schema.Unknown,
+  n: Exact,
+  sent_ms: Exact,
+});
+type Row = typeof PageRow.Type;
+const decodeRows = Schema.decodeUnknownEffect(Schema.Array(PageRow));
 const bodies = (rows: readonly Row[]) =>
   Effect.all(rows.map((row) => decodeBody(row.body)));
 const placeOfRow = (row: Row): Place => ({ at: row.sent_ms, n: row.n });
@@ -120,17 +125,20 @@ const pageQuery = (
     if (direction === "newer") {
       const after =
         place === undefined
-          ? sql`1 = 1`
-          : sql`(sent_ms > ${place.at} OR (sent_ms = ${place.at} AND n > ${place.n}))`;
-      const rows =
-        yield* sql<Row>`SELECT n, sent_ms, body FROM messages WHERE chat = ${chat} AND ${after} ORDER BY sent_ms ASC, n ASC LIMIT ${size + 1}`;
+          ? sql`TRUE`
+          : sql`(sent_ms, n) > (${place.at}, ${place.n})`;
+      const rows = yield* decodeRows(
+        yield* sql`SELECT n, sent_ms, body FROM messages WHERE chat = ${chat} AND ${after} ORDER BY sent_ms ASC, n ASC LIMIT ${size + 1}`
+      );
       return [...rows.slice(0, size).toReversed(), ...rows.slice(size)];
     }
     const before =
       place === undefined
-        ? sql`1 = 1`
-        : sql`(sent_ms < ${place.at} OR (sent_ms = ${place.at} AND n < ${place.n}))`;
-    return yield* sql<Row>`SELECT n, sent_ms, body FROM messages WHERE chat = ${chat} AND ${before} ORDER BY sent_ms DESC, n DESC LIMIT ${size + 1}`;
+        ? sql`TRUE`
+        : sql`(sent_ms, n) < (${place.at}, ${place.n})`;
+    return yield* decodeRows(
+      yield* sql`SELECT n, sent_ms, body FROM messages WHERE chat = ${chat} AND ${before} ORDER BY sent_ms DESC, n DESC LIMIT ${size + 1}`
+    );
   });
 
 /** messages::list from the store. */
@@ -225,13 +233,8 @@ export const getFromStore = (input: typeof c.get.input.Type) =>
     return { message };
   });
 
-/** The words of a search as FTS5 takes them: each one quoted, all of them required. */
-const wordsOf = (query: string) =>
-  query
-    .split(/\s+/u)
-    .filter((each) => each !== "")
-    .map((each) => `"${each.replaceAll('"', '""')}"`)
-    .join(" ");
+/** The words of a search as the index holds them; every one is required (`plainto_tsquery`). */
+const wordsOf = (query: string) => foldWords(query).trim();
 
 const MEDIA_LIKE = {
   file: "%,file,%",
@@ -262,7 +265,7 @@ export const searchStore = (input: typeof c.search.input.Type) =>
     }
     const sql = yield* SqlClient.SqlClient;
     const words = wordsOf(input.query ?? "");
-    const where = [sql`deleted = 0`];
+    const where = [sql`NOT deleted`];
     if (input.chat !== undefined) {
       where.push(sql`chat = ${input.chat}`);
     }
@@ -276,9 +279,9 @@ export const searchStore = (input: typeof c.search.input.Type) =>
       where.push(sql`sent_ms < ${yield* timeOr(input.before)}`);
     }
     if (input.from === "me") {
-      where.push(sql`from_me = 1`);
+      where.push(sql`from_me`);
     } else if (input.from === "others") {
-      where.push(sql`from_me = 0`);
+      where.push(sql`NOT from_me`);
     } else if (input.from !== undefined) {
       where.push(sql`sender_id = ${input.from}`);
     }
@@ -288,18 +291,15 @@ export const searchStore = (input: typeof c.search.input.Type) =>
       where.push(sql`media LIKE ${MEDIA_LIKE[input.media]}`);
     }
     if (words !== "") {
-      where.push(
-        sql`n IN (SELECT rowid FROM messages_text WHERE messages_text MATCH ${words})`
-      );
+      where.push(sql`search @@ plainto_tsquery('simple', ${words}::text)`);
     }
     if (place !== undefined) {
-      where.push(
-        sql`(sent_ms < ${place.at} OR (sent_ms = ${place.at} AND n < ${place.n}))`
-      );
+      where.push(sql`(sent_ms, n) < (${place.at}, ${place.n})`);
     }
     const limit = input.limit ?? 20;
     const rows =
-      yield* sql<Row>`SELECT n, sent_ms, body FROM messages WHERE ${sql.and(where)} ORDER BY sent_ms DESC, n DESC LIMIT ${limit + 1}`.pipe(
+      yield* sql`SELECT n, sent_ms, body FROM messages WHERE ${sql.and(where)} ORDER BY sent_ms DESC, n DESC LIMIT ${limit + 1}`.pipe(
+        Effect.flatMap(decodeRows),
         Effect.mapError(storeFailed)
       );
     const page = rows.slice(0, limit);

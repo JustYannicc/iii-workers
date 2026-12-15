@@ -15,11 +15,10 @@ import {
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";
-import { databaseInMemory } from "iii-effect-adapters/testing/database";
 import type { FunctionSpec } from "iii-effect/contract";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 import type { Mode } from "person-approval/testing";
-import { test } from "vitest";
+import { onTestFinished, test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { backendContracts } from "../src/backend.ts";
@@ -90,6 +89,7 @@ import {
 } from "../src/storage.ts";
 import { migrate } from "../src/store.ts";
 import { sweep } from "../src/sweep.ts";
+import { postgresInMemory } from "./support/postgres.ts";
 
 // Two stand-in backends, `alpha` and `beta`, served beside the hub, and the engine's function
 // list naming them. What each was asked is kept, so a test can see the prefix was taken off.
@@ -488,9 +488,11 @@ const run = async <A, E>(
     engineInfo(true)
   );
   // The message history on a fresh database of the stand-in, migrated.
+  const database = postgresInMemory();
+  onTestFinished(database.close);
   const history = Layer.effectDiscard(Effect.orDie(migrate)).pipe(
-    Layer.provideMerge(sqlClient()),
-    Layer.provideMerge(databaseInMemory().layer)
+    Layer.provideMerge(sqlClient({ dialect: "postgres" })),
+    Layer.provideMerge(database.layer)
   );
   const worker = Layer.mergeAll(
     options.guarded === true ? served.pipe(Layer.provide(guard())) : served,
