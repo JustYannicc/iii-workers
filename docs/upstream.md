@@ -511,6 +511,18 @@ Status: **pr** to iii-hq/workers (`database`, `storage`).
 
 Both workers put their error as JSON inside a handler message (`database/src/error.rs:58-63`, `storage/src/error.rs:101`), so a caller gets `invocation_failed` with `handler error: {"code":"OBJECT_NOT_FOUND",…}` and a backtrace. The Rust SDK's `Error::Remote { code }`, which many of iii's workers use, carries the code itself. Removes the text parsing in our adapters.
 
+### Bind PostgreSQL parameters through their text input
+
+Status: **filed** [iii-hq/workers#2255](https://github.com/iii-hq/workers/pull/2255), open.
+
+`database` 0.6.8 sent a string parameter in binary format for whatever type PostgreSQL inferred, so its UTF-8 bytes were read as that type's binary form: `"12345678"` bound as `$1::int8` came back as 3544952156018063160, a base64 string bound to `bytea` was stored as its characters, and timestamp text failed with `22P03`. Every parameter now goes in text format, parsed by the server's own input routine for the type; a `bytea` string is decoded from base64 first. Until a release carries it, our database adapter sends no string where PostgreSQL expects a number, bytes or a time.
+
+### `document::ocr` without `file://` in the browser
+
+Status: **filed** [iii-hq/workers#2256](https://github.com/iii-hq/workers/issues/2256), open.
+
+`document::ocr` renders a scanned PDF's pages by navigating the `browser` worker to `file://{path}#page={page}`, so `file` cannot come off the browser's `allowed_schemes` without losing OCR. The issue proposes a browser function that renders one page from the PDF's bytes, with no network and no path (or, smaller, `file://` limited to a staging folder the browser owns), and offers the pull request for whichever shape the maintainers pick.
+
 ### A database connection only its owners can use
 
 Status: **pr** to iii-hq/workers (`database`). _Security._
