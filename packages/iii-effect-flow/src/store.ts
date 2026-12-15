@@ -27,6 +27,8 @@ export const StoredRecord = Schema.Struct({
   ),
   /** Tries of this stage on this visit. */
   attempts: Schema.Int,
+  /** Tries of this visit refused at their start, their lease written too late: not counted in `attempts`. */
+  lateStarts: Schema.optionalKey(Schema.Int),
   set: Schema.optionalKey(Schema.String),
   lease: Schema.optionalKey(LeaseRecord),
   /** After a failed try: the next one not before this time. */

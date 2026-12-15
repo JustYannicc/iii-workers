@@ -144,8 +144,14 @@ export const neverStarted = (cause: Cause.Cause<unknown>) =>
  * and any uninterruptible part run to their end, however long that takes; what they reach outside
  * this process is kept from happening twice only by an idempotency key or a fencing token.
  */
-export const whileHeld = <A, E, R2, D, R>(
-  rt: Runtime<D, R>,
+/** What a held run needs of its flow: its id, for messages, and how long a lease lasts. */
+export interface Holder {
+  readonly id: string;
+  readonly leaseMillis: number;
+}
+
+export const whileHeld = <A, E, R2>(
+  rt: Holder,
   heldUntil: number,
   renew: (until: number) => Effect.Effect<boolean, unknown>,
   work: Effect.Effect<A, E, R2>
