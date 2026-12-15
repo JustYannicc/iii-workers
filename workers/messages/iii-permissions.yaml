@@ -71,5 +71,5 @@ rules:
   # calls::start, locations::share, stories::post). Nor are chats::arrange and chats::mark-unread,
   # which change only what the owner sees and run without a receipt: the gate holds an agent's
   # call in its asking modes, and an allow rule lets it through. Nor is
-  # messages::attachments::sweep, the hourly sweep's function: an agent's call to run it now needs
-  # approval.
+  # messages::attachments::sweep, the hourly sweep's function, nor messages::history::backfill, the
+  # backfill's: an agent's call to run either now needs approval.

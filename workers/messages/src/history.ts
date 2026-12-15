@@ -1,0 +1,315 @@
+// Reading the history: messages::list, get and search answer from the store. A chat whose history
+// the store has never read goes through its backend once, and what came back is kept; paging back
+// past what the store holds reads the backend's next page from the chat's cursor and keeps it too.
+// Cursors given out here name a place in the store (a time and a row), never a backend's.
+import { Effect, Option, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { ask } from "./backends.ts";
+import type * as c from "./contracts.ts";
+import { split, splitSame, tag } from "./ids.ts";
+import { BadId } from "./model.ts";
+import type { Message } from "./model.ts";
+import { note } from "./route.ts";
+import { settings } from "./settings.ts";
+import {
+  decodeBody,
+  historyOf,
+  keepMessages,
+  moveHistory,
+  storedMessage,
+  storeFailed,
+} from "./store.ts";
+import type { History } from "./store.ts";
+
+/** Backend pages one list call reads at most to fill a page the store runs short of. */
+const READ_THROUGH_PAGES = 3;
+
+/** A place in the store: a message's time and row. */
+const StorePlace = Schema.Struct({ at: Schema.Int, n: Schema.Int });
+type Place = typeof StorePlace.Type;
+const PlaceJson = Schema.fromJsonString(Schema.Struct({ history: StorePlace }));
+const encodePlace = Schema.encodeSync(PlaceJson);
+const decodePlace = Schema.decodeUnknownOption(PlaceJson);
+
+const cursorAt = (place: Place) =>
+  Buffer.from(encodePlace({ history: place })).toString("base64url");
+const placeOf = (cursor: string) =>
+  Option.match(
+    decodePlace(Buffer.from(cursor, "base64url").toString("utf-8")),
+    {
+      onNone: () =>
+        Effect.fail(
+          new BadId({
+            id: cursor,
+            reason: "not a cursor this function gave out",
+          })
+        ),
+      onSome: ({ history }) => Effect.succeed(history),
+    }
+  );
+
+interface Row {
+  readonly body: string;
+  readonly n: number;
+  readonly sent_ms: number;
+}
+const bodies = (rows: readonly Row[]) =>
+  Effect.all(rows.map((row) => decodeBody(row.body)));
+const placeOfRow = (row: Row): Place => ({ at: row.sent_ms, n: row.n });
+
+/**
+ * A backend's page of a chat, kept, and the chat's history moved on from `from`. The first page
+ * read (no cursor) is the newest; each next one is older.
+ */
+export const readThrough = (
+  chat: string,
+  from: { readonly cursor: string | undefined }
+) =>
+  Effect.gen(function* reading() {
+    const { backend, native } = yield* split(chat);
+    const answer = yield* ask(
+      backend,
+      (b) => b.list,
+      from.cursor === undefined
+        ? { chat: native }
+        : { chat: native, cursor: from.cursor }
+    );
+    const messages = answer.messages.map(tag(backend).message);
+    yield* keepMessages(backend, messages).pipe(Effect.mapError(storeFailed));
+    const more = answer.has_more && answer.older !== undefined;
+    const to: { history: History; cursor: string | undefined } = more
+      ? { cursor: answer.older, history: "paging" }
+      : { cursor: undefined, history: "complete" };
+    yield* moveHistory(chat, messages[0]?.account, from, to).pipe(
+      Effect.mapError(storeFailed)
+    );
+    return { messages, to };
+  });
+
+/** Reads a never-read chat through its backend once; a failure leaves the store as it was. */
+const readOnce = (chat: string) =>
+  Effect.gen(function* once() {
+    const state = yield* historyOf(chat).pipe(Effect.mapError(storeFailed));
+    if (state.history !== "none") {
+      return { failed: undefined, state };
+    }
+    const read = yield* readThrough(chat, { cursor: undefined }).pipe(
+      Effect.result
+    );
+    yield* note({ read_through: read._tag === "Success" });
+    return read._tag === "Success"
+      ? {
+          failed: undefined,
+          state: {
+            cursor: read.success.to.cursor,
+            history: read.success.to.history,
+          },
+        }
+      : { failed: read.failure, state };
+  });
+
+const pageQuery = (
+  chat: string,
+  place: Place | undefined,
+  direction: "older" | "newer",
+  size: number
+) =>
+  Effect.gen(function* querying() {
+    const sql = yield* SqlClient.SqlClient;
+    if (direction === "newer") {
+      const after =
+        place === undefined
+          ? sql`1 = 1`
+          : sql`(sent_ms > ${place.at} OR (sent_ms = ${place.at} AND n > ${place.n}))`;
+      const rows =
+        yield* sql<Row>`SELECT n, sent_ms, body FROM messages WHERE chat = ${chat} AND ${after} ORDER BY sent_ms ASC, n ASC LIMIT ${size + 1}`;
+      return [...rows.slice(0, size).toReversed(), ...rows.slice(size)];
+    }
+    const before =
+      place === undefined
+        ? sql`1 = 1`
+        : sql`(sent_ms < ${place.at} OR (sent_ms = ${place.at} AND n < ${place.n}))`;
+    return yield* sql<Row>`SELECT n, sent_ms, body FROM messages WHERE chat = ${chat} AND ${before} ORDER BY sent_ms DESC, n DESC LIMIT ${size + 1}`;
+  });
+
+/** messages::list from the store. */
+export const listFromStore = (input: typeof c.list.input.Type) =>
+  Effect.gen(function* listing() {
+    yield* split(input.chat);
+    const place =
+      input.cursor === undefined ? undefined : yield* placeOf(input.cursor);
+    const direction = input.direction ?? "older";
+    const { historyPage } = yield* settings.get;
+    const first = yield* readOnce(input.chat);
+    let { state } = first;
+    let rows = yield* pageQuery(input.chat, place, direction, historyPage).pipe(
+      Effect.mapError(storeFailed)
+    );
+    if (first.failed !== undefined && rows.length === 0) {
+      return yield* Effect.fail(first.failed);
+    }
+    // Paging back past what the store holds reads the backend's next pages, a few at most.
+    const mostReads = direction === "older" ? READ_THROUGH_PAGES : 0;
+    let read = 0;
+    while (
+      read < mostReads &&
+      rows.length < historyPage &&
+      (state.history === "paging" || state.history === "reached")
+    ) {
+      read += 1;
+      const more = yield* readThrough(input.chat, state).pipe(Effect.result);
+      if (more._tag === "Failure") {
+        yield* note({ read_through_failed: more.failure._tag });
+        break;
+      }
+      state = more.success.to;
+      rows = yield* pageQuery(input.chat, place, direction, historyPage).pipe(
+        Effect.mapError(storeFailed)
+      );
+    }
+    const page = rows.slice(0, historyPage);
+    const messages = yield* bodies(page).pipe(Effect.mapError(storeFailed));
+    const beyond = rows.length > historyPage;
+    const hasMore =
+      direction === "older" ? beyond || state.history !== "complete" : beyond;
+    yield* note({ listed: messages.length, read_back: read });
+    const [newest] = page;
+    const oldest = page.at(-1);
+    const olderCursor =
+      oldest !== undefined && (direction === "newer" || hasMore)
+        ? cursorAt(placeOfRow(oldest))
+        : undefined;
+    let newerCursor: string | undefined;
+    if (newest !== undefined) {
+      newerCursor = cursorAt(placeOfRow(newest));
+    } else if (direction === "newer") {
+      newerCursor = input.cursor;
+    }
+    const out = { has_more: hasMore, messages };
+    const withOlder =
+      olderCursor === undefined ? out : { ...out, older: olderCursor };
+    return newerCursor === undefined
+      ? withOlder
+      : { ...withOlder, newer: newerCursor };
+  });
+
+/**
+ * messages::get from the store. A message the store lacks, or one still pending, is asked of its
+ * backend and kept; when the backend cannot answer, the stored copy stands.
+ */
+export const getFromStore = (input: typeof c.get.input.Type) =>
+  Effect.gen(function* getting() {
+    const { backend, native } = yield* split(input.chat);
+    const stored = yield* storedMessage(input.chat, input.message).pipe(
+      Effect.mapError(storeFailed)
+    );
+    if (stored !== undefined && !stored.pending) {
+      yield* note({ backend, from: "store" });
+      return { message: stored.message };
+    }
+    const asked = yield* ask(backend, (b) => b.get, {
+      chat: native,
+      message: input.message,
+    }).pipe(Effect.result);
+    if (asked._tag === "Failure") {
+      if (stored !== undefined) {
+        yield* note({ backend, from: "store" });
+        return { message: stored.message };
+      }
+      return yield* Effect.fail(asked.failure);
+    }
+    const message = tag(backend).message(asked.success.message);
+    yield* keepMessages(backend, [message]).pipe(Effect.mapError(storeFailed));
+    yield* note({ backend, from: "backend" });
+    return { message };
+  });
+
+/** The words of a search as FTS5 takes them: each one quoted, all of them required. */
+const wordsOf = (query: string) =>
+  query
+    .split(/\s+/u)
+    .filter((each) => each !== "")
+    .map((each) => `"${each.replaceAll('"', '""')}"`)
+    .join(" ");
+
+const MEDIA_LIKE = {
+  file: "%,file,%",
+  image: "%,image,%",
+  link: "%,link,%",
+  video: "%,video,%",
+} as const;
+
+const timeOr = (at: string) =>
+  Effect.gen(function* parsing() {
+    const parsed = Date.parse(at);
+    if (Number.isNaN(parsed)) {
+      return yield* new BadId({ id: at, reason: "not a time in ISO 8601" });
+    }
+    return parsed;
+  });
+
+/** messages::search over the store: every account's history unless an account or chat is named. */
+export const searchStore = (input: typeof c.search.input.Type) =>
+  Effect.gen(function* searching() {
+    yield* splitSame(
+      [input.chat, input.account].filter((each) => each !== undefined)
+    );
+    const place =
+      input.cursor === undefined ? undefined : yield* placeOf(input.cursor);
+    if (input.chat !== undefined) {
+      yield* readOnce(input.chat);
+    }
+    const sql = yield* SqlClient.SqlClient;
+    const words = wordsOf(input.query ?? "");
+    const where = [sql`deleted = 0`];
+    if (input.chat !== undefined) {
+      where.push(sql`chat = ${input.chat}`);
+    }
+    if (input.account !== undefined) {
+      where.push(sql`account = ${input.account}`);
+    }
+    if (input.after !== undefined) {
+      where.push(sql`sent_ms > ${yield* timeOr(input.after)}`);
+    }
+    if (input.before !== undefined) {
+      where.push(sql`sent_ms < ${yield* timeOr(input.before)}`);
+    }
+    if (input.from === "me") {
+      where.push(sql`from_me = 1`);
+    } else if (input.from === "others") {
+      where.push(sql`from_me = 0`);
+    } else if (input.from !== undefined) {
+      where.push(sql`sender_id = ${input.from}`);
+    }
+    if (input.media === "any") {
+      where.push(sql`media != ''`);
+    } else if (input.media !== undefined) {
+      where.push(sql`media LIKE ${MEDIA_LIKE[input.media]}`);
+    }
+    if (words !== "") {
+      where.push(
+        sql`n IN (SELECT rowid FROM messages_text WHERE messages_text MATCH ${words})`
+      );
+    }
+    if (place !== undefined) {
+      where.push(
+        sql`(sent_ms < ${place.at} OR (sent_ms = ${place.at} AND n < ${place.n}))`
+      );
+    }
+    const limit = input.limit ?? 20;
+    const rows =
+      yield* sql<Row>`SELECT n, sent_ms, body FROM messages WHERE ${sql.and(where)} ORDER BY sent_ms DESC, n DESC LIMIT ${limit + 1}`.pipe(
+        Effect.mapError(storeFailed)
+      );
+    const page = rows.slice(0, limit);
+    const messages: Message[] = yield* bodies(page).pipe(
+      Effect.mapError(storeFailed)
+    );
+    const oldest = page.at(-1);
+    yield* note({ found: messages.length, words: words !== "" });
+    const found = { has_more: rows.length > limit, messages, unanswered: [] };
+    return rows.length > limit && oldest !== undefined
+      ? { ...found, older: cursorAt(placeOfRow(oldest)) }
+      : found;
+  });
