@@ -274,25 +274,27 @@ export const dataOf = <D, R>(rt: Runtime<D, R>, record: Stored) => {
  * lease to another process cannot move the record its successor is working on.
  */
 /**
- * Who may write a record: the holder of its lease, or, for a writer that holds none, a check of the
- * record as stored (what it read must still be so). Without either, stage and visit alone.
+ * Whether a writer may write a record: as the holder of its lease (`lease`), or, holding none, while
+ * the record as stored still passes the writer's own check (`still`). Without either, stage and
+ * visit alone decide.
  */
-export type Holding = string | ((stored: Stored) => boolean) | undefined;
-
-const mayWrite = (holding: Holding, stored: Stored): boolean => {
-  if (holding === undefined) {
-    return true;
+const mayWrite = (
+  stored: Stored,
+  lease: string | undefined,
+  still: ((stored: Stored) => boolean) | undefined
+): boolean => {
+  if (lease !== undefined) {
+    return stored.lease?.owner === lease;
   }
-  return typeof holding === "string"
-    ? stored.lease?.owner === holding
-    : holding(stored);
+  return still === undefined || still(stored);
 };
 
 export const move = <D, R>(
   rt: Runtime<D, R>,
   record: Stored,
   next: Next,
-  lease?: Holding
+  lease?: string,
+  still?: (stored: Stored) => boolean
 ) =>
   Effect.gen(function* moveRecord() {
     const from = rt.stages[record.stage];
@@ -340,7 +342,7 @@ export const move = <D, R>(
     };
     const written = yield* rt.store.update(
       record.key,
-      (other) => same(record)(other) && mayWrite(lease, other),
+      (other) => same(record)(other) && mayWrite(other, lease, still),
       () => moved
     );
     if (Option.isSome(written)) {
@@ -375,23 +377,24 @@ export const giveUp = <D, R>(
   record: Stored,
   stage: WorkStage<D, string, R>,
   reason: string,
-  lease?: Holding
+  lease?: string,
+  still?: (stored: Stored) => boolean
 ) =>
   Effect.gen(function* giveUpRecord() {
     if (stage.onFail !== undefined) {
-      yield* move(rt, record, { to: stage.onFail }, lease);
+      yield* move(rt, record, { to: stage.onFail }, lease, still);
       return;
     }
     const marked = yield* rt.store.update(
       record.key,
-      (other) => same(record)(other) && mayWrite(lease, other),
+      (other) => same(record)(other) && mayWrite(other, lease, still),
       (stored) => {
         // The lease's holder writes the record as it knows it; a writer holding none, as stored.
         const {
           lease: _lease,
           retryAt: _retry,
           ...rest
-        } = typeof lease === "string" ? record : stored;
+        } = lease === undefined ? stored : record;
         return { ...rest, failed: reason };
       }
     );
