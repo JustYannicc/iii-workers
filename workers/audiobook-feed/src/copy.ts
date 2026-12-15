@@ -10,7 +10,7 @@ import { call, CallFailed, EvlogLogger } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { CopyFailed } from "./contracts.ts";
-import type { Book, Entry } from "./contracts.ts";
+import type { Book, BookMarketplace, Entry } from "./contracts.ts";
 import { bookFeedUrl } from "./routes.ts";
 import { settings } from "./settings.ts";
 import { entry, save } from "./store.ts";
@@ -27,7 +27,12 @@ export const withFeed = (value: Entry, privateAddress: string): Entry =>
  * Copy one book, or look at the copy under way: ready, still copying, or failed. A failure is
  * recorded on the book and returned as CopyFailed.
  */
-export const copy = (asin: string, wait: number, account?: string) =>
+export const copy = (
+  asin: string,
+  wait: number,
+  account?: string,
+  marketplace?: BookMarketplace
+) =>
   Effect.gen(function* copying() {
     const log = yield* EvlogLogger;
     const current = yield* settings.get;
@@ -37,11 +42,19 @@ export const copy = (asin: string, wait: number, account?: string) =>
     }
     const who =
       account ?? (current.account === "" ? undefined : current.account);
-    const answer = yield* call(downloadBook, {
+    // The book's own marketplace: the one given, else the one saved with it, else us.
+    const where = marketplace ?? known?.marketplace;
+    const placed = (value: Entry): Entry =>
+      where === undefined ? value : { ...value, marketplace: where };
+    const asked = {
       asin,
       wait_seconds: wait,
       ...(who === undefined ? {} : { account: who }),
-    }).pipe(
+    };
+    const answer = yield* call(
+      downloadBook,
+      where === undefined ? asked : { ...asked, marketplace: where }
+    ).pipe(
       // Any failure is recorded on the book with its reason, so the book shows failed and why,
       // stops taking a place among the copies under way, and a sync an hour later tries it again: what
       // the audible worker answers with (Audible refusing, a sign-in that needs the person,
@@ -55,16 +68,18 @@ export const copy = (asin: string, wait: number, account?: string) =>
           CallFailed | CopyFailed,
           KeyValueStore.KeyValueStore
         > =>
-          save({
-            asin,
-            reason:
-              error instanceof CallFailed
-                ? `the audible worker did not answer: ${error.message}`
-                : error.message,
-            status: "failed",
-            title: known?.title ?? asin,
-            tried_at: now(),
-          }).pipe(
+          save(
+            placed({
+              asin,
+              reason:
+                error instanceof CallFailed
+                  ? `the audible worker did not answer: ${error.message}`
+                  : error.message,
+              status: "failed",
+              title: known?.title ?? asin,
+              tried_at: now(),
+            })
+          ).pipe(
             Effect.andThen(
               Effect.fail(
                 error instanceof CallFailed
@@ -77,12 +92,14 @@ export const copy = (asin: string, wait: number, account?: string) =>
     );
     log.set({ copy: { asin, status: answer.status } });
     if (answer.status === "working") {
-      return yield* save({
-        asin,
-        status: "copying",
-        title: known?.title ?? asin,
-        tried_at: now(),
-      });
+      return yield* save(
+        placed({
+          asin,
+          status: "copying",
+          title: known?.title ?? asin,
+          tried_at: now(),
+        })
+      );
     }
     const book: Book = {
       added_at: known?.book?.added_at ?? now(),
@@ -105,13 +122,15 @@ export const copy = (asin: string, wait: number, account?: string) =>
         ? { summary: answer.summary }
         : {}),
     };
-    const ready = yield* save({
-      asin,
-      book,
-      status: "ready",
-      title: book.title,
-      tried_at: now(),
-    });
+    const ready = yield* save(
+      placed({
+        asin,
+        book,
+        status: "ready",
+        title: book.title,
+        tried_at: now(),
+      })
+    );
     return withFeed(ready, current.privateAddress);
   });
 

@@ -26,7 +26,7 @@ import {
   removeBook,
   sync,
 } from "./contracts.ts";
-import type { Entry } from "./contracts.ts";
+import type { BookMarketplace, Entry } from "./contracts.ts";
 import { copy, now, withFeed } from "./copy.ts";
 import { bookFeedUrl, libraryFeedUrl } from "./routes.ts";
 import { settings } from "./settings.ts";
@@ -47,7 +47,7 @@ export const listBooksLive = implement(listBooks, () =>
 
 export const addBookLive = implement(
   addBook,
-  ({ account, asin, wait_seconds }) =>
+  ({ account, asin, marketplace, wait_seconds }) =>
     Effect.gen(function* adding() {
       const { waitSeconds } = yield* settings.get;
       const known = yield* entry(asin);
@@ -55,7 +55,12 @@ export const addBookLive = implement(
       if (known?.status === "skipped") {
         yield* save({ ...known, status: "failed", reason: "added again" });
       }
-      return yield* copy(asin, wait_seconds ?? waitSeconds, account);
+      return yield* copy(
+        asin,
+        wait_seconds ?? waitSeconds,
+        account,
+        marketplace
+      );
     })
 );
 
@@ -131,7 +136,12 @@ export const importBookLive = implement(importBook, (input) =>
 /** Every book in the account's library, page by page. */
 const library = (account: string | undefined) =>
   Effect.gen(function* readLibrary() {
-    const found: { asin: string; title: string; kind: string }[] = [];
+    const found: {
+      asin: string;
+      kind: string;
+      marketplace: BookMarketplace;
+      title: string;
+    }[] = [];
     for (let page = 1; page <= 100; page += 1) {
       const { items } = yield* call(listLibrary, {
         limit: 50,
@@ -139,7 +149,12 @@ const library = (account: string | undefined) =>
         ...(account === undefined ? {} : { account }),
       });
       found.push(
-        ...items.map(({ asin, kind, title }) => ({ asin, kind, title }))
+        ...items.map(({ asin, kind, marketplace, title }) => ({
+          asin,
+          kind,
+          marketplace,
+          title,
+        }))
       );
       if (items.length < 50) {
         break;
@@ -153,7 +168,9 @@ const FAILED_AGAIN_MS = 60 * 60_000;
 /** Which books to copy now: those under way first, then failed ones, then (for `all`) the rest. */
 const due = (
   known: readonly Entry[],
-  owned: readonly { asin: string; title: string }[] | undefined
+  owned:
+    | readonly { asin: string; marketplace: BookMarketplace; title: string }[]
+    | undefined
 ) => {
   const byAsin = new Map(known.map((each) => [each.asin, each]));
   const copying = known.filter((each) => each.status === "copying");
@@ -183,11 +200,13 @@ export const syncLive = implement(sync, () =>
     for (const book of missing.filter((each) => fresh.includes(each))) {
       yield* save({
         asin: book.asin,
+        marketplace: book.marketplace,
         status: "copying",
         title: book.title,
         tried_at: now(),
       });
     }
+    // Saved with its marketplace above, or earlier: copy() reads it from the book's record.
     const started = [...copying, ...fresh].map((each) => each.asin);
     // Each call starts its copy, or looks at it, and answers at once. A failure is on the book's
     // record (copy() keeps it there), and said once per change on this sync's wide event.
@@ -250,13 +269,14 @@ export const onNewBookLive = implement(onNewBook, ({ input }) =>
     }
     yield* save({
       asin: input.asin,
+      marketplace: input.marketplace,
       status: "copying",
       title: input.title,
       tried_at: now(),
     });
     // A failure is on the book's record (copy() keeps it there) and said on this event's wide
     // event; a sync an hour later tries the book again.
-    yield* copy(input.asin, 0, input.account).pipe(
+    yield* copy(input.asin, 0, input.account, input.marketplace).pipe(
       saidOnce(`copy of ${input.asin}`),
       Effect.asVoid
     );
