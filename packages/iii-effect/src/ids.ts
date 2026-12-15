@@ -15,3 +15,5 @@ export const settingsContentId = (worker: string) =>
   `${worker}::settings-content`;
 export const settingsStatusId = (worker: string) =>
   `${worker}::settings-status`;
+export const settingsModelsId = (worker: string) =>
+  `${worker}::settings-models`;

@@ -110,6 +110,8 @@ A person changes a setting with `configuration::set` (from any caller allowed to
 
 Group long forms with `sections: [{ title: "Limits", fields: ["maxItems"] }]`. The first group and groups with errors open by default. Use `itemTitles: { instances: "name" }` to label a list item with a public string field. A field outside every group stays visible under Other settings. Use `emptyWarnings` to explain what clearing a field will stop. Fields listed in `readOnlyFields` appear with their nested values in the form without editing controls. This only affects the form and does not restrict configuration calls.
 
+For a chat model setting, add `chatModels: { model: "Off" }` to `defineSettings`. The key names the field and the label describes what an empty string does. The form asks its own worker for the router’s chat catalog when it opens and on Refresh. A saved model stays visible even if the router is unavailable.
+
 A worker that starts before setup is complete can name fields in `requiredForUse`, such as `["vault"]`. The form flags empty values in the draft and the status panel. An empty default still lets the worker start. The entry uses the service display name and the form shows the same mark as Connections.
 
 When Compose starts the worker, `III_COMPOSE_FILE` names the server definition and `III_WORKER_NAME` identifies its container. The worker checks that container’s `config_override` on each status read. Only field paths declared in its public schema reach the form. A dictionary is marked as a group to keep its keys private. The form shows the current value and marks where the server will reapply a value at restart. If the file cannot be read, the form says so.

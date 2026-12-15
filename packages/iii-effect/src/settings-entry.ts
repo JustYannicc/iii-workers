@@ -117,6 +117,7 @@ export const settingsFormat = (
   defaults: unknown,
   requiredForUse: readonly string[] = [],
   layout: {
+    readonly chatModels?: Readonly<Partial<Record<string, string>>>;
     readonly sections?: readonly {
       readonly title: string;
       readonly fields: readonly string[];
@@ -160,6 +161,9 @@ export const settingsFormat = (
       }
       if (layout.emptyWarnings && Object.hasOwn(layout.emptyWarnings, key)) {
         item["x-empty-warning"] = layout.emptyWarnings[key];
+      }
+      if (layout.chatModels && Object.hasOwn(layout.chatModels, key)) {
+        item["x-chat-model-empty"] = layout.chatModels[key];
       }
       if (Object.hasOwn(known, key)) {
         item.default = known[key];

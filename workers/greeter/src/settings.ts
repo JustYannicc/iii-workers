@@ -4,6 +4,7 @@ import { defineSettings } from "iii-effect";
 
 export const settings = defineSettings({
   description: "Choose how to greet people.",
+  chatModels: { model: "Generated greetings off" },
   schema: Schema.Struct({
     greeting: Schema.NonEmptyString.annotate({
       title: "Greeting",
@@ -14,7 +15,7 @@ export const settings = defineSettings({
     model: Schema.String.annotate({
       title: "Writing model",
       description:
-        "Choose a model to write greetings or leave this blank to turn off generated greetings.",
+        "Choose a model to write greetings or turn off generated greetings.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
   }),
 });

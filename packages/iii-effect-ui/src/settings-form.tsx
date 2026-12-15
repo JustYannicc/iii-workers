@@ -1,6 +1,7 @@
 import {
   Button,
   Input,
+  ModelPicker,
   Select,
   SettingsField,
   SettingsList,
@@ -13,8 +14,10 @@ import type {
   ConfigFormProps,
   Host,
   JsonValue,
+  ModelOption,
   SettingsFieldControlProps,
 } from "@iii-dev/console-ui";
+import { constVoid } from "effect/Function";
 import { isNumber, isObject, isString } from "effect/Predicate";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -30,6 +33,7 @@ import {
   itemTitle,
   limits,
   missingLabels,
+  modelOptions,
   needsSetup,
   node,
   objectValue,
@@ -44,8 +48,11 @@ import {
 } from "./settings-fields.ts";
 import type { Document } from "./settings-fields.ts";
 
+type Models = ModelOption[] | null | undefined;
+
 interface Field {
   readonly readOnly: boolean;
+  readonly models: Models;
   readonly worker: string;
   readonly schema: Document;
   readonly path: readonly string[];
@@ -58,6 +65,31 @@ interface Field {
 
 const scalar = (field: Field, props: SettingsFieldControlProps) => {
   const { schema, value, change } = field;
+  const empty = words(schema["x-chat-model-empty"]);
+  if (empty) {
+    const stored = words(value);
+    return (
+      <fieldset {...props} aria-label={field.label}>
+        <ModelPicker
+          value={stored || null}
+          options={modelOptions(field.models, stored)}
+          onChange={change}
+          automatic={{
+            label: empty,
+            onSelect: () => {
+              change("");
+            },
+          }}
+          loading={field.models === undefined}
+          showRefresh={false}
+          showProviderConfiguration={false}
+          showReasoningEffort={false}
+          thinkingLevel="off"
+          onThinkingLevelChange={constVoid}
+        />
+      </fieldset>
+    );
+  }
   if (schema.type === "boolean") {
     return (
       <Switch
@@ -146,6 +178,7 @@ const list = (field: Field) => {
           >
             {editor({
               worker: field.worker,
+              models: field.models,
               overrides: field.overrides,
               label: itemTitle(schema, entry) || `Item ${index + 1}`,
               path: child,
@@ -276,6 +309,7 @@ const group = (field: Field, keys?: readonly string[]) => {
           : defaultValue(child);
         const content = editor({
           worker: field.worker,
+          models: field.models,
           overrides: field.overrides,
           label,
           path: [...path, key],
@@ -372,6 +406,19 @@ const collection = (
   );
 };
 
+const fieldHint = ({ schema, models, value }: Field) => {
+  if (!words(schema["x-chat-model-empty"])) {
+    return limits(schema);
+  }
+  if (models === null) {
+    return "Model list unavailable. Use Refresh to try again.";
+  }
+  if (models && words(value) && !models.some((option) => option.id === value)) {
+    return "The router no longer lists this model. You can keep it or choose another.";
+  }
+  return models?.length === 0 ? "The router lists no chat models." : "";
+};
+
 const editor = (field: Field): ReactNode => {
   const { schema, path, errors, label, value } = field;
   const source = sourceNote(field);
@@ -447,7 +494,7 @@ const editor = (field: Field): ReactNode => {
       field={path.join(".")}
       label={label}
       description={description}
-      meta={limits(schema)}
+      meta={fieldHint(field)}
       error={
         value === "" && (schema.type === "number" || schema.type === "integer")
           ? "Enter a number."
@@ -484,13 +531,29 @@ const summary = (state: Snapshot) => {
     : `Running · Settings read ${new Date(state.readAt).toLocaleString()}`;
 };
 
-const useStatus = (host: Host, worker: string, id: string) => {
+const useStatus = (
+  host: Host,
+  worker: string,
+  id: string,
+  wantsModels: boolean
+) => {
+  const [models, setModels] = useState<Models>();
   const latest = useRef(0);
   const [state, setState] = useState<Snapshot | null>();
   const [needsConnection, setNeedsConnection] = useState(false);
   const refresh = useCallback(async () => {
     latest.current += 1;
     const request = latest.current;
+    const catalog = wantsModels
+      ? host.iii
+          .call<{ options: ModelOption[] | null }>(
+            `${worker}::settings-models`,
+            {},
+            { timeoutMs: 5000 }
+          )
+          .then((result) => result.options)
+          .catch(() => null)
+      : undefined;
     const needs = host.iii
       .call<{ needs: readonly unknown[] }>(
         `${worker}::connections`,
@@ -509,7 +572,11 @@ const useStatus = (host: Host, worker: string, id: string) => {
     if (request === latest.current) {
       setNeedsConnection(declared);
     }
-  }, [host, worker, id]);
+    const options = await catalog;
+    if (request === latest.current) {
+      setModels(options);
+    }
+  }, [host, worker, id, wantsModels]);
   useEffect(() => {
     void refresh();
     return () => {
@@ -517,9 +584,11 @@ const useStatus = (host: Host, worker: string, id: string) => {
     };
   }, [refresh]);
   return {
+    models,
     needsConnection,
     state: state && state.entry !== id ? undefined : state,
     refresh: () => {
+      setModels(undefined);
       void refresh();
     },
   };
@@ -647,7 +716,10 @@ const formFields = (field: Field) => {
 export const registerSettings = (host: Host, worker: string) => {
   const Form = (props: ConfigFormProps) => {
     const { errors, id, schema, value } = props;
-    const status = useStatus(host, worker, id);
+    const wantsModels = Object.values(node(schema?.properties)).some((field) =>
+      words(node(field)["x-chat-model-empty"])
+    );
+    const status = useStatus(host, worker, id, wantsModels);
     return (
       <SettingsSection
         title="Worker status"
@@ -664,6 +736,7 @@ export const registerSettings = (host: Host, worker: string) => {
             path: [],
             readOnly: false,
             label: worker,
+            models: status.models,
             worker,
             overrides: status.state?.overrides,
             change: (next) => {
