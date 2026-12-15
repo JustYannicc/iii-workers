@@ -136,8 +136,9 @@ export const admit = (tool: Offered, args: Schema.Json, turn: Turn) =>
         if (decision === "deny") {
           return `Refused by approval-gate: ${reason ?? "denied"}`;
         }
-        // Held: wait for the person, up to the door's call timeout, never longer. A request that
-        // ends while it waits takes the call off the person's list too.
+        // Held: wait for the person, up to the door's call timeout, never longer, then take the
+        // call off the person's list. If the engine interrupts the request first, the same
+        // happens; whether it does when the http worker gives up was not seen.
         const resolution = yield* Deferred.await(decided).pipe(
           Effect.timeoutOption(timeouts.call),
           // Detached: the interrupted request has nothing left to wait for it.

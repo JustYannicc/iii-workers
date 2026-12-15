@@ -1,6 +1,7 @@
 // What one app's address offers, decided from the engine's listing of that app's functions alone.
 // Nothing of another app is ever in it, so a view (which MCP hosts let call only the server that
 // showed it) can reach only its own app.
+import { Option, Predicate, Schema } from "effect";
 import { VISIBILITIES } from "iii-effect";
 import type { Visibility } from "iii-effect";
 
@@ -85,6 +86,59 @@ export const neverOffered = (entry: ListedFunction): string | undefined => {
 };
 
 /**
+ * Whether a view's reader may be called for `resources/read`: one of the app's own functions,
+ * internal as readers are, and none of the marks that keep a function from the door.
+ */
+const readerAllowed = (entry: ListedFunction | undefined): boolean => {
+  if (entry === undefined || entry.private === true) {
+    return false;
+  }
+  const metadata = entry.metadata ?? {};
+  return (
+    metadata.callers !== "app" && metadata.returns_credential === undefined
+  );
+};
+
+/** A metadata field that is text; none otherwise. */
+const decodeText = Schema.decodeUnknownOption(Schema.String);
+
+/**
+ * A view-only function that says nothing of its callers is a worker built before `callers`
+ * reached the metadata (or not on iii-effect): its page-only functions look exactly so, and such
+ * a build still lets the door in. Every build since says (check:worker). Only an app's own
+ * functions are judged so: an MCP server's tools through mcp-client never carry callers.
+ */
+const tooOldToSay = (
+  declared: readonly Visibility[] | undefined,
+  saysCallers: boolean
+): string | undefined =>
+  declared?.length === 1 && declared[0] === "app" && !saysCallers
+    ? 'visibility ["app"] without callers in its metadata: a build too old to say whether it is page-only'
+    : undefined;
+
+/**
+ * The view of a tool: its address must be this app's own, read by a function of this app that
+ * is neither page-only, credential-returning nor private. Nothing when it names no view; why not,
+ * as text, when it names one that is not so.
+ */
+const viewOf = (
+  app: string,
+  uri: string | undefined,
+  reader: string | undefined,
+  byId: ReadonlyMap<string, ListedFunction>
+): Offered["view"] | string => {
+  if (uri === undefined) {
+    return undefined;
+  }
+  return uri.startsWith(`ui://${app}/`) &&
+    VIEW_FILE.test(uri.slice(`ui://${app}/`.length)) &&
+    reader !== undefined &&
+    readerAllowed(byId.get(reader))
+    ? { reader, uri }
+    : `its view ${uri} is not ui://${app}/<name>.html with a ui_read function of ${app} that is neither page-only, credential-returning nor private; offered without it`;
+};
+
+/**
  * The tools of `app`, from `functions`, its functions as the engine lists them (internal ones
  * included, so its view reader is known). A function is offered when its metadata has `ui`, and
  * it is neither `callers: "app"`, `returns_credential`, private nor internal. A view may call
@@ -96,7 +150,7 @@ export const offerOf = (
   app: string,
   functions: readonly ListedFunction[]
 ): Offer => {
-  const ids = new Set(functions.map((entry) => entry.function_id));
+  const byId = new Map(functions.map((entry) => [entry.function_id, entry]));
   const tools = new Map<string, Offered>();
   const left: string[] = [];
   for (const entry of functions) {
@@ -106,13 +160,15 @@ export const offerOf = (
       continue;
     }
     const id = entry.function_id;
-    const never = neverOffered(entry);
+    const declared = visibilityOf(ui);
+    const never =
+      tooOldToSay(declared, metadata.callers !== undefined) ??
+      neverOffered(entry);
     if (never !== undefined) {
       left.push(`${id}: never offered, ${never}`);
       continue;
     }
     const name = toolName(id);
-    const declared = visibilityOf(ui);
     const taken = tools.get(name);
     if (!TOOL_NAME.test(name)) {
       left.push(
@@ -133,23 +189,14 @@ export const offerOf = (
         !readOnly && declared.includes("model") && declared.includes("app")
           ? (["model"] as const)
           : declared;
-      // A view address must be this app's own, served by a function of this app.
-      const uri = ui.resourceUri;
-      const reader = metadata.ui_read;
-      let view: Offered["view"];
-      if (typeof uri === "string") {
-        if (
-          uri.startsWith(`ui://${app}/`) &&
-          VIEW_FILE.test(uri.slice(`ui://${app}/`.length)) &&
-          typeof reader === "string" &&
-          ids.has(reader)
-        ) {
-          view = { reader, uri };
-        } else {
-          left.push(
-            `${id}: its view ${uri} is not ui://${app}/<name>.html with a ui_read function of ${app}; offered without it`
-          );
-        }
+      const view = viewOf(
+        app,
+        Option.getOrUndefined(decodeText(ui.resourceUri)),
+        Option.getOrUndefined(decodeText(metadata.ui_read)),
+        byId
+      );
+      if (Predicate.isString(view)) {
+        left.push(`${id}: ${view}`);
       }
       tools.set(name, {
         description: entry.description ?? id,
@@ -157,7 +204,7 @@ export const offerOf = (
         name,
         readOnly,
         toolResult: false,
-        view,
+        view: Predicate.isString(view) ? undefined : view,
         visibility,
       });
     }

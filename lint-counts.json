@@ -647,7 +647,6 @@
     "workers/jira/tests/fake-jira.ts": 1,
     "workers/mcp-apps/src/mcp-client.ts": 6,
     "workers/mcp-apps/src/mcp.ts": 2,
-    "workers/mcp-apps/src/offer.ts": 2,
     "workers/mcp-apps/src/rpc.ts": 6,
     "workers/media/src/captions.ts": 8,
     "workers/media/src/work.ts": 6,

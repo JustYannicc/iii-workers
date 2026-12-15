@@ -40,6 +40,7 @@ const fn = (id: string) =>
 
 // Two apps as the engine lists them: shop with a view, a view-only helper, a function open to
 // both that changes things, and one with no view; vault with a view-only function of its own.
+// Their view-only functions say who calls them (callers), as every build since that mark does.
 const LISTING: Record<string, readonly ListedFunction[]> = {
   shop: [
     {
@@ -56,11 +57,19 @@ const LISTING: Record<string, readonly ListedFunction[]> = {
     },
     {
       function_id: "shop::shout",
-      metadata: { read_only: true, ui: { visibility: ["app"] } },
+      metadata: {
+        callers: "any",
+        read_only: true,
+        ui: { visibility: ["app"] },
+      },
     },
     {
       function_id: "shop::refuse",
-      metadata: { read_only: true, ui: { visibility: ["app"] } },
+      metadata: {
+        callers: "any",
+        read_only: true,
+        ui: { visibility: ["app"] },
+      },
     },
     {
       function_id: "shop::rename",
@@ -138,7 +147,7 @@ const LISTING: Record<string, readonly ListedFunction[]> = {
   vault: [
     {
       function_id: "vault::wipe",
-      metadata: { ui: { visibility: ["app"] } },
+      metadata: { callers: "any", ui: { visibility: ["app"] } },
     },
   ],
 };
@@ -279,7 +288,9 @@ interface Hooks {
     | "hold-allow"
     | "hold-deny"
     | "hold-never"
-    | "hold-forged";
+    | "hold-forged"
+    | "hold-wrong-observer"
+    | "broken";
 }
 const ANSWERING: Hooks = { gate: "continue", guard: "continue" };
 
@@ -306,6 +317,9 @@ const hookStandIns = (hooks: Hooks) => {
   const gate = implement(approvalGate, (input) =>
     Effect.gen(function* standInGate() {
       asked.push({ id: approvalGate.id, payload: input });
+      if (hooks.gate === "broken") {
+        return yield* Effect.die(new Error("the gate broke"));
+      }
       if (hooks.gate === "continue" || hooks.gate === "deny") {
         return hooks.gate === "deny"
           ? { decision: "deny" as const, reason: "a rule says no" }
@@ -317,7 +331,11 @@ const hookStandIns = (hooks: Hooks) => {
         reason: hooks.gate === "hold-deny" ? "not today" : null,
         session_id: input.session_id,
       };
-      if (hooks.gate === "hold-allow" || hooks.gate === "hold-deny") {
+      if (
+        hooks.gate === "hold-allow" ||
+        hooks.gate === "hold-deny" ||
+        hooks.gate === "hold-wrong-observer"
+      ) {
         // A person decides in the console; approval-gate raises its event.
         yield* Effect.forkDetach(call(resolvedEvent, decision));
       }
@@ -339,10 +357,15 @@ const hookStandIns = (hooks: Hooks) => {
   const event = implement(resolvedEvent, (decision) =>
     Effect.gen(function* raise() {
       const { observerId } = yield* HeldCalls;
+      // approval-gate's own event, but delivered through an observer that is not the door's.
+      const through =
+        hooks.gate === "hold-wrong-observer"
+          ? "mcp-apps::approvals::someone-else"
+          : observerId;
       yield* call(
         approvalResolved,
         { input: decision },
-        { metadata: { __test_observer: observerId } }
+        { metadata: { __test_observer: through } }
       ).pipe(Effect.orDie);
       return decision;
     })
@@ -1098,4 +1121,81 @@ test("a release other than approval-gate's event through the door's own observer
     }).pipe(Effect.provide(door()))
   );
   assert.deepEqual(direct, { released: false });
+});
+
+test("approval-gate's own event through another observer releases nothing", async () => {
+  calls.length = 0;
+  const answer = await callTool("shop__rename", {
+    callTimeoutSeconds: 1,
+    hooks: { gate: "hold-wrong-observer", guard: "continue" },
+  });
+  assert.equal(answer.isError, true);
+  assert.match(answer.text, /Not approved in time/u);
+  assert.deepEqual(calls, []);
+});
+
+test("an approval-gate that fails is not an absent one: a read-only call is refused too", async () => {
+  calls.length = 0;
+  const answer = await callTool("shop__shout", {
+    hooks: { gate: "broken", guard: "continue" },
+  });
+  assert.equal(answer.isError, true);
+  assert.match(answer.text, /approval-gate did not answer/u);
+  assert.deepEqual(calls, []);
+});
+
+test("a view-only function whose build says nothing of its callers is never offered", () => {
+  const offer = offerOf("old", [
+    // A page-only function of a worker built before callers reached the metadata.
+    { function_id: "old::remove", metadata: { ui: { visibility: ["app"] } } },
+    // The same, saying it: a view calls it.
+    {
+      function_id: "old::shout",
+      metadata: { callers: "any", ui: { visibility: ["app"] } },
+    },
+    // Open to the model and views, saying nothing: offered, as before.
+    { function_id: "old::greet", metadata: { ui: {} } },
+  ]);
+  assert.deepEqual([...offer.tools.keys()].toSorted(), [
+    "old__greet",
+    "old__shout",
+  ]);
+  assert.match(
+    offer.left.join("\n"),
+    /old::remove: never offered, visibility \["app"\] without callers/u
+  );
+});
+
+const padTool = (reader: string) => ({
+  function_id: "pad::draw",
+  metadata: {
+    callers: "any",
+    ui: { resourceUri: "ui://pad/pad.html" },
+    ui_read: reader,
+  },
+});
+
+test("a view whose reader is page-only, returns a credential or is private is offered without the view", () => {
+  const readers = [
+    { function_id: "pad::page", metadata: { callers: "app", internal: true } },
+    {
+      function_id: "pad::key",
+      metadata: { internal: true, returns_credential: "the pad's owner" },
+    },
+    { function_id: "pad::hidden", metadata: {}, private: true },
+  ];
+  for (const reader of readers) {
+    const offer = offerOf("pad", [padTool(reader.function_id), reader]);
+    assert.equal(
+      offer.tools.get("pad__draw")?.view,
+      undefined,
+      reader.function_id
+    );
+  }
+  const fine = { function_id: "pad::ui-read", metadata: { internal: true } };
+  const offer = offerOf("pad", [padTool(fine.function_id), fine]);
+  assert.deepEqual(offer.tools.get("pad__draw")?.view, {
+    reader: "pad::ui-read",
+    uri: "ui://pad/pad.html",
+  });
 });
