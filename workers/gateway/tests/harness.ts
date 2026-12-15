@@ -38,6 +38,12 @@ import type { BalanceValues } from "../src/balance-settings.ts";
 import { SHARES_ID, balanceDefaults } from "../src/balance-settings.ts";
 import { balanceStoreLayer } from "../src/balance-store.ts";
 import { BalanceTriggers } from "../src/balance-triggers.ts";
+import {
+  capacityRunwayLive,
+  capacitySampleLive,
+} from "../src/capacity-handlers.ts";
+import { capacityDefaults } from "../src/capacity-settings.ts";
+import { capacityStoreLayer } from "../src/capacity-store.ts";
 import { AllowedDestinations } from "../src/destinations.ts";
 import {
   BalanceRules,
@@ -190,6 +196,7 @@ export const harness = (
   });
   const config = {
     ...historyDefaults,
+    ...capacityDefaults,
     timeZone: "UTC",
     ...options.history,
     balance: { ...balanceDefaults, ...options.balance },
@@ -227,6 +234,8 @@ export const harness = (
     usageForecastLive,
     usageOverviewLive,
     usageSeriesLive,
+    capacityRunwayLive,
+    capacitySampleLive,
     implement(resolve, ({ ref }) =>
       Effect.sync(() => {
         resolves += 1;
@@ -306,6 +315,7 @@ export const harness = (
       )
     ),
     Layer.provide(balanceStoreLayer),
+    Layer.provide(capacityStoreLayer),
     Layer.provide(ManagementKeys.layer),
     Layer.provide(Layer.succeed(AccountEmails)(new Map())),
     Layer.provide(Layer.succeed(HttpClient.HttpClient)(client)),

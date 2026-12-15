@@ -27,6 +27,11 @@ export {
 } from "./history-contract.ts";
 export { Turn, turn } from "./turn-contract.ts";
 export {
+  CapacityReadFailure,
+  capacityRunway,
+  capacitySample,
+} from "./capacity-contract.ts";
+export {
   BalanceFailed,
   balanceExplain,
   balanceRun,

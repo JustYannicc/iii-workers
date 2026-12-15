@@ -12,8 +12,10 @@ rules:
   - "!gateway::sign-in::status"
   - "!gateway::sign-in::cancel"
   - "!gateway::balance::run"
+  - "!gateway::capacity::sample"
   - "!gateway::ui-content"
   - gateway::balance::shares
+  - gateway::capacity::runway
   - gateway::balance::explain
   - gateway::status
   - gateway::accounts::list

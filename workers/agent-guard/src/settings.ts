@@ -161,6 +161,7 @@ export const DEFAULT_DENY: readonly string[] = [
   "gateway::sign-in::*",
   // Only the gateway's triggers recalculate and save balancing shares.
   "gateway::balance::run",
+  "gateway::capacity::sample",
   // Only the gateway's sync jobs update retained usage history.
   "gateway::history::sync",
   // The front door records its own turns.

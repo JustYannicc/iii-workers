@@ -4,6 +4,7 @@ import { Effect, Schema, SchemaGetter } from "effect";
 import { defineSettings, SecretRef } from "iii-effect";
 
 import { BalanceSettings } from "./balance-settings.ts";
+import { capacitySettings } from "./capacity-settings.ts";
 import {
   HistorySource,
   HttpOrigin,
@@ -91,6 +92,7 @@ const GatewaySettings = Schema.Struct({
         "How long one request to an instance may take before the read fails as unreachable.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(15))),
+  ...capacitySettings,
 });
 
 const StoredSettings = Schema.StructWithRest(GatewaySettings, [
