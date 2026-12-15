@@ -64,6 +64,11 @@ const blankedWith = (
     : undefined;
 };
 
+/** The headers whose value, a whole number, a caller may need: when to ask again, how many left. */
+const COUNTED_HEADER =
+  /^(?:retry-after|x-ratelimit-[a-z-]+|ratelimit-[a-z-]+)$/u;
+const COUNT = /^\d{1,10}$/u;
+
 /** The request an answer is for, as the check needs it: its path as named, and whether base64. */
 interface Asked {
   readonly path: string;
@@ -71,9 +76,10 @@ interface Asked {
 }
 
 /**
- * The answer as the caller may have it: only what its worker declared its path keeps, copied out;
- * nothing when the path is not declared, the answer is text or bytes rather than JSON, or it is
- * not of the declared kind at its top. An empty answer stays empty.
+ * The answer as the caller may have it: its status, only what its worker declared its path keeps,
+ * copied out, and of its headers only counts (Retry-After, rate limits); nothing when the path is
+ * not declared, the answer is text or bytes rather than JSON, or it is not of the declared kind
+ * at its top. An empty answer stays empty.
  */
 const keptOf = (
   discovered: Discovered,
@@ -84,15 +90,26 @@ const keptOf = (
   if (declared === undefined) {
     return undefined;
   }
-  const { body } = response;
+  const { body, status } = response;
+  // Of the headers only a number of seconds or requests left is kept: a header is no declared
+  // field, and a location or a link can carry what the body may not.
+  const headers = Object.fromEntries(
+    Object.entries(response.headers).flatMap(([name, value]) =>
+      COUNTED_HEADER.test(name.toLowerCase()) && COUNT.test(value.trim())
+        ? [[name, value.trim()]]
+        : []
+    )
+  );
   if (body === null || body === undefined) {
-    return response;
+    return { body, content_type: null, headers, status };
   }
   if (asked.base64 || isText(body)) {
     return undefined;
   }
   const copy = copiedOut(declared.keeps, body);
-  return copy === undefined ? undefined : { ...response, body: copy.value };
+  return copy === undefined
+    ? undefined
+    : { body: copy.value, content_type: "application/json", headers, status };
 };
 
 /**

@@ -18,9 +18,10 @@ export const whyNotKept = (api: Service["api"]): string | undefined => {
   if (discovered === undefined) {
     return undefined;
   }
-  const tokenField = discovered.token.slice(
-    discovered.token.lastIndexOf("/") + 1
-  );
+  const tokenField = discovered.token
+    .slice(discovered.token.lastIndexOf("/") + 1)
+    .replaceAll("~1", "/")
+    .replaceAll("~0", "~");
   const withheld = new Set(
     (api.withhold ?? []).flatMap((entry) =>
       Predicate.isString(entry)
