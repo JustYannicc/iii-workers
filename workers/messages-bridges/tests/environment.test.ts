@@ -1,10 +1,13 @@
 // What the machine must give the worker, from its environment: loopback http only, tokens by
-// reference only, each bridge once. Anything else stops the worker at start, saying why.
+// reference only, each bridge once. Anything else leaves the worker started but reaching no
+// network: every such call refuses, saying it is not set up here.
 import assert from "node:assert/strict";
 
+import { Effect, Layer } from "effect";
 import { test } from "vitest";
 
-import { readMachine } from "../src/environment.ts";
+import { machineFromEnvironment, readMachine } from "../src/environment.ts";
+import { bridgeOf, Machine, notSetUp } from "../src/machine.ts";
 
 const good = {
   MESSAGES_BRIDGES_NETWORKS:
@@ -106,6 +109,31 @@ test("nothing set, an entry malformed, a network twice: each said", () => {
   );
   assert.match(
     problems({ ...good, MESSAGES_BRIDGES_USER: "iii" })[0] ?? "",
-    /not a Matrix user/u
+    /not an account id/u
   );
+});
+
+test("an incomplete environment starts the worker, and every call that would reach a network refuses", async () => {
+  const read = machineFromEnvironment({});
+  assert.ok("problems" in read);
+  assert.ok(read.problems.length > 0);
+  assert.deepEqual(read.machine.bridges, []);
+  const unset = Layer.succeed(Machine, read.machine);
+  const refusals = await Effect.runPromise(
+    Effect.all([
+      Effect.flip(notSetUp),
+      Effect.flip(bridgeOf("whatsapp", "send")),
+    ]).pipe(Effect.provide(unset))
+  );
+  for (const refusal of refusals) {
+    assert.equal(refusal._tag, "BackendUnavailable");
+    assert.match(refusal.reason, /not set up on this machine/u);
+    assert.doesNotMatch(refusal.reason, /MESSAGES_BRIDGES|Matrix|homeserver/u);
+  }
+});
+
+test("a complete environment reaches its networks as before", () => {
+  const read = machineFromEnvironment(good);
+  assert.ok(!("problems" in read));
+  assert.equal(read.machine.unset, undefined);
 });

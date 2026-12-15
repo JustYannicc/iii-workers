@@ -15,8 +15,27 @@ export class Machine extends Context.Service<Machine, MachineEnvironment>()(
   "messages-bridges/Machine"
 ) {}
 
-/** The machine from this process's environment; the worker stops at start when it cannot run. */
-export const machineLayer = Layer.sync(Machine, machineFromEnvironment);
+/** The machine from this process's environment; an incomplete one is said once at start. */
+export const machineLayer = Layer.effect(
+  Machine,
+  Effect.gen(function* reading() {
+    const read = machineFromEnvironment();
+    if ("problems" in read) {
+      yield* Effect.logWarning(
+        `messages-bridges reaches no network until its environment is complete: ${read.problems.join("; ")}`
+      );
+    }
+    return read.machine;
+  })
+);
+
+/** A machine whose environment is incomplete refuses every call that would reach a network. */
+export const notSetUp = Effect.gen(function* checking() {
+  const { unset } = yield* Machine;
+  if (unset !== undefined) {
+    return yield* new BackendUnavailable({ backend: BACKEND, reason: unset });
+  }
+});
 
 const unreadable = (ref: string, code: string) =>
   new BackendUnavailable({
@@ -26,6 +45,7 @@ const unreadable = (ref: string, code: string) =>
 
 /** The homeserver, with the worker's access token. */
 export const homeserver = Effect.gen(function* reaching() {
+  yield* notSetUp;
   const machine = yield* Machine;
   const token = yield* resolveSecret(machine.token).pipe(
     Effect.mapError((failure) => unreadable(machine.token, failure.code))
@@ -51,6 +71,7 @@ export const provisioning = (bridge: Bridge) =>
 /** The bridge of a network, or NotSupported: no bridge of it runs here. */
 export const bridgeOf = (network: string, operation: string) =>
   Effect.gen(function* finding() {
+    yield* notSetUp;
     const { bridges } = yield* Machine;
     const found = bridges.find((each) => each.network === network);
     return (
