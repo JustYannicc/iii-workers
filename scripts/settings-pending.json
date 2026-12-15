@@ -56,15 +56,6 @@
     "prefix"
   ],
   "confluence": ["default_site", "page_size"],
-  "connect": [
-    "app_name",
-    "check_every_hours",
-    "most_answer_megabytes",
-    "public_url",
-    "renew_again_seconds",
-    "renew_ahead_seconds",
-    "sign_in_minutes"
-  ],
   "dropout": ["profiles"],
   "events": [
     "catchUp",
