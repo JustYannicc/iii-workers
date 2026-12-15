@@ -993,7 +993,9 @@ export const send = Effect.fn("connect.send")(function* send(
   token: Redacted.Redacted,
   request: ApiRequest,
   /** Secrets filled into the request beside the token: blanked in the answer, and no redirect. */
-  filled: readonly Redacted.Redacted[] = []
+  filled: readonly Redacted.Redacted[] = [],
+  /** Whether a redirect is followed: never with secrets filled in, and never where told not to. */
+  redirects: boolean = filled.length === 0
 ) {
   const secrets = [token];
   const client = yield* HttpClient.HttpClient;
@@ -1023,14 +1025,13 @@ export const send = Effect.fn("connect.send")(function* send(
       : `${service.name} did not answer ${request.method} ${shownTemplate(request.path)}: ${kindOf(failure)}`;
   const exchanged = Effect.gen(function* exchange() {
     // A request carrying a person's input follows no redirect: the redirect is the answer.
-    const { at, carried, response } =
-      filled.length === 0
-        ? yield* follow(client, service, token, request, outgoing)
-        : {
-            at: url,
-            carried: true,
-            response: yield* manual(client.execute(outgoing)),
-          };
+    const { at, carried, response } = redirects
+      ? yield* follow(client, service, token, request, outgoing)
+      : {
+          at: url,
+          carried: true,
+          response: yield* manual(client.execute(outgoing)),
+        };
     const type = contentTypeOf(response.headers["content-type"]);
     // A size the service announces is refused before anything is read.
     const announced = Number(response.headers["content-length"] ?? Number.NaN);
@@ -1096,7 +1097,12 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
    */
   store?: string,
   /** Credentials to blank from the answer beside the token: the list's item tokens. */
-  blank: readonly Redacted.Redacted[] = []
+  blank: readonly Redacted.Redacted[] = [],
+  /**
+   * Whether a redirect is followed when nothing is blanked: never for a service that lists
+   * discovered items, whose answer is only what its worker declared, a redirect's included.
+   */
+  redirects?: boolean
 ) {
   const service = withClientId(given, record.client_id);
   const credentials = yield* Credentials;
@@ -1115,12 +1121,19 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   // Item tokens to blank ride with the person's inputs: blanked whatever their length, and with
   // them no redirect is followed.
   const secrets = [...filled.secrets, ...blank];
-  const first = yield* send(target, token, filled.request, secrets);
+  const following = (redirects ?? true) && secrets.length === 0;
+  const first = yield* send(target, token, filled.request, secrets, following);
   if (first.status !== 401 || !first.credentialed) {
     return yield* answered(first);
   }
   const renewed = yield* credentials.token(service, record, token);
-  const second = yield* send(target, renewed, filled.request, secrets);
+  const second = yield* send(
+    target,
+    renewed,
+    filled.request,
+    secrets,
+    following
+  );
   if (second.status !== 401 || !second.credentialed) {
     return yield* answered(second);
   }

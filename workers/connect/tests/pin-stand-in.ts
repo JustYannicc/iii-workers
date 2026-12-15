@@ -104,6 +104,12 @@ const servesItems = (
     );
     return true;
   }
+  // A redirect to another path, which a caller must not be led to.
+  if (url.pathname === "/api/v2/moved") {
+    response.writeHead(302, { location: "/api/v2/note?moved=1" });
+    response.end();
+    return true;
+  }
   // Whatever the test answers, as JSON, at a path a service may declare it keeps fields of.
   if (url.pathname === "/api/v2/note") {
     response.writeHead(200, {

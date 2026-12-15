@@ -4,9 +4,7 @@ import { Predicate } from "effect";
 
 import { MOST_KEPT_DEPTH, namesIn } from "./answer-kept.ts";
 import type { Service } from "./contracts.ts";
-
-/** Words that make a field a credential's, whatever else its name says. */
-const CREDENTIAL_WORDS = ["token", "secret", "password"] as const;
+import { isCredentialName } from "./credential-text.ts";
 
 /**
  * Why what a discovered service's answers keep cannot be taken: each path once, a path under the
@@ -45,7 +43,7 @@ export const whyNotKept = (api: Service["api"]): string | undefined => {
     const credential = names.find((name) => {
       const lower = name.toLowerCase();
       return (
-        CREDENTIAL_WORDS.some((word) => lower.includes(word)) ||
+        isCredentialName(name) ||
         lower === tokenField.toLowerCase() ||
         withheld.has(lower)
       );

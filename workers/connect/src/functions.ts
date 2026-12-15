@@ -358,7 +358,7 @@ const routed = (
       discovered,
       record,
       { base64: input.answer === "base64", path: input.path },
-      (blank) => sendAs(service, record, input, store, blank)
+      (blank) => sendAs(service, record, input, store, blank, false)
     );
   });
 };
