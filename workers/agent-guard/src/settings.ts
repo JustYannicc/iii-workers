@@ -59,7 +59,7 @@ export const settings = defineSettings({
           "list: an agent may call whatever deny does not name. default_deny: only what a person classified, what reads names, and what a reviewed worker marks for agents; every other function is refused from the moment it registers.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed("list" as const))),
-    reviewed_workers: ids(
+    reviewedWorkers: ids(
       "Workers whose marks this deployment reviewed (read_only and on_behalf, held by check:worker), as name or name@version: their marked functions need no classification. With a version, only that version is trusted."
     ),
     reads: ids(

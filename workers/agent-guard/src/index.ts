@@ -1,6 +1,6 @@
 // Keeps every function's input and output out of the engine's traces, whatever the environment says.
 import "iii-effect/private";
-import { Effect, Layer, Ref } from "effect";
+import { Effect, Layer, Ref, Semaphore } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
@@ -27,14 +27,19 @@ runMain(
       // The engine's functions and the person's choices: unset until both are read once.
       const registry = yield* Ref.make<Registry | undefined>(undefined);
       const classes = yield* Ref.make<ReadonlyMap<string, Choice>>(new Map());
-      return Layer.mergeAll(hook(hooked), following(registry, classes)).pipe(
+      // One at a time: a load of the registry and the choices, or a person's choice.
+      const lock = yield* Semaphore.make(1);
+      return Layer.mergeAll(
+        hook(hooked),
+        following(registry, classes, lock)
+      ).pipe(
         Layer.provideMerge(
           serve(
             preCallLive(registry, classes),
             statusLive(hooked, registry, classes),
             functionsLive(registry, classes),
-            classifyLive(registry, classes),
-            refreshLive(registry, classes)
+            classifyLive(registry, classes, lock),
+            refreshLive(registry, classes, lock)
           )
         )
       );

@@ -34,6 +34,19 @@ export interface Choice {
   readonly version: string | undefined;
 }
 
+/** The version of a worker connected twice on different versions: no choice binds to it or holds for it. */
+export const SEVERAL_VERSIONS = "(several versions)";
+
+/**
+ * The guard's own writes: the person's choice of what agents may call, and the guard's reading of
+ * the engine's functions. Refused to agents in every mode whatever the settings say, since a
+ * deny list stored before they existed does not name them.
+ */
+export const OWN_WRITES: readonly string[] = [
+  "agent-guard::classify",
+  "agent-guard::registry::refresh",
+];
+
 /** `worker@version`, or the worker alone when it reports no version. */
 export const releaseOf = (fn: {
   readonly worker: string;
@@ -125,7 +138,12 @@ export const classOf = (
     }
   | undefined => {
   const own = known.classes.get(keyOf(fn.namespace, fn.function_id));
-  if (own !== undefined && releaseOf(own) === releaseOf(fn)) {
+  if (
+    own !== undefined &&
+    own.version !== SEVERAL_VERSIONS &&
+    fn.version !== SEVERAL_VERSIONS &&
+    releaseOf(own) === releaseOf(fn)
+  ) {
     return { basis: "person", cls: own.cls };
   }
   if (named(known.asks, fn)) {
@@ -171,6 +189,9 @@ export const decideRegistered = (known: Known, fn: Registered): Verdict => {
  * so it goes on only when every one of them would.
  */
 export const decide = (known: Known, call: Call): Verdict => {
+  if (OWN_WRITES.includes(call.functionId)) {
+    return { basis: "list", decision: "deny", matched: call.functionId };
+  }
   const matched = firstMatch(known.deny, call.functionId, call.namespace);
   if (matched !== undefined) {
     return { basis: "list", decision: "deny", matched };
@@ -191,6 +212,13 @@ export const decide = (known: Known, call: Call): Verdict => {
         );
   if (candidates.length === 0) {
     return { basis: "not_registered", decision: "deny" };
+  }
+  // A call naming no namespace may run in any of them: a deny that holds in one refuses it.
+  const listed = candidates
+    .map((fn) => firstMatch(known.deny, fn.function_id, fn.namespace))
+    .find((glob) => glob !== undefined);
+  if (listed !== undefined) {
+    return { basis: "list", decision: "deny", matched: listed };
   }
   const verdicts = candidates.map((fn) => decideRegistered(known, fn));
   const refused = verdicts.find((v) => v.decision === "deny");

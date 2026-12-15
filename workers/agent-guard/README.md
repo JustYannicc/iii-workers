@@ -14,7 +14,8 @@ iii call compose::add worker=agent-guard
 
 ```sh
 iii call agent-guard::status
-# { "hooked": true, "observers": 1, "deny": ["secrets::*", "shell::*", …] }
+# { "hooked": true, "observers": 1, "deny": ["secrets::*", "shell::*", …], "readOnlyOnly": ["mcp::*"],
+#   "trustedMcpServers": [], "mode": "list", "registry_loaded": true, "unclassified": 212 }
 ```
 
 `hooked: true` means the harness asks the guard before every function an agent calls. `unclassified` counts the functions an agent cannot call in mode `default_deny` until the person classifies them; `agent-guard::functions` lists them.
@@ -29,7 +30,7 @@ Entry `agent-guard` (under Compose, `<namespace>-agent-guard`):
 | `readOnlyOnly` | `["mcp::*"]` | Functions an agent may call only when they are marked read-only. See [MCP tools, by their mark](#mcp-tools-by-their-mark). `deny` is checked first; in mode `default_deny` the mark only ever refuses. |
 | `trustedMcpServers` | `[]` | MCP servers (mcp-client's server names) whose own read-only marks `readOnlyOnly` believes. A tool of any other server is refused as unmarked, since a server can mark a writing tool read-only; a newly imported server is not believed until a person names it here. mcp-client's own reads of a server (resources, instructions) need no trust. |
 | `mode` | `list` | `list`: an agent may call whatever `deny` does not name. `default_deny`: see [Default deny](#default-deny). |
-| `reviewed_workers` | `[]` | Workers whose marks the deployment reviewed, as `name` or `name@version` (the version `engine::workers::list` reports; with one, only that version is trusted). In mode `default_deny` their marked functions need no classification. |
+| `reviewedWorkers` | `[]` | Workers whose marks the deployment reviewed, as `name` or `name@version` (the version `engine::workers::list` reports; with one, only that version is trusted). In mode `default_deny` their marked functions need no classification. |
 | `reads` | `[]` | Functions of other workers the deployment reviewed as reads, by exact id or `namespace/id`. |
 | `asks` | `[]` | Functions of other workers the deployment reviewed as needing the person's approval of each call, by exact id or `namespace/id`. |
 
@@ -39,16 +40,16 @@ Every setting is read at each call, so a change applies to the next one. Until t
 
 In mode `default_deny` the guard decides each call from what is registered, not from a list of what someone thought of. It reads the engine's functions (`engine::functions::list`, internal ones included) at start, again each time the engine says its set changed (`engine::on-functions-changed`), and again whenever the connection comes back. Until it has read them once, and the person's choices with them, it refuses every call. A call goes on when the first of these that applies lets it:
 
-1. `deny` names it: refused, in every mode.
-2. The person classified it on the guard's page (`agent-guard::classify`): `reads` goes on, `never` is refused, and `asks` goes on only while approval-gate's `always_ask` holds it. In mode `full` the gate lets through anything else, so the guard refuses an `asks` the gate does not hold. Classifying a function `asks` adds its id to the gate's `always_ask`.
+1. `deny` names it: refused, in every mode. A call naming no namespace is refused when `deny` holds in any namespace the function is registered in. The guard's own writes (`agent-guard::classify`, `agent-guard::registry::refresh`) are refused to agents in every mode whatever `deny` holds, since a list stored before they existed does not name them.
+2. The person classified it on the guard's page (`agent-guard::classify`): `reads` goes on, `never` is refused, and `asks` goes on only while approval-gate would hold the call for the person: the guard asks the gate's own probe (`approval::evaluate`, for the call's session) at each such call, so what counts is the configuration the gate runs, not what is stored. In mode `full` the gate lets through anything else, so the guard refuses an `asks` the gate would not hold, and one it cannot ask. Classifying a function `asks` adds its id to the gate's stored `always_ask`.
 3. The settings `reads` and `asks` name it: as the person's choice, which wins over them.
-4. Its worker is in `reviewed_workers`: a function it marks `read_only`, or `on_behalf` `nobody_else`, `sends_to_person`, `spends`, `sends` or `acts_physically`, goes on (the gate holds the last three). One it marks `administers`, or a write without a mark, is refused.
+4. Its worker is in `reviewedWorkers`: a function it marks `read_only`, or `on_behalf` `nobody_else`, `sends_to_person`, `spends`, `sends` or `acts_physically`, goes on (the gate holds the last three). One it marks `administers`, or a write without a mark, is refused.
 5. Anything else is refused, from the moment its worker registers it, with a reason that says the person decides on the guard's page.
 6. A call one of these let through that `readOnlyOnly` names is refused after all unless the function is marked read-only (an MCP server's tools): in this mode the mark never opens a function nobody classified.
 
-**What is trusted.** Only a mark that a reviewed worker's build checks (this repository's `check:worker` holds every function to `readOnly` or an `onBehalf` mark), the deployment's own `reads` and `asks`, and the person's choice let a call through. What a worker nobody reviewed says of itself is shown on the page as "says it reads" and decides nothing: `read_only` in its metadata is a convention nothing verifies, an `iii-permissions.yaml` that allows a function says nothing about whether it writes (kanban's allows `ticket::create`), and an MCP tool's `readOnlyHint` is self-reported. A worker is trusted by its name: an engine runs one worker per name, and only `compose::add`, which agents may not call, brings a new one.
+**What is trusted.** Only a mark that a reviewed worker's build checks (this repository's `check:worker` holds every function to `readOnly` or an `onBehalf` mark), the deployment's own `reads` and `asks`, and the person's choice let a call through. What a worker nobody reviewed says of itself is shown on the page as "says it reads" and decides nothing: `read_only` in its metadata is a convention nothing verifies, an `iii-permissions.yaml` that allows a function says nothing about whether it writes (kanban's allows `ticket::create`), and an MCP tool's `readOnlyHint` is self-reported. A worker is trusted by its name, and with `name@version` by its version too: only `compose::add`, which agents may not call, brings a worker onto the engine. Two copies of one name on different versions hold no version, so a `name@version` entry and the person's choices do not hold for them; a bare `name` still does.
 
-**The person's choices** are kept in iii's state, scope `agent-guard-classes`, not in the settings, so a deployment that sets the guard's settings at every start never wipes them. Only the guard writes them, when the person calls `agent-guard::classify`. Each choice holds for the worker and the version that registered the function when it was made (`engine::workers::list` gives the version): a worker updated in place, or another worker registering the same id, offers it unclassified again, and the page shows the earlier choice beside it. A worker connected twice on different versions holds no version, so no choice holds for it.
+**The person's choices** are kept in iii's state, scope `agent-guard-classes`, not in the settings, so a deployment that sets the guard's settings at every start never wipes them. Only the guard writes them, when the person calls `agent-guard::classify`. Each choice holds for the worker and the version that registered the function when it was made (`engine::workers::list` gives the version): a worker updated in place, or another worker registering the same id, offers it unclassified again, and the page shows the earlier choice beside it. A worker connected twice on different versions holds no version: no choice holds for it, a choice made while it was so is never recorded (`classify` answers those in `several_versions`), and one recorded so never holds later.
 
 **Reads that reach any session.** The session manager's reads (`session::read-attachment`, `session::messages-tail`, `session::get` and the rest) take any `session_id`. The guard sees only a call's function and namespaces, never its arguments, so it cannot keep an agent to its own session: classifying one of them `reads` lets an agent read every conversation's entries or attachments through it. The harness tells agents to call `session::read-attachment` for every file a person attaches, and a side chat reads its conversation with `session::messages-tail` and `session::get`, so those three are the ones agents need.
 
@@ -109,15 +110,15 @@ Denying is the floor this worker can give. Where iii's `approval-gate` holds cal
 
 | Function | Input | Returns |
 | --- | --- | --- |
-| `agent-guard::pre-call` | The harness's hook input; the guard asks for `call.function_id` and `call.namespace` only | `{ "decision": "continue" \| "deny", "reason"?: string }` |
+| `agent-guard::pre-call` | The harness's hook input; the guard asks for `call.function_id`, `call.namespace` and `call.implicit_namespace` only | `{ "decision": "continue" \| "deny", "reason"?: string }` |
 | `agent-guard::status` | `{}` | `{ "hooked": boolean, "observers": number, "deny": string[], "readOnlyOnly": string[], "trustedMcpServers": string[], "mode": "list" \| "default_deny", "registry_loaded": boolean, "unclassified": number }` |
 | `agent-guard::functions` | `{ "only"?: "unclassified" \| "classified" \| "all" }` | The engine's functions as agents meet them: each with its worker, its own description, where it stands (`denied_by_list`, `reads`, `asks`, `never`, `reviewed_mark`, `reviewed_unmarked`, `unclassified`), who decided, whether its worker says it reads, and for `asks` whether the gate holds it now |
-| `agent-guard::classify` | `{ "functions": [{ "function_id", "namespace" }], "class": "reads" \| "asks" \| "never" \| "clear" }` | `{ "classified": number, "not_registered": string[], "held_by_gate": string[] }`. The person's choice; fails as `GateUnavailable` for `asks` with no gate to hold it; denied to agents |
+| `agent-guard::classify` | `{ "functions": [{ "function_id", "namespace" }], "class": "reads" \| "asks" \| "never" \| "clear" }` | `{ "classified": number, "not_registered": string[], "several_versions": string[], "held_by_gate": string[] }`. The person's choice; fails as `GateUnavailable` for `asks` with no gate to hold it; denied to agents |
 | `agent-guard::registry::refresh` | `{}` | `{ "functions": number }`. Reads the engine's functions again, ignoring its input; the target of the guard's observer of `engine::on-functions-changed` |
 
 `hooked` is the engine's answer, read at each call from `engine::observers::list`: exactly one active observer of the hook that targets `agent-guard::pre-call`. A second guard, or a disposed observer, shows as not hooked.
 
-The hook is registered with `functions: ["*"]`, no `sessions` glob (every session), `on_error: fail_closed`, a 3-second timeout and priority -1000, so it runs before other pre-call hooks. The harness hands the guard only the two fields it asks for: a call's arguments never reach this worker.
+The hook is registered with `functions: ["*"]`, no `sessions` glob (every session), `on_error: fail_closed`, a 3-second timeout and priority -1000, so it runs before other pre-call hooks. The harness hands the guard only the three fields it asks for: a call's arguments never reach this worker.
 
 ## What it does not do
 
@@ -132,4 +133,4 @@ Agents may read `agent-guard::status` and `agent-guard::functions`. `agent-guard
 
 ## Observability
 
-Each decision is one wide event: `guard.function`, `guard.decision`, `guard.basis` (what decided: `list`, `starting`, `not_registered`, `person`, `definition`, `reviewed_mark`, `reviewed_unmarked`, `unclassified`), `guard.mode`, `guard.matched` (the glob), `guard.gate_holds` when an `asks` was refused because the gate does not hold it, and `guard.session`. Never a call's arguments.
+Each decision is one wide event: `guard.function`, `guard.decision`, `guard.basis` (what decided: `list`, `starting`, `not_registered`, `person`, `definition`, `reviewed_mark`, `reviewed_unmarked`, `unclassified`), `guard.mode`, `guard.matched` (the glob), `guard.gate_holds` when an `asks` was refused because the gate would not hold it, and `guard.session`. Never a call's arguments.

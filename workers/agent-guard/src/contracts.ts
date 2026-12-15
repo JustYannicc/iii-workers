@@ -139,6 +139,8 @@ export const classify = defineFunction({
     classified: Schema.Int,
     /** Functions not registered now: a choice binds to the worker and version that registered it. */
     not_registered: Schema.Array(Schema.String),
+    /** Functions of a worker connected on two versions at once: no choice is recorded for them. */
+    several_versions: Schema.Array(Schema.String),
     /** For `asks`: the ids added to approval-gate's always_ask, which holds each call for the person. */
     held_by_gate: Schema.Array(Schema.String),
   }),

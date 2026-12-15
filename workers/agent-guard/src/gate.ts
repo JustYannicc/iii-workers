@@ -1,10 +1,10 @@
-// approval-gate's floor, as the guard needs it: a function classified `asks` goes on to the gate
-// only while the gate's always_ask holds it, since the gate in mode full lets through anything
-// else. The guard reads the gate's entry each time it needs it, so a floor changed since is seen.
-import { Effect, Schema } from "effect";
+// approval-gate, as the guard needs it: a function classified `asks` goes on to the gate only while
+// the gate would hold it for the person, since the gate in mode full lets through anything else.
+// The guard asks the gate's own probe (approval::evaluate) at each such call, so what decides is
+// the configuration the gate runs, not what is stored: a stored floor the gate refused to load
+// holds nothing. Classifying `asks` writes the gate's stored always_ask, which the gate reloads.
+import { Duration, Effect, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
-
-import { matchesGlob } from "./globs.ts";
 
 const gateEntry = defineFunction({
   description: "approval-gate's own configuration entry id.",
@@ -39,11 +39,24 @@ const decodeEntry = Schema.decodeUnknownOption(
   Schema.Record(Schema.String, Schema.Json)
 );
 
-const matchesAny = (
-  list: readonly string[] | null | undefined,
-  functionId: string,
-  namespace: string
-) => (list ?? []).some((p) => matchesGlob(p, functionId, namespace));
+/** The gate's probe: what it would decide for this call, deciding nothing and writing nothing. */
+const evaluate = defineFunction({
+  description:
+    "What approval-gate would decide for a call, without deciding it.",
+  id: "approval::evaluate",
+  input: Schema.Struct({
+    session_id: Schema.String,
+    function_id: Schema.String,
+    namespace: Schema.optionalKey(Schema.String),
+  }),
+  output: Schema.Struct({
+    verdict: Schema.Literals(["allow", "needs_approval", "deny"]),
+    reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+});
+
+/** The session the page's question is asked for: a fresh one, on the gate's defaults. */
+export const PAGE_SESSION = "agent-guard-page";
 
 const readGate = Effect.gen(function* read() {
   const { id } = yield* call(gateEntry, {});
@@ -51,19 +64,23 @@ const readGate = Effect.gen(function* read() {
   return { id, value: value ?? {} };
 });
 
-/** Whether the gate holds every call of the function for the person now: in always_ask and not in never. */
-export const gateHolds = (functionId: string, namespace: string) =>
-  readGate.pipe(
-    Effect.map(({ value }) => {
-      const floor = decodeFloor(value);
-      if (floor._tag === "None") {
-        return false;
-      }
-      return (
-        matchesAny(floor.value.always_ask, functionId, namespace) &&
-        !matchesAny(floor.value.never, functionId, namespace)
-      );
-    }),
+/**
+ * Whether the gate would hold this call for the person in `session`, as the gate runs now. An
+ * allow, a deny, no gate or no answer: not held, so the guard refuses the call.
+ */
+export const gateHolds = (
+  functionId: string,
+  namespace: string,
+  session: string
+) =>
+  call(
+    evaluate,
+    { function_id: functionId, namespace, session_id: session },
+    {
+      timeout: Duration.seconds(2),
+    }
+  ).pipe(
+    Effect.map(({ verdict }) => verdict === "needs_approval"),
     Effect.orElseSucceed(() => false)
   );
 
