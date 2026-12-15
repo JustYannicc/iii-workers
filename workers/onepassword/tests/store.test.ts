@@ -12,6 +12,7 @@ import type { Port } from "../src/store.ts";
 /** A port whose `vaults` fails as 1Password does for a refused token while `refused` holds. */
 const portFor = (signIn: number, refused: { now: boolean }): Port => ({
   create: async () => await Promise.resolve(`i${signIn}`),
+  items: async () => await Promise.resolve([]),
   read: async () => await Promise.resolve({ tags: [], value: undefined }),
   remove: async () => {
     await Promise.resolve();
@@ -100,6 +101,7 @@ const conflictingPort = (outsideConflicts: { left: number }) => {
     remove: async () => {
       await write(() => {});
     },
+    items: async () => await Promise.resolve([]),
     vaults: async () => await Promise.resolve([]),
   };
   return port;

@@ -18,7 +18,14 @@ import {
   TAG,
 } from "../src/backend.ts";
 import { callersLayer } from "../src/callers.ts";
-import { get, put, remove, status } from "../src/contracts.ts";
+import {
+  get,
+  items as inventory,
+  put,
+  remove,
+  status,
+} from "../src/contracts.ts";
+import { itemsLive } from "../src/inventory.ts";
 import { settings } from "../src/settings.ts";
 import { layerOver } from "../src/store.ts";
 import type { Port, Vault } from "../src/store.ts";
@@ -87,6 +94,18 @@ const standIn = (
       items.set(id, { ...item });
       return await Promise.resolve(id);
     },
+    items: async () => {
+      guard();
+      return await Promise.resolve(
+        [...items].map(([id, item]) => ({
+          ...item,
+          createdAt: 100,
+          id,
+          notes: "private notes",
+          updatedAt: 200,
+        }))
+      );
+    },
     read: async (vaultId, itemId) => {
       guard();
       const { tags, value } = at(vaultId, itemId);
@@ -109,6 +128,8 @@ const standIn = (
 const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
   options: {
+    readonly caller?: string;
+    readonly index?: Effect.Effect<unknown, CallFailed>;
     readonly port?: Port | undefined;
     readonly vault?: string;
     readonly listing?: Effect.Effect<unknown, CallFailed>;
@@ -117,7 +138,13 @@ const run = async <A, E>(
   const events: WideEvent[] = [];
   const listed: string[] = [];
   const { port } = options;
-  const worker = serve(putLive, getLive, removeLive, statusLive).pipe(
+  const worker = serve(
+    putLive,
+    getLive,
+    itemsLive,
+    removeLive,
+    statusLive
+  ).pipe(
     Layer.provide(
       Layer.mergeAll(
         settings.of({ vault: options.vault ?? "Secrets" }),
@@ -131,7 +158,14 @@ const run = async <A, E>(
     ),
     Layer.provideMerge(
       testLayer({
+        caller: { worker: options.caller ?? "" },
         intercept: ({ functionId }, proceed) => {
+          if (
+            functionId === "secrets::backend-references" &&
+            options.index !== undefined
+          ) {
+            return options.index;
+          }
           if (functionId === "engine::workers::list") {
             listed.push(functionId);
             return options.listing ?? Effect.succeed(WORKERS);
@@ -563,4 +597,128 @@ test("1Password's request limit is answered as such", async () => {
   const answer = success(result);
   assert.ok("error" in answer);
   assert.equal(answer.error.code, "RATE_LIMITED");
+});
+
+const cli = "iii-cli:call";
+
+test("a lost acknowledgement leaves an item even when the same name is live", async () => {
+  const { port, items } = standIn();
+  const title = "PAYMENT_SECRET_KEY";
+  const item = { tags: [TAG], title, value: VALUE, vaultId: "v1" };
+  // The index never saw the first put's reply. The retry created another item.
+  const id = await port.create(item);
+  const live = await port.create(item);
+  items.set("unowned", {
+    ...item,
+    tags: [`${TAG}-extra`],
+    title: "Other title",
+  });
+  items.set("outside", { ...item, title: "Another vault", vaultId: "v2" });
+  const options = {
+    caller: cli,
+    index: Effect.succeed({ references: [`v1/${live}`, `v2/${id}`] }),
+    port,
+  };
+  const orphan = {
+    createdAt: 100,
+    id,
+    referenced: false,
+    title,
+    updatedAt: 200,
+  };
+  const { events, result } = await run(call(inventory, {}), options);
+  assert.deepEqual(success(result), { items: [orphan] });
+  const all = await run(call(inventory, { includeReferenced: true }), options);
+  assert.deepEqual(success(all.result), {
+    items: [orphan, { ...orphan, id: live, referenced: true }],
+  });
+  const logged = JSON.stringify([...events, ...all.events]);
+  for (const text of [
+    title,
+    VALUE,
+    "private notes",
+    "Other title",
+    "Another vault",
+  ]) {
+    assert.ok(!logged.includes(text));
+  }
+});
+
+test("unidentified callers, agents and other workers cannot list items", async () => {
+  const { port, state } = standIn();
+  const calls = ["", "harness", "secrets", "iii-cli:call-copy"].map(
+    async (caller) => await run(call(inventory, {}), { caller, port })
+  );
+  for (const { result } of await Promise.all(calls)) {
+    assert.deepEqual(success(result), {
+      error: {
+        code: "CALLER_REFUSED",
+        message: "Only iii call may list items.",
+      },
+    });
+  }
+  assert.equal(state.calls, 0);
+});
+
+test("a vault listing failure names its kind without the vendor's message", async () => {
+  const { port } = standIn();
+  const { events, result } = await run(call(inventory, {}), {
+    caller: cli,
+    port: {
+      ...port,
+      items: async () =>
+        await Promise.reject(new Error(`permission denied: ${VALUE}`)),
+    },
+  });
+  assert.deepEqual(success(result), {
+    error: {
+      code: "PERMISSION_DENIED",
+      message: "The service account may not do this in that vault.",
+    },
+  });
+  assert.ok(!JSON.stringify(events).includes(VALUE));
+});
+
+test("a missing, failed or malformed index never turns every item into an orphan", async () => {
+  const { port } = standIn();
+  await port.create({
+    tags: [TAG],
+    title: "TOKEN",
+    value: VALUE,
+    vaultId: "v1",
+  });
+  const calls = [
+    Effect.fail(
+      new CallFailed({
+        code: "VAULT_ERROR",
+        functionId: "secrets::backend-references",
+        message: "unavailable",
+      })
+    ),
+    Effect.succeed({}),
+  ].map(
+    async (index) =>
+      await run(call(inventory, {}), { caller: cli, index, port })
+  );
+  for (const { result } of await Promise.all(calls)) {
+    const reply = success(result);
+    assert.ok("error" in reply);
+    assert.equal(reply.error.code, "INDEX_UNAVAILABLE");
+  }
+  const malformed = await run(call(inventory, {}), {
+    caller: cli,
+    index: Effect.succeed({ references: ["v1/i1", "invalid"] }),
+    port,
+  });
+  const invalid = success(malformed.result);
+  assert.ok("error" in invalid);
+  assert.equal(invalid.error.code, "REFERENCE_INVALID");
+  const missing = await run(call(inventory, {}), { caller: cli, port });
+  assert.deepEqual(success(missing.result), {
+    error: {
+      code: "INDEX_UNAVAILABLE",
+      message:
+        "The secrets worker could not supply a complete list of references.",
+    },
+  });
 });

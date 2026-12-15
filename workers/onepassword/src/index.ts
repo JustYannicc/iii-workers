@@ -9,6 +9,7 @@ import manifest from "../package.json" with { type: "json" };
 import { getLive, putLive, removeLive, statusLive } from "./backend.ts";
 import { callerCheckLive } from "./caller-check.ts";
 import { callersLayer } from "./callers.ts";
+import { itemsLive } from "./inventory.ts";
 import { roundTripLive } from "./round-trip.ts";
 import { layer as onePassword } from "./sdk.ts";
 import { settings } from "./settings.ts";
@@ -26,6 +27,7 @@ runMain(
   serve(
     putLive,
     getLive,
+    itemsLive,
     removeLive,
     statusLive,
     callerCheckLive,

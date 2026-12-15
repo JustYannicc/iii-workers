@@ -34,6 +34,16 @@ export interface Vault {
   readonly title: string;
 }
 
+/** What an item listing needs. No item fields or notes. */
+export interface Overview {
+  readonly id: string;
+  readonly title: string;
+  readonly vaultId: string;
+  readonly tags: readonly string[];
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
 /** An item as the worker reads it: its tags, and the value of its secret field if it has one. */
 export interface StoredItem {
   readonly tags: readonly string[];
@@ -46,6 +56,7 @@ export interface StoredItem {
  */
 export interface Port {
   readonly vaults: () => Promise<readonly Vault[]>;
+  readonly items: (vaultId: string) => Promise<readonly Overview[]>;
   /** Creates an item; answers its id. */
   readonly create: (item: {
     readonly vaultId: string;
@@ -62,6 +73,9 @@ export interface ItemStore {
   readonly token: () => TokenState;
   /** A short hash of the token in use now, "" without one: what status remembers its answer by. */
   readonly tokenTag: () => string;
+  readonly items: (
+    vaultId: string
+  ) => Effect.Effect<readonly Overview[], StoreFailed>;
   readonly vaults: Effect.Effect<readonly Vault[], StoreFailed>;
   readonly create: (item: {
     readonly vaultId: string;
@@ -254,6 +268,7 @@ export const storeOver = (
               await each.create({ ...item, value: Redacted.value(value) })
           )
       ),
+    items: (vaultId) => use(async (each) => await each.items(vaultId)),
     read: (vaultId, itemId) =>
       use(async (each) => await each.read(vaultId, itemId)).pipe(
         Effect.map(({ tags, value }) => ({

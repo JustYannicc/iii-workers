@@ -8,6 +8,10 @@
     "why": "The secrets worker's 1Password backend: get answers a secret's value. It answers only the secrets worker anyway; an agent is not even asked."
   },
   {
+    "glob": "onepassword::items",
+    "why": "The owner's vault inventory includes secret names and item ids."
+  },
+  {
     "glob": "shell::*",
     "why": "The ide worker: commands and files on the host."
   },

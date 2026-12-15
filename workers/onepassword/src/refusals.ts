@@ -14,6 +14,11 @@ export const PROBLEMS = {
     "ONEPASSWORD_UNAVAILABLE",
     "1Password refused the write: another change to the vault was made at the same moment. Try again.",
   ],
+  caller_refused: ["CALLER_REFUSED", "Only iii call may list items."],
+  index_unavailable: [
+    "INDEX_UNAVAILABLE",
+    "The secrets worker could not supply a complete list of references.",
+  ],
   caller_unknown: [
     "CALLER_LOOKUP_FAILED",
     "Could not identify the calling worker: engine::workers::list failed.",

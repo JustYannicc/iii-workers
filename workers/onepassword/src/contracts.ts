@@ -96,6 +96,41 @@ export const remove = defineFunction({
   ]),
 });
 
+export const items = defineFunction({
+  internal: true,
+  observable: false,
+  readOnly: true,
+  id: "onepassword::items",
+  description:
+    "For iii call only. List this worker's items in its configured vault that no current secret references. Include referenced items on request. Never reads item fields.",
+  input: Schema.Struct({
+    includeReferenced: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Also list items that a current secret references. Defaults to false.",
+      })
+    ),
+  }),
+  output: Schema.Union([
+    Schema.Struct({
+      items: Schema.Array(
+        Schema.Struct({
+          createdAt: Schema.Int.annotate({
+            description: "Creation time in milliseconds since the Unix epoch.",
+          }),
+          id: Schema.String,
+          referenced: Schema.Boolean,
+          title: Schema.String,
+          updatedAt: Schema.Int.annotate({
+            description: "Last change in milliseconds since the Unix epoch.",
+          }),
+        })
+      ),
+    }),
+    ErrorReply,
+  ]),
+});
+
 /** Why the worker can or cannot reach its vault, as a fixed code. */
 export const StatusReason = Schema.Literals([
   "ok",
