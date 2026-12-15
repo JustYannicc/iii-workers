@@ -42,6 +42,7 @@ const DISCOVERED: Discovered = {
       },
       path: "/api/v2/devices",
     },
+    { keeps: "string", path: "/api/v2/moved" },
     {
       keeps: {
         fields: {
@@ -62,7 +63,8 @@ const DISCOVERED: Discovered = {
 /** The stand-in plex.tv's account, its servers declared, signed in by code. */
 const signedIn = async (
   withhold: readonly Withheld[] = [],
-  pass_headers: readonly string[] = []
+  pass_headers: readonly string[] = [],
+  answers?: Discovered["answers"]
 ) => {
   const stand = await startPinStandIn();
   const world = open(makeWorld());
@@ -73,7 +75,12 @@ const signedIn = async (
   const plain = describePin(stand.url);
   const plex: Service = {
     ...plain,
-    api: { ...plain.api, discovered: DISCOVERED, pass_headers, withhold },
+    api: {
+      ...plain.api,
+      discovered: { ...DISCOVERED, answers: answers ?? DISCOVERED.answers },
+      pass_headers,
+      withhold,
+    },
   };
   const signIn = Effect.gen(function* signingIn() {
     yield* services.set(plex.id, plex);
@@ -237,7 +244,7 @@ test("an answer naming a server the list does not hold is withheld, not sent unb
   assert.ok(Exit.isFailure(exit));
   const failure = String(exit);
   assert.match(failure, /ServiceUnavailable/u);
-  assert.match(failure, /does not account for/u);
+  assert.match(failure, /names an item the account's list does not hold/u);
   assert.equal(failure.includes(ADDED_TOKEN), false);
   // Read once to blank, and once more because the answer named a server it did not hold.
   assert.equal(listReads(stand), 2);
@@ -543,7 +550,7 @@ test("an empty or blanked credential in an address passes, and the rest of the a
   assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
-test("JSON written into a string more times over than are read is withheld", async () => {
+test("a kept string that is JSON is blanked, that string alone", async () => {
   const { run, signIn, stand } = await signedIn();
   stand.olderBody = JSON.stringify({
     note: JSON.stringify(JSON.stringify(JSON.stringify({ any: "thing" }))),
@@ -554,8 +561,8 @@ test("JSON written into a string more times over than are read is withheld", asy
       return yield* noteRead;
     })
   );
-  assert.ok(Exit.isFailure(exit));
-  assert.match(String(exit), /is withheld/u);
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value.body, { note: "[withheld]" });
 });
 
 test("an answer not of the declared kind at its top is withheld whole", async () => {
@@ -572,7 +579,7 @@ test("an answer not of the declared kind at its top is withheld whole", async ()
   assert.match(String(exit), /is withheld/u);
 });
 
-test("an answer of more strings that look like JSON than are tried is withheld, and judged quickly", async () => {
+test("many kept strings that are JSON are each blanked, quickly", async () => {
   const { run, signIn, stand } = await signedIn();
   stand.olderBody = JSON.stringify({
     notes: Array.from({ length: 2000 }, () => "[]"),
@@ -583,8 +590,10 @@ test("an answer of more strings that look like JSON than are tried is withheld, 
       return yield* noteRead;
     })
   );
-  assert.ok(Exit.isFailure(exit));
-  assert.match(String(exit), /is withheld/u);
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value.body, {
+    notes: Array.from({ length: 2000 }, () => "[withheld]"),
+  });
 });
 
 test("strings that only start like JSON are not tried as JSON, however many", async () => {
@@ -660,6 +669,10 @@ const KEPT_REFUSED = [
   ["a field named like a credential", { fields: { authToken: "string" } }],
   ["the item token's field", { list: { fields: { accesstoken: "string" } } }],
   ["a field the service withholds", { fields: { serverKey: "string" } }],
+  ["a field named like a key", { fields: { api_key: "string" } }],
+  ["a field holding a JWT", { fields: { jwt: "string" } }],
+  ["a field holding a cookie", { fields: { "Set-Cookie": "string" } }],
+  ["a field holding a session", { fields: { sessionId: "string" } }],
   ["fields deeper than are read", listsDeep(17)],
 ] as const;
 
@@ -743,4 +756,107 @@ test("a count in Retry-After and a rate limit's headers reach the caller", async
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.equal(exit.value.headers?.["retry-after"], "30");
   assert.equal(exit.value.headers?.["x-ratelimit-remaining"], "99");
+});
+
+test("a shared server named like an assignment shows blanked, and the list still comes back", async () => {
+  const { run, signIn, stand } = await signedIn();
+  stand.olderBody = JSON.stringify([
+    { clientIdentifier: "rented", name: "Secret: Lair" },
+    { clientIdentifier: "rented", name: "Movies" },
+  ]);
+  const exit = await run(
+    Effect.gen(function* namedLikeOne() {
+      yield* signIn;
+      return yield* devicesList;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value.body, [
+    { clientIdentifier: "rented", name: "[withheld]" },
+    { clientIdentifier: "rented", name: "Movies" },
+  ]);
+});
+
+test("a rate limit's header under a name of the service's choosing is dropped", async () => {
+  const { run, signIn, stand } = await signedIn();
+  Object.assign(stand.olderHeaders, {
+    "x-ratelimit-anything-at-all": "12",
+    "x-ratelimit-remaining": "3",
+  });
+  stand.olderBody = JSON.stringify({ note: "kept" });
+  const exit = await run(
+    Effect.gen(function* chosenName() {
+      yield* signIn;
+      return yield* noteRead;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value.headers, { "x-ratelimit-remaining": "3" });
+});
+
+test("a redirect is the answer: it is not followed, and its location does not come back", async () => {
+  const { run, signIn, stand } = await signedIn();
+  // An account that reaches no server: no token to blank, which alone would stop a redirect.
+  stand.items.splice(0);
+  const exit = await run(
+    Effect.gen(function* moved() {
+      yield* signIn;
+      return yield* requestLive.handler({
+        method: "GET",
+        path: "/api/v2/moved",
+        service: "plex-tv",
+      });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.status, 302);
+  assert.deepEqual(exit.value.headers, {});
+  assert.equal(
+    stand.seen.some(({ what }) => what.startsWith("GET /api/v2/note")),
+    false
+  );
+});
+
+test("Plex's own declaration copies out the servers and the account's id", async () => {
+  const { run, signIn } = await signedIn(
+    [],
+    [],
+    [
+      {
+        keeps: {
+          list: {
+            fields: {
+              clientIdentifier: "string",
+              name: "string",
+              owned: "boolean",
+              provides: "string",
+            },
+          },
+        },
+        path: "/api/v2/resources",
+      },
+      { keeps: { fields: { uuid: "string" } }, path: "/api/v2/user" },
+    ]
+  );
+  const exit = await run(
+    Effect.gen(function* plexDeclared() {
+      yield* signIn;
+      const servers = yield* requestLive.handler({
+        method: "GET",
+        path: "/api/v2/resources",
+        service: "plex-tv",
+      });
+      const user = yield* requestLive.handler({
+        method: "GET",
+        path: "/api/v2/user",
+        service: "plex-tv",
+      });
+      return { servers: servers.body, user: user.body };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    servers: [{ clientIdentifier: "rented", owned: false }],
+    user: { uuid: "plex-person-1" },
+  });
 });

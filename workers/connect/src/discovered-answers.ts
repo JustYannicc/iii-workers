@@ -1,11 +1,9 @@
-// Every answer of a service that lists discovered items has each item's token blanked, as the
-// list holds them: the list kept for cache_seconds, read again before the request once that has
-// passed. An answer can still name an item that read did not hold, one added since, whose token
-// connect does not know and so could not blank, at the list's path or any other. Before an answer
-// is handed back it is judged (discovered-check.ts): one that names an item the list does not
-// hold, or holds a credential's value, makes connect read the list again and blank the answer
-// with what it now holds; still unsafe, or not JSON and mentioning a credential at all, it is
-// withheld.
+// Nothing of a discovered service's answer reaches the caller except its status, the fields its
+// worker declared for that path, of the declared types (answer-kept.ts), and a count in its
+// Retry-After or rate-limit headers. Every item token the list holds is blanked before anything
+// is copied; a kept string that may hold a credential is blanked on its own (discovered-check.ts);
+// and an answer naming an item the list read did not hold has the list read again first.
+
 import { Effect, Option, Redacted, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
 
@@ -16,10 +14,15 @@ import type { ApiResponse } from "./api.ts";
 import { ServiceUnavailable } from "./contracts.ts";
 import type { Discovered, Service } from "./contracts.ts";
 import type { Item } from "./discovered-bounds.ts";
-import { judgedBy, unsafeIn } from "./discovered-check.ts";
+import {
+  blankedSuspicious,
+  judgedBy,
+  namesUnknownItem,
+} from "./discovered-check.ts";
 import { Discovery, discoveryKey, readList } from "./discovered.ts";
 
 const isText = Schema.is(Schema.String);
+const isJson = Schema.is(Schema.Json);
 const parseJson = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Unknown)
 );
@@ -65,8 +68,15 @@ const blankedWith = (
 };
 
 /** The headers whose value, a whole number, a caller may need: when to ask again, how many left. */
-const COUNTED_HEADER =
-  /^(?:retry-after|x-ratelimit-[a-z-]+|ratelimit-[a-z-]+)$/u;
+const COUNTED_HEADERS = new Set([
+  "ratelimit-limit",
+  "ratelimit-remaining",
+  "ratelimit-reset",
+  "retry-after",
+  "x-ratelimit-limit",
+  "x-ratelimit-remaining",
+  "x-ratelimit-reset",
+]);
 const COUNT = /^\d{1,10}$/u;
 
 /** The request an answer is for, as the check needs it: its path as named, and whether base64. */
@@ -95,7 +105,7 @@ const keptOf = (
   // field, and a location or a link can carry what the body may not.
   const headers = Object.fromEntries(
     Object.entries(response.headers).flatMap(([name, value]) =>
-      COUNTED_HEADER.test(name.toLowerCase()) && COUNT.test(value.trim())
+      COUNTED_HEADERS.has(name.toLowerCase()) && COUNT.test(value.trim())
         ? [[name, value.trim()]]
         : []
     )
@@ -112,17 +122,26 @@ const keptOf = (
     : { body: copy.value, content_type: "application/json", headers, status };
 };
 
+/** The ids of these items. */
+const idsOf = (items: readonly Item[]) => new Set(items.map(({ id }) => id));
+
+/** The answer with each kept string that may hold a credential blanked, that string alone. */
+const withSuspiciousBlanked = (copy: ApiResponse): ApiResponse => ({
+  ...copy,
+  body: isJson(copy.body) ? blankedSuspicious(copy.body) : copy.body,
+});
+
 /**
  * An answer of a service that lists discovered items, as its caller may have it: nothing of it
- * reaches the caller except the fields its worker declared for that path, of the declared types,
- * copied out of it, with every item token connect knows blanked; `answer` sends the request and
- * blanks the tokens it is given. An answer at a path not declared, not JSON, or not of the
- * declared kind is withheld whole. What is kept is judged again (discovered-check.ts): when it
- * names an item the list read did not hold or still holds a credential's value, the list is read
- * again (once within the few seconds a read stands in, however often it is asked), the answer
- * blanked with what it now holds and copied out again; still unsafe, it is withheld. The list
- * kept for cache_seconds is used, or read before the request when none is kept that recently.
- * The request was sent all the same.
+ * reaches the caller except its status, the fields its worker declared for that path, of the
+ * declared types, copied out of it, and the counts of its headers; every item token connect knows
+ * is blanked before; `answer` sends the request and blanks the tokens it is given. An answer at a
+ * path not declared, not JSON, or not of the declared kind is withheld whole. A kept string that
+ * may hold a credential is blanked on its own. An answer that names an item the list read did not
+ * hold has the list read again (once within the few seconds a read stands in, however often it is
+ * asked), blanked with what it now holds and copied out again; still naming one, it is withheld.
+ * The list kept for cache_seconds is used, or read before the request when none is kept that
+ * recently. The request was sent all the same.
  */
 export const answeredWithItems = <E, R>(
   service: Service,
@@ -140,11 +159,11 @@ export const answeredWithItems = <E, R>(
     );
     const known =
       kept?.items ?? (yield* readList(service, discovered, record)).items.items;
-    const judged = judgedBy(service, discovered);
+    const judged = judgedBy(discovered);
     const response = yield* answer(tokensOf(known));
     const log = yield* EvlogLogger;
     const withheld = new ServiceUnavailable({
-      reason: `${service.name}'s answer is withheld: its worker did not declare it, or it holds an item or a credential the account's list does not account for. The request was sent; do not repeat a write on this failure alone.`,
+      reason: `${service.name}'s answer is withheld: its worker did not declare it, or it names an item the account's list does not hold. The request was sent; do not repeat a write on this failure alone.`,
       service: service.id,
     });
     const copy = keptOf(discovered, asked, response);
@@ -152,14 +171,13 @@ export const answeredWithItems = <E, R>(
       log.set({ connect: { discovered: { withheld: "undeclared" } } });
       return yield* withheld;
     }
-    const found = unsafeIn(judged, copy, false, known);
-    if (found === undefined) {
-      return copy;
+    if (
+      !isJson(copy.body) ||
+      !namesUnknownItem(judged, copy.body, idsOf(known))
+    ) {
+      return withSuspiciousBlanked(copy);
     }
-    log.set({ connect: { discovered: { unsafe_answer: found } } });
-    if (found === "opaque") {
-      return yield* withheld;
-    }
+    log.set({ connect: { discovered: { unknown_item: true } } });
     const againKept = (items: readonly Item[]) => {
       const blanked = blankedWith(response, asked.base64, tokensOf(items));
       return blanked === undefined
@@ -170,7 +188,10 @@ export const answeredWithItems = <E, R>(
       const tried = againKept(items);
       return (
         tried !== undefined &&
-        unsafeIn(judged, tried, false, items) === undefined
+        !(
+          isJson(tried.body) &&
+          namesUnknownItem(judged, tried.body, idsOf(items))
+        )
       );
     };
     // The request went out before this read: a read that fails withholds the answer the same way,
@@ -185,11 +206,12 @@ export const answeredWithItems = <E, R>(
     );
     const { items } = fresh.items;
     const again = againKept(items);
-    const still =
-      again === undefined ? "token" : unsafeIn(judged, again, false, items);
-    if (again === undefined || still !== undefined) {
-      log.set({ connect: { discovered: { withheld: still } } });
+    if (
+      again === undefined ||
+      (isJson(again.body) && namesUnknownItem(judged, again.body, idsOf(items)))
+    ) {
+      log.set({ connect: { discovered: { withheld: "unknown_item" } } });
       return yield* withheld;
     }
-    return again;
+    return withSuspiciousBlanked(again);
   });

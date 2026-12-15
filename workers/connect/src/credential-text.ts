@@ -7,6 +7,46 @@ import { plain } from "./plain-text.ts";
 export const WITHHELD = "[withheld]";
 
 /**
+ * Words that make a field a credential's, whatever else its name says, with case, _ and - left
+ * out of the name: authToken, client_secret, api-key, privateKey, Set-Cookie, sessionId.
+ */
+export const CREDENTIAL_WORDS = [
+  "accesskey",
+  "apikey",
+  "authkey",
+  "bearer",
+  "cookie",
+  "credential",
+  "jwt",
+  "passwd",
+  "password",
+  "privatekey",
+  "secret",
+  "session",
+  "signature",
+  "token",
+] as const;
+
+/** Whether a field's name is a credential's. */
+export const isCredentialName = (name: string) => {
+  const bare = name.toLowerCase().replaceAll(/[\s_-]/gu, "");
+  return CREDENTIAL_WORDS.some((word) => bare.includes(word));
+};
+
+/** The names a text is searched for an assignment under, as a text writes them. */
+export const TEXT_NAMES = [
+  ...CREDENTIAL_WORDS,
+  "access_key",
+  "access-key",
+  "api_key",
+  "api-key",
+  "auth_key",
+  "auth-key",
+  "private_key",
+  "private-key",
+] as const;
+
+/**
  * What ends a value: space, a quote, a backslash before one, or a separator or closing bracket.
  * A value of nothing must be followed by one, or by the end of the text; so must the blanked one.
  * Anything else, an opening bracket included, is more of a value.
@@ -78,13 +118,4 @@ export const assignsCredential = (
     }
     return false;
   });
-};
-
-/** Whether a text, decoded, mentions any of these names at all. */
-export const mentionsAny = (
-  names: readonly string[],
-  text: string
-): boolean => {
-  const read = plain(text);
-  return read === undefined || names.some((name) => read.includes(name));
 };

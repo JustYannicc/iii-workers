@@ -66,7 +66,7 @@ const AnyList = Schema.Array(Schema.Unknown);
 export type Answered = (typeof AnyList.Type)[number];
 
 /** A copied answer, or a part of one. */
-type Copy = typeof Schema.Json.Type;
+export type Copy = typeof Schema.Json.Type;
 
 /** What a copy holds where a value did not have its declared kind: nothing. */
 const DROPPED = Symbol("dropped");
