@@ -1198,6 +1198,88 @@ test("10h. only late starts in a row give a visit up: a try that started clears 
   }
 });
 
+/** A compare-and-set that gives a record up. */
+const givenUp = Schema.decodeUnknownOption(
+  Schema.Struct({ value: Schema.Struct({ failed: Schema.String }) })
+);
+
+test("10i. a give-up on a last try read before another copy took the lease leaves that lease alone", async () => {
+  const state = memoryState();
+  const ledger = newLedger();
+  const seen = { running: false };
+  const flow = mailFlow({
+    draft: () =>
+      Effect.suspend(() => {
+        seen.running = true;
+        return Effect.never.pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              seen.running = false;
+            })
+          )
+        );
+      }),
+  });
+  // A record on its last try, its lease gone: a crash cut that try off.
+  const first = await boot(flow.layer, { ledger, state });
+  await first.run(flow.start("i", { from: "ve", text: "bug" }));
+  await until("the first try is running", () => seen.running);
+  await first.close();
+  const cut = stored(state, "flow.mail", "i");
+  assert.ok(cut !== undefined, "the record is stored");
+  const { lease: _lease, retryAt: _retry, ...free } = cut;
+  write(state, "flow.mail", "i", { ...free, attempts: 3 });
+  const held = await Effect.runPromise(Deferred.make<boolean>());
+  const answered = { entered: false, giveUp: false };
+  // This copy's give-up waits for the test, as a slow state worker's would.
+  const app = await boot(flow.layer, {
+    intercept: (made, proceed) =>
+      made.functionId === "state::compare-and-set" &&
+      Option.isSome(givenUp(made.payload))
+        ? Effect.sync(() => {
+            answered.entered = true;
+          }).pipe(
+            Effect.andThen(Deferred.await(held)),
+            Effect.andThen(proceed),
+            Effect.ensuring(
+              Effect.sync(() => {
+                answered.giveUp = true;
+              })
+            )
+          )
+        : proceed,
+    ledger,
+    state,
+  });
+  try {
+    const sweeping = app.run(call(flow.functions.sweep, {}));
+    await until("the give-up is being written", () => answered.entered);
+    // Meanwhile another copy put its late start back and took the lease: its code runs.
+    const now = Date.now();
+    write(state, "flow.mail", "i", {
+      ...free,
+      attempts: 3,
+      lease: { owner: "another-copy#1", until: now + 60_000 },
+    });
+    await Effect.runPromise(Deferred.succeed(held, true));
+    await sweeping;
+    await until("the give-up was answered", () => answered.giveUp);
+    const after = stored(state, "flow.mail", "i");
+    assert.match(
+      JSON.stringify(after?.lease ?? null),
+      /another-copy#1/u,
+      "the other copy keeps its lease"
+    );
+    assert.equal(
+      after?.failed,
+      undefined,
+      "the record was not given up under it"
+    );
+  } finally {
+    await app.close();
+  }
+});
+
 test("10c. a try whose lease another copy took stops at its next renewal", async () => {
   const state = memoryState();
   const ledger = newLedger();

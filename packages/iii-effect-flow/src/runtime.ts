@@ -273,11 +273,26 @@ export const dataOf = <D, R>(rt: Runtime<D, R>, record: Stored) => {
  * dropped. With `lease`, only while the record is still held by that lease: a try that lost its
  * lease to another process cannot move the record its successor is working on.
  */
+/**
+ * Who may write a record: the holder of its lease, or, for a writer that holds none, a check of the
+ * record as stored (what it read must still be so). Without either, stage and visit alone.
+ */
+export type Holding = string | ((stored: Stored) => boolean) | undefined;
+
+const mayWrite = (holding: Holding, stored: Stored): boolean => {
+  if (holding === undefined) {
+    return true;
+  }
+  return typeof holding === "string"
+    ? stored.lease?.owner === holding
+    : holding(stored);
+};
+
 export const move = <D, R>(
   rt: Runtime<D, R>,
   record: Stored,
   next: Next,
-  lease?: string
+  lease?: Holding
 ) =>
   Effect.gen(function* moveRecord() {
     const from = rt.stages[record.stage];
@@ -325,9 +340,7 @@ export const move = <D, R>(
     };
     const written = yield* rt.store.update(
       record.key,
-      (other) =>
-        same(record)(other) &&
-        (lease === undefined || other.lease?.owner === lease),
+      (other) => same(record)(other) && mayWrite(lease, other),
       () => moved
     );
     if (Option.isSome(written)) {
@@ -362,23 +375,25 @@ export const giveUp = <D, R>(
   record: Stored,
   stage: WorkStage<D, string, R>,
   reason: string,
-  lease?: string
+  lease?: Holding
 ) =>
   Effect.gen(function* giveUpRecord() {
     if (stage.onFail !== undefined) {
       yield* move(rt, record, { to: stage.onFail }, lease);
       return;
     }
-    const { lease: _lease, retryAt: _retry, ...rest } = record;
     const marked = yield* rt.store.update(
       record.key,
-      (other) =>
-        same(record)(other) &&
-        (lease === undefined || other.lease?.owner === lease),
-      () => ({
-        ...rest,
-        failed: reason,
-      })
+      (other) => same(record)(other) && mayWrite(lease, other),
+      (stored) => {
+        // The lease's holder writes the record as it knows it; a writer holding none, as stored.
+        const {
+          lease: _lease,
+          retryAt: _retry,
+          ...rest
+        } = typeof lease === "string" ? record : stored;
+        return { ...rest, failed: reason };
+      }
     );
     if (Option.isSome(marked) && record.set !== undefined) {
       yield* rt.memberEnded(record.set, record.key);
