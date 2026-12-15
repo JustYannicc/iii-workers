@@ -6,6 +6,9 @@ import type { Area } from "../types.ts";
 const SCRATCH =
   "Ran on a scratch engine (iii 0.27.1 with the stock `database` worker 0.6.8, its default SQLite connection): the engine the workers run on has no `database` worker.";
 
+const BOTH =
+  "On isolated iii 0.27.1 engines with stock `database` 0.6.8, `live/postgres.ts` runs on PostgreSQL 18.7 and the other scripts use SQLite.";
+
 export const area: Area = {
   title: "SQL",
   rows: [
@@ -34,7 +37,7 @@ export const area: Area = {
       id: "withtransaction-aftercommit",
       capability: "`withTransaction`, `afterCommit`",
       onIii:
-        "One worker transaction (`BEGIN IMMEDIATE`), committed on success and rolled back on failure or interruption. `afterCommit` runs once the worker's commit has answered, outside the transaction, and not after a rollback.",
+        "One worker transaction (`BEGIN IMMEDIATE` on SQLite, `SERIALIZABLE` on PostgreSQL), committed on success and rolled back on failure or interruption. `afterCommit` runs once the worker's commit has answered, outside the transaction, and not after a rollback.",
       backedBy:
         "`database::beginTransaction`, `database::transactionQuery`, `database::transactionExecute`, `database::commitTransaction`, `database::rollbackTransaction`",
       adapter: "`iii-effect-adapters/sql-client`",
@@ -43,13 +46,14 @@ export const area: Area = {
         engine: [
           "packages/iii-effect-adapters/live/sql-client.ts",
           "packages/iii-effect-adapters/live/map-sql.ts",
+          "packages/iii-effect-adapters/live/postgres.ts",
         ],
         test: [
           "packages/iii-effect-adapters/tests/sql-client.test.ts",
           "packages/iii-effect-adapters/tests/map-sql-transactions.test.ts",
         ],
         source: ["effect/src/sql/SqlClient.ts"],
-        note: SCRATCH,
+        note: BOTH,
       },
     },
     {
@@ -95,14 +99,17 @@ export const area: Area = {
       capability:
         "`SqlSchema`, `SqlModel.makeRepository`, `Migrator` with `Migrator.fromRecord`",
       onIii:
-        "Typed rows from the worker, and migrations each run once in one worker transaction.",
+        "Typed rows from the worker. Pending migrations and their IDs commit together. A migration is recorded once and may run again after rollback.",
       backedBy: "as `SqlClient`",
       adapter: "none beyond the `SqlClient` adapter",
       status: "works",
       evidence: {
-        engine: ["packages/iii-effect-adapters/live/sql-client.ts"],
+        engine: [
+          "packages/iii-effect-adapters/live/sql-client.ts",
+          "packages/iii-effect-adapters/live/postgres.ts",
+        ],
         test: ["packages/iii-effect-adapters/tests/sql-client.test.ts"],
-        note: SCRATCH,
+        note: BOTH,
       },
     },
     {
