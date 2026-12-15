@@ -79,12 +79,13 @@ export const startDeviceSignIn = Effect.fnUntraced(function* startDeviceSignIn(
     return yield* stateOf(base, service, account, query.device);
   }
   const site = filled(query.site);
-  if (
-    site !== undefined &&
-    !fromThisPage &&
-    isSite(service, site, placeOf(base))
-  ) {
-    return pages.confirmPage(base, service.name, `https://${site}`, query);
+  // Only from this page's own form; a link, with or without an address, is shown first.
+  if (!fromThisPage) {
+    const where =
+      site !== undefined && isSite(service, site, placeOf(base))
+        ? `https://${site}`
+        : "AWS";
+    return pages.confirmPage(base, service.name, where, query);
   }
   return yield* (yield* DeviceSignIns)
     .begin(service, account, site, filled(query.region))

@@ -877,7 +877,8 @@ export const Account = Schema.Struct({
   scopes: Schema.Array(Schema.String),
   secret: Schema.optionalKey(
     SecretReference.annotate({
-      description: "For an account that is a key: where the key is kept.",
+      description:
+        "Never in an answer: where an account's key is kept is connect's alone to know. Kept for answers from before.",
     })
   ),
   inputs: Schema.optionalKey(

@@ -62,7 +62,7 @@ const bodyOf = (text: string) => ({
 const posted = async (text: string) =>
   await Effect.runPromise(
     formOf({
-      headers: {},
+      headers: { "content-length": String(text.length) },
       method: "POST",
       query_params: { account: "main", service: "notes" },
       request_body: bodyOf(text),
@@ -92,6 +92,10 @@ test("a posted body's fields win over the query's, and a body too long to be the
   };
   assert.deepEqual(
     await Effect.runPromise(formOf({ ...unread, headers: {}, method: "GET" })),
+    { service: "notes" }
+  );
+  assert.deepEqual(
+    await Effect.runPromise(formOf({ ...unread, headers: {}, method: "POST" })),
     { service: "notes" }
   );
   assert.deepEqual(

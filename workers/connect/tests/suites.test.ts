@@ -266,7 +266,11 @@ test("a key picked from the secret store becomes an account, and is sent only by
   await close();
   assert.ok(Exit.isSuccess(exit));
   assert.equal(exit.value.account.identity.name, "ada@example.com");
-  assert.equal(exit.value.account.secret, "secret://NOTES_KEY");
+  assert.equal(
+    "secret" in exit.value.account,
+    false,
+    "no answer names where a key is kept"
+  );
   assert.equal(exit.value.response.status, 200);
   assert.equal(provider.headers.at(-1)?.["notes-version"], "2");
   assert.ok(

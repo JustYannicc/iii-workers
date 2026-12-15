@@ -32,8 +32,9 @@ export const formOf = (request: {
 }) =>
   Effect.gen(function* readForm() {
     const { query_params: query, request_body: body } = request;
-    // Only a POST has a form to read, and one announced as longer than connect's is not read.
-    const announced = Number(request.headers["content-length"] ?? 0);
+    // Only a POST has a form to read, and only one that says its length, no longer than connect's
+    // forms: a body that does not say is never buffered to find out.
+    const announced = Number(request.headers["content-length"] ?? Number.NaN);
     if (
       body === undefined ||
       request.method !== "POST" ||

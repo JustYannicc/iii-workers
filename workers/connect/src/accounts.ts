@@ -492,11 +492,13 @@ export const deleteAccount = Effect.fnUntraced(function* deleteAccount(
 const shown = (record: AccountRecord, base: string, isDefault: boolean) => {
   const turnedOn = Object.keys(onOf(record)).toSorted();
   return {
+    // Where a key or a session is kept is connect's to know: no answer names it.
     ...Struct.omit(record, [
       "client_id",
       "identity_origin",
       "origin",
       "on",
+      "secret",
       "signed_in_at",
     ]),
     default: isDefault,

@@ -379,6 +379,25 @@ const startCodeSignIn = (
     : undefined;
 };
 
+/** An MCP server's sign-in from this page's own form; from a link, where it goes is shown first. */
+const mcpStart = (
+  base: string,
+  service: Service,
+  auth: Extract<Service["auth"], { type: "mcp" }>,
+  fromThisPage: boolean,
+  query: Readonly<Record<string, string>>
+) =>
+  fromThisPage
+    ? startMcpSignIn(base, service, auth)
+    : Effect.succeed(
+        pages.confirmPage(
+          base,
+          service.name,
+          originOf(service.api.base_url) ?? service.api.base_url,
+          query
+        )
+      );
+
 export const startPageLive = implement(startPage, (request) =>
   Effect.gen(function* startPageHandler() {
     // Only through the http worker: called as a plain function, the headers mean nothing.
@@ -400,9 +419,10 @@ export const startPageLive = implement(startPage, (request) =>
       );
     }
     const service = found.value;
-    // An MCP server is signed in to by mcp-client: its sign-in starts here all the same.
+    // An MCP server is signed in to by mcp-client: its sign-in starts here all the same, and only
+    // from this page's own form; a link is shown first.
     if (service.auth.type === "mcp") {
-      return yield* startMcpSignIn(base, service, service.auth);
+      return yield* mcpStart(base, service, service.auth, fromThisPage, query);
     }
     // Without a name there is nothing to sign in: the page asks for one.
     if (query.account === undefined) {
@@ -453,14 +473,14 @@ export const startPageLive = implement(startPage, (request) =>
       log.set({ connect: { moved: moves } });
       return pages.movedPage(base, moves, confirmation, query, turnOn);
     }
-    // An address named by a link, not typed on this page, is shown before anyone goes there.
+    // A sign-in starts only from this page's own form: a link is shown where it would go first,
+    // and the page's button posts it.
     const site = filled(query.site)?.toLowerCase();
-    if (
-      site !== undefined &&
-      !fromThisPage &&
-      isSite(service, site, placeOf(base))
-    ) {
-      const at = atSite(service, site);
+    if (!fromThisPage) {
+      const at =
+        site !== undefined && isSite(service, site, placeOf(base))
+          ? atSite(service, site)
+          : service;
       const address = new URL(
         at.auth.type === "oauth2" ? at.auth.issuer : at.api.base_url
       ).origin;
