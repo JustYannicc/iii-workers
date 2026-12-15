@@ -40,6 +40,8 @@ import {
   refusalPasses,
   takeTrain,
   trainBranch,
+  TRAIN_WHEN_UNREADABLE,
+  trainSize,
   trainVerdict,
 } from "./lander-decision.ts";
 
@@ -449,11 +451,21 @@ const entryOf = (number: number): QueueEntry => {
   }
 };
 
-/** Starts the lander again while pull requests are queued; one waiting run is all GitHub keeps. */
-const again = (): void => {
+/**
+ * Starts the lander again while pull requests are queued; one waiting run is all GitHub keeps.
+ * `train` asks the next run for a train of that size (land.yml's `train` input), else its default.
+ */
+const again = (train?: number): void => {
   try {
     if (queuedNumbers().length > 0) {
-      attempt("gh", ["workflow", "run", "land.yml", "--ref", "main"]);
+      attempt("gh", [
+        "workflow",
+        "run",
+        "land.yml",
+        "--ref",
+        "main",
+        ...(train === undefined ? [] : ["-f", `train=${train}`]),
+      ]);
     }
   } catch (error) {
     // The schedule and the next CI run start the lander anyway.
@@ -547,6 +559,7 @@ const pick = (): void => {
     "+refs/heads/main:refs/remotes/origin/main",
   ]);
   const base = git(["rev-parse", "origin/main"]);
+  const size = trainSize(process.env.LAND_TRAIN_SIZE);
   const train = takeTrain(
     queued,
     ({ by, number }, ahead: readonly TrainPull[]) => {
@@ -560,7 +573,8 @@ const pick = (): void => {
         );
       }
       return joined;
-    }
+    },
+    size
   );
   if (train.length === 0) {
     console.log("No queued pull request is ready yet.");
@@ -732,6 +746,12 @@ const verdictOn = (
 };
 
 /**
+ * Whether any pull request merged in this run: set the moment GitHub says one did, so an error
+ * after it cannot turn `landed` back to false (GitHub reads the last value an output was given).
+ */
+let mergedAny = false;
+
+/**
  * Lands one pull request whose prefix passed, if main is still `expected`; the commit main is on
  * once it has, or undefined when the train stops here. It says on the pull request why not.
  */
@@ -773,6 +793,7 @@ const landOne = (one: InTrain, expected: string): string | undefined => {
   unqueue(number);
   // From here on it has landed: whatever fails, it is said, CI is started when in doubt, and the
   // README job still runs.
+  mergedAny = true;
   output({ landed: "true" });
   let landedTree = "";
   try {
@@ -815,6 +836,11 @@ const givenTrain = (): typeof Train.Type => {
   }
   return train;
 };
+
+/** Whether the lander starts again after finish, and with what train (undefined: land.yml's default). */
+type Restart =
+  | { readonly again: false }
+  | { readonly again: true; readonly train?: number };
 
 /**
  * What becomes of the pull request right after those that merged: it leaves the queue when it broke
@@ -865,8 +891,8 @@ const settleNext = (
   return true;
 };
 
-/** Lands what the train proved; whether the lander should start again. */
-const finish = (): boolean => {
+/** Lands what the train proved; whether the lander should start again, and with what train. */
+const finish = (): Restart => {
   const train = givenTrain();
   const runId = given("GITHUB_RUN_ID", /^\d+$/u);
   const runUrl = given("LAND_RUN_URL", /^https:\/\/github\.com\/[\w./-]+$/u);
@@ -879,7 +905,17 @@ const finish = (): boolean => {
       `repos/${repo()}/git/refs/heads/${trainBranch(runId, index + 1)}`,
     ]);
   }
-  const outcomes = prefixOutcomes(runJobs(runId), train.pulls.length, proved);
+  const reading = prefixOutcomes(runJobs(runId), train.pulls.length, proved);
+  if (reading.kind === "unreadable") {
+    // Nothing lands or bounces on a proof nobody can read. A train of one is read from the matrix's
+    // result alone, so the next run takes one and the queue keeps moving.
+    console.log(
+      `::error::This run's prefixes could not be read (${reading.reason}), so nothing lands or leaves the queue from it; the next run takes a train of one`
+    );
+    output({ landed: "false" });
+    return { again: true, train: TRAIN_WHEN_UNREADABLE };
+  }
+  const { outcomes } = reading;
   console.log(
     `Prefixes: ${outcomes.map((outcome, index) => `${prefixLabel(index + 1)} ${outcome}`).join(", ")}`
   );
@@ -899,17 +935,28 @@ const finish = (): boolean => {
   let landed = 0;
   while (landed < verdict.merge) {
     const one = inTrain(landed);
-    const next = one === undefined ? undefined : landOne(one, expected);
+    let next: string | undefined;
+    // An error here must not lose what landed before it: the train stops, the rest stays queued,
+    // and `landed` still says true for the README job.
+    try {
+      next = one === undefined ? undefined : landOne(one, expected);
+    } catch (error) {
+      console.log(
+        `::error::Landing #${one?.pull.number} failed, so the train stops here: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`
+      );
+    }
     if (next === undefined) {
       break;
     }
     expected = next;
     landed += 1;
   }
-  if (landed === 0) {
+  // landOne says `landed=true` itself the moment a merge goes through, even one it then failed
+  // after; this says false only for a run where nothing merged.
+  if (!mergedAny) {
     output({ landed: "false" });
   }
-  return settleNext(verdict, landed, train.base, inTrain);
+  return { again: settleNext(verdict, landed, train.base, inTrain) };
 };
 
 if (import.meta.main) {
@@ -917,13 +964,13 @@ if (import.meta.main) {
   if (step === "pick") {
     pick();
   } else if (step === "finish") {
-    let restart = true;
+    let restart: Restart = { again: true };
     try {
       restart = finish();
     } finally {
       // Whatever happened to this train, the rest of the queue goes on.
-      if (restart) {
-        again();
+      if (restart.again) {
+        again(restart.train);
       }
     }
   } else {

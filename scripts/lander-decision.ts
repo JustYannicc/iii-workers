@@ -294,44 +294,119 @@ export const parseJobName = (
 };
 
 /**
- * What CI said about one prefix: `missing` when GitHub's list of jobs does not settle it (no
- * `check` job for it, or one not finished), so nothing is decided about that prefix.
+ * What CI said about one prefix: `missing` when neither GitHub's list of jobs nor the matrix's
+ * result settles it, so nothing is decided about that prefix.
  */
 export type PrefixOutcome = "passed" | "failed" | "cancelled" | "missing";
 
 const PASSES = new Set(["success", "skipped", "neutral"]);
 const CANCELLED = new Set(["cancelled", "timed_out"]);
 
+/** The matrix's result as a whole (`needs.prove.result`), read as the one prefix's own. */
+const MATRIX_RESULT = new Map<string, PrefixOutcome>([
+  ["cancelled", "cancelled"],
+  ["failure", "failed"],
+  ["success", "passed"],
+]);
+
+/** One prefix's outcome from the jobs named for it; `missing` when they do not settle it. */
+const prefixOutcomeOf = (own: readonly Job[]): PrefixOutcome => {
+  const done = own.filter((job) => job.status === "completed");
+  if (done.some((job) => CANCELLED.has(job.conclusion ?? ""))) {
+    return "cancelled";
+  }
+  if (done.some((job) => !PASSES.has(job.conclusion ?? ""))) {
+    return "failed";
+  }
+  const check = own.find((job) => parseJobName(job.name)?.job === "check");
+  const settled = check?.status === "completed" && done.length === own.length;
+  return settled && check.conclusion === "success" ? "passed" : "missing";
+};
+
+/**
+ * What finish read of the train's prefixes: each one's outcome, or `unreadable` when the jobs do
+ * not say which prefix passed, so nothing may land or bounce on them.
+ */
+export type PrefixReading =
+  | { readonly kind: "read"; readonly outcomes: readonly PrefixOutcome[] }
+  | { readonly kind: "unreadable"; readonly reason: string };
+
 /**
  * Each prefix's outcome, from the jobs named for it. It passed when its `check` job passed and so
  * did every other job of it (ci.yml's `templates` is not among `check`'s needs); it was cancelled
  * when any of its jobs was cancelled or ran out of time; it failed when any concluded otherwise.
- * `proved` is the matrix's result as a whole: `success` only when every prefix succeeded, which
- * settles a prefix whose jobs the list did not name.
+ *
+ * `proved` is the matrix's result as a whole (`needs.prove.result`), which says only whether every
+ * prefix succeeded. For a train of one it is that prefix's own result, so it settles a prefix whose
+ * jobs the list did not name. For a longer train it says nothing about which prefix failed, so a
+ * prefix the list does not settle (no `check` job named for it, which is also what a job name the
+ * lander no longer parses looks like, or one not finished) makes the whole reading unreadable:
+ * landing on it would merge blind, and bouncing on it would blame the wrong pull request.
  */
 export const prefixOutcomes = (
   jobs: readonly Job[],
   count: number,
   proved: string
-): PrefixOutcome[] =>
-  Array.from({ length: count }, (_, index): PrefixOutcome => {
-    const own = jobs.filter(
-      (job) => parseJobName(job.name)?.prefix === index + 1
-    );
-    const done = own.filter((job) => job.status === "completed");
-    if (done.some((job) => CANCELLED.has(job.conclusion ?? ""))) {
-      return "cancelled";
-    }
-    if (done.some((job) => !PASSES.has(job.conclusion ?? ""))) {
-      return "failed";
-    }
-    const check = own.find((job) => parseJobName(job.name)?.job === "check");
-    const settled = check?.status === "completed" && done.length === own.length;
-    if (settled && check.conclusion === "success") {
-      return "passed";
-    }
-    return proved === "success" ? "passed" : "missing";
-  });
+): PrefixReading => {
+  const own = (prefix: number): Job[] =>
+    jobs.filter((job) => parseJobName(job.name)?.prefix === prefix);
+  if (count === 1) {
+    const outcome = prefixOutcomeOf(own(1));
+    return {
+      kind: "read",
+      outcomes: [
+        outcome === "missing"
+          ? (MATRIX_RESULT.get(proved) ?? "missing")
+          : outcome,
+      ],
+    };
+  }
+  const prefixes = Array.from({ length: count }, (_, index) => index + 1);
+  if (!jobs.some((job) => parseJobName(job.name) !== undefined)) {
+    return {
+      kind: "unreadable",
+      reason: `no job of this run is named as a prefix's (${prefixLabel(1)} / <job>)`,
+    };
+  }
+  const noCheck = prefixes.filter(
+    (prefix) =>
+      !own(prefix).some((job) => parseJobName(job.name)?.job === "check")
+  );
+  if (noCheck.length > 0) {
+    return {
+      kind: "unreadable",
+      reason: `no \`check\` job is named for ${noCheck.map(prefixLabel).join(", ")}`,
+    };
+  }
+  const outcomes = prefixes.map((prefix) => prefixOutcomeOf(own(prefix)));
+  const unsettled = prefixes.filter(
+    (prefix) => outcomes[prefix - 1] === "missing"
+  );
+  return unsettled.length === 0
+    ? { kind: "read", outcomes }
+    : {
+        kind: "unreadable",
+        reason: `the jobs of ${unsettled.map(prefixLabel).join(", ")} did not finish`,
+      };
+};
+
+/**
+ * The train the run after an unreadable one takes: a train of one is read from the matrix's result
+ * alone, so it lands or bounces even when no job name can be read.
+ */
+export const TRAIN_WHEN_UNREADABLE = 1;
+
+/**
+ * How many pull requests a run's train takes: what its dispatch asked for (`train`, set to 1 by a
+ * run that could not read its prefixes, since a train of one is read from the matrix's result
+ * alone), else TRAIN_SIZE. Anything but a whole number from 1 to TRAIN_SIZE is TRAIN_SIZE.
+ */
+export const trainSize = (asked: string | undefined): number => {
+  const size = Number(asked);
+  return Number.isInteger(size) && size >= 1 && size <= TRAIN_SIZE
+    ? size
+    : TRAIN_SIZE;
+};
 
 export interface TrainVerdict {
   /** How many of the train merge, in order: the longest prefix that passed with every shorter one. */

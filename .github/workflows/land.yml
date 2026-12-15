@@ -23,9 +23,16 @@ name: Land
 #
 # The proof's checks are reported on the Land run, whose commit is main's tip: a red mark there
 # from a Land run is a queued pull request that failed, not main. Each prefix's jobs are named
-# `prefix-<n> / <ci.yml job>`, which is how finish reads them.
+# `prefix-<n> / <ci.yml job>`, which is how finish reads them. When it cannot read them for a longer
+# train, nothing lands or leaves the queue from that run, and the next is dispatched with a train of
+# one, whose prefix the matrix's result alone settles.
 on:
   workflow_dispatch:
+    inputs:
+      train:
+        description: How many queued pull requests this run's train takes, 1 to 3.
+        type: string
+        default: "3"
   # A pull request's checks finishing can make a queued one ready.
   workflow_run:
     workflows: [CI, Public]
@@ -78,6 +85,8 @@ jobs:
       - id: pick
         env:
           GH_TOKEN: ${{ github.token }}
+          # Empty for a run started by the schedule or a workflow_run, which takes the default.
+          LAND_TRAIN_SIZE: ${{ inputs.train }}
         run: node scripts/lander.ts pick
 
   prove:
@@ -132,15 +141,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           LAND_TRAIN: ${{ needs.pick.outputs.train }}
-          # The matrix as a whole: success only when every prefix passed.
+          # The matrix as a whole: `failure` when any prefix failed, so it is one prefix's own result
+          # only in a train of one.
           LAND_PROVED: ${{ needs.prove.result }}
           LAND_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/lander.ts finish
 
-  # Main's code, once merged: the README's tables.
+  # Main's code, once merged: the README's tables. Also after a finish that failed once something
+  # had landed, since it says `landed` the moment a merge goes through.
   readme:
     needs: finish
-    if: needs.finish.outputs.landed == 'true'
+    if: ${{ !cancelled() && needs.finish.outputs.landed == 'true' }}
     permissions:
       contents: write
     cache-mode: none

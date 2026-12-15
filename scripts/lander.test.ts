@@ -18,8 +18,10 @@ import {
   readiness,
   refusalPasses,
   TRAIN_SIZE,
+  TRAIN_WHEN_UNREADABLE,
   takeTrain,
   trainBranch,
+  trainSize,
   trainVerdict,
 } from "./lander-decision.ts";
 
@@ -277,11 +279,22 @@ const prefixJobs = (
     );
   });
 
+// The names GitHub gave a matrix job `name: prefix-${{ matrix.prefix }}` calling a reusable workflow
+// with jobs `check` and `other`, read from the Actions API in a probe run, word for word.
+const GITHUB_NAMED = [
+  "prefix-1 / check",
+  "prefix-1 / other",
+  "prefix-2 / check",
+  "prefix-2 / other",
+];
+
 test("a job of the Land run is read as its prefix and its ci.yml job", () => {
-  assert.deepEqual(parseJobName("prefix-1 / check"), {
-    job: "check",
-    prefix: 1,
-  });
+  assert.deepEqual(GITHUB_NAMED.map(parseJobName), [
+    { job: "check", prefix: 1 },
+    { job: "other", prefix: 1 },
+    { job: "check", prefix: 2 },
+    { job: "other", prefix: 2 },
+  ]);
   assert.deepEqual(parseJobName("prefix-12 / test (3 of 6)"), {
     job: "test (3 of 6)",
     prefix: 12,
@@ -295,6 +308,8 @@ test("a job of the Land run is read as its prefix and its ci.yml job", () => {
   assert.equal(parseJobName("prefix-1x / check"), undefined);
 });
 
+const read = (...outcomes: string[]) => ({ kind: "read", outcomes });
+
 test("each prefix's outcome is read from the jobs named for it", () => {
   const jobs = [
     job("pick"),
@@ -302,11 +317,21 @@ test("each prefix's outcome is read from the jobs named for it", () => {
     ...prefixJobs(2, { check: "failure", static: "failure" }),
     ...prefixJobs(3, { check: "failure", "test (2 of 2)": "cancelled" }),
   ];
-  assert.deepEqual(prefixOutcomes(jobs, 3, "failure"), [
-    "passed",
-    "failed",
-    "cancelled",
-  ]);
+  assert.deepEqual(
+    prefixOutcomes(jobs, 3, "failure"),
+    read("passed", "failed", "cancelled")
+  );
+  // The probe's own run: prefix 2's check failed, and the matrix as a whole said failure.
+  assert.deepEqual(
+    prefixOutcomes(
+      GITHUB_NAMED.map((name) =>
+        job(name, name === "prefix-2 / check" ? "failure" : "success")
+      ),
+      2,
+      "failure"
+    ),
+    read("passed", "failed")
+  );
   // A job that ran out of time is cancelled, not failed: proving it again would hold up the queue.
   assert.deepEqual(
     prefixOutcomes(
@@ -314,36 +339,103 @@ test("each prefix's outcome is read from the jobs named for it", () => {
       1,
       "failure"
     ),
-    ["cancelled"]
+    read("cancelled")
   );
   // A job check does not need (templates) still fails its prefix.
   assert.deepEqual(
     prefixOutcomes(prefixJobs(1, { templates: "failure" }), 1, "failure"),
-    ["failed"]
+    read("failed")
   );
 });
 
-test("a prefix the list does not settle is missing, unless the whole matrix passed", () => {
+test("a train of one the list does not settle is read from the matrix's result, its own", () => {
   const noCheck = prefixJobs(1).filter(
     (each) => !each.name.endsWith("/ check")
   );
-  assert.deepEqual(prefixOutcomes(noCheck, 1, "failure"), ["missing"]);
-  assert.deepEqual(prefixOutcomes([], 2, "failure"), ["missing", "missing"]);
+  assert.deepEqual(prefixOutcomes(noCheck, 1, "failure"), read("failed"));
+  assert.deepEqual(prefixOutcomes([], 1, "success"), read("passed"));
+  assert.deepEqual(prefixOutcomes([], 1, "failure"), read("failed"));
+  assert.deepEqual(prefixOutcomes([], 1, "cancelled"), read("cancelled"));
   assert.deepEqual(
     prefixOutcomes(
       [job("prefix-1 / check", null, "in_progress")],
       1,
       "failure"
     ),
-    ["missing"]
+    read("failed")
   );
-  // `success` for the matrix as a whole means every prefix passed, named or not.
-  assert.deepEqual(prefixOutcomes([], 2, "success"), ["passed", "passed"]);
+  // A result that says nothing settles nothing.
+  assert.deepEqual(prefixOutcomes([], 1, "skipped"), read("missing"));
   // A failure GitHub listed is not passed over because the whole said otherwise.
   assert.deepEqual(
     prefixOutcomes(prefixJobs(1, { check: "failure" }), 1, "success"),
-    ["failed"]
+    read("failed")
   );
+});
+
+/** Asserts that a train of two reads as unreadable, for the reason given. */
+const unreadable = (
+  jobs: readonly Job[],
+  proved: string,
+  reason: RegExp
+): void => {
+  const reading = prefixOutcomes(jobs, 2, proved);
+  assert.equal(reading.kind, "unreadable");
+  assert.match(reading.kind === "unreadable" ? reading.reason : "", reason);
+};
+
+test("a longer train whose prefixes cannot be read lands and bounces nothing", () => {
+  // No job parses as a prefix's, as when GitHub's names change: the matrix's success is not trusted
+  // for a train it cannot tell apart, nor its failure blamed on any one pull request.
+  unreadable([job("pick"), job("prove / check")], "success", /no job/u);
+  unreadable([job("pick"), job("prove / check")], "failure", /no job/u);
+  unreadable([], "success", /no job/u);
+  // A prefix with no check job, even with every job of the other passed.
+  unreadable(
+    [
+      ...prefixJobs(1),
+      ...prefixJobs(2).filter((each) => !each.name.endsWith("/ check")),
+    ],
+    "success",
+    /no `check` job is named for prefix-2$/u
+  );
+  // A failure listed for prefix 1 does not make prefix 2's missing check readable.
+  unreadable(
+    [...prefixJobs(1, { static: "failure" }), job("prefix-2 / other")],
+    "failure",
+    /prefix-2/u
+  );
+  // A check that has not finished.
+  unreadable(
+    [...prefixJobs(1), job("prefix-2 / check", null, "in_progress")],
+    "failure",
+    /the jobs of prefix-2 did not finish/u
+  );
+});
+
+test("the run after an unreadable one takes a train that its matrix's result alone settles", () => {
+  assert.equal(trainSize(String(TRAIN_WHEN_UNREADABLE)), 1);
+  // With no job name readable at all, that train still lands or bounces on the matrix's result.
+  assert.deepEqual(
+    prefixOutcomes([job("prove / check")], TRAIN_WHEN_UNREADABLE, "success"),
+    read("passed")
+  );
+  assert.deepEqual(
+    prefixOutcomes([job("prove / check")], TRAIN_WHEN_UNREADABLE, "failure"),
+    read("failed")
+  );
+});
+
+test("a run takes the train its dispatch asked for, else the default", () => {
+  assert.equal(trainSize("1"), 1);
+  assert.equal(trainSize("2"), 2);
+  assert.equal(trainSize(String(TRAIN_SIZE)), TRAIN_SIZE);
+  // The schedule and workflow_run start it with no input at all.
+  assert.equal(trainSize(undefined), TRAIN_SIZE);
+  assert.equal(trainSize(""), TRAIN_SIZE);
+  for (const asked of ["0", "-1", "4", "1.5", "one", " 1x"]) {
+    assert.equal(trainSize(asked), TRAIN_SIZE, asked);
+  }
 });
 
 test("the train merges its longest prefix that passed with every shorter one", () => {

@@ -1,10 +1,11 @@
 // Queue a pull request for the lander (.github/workflows/land.yml, scripts/lander.ts), which lands
 // queued pull requests in trains of up to three: it stacks them onto main's tip, runs all of CI on
 // each prefix of the stack, and merges each whose prefix passed with GitHub's rebase pinned to the
-// head it proved; or it says on the pull request why not and takes it out of the queue. Nothing runs on this machine but a few calls to
-// GitHub, and nothing here waits: watch the pull request for the lander's comment.
-//   pnpm land <number>            check it can be queued, comment `Queued to land at <head>.` naming
-//                                 its exact head, add the `land` label, start the lander
+// head it proved; or it says on the pull request why not and takes it out of the queue. Nothing
+// runs on this machine but a few calls to GitHub, and nothing here waits: watch the pull request
+// for the lander's comment.
+//   pnpm land <number>            check it can be queued, comment `Queued to land at <head>.`
+//                                 naming its exact head, add the `land` label, start the lander
 //   pnpm land <number> --cancel   take it out of the queue
 import { execFileSync } from "node:child_process";
 
