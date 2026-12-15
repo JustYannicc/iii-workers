@@ -1,6 +1,7 @@
 // The worker on a test engine: every function served, the test browser driving the stand-in
 // site, sessions in memory, a stand-in for iii's secrets worker, and the events it raised.
 import { Effect, Layer, Option, Schema, SubscriptionRef } from "effect";
+import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 import {
   CurrentInvocation,
@@ -26,6 +27,13 @@ import type { Step } from "../src/contracts.ts";
 import { discoverLive, discoveriesLive } from "../src/discovery.ts";
 import { forHostLive } from "../src/egress.ts";
 import { registerLive, runLive } from "../src/functions.ts";
+import {
+  handOverCancelLive,
+  handOverOnDoneLive,
+  handOverStartLive,
+  handOverStatusLive,
+  handOversLayer,
+} from "../src/hand-over.ts";
 import { Operator } from "../src/owners.ts";
 import { paceWith } from "../src/pace.ts";
 import { settings } from "../src/settings.ts";
@@ -130,6 +138,12 @@ export const harness = (
     readonly writes?: { failing: boolean };
     /** Who a call made from the test comes from (the agent harness, for an approval). */
     readonly caller?: string;
+    /** Exact bridge origins the stand-in owner may receive cookies at. */
+    readonly handOver?: Readonly<Record<string, readonly string[]>>;
+    /** Site owners pinned by the operator, for authorization tests. */
+    readonly owners?: Readonly<Record<string, string>>;
+    /** Use one controllable clock for both the test call and its worker. */
+    readonly testClock?: boolean;
     /** More functions served beside web-sessions': a service's own, a gate stand-in. */
     readonly functions?: Layer.Layer<never, never, IIIWorker>;
   } = {}
@@ -143,6 +157,7 @@ export const harness = (
       : new Map(Object.entries(options.vault ?? {}));
   const held = heldSettings({ ...defaults, ...options.settings });
   const secrets = fakeSecrets(vault);
+  const clock = options.testClock === true ? TestClock.layer() : Layer.empty;
   const worker = serve(
     runLive,
     jsonLive,
@@ -158,12 +173,17 @@ export const harness = (
     discoverLive,
     discoveriesLive,
     forHostLive,
+    handOverStartLive,
+    handOverStatusLive,
+    handOverCancelLive,
+    handOverOnDoneLive,
     implement(sweepNow, () => sweepDue.pipe(Effect.orDie))
   ).pipe(
     Layer.merge(options.functions ?? Layer.empty),
-    Layer.provide(
+    Layer.provideMerge(
       Layer.mergeAll(
         browser.layer,
+        handOversLayer,
         options.writes === undefined
           ? sessions
           : failingWrites(sessions, options.writes),
@@ -173,10 +193,12 @@ export const harness = (
         // which owns the stand-in site as its service worker would, and an account manager as
         // Connect would be.
         Layer.succeed(Operator)({
+          handOver: options.handOver ?? {},
           managers: [SHOP, "connect"],
-          owners: { "stand-in": SHOP },
+          owners: { "stand-in": SHOP, ...options.owners },
         }),
-        held.layer
+        held.layer,
+        clock
       )
     ),
     Layer.provideMerge(
@@ -195,10 +217,15 @@ export const harness = (
   );
   // Called from inside an invocation, as a worker on the engine calls: the test layer names the
   // caller by its own name, so the sites a test registers belong to that name.
-  const run = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
-    await Effect.runPromise(
-      Effect.result(asWorker(effect)).pipe(Effect.provide(worker))
+  const run = async <A, E>(
+    effect: Effect.Effect<A, E, Layer.Success<typeof worker>>,
+    caller = SHOP
+  ) => {
+    const invocation = Effect.result(asWorker(effect, caller)).pipe(
+      Effect.provide(worker)
     );
+    return await Effect.runPromise(invocation);
+  };
   return {
     browser,
     change: held.change,

@@ -1,7 +1,7 @@
 ---
 name: web-sessions
 description: >-
-  Signed-in web accounts for services that have no API for what a person does on them. Reach for it to understand a NeedsPerson, NotAsAgreed, MaybeDone or TooFast failure a service worker passes on; act on the account through the service worker's own functions, and sign accounts in on Connect's page.
+  Signed-in web accounts for services that have no API for what a person does on them. Reach for it to understand a NeedsPerson, NotAsAgreed, MaybeDone or TooFast failure a service worker passes on; use hand-over when a site's owner must send named browser cookies once to an operator-listed bridge.
 ---
 
 # web-sessions
@@ -10,16 +10,20 @@ Some services have no API for the things a person does in them: a shop's cart, a
 
 Agents call none of these functions: agent-guard denies `web-sessions::*`. A site belongs to the service worker that registered it, and only that worker (or Connect, for the account functions) may act on it. An agent uses the service worker's functions (`<service>::…`), and the person connects or forgets an account on Connect's page.
 
+The site's owner can start a one-use hand-over when a bridge needs cookies from a browser sign-in. web-sessions opens a private tab, reads only the named cookies after the site reaches the given done pattern, and posts them once to the bridge origin the engine operator listed for that worker. The bridge may store those credentials.
+
 ## When to Use
 
 - A service worker failed with `NeedsPerson`: read its `why` and `fix`, and tell the person what to do.
 - A write came back with `stopped: "preview"`: show the person the preview the service worker returns, and let them approve it before the service worker runs it again.
 - A service worker failed with `NotAsAgreed`: the page no longer shows what the person approved (another price, another item); show them the new preview, never run it again unchanged.
 - A service worker failed with `MaybeDone`: the step that commits had acted when the run stopped, so the order or message may exist. Read it back (the service worker's list of orders or sent items) before anything else; never run the write again blind.
+- A service needs the person to sign in on the site before its owner sends selected cookies to an operator-listed bridge; start a hand-over and read its status.
 
 ## Boundaries
 
 - Never call `web-sessions::*` yourself: agent-guard denies these functions. Site functions belong to their registering worker, and `web-sessions::routes::for-host` is only for iii's `browser` worker.
+- A hand-over sends only the named cookies to the exact bridge origin the operator listed for the calling worker. Those values become credentials available to the bridge and may be stored in its database; web-sessions does not save them in Connect or its own stores.
 - web-sessions cannot know a person approved anything: it proves only that the page showed exactly the approved facts in that run. A service worker's spend or send function asks the person first (`requirePersonApproval`, which `pnpm check:worker` holds), takes the approved facts as its arguments, and builds the write with `approvedWrite` (a write through one of the site's endpoints with `approvedJson`); a spend's preview names the total paid, and a send's the recipient or, with no one recipient, what it publishes and who can see it (`published`), because what a preview does not read is not compared. A hold is not an allow. The preview run acts before anyone approves, so nothing before the commit may spend, send, or hold something another person sees: every acting step before it is marked `prepares: true` by the site's author, or the run is refused. The one way a service worker writes it, with the same steps in both functions:
 
   ```ts
@@ -75,14 +79,32 @@ Agents call none of these functions: agent-guard denies `web-sessions::*`. A sit
 - `web-sessions::discoveries::get` — for Connect and service workers: the endpoints the last discovery saw, as method, host and path pattern.
 - `web-sessions::routes::for-host` — for iii's browser filtering proxy: before dialing a host, return its site-level route or a refusal.
 - `web-sessions::accounts::on-changed` — event: an account turned connected or needs its person; observe it, never call it.
+- `web-sessions::hand-over::start` — open a private sign-in tab and send the named cookies once to the operator-listed bridge.
+- `web-sessions::hand-over::status` — read the state or sanitized bridge result of a hand-over this worker started.
+- `web-sessions::hand-over::cancel` — cancel a waiting hand-over this worker started and close its tab.
+- `web-sessions::hand-over::on-done` — event: a hand-over was submitted, refused, cancelled or expired; observe it, never call it.
 
 ## Observing events
 
-`web-sessions::accounts::on-changed` is called with `{ site, account, state, why?, checked_at? }` when an account turns connected or needs its person:
+Observe `web-sessions::accounts::on-changed` when another worker should react to an account becoming connected or needing its person. Observe `web-sessions::hand-over::on-done` when another worker should react to a completed bridge hand-over without polling `web-sessions::hand-over::status`. The worker that started a hand-over can read its result with `status`; observe the event when a different function needs to react. For either event's schema, call `get function info` on its function id.
 
 ```ts
-iii.observe(
-  { function_id: "web-sessions::accounts::on-changed", capture: ["input"] },
-  "my-worker::on-web-account"
+import { registerWorker } from "iii-sdk";
+
+const url = process.env.III_URL;
+if (!url) throw new Error("III_URL must be set");
+const worker = registerWorker(url);
+worker.registerFunction("my-service::hand-over-finished", async ({ input }) => {
+  if (input?.next) await saveNext(input.id, input.next);
+  return null;
+});
+const handOvers = worker.observe(
+  {
+    function_id: "web-sessions::hand-over::on-done",
+    filters: { "input.state": { $eq: "submitted" } },
+    capture: ["input"],
+  },
+  "my-service::hand-over-finished"
 );
+await handOvers.ready();
 ```

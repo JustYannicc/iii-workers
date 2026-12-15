@@ -8,12 +8,18 @@ import { testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
-import { authorise, Operator, parseOwners, registerAs } from "../src/owners.ts";
+import {
+  authorise,
+  Operator,
+  parseHandOver,
+  parseOwners,
+  registerAs,
+} from "../src/owners.ts";
 import { fakeSecrets } from "../src/testing/secrets.ts";
 import { asWorker } from "./harness.ts";
 import { describeStandIn } from "./stand-in/site.ts";
 
-const operator = { managers: ["connect"], owners: {} };
+const operator = { handOver: {}, managers: ["connect"], owners: {} };
 
 const shopNamed = (id: string) => ({
   ...describeStandIn("https://shop.example.com"),
@@ -26,7 +32,11 @@ const register = (id: string) => registerAs(shopNamed(id), () => Effect.void);
 const as = (
   worker: string | undefined,
   check: Effect.Effect<unknown, { readonly _tag: string }, IIIWorker>,
-  op: { managers: string[]; owners: Record<string, string> } = operator
+  op: {
+    handOver: Readonly<Record<string, readonly string[]>>;
+    managers: string[];
+    owners: Record<string, string>;
+  } = operator
 ) =>
   Effect.result(
     (worker === undefined ? check : asWorker(check, worker)).pipe(
@@ -115,4 +125,21 @@ test("the operator's owners are JSON by site id; anything else pins nobody", () 
   assert.deepEqual(parseOwners("not json"), {});
   assert.deepEqual(parseOwners('["shop"]'), {});
   assert.deepEqual(parseOwners(undefined), {});
+});
+
+test("the hand-over allowlist keeps exact origins by caller, and ignores malformed entries", () => {
+  assert.deepEqual(
+    parseHandOver(
+      '{"messages-bridges":["http://127.0.0.1:29327","https://bridge.example.com","https://bridge.example.com/path","ftp://bridge.example.com",4],"other":"https://other.example.com"}'
+    ),
+    {
+      "messages-bridges": [
+        "http://127.0.0.1:29327",
+        "https://bridge.example.com",
+      ],
+    }
+  );
+  assert.deepEqual(parseHandOver('["https://bridge.example.com"]'), {});
+  assert.deepEqual(parseHandOver("not json"), {});
+  assert.deepEqual(parseHandOver(undefined), {});
 });

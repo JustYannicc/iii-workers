@@ -64,7 +64,7 @@ const cart =
 
 ## Configuration
 
-Entry `web-sessions` in iii's configuration worker, changed with `configuration::set` while the worker runs. What only whoever runs the engine decides is in the worker's environment, which no worker can write: `WEB_SESSIONS_MANAGERS` (the account managers, `connect` by default), `WEB_SESSIONS_SITE_OWNERS` (site ids pinned to a worker of another name, JSON by site id) and `WEB_SESSIONS_ALLOW_LOOPBACK=1` (a stand-in site on this machine, for tests and proofs).
+Entry `web-sessions` in iii's configuration worker, changed with `configuration::set` while the worker runs. What only whoever runs the engine decides is in the worker's environment, which no worker can write: `WEB_SESSIONS_MANAGERS` (the account managers, `connect` by default), `WEB_SESSIONS_SITE_OWNERS` (site ids pinned to a worker of another name, JSON by site id), `WEB_SESSIONS_ALLOW_LOOPBACK=1` (a stand-in site on this machine, for tests and proofs), and `WEB_SESSIONS_HAND_OVER` (a JSON object from caller worker name to exact bridge origins, including scheme and port; for example `{"my-service":["http://127.0.0.1:29327"]}`). The hand-over list is not a setting: only the engine operator may choose where each worker can send cookies. It is a separate exception from `WEB_SESSIONS_ALLOW_LOOPBACK`, which permits stand-in sites only.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -73,7 +73,7 @@ Entry `web-sessions` in iii's configuration worker, changed with `configuration:
 | `most_wait_ms` | `30000` | How long a call waits for its turn before failing with `TooFast` |
 | `max_steps` | `60` | The most steps one run may take |
 | `keep_alive_hours` | `12` | How often each connected account is opened to check it and save its renewed session |
-| `sign_in_minutes` | `15` | How long a person has to finish signing in in the browser tab |
+| `sign_in_minutes` | `15` | How long a person has to finish signing in in the browser tab, including a hand-over tab |
 | `routes` | `{}` | Where traffic leaves, by site (`linkedin`) for all of its accounts and signed-out calls, or by `site/account` (`linkedin/personal`) for one account, which wins over the site's entry: `{ "runs_on": "engine" \| "device" \| "hosted", "egress"?: "<route>" }`. A site not listed leaves from the engine. `egress` names a route of iii's `tailscale` worker (an exit node such as `home`). Tabs require its SOCKS gate to be held and its SOCKS proxy to use loopback; requests and files require the HTTP gate and HTTP proxy to pass the same checks. `tailscale::egress::verify` must prove the exit address through `expected_by: "list"` or `"tailnet"` within the last minute. Otherwise the call is refused with `RouteUnavailable` naming the route, unless the entry says `"on_down": "direct"`: then its tabs and requests go straight out from the engine and the call's wide event says `went: direct`. `"fail"` is the default. The browser takes a route's proxy only when its operator lists it in the browser's `allowed_proxies`. `routes::for-host` reads site-level entries only. `device` and `hosted` are not available yet (see [What it cannot do yet](#what-it-cannot-do-yet)) |
 
 Agent calls to `configuration::*` are denied by agent-guard and the approval gate. The person's own devices on the engine port, workers the engine runs, and processes running as the engine's user can still change `routes`; those callers already have broader access to the engine, so the setting widens nothing.
@@ -143,6 +143,16 @@ A field reads an element's text, an attribute with `attr` (what the page was sen
 | `web-sessions::discoveries::get` | What the last discovery saw: method, host, path pattern (ids as `*`), statuses. Never a body, header or query | `UnknownSite`, `NotAllowed` |
 | `web-sessions::routes::for-host` | For iii's browser filtering proxy: before dialing a host, return the engine route, its proven site-level SOCKS route, or a refusal | `NotAllowed` |
 | `web-sessions::accounts::on-changed` | Event: an account turned connected or needs_person. Observe it |  |
+| `web-sessions::hand-over::start` | For the site's owner: open a private sign-in tab, then send only the named cookies to its operator-listed bridge when the tab reaches `sign_in.done` | `UnknownSite`, `NotAllowed`, `RouteUnavailable`, `SiteUnavailable`, `CallFailed` |
+| `web-sessions::hand-over::status` | Read the state or sanitized bridge result of a hand-over this worker started | `NotAllowed` |
+| `web-sessions::hand-over::cancel` | Cancel a waiting hand-over this worker started and close its tab | `NotAllowed` |
+| `web-sessions::hand-over::on-done` | Event: a hand-over was submitted, refused, cancelled or expired. Observe it | `NotAllowed` |
+
+### Handing a session to a bridge
+
+`hand-over::start` is for a service whose login needs a person's browser session but whose bridge provides the next login step. The site's owner starts it with the bridge bearer as a `secret://NAME` reference; the first hand-over binds that reference to the selected site and account (or `_guest` when `account` is omitted), as for the worker's other vault logins. Later calls cannot reuse that reference for another site or account. The tab opens in iii's Browser through the site's account route. When the site reaches the `sign_in.done` URL pattern, web-sessions reads only the declared cookies from the site's origins, sends them once as JSON with `Authorization: Bearer` to the matching origin in `WEB_SESSIONS_HAND_OVER`, and closes the tab. A missing or ambiguous cookie refuses with the field name only. `local_storage` and `request_header` fields are refused. Redirects from the bridge are not followed.
+
+The bridge receives working session credentials and may store them in its database. The operator's per-worker origin list chooses which bridge receives them; include only the bridge you intend to trust with those cookies. web-sessions does not save these cookies in Connect or its own stores, log them, or include them in function results, wide events or traces. The `status` result carries only a decoded next step or a clipped, secret-scrubbed refusal. A worker that needs to react after completion can observe `web-sessions::hand-over::on-done` instead of polling status.
 
 An hourly job opens each connected account whose last check is older than `keep_alive_hours`, saves its renewed session, signs it in again from the vault where it may, and marks the rest `needs_person`. An account whose route is not available (a route that is down, another device, a hosted browser) is never opened by it, so the site never sees that account from the engine's own network.
 
@@ -378,4 +388,4 @@ Agents call service workers, not this worker. `agent-guard` denies `web-sessions
 
 ## Observability
 
-Each invocation is one wide event, with the site, the account, the intent, the number of steps and results, the status of a JSON call, and the failure's tag. It never holds a value read from a page.
+Each invocation is one wide event, with the site, the account, the intent, the number of steps and results, the status of a JSON call, and the failure's tag. It never holds a value read from a page. Hand-over events contain only the id, final state and sanitized bridge outcome; cookie and bearer values stay out of events and traces.

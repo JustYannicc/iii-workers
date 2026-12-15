@@ -33,8 +33,16 @@ export interface FakeBrowser {
   readonly layer: Layer.Layer<Browser>;
   /** How many tabs were opened, and which are open now. */
   readonly opened: { count: number; open: number };
+  /** The options supplied when each tab was opened. */
+  readonly opens: {
+    readonly proxy?: string;
+    readonly ttlMs: number;
+    readonly visible: boolean;
+  }[];
   /** The proxy each tab was opened with, in order; undefined for the browser's own network. */
   readonly proxies: (string | undefined)[];
+  /** Open tabs, keyed by id, so tests can drive the person through the browser. */
+  readonly tabs: Map<string, Tab>;
   /** Whether this browser takes a proxy per tab, as the browser with per-tab proxies does. */
   takesProxy: boolean;
   /** Everything typed into any field of any tab, in order. */
@@ -192,9 +200,13 @@ export const fakeBrowser = (
   const send: Send =
     through.send ?? (async (url, init) => await fetch(url, init));
   const typed: string[] = [];
+  const tabs = new Map<string, Tab>();
+  const opens: FakeBrowser["opens"] = [];
   const state: Omit<FakeBrowser, "layer"> = {
     opened: { count: 0, open: 0 },
+    opens,
     proxies: [],
+    tabs,
     takesProxy: true,
     typedValues: () => [...typed],
     person: async () => await Promise.resolve(false),
@@ -601,17 +613,25 @@ export const fakeBrowser = (
       Browser.of({
         ready: Effect.succeed(true),
         takesProxy: Effect.sync(() => state.takesProxy),
-        open: ({ proxy }) =>
+        open: ({ proxy, ttlMs, visible }) =>
           Effect.acquireRelease(
             Effect.sync(() => {
               state.proxies.push(proxy);
               state.opened.count += 1;
               state.opened.open += 1;
-              return makeTab(`tab-${state.opened.count}`);
+              const opened =
+                proxy === undefined
+                  ? { ttlMs, visible }
+                  : { proxy, ttlMs, visible };
+              state.opens.push(opened);
+              const tab = makeTab(`tab-${state.opened.count}`);
+              state.tabs.set(tab.id, tab);
+              return tab;
             }),
-            () =>
+            (tab) =>
               Effect.sync(() => {
                 state.opened.open -= 1;
+                state.tabs.delete(tab.id);
               })
           ),
       })

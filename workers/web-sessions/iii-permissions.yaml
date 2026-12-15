@@ -14,6 +14,7 @@ rules:
   - "!web-sessions::on-config-change"
   # An event: only this worker raises it.
   - "!web-sessions::accounts::on-changed"
+  - "!web-sessions::hand-over::on-done"
   # For service workers only.
   - "!web-sessions::run"
   - "!web-sessions::json"
@@ -28,3 +29,7 @@ rules:
   - "!web-sessions::discoveries::get"
   # The browser's filtering proxy asks before it dials a new host.
   - "!web-sessions::routes::for-host"
+  # Session hand-over functions are for service workers only.
+  - "!web-sessions::hand-over::start"
+  - "!web-sessions::hand-over::status"
+  - "!web-sessions::hand-over::cancel"

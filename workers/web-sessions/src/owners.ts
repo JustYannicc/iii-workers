@@ -18,7 +18,7 @@
 // A name is not an identity: once a site's worker has stopped, another program can connect under
 // its name (the engine refuses a second live worker under one name). Owners are as strong as the
 // engine's worker port; see the README's Trust section.
-import { Context, Effect, Option } from "effect";
+import { Context, Effect, Option, Schema } from "effect";
 import { CurrentInvocation } from "iii-effect";
 
 import { NotAllowed } from "./contracts.ts";
@@ -47,8 +47,53 @@ export const parseOwners = (
   }
 };
 
+/** Keeps only exact URL origins from the operator's per-worker bridge allowlist. */
+export const parseHandOver = (
+  given: string | undefined
+): Readonly<Record<string, readonly string[]>> => {
+  try {
+    const parsed: unknown = JSON.parse(given ?? "{}");
+    const entries = Schema.decodeUnknownOption(
+      Schema.Record(Schema.String, Schema.Unknown)
+    )(parsed);
+    if (Option.isNone(entries)) {
+      return {};
+    }
+    return Object.fromEntries(
+      Object.entries(entries.value).flatMap(([worker, origins]) => {
+        if (!Array.isArray(origins)) {
+          return [];
+        }
+        const exact = origins.filter((value): value is string => {
+          if (typeof value !== "string") {
+            return false;
+          }
+          try {
+            const url = new URL(value);
+            return (
+              (url.protocol === "http:" || url.protocol === "https:") &&
+              url.origin === value &&
+              url.pathname === "/" &&
+              url.search === "" &&
+              url.hash === "" &&
+              url.username === "" &&
+              url.password === ""
+            );
+          } catch {
+            return false;
+          }
+        });
+        return exact.length === 0 ? [] : [[worker, [...new Set(exact)]]];
+      })
+    );
+  } catch {
+    return {};
+  }
+};
+
 /** Who runs the engine and what it decided: pinned owners and the account managers. */
 export const Operator = Context.Reference<{
+  readonly handOver: Readonly<Record<string, readonly string[]>>;
   readonly owners: Readonly<Record<string, string>>;
   readonly managers: readonly string[];
 }>("web-sessions/Operator", {
@@ -57,6 +102,7 @@ export const Operator = Context.Reference<{
       .split(",")
       .map((name) => name.trim())
       .filter((name) => name !== ""),
+    handOver: parseHandOver(process.env.WEB_SESSIONS_HAND_OVER),
     owners: parseOwners(process.env.WEB_SESSIONS_SITE_OWNERS),
   }),
 });

@@ -194,6 +194,7 @@ export const withWebSessions = async (
         Layer.succeed(Pace, Pace.of({ turn: () => Effect.void })),
         // Owned by its id unless pinned, as on an engine; managed by connect.
         Layer.succeed(Operator)({
+          handOver: {},
           managers: ["connect"],
           owners: options.owners ?? {},
         }),
