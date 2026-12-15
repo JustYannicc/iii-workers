@@ -1,7 +1,8 @@
 // Merge a pull request only when what lands is what was checked. Main moves often, so the head need
 // not contain main's tip: `pnpm land` rebases the head onto the current tip itself, in a throwaway
 // worktree, and runs there the gates that hold the rules across packages (check:worker,
-// check:imports, the on-behalf baseline, typecheck). It also needs every check on the exact head
+// check:imports, the on-behalf baseline, typecheck); a head that already contains main's tip skips
+// both, since its pull request's CI ran those gates on the same tree. It also needs every check on the exact head
 // green, main's newest CI run green, and the pull request not a draft. Then it merges with GitHub's
 // rebase, pinned to that head.
 //   pnpm land <number>
@@ -181,8 +182,18 @@ const main = (argv: readonly string[]): void => {
       "databaseId,headSha,status,conclusion",
     ])
   );
+  // A head that already contains main's tip needs no rebase, and its pull request's CI ran these
+  // same gates (the static job) on this same tree: the checks on the exact head, required below,
+  // are the proof, so they do not run again here.
+  const onTip = succeeds(
+    "git",
+    ["merge-base", "--is-ancestor", mainTip, pull.headRefOid],
+    process.cwd()
+  );
   console.error(
-    `Rebasing #${number} onto main's tip ${short(mainTip)} and running its gates…`
+    onTip
+      ? `#${number}'s head contains main's tip ${short(mainTip)}: its own CI is the proof, no gates run here`
+      : `Rebasing #${number} onto main's tip ${short(mainTip)} and running its gates…`
   );
   const decision = decide({
     changedSinceRun:
@@ -193,7 +204,7 @@ const main = (argv: readonly string[]): void => {
     isDraft: pull.isDraft,
     mainRun,
     mainTip,
-    merged: proveMerge(pull.headRefOid),
+    merged: onTip ? { kind: "passed" } : proveMerge(pull.headRefOid),
     ontoRed,
     tipAgeMinutes:
       (Date.now() / 1000 -
