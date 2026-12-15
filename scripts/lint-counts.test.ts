@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { adopt, compare, countFindings, move } from "./lint-counts-core.ts";
+import {
+  adopt,
+  compare,
+  countFindings,
+  move,
+  within,
+} from "./lint-counts-core.ts";
 import type { Counts, Finding } from "./lint-counts-core.ts";
 
 const counts = (entries: Record<string, Record<string, number>>): Counts =>
@@ -131,4 +137,48 @@ test("--adopt never counts a finding under a template, and says which it left", 
     "workers/greeter/tests/compose.test.ts: 3 findings of anti-slop/no-runtime-typeof not counted: a template starts at zero, so fix them.",
     "workers/sample-service/src/index.ts: 1 findings of anti-slop/no-runtime-typeof not counted: a template starts at zero, so fix them.",
   ]);
+});
+
+test("a lint of some paths compares only the files under them, and never reads the others as fixed", () => {
+  const all = counts({
+    [TYPEOF]: {
+      "scripts/a.ts": 1,
+      "workers/todoist-extra/src/b.ts": 1,
+      "workers/todoist/src/a.ts": 2,
+      "workers/todoist/tests/c.test.ts": 1,
+    },
+  });
+  const linted = within(all, ["workers/todoist/"]);
+  assert.deepEqual(plain(linted), {
+    [TYPEOF]: {
+      "workers/todoist/src/a.ts": 2,
+      "workers/todoist/tests/c.test.ts": 1,
+    },
+  });
+  const found = [
+    ...at(TYPEOF, "workers/todoist/src/a.ts", 3, 9),
+    ...at(TYPEOF, "workers/todoist/tests/c.test.ts", 4),
+  ];
+  assert.deepEqual(compare(linted, found).problems, []);
+  assert.equal(
+    compare(all, found).problems.length,
+    2,
+    "the whole list against a partial lint reads the unlinted files as fixed"
+  );
+});
+
+test("a partial lint still fails on more findings, and on fewer, in a file it linted", () => {
+  const linted = within(
+    counts({ [TYPEOF]: { "workers/todoist/src/a.ts": 2 } }),
+    ["workers/todoist"]
+  );
+  assert.equal(
+    compare(linted, at(TYPEOF, "workers/todoist/src/a.ts", 1, 2, 3)).problems
+      .length,
+    1
+  );
+  assert.equal(
+    compare(linted, at(TYPEOF, "workers/todoist/src/a.ts", 1)).problems.length,
+    1
+  );
 });

@@ -1,5 +1,8 @@
 // The type check: tsc, the gate, and the Effect-patched tsrs beside it, on every project.
-//   pnpm typecheck                              the root's (scripts/) and every package's
+//   pnpm typecheck                              on a branch, what the change can affect
+//                                               (scripts/scope.ts); on main, CI and pnpm land,
+//                                               the root's (scripts/) and every package's
+//   pnpm typecheck --all                        the root's and every package's
 //   node scripts/typecheck.ts workers/greeter   one package's
 // A project is a `-p <tsconfig>` of a package's `typecheck` script (`tsc --noEmit -p …`), plus the
 // root's tsconfig.json. It fails when tsc reports anything, and when tsrs reports one of Effect's
@@ -14,6 +17,7 @@ import path from "node:path";
 import { text } from "node:stream/consumers";
 
 import { pnpmPackages } from "./affected.ts";
+import { ALL, announce, scopeOf } from "./scope.ts";
 import { tsrsCommand, tsrsHere } from "./tsrs.ts";
 import {
   isRecord,
@@ -188,31 +192,50 @@ const pooled = async <A>(
   return results;
 };
 
-/** The packages to check: those given, else every package of the workspace, as pnpm lists them. */
-const packagesOf = (given: readonly string[]): string[] =>
-  given.length > 0
-    ? given.map((dir) => dir.replace(/\/$/u, ""))
-    : pnpmPackages().map((item) => item.dir);
+/**
+ * The folders to check: the packages given; else the scope's packages, with the root (`.`) when
+ * the scope has it; else the root and every package of the workspace, as pnpm lists them.
+ */
+const foldersOf = (args: readonly string[]): string[] => {
+  const given = args.filter((arg) => arg !== ALL);
+  if (given.length > 0) {
+    return given.map((dir) => dir.replace(/\/$/u, ""));
+  }
+  const scope = scopeOf(args);
+  announce("typecheck", scope);
+  if (scope.all) {
+    return [".", ...pnpmPackages().map((item) => item.dir)];
+  }
+  return [
+    ...(scope.root ? ["."] : []),
+    ...scope.packages.map((item) => item.dir),
+  ];
+};
 
 const main = async () => {
-  const given = process.argv.slice(2);
   const unreadable: string[] = [];
+  const folders = foldersOf(process.argv.slice(2));
   const projects = [
-    ...(given.length > 0 ? [] : [{ dir: ".", tsconfig: "tsconfig.json" }]),
-    ...packagesOf(given).flatMap((dir) => {
-      const { scripts } = readJson(path.join(root, dir, "package.json"));
-      const found = projectsOf(
-        textOf(isRecord(scripts) ? scripts.typecheck : undefined)
-      );
-      if (found === undefined) {
-        unreadable.push(
-          `${dir}: its typecheck script is not \`tsc --noEmit -p <tsconfig>\` (\`&&\` for more), so no project of it is checked. Fix: "typecheck": "${TYPECHECK}"`
+    ...(folders.includes(".") ? [{ dir: ".", tsconfig: "tsconfig.json" }] : []),
+    ...folders
+      .filter((dir) => dir !== ".")
+      .flatMap((dir) => {
+        const { scripts } = readJson(path.join(root, dir, "package.json"));
+        const found = projectsOf(
+          textOf(isRecord(scripts) ? scripts.typecheck : undefined)
         );
-        return [];
-      }
-      return found.map((tsconfig) => ({ dir, tsconfig }));
-    }),
+        if (found === undefined) {
+          unreadable.push(
+            `${dir}: its typecheck script is not \`tsc --noEmit -p <tsconfig>\` (\`&&\` for more), so no project of it is checked. Fix: "typecheck": "${TYPECHECK}"`
+          );
+          return [];
+        }
+        return found.map((tsconfig) => ({ dir, tsconfig }));
+      }),
   ];
+  if (projects.length === 0 && unreadable.length === 0) {
+    return;
+  }
   const { skip, broken } = tsrsHere();
   if (skip !== undefined) {
     console.log(skip);
