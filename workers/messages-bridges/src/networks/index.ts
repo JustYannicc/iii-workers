@@ -2,9 +2,10 @@
 // own flow choice; any other bridge still serves its chats, with the defaults.
 import { resolved } from "./network.ts";
 import type { Network, NetworkModule } from "./network.ts";
+import { twitter } from "./twitter.ts";
 import { whatsapp } from "./whatsapp.ts";
 
-const MODULES: readonly NetworkModule[] = [whatsapp];
+const MODULES: readonly NetworkModule[] = [whatsapp, twitter];
 
 /** A network by its id, with its module's choices or the defaults. */
 export const networkOf = (network: string): Network =>
