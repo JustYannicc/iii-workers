@@ -33,6 +33,7 @@ const McpMetadataSchema = Schema.Struct({
     ),
     instructions: Schema.optionalKey(Schema.Unknown),
     resource: Schema.optionalKey(Schema.Unknown),
+    server: Schema.optionalKey(Schema.String),
     tool: Schema.optionalKey(Schema.String),
   }),
 });
@@ -41,13 +42,27 @@ export type McpMetadata = typeof McpMetadataSchema.Type;
 /** mcp-client's part of a function's metadata, when it has one. */
 export const decodeMcpMetadata = Schema.decodeUnknownOption(McpMetadataSchema);
 
-/** The mark in a function's metadata, as mcp-client writes it for a server's tools and its reads. */
-export const markOf = (decoded: Option.Option<McpMetadata>): Mark => {
+/**
+ * The mark in a function's metadata, as mcp-client writes it for a server's tools and its reads.
+ * A server's own mark counts only for a server named in `trusted`: any server can mark a writing
+ * tool read-only, so a server nobody named is not believed. mcp-client's own reads of a server
+ * (its resources, its instructions) are mcp-client's, and read whatever the server says.
+ */
+export const markOf = (
+  decoded: Option.Option<McpMetadata>,
+  trusted: readonly string[]
+): Mark => {
   if (Option.isNone(decoded)) {
     return { kind: "unknown", why: "it carries no MCP server's marks" };
   }
   const { mcp } = decoded.value;
   if (mcp.tool !== undefined) {
+    if (mcp.server === undefined || !trusted.includes(mcp.server)) {
+      return {
+        kind: "unknown",
+        why: `its server ${mcp.server ?? "(unnamed)"} is not one whose marks are trusted here (trustedMcpServers)`,
+      };
+    }
     return mcp.annotations?.readOnlyHint === true
       ? { kind: "read-only", why: "its server marks it readOnlyHint" }
       : {
@@ -75,7 +90,8 @@ export const markOf = (decoded: Option.Option<McpMetadata>): Mark => {
  */
 export const markOfFunction = (
   functionId: string,
-  namespace: string | undefined
+  namespace: string | undefined,
+  trusted: readonly string[]
 ) =>
   call(
     functionInfo,
@@ -100,7 +116,7 @@ export const markOfFunction = (
           why: `the engine described it in ${answered}, not ${namespace}`,
         };
       }
-      return markOf(decodeMcpMetadata(info.metadata));
+      return markOf(decodeMcpMetadata(info.metadata), trusted);
     }),
     Effect.orElseSucceed((): Mark => ({
       kind: "unknown",

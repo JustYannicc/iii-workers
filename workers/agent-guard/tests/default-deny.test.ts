@@ -331,6 +331,7 @@ const runWorker = async <A, E>(
         deny: DEFAULT_DENY,
         mode: "default_deny",
         readOnlyOnly: [],
+        trustedMcpServers: [],
         reads: [],
         reviewed_workers: ["todoist"],
       })

@@ -27,6 +27,7 @@ Entry `agent-guard` (under Compose, `<namespace>-agent-guard`):
 | --- | --- | --- |
 | `deny` | the globs in [What it denies by default](#what-it-denies-by-default) | Functions no agent may call, in every mode. `*` is any run of characters; a bare pattern matches the id in every namespace; `namespace/pattern` in one namespace only. Other glob characters (`?`, `[`, `{`) are taken literally here, while the harness's own lists treat them as glob syntax: keep to `*`. |
 | `readOnlyOnly` | `["mcp::*"]` | Functions an agent may call only when they are marked read-only. See [MCP tools, by their mark](#mcp-tools-by-their-mark). `deny` is checked first; in mode `default_deny` the mark only ever refuses. |
+| `trustedMcpServers` | `[]` | MCP servers (mcp-client's server names) whose own read-only marks `readOnlyOnly` believes. A tool of any other server is refused as unmarked, since a server can mark a writing tool read-only; a newly imported server is not believed until a person names it here. mcp-client's own reads of a server (resources, instructions) need no trust. |
 | `mode` | `list` | `list`: an agent may call whatever `deny` does not name. `default_deny`: see [Default deny](#default-deny). |
 | `reviewed_workers` | `[]` | Workers whose marks the deployment reviewed, as `name` or `name@version` (the version `engine::workers::list` reports; with one, only that version is trusted). In mode `default_deny` their marked functions need no classification. |
 | `reads` | `[]` | Functions of other workers the deployment reviewed as reads, by exact id or `namespace/id`. |
@@ -97,10 +98,10 @@ The test reads its list of tailscale functions from `tests/tailscale-functions.j
 
 iii's `mcp-client` offers each tool of a remote MCP server as `mcp::<server>::<tool>`, and a server adds tools, or takes a tool's read-only mark back, without anyone on the engine naming them. A list of ids can't keep up. So for a function matching `readOnlyOnly`, the guard asks the engine at the call (`engine::functions::info`) what mcp-client says of it:
 
-- **Continue:** a tool whose server marks it `readOnlyHint: true`, or one of mcp-client's own reads of the server (its resources and instructions).
-- **Deny:** anything else. That covers a tool with no mark, a mark of `false`, a function with no MCP metadata (such as a view's reader), and a function the engine can't describe (not registered, or no answer within 2 seconds). The reason says which.
+- **Continue:** a tool whose server is in `trustedMcpServers` and marks it `readOnlyHint: true`, or one of mcp-client's own reads of the server (its resources and instructions).
+- **Deny:** anything else. That covers a tool of a server `trustedMcpServers` does not name (whatever it marks), a tool with no mark, a mark of `false`, a function with no MCP metadata (such as a view's reader), and a function the engine can't describe (not registered, or no answer within 2 seconds). The reason says which.
 
-The mark is the server's own word, as mcp-client relays it: a server that marks a write read-only is believed. Holding such writes for a person instead of refusing them is the approval gate's job where one runs.
+The mark is the server's own word, as mcp-client relays it, and it is read again at each call, so it can change after anyone looked. A trusted server that marks a write read-only is believed, which is why no server is trusted until a person names it in `trustedMcpServers`. In mode `default_deny` the mark never opens a function at all. Holding such writes for a person instead of refusing them is the approval gate's job where one runs.
 
 Denying is the floor this worker can give. Where iii's `approval-gate` holds calls for a person, the writes above belong there instead: held for the person's approval rather than refused.
 
@@ -109,9 +110,9 @@ Denying is the floor this worker can give. Where iii's `approval-gate` holds cal
 | Function | Input | Returns |
 | --- | --- | --- |
 | `agent-guard::pre-call` | The harness's hook input; the guard asks for `call.function_id` and `call.namespace` only | `{ "decision": "continue" \| "deny", "reason"?: string }` |
-| `agent-guard::status` | `{}` | `{ "hooked": boolean, "observers": number, "deny": string[], "readOnlyOnly": string[], "mode": "list" \| "default_deny", "registry_loaded": boolean, "unclassified": number }` |
+| `agent-guard::status` | `{}` | `{ "hooked": boolean, "observers": number, "deny": string[], "readOnlyOnly": string[], "trustedMcpServers": string[], "mode": "list" \| "default_deny", "registry_loaded": boolean, "unclassified": number }` |
 | `agent-guard::functions` | `{ "only"?: "unclassified" \| "classified" \| "all" }` | The engine's functions as agents meet them: each with its worker, its own description, where it stands (`denied_by_list`, `reads`, `asks`, `never`, `reviewed_mark`, `reviewed_unmarked`, `unclassified`), who decided, whether its worker says it reads, and for `asks` whether the gate holds it now |
-| `agent-guard::classify` | `{ "functions": [{ "function_id", "namespace" }], "class": "reads" \| "asks" \| "never" \| "clear" }` | `{ "classified": number, "held_by_gate": string[] }`. The person's choice; denied to agents |
+| `agent-guard::classify` | `{ "functions": [{ "function_id", "namespace" }], "class": "reads" \| "asks" \| "never" \| "clear" }` | `{ "classified": number, "not_registered": string[], "held_by_gate": string[] }`. The person's choice; fails as `GateUnavailable` for `asks` with no gate to hold it; denied to agents |
 | `agent-guard::registry::refresh` | `{}` | `{ "functions": number }`. Reads the engine's functions again, ignoring its input; the target of the guard's observer of `engine::on-functions-changed` |
 
 `hooked` is the engine's answer, read at each call from `engine::observers::list`: exactly one active observer of the hook that targets `agent-guard::pre-call`. A second guard, or a disposed observer, shows as not hooked.

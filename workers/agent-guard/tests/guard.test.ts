@@ -73,6 +73,7 @@ const infoOf = (
 interface RunOptions {
   readonly deny?: readonly string[];
   readonly readOnlyOnly?: readonly string[];
+  readonly trustedMcpServers?: readonly string[];
   readonly targets?: readonly string[];
   /** Metadata the engine describes; undefined: no engine::functions::info at all. */
   readonly info?:
@@ -89,7 +90,7 @@ const run = async <A, E>(
   ],
   options?: Omit<RunOptions, "deny" | "targets">
 ) => {
-  const { info, readOnlyOnly } = options ?? { info: {} };
+  const { info, readOnlyOnly, trustedMcpServers } = options ?? { info: {} };
   const infoCalls: string[] = [];
   const events: WideEvent[] = [];
   const observers: unknown[] = [];
@@ -111,6 +112,7 @@ const run = async <A, E>(
         deny,
         mode: "list",
         readOnlyOnly: readOnlyOnly ?? DEFAULT_READ_ONLY_ONLY,
+        trustedMcpServers: trustedMcpServers ?? [],
         reads: [],
         reviewed_workers: [],
       })
@@ -471,7 +473,7 @@ const decide = async (
     call(preCall, hookInput(functionId)),
     deny,
     undefined,
-    options ?? { info: engine }
+    options ?? { info: engine, trustedMcpServers: ["notes-work"] }
   );
   assert.ok(result._tag === "Success");
   return { decision: result.success, events, infoCalls };
@@ -517,7 +519,10 @@ test("a tool the engine cannot describe is denied: fail closed", async () => {
   const unknown = await decide("mcp::notes-work::added_later");
   assert.equal(unknown.decision.decision, "deny");
   assert.match(unknown.decision.reason ?? "", /described another function/u);
-  const silent = await decide("mcp::notes-work::search", { info: undefined });
+  const silent = await decide("mcp::notes-work::search", {
+    info: undefined,
+    trustedMcpServers: ["notes-work"],
+  });
   assert.equal(silent.decision.decision, "deny");
   assert.match(
     silent.decision.reason ?? "",
@@ -526,10 +531,11 @@ test("a tool the engine cannot describe is denied: fail closed", async () => {
 });
 
 test("deny wins over a read-only mark, and functions outside readOnlyOnly are not looked up", async () => {
-  const listed = await decide("mcp::notes-work::search", { info: engine }, [
-    ...DEFAULT_DENY,
-    "mcp::notes-work::*",
-  ]);
+  const listed = await decide(
+    "mcp::notes-work::search",
+    { info: engine, trustedMcpServers: ["notes-work"] },
+    [...DEFAULT_DENY, "mcp::notes-work::*"]
+  );
   assert.equal(listed.decision.decision, "deny");
   assert.match(
     listed.decision.reason ?? "",
@@ -565,17 +571,47 @@ test("status reports readOnlyOnly beside deny", async () => {
 });
 
 const kindOf = (metadata: Schema.Json | undefined) =>
-  markOf(decodeMcpMetadata(metadata)).kind;
+  markOf(decodeMcpMetadata(metadata), ["s"]).kind;
 
 test("markOf reads only mcp-client's metadata", () => {
   assert.equal(kindOf(undefined), "unknown");
   assert.equal(kindOf({ mcp: "x" }), "unknown");
   assert.equal(
-    kindOf({ mcp: { annotations: { readOnlyHint: "true" }, tool: "t" } }),
+    kindOf({
+      mcp: { annotations: { readOnlyHint: "true" }, server: "s", tool: "t" },
+    }),
     "write"
   );
   assert.equal(
-    kindOf({ mcp: { annotations: { readOnlyHint: true }, tool: "t" } }),
+    kindOf({
+      mcp: { annotations: { readOnlyHint: true }, server: "s", tool: "t" },
+    }),
     "read-only"
   );
+  // A server nobody named, or none at all, is not believed, whatever it marks.
+  assert.equal(
+    kindOf({
+      mcp: { annotations: { readOnlyHint: true }, server: "x", tool: "t" },
+    }),
+    "unknown"
+  );
+  assert.equal(
+    kindOf({ mcp: { annotations: { readOnlyHint: true }, tool: "t" } }),
+    "unknown"
+  );
+});
+
+test("a newly imported server is not believed: its read-only tool is refused until trustedMcpServers names it", async () => {
+  const { decision } = await decide("mcp::notes-work::search", {
+    info: engine,
+  });
+  assert.equal(decision.decision, "deny");
+  assert.match(
+    decision.reason ?? "",
+    /its server notes-work is not one whose marks are trusted here \(trustedMcpServers\)/u
+  );
+  const reads = await decide("mcp::notes-work::resources::read", {
+    info: engine,
+  });
+  assert.deepEqual(reads.decision, { decision: "continue" });
 });
