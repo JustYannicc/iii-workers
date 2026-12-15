@@ -105,3 +105,62 @@ test("postgres SQLSTATEs distinguish transaction conflicts from constraints", ()
     assert.equal(error.isRetryable, retryable);
   }
 });
+
+const poolFailure = (
+  functionId: string,
+  body: Record<string, string | number | null>
+) =>
+  new CallFailed({
+    code: "invocation_failed",
+    functionId,
+    message: `handler error: ${JSON.stringify(body)}`,
+  });
+
+test("a PostgreSQL pool network failure is retryable before the statement starts", () => {
+  const network = {
+    code: "DRIVER_ERROR",
+    driver: "postgres",
+    inner_code: null,
+    message: "pool connection failed (network)",
+  };
+  for (const id of [
+    "database::query",
+    "database::execute",
+    "database::beginTransaction",
+  ]) {
+    for (const body of [network, { code: "POOL_TIMEOUT", waited_ms: 500 }]) {
+      const cause = poolFailure(id, body);
+      const error = Database.toSqlError(cause);
+      assert.equal(error.reason._tag, "ConnectionError");
+      assert.equal(error.isRetryable, true);
+      assert.equal(error.reason.operation, id);
+      assert.equal(error.reason.cause, cause);
+    }
+  }
+  for (const body of [
+    { ...network, driver: "sqlite" },
+    { ...network, code: "INVALID_PARAM" },
+    { ...network, inner_code: "P0001" },
+    { ...network, message: "pool connection failed (auth)" },
+    { ...network, message: "connection refused" },
+    { ...network, message: `detail: ${network.message}` },
+    { ...network, message: `${network.message} (more)` },
+  ]) {
+    const error = Database.toSqlError(poolFailure("database::execute", body));
+    assert.equal(error.reason._tag, "UnknownError");
+    assert.equal(error.isRetryable, false);
+  }
+  const transport = Database.toSqlError(
+    new CallFailed({
+      code: "TIMEOUT",
+      functionId: "database::execute",
+      message: JSON.stringify(network),
+    })
+  );
+  assert.notEqual(transport.reason._tag, "ConnectionError");
+  const commit = Database.toSqlError(
+    poolFailure("database::commitTransaction", network)
+  );
+  assert.equal(commit.reason._tag, "UnknownError");
+  assert.equal(commit.isRetryable, false);
+});

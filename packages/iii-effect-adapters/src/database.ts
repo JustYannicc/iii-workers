@@ -189,6 +189,7 @@ export const rowsOf = (result: ReadResult): readonly Row[] => {
 const ErrorBody = Schema.Struct({
   /** `DRIVER_ERROR`, `TRANSACTION_NOT_FOUND`, `QUERY_TIMEOUT`, `POOL_TIMEOUT`, `UNKNOWN_DB`, … */
   code: Schema.String,
+  driver: Schema.optionalKey(Schema.String),
   /** Postgres SQLSTATE, or on SQLite: rusqlite's error code name, or the worker's own (`READ_ONLY`). */
   inner_code: Schema.optionalKey(Schema.NullOr(Schema.String)),
   message: Schema.optionalKey(Schema.String),
@@ -306,6 +307,11 @@ const byDriverCode = new Map<string, Reason>([
   ["PermissionDenied", (props) => new SqlError.AuthorizationError(props)],
 ]);
 
+// Only these calls acquire a fresh connection. In database 0.6.8 a refused
+// connection has no SQLSTATE. The pool supplies a fixed class before running
+// any SQL. Never infer retryability from a substring of a server error.
+const acquires = new Set<string>([query.id, execute.id, beginTransaction.id]);
+
 const reasonOf = (failed: CallFailed): SqlError.SqlErrorReason => {
   const body = workerError(failed);
   const props = {
@@ -319,6 +325,17 @@ const reasonOf = (failed: CallFailed): SqlError.SqlErrorReason => {
     byDriverCode.get(body?.inner_code ?? "");
   if (reason !== undefined) {
     return reason(props);
+  }
+  if (
+    failed.code === "invocation_failed" &&
+    failed.message.startsWith("handler error: {") &&
+    acquires.has(failed.functionId) &&
+    body?.code === "DRIVER_ERROR" &&
+    body.driver === "postgres" &&
+    body.inner_code === null &&
+    body.message === "pool connection failed (network)"
+  ) {
+    return unavailable(props);
   }
   // rusqlite reports a syntax error with no code of its own.
   return /syntax error|incomplete input/u.test(props.message)
