@@ -1,10 +1,10 @@
 // The whole path, proved on the engine: as a worker of its own, this one creates a probe secret
-// (it may: a worker creates a secret with itself as the only reader), checks the record says this
-// worker keeps it, reads it back, rotates it, reads it again, deletes it, and waits until every
-// 1Password item made for it is gone. The values are random and never leave this function.
-// Each run spends about six 1Password requests, so only `iii call` runs it (the name the CLI
-// registers under by default, `iii-cli:…`), one run at a time, and a run that fails part way
-// deletes its probe before it answers.
+// under a name of the run's own (it may: a worker creates a secret with itself as the only reader),
+// checks the record says this worker keeps it, reads it back, rotates it, reads it again, deletes
+// it, and waits until every 1Password item made for it is gone. The values are random and never
+// leave this function. Each run spends about six 1Password requests, so only `iii call` runs it
+// (the name the CLI registers under by default, `iii-cli:…`), one run at a time, and a run that
+// fails part way deletes the probe it made, and nothing else, before it answers.
 import { randomBytes } from "node:crypto";
 
 import { Data, Duration, Effect, Schema } from "effect";
@@ -17,10 +17,9 @@ import {
   implement,
 } from "iii-effect";
 
-import { probeItems } from "./backend.ts";
-import { ROUND_TRIP_NAME, roundTrip } from "./contracts.ts";
+import { probeItems, probeNames } from "./backend.ts";
+import { ROUND_TRIP_PREFIX, roundTrip } from "./contracts.ts";
 
-const SECRET = `secret://${ROUND_TRIP_NAME}`;
 const WORKER = "onepassword";
 /** How long the items made for the probe may take to go, once the secret is deleted. */
 const ITEMS_GONE_WITHIN = Duration.seconds(20);
@@ -91,6 +90,10 @@ const expect = (step: string, holds: boolean) =>
 
 const probeValue = () => `iiiverify-${randomBytes(18).toString("hex")}`;
 
+/** A probe name no other run has: the prefix and a random part. */
+const probeName = () =>
+  `${ROUND_TRIP_PREFIX}_${randomBytes(8).toString("hex").toUpperCase()}`;
+
 /**
  * How many items made for the probe this worker has not deleted yet, waiting up to
  * ITEMS_GONE_WITHIN: secrets drops a rotated-out item and a deleted secret's item in the
@@ -105,35 +108,34 @@ const itemsLeft = Effect.gen(function* waitForItems() {
 });
 
 /**
- * The steps, then the probe deleted if a step failed after it may have been made (a delete of a
- * name with nothing stored is a no-op), then the wait for its items.
+ * The steps, then the probe deleted if a step failed after this run made it, then the wait for its
+ * items. A name of the run's own means nothing is deleted that this run did not create.
  */
 const once = Effect.gen(function* runOnce() {
   const log = yield* EvlogLogger;
+  const name = probeName();
+  const secret = `secret://${name}`;
   probeItems.clear();
+  probeNames.clear();
+  probeNames.add(name);
+  // Set from the create on: a create that fails without an answer may still have made the probe,
+  // and deleting this run's own name when it did not is a no-op.
+  let made = false;
   const steps = Effect.gen(function* steps() {
-    // A probe an interrupted run left is this worker's to delete: it is its only reader.
-    const left = yield* call(getSecret, { name: ROUND_TRIP_NAME }).pipe(
-      Effect.mapError(failed("clear"))
-    );
-    if (left !== null) {
-      yield* call(deleteSecret, { name: ROUND_TRIP_NAME }).pipe(
-        Effect.mapError(failed("clear"))
-      );
-    }
     const first = probeValue();
+    made = true;
     const created = yield* call(compareAndSet, {
       consumers: [WORKER],
       expected: null,
-      name: ROUND_TRIP_NAME,
+      name,
       value: first,
     }).pipe(Effect.mapError(failed("create")));
     yield* expect("create", created.swapped);
-    const record = yield* call(getSecret, { name: ROUND_TRIP_NAME }).pipe(
+    const record = yield* call(getSecret, { name }).pipe(
       Effect.mapError(failed("kept-by"))
     );
     yield* expect("kept-by", record?.backend === WORKER);
-    const read = yield* call(resolveSecret, { ref: SECRET }).pipe(
+    const read = yield* call(resolveSecret, { ref: secret }).pipe(
       Effect.mapError(failed("read"))
     );
     yield* expect("read", read.value === first);
@@ -141,17 +143,18 @@ const once = Effect.gen(function* runOnce() {
     const rotated = yield* call(compareAndSet, {
       consumers: [WORKER],
       expected: first,
-      name: ROUND_TRIP_NAME,
+      name,
       value: second,
     }).pipe(Effect.mapError(failed("rotate")));
     yield* expect("rotate", rotated.swapped);
-    const reread = yield* call(resolveSecret, { ref: SECRET }).pipe(
+    const reread = yield* call(resolveSecret, { ref: secret }).pipe(
       Effect.mapError(failed("read-rotated"))
     );
     yield* expect("read-rotated", reread.value === second);
-    const gone = yield* call(deleteSecret, { name: ROUND_TRIP_NAME }).pipe(
+    const gone = yield* call(deleteSecret, { name }).pipe(
       Effect.mapError(failed("delete"))
     );
+    made = !gone.deleted;
     yield* expect("delete", gone.deleted);
   });
   const outcome = yield* steps.pipe(
@@ -160,14 +163,15 @@ const once = Effect.gen(function* runOnce() {
       Effect.succeed<Outcome>({ code, step })
     )
   );
-  if (outcome.step !== "done") {
-    const cleared = yield* call(deleteSecret, { name: ROUND_TRIP_NAME }).pipe(
+  if (made) {
+    const cleared = yield* call(deleteSecret, { name }).pipe(
       Effect.map(({ deleted }) => (deleted ? "deleted" : "none")),
       Effect.catchTag("CallFailed", (failure) => Effect.succeed(failure.code))
     );
     log.set({ round_trip: { cleanup: cleared } });
   }
   const remaining = yield* itemsLeft;
+  probeNames.clear();
   const ok = outcome.step === "done" && remaining === 0;
   const step =
     outcome.step === "done" && remaining > 0 ? "items-gone" : outcome.step;

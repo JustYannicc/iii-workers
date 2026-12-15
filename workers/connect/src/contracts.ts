@@ -1,6 +1,7 @@
 /* oxlint-disable max-classes-per-file, no-redeclare -- the failures are one-line tagged classes callers import from one place; a schema and its type share a name. */
 // What the worker offers: ids, typed input and output, typed failures. The engine shows the JSON
 // Schemas derived from these, and a service worker imports this file to call `connect::request`.
+import { constUndefined } from "effect/Function";
 import * as Schema from "effect/Schema";
 import { defineFunction, Need } from "iii-effect/contract";
 
@@ -1838,10 +1839,29 @@ export const request = defineFunction({
   }),
 });
 
+/** A request's body as iii's http worker hands it over: a stream connect reads once, as text. */
+export interface BodyStream {
+  readonly text: () => Promise<string>;
+}
+
+const isBodyStream = (value: unknown): value is BodyStream =>
+  typeof value === "object" &&
+  value !== null &&
+  "text" in value &&
+  typeof value.text === "function";
+
 /** One request as iii's http worker hands it to a route's function. */
 const HttpRequest = Schema.Struct({
   headers: Schema.Record(Schema.String, Schema.String),
+  method: Schema.optionalKey(Schema.String),
   query_params: Schema.Record(Schema.String, Schema.String),
+  // A stream has no JSON form: its JSON codec leaves it out.
+  request_body: Schema.optionalKey(
+    Schema.declare(isBodyStream, {
+      description: "The exact request bytes, as a stream",
+      toCodecJson: constUndefined,
+    })
+  ),
 });
 const HttpResponse = Schema.Struct({
   body: Schema.String,
@@ -1867,11 +1887,11 @@ export const homePage = page(
 );
 export const startPage = page(
   "connect::pages::start",
-  "Starts a sign-in and sends the browser to the service (GET /connect/start)."
+  "Starts a sign-in and sends the browser to the service (GET or POST /connect/start)."
 );
 export const linkPage = page(
   "connect::pages::link",
-  "Links the key a person picked on the accounts page (GET /connect/link)."
+  "Links the key a person picked on the accounts page (POST /connect/link)."
 );
 export const mcpCallbackPage = page(
   "connect::pages::mcp-callback",

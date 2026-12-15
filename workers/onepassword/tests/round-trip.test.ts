@@ -1,4 +1,5 @@
-// The round trip over a stand-in secrets worker: every step in order, and the first that fails.
+// The round trip over a stand-in secrets worker: every step in order, the first that fails, and
+// a probe name of each run's own, so a run deletes nothing it did not make.
 import assert from "node:assert/strict";
 
 import { Duration, Effect, Layer, Schema } from "effect";
@@ -6,34 +7,54 @@ import { call, CallFailed, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
-import { ROUND_TRIP_NAME, roundTrip } from "../src/contracts.ts";
+import { ROUND_TRIP_PREFIX, roundTrip } from "../src/contracts.ts";
 import { roundTripLive } from "../src/round-trip.ts";
 import { layerOver } from "../src/store.ts";
 
 /** The fields of a call the stand-in reads. */
 const Asked = Schema.Struct({
   expected: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  name: Schema.optionalKey(Schema.String),
+  ref: Schema.optionalKey(Schema.String),
   value: Schema.optionalKey(Schema.String),
 });
 
-/** What the stand-in keeps, how it answers, and what it was asked. */
+/** What the stand-in keeps, by name, how it answers, and what it was asked. */
 interface Secrets {
-  value: string | undefined;
+  readonly values: Map<string, string>;
   keptBy: string | undefined;
+  /** Each call, as `<op> <name>`. */
   readonly asked: string[];
   readonly refuse?: string;
   /** How long `get` takes to answer, so a second call can arrive while one runs. */
   readonly slowGet?: number;
 }
 
-const stored = (secrets: Secrets) => {
-  if (secrets.value === undefined) {
+const secretsWith = (
+  more: Partial<Omit<Secrets, "asked" | "values">> = {},
+  values: Record<string, string> = {}
+): Secrets => ({
+  asked: [],
+  keptBy: "onepassword",
+  values: new Map(Object.entries(values)),
+  ...more,
+});
+
+const stored = (secrets: Secrets, name: string) => {
+  if (!secrets.values.has(name)) {
     return null;
   }
-  const record = { name: ROUND_TRIP_NAME };
   return secrets.keptBy === undefined
-    ? record
-    : { ...record, backend: secrets.keptBy };
+    ? { name }
+    : { backend: secrets.keptBy, name };
+};
+
+const swap = (secrets: Secrets, name: string, input: typeof Asked.Type) => {
+  const swapped = (input.expected ?? undefined) === secrets.values.get(name);
+  if (swapped) {
+    secrets.values.set(name, String(input.value));
+  }
+  return Effect.succeed({ swapped });
 };
 
 const answer = (
@@ -42,31 +63,34 @@ const answer = (
   input: typeof Asked.Type
 ) => {
   const op = functionId.replace("secrets::", "");
-  secrets.asked.push(op);
+  const name = input.name ?? input.ref?.replace("secret://", "") ?? "";
+  secrets.asked.push(`${op} ${name}`);
   if (op === secrets.refuse) {
     return Effect.fail(
       new CallFailed({ code: "SECRET_FORBIDDEN", functionId, message: "no" })
     );
   }
   if (op === "get") {
-    return Effect.succeed(stored(secrets)).pipe(
+    return Effect.succeed(stored(secrets, name)).pipe(
       Effect.delay(Duration.millis(secrets.slowGet ?? 0))
     );
   }
   if (op === "compare-and-set") {
-    const swapped = (input.expected ?? undefined) === secrets.value;
-    if (swapped) {
-      secrets.value = String(input.value);
-    }
-    return Effect.succeed({ swapped });
+    return swap(secrets, name, input);
   }
   if (op === "resolve") {
-    return Effect.succeed({ name: ROUND_TRIP_NAME, value: secrets.value });
+    return Effect.succeed({ name, value: secrets.values.get(name) });
   }
-  const deleted = secrets.value !== undefined;
-  secrets.value = undefined;
-  return Effect.succeed({ deleted });
+  return Effect.succeed({ deleted: secrets.values.delete(name) });
 };
+
+/** The operations asked, without the names. */
+const ops = (secrets: Secrets) =>
+  secrets.asked.map((each) => each.split(" ")[0]);
+
+/** The names asked about. */
+const names = (secrets: Secrets) =>
+  new Set(secrets.asked.map((each) => each.split(" ")[1]));
 
 /** `iii call`, as the CLI registers by default. */
 const CLI = { worker: "iii-cli:call" };
@@ -111,18 +135,13 @@ const run = async (
   );
 
 test("every step holds: created, kept here, read, rotated, read again, deleted", async () => {
-  const secrets: Secrets = {
-    asked: [],
-    keptBy: "onepassword",
-    value: undefined,
-  };
+  const secrets = secretsWith();
   assert.deepEqual(await run(secrets), {
     itemsLeft: 0,
     ok: true,
     step: "done",
   });
-  assert.deepEqual(secrets.asked, [
-    "get",
+  assert.deepEqual(ops(secrets), [
     "compare-and-set",
     "get",
     "resolve",
@@ -130,40 +149,55 @@ test("every step holds: created, kept here, read, rotated, read again, deleted",
     "resolve",
     "delete",
   ]);
-  assert.equal(secrets.value, undefined, "nothing is left");
+  const [name] = names(secrets);
+  assert.equal(names(secrets).size, 1, "one probe name, throughout");
+  assert.match(
+    name ?? "",
+    new RegExp(`^${ROUND_TRIP_PREFIX}_[0-9A-F]{16}$`, "u")
+  );
+  assert.equal(secrets.values.size, 0, "nothing is left");
 });
 
-test("a value kept anywhere but here fails at kept-by, and the probe is deleted before the answer", async () => {
-  const secrets: Secrets = { asked: [], keptBy: undefined, value: undefined };
+test("each run makes a probe of its own name", async () => {
+  const one = secretsWith();
+  const two = secretsWith();
+  await run(one);
+  await run(two);
+  assert.notDeepEqual([...names(one)], [...names(two)]);
+});
+
+test("a value kept anywhere but here fails at kept-by, and the probe this run made is deleted before the answer", async () => {
+  const secrets = secretsWith({ keptBy: undefined });
   const first = await run(secrets);
   assert.equal(first.ok, false);
   assert.equal(first.step, "kept-by");
-  assert.equal(secrets.asked.at(-1), "delete");
-  assert.equal(secrets.value, undefined, "nothing is left");
+  assert.equal(ops(secrets).at(-1), "delete");
+  assert.equal(secrets.values.size, 0, "nothing is left");
 });
 
-test("a probe an interrupted run left goes first", async () => {
-  const secrets: Secrets = {
-    asked: [],
-    keptBy: "onepassword",
-    value: "iiiverify-left",
-  };
+test("a probe an interrupted run left, and a secret under the old fixed name, are not touched", async () => {
+  const left = `${ROUND_TRIP_PREFIX}_00000000000000AA`;
+  const secrets = secretsWith(
+    {},
+    { [left]: "iiiverify-left", [ROUND_TRIP_PREFIX]: "someone's" }
+  );
   assert.deepEqual(await run(secrets), {
     itemsLeft: 0,
     ok: true,
     step: "done",
   });
-  assert.equal(secrets.asked[1], "delete", "the leftover probe goes first");
+  assert.equal(names(secrets).has(left), false);
+  assert.equal(names(secrets).has(ROUND_TRIP_PREFIX), false);
+  assert.deepEqual(
+    [...secrets.values.keys()].toSorted(),
+    [left, ROUND_TRIP_PREFIX].toSorted()
+  );
 });
 
 test("only iii call runs it: another worker, or no named caller, is refused and nothing is asked", async () => {
   const callers = [{ worker: "gateway" }, { worker: "onepassword" }, null];
   const runs = callers.map(async (caller) => {
-    const secrets: Secrets = {
-      asked: [],
-      keptBy: "onepassword",
-      value: undefined,
-    };
+    const secrets = secretsWith();
     return { answer: await run(secrets, caller), asked: secrets.asked };
   });
   for (const { answer: refused, asked } of await Promise.all(runs)) {
@@ -178,12 +212,7 @@ test("only iii call runs it: another worker, or no named caller, is refused and 
 });
 
 test("a second run while one is going answers busy and spends nothing", async () => {
-  const secrets: Secrets = {
-    asked: [],
-    keptBy: "onepassword",
-    slowGet: 50,
-    value: undefined,
-  };
+  const secrets = secretsWith({ slowGet: 50 });
   const [first, second] = await Effect.runPromise(
     Effect.all(
       [
@@ -196,30 +225,26 @@ test("a second run while one is going answers busy and spends nothing", async ()
   assert.deepEqual(first, { itemsLeft: 0, ok: true, step: "done" });
   assert.deepEqual(second, { itemsLeft: 0, ok: false, step: "busy" });
   assert.equal(
-    secrets.asked.filter((op) => op === "compare-and-set").length,
+    ops(secrets).filter((op) => op === "compare-and-set").length,
     2,
     "only the first run created and rotated"
   );
   // Once it is done, the next run goes.
-  assert.deepEqual(await run({ ...secrets, asked: [], slowGet: 0 }), {
+  assert.deepEqual(await run(secretsWith()), {
     itemsLeft: 0,
     ok: true,
     step: "done",
   });
 });
 
-test("a refused step says which and with what code", async () => {
-  const secrets: Secrets = {
-    asked: [],
-    keptBy: "onepassword",
-    refuse: "compare-and-set",
-    value: undefined,
-  };
+test("a refused create says which step and with what code, and deletes only its own name", async () => {
+  const secrets = secretsWith({ refuse: "compare-and-set" });
   assert.deepEqual(await run(secrets), {
     code: "SECRET_FORBIDDEN",
     itemsLeft: 0,
     ok: false,
     step: "create",
   });
-  assert.equal(secrets.asked.at(-1), "delete", "the probe is cleared after");
+  assert.deepEqual(ops(secrets), ["compare-and-set", "delete"]);
+  assert.equal(names(secrets).size, 1, "the delete is of this run's own name");
 });

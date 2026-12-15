@@ -276,7 +276,7 @@ const signInForm = (base: string, suite: SuiteView, more: boolean) => {
           )
           .join("")}</fieldset>`
       : "";
-  return `<form method="get" action="${escape(base)}/connect/start"><input type="hidden" name="service" value="${escape(first.id)}">${choices}${nameField(suite, more)}<button class="button" type="submit">${suite.signInWith === undefined ? `Connect ${more ? "another " : ""}${escape(suite.name)}` : `Sign in with ${escape(suite.signInWith)}`}</button></form>`;
+  return `<form method="post" action="${escape(base)}/connect/start"><input type="hidden" name="service" value="${escape(first.id)}">${choices}${nameField(suite, more)}<button class="button" type="submit">${suite.signInWith === undefined ? `Connect ${more ? "another " : ""}${escape(suite.name)}` : `Sign in with ${escape(suite.signInWith)}`}</button></form>`;
 };
 
 // The key itself is never typed here: only the name it is kept under in the secret store.
@@ -286,7 +286,7 @@ const keyForm = (base: string, suite: SuiteView, more: boolean) => {
     return "";
   }
   const id = `secret-${escape(suite.id)}`;
-  return `<form method="get" action="${escape(base)}/connect/link"><input type="hidden" name="service" value="${escape(first.id)}">${nameField(suite, more)}${suite.keyUser === undefined ? "" : `<label for="user-${escape(suite.id)}">${escape(suite.keyUser)}<input id="user-${escape(suite.id)}" name="user" required maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false"></label>`}<label for="${id}">Where the key is kept, such as secret://${escape(suite.id.toUpperCase().replaceAll("-", "_"))}_KEY<input id="${id}" name="secret" required pattern="secret://.+" autocomplete="off" autocapitalize="none" spellcheck="false"></label><button class="button" type="submit">Link ${more ? "another " : ""}${escape(suite.name)} key</button></form>`;
+  return `<form method="post" action="${escape(base)}/connect/link"><input type="hidden" name="service" value="${escape(first.id)}">${nameField(suite, more)}${suite.keyUser === undefined ? "" : `<label for="user-${escape(suite.id)}">${escape(suite.keyUser)}<input id="user-${escape(suite.id)}" name="user" required maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false"></label>`}<label for="${id}">Where the key is kept, such as secret://${escape(suite.id.toUpperCase().replaceAll("-", "_"))}_KEY<input id="${id}" name="secret" required pattern="secret://.+" autocomplete="off" autocapitalize="none" spellcheck="false"></label><button class="button" type="submit">Link ${more ? "another " : ""}${escape(suite.name)} key</button></form>`;
 };
 
 // An MCP server is signed in to by mcp-client; the page shows where it stands and starts it.
@@ -435,7 +435,7 @@ export const confirmPage = (
   page(
     200,
     `Sign in to ${serviceName}?`,
-    `<h1>Sign in to ${escape(serviceName)} at ${escape(address)}?</h1><p>The link you followed sends you to <code>${escape(address)}</code> to sign in. Continue only if that is your ${escape(serviceName)}.</p><form method="get" action="${escape(base)}/connect/start">${carried(params)}<p class="actions"><button class="button" type="submit">Continue to ${escape(address)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+    `<h1>Sign in to ${escape(serviceName)} at ${escape(address)}?</h1><p>The link you followed sends you to <code>${escape(address)}</code> to sign in. Continue only if that is your ${escape(serviceName)}.</p><form method="post" action="${escape(base)}/connect/start">${carried(params)}<p class="actions"><button class="button" type="submit">Continue to ${escape(address)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
   );
 
 /** A link's own fields for a form on these pages, without services to turn on: only the page's
@@ -462,7 +462,7 @@ export const connectWebPage = (
   page(
     200,
     `Connect ${serviceName}?`,
-    `<h1>Connect ${escape(serviceName)}?</h1><p>This connects <code>${escape(account)}</code>: a private tab waits in iii's Browser app until you sign in there.</p><form method="get" action="${escape(base)}/connect/start">${carried(params)}<p class="actions"><button class="button" type="submit">Connect</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+    `<h1>Connect ${escape(serviceName)}?</h1><p>This connects <code>${escape(account)}</code>: a private tab waits in iii's Browser app until you sign in there.</p><form method="post" action="${escape(base)}/connect/start">${carried(params)}<p class="actions"><button class="button" type="submit">Connect</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
   );
 
 /**
@@ -478,7 +478,7 @@ export const againPage = (
   page(
     200,
     `Sign in to ${serviceName} again?`,
-    `<h1>Sign in to ${escape(serviceName)} again?</h1><p><code>${escape(account)}</code> is connected. Signing in again replaces its session: a private tab waits in iii's Browser app until you finish there.</p><form method="get" action="${escape(base)}/connect/start">${carried(params)}<p class="actions"><button class="button" type="submit">Sign in again</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+    `<h1>Sign in to ${escape(serviceName)} again?</h1><p><code>${escape(account)}</code> is connected. Signing in again replaces its session: a private tab waits in iii's Browser app until you finish there.</p><form method="post" action="${escape(base)}/connect/start">${carried(params)}<p class="actions"><button class="button" type="submit">Sign in again</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
   );
 
 /**
@@ -511,7 +511,7 @@ export const movedPage = (
   return page(
     200,
     title,
-    `<h1>${escape(title)}</h1><p>The worker that serves this account now sends its sign-in somewhere other than where it was connected:</p><ul>${listed}</ul><p>Continue only if every new address is yours; your sign-in goes there.</p><form method="get" action="${escape(base)}/connect/start">${carried({ ...params, confirm: confirmation })}${turnOn
+    `<h1>${escape(title)}</h1><p>The worker that serves this account now sends its sign-in somewhere other than where it was connected:</p><ul>${listed}</ul><p>Continue only if every new address is yours; your sign-in goes there.</p><form method="post" action="${escape(base)}/connect/start">${carried({ ...params, confirm: confirmation })}${turnOn
       .map((id) => `<input type="hidden" name="on.${escape(id)}" value="1">`)
       .join(
         ""

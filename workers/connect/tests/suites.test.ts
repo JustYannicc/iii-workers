@@ -11,6 +11,7 @@ import { sendAs } from "../src/api.ts";
 import { checkAccount, recoverKeys } from "../src/check.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
+import { bindKey } from "../src/key-bindings.ts";
 import { link } from "../src/keys.ts";
 import { suites } from "../src/kit.ts";
 import { operatorClients } from "../src/oauth.ts";
@@ -23,6 +24,14 @@ import { SignIns } from "../src/sign-in.ts";
 import { tokenName } from "../src/token-store.ts";
 import { connect, inScope, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
+
+/** A key connect kept for the service, as the page's key form keeps one, then linked. */
+const linkKept = (input: Parameters<typeof link>[0]) =>
+  bindKey(
+    input.secret.slice("secret://".length),
+    input.service,
+    input.site
+  ).pipe(Effect.andThen(link(input)));
 
 const provider = await startProvider();
 const ADA = { email: "ada@example.com", id: "u-1" };
@@ -246,7 +255,7 @@ test("a key picked from the secret store becomes an account, and is sent only by
   const exit = await run(
     Effect.gen(function* linked() {
       yield* register(notes);
-      const account = yield* link({
+      const account = yield* linkKept({
         account: "main",
         secret: "secret://NOTES_KEY",
         service: "notes",
@@ -273,11 +282,11 @@ test("a key that cannot be found, or names a sign-in, links nothing", async () =
     run(
       Effect.gen(function* missingKey() {
         yield* register(notes);
-        return yield* link({ secret: "secret://NOPE", service: "notes" });
+        return yield* linkKept({ secret: "secret://NOPE", service: "notes" });
       })
     ),
     run(
-      link({
+      linkKept({
         secret: `secret://${tokenName("tasks", "main")}`,
         service: "notes",
       })
@@ -297,7 +306,7 @@ test("a refused key asks a person once, and a new key in its place connects it a
   const linked = await run(
     Effect.gen(function* first() {
       yield* register(notes);
-      yield* link({
+      yield* linkKept({
         account: "main",
         secret: "secret://NOTES_KEY",
         service: "notes",
@@ -438,23 +447,23 @@ test("a key sent as basic auth goes with the user the person gave", async () => 
     Effect.gen(function* basic() {
       yield* register(tracker);
       const without = yield* Effect.exit(
-        link({ secret: "secret://TRACKER_KEY", service: "tracker" })
+        linkKept({ secret: "secret://TRACKER_KEY", service: "tracker" })
       );
       const colon = yield* Effect.exit(
-        link({
+        linkKept({
           secret: "secret://TRACKER_KEY",
           service: "tracker",
           user: "a:b",
         })
       );
       const wrong = yield* Effect.exit(
-        link({
+        linkKept({
           secret: "secret://TRACKER_KEY",
           service: "tracker",
           user: "bo@example.com",
         })
       );
-      const linked = yield* link({
+      const linked = yield* linkKept({
         secret: "secret://TRACKER_KEY",
         service: "tracker",
         user: ADA.email,
@@ -511,19 +520,19 @@ test("a key linked to one account cannot be linked to another", async () => {
   const exit = await run(
     Effect.gen(function* once() {
       yield* register(notes);
-      yield* link({
+      yield* linkKept({
         account: "main",
         secret: "secret://ONCE_KEY",
         service: "notes",
       });
       // The same account again is fine: that is how a person relinks it.
-      yield* link({
+      yield* linkKept({
         account: "main",
         secret: "secret://ONCE_KEY",
         service: "notes",
       });
       return yield* Effect.exit(
-        link({
+        linkKept({
           account: "other",
           secret: "secret://ONCE_KEY",
           service: "notes",
@@ -589,13 +598,13 @@ test("a client of the person's own gets its token by itself, and a fresh one whe
     Effect.gen(function* machine() {
       yield* register(fleet);
       const wrong = yield* Effect.exit(
-        link({
+        linkKept({
           secret: "secret://FLEET_WRONG",
           service: "fleet",
           user: "client-7",
         })
       );
-      const linked = yield* link({
+      const linked = yield* linkKept({
         secret: "secret://FLEET_SECRET",
         service: "fleet",
         user: "client-7",
@@ -765,7 +774,7 @@ test("a client's secret goes only to the token endpoint it was linked with", asy
   const exit = await run(
     Effect.gen(function* moved() {
       yield* register(fleet);
-      yield* link({
+      yield* linkKept({
         secret: "secret://FLEET_EIGHT",
         service: "fleet",
         user: "client-8",
@@ -801,7 +810,7 @@ test("a client the service no longer accepts needs a person, not another try", a
   const exit = await run(
     Effect.gen(function* revoked() {
       yield* register(fleet);
-      yield* link({
+      yield* linkKept({
         secret: "secret://FLEET_NINE",
         service: "fleet",
         user: "client-9",
