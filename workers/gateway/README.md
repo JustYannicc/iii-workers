@@ -290,3 +290,7 @@ When a balancing run fails, subsequent nudges wait 2 seconds before retrying. Th
 Each balancer run is one `gateway::balance::run` wide event: the trigger, each vendor's mode, each account's proposed weight and reason by gateway account label, and when it runs next. The proxy's file names go only to the proxy.
 
 Each relayed turn is a `gateway::turn` wide event (`gateway.turn`, the facts above), and each conversation one `conversation` session event with the sums. The front door's record of a request is a trace of its own: iii's stock providers send no trace context with their requests (see [docs/upstream.md](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md)), so a harness turn and its `gateway::turn` are two traces, matched by time and model. The harness's own trace carries the model and `gen_ai.usage.*` tokens as well.
+
+## Restart proof
+
+Run `pnpm --filter gateway test:restart` to relay a streamed response while this worktree's scratch engine restarts. The proof checks every event in order with none missing or repeated, calls `gateway::status` after reconnection, and verifies that exactly one connected worker named `gateway` is listed. It uses the pinned iii binary and stops the scratch engine when it finishes.
