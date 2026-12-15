@@ -11,7 +11,8 @@
     "./sign-in-link": "./src/sign-in-link.ts",
     "./service-contract": "./src/service-contract.ts",
     "./path-template": "./src/path-template.ts",
-    "./worker-steps": "./src/worker-steps.ts"
+    "./worker-steps": "./src/worker-steps.ts",
+    "./answer-kept": "./src/answer-kept.ts"
   },
   "scripts": {
     "dev": "node --import ../../scripts/engine-check.ts --env-file-if-exists=../../.env --watch src/index.ts",

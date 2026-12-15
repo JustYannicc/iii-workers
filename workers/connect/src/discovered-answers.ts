@@ -96,7 +96,9 @@ const keptOf = (
   asked: Asked,
   response: ApiResponse
 ): ApiResponse | undefined => {
-  const declared = discovered.answers.find(({ path }) => path === asked.path);
+  const declared = (discovered.answers ?? []).find(
+    ({ path }) => path === asked.path
+  );
   if (declared === undefined) {
     return undefined;
   }
