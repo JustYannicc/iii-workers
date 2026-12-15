@@ -291,6 +291,10 @@ test("the allow is a POST with a one-time token for what was shown: not a link, 
   assert.equal(v.afterLink, false, "a link allows nothing");
   assert.match(v.page.body, /method="post"/u);
   assert.match(v.page.body, /ada@example\.com/u);
+  // No secret's name on the page itself: it is behind the disclosure, for tracing.
+  const [shownPart = ""] = v.page.body.split("<details>");
+  assert.doesNotMatch(shownPart, /secret:\/\//u);
+  assert.match(v.page.body, /<summary>For tracing<\/summary>/u);
   assert.equal(v.forged.status_code, 403);
   assert.equal(v.otherOrigin.status_code, 403);
   assert.equal(v.noOrigin.status_code, 403);

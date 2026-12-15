@@ -367,14 +367,17 @@ export const deliverPage = (
 ): PageResponse => {
   const action = new URL(`${base}/connect/deliver`);
   action.searchParams.set("offer", delivery.offer);
+  // In plain words: what the worker would do as whom. The secret's own name, and which settings
+  // read it, are there for tracing only, behind a disclosure.
   const read =
     delivery.bindings.length === 0
-      ? `Nothing reads <code>secret://${escape(delivery.secret)}</code> yet; point ${escape(delivery.worker)}'s setting at it afterwards.`
-      : `${escape(delivery.worker)}'s settings (${delivery.bindings.map((entry) => `<code>${escape(entry)}</code>`).join(", ")}) already read <code>secret://${escape(delivery.secret)}</code>: allowing this is what fills it.`;
+      ? `${escape(delivery.worker)} is not set up to read it yet: once you allow it, point ${escape(delivery.worker)}'s setting at the name under For tracing.`
+      : `${escape(delivery.worker)} is already set up to read it: allowing this is what fills it.`;
+  const traced = `<details><summary>For tracing</summary><p>Kept as <code>secret://${escape(delivery.secret)}</code>${delivery.bindings.length === 0 ? "" : `, read by ${delivery.bindings.map((entry) => `<code>${escape(entry)}</code>`).join(", ")}`}.</p></details>`;
   return page(
     200,
-    `Let ${delivery.worker} use ${delivery.name}?`,
-    `<h1>Let ${escape(delivery.worker)} use ${escape(delivery.name)}?</h1><p>The worker <code>${escape(delivery.worker)}</code> would read the ${escape(delivery.name)} sign-in of <code>${escape(delivery.account)}</code> (${escape(delivery.identity)}) as <code>secret://${escape(delivery.secret)}</code>, and act as that account at ${escape(delivery.name)} with it. Connect keeps it current, and takes it back if any of this changes.</p><p>${read}</p>${delivery.scopes.length === 0 ? "" : `<p>What it may do there: ${delivery.scopes.map((scope) => `<code>${escape(scope)}</code>`).join(", ")}.</p>`}<p>Allow it only if you use ${escape(delivery.worker)} for ${escape(delivery.name)}.</p><form method="post" action="${escape(action.href)}"><p class="actions"><button class="button" type="submit">Allow ${escape(delivery.worker)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+    `Let ${delivery.worker} use your ${delivery.name} sign-in?`,
+    `<h1>Let ${escape(delivery.worker)} use your ${escape(delivery.name)} sign-in?</h1><p>${escape(delivery.worker)} wants to use your ${escape(delivery.name)} sign-in for the account ${escape(delivery.account)} (${escape(delivery.identity)}), and act as that account at ${escape(delivery.name)}. Connect keeps it current, and takes it back if any of this changes.</p><p>${read}</p>${delivery.scopes.length === 0 ? "" : `<p>What it may do there: ${delivery.scopes.map((scope) => `<code>${escape(scope)}</code>`).join(", ")}.</p>`}<p>Allow it only if you use ${escape(delivery.worker)} for ${escape(delivery.name)}.</p>${traced}<form method="post" action="${escape(action.href)}"><p class="actions"><button class="button" type="submit">Allow ${escape(delivery.worker)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
   );
 };
 
