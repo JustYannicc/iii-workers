@@ -3,39 +3,51 @@ import { SecretRef } from "iii-effect";
 
 import { TimeZone, hostTimeZone } from "./time-zone.ts";
 
-export const HttpUrl = Schema.String.check(
-  Schema.makeFilter(
-    (value: string) => {
-      try {
-        const url = new URL(value);
-        return (
-          (url.protocol === "https:" || url.protocol === "http:") &&
-          !url.username &&
-          !url.password &&
-          !url.hash &&
-          !url.search
-        );
-      } catch {
-        return false;
-      }
-    },
-    { expected: "an HTTP(S) URL without credentials, a query or fragment" }
-  )
-);
+// Put help on the string before checking it so it survives in the nested JSON Schema.
+export const httpAddress = (title: string, description: string) =>
+  Schema.String.annotate({ title, description }).check(
+    Schema.makeFilter(
+      (value: string) => {
+        try {
+          const url = new URL(value);
+          return (
+            (url.protocol === "https:" || url.protocol === "http:") &&
+            !url.username &&
+            !url.password &&
+            !url.hash &&
+            !url.search
+          );
+        } catch {
+          return false;
+        }
+      },
+      { expected: "an HTTP(S) URL without credentials, a query or fragment" }
+    )
+  );
 
-export const HttpOrigin = HttpUrl.check(
-  Schema.makeFilter((value: string) => URL.parse(value)?.pathname === "/", {
+export const originOnly = Schema.makeFilter(
+  (value: string) => URL.parse(value)?.pathname === "/",
+  {
     expected: "an HTTP(S) origin",
-  })
+  }
 );
+export const HttpOrigin = httpAddress(
+  "Origin",
+  "Use an address without a path."
+).check(originOnly);
 
 export const HistorySource = Schema.Struct({
-  url: HttpUrl.annotate({
-    description: "Base address of the CPA Manager Plus panel API.",
-  }),
-  adminKey: SecretRef.check(
+  url: httpAddress(
+    "History address",
+    "Enter the address of the Manager Plus API that holds request history."
+  ),
+  adminKey: SecretRef.annotate({
+    title: "History access key",
+    description:
+      "Choose the Manager Plus credential for reading usage history.",
+  }).check(
     Schema.isPattern(/^secret:\/\//u, { expected: "a secret://NAME reference" })
-  ).annotate({ description: "The CPA Manager Plus admin key, by reference." }),
+  ),
 });
 
 export const historyDefaults = {
@@ -51,8 +63,9 @@ export const historySettings = {
     Schema.isBetween({ minimum: 0, maximum: 400 })
   )
     .annotate({
+      title: "Late usage lookback (days)",
       description:
-        "Complete calendar days checked for backdated usage during a history sync, at most once a day. Zero disables the check.",
+        "Check this many completed days for late requests at most once a day or set zero to skip the check.",
     })
     .pipe(
       Schema.withDecodingDefaultKey(
@@ -63,8 +76,9 @@ export const historySettings = {
     Schema.isBetween({ minimum: 2, maximum: 120 })
   )
     .annotate({
+      title: "Request limit per history check",
       description:
-        "Maximum Manager Plus requests made by one reconciliation run. The next run resumes its saved day.",
+        "The next check resumes from the saved day if it reaches this many requests.",
     })
     .pipe(
       Schema.withDecodingDefaultKey(
@@ -72,14 +86,17 @@ export const historySettings = {
       )
     ),
   timeZone: TimeZone.annotate({
+    title: "Reporting time zone",
     description:
-      "IANA time zone for usage days, forecasts and the Models page. Defaults to the host's time zone.",
+      "Choose the time zone that sets day boundaries for usage and forecasts, such as UTC.",
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(hostTimeZone))),
   historyPagePauseMs: Schema.Int.check(
     Schema.isBetween({ minimum: 0, maximum: 60_000 })
   )
     .annotate({
-      description: "Milliseconds to pause between Manager Plus history pages.",
+      title: "Pause between history pages (milliseconds)",
+      description:
+        "A longer pause reduces how often the gateway requests another page from Manager Plus.",
     })
     .pipe(
       Schema.withDecodingDefaultKey(
@@ -90,7 +107,8 @@ export const historySettings = {
     Schema.isBetween({ minimum: 1, maximum: 3650 })
   )
     .annotate({
-      description: "Days of request history to retain in the gateway's file.",
+      title: "Usage history retention (days)",
+      description: "The gateway removes older requests from its local history.",
     })
     .pipe(
       Schema.withDecodingDefaultKey(
@@ -99,8 +117,9 @@ export const historySettings = {
     ),
   historyStaleMinutes: Schema.Int.check(Schema.isGreaterThan(0))
     .annotate({
+      title: "History refresh interval (minutes)",
       description:
-        "Minutes after a history sync completes before the gateway starts another.",
+        "After an import finishes, the gateway waits this long before fetching new usage.",
     })
     .pipe(
       Schema.withDecodingDefaultKey(

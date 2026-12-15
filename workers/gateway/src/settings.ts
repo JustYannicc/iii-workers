@@ -7,58 +7,70 @@ import { BalanceSettings } from "./balance-settings.ts";
 import { capacitySettings } from "./capacity-settings.ts";
 import {
   HistorySource,
-  HttpOrigin,
-  HttpUrl,
+  httpAddress,
+  originOnly,
   historySettings,
 } from "./usage/history-settings.ts";
 
 const InstanceSettings = Schema.Struct({
-  history: Schema.optionalKey(HistorySource),
+  history: Schema.optionalKey(
+    HistorySource.annotate({
+      title: "Usage history",
+      description:
+        "Configure CPA Manager Plus to import earlier requests from this proxy.",
+    })
+  ),
   labels: Schema.Record(Schema.String, Schema.NonEmptyString)
     .annotate({
+      title: "Account names",
       description:
-        "Names for accounts, by the index gateway::accounts::list reports, such as claude-work. An account without one is called <kind>-<first 6 of index>.",
+        "Give an account a name by its index or leave it unnamed to show the provider and part of the index.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
   managementKey: SecretRef.annotate({
+    title: "Management key",
     description:
-      "The management key, by reference (secret://NAME): the proxy's remote-management key, or the admin key of a management front that forwards /v0/management/ with its own copy, such as CPA Manager Plus.",
+      "Choose the credential the gateway uses to read and manage this proxy.",
   }),
   name: Schema.NonEmptyString.annotate({
+    title: "Instance name",
     description:
-      "What the instance is called in calls, events and errors. Callers name it; which proxy it is stays here.",
+      "This name identifies the proxy in requests, events and errors.",
   }),
   trafficUrl: Schema.optionalKey(
-    HttpOrigin.annotate({
-      description:
-        "The proxy's traffic origin, as allowed by GATEWAY_INSTANCES. Defaults to the origin of url.",
-    })
+    httpAddress(
+      "Traffic address",
+      "Omit this setting to send model traffic to the management address without its path."
+    ).check(originOnly)
   ),
-  url: HttpUrl.annotate({
-    description:
-      "Where its management API is: the proxy's own address, or the management front's. /v0/management/ is added.",
-  }),
+  url: httpAddress(
+    "Management address",
+    "The gateway reads account details from this proxy or management panel."
+  ),
 });
 export type Instance = typeof InstanceSettings.Type;
 
 const GatewaySettings = Schema.Struct({
   ...historySettings,
   balance: BalanceSettings.annotate({
+    title: "Suggested traffic shares",
     description:
-      "The rule and settings for working out proposed shares across each vendor's accounts.",
+      "Choose how the gateway estimates each account’s share of new conversations.",
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
   instances: Schema.Array(InstanceSettings)
     .annotate({
+      title: "Proxy instances",
       description:
-        "The instances, the first one the default. Origins and secret names must be allowed by GATEWAY_INSTANCES.",
+        "Add proxies and their key names in the server definition, with the default proxy first.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   connectSeconds: Schema.Int.check(
     Schema.isBetween({ maximum: 120, minimum: 1 })
   )
     .annotate({
+      title: "Proxy connection timeout (seconds)",
       description:
-        "How long the front door waits for the proxy to accept a connection.",
+        "The gateway stops trying to connect to the proxy after this long.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
   listen: Schema.String.check(
@@ -67,29 +79,36 @@ const GatewaySettings = Schema.Struct({
     })
   )
     .annotate({
+      title: "Listening address and port",
       description:
-        "Where the front door listens, host:port. Loopback keeps it to this machine; bind another address to reach it from elsewhere. Empty turns the front door off.",
+        "Use a loopback address to accept requests only from this machine.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed("127.0.0.1:8317"))),
   streamIdleSeconds: Schema.Int.check(
     Schema.isBetween({ maximum: 3600, minimum: 1 })
   )
     .annotate({
+      title: "Stream inactivity timeout (seconds)",
       description:
-        "How long an answer may be silent before the front door cuts it.",
+        "The gateway closes a stream if no data arrives for this long.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(120))),
   streamTotalMinutes: Schema.Int.check(
     Schema.isBetween({ maximum: 240, minimum: 1 })
   )
-    .annotate({ description: "The longest one answer may stream." })
+    .annotate({
+      title: "Maximum stream duration (minutes)",
+      description:
+        "The gateway closes a stream after this long even if data is still arriving.",
+    })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(25))),
   requestSeconds: Schema.Finite.check(
     Schema.isBetween({ maximum: 120, minimum: 1 })
   )
     .annotate({
+      title: "Management request timeout (seconds)",
       description:
-        "How long one request to an instance may take before the read fails as unreachable.",
+        "The gateway reports the proxy as unreachable if a request takes longer than this.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(15))),
   ...capacitySettings,
@@ -112,7 +131,73 @@ const ignoreLegacyPricesUrl = (value: typeof StoredSettings.Type) =>
 
 export const settings = defineSettings({
   description:
-    "The CLIProxyAPI instances gateway reads and relays to, where its front door listens, the limits on both, and the proposed shares of new conversations across accounts.",
+    "See which proxies handle model requests and choose how to track usage across accounts.",
+  requiredForUse: ["instances"],
+  readOnlyFields: ["instances"],
+  itemTitles: { instances: "name" },
+  emptyWarnings: {
+    listen:
+      "Clearing this address stops the gateway. Coding agents that use it will lose access to their models.",
+  },
+  sections: [
+    { title: "Proxies", fields: ["instances", "listen"] },
+    {
+      title: "Usage history",
+      fields: [
+        "timeZone",
+        "historyRetentionDays",
+        "historyStaleMinutes",
+        "historyPagePauseMs",
+        "historyReconcileDays",
+        "historyReconcileRequests",
+      ],
+    },
+    {
+      title: "Capacity forecast",
+      fields: ["capacitySampleMinutes", "capacityPaceHours", "balance"],
+    },
+    {
+      title: "Limits and timeouts",
+      fields: [
+        "connectSeconds",
+        "requestSeconds",
+        "streamIdleSeconds",
+        "streamTotalMinutes",
+      ],
+    },
+  ],
+  operator: [
+    {
+      env: "GATEWAY_INSTANCES",
+      title: "Allowed destinations and keys",
+      description:
+        "The server decides which proxies may receive requests and keys.",
+    },
+    {
+      env: "GATEWAY_BALANCE_RULES",
+      title: "Additional balancing rules",
+      description:
+        "The host controls which extra functions may calculate traffic shares.",
+    },
+    {
+      env: "GATEWAY_HISTORY_ID_KEY",
+      title: "Usage history key",
+      description:
+        "The host keeps a stable key for identifying requests without storing their original identifiers.",
+    },
+    {
+      env: "GATEWAY_DATA_DIR",
+      title: "Custom history folder",
+      description:
+        "The host can choose a different folder for the local usage database.",
+    },
+    {
+      env: "GATEWAY_PRICES_URL",
+      title: "Custom price catalog",
+      description:
+        "The host chooses where the gateway may download model prices.",
+    },
+  ],
   schema: StoredSettings.pipe(
     Schema.decodeTo(Schema.toType(GatewaySettings), {
       decode: SchemaGetter.transformEffect(ignoreLegacyPricesUrl),

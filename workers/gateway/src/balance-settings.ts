@@ -23,38 +23,44 @@ export const RuleSettings = Schema.Struct({
     Schema.isBetween({ maximum: 86_400, minimum: 1 })
   )
     .annotate({
+      title: "Minimum time until reset (seconds)",
       description:
-        "The least the time to a reset counts as. Higher makes the last minutes before a reset less extreme.",
+        "A larger minimum keeps suggested shares steadier just before a limit resets.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
   pins: Schema.Record(Schema.String, Pin)
     .annotate({
+      title: "Fixed account shares (%)",
       description:
-        "Per account, by the index gateway::accounts::list reports: a fixed share in percent, or skip",
+        "Enter a percentage by account index or choose skip to exclude that account.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
   planSize: Schema.Boolean.annotate({
+    title: "Weight shares by plan size",
     description:
-      "On: what is left is multiplied by the plan's size (20 for a Max 20x plan, else 1), so a large plan gets a larger share",
+      "Give larger plans a higher share based on their remaining capacity.",
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   reservePercent: Schema.Finite.check(
     Schema.isBetween({ maximum: 100, minimum: 0 })
   )
     .annotate({
+      title: "Minimum remaining capacity (%)",
       description:
-        "An account with less than this percent left gets no share. 0 uses each account up.",
+        "Accounts below this threshold get no suggested traffic unless they have a fixed share.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
   unknown: Schema.Literals(["even", "average"])
     .annotate({
+      title: "Missing usage readings",
       description:
-        "What an account without a valid reading does: even shares its whole vendor evenly; average gives only that account the average share",
+        "Choose even to split the provider’s traffic equally or average to give only the missing account an average share.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed("even" as const))),
   window: Schema.Literals(["long", "short"])
     .annotate({
+      title: "Usage limit window",
       description:
-        "Which limit feeds the rule: long is the longest window an account reports (the week), short the shortest",
+        "Choose long to use the longest reported limit period or short to use the shortest.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed("long" as const))),
 });
@@ -64,19 +70,23 @@ export const BalanceSettings = Schema.Struct({
   ...RuleSettings.fields,
   mode: Schema.Record(Schema.String, Mode)
     .annotate({
-      description: "Set each vendor to off or watch. The default is watch.",
+      title: "Tracking by provider",
+      description:
+        "Use watch to calculate suggested shares or off to skip a provider, with watch as the default.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
   rule: Schema.NonEmptyString.annotate({
+    title: "Balancing function",
     description:
-      "The function that works the shares out, with gateway::balance::shares's input and output. Other function ids must be listed in GATEWAY_BALANCE_RULES.",
+      "Choose the built-in calculation or a replacement approved by the host.",
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(SHARES_ID))),
   staleMinutes: Schema.Int.check(
     Schema.isBetween({ maximum: 1440, minimum: 1 })
   )
     .annotate({
+      title: "Refresh suggested shares after (minutes)",
       description:
-        "When a request arrives and the shares are older than this, they are worked out again (without holding up the request)",
+        "The next request triggers a background calculation once the shares are this old.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
 });
