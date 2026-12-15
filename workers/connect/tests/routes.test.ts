@@ -194,6 +194,21 @@ test("a stock worker's secret holds the account's current token, renewed before 
   assert.equal(world.secrets.get("CHAT_TOKEN"), second.value.token);
 });
 
+test("the allow page lets its own form carry its Origin, and sends nothing of its address to another site", async () => {
+  const world = makeWorld(ALLOWED);
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* page() {
+      yield* connect(provider, "main", chat);
+      return yield* ask();
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  // Under no-referrer a browser sends "Origin: null" with the form's POST, which the allow refuses.
+  assert.equal(exit.value.headers?.["referrer-policy"], "same-origin");
+});
+
 test("the allow is a POST with a one-time token for what was shown: not a link, not a replay, not a forged header", async () => {
   const world = makeWorld(ALLOWED);
   const { close, run } = open(world);

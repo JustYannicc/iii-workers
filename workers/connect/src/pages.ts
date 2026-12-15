@@ -128,7 +128,9 @@ const HEADERS = {
   "content-security-policy":
     "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'",
   "content-type": "text/html; charset=utf-8",
-  "referrer-policy": "no-referrer",
+  // Nothing of a page's address goes to another site; its own forms still carry their Origin,
+  // which a browser sends as "null" under no-referrer, and the allow page checks it.
+  "referrer-policy": "same-origin",
   "x-content-type-options": "nosniff",
 };
 
