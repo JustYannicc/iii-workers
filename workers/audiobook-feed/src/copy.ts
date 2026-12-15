@@ -11,6 +11,7 @@ import type { IIIWorker } from "iii-effect";
 
 import { CopyFailed } from "./contracts.ts";
 import type { Book, BookMarketplace, Entry } from "./contracts.ts";
+import { saidOf } from "./copy-said.ts";
 import { bookFeedUrl } from "./routes.ts";
 import { settings } from "./settings.ts";
 import { entry, save } from "./store.ts";
@@ -55,11 +56,12 @@ export const copy = (
       downloadBook,
       where === undefined ? asked : { ...asked, marketplace: where }
     ).pipe(
-      // Any failure is recorded on the book with its reason, so the book shows failed and why,
-      // stops taking a place among the copies under way, and a sync an hour later tries it again: what
-      // the audible worker answers with (Audible refusing, a sign-in that needs the person,
-      // connect away) as CopyFailed, and the call itself failing (the audible worker not
-      // running) passed on as it is, which would otherwise leave the book copying with no reason.
+      // Any failure is recorded on the book with the feed's own sentence for it (src/copy-said.ts),
+      // never words of Audible's or an address, so the book shows failed and why, stops taking a
+      // place among the copies under way, and a sync an hour later tries it again: what the
+      // audible worker answers with (Audible refusing, a sign-in that needs the person, connect
+      // away) as CopyFailed, and the call itself failing (the audible worker not running) passed
+      // on as it is, which would otherwise leave the book copying with no reason.
       Effect.catch(
         (
           error
@@ -71,10 +73,7 @@ export const copy = (
           save(
             placed({
               asin,
-              reason:
-                error instanceof CallFailed
-                  ? `the audible worker did not answer: ${error.message}`
-                  : error.message,
+              reason: saidOf(error),
               status: "failed",
               title: known?.title ?? asin,
               tried_at: now(),
@@ -84,7 +83,7 @@ export const copy = (
               Effect.fail(
                 error instanceof CallFailed
                   ? error
-                  : new CopyFailed({ asin, reason: error.message })
+                  : new CopyFailed({ asin, reason: saidOf(error) })
               )
             )
           )

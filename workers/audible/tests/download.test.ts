@@ -12,6 +12,8 @@ import { afterAll, test } from "vitest";
 
 import { encryptInPlace } from "../src/aaxc.ts";
 import { DownloadFailed, downloadBook } from "../src/contracts.ts";
+import { SAID } from "../src/copy-failures.ts";
+import type { Said } from "../src/copy-failures.ts";
 import { sealVoucher } from "../src/voucher.ts";
 import type { Sent } from "./fixtures.ts";
 import { product, standIn } from "./fixtures.ts";
@@ -86,8 +88,30 @@ const audible =
 
 const worker = (
   answer: ReturnType<typeof audible>,
-  device: typeof DEVICE | null | "not_owner" = DEVICE
-) => standIn(answer, storageAndDevice(server.url, objects, device));
+  device: typeof DEVICE | null | "not_owner" = DEVICE,
+  options: { readonly storage?: string; readonly maxDownloadMb?: number } = {}
+) =>
+  standIn(
+    answer,
+    storageAndDevice(options.storage ?? server.url, objects, device),
+    options.maxDownloadMb === undefined
+      ? {}
+      : { maxDownloadMb: options.maxDownloadMb }
+  );
+
+/** The copy failed with exactly this case's fixed sentence and reason. */
+const failedWith = (
+  result: { readonly _tag: string; readonly failure?: unknown },
+  said: Said
+) => {
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof DownloadFailed,
+    String(result.failure)
+  );
+  assert.equal(result.failure.message, SAID[said][1]);
+  assert.equal(result.failure.reason, SAID[said][0]);
+  return result.failure;
+};
 
 test("a book becomes a decrypted M4B in storage with its cover and chapters", async () => {
   objects.clear();
@@ -155,24 +179,30 @@ test("a copy whose audio was deleted since is made again, not answered from its 
   assert.ok(objects.has(`media/audible/work/us/${ASIN}/book.m4b`));
 });
 
-test("a licence Audible denies fails with not_licensed and its reason", async () => {
+test("a licence Audible denies fails with not_licensed, its known reason codes and none of its words", async () => {
   objects.clear();
   const { run } = worker(
     audible(() =>
       licence({
         license_denial_reasons: [
-          { message: "CustomerThrottled", rejectionReason: "Throttled" },
+          {
+            message:
+              "Your request was throttled, see https://help.example.com/throttle?id=42 for more.",
+            rejectionReason: "CustomerThrottled",
+          },
+          { message: "Something new.", rejectionReason: "SomethingNew" },
         ],
         status_code: "Denied",
       })
     )
   );
   const result = await run(call(downloadBook, { asin: ASIN, fresh: true }));
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof DownloadFailed
+  const failure = failedWith(result, "denied");
+  assert.deepEqual(failure.denied, ["CustomerThrottled", "other"]);
+  assert.doesNotMatch(
+    JSON.stringify(failure),
+    /throttled|https|help\.example|Something/u
   );
-  assert.equal(result.failure.reason, "not_licensed");
-  assert.match(result.failure.message, /CustomerThrottled/u);
 });
 
 test("a failed copy is remembered: asking again answers the failure without asking Audible", async () => {
@@ -192,8 +222,7 @@ test("a Widevine-only title fails with not_licensed, saying why", async () => {
   assert.ok(
     result._tag === "Failure" && result.failure instanceof DownloadFailed
   );
-  assert.equal(result.failure.reason, "not_licensed");
-  assert.match(result.failure.message, /Widevine/u);
+  failedWith(result, "unopenableFormat");
 });
 
 test("without connect's device facts the copy fails with no_device and stores nothing", async () => {
@@ -203,7 +232,7 @@ test("without connect's device facts the copy fails with no_device and stores no
   assert.ok(
     result._tag === "Failure" && result.failure instanceof DownloadFailed
   );
-  assert.equal(result.failure.reason, "no_device");
+  failedWith(result, "deviceUnanswered");
   assert.equal(objects.size, 0);
 });
 
@@ -214,8 +243,8 @@ test("connect refusing the device facts fails the copy with no_device and its re
   assert.ok(
     result._tag === "Failure" && result.failure instanceof DownloadFailed
   );
-  assert.equal(result.failure.reason, "no_device");
-  assert.match(result.failure.message, /Only the worker that registered/u);
+  failedWith(result, "deviceNotGiven");
+  assert.doesNotMatch(result.failure.message, /Only the worker/u);
   assert.equal(objects.size, 0);
 });
 
@@ -230,8 +259,114 @@ test("a book not in the library fails with not_owned", async () => {
   assert.ok(
     result._tag === "Failure" && result.failure instanceof DownloadFailed
   );
-  assert.equal(result.failure.reason, "not_owned");
+  failedWith(result, "notOwned");
 });
+
+/** A licence whose download address is given here. */
+const at = (offline: string | null) =>
+  audible(() =>
+    licence({ content_metadata: { content_url: { offline_url: offline } } })
+  );
+
+const SIGNED = "sig=SIGNEDSECRET";
+
+const cases: readonly {
+  readonly name: string;
+  readonly said: Said;
+  readonly answer: ReturnType<typeof audible>;
+  readonly options?: Parameters<typeof worker>[2];
+  readonly publicOnly?: true;
+}[] = [
+  {
+    answer: at(`::not an address?${SIGNED}`),
+    name: "a malformed signed download address",
+    said: "addressUnreadable",
+  },
+  {
+    answer: at(`ftp://cdn.example.com/book.aaxc?${SIGNED}`),
+    name: "a download address that is not HTTPS",
+    said: "notHttps",
+  },
+  {
+    answer: at(`https://127.0.0.1:1/book.aaxc?${SIGNED}`),
+    name: "a download address on this machine",
+    publicOnly: true,
+    said: "notPublic",
+  },
+  {
+    answer: at(`http://127.0.0.1:1/book.aaxc?${SIGNED}`),
+    name: "a download server that does not answer",
+    said: "noAnswer",
+  },
+  {
+    answer: at(`${server.url}/cdn/missing.aaxc?${SIGNED}`),
+    name: "a download server that refuses",
+    said: "refused",
+  },
+  {
+    answer: audible(),
+    name: "a book over maxDownloadMb",
+    options: { maxDownloadMb: 0 },
+    said: "tooLarge",
+  },
+  { answer: at(null), name: "a licence without an address", said: "noAddress" },
+  {
+    answer: audible(() => licence({ license_response: "" })),
+    name: "a licence without a voucher",
+    said: "noVoucher",
+  },
+  {
+    answer: audible(() => licence({ license_response: "AAAA" })),
+    name: "a voucher that is not whole blocks",
+    said: "voucherUnreadable",
+  },
+  {
+    answer: audible(() =>
+      licence({
+        license_response: sealVoucher(
+          { ...DEVICE, device_serial_number: "ANOTHER" },
+          ASIN,
+          KEY,
+          IV
+        ),
+      })
+    ),
+    name: "a voucher sealed for another device",
+    said: "wrongDevice",
+  },
+  {
+    answer: at(`${server.url}/cover.jpg`),
+    name: "a file that is not AAXC",
+    said: "notAaxc",
+  },
+  {
+    answer: audible(),
+    name: "storage that cannot be reached",
+    options: { storage: "http://127.0.0.1:1" },
+    said: "notStored",
+  },
+];
+
+for (const each of cases) {
+  test(`${each.name} fails with its fixed sentence, naming no address`, async ({
+    onTestFinished,
+  }) => {
+    objects.clear();
+    if (each.publicOnly === true) {
+      process.env.AUDIBLE_ALLOW_PRIVATE_CONTENT = "0";
+      onTestFinished(() => {
+        process.env.AUDIBLE_ALLOW_PRIVATE_CONTENT = "1";
+      });
+    }
+    const { run } = worker(each.answer, DEVICE, each.options);
+    const result = await run(call(downloadBook, { asin: ASIN, fresh: true }));
+    const failure = failedWith(result, each.said);
+    assert.doesNotMatch(
+      JSON.stringify(failure),
+      /SIGNEDSECRET|127\.0\.0\.1|example\.com/u
+    );
+  });
+}
 
 test("a copy that takes longer than the wait answers working, and the same call again joins it", async () => {
   objects.clear();

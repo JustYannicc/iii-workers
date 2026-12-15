@@ -46,11 +46,34 @@ export const DownloadReason = Schema.Literals([
   "failed",
 ]);
 
-/** Why a book could not be copied. Callers branch on `reason`. */
+/**
+ * Why Audible refused a licence, as its `rejectionReason` says, when it is one the community
+ * clients have seen (mkb79/Audible, Libation); any other is `other`. Audible's own words are never
+ * passed on.
+ */
+export const LicenceDenial = Schema.Literals([
+  "ContentEligibility",
+  "RequesterEligibility",
+  "GenericError",
+  "CustomerThrottled",
+  "other",
+]);
+export type LicenceDenial = typeof LicenceDenial.Type;
+
+/**
+ * Why a book could not be copied. Callers branch on `reason`; `message` is one fixed sentence per
+ * case, never an address, a server's words or Audible's.
+ */
 export class DownloadFailed extends Schema.TaggedError<DownloadFailed>()(
   "DownloadFailed",
   {
     asin: Schema.String,
+    denied: Schema.optionalKey(
+      Schema.Array(LicenceDenial).annotate({
+        description:
+          "For not_licensed when Audible refused the licence: its reasons, such as CustomerThrottled (wait a day or two) or RequesterEligibility; other for one not known here.",
+      })
+    ),
     message: Schema.String,
     reason: DownloadReason,
   }

@@ -7,8 +7,8 @@ import { accountDevice } from "connect/contracts";
 import { Effect } from "effect";
 import { call } from "iii-effect";
 
-import { DownloadFailed } from "./contracts.ts";
-import { service } from "./service.ts";
+import { failed } from "./copy-failures.ts";
+import { note, service } from "./service.ts";
 import type { Device } from "./voucher.ts";
 
 export const deviceOf = (asin: string, account: string | undefined) =>
@@ -17,15 +17,13 @@ export const deviceOf = (asin: string, account: string | undefined) =>
     service: service.id,
   }).pipe(
     Effect.map((device): Device => device),
-    Effect.mapError(
-      (failure) =>
-        new DownloadFailed({
-          asin,
-          message:
-            failure._tag === "CallFailed"
-              ? `connect did not answer with the account's device registration: ${failure.message}`
-              : `connect did not give the account's device registration: ${failure.message}`,
-          reason: "no_device",
-        })
+    // Connect's own words stay out: its failure's tag goes on the wide event, the caller gets a
+    // fixed sentence.
+    Effect.tapError((refused) => note({ device_refused: refused._tag })),
+    Effect.mapError((refused) =>
+      failed(
+        asin,
+        refused._tag === "CallFailed" ? "deviceUnanswered" : "deviceNotGiven"
+      )
     )
   );

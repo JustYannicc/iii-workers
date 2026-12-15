@@ -12,9 +12,25 @@ import { createCipheriv, createDecipheriv } from "node:crypto";
 import { open } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 
+/** Where reading a file as AAXC stopped: a code that holds nothing of the file's own bytes. */
+export type NotAaxcCode =
+  | "short_read"
+  | "box_overflow"
+  | "entries_overflow"
+  | "samples_overflow"
+  | "samples_mismatch"
+  | "bad_key"
+  | "no_audio"
+  | "chunk_overflow";
+
 /** Why a file could not be read as AAXC. */
 export class NotAaxcError extends Error {
   override readonly name = "NotAaxcError";
+  readonly code: NotAaxcCode;
+  constructor(code: NotAaxcCode, message: string) {
+    super(message);
+    this.code = code;
+  }
 }
 
 interface Box {
@@ -32,7 +48,10 @@ const readAt = async (file: FileHandle, position: number, length: number) => {
   const buffer = Buffer.alloc(length);
   const { bytesRead } = await file.read(buffer, 0, length, position);
   if (bytesRead !== length) {
-    throw new NotAaxcError(`the file ends inside a box at byte ${position}`);
+    throw new NotAaxcError(
+      "short_read",
+      `the file ends inside a box at byte ${position}`
+    );
   }
   return buffer;
 };
@@ -55,7 +74,8 @@ const boxes = async (file: FileHandle, from: number, to: number) => {
     }
     if (size < body - at || at + size > to) {
       throw new NotAaxcError(
-        `the box ${JSON.stringify(type)} at byte ${at} does not fit`
+        "box_overflow",
+        `a box at byte ${at} does not fit`
       );
     }
     found.push({ body, end: at + size, start: at, type });
@@ -90,7 +110,8 @@ const readTable = async (
 ) => {
   if (from + count * width > box.end) {
     throw new NotAaxcError(
-      `the ${JSON.stringify(box.type)} box lists ${count} entries and has room for fewer`
+      "entries_overflow",
+      `a box at byte ${box.start} lists ${count} entries and has room for fewer`
     );
   }
   return await readAt(file, from, count * width);
@@ -128,6 +149,7 @@ const readTrack = async (
     const { size } = await file.stat();
     if (count * fixed > size) {
       throw new NotAaxcError(
+        "samples_overflow",
         `the sample table lists ${count} samples of ${fixed} bytes, more than the file holds`
       );
     }
@@ -202,6 +224,7 @@ const chunks = (track: Track) => {
   }
   if (sample !== track.sizes.length) {
     throw new NotAaxcError(
+      "samples_mismatch",
       `the sample table places ${sample} samples but lists ${track.sizes.length}`
     );
   }
@@ -233,14 +256,17 @@ const rewrite = async (
   iv: Buffer
 ) => {
   if (key.length !== 16 || iv.length !== 16) {
-    throw new NotAaxcError("a book's key and IV are 16 bytes each");
+    throw new NotAaxcError("bad_key", "a book's key and IV are 16 bytes each");
   }
   const file = await open(path, "r+");
   try {
     const all = await tracks(file);
     const audio = all.filter((track) => track.entryType === from);
     if (audio.length === 0) {
-      throw new NotAaxcError(`no track has a sample entry of type ${from}`);
+      throw new NotAaxcError(
+        "no_audio",
+        `no track has a sample entry of type ${from}`
+      );
     }
     const stats = await file.stat();
     let samples = 0;
@@ -253,6 +279,7 @@ const rewrite = async (
         // Checked before anything is allocated for it.
         if (offset + length > stats.size) {
           throw new NotAaxcError(
+            "chunk_overflow",
             `a chunk at byte ${offset} runs past the end of the file`
           );
         }

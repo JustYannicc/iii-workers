@@ -14,10 +14,10 @@ import { call, defineFunction } from "iii-effect";
 
 import { decryptInPlace, NotAaxcError } from "./aaxc.ts";
 import { RawProduct, toBook } from "./answers.ts";
-import { DownloadFailed } from "./contracts.ts";
 import type { Copy } from "./contracts.ts";
+import { denialsOf, drmNoted, failed } from "./copy-failures.ts";
 import { deviceOf } from "./device.ts";
-import { keysOf, recordCopy, StorageTroubleError, upload } from "./files.ts";
+import { keysOf, recordCopy, upload } from "./files.ts";
 import type { Place } from "./files.ts";
 import { LIBRARY_GROUPS } from "./library.ts";
 import { at, note, service } from "./service.ts";
@@ -79,12 +79,6 @@ const LICENCE_BODY = {
   tenant_id: "Audible",
 };
 
-const failed = (
-  asin: string,
-  reason: DownloadFailed["reason"],
-  message: string
-) => new DownloadFailed({ asin, message, reason });
-
 /**
  * A test or a proof against a stand-in on this machine sets AUDIBLE_ALLOW_PRIVATE_CONTENT=1; it
  * is the host's to set, not a caller's. Everywhere else a licence pointing at this host or a
@@ -92,11 +86,10 @@ const failed = (
  */
 const allowPrivate = () => process.env.AUDIBLE_ALLOW_PRIVATE_CONTENT === "1";
 
-/** A URL from an answer, or a failure saying what was wrong with it. */
+/** A URL from an answer, or a failure that names nothing of it. */
 const parsed = (asin: string, text: string, base?: URL) =>
   Effect.try({
-    catch: () =>
-      failed(asin, "failed", `${JSON.stringify(text)} is not an address`),
+    catch: () => failed(asin, "addressUnreadable"),
     try: () => new URL(text, base),
   });
 
@@ -116,17 +109,14 @@ const counter = (most: number) => {
   return { state, stream };
 };
 
+/** The limit as a person sets it, for the wide event. */
+const megabytes = (bytes: number) => Math.round(bytes / 1e6);
+
 /**
  * Fetch a file to disk, following redirects only to public HTTPS addresses, and refusing one
- * larger than `most` bytes, announced or not. `what` names it in failures.
+ * larger than `most` bytes, announced or not. Its failures name no address and no server's words.
  */
-const fetchTo = (
-  asin: string,
-  start: string,
-  path: string,
-  most: number,
-  what = "the book"
-) =>
+const fetchTo = (asin: string, start: string, path: string, most: number) =>
   Effect.gen(function* fetching() {
     let url = yield* parsed(asin, start);
     for (let hop = 0; hop < 6; hop += 1) {
@@ -134,19 +124,14 @@ const fetchTo = (
         url.protocol !== "https:" &&
         !(allowPrivate() && url.protocol === "http:")
       ) {
-        return yield* failed(
-          asin,
-          "failed",
-          `${what} is at ${url.protocol} and only HTTPS is fetched`
-        );
+        return yield* failed(asin, "notHttps");
       }
       yield* checkAddress(url, allowPrivate()).pipe(
-        Effect.mapError((refused) => failed(asin, "failed", refused.message))
+        Effect.mapError(() => failed(asin, "notPublic"))
       );
       const target = url;
       const response = yield* Effect.tryPromise({
-        catch: (error) =>
-          failed(asin, "failed", `${what} did not answer: ${String(error)}`),
+        catch: () => failed(asin, "noAnswer"),
         try: async () => await fetch(target, { redirect: "manual" }),
       });
       const next = response.headers.get("location");
@@ -160,33 +145,24 @@ const fetchTo = (
         continue;
       }
       if (!response.ok || response.body === null) {
-        return yield* failed(
-          asin,
-          "failed",
-          `${what} answered HTTP ${response.status}`
-        );
+        yield* note({ download_status: response.status });
+        return yield* failed(asin, "refused");
       }
       const length = Number(response.headers.get("content-length") ?? "0");
       if (length > most) {
-        return yield* failed(
-          asin,
-          "too_large",
-          `${what} is ${Math.round(length / 1e6)} MB, more than the ${Math.round(most / 1e6)} MB allowed (maxDownloadMb for a book)`
-        );
+        yield* note({
+          announced_mb: megabytes(length),
+          most_mb: megabytes(most),
+        });
+        return yield* failed(asin, "tooLarge");
       }
       const type = response.headers.get("content-type") ?? "";
       const { body } = response;
       // Counted inside the pipeline, so no chunk can pass before the file takes it.
       const count = counter(most);
       yield* Effect.tryPromise({
-        catch: (error) =>
-          count.state.seen > most
-            ? failed(
-                asin,
-                "too_large",
-                `${what} is larger than the ${Math.round(most / 1e6)} MB allowed (maxDownloadMb for a book)`
-              )
-            : failed(asin, "failed", `${what} broke off: ${String(error)}`),
+        catch: () =>
+          failed(asin, count.state.seen > most ? "tooLarge" : "brokeOff"),
         try: async () => {
           await pipeline(
             Readable.fromWeb(body),
@@ -197,11 +173,7 @@ const fetchTo = (
       });
       return { bytes: count.state.seen, type };
     }
-    return yield* failed(
-      asin,
-      "failed",
-      `${what} redirected more than five times`
-    );
+    return yield* failed(asin, "redirects");
   });
 
 /**
@@ -253,35 +225,25 @@ const fetchCover = (url: string | undefined, path: string) =>
 
 type LicenceAnswer = (typeof Licence.Type)["content_license"];
 
-/** What a licence lets this worker fetch: its DRM and the file's address, or why not. */
-const usableLicence = (asin: string, title: string, licence: LicenceAnswer) =>
+/**
+ * What a licence lets this worker fetch: its DRM and the file's address, or why not. A refusal
+ * keeps only Audible's reason codes known here (`denied`), never its message.
+ */
+const usableLicence = (asin: string, licence: LicenceAnswer) =>
   Effect.gen(function* usable() {
     if (licence.status_code !== "Granted") {
-      const why = (licence.license_denial_reasons ?? [])
-        .map((reason) => reason.message ?? reason.rejectionReason)
-        .filter(Boolean)
-        .join("; ");
-      return yield* failed(
-        asin,
-        "not_licensed",
-        `Audible did not grant a download of ${title}${why ? `: ${why}` : ""}`
-      );
+      const denied = denialsOf(licence.license_denial_reasons ?? []);
+      yield* note({ denied: denied.join(",") });
+      return yield* failed(asin, "denied", denied);
     }
     const drm = licence.drm_type ?? "";
     if (drm !== "Adrm" && drm !== "Mpeg") {
-      return yield* failed(
-        asin,
-        "not_licensed",
-        `Audible offers ${title} only as ${drm || "an unknown format"}, which this worker cannot open (Widevine-only titles need an Android registration)`
-      );
+      yield* note({ drm: drmNoted(drm) });
+      return yield* failed(asin, "unopenableFormat");
     }
     const offline = licence.content_metadata?.content_url?.offline_url;
     if (offline === undefined || offline === null || offline === "") {
-      return yield* failed(
-        asin,
-        "not_licensed",
-        "the licence carries no download address"
-      );
+      return yield* failed(asin, "noAddress");
     }
     return { drm, offline };
   });
@@ -294,20 +256,14 @@ const openLicence = (
 ) =>
   Effect.gen(function* open() {
     if (voucher === undefined || voucher === null || voucher === "") {
-      return yield* failed(
-        asin,
-        "not_licensed",
-        "the licence carries no voucher"
-      );
+      return yield* failed(asin, "noVoucher");
     }
     const device = yield* deviceOf(asin, account);
     return yield* Effect.try({
       catch: (error) =>
-        failed(
-          asin,
-          "unreadable",
-          error instanceof BadVoucherError ? error.message : String(error)
-        ),
+        error instanceof BadVoucherError && error.code === "wrong_device"
+          ? failed(asin, "wrongDevice")
+          : failed(asin, "voucherUnreadable"),
       try: () => openVoucher(device, asin, voucher),
     });
   });
@@ -353,14 +309,8 @@ export const copyBook = (
         .pipe(
           service.as(Schema.Struct({ item: RawProduct })),
           Effect.catchTag("ServiceRefused", (refused) =>
-            Effect.fail<DownloadFailed | typeof refused>(
-              refused.status === 404
-                ? failed(
-                    asin,
-                    "not_owned",
-                    `${asin} is not in this account's library in ${marketplace}`
-                  )
-                : refused
+            Effect.fail(
+              refused.status === 404 ? failed(asin, "notOwned") : refused
             )
           )
         );
@@ -377,7 +327,7 @@ export const copyBook = (
           service.as(Licence),
           Effect.map(({ content_license }) => content_license)
         );
-      const { drm, offline } = yield* usableLicence(asin, book.title, licence);
+      const { drm, offline } = yield* usableLicence(asin, licence);
       const opened =
         drm === "Adrm"
           ? yield* openLicence(asin, account, licence.license_response)
@@ -404,18 +354,19 @@ export const copyBook = (
       const plainMpeg = drm === "Mpeg";
       if (opened) {
         yield* onStage("decrypt");
+        // Where decryption stopped goes on the wide event, as a code: never the file's bytes.
         yield* Effect.tryPromise({
           catch: (error) =>
-            failed(
-              asin,
-              "unreadable",
-              error instanceof NotAaxcError
-                ? `not an AAXC file: ${error.message}`
-                : String(error)
-            ),
+            error instanceof NotAaxcError ? error.code : "other",
           try: async () =>
             await decryptInPlace(audioPath, opened.key, opened.iv),
-        });
+        }).pipe(
+          Effect.catch((error) =>
+            note({ aaxc: error }).pipe(
+              Effect.andThen(Effect.fail(failed(asin, "notAaxc")))
+            )
+          )
+        );
       }
 
       yield* onStage("store");
@@ -429,20 +380,10 @@ export const copyBook = (
           fetchCover(book.cover_url, coverPath),
         ],
         { concurrency: 2 }
-      ).pipe(
-        Effect.mapError((error) =>
-          failed(
-            asin,
-            error instanceof StorageTroubleError || error._tag === "CallFailed"
-              ? "unavailable"
-              : "failed",
-            error.message
-          )
-        )
-      );
+      ).pipe(Effect.mapError(() => failed(asin, "notStored")));
       if (hasCover) {
         yield* upload(bucket, keys.cover, coverPath, "image/jpeg").pipe(
-          Effect.mapError((error) => failed(asin, "unavailable", error.message))
+          Effect.mapError(() => failed(asin, "coverNotStored"))
         );
       }
       const { chapters, runtime_ms } = chaptersOf(licence);
@@ -462,13 +403,7 @@ export const copyBook = (
           : {}),
       };
       yield* recordCopy(bucket, prefix, place, copy).pipe(
-        Effect.mapError((error) =>
-          failed(
-            asin,
-            "unavailable",
-            `storage did not take the copy's description: ${error.message}`
-          )
-        )
+        Effect.mapError(() => failed(asin, "descriptionNotStored"))
       );
       yield* note({ bytes, chapters: chapters.length, drm });
       return copy;

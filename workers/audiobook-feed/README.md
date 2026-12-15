@@ -71,7 +71,7 @@ Every setting changes while the worker runs, with `configuration::set` on the en
 | Function | Input | Returns |
 | --- | --- | --- |
 | `audiobook-feed::books::list` | `{}` | `books`: each with `status` (`copying`, `ready`, `failed`, `skipped`), `feed` when ready, `reason` when failed; `library_feed` |
-| `audiobook-feed::books::add` | `{ asin, account?, marketplace?, wait_seconds? }`; `marketplace` is the book's own, from its library item, kept with the book (us unless given) | The book's record; fails with `CopyFailed` and Audible's reason |
+| `audiobook-feed::books::add` | `{ asin, account?, marketplace?, wait_seconds? }`; `marketplace` is the book's own, from its library item, kept with the book (us unless given) | The book's record; fails with `CopyFailed` and the feed's own sentence for why |
 | `audiobook-feed::books::remove` | `{ asin, delete_files? }` | The record, now `skipped`: the sync never copies it again; `add` brings it back |
 | `audiobook-feed::books::import` | `{ asin, title, files: [{ bucket, key, title?, duration_ms? }], authors?, narrators?, summary?, cover?, chapters? }` | The record, `ready`; fails with `MissingFile` for a file storage does not have |
 | `audiobook-feed::sync` | `{}` | `started`: books whose copy was started or looked at; `already`, `skipped` |
@@ -105,14 +105,14 @@ Listing, adding and syncing are open to agents: they only copy books the person 
 
 Each function call and each route request is one wide event, with the ASIN and the copy's state (`copy.asin`, `copy.status`), or the route and its status.
 
-A copy that fails, the audible worker not answering included, is recorded on its book as `failed` with its `reason`, and a sync an hour later tries it again. What repeats (the five-minute check, the copies each sync starts, the copy a new book starts) says a failure as a warning on its wide event once, when it first happens or its reason changes, and once more when it works again; never the same failure on every repeat, and never nothing.
+A copy that fails, the audible worker not answering included, is recorded on its book as `failed` with its `reason`, and a sync an hour later tries it again. The `reason` is the feed's own sentence for the kind of failure (`src/copy-said.ts`), with the audible worker's licence-refusal codes or a refusal's HTTP status where there is one, never the failure's text: a failure can carry Audible's words or an address, and a book's record outlives the call. What repeats (the five-minute check, the copies each sync starts, the copy a new book starts) says a failure as a warning on its wide event once, when it first happens or its reason changes, and once more when it works again; never the same failure on every repeat, and never nothing.
 
 ## Files
 
 | File | For |
 | --- | --- |
 | `src/contracts.ts` | The functions' contracts (`audiobook-feed/contracts`) |
-| `src/books.ts`, `src/copy.ts`, `src/said.ts` | The functions; a copy through `audible::book::download`; a repeating call's failure said once per change |
+| `src/books.ts`, `src/copy.ts`, `src/copy-said.ts`, `src/said.ts` | The functions; a copy through `audible::book::download`; the sentence a failed copy leaves on its book; a repeating call's failure said once per change |
 | `src/routes.ts`, `src/rss.ts` | The http routes; the feed's XML and chapters |
 | `src/access.ts` | Feed and file tokens, how a request presents one, and which addresses are private |
 | `src/store.ts`, `src/storage.ts` | The books' records and the tokens' hashes in `state`; the storage worker's functions |
