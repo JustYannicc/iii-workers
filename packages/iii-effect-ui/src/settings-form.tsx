@@ -34,6 +34,7 @@ import {
   objectValue,
   pointer,
   referenceState,
+  requiresReference,
   without,
   words,
 } from "./settings-fields.ts";
@@ -96,6 +97,14 @@ const Remove = ({ remove }: { readonly remove: () => void }) => (
   </Button>
 );
 
+const HostSetup = ({ worker }: { readonly worker: string }) => (
+  <SettingsRow
+    label="Set up on the host"
+    description="Ask the host operator to supply this entry with its credential reference."
+    control={<a href={connectionsLink(worker)}>Open Connections</a>}
+  />
+);
+
 const list = (field: Field) => {
   const { schema, value, path, change, errors } = field;
   const items = Array.isArray(value) ? value : [];
@@ -108,7 +117,7 @@ const list = (field: Field) => {
           <SettingsSection
             key={pointer(child)}
             action={
-              !isReference(item) && (
+              !requiresReference(item) && (
                 <Remove
                   remove={() => {
                     change(items.filter((_, i) => i !== index));
@@ -132,8 +141,8 @@ const list = (field: Field) => {
           </SettingsSection>
         );
       })}
-      {isReference(item) ? (
-        <a href={connectionsLink(field.worker)}>Manage in Connections</a>
+      {requiresReference(item) ? (
+        <HostSetup worker={field.worker} />
       ) : (
         <Button
           type="button"
@@ -202,7 +211,18 @@ const group = (field: Field) => {
         const set = (next: JsonValue) => {
           change({ ...stored, [key]: next });
         };
-        if (optional && !present && !isReference(child)) {
+        if (optional && !present) {
+          if (requiresReference(child)) {
+            return (
+              <SettingsSection
+                key={key}
+                title={label}
+                description={words(child.description)}
+              >
+                <HostSetup worker={field.worker} />
+              </SettingsSection>
+            );
+          }
           return (
             <SettingsRow
               key={key}
@@ -235,7 +255,7 @@ const group = (field: Field) => {
           change: set,
           errors,
         });
-        if ((map || optional) && !isReference(child)) {
+        if ((map || optional) && !requiresReference(child)) {
           return (
             <SettingsSection
               key={key}
@@ -254,8 +274,8 @@ const group = (field: Field) => {
         return <div key={key}>{content}</div>;
       })}
       {map &&
-        (isReference(node(schema.additionalProperties)) ? (
-          <a href={connectionsLink(field.worker)}>Manage in Connections</a>
+        (requiresReference(node(schema.additionalProperties)) ? (
+          <HostSetup worker={field.worker} />
         ) : (
           <NewKey field={field} />
         ))}
@@ -301,9 +321,7 @@ const editor = (field: Field): ReactNode => {
         label={label}
         description={referenceState(value)}
         meta={source}
-        control={
-          <a href={connectionsLink(field.worker)}>Manage in Connections</a>
-        }
+        control={<a href={connectionsLink(field.worker)}>Open Connections</a>}
       />
     );
   }
