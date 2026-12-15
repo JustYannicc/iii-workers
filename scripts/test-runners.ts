@@ -25,6 +25,7 @@ const VITEST_DEFAULT = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 const NODE_TEST = /node(?: --import \S+)* --test(?<globs>(?: "[^"]+")+)/gu;
 const GLOB = /"(?<glob>[^"]+)"/gu;
 const RUNS_SCRIPT = /\bpnpm (?:run )?(?<name>[\w:-]+)/gu;
+const HEAVY_SLOT = /\bscripts\/heavy-slot\.ts (?<name>[\w:-]+)/gu;
 const VITEST = new Set(["vitest", "@effect/vitest"]);
 
 const Manifest = Schema.fromJsonString(
@@ -45,15 +46,22 @@ export const scriptsOf = (folder: string): Readonly<Record<string, string>> => {
   );
 };
 
-/** The `test` script with every script of the package it runs by name. */
+/** The `test` script with every script of the package it runs by name, however deep. */
 export const testCommand = (folder: string): string => {
   const scripts = scriptsOf(folder);
-  const test = scripts.test ?? "";
-  const named = [...test.matchAll(RUNS_SCRIPT)].flatMap((match) => {
-    const name = match.groups?.name ?? "";
-    return name === "test" ? [] : [scripts[name] ?? ""];
-  });
-  return [test, ...named].join(" && ");
+  const expand = (name: string, seen: ReadonlySet<string>): string[] => {
+    const command = scripts[name] ?? "";
+    const next = new Set([...seen, name]);
+    const named = [
+      ...command.matchAll(RUNS_SCRIPT),
+      ...command.matchAll(HEAVY_SLOT),
+    ].flatMap((match) => {
+      const inner = match.groups?.name ?? "";
+      return next.has(inner) ? [] : expand(inner, next);
+    });
+    return [command, ...named];
+  };
+  return expand("test", new Set()).join(" && ");
 };
 
 export interface Runners {
