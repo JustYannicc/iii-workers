@@ -4,7 +4,7 @@
 // carry many more, which are dropped.
 import { Schema } from "effect";
 
-import { service } from "../service.ts";
+import { MARKETPLACES, service } from "../service.ts";
 
 export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 
@@ -21,6 +21,18 @@ export const optional = <S extends Schema.Top>(
   schema: S,
   description: string
 ) => Schema.optionalKey(schema.annotate({ description }));
+
+/** One of Audible's marketplaces, each its own store: us, uk, de, fr, ca, au, in, it, es, jp, br. */
+export const Marketplace = Schema.Literals(MARKETPLACES).annotate({
+  description:
+    "An Audible marketplace: us, uk, de, fr, ca, au, in, it, es, jp or br.",
+});
+
+/** The marketplace a call for one title or list asks: the title's own, us unless given. */
+export const marketplace = optional(
+  Marketplace,
+  "The marketplace to ask, us unless given. A title's own is on every library item, product and order: pass it on."
+);
 
 const Positive = Schema.Int.check(
   Schema.isBetween({ maximum: 50, minimum: 1 })

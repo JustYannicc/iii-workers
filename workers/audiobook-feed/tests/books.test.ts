@@ -133,6 +133,7 @@ const worker = (state: World, options: Partial<typeof defaults> = {}) => {
                 authors: [],
                 finished: false,
                 kind: "owned" as const,
+                marketplace: "us" as const,
                 narrators: [],
                 series: [],
                 title: `Book ${asin}`,
@@ -337,7 +338,14 @@ test("with copy all, a sync starts at most parallelCopies books and the rest wai
 const delivered = { metadata: { __test_observer: NEW_BOOKS_OBSERVER } };
 
 const purchase = (asin: string, kind: "owned" | "plus") => ({
-  input: { account: "us", asin, authors: [], kind, title: `Book ${asin}` },
+  input: {
+    account: "us",
+    asin,
+    authors: [],
+    kind,
+    marketplace: "us" as const,
+    title: `Book ${asin}`,
+  },
 });
 
 test("a new book from Audible is copied at once, unless it is a Plus loan or copying is off", async () => {

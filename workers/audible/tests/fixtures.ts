@@ -18,6 +18,7 @@ export const defaults = {
   maxDownloadMb: 64,
   pageSize: 20,
   prefix: "audible/",
+  reachHours: 24,
   watchAccounts: [],
   waitSeconds: 20,
 };
@@ -35,8 +36,7 @@ export const fromSession = { metadata: { __harness_session: "s_1" } };
 export const standIn = (
   answer: Parameters<typeof withConnect>[1],
   extra: Layer.Layer<never, never, IIIWorker> = Layer.empty,
-  options: Partial<typeof defaults> = {},
-  site = "api.audible.de"
+  options: Partial<typeof defaults> = {}
 ) =>
   withConnect(
     Layer.mergeAll(functions, serve(gate.consume), extra).pipe(
@@ -44,7 +44,6 @@ export const standIn = (
     ),
     answer,
     {
-      account: { site },
       caller: { worker: "harness" },
       service: service.service,
     }

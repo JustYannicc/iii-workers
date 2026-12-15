@@ -7,7 +7,7 @@ const withDefault = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
 
 export const settings = defineSettings({
   description:
-    "How many items an audible list returns, where copies of books go, and how often the account is checked for new books and wishlist sales.",
+    "How many items an audible list returns, where copies of books go, how long the marketplaces an account reaches are remembered, and how often the account is checked for new books and wishlist sales.",
   schema: Schema.Struct({
     bucket: withDefault(
       Schema.NonEmptyString.annotate({
@@ -57,6 +57,15 @@ export const settings = defineSettings({
         description: "Where in the bucket copies go: <prefix><asin>/.",
       }),
       "audible/"
+    ),
+    reachHours: withDefault(
+      Schema.Int.check(Schema.isBetween({ maximum: 720, minimum: 1 })).annotate(
+        {
+          description:
+            "How long the marketplaces an account reaches are remembered before audible::library::list and the check ask each marketplace again, in hours.",
+        }
+      ),
+      24
     ),
     watchAccounts: withDefault(
       Schema.Array(Schema.String).annotate({

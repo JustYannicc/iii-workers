@@ -72,6 +72,7 @@ test("a credit buys the title the person approved, sending Audible's own flag as
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
     asin: ASIN,
+    marketplace: "us",
     order_id: "D01-0000000-0000000",
     paid: { credits: 1, with: "credit" },
     title: "The Quiet Harbour",
@@ -80,6 +81,22 @@ test("a credit buys the title the person approved, sending Audible's own flag as
     orders(sent).map((each) => ({ body: each.body, method: each.method })),
     [{ body: { asin: ASIN, audiblecreditapplied: "true" }, method: "POST" }]
   );
+});
+
+test("a title in another marketplace is bought at that marketplace's store", async () => {
+  const input = {
+    asin: ASIN,
+    marketplace: "uk" as const,
+    pay: BY_CREDIT,
+    title: TITLE,
+  };
+  allowing(input);
+  const { run, sent } = standIn(store());
+  const result = await run(buy(input));
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.marketplace, "uk");
+  assert.ok(sent.length > 0);
+  assert.ok(sent.every((each) => each.site === "api.audible.co.uk"));
 });
 
 test("paying by card sends the card flag and the approved price must be the lowest now", async () => {
@@ -215,7 +232,7 @@ test("what the person reads names the title, the account and the cost", async ()
   assert.ok(byCard._tag === "Success");
   assert.equal(
     byCard.success.summary,
-    `Buy "${TITLE}" on Audible, account personal, for 9.95 EUR on the card on the account`
+    `Buy "${TITLE}" on Audible (us), account personal, for 9.95 EUR on the card on the account`
   );
   const byCredit = await run(
     call(describeBuy, {
@@ -225,6 +242,6 @@ test("what the person reads names the title, the account and the cost", async ()
   assert.ok(byCredit._tag === "Success");
   assert.equal(
     byCredit.success.summary,
-    `Buy "${TITLE}" on Audible, the default account, for 1 credit`
+    `Buy "${TITLE}" on Audible (us), the default account, for 1 credit`
   );
 });

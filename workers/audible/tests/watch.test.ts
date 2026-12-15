@@ -37,7 +37,21 @@ interface Account {
   wishlist: Record<string, number>;
 }
 
-const audible = (state: Account) => (sent: Sent) => {
+/**
+ * Audible as connect reaches it: each account's state by the store it shops in (a request naming
+ * no site goes to api.audible.com), and every other store refusing the account, as a store it
+ * never shopped in does.
+ */
+const audibleIn =
+  (stores: Readonly<Record<string, Account>>) => (sent: Sent) => {
+    const state = stores[sent.site ?? "api.audible.com"];
+    if (state === undefined) {
+      return { body: { message: "Customer not found" }, status: 403 };
+    }
+    return audibleFor(state, sent);
+  };
+
+const audibleFor = (state: Account, sent: Sent) => {
   if (sent.path === "/1.0/library") {
     return {
       body: {
@@ -77,6 +91,8 @@ const audible = (state: Account) => (sent: Sent) => {
   };
 };
 
+const audible = (state: Account) => audibleIn({ "api.audible.com": state });
+
 // The check runs inside an invocation on an engine (the schedule's); here, inside this one.
 const Counts = Schema.Struct({
   arrived: Schema.Int,
@@ -97,10 +113,13 @@ const runCheckLive = implement(runCheck, () =>
 );
 
 const raised: { id: string; asin: string; extra?: unknown }[] = [];
+/** Each purchase raised, as `<marketplace>/<asin>`. */
+const bought: string[] = [];
 const recording = serve(
   implement(onPurchase, (event) =>
     Effect.sync(() => {
       raised.push({ asin: event.asin, extra: event.kind, id: "purchase" });
+      bought.push(`${event.marketplace}/${event.asin}`);
       return event;
     })
   ),
@@ -133,7 +152,7 @@ test("a first check raises nothing; later checks raise purchases, arrivals and s
       Layer.provide(settings.of(defaults))
     ),
     audible(state),
-    { account: { site: "api.audible.com" }, service: service.service }
+    { service: service.service }
   );
   const check = Effect.gen(function* checks() {
     const first = yield* call(runCheck, {});
@@ -173,6 +192,49 @@ test("a first check raises nothing; later checks raise purchases, arrivals and s
     { asin: "B000000002", id: "arrived" },
     { asin: "B000000003", extra: [30, 14.99], id: "sale" },
   ]);
+});
+
+test("each marketplace the account reaches is checked on its own, and its events name it", async () => {
+  raised.length = 0;
+  bought.length = 0;
+  const us: Account = { library: ["B000000001"], preorders: [], wishlist: {} };
+  const de: Account = { library: ["B000000011"], preorders: [], wishlist: {} };
+  const { run, sent } = withConnect(
+    Layer.mergeAll(recording, serve(runCheckLive)).pipe(
+      Layer.provide(settings.of(defaults))
+    ),
+    audibleIn({ "api.audible.com": us, "api.audible.de": de }),
+    { service: service.service }
+  );
+  const result = await run(
+    Effect.gen(function* checks() {
+      const first = yield* call(runCheck, {});
+      de.library = ["B000000012", "B000000011"];
+      us.library = ["B000000002", "B000000001"];
+      const second = yield* call(runCheck, {});
+      return { first, second };
+    })
+  );
+  assert.ok(
+    result._tag === "Success",
+    String(result._tag === "Failure" && result.failure)
+  );
+  assert.deepEqual(result.success.first, {
+    arrived: 0,
+    purchases: 0,
+    sales: 0,
+  });
+  assert.deepEqual(result.success.second, {
+    arrived: 0,
+    purchases: 2,
+    sales: 0,
+  });
+  assert.deepEqual(bought.toSorted(), ["de/B000000012", "us/B000000002"]);
+  // Every store was asked once whether the account shops there; the reach was kept after that.
+  const probes = sent.filter(
+    (one) => one.path === "/1.0/library" && one.query?.num_results === "1"
+  );
+  assert.equal(probes.length, 11);
 });
 
 const EVENT_KINDS = new Map([
@@ -221,7 +283,6 @@ const watchingWhile = (
         service: input.service,
         services: [input.service],
         sign_in_url: "http://127.0.0.1:3111/connect",
-        site: "api.audible.com",
         status: "connected" as const,
       })
     )
@@ -331,8 +392,8 @@ test("a raise that times out or is refused stays due, the check goes on, and it 
   ]);
   assert.deepEqual(said(events, "not_raised"), [
     null,
-    { "purchase/B000000005": "TIMEOUT" },
-    { "purchase/B000000005": "FORBIDDEN" },
+    { "purchase/us/B000000005": "TIMEOUT" },
+    { "purchase/us/B000000005": "FORBIDDEN" },
     null,
     null,
   ]);
@@ -381,14 +442,14 @@ test("a raise that times out every time is tried eventAttempts times, given up o
     null,
     null,
     null,
-    ["purchase/B000000005"],
+    ["purchase/us/B000000005"],
     null,
   ]);
   assert.deepEqual(said(events, "not_raised"), [
     null,
-    { "purchase/B000000005": "TIMEOUT" },
-    { "purchase/B000000005": "TIMEOUT" },
-    { "purchase/B000000005": "TIMEOUT" },
+    { "purchase/us/B000000005": "TIMEOUT" },
+    { "purchase/us/B000000005": "TIMEOUT" },
+    { "purchase/us/B000000005": "TIMEOUT" },
     null,
   ]);
 });

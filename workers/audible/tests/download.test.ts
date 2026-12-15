@@ -86,7 +86,7 @@ const audible =
 
 const worker = (
   answer: ReturnType<typeof audible>,
-  device: typeof DEVICE | null = DEVICE
+  device: typeof DEVICE | null | "not_owner" = DEVICE
 ) => standIn(answer, storageAndDevice(server.url, objects, device));
 
 test("a book becomes a decrypted M4B in storage with its cover and chapters", async () => {
@@ -204,6 +204,18 @@ test("without connect's device facts the copy fails with no_device and stores no
     result._tag === "Failure" && result.failure instanceof DownloadFailed
   );
   assert.equal(result.failure.reason, "no_device");
+  assert.equal(objects.size, 0);
+});
+
+test("connect refusing the device facts fails the copy with no_device and its reason", async () => {
+  objects.clear();
+  const { run } = worker(audible(), "not_owner");
+  const result = await run(call(downloadBook, { asin: ASIN, fresh: true }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof DownloadFailed
+  );
+  assert.equal(result.failure.reason, "no_device");
+  assert.match(result.failure.message, /Only the worker that registered/u);
   assert.equal(objects.size, 0);
 });
 

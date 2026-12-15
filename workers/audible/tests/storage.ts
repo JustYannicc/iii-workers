@@ -4,10 +4,10 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 
+import { accountDevice, NotOwner } from "connect/contracts";
 import { Effect, Layer } from "effect";
 import { implement, serve } from "iii-effect";
 
-import { accountDevice } from "../src/device.ts";
 import { webFetch } from "../src/download.ts";
 import { getObject, headObject, presignUrl, putObject } from "../src/files.ts";
 
@@ -59,11 +59,14 @@ export const loopback = async (
   };
 };
 
-/** iii's storage worker in memory, and connect's device facts for the account. */
+/**
+ * iii's storage worker in memory, and connect's device facts for the account: none when connect
+ * does not answer, or `not_owner` when it refuses this worker as connect refuses another's.
+ */
 export const storageAndDevice = (
   base: string,
   objects: Objects,
-  device: typeof accountDevice.output.Type | null
+  device: typeof accountDevice.output.Type | null | "not_owner"
 ) =>
   Layer.mergeAll(
     serve(
@@ -106,5 +109,11 @@ export const storageAndDevice = (
     ),
     device === null
       ? Layer.empty
-      : serve(implement(accountDevice, () => Effect.succeed(device)))
+      : serve(
+          implement(accountDevice, ({ service }) =>
+            device === "not_owner"
+              ? Effect.fail(new NotOwner({ service }))
+              : Effect.succeed(device)
+          )
+        )
   );

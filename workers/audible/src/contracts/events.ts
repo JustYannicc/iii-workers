@@ -1,11 +1,12 @@
 // What changes in the person's Audible account, as events other workers observe: a new book in the
 // library, a pre-order that arrived, a wishlist title whose price dropped. They come from a check
 // of the library and the wishlist every `checkEveryMinutes` (src/watch.ts), so they arrive within
-// that time of the change, and a change between two checks that undoes itself is not seen.
+// that time of the change, and a change between two checks that undoes itself is not seen. Each
+// marketplace the account reaches is checked on its own, and each event names its marketplace.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
-import { Asin, Money } from "./shapes.ts";
+import { Asin, Marketplace, Money } from "./shapes.ts";
 
 const about = {
   account: Schema.String.annotate({
@@ -13,6 +14,7 @@ const about = {
   }),
   asin: Asin,
   authors: Schema.Array(Schema.String),
+  marketplace: Marketplace,
   title: Schema.String,
 };
 

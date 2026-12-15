@@ -20,6 +20,7 @@ import {
   getStatsLive,
   removeFromCollectionLive,
 } from "./library.ts";
+import { getAccountLive } from "./membership.ts";
 import { buyBookLive, describeBuyLive } from "./purchase.ts";
 import {
   describeReturnLive,
@@ -29,7 +30,6 @@ import {
 } from "./returns.ts";
 import {
   addToWishlistLive,
-  getAccountLive,
   getBookLive,
   listWishlistLive,
   removeFromWishlistLive,

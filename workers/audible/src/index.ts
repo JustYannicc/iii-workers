@@ -12,6 +12,7 @@ import { functions, spending } from "./functions.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { SCOPE, watch } from "./watch.ts";
+import { websites } from "./web.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -26,8 +27,9 @@ runMain(
     functions,
     spending,
     watch.layer.pipe(Layer.provide(keyValueStore({ scope: SCOPE }))),
-    // Registered as not yet connectable, so the Connections page says why and offers no form. The
-    // website is not registered with web-sessions until the worker signs in as an Amazon device.
-    service.registered
+    // The app's service, one Audible row in Connect signed in with Amazon, and the website's,
+    // drawn on the same row.
+    service.registered,
+    websites
   ).pipe(Layer.provide(settings.layer), Layer.provide(worker))
 );

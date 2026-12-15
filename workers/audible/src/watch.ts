@@ -1,7 +1,8 @@
 // The check behind the events: every `checkEveryMinutes`, read each watched account's library,
-// pending pre-orders and wishlist, compare with what the last check saw (kept in iii's state),
-// and raise an event per change. The first check of an account only records what is there, so
-// turning the worker on raises nothing for books bought long ago. A raise that fails stays due in
+// pending pre-orders and wishlist in every marketplace it reaches (src/reach.ts), compare with
+// what the last check saw there (kept in iii's state), and raise an event per change. The first
+// check of a marketplace only records what is there, so turning the worker on, or an account
+// reaching a marketplace it did not before, raises nothing for books bought long ago. A raise that fails stays due in
 // that record and is raised again at the next check (src/raises.ts says how far).
 import { Clock, Effect, Result, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
@@ -15,13 +16,15 @@ import { onPreorderArrived, onPurchase, onWishlistSale } from "./contracts.ts";
 import type { Money } from "./contracts.ts";
 import { look } from "./look.ts";
 import { raiseEach } from "./raises.ts";
-import type { Due, Raising } from "./raises.ts";
+import type { Counted, Due, Raising } from "./raises.ts";
+import { reached } from "./reach.ts";
 import { note, service } from "./service.ts";
+import type { Marketplace } from "./service.ts";
 import { settings } from "./settings.ts";
 
 export const SCOPE = "audible.watch";
 
-/** What one check saw of an account. */
+/** What one check saw of an account in one marketplace. */
 // oxlint-disable-next-line no-redeclare -- a schema and its type share a name, as Effect schemas do.
 const Seen = Schema.Struct({
   checked_at: Schema.String,
@@ -29,7 +32,7 @@ const Seen = Schema.Struct({
   preorders: Schema.Array(Schema.String),
   /** Each wishlist title's lowest price, as `amount currency`. */
   wishlist: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
-  /** Events a raise could not get out, by `purchase/<asin>`, `arrived/<asin>` or `sale/<asin>`, with their tries. */
+  /** Events a raise could not get out, by `purchase/<marketplace>/<asin>`, `arrived/…` or `sale/…`, with their tries. */
   due: Schema.optionalKey(Schema.Record(Schema.String, Schema.Int)),
 });
 type Seen = typeof Seen.Type;
@@ -49,9 +52,15 @@ const priceOf = (text: string | null | undefined): Money | null => {
 
 type Raw = typeof RawProduct.Type;
 
+/** Where an event is about: the account by its name in connect, and the marketplace. */
+interface Where {
+  readonly label: string;
+  readonly marketplace: Marketplace;
+}
+
 /** Each new book's purchase, and its arrival when it was a pre-order; and those still due. */
 const booksToRaise = (
-  label: string,
+  { label, marketplace }: Where,
   items: readonly Raw[],
   before: Seen,
   due: Due
@@ -65,11 +74,12 @@ const booksToRaise = (
       account: label,
       asin: book.asin,
       authors: book.authors,
+      marketplace,
       title: book.title,
     };
     const purchase: Raising = {
       counts: "purchases",
-      key: `purchase/${book.asin}`,
+      key: `purchase/${marketplace}/${book.asin}`,
       send: raise(onPurchase, {
         ...about,
         kind: book.kind,
@@ -80,7 +90,7 @@ const booksToRaise = (
     };
     const arrival: Raising = {
       counts: "arrived",
-      key: `arrived/${book.asin}`,
+      key: `arrived/${marketplace}/${book.asin}`,
       send: raise(onPreorderArrived, {
         ...about,
         ...(book.release_date !== undefined && book.release_date !== ""
@@ -102,7 +112,7 @@ const booksToRaise = (
  * recorded at its new price, so it is found again here while it still applies.
  */
 const salesToRaise = (
-  label: string,
+  { label, marketplace }: Where,
   wished: readonly Raw[],
   before: Seen
 ): Raising[] =>
@@ -120,12 +130,13 @@ const salesToRaise = (
       ? [
           {
             counts: "sales" as const,
-            key: `sale/${book.asin}`,
+            key: `sale/${marketplace}/${book.asin}`,
             send: raise(onWishlistSale, {
               account: label,
               asin: book.asin,
               authors: book.authors,
               list: price.list,
+              marketplace,
               price: lowest,
               title: book.title,
               was,
@@ -136,16 +147,15 @@ const salesToRaise = (
   });
 
 /**
- * Check one account; raise what changed since the last check, and what an earlier check could not
- * raise. What it saw is recorded whatever the raises answer; a raise that failed stays in `due`.
+ * Check one marketplace of an account; raise what changed since the last check there, and what an
+ * earlier check could not raise. What it saw is recorded whatever the raises answer; a raise that
+ * failed stays in `due`.
  */
-export const checkAccount = (name: string) =>
+const checkMarketplace = (account: string | undefined, where: Where) =>
   Effect.gen(function* check() {
-    const account = name === "" ? undefined : name;
-    const found = yield* service.find(account);
-    const label = found.account;
+    const { label, marketplace } = where;
     const store = yield* KeyValueStore.KeyValueStore;
-    const key = `seen/${label}`;
+    const key = `seen/${label}/${marketplace}`;
     const before = yield* store
       .get(key)
       .pipe(
@@ -155,7 +165,7 @@ export const checkAccount = (name: string) =>
             : Schema.decodeUnknownSync(SeenJson)(value)
         )
       );
-    const { items, preorders, wished } = yield* look(account);
+    const { items, preorders, wished } = yield* look(account, marketplace);
     const now: Seen = {
       checked_at: new Date().toISOString(),
       library: items.map((item) => item.asin),
@@ -169,42 +179,78 @@ export const checkAccount = (name: string) =>
     };
     if (before === undefined) {
       yield* store.set(key, Schema.encodeSync(SeenJson)(now));
-      yield* note({ account: label, first: true });
+      yield* note({ [`first_${marketplace}`]: true });
       return { arrived: 0, purchases: 0, sales: 0 };
     }
     const { eventAttempts } = yield* settings.get;
     const outcome = yield* raiseEach(
       [
-        ...booksToRaise(label, items, before, before.due ?? {}),
-        ...salesToRaise(label, wished, before),
+        ...booksToRaise(where, items, before, before.due ?? {}),
+        ...salesToRaise(where, wished, before),
       ],
       before.due ?? {},
       eventAttempts
     );
     yield* store.set(
       key,
-      Schema.encodeSync(SeenJson)(withDue(now, before, outcome.due))
+      Schema.encodeSync(SeenJson)(
+        withDue(now, before, outcome.due, marketplace)
+      )
     );
+    yield* note({ [`due_${marketplace}`]: Object.keys(outcome.due).length });
+    return outcome.raised;
+  });
+
+/** What a check of an account raised, over every marketplace it reaches. */
+const sum = (counts: readonly Record<Counted, number>[]) => {
+  const total: Record<Counted, number> = { arrived: 0, purchases: 0, sales: 0 };
+  for (const each of counts) {
+    total.arrived += each.arrived;
+    total.purchases += each.purchases;
+    total.sales += each.sales;
+  }
+  return total;
+};
+
+/** Check one account in every marketplace it reaches, one marketplace after another. */
+export const checkAccount = (name: string) =>
+  Effect.gen(function* check() {
+    const account = name === "" ? undefined : name;
+    const found = yield* service.find(account);
+    const label = found.account;
+    const marketplaces = yield* reached(account);
+    const counts = yield* Effect.forEach(
+      marketplaces,
+      (marketplace) => checkMarketplace(account, { label, marketplace }),
+      { concurrency: 1 }
+    );
+    const raised = sum(counts);
     yield* note({
       account: label,
-      due: Object.keys(outcome.due).length,
-      first: false,
-      ...outcome.raised,
+      marketplaces: marketplaces.join(","),
+      ...raised,
     });
-    return outcome.raised;
+    return raised;
   });
 
 /**
  * What a check records: what it saw, and what is still due. A sale still due keeps the price it
  * is measured from, so the next check finds it cheaper again while it is.
  */
-const withDue = (now: Seen, before: Seen, due: Due): Seen => ({
+const withDue = (
+  now: Seen,
+  before: Seen,
+  due: Due,
+  marketplace: Marketplace
+): Seen => ({
   ...now,
   due,
   wishlist: Object.fromEntries(
     Object.entries(now.wishlist).map(([asin, price]) => [
       asin,
-      `sale/${asin}` in due ? (before.wishlist[asin] ?? null) : price,
+      `sale/${marketplace}/${asin}` in due
+        ? (before.wishlist[asin] ?? null)
+        : price,
     ])
   ),
 });

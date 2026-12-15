@@ -10,7 +10,7 @@ import { implementDescription, requirePersonApproval } from "person-approval";
 import { toPrice } from "./answers.ts";
 import { buyBook, CannotBuy, describeBuy, PriceChanged } from "./contracts.ts";
 import type { Payment, Price } from "./contracts.ts";
-import { accountWords, note, service } from "./service.ts";
+import { accountWords, at, note, service } from "./service.ts";
 import { owns, productOf } from "./store.ts";
 
 const same = (a: string, b: string) =>
@@ -73,70 +73,77 @@ const checkCost = (
   return Effect.void;
 };
 
-export const buyBookLive = implement(buyBook, ({ account, asin, pay, title }) =>
-  Effect.gen(function* buying() {
-    yield* requirePersonApproval(buyBook);
-    yield* note({ asin, pay: pay.with });
-    const [product, owned] = yield* Effect.all(
-      [productOf(account, asin), owns(account, asin)],
-      {
-        concurrency: 2,
-      }
-    );
-    if (!same(product.title, title)) {
-      return yield* new PriceChanged({
-        asin,
-        reason: `the title is ${JSON.stringify(product.title)}, not ${JSON.stringify(title)}`,
-      });
-    }
-    if (owned) {
-      return yield* new CannotBuy({
-        asin,
-        reason: `${product.title} is already in the library`,
-      });
-    }
-    if (product.is_buyable === false) {
-      return yield* new CannotBuy({
-        asin,
-        reason: `Audible does not sell ${product.title} to this account`,
-      });
-    }
-    yield* checkCost(asin, product.title, toPrice(product), pay);
-    // The body's flag is text, as Audible's apps send it: "true" spends a credit, "false" charges
-    // the card on the account.
-    const placed = yield* service
-      .send({
-        account,
-        body: {
-          asin,
-          audiblecreditapplied: pay.with === "credit" ? "true" : "false",
-        },
-        method: "POST",
-        path: "/1.0/orders",
-      })
-      .pipe(
-        service.as(Placed),
-        Effect.catchTag("ServiceRefused", (refused) =>
-          Effect.fail<CannotBuy | typeof refused>(
-            refused.status >= 400 && refused.status < 500
-              ? new CannotBuy({
-                  asin,
-                  reason: `Audible refused the order: ${refused.reason}`,
-                })
-              : refused
-          )
-        )
+export const buyBookLive = implement(
+  buyBook,
+  ({ account, asin, marketplace, pay, title }) =>
+    Effect.gen(function* buying() {
+      yield* requirePersonApproval(buyBook);
+      yield* note({ asin, marketplace, pay: pay.with });
+      const [product, owned] = yield* Effect.all(
+        [
+          productOf(account, marketplace, asin),
+          owns(account, marketplace, asin),
+        ],
+        { concurrency: 2 }
       );
-    const orderId =
-      placed.order_id ?? placed.orders?.[0]?.order_id ?? undefined;
-    yield* note({ bought: true, order: orderId ?? "" });
-    return {
-      asin,
-      paid: pay,
-      title: product.title,
-      ...(orderId !== undefined && orderId !== "" ? { order_id: orderId } : {}),
-    };
-  })
+      if (!same(product.title, title)) {
+        return yield* new PriceChanged({
+          asin,
+          reason: `the title is ${JSON.stringify(product.title)}, not ${JSON.stringify(title)}`,
+        });
+      }
+      if (owned) {
+        return yield* new CannotBuy({
+          asin,
+          reason: `${product.title} is already in the library`,
+        });
+      }
+      if (product.is_buyable === false) {
+        return yield* new CannotBuy({
+          asin,
+          reason: `Audible does not sell ${product.title} to this account`,
+        });
+      }
+      yield* checkCost(asin, product.title, toPrice(product), pay);
+      // The body's flag is text, as Audible's apps send it: "true" spends a credit, "false" charges
+      // the card on the account.
+      const placed = yield* service
+        .send({
+          account,
+          body: {
+            asin,
+            audiblecreditapplied: pay.with === "credit" ? "true" : "false",
+          },
+          method: "POST",
+          path: "/1.0/orders",
+          ...at(marketplace),
+        })
+        .pipe(
+          service.as(Placed),
+          Effect.catchTag("ServiceRefused", (refused) =>
+            Effect.fail<CannotBuy | typeof refused>(
+              refused.status >= 400 && refused.status < 500
+                ? new CannotBuy({
+                    asin,
+                    reason: `Audible refused the order: ${refused.reason}`,
+                  })
+                : refused
+            )
+          )
+        );
+      const orderId =
+        placed.order_id ?? placed.orders?.[0]?.order_id ?? undefined;
+      yield* note({ bought: true, order: orderId ?? "" });
+      return {
+        asin,
+        marketplace: marketplace ?? ("us" as const),
+        paid: pay,
+        title: product.title,
+        ...(orderId !== undefined && orderId !== ""
+          ? { order_id: orderId }
+          : {}),
+      };
+    })
 );
 
 const costOf = (pay: typeof Payment.Type) =>
@@ -146,6 +153,6 @@ const costOf = (pay: typeof Payment.Type) =>
 
 export const describeBuyLive = implementDescription(
   describeBuy,
-  ({ account, pay, title }: typeof buyBook.input.Type) =>
-    `Buy "${title}" on Audible, ${accountWords(account)}, for ${costOf(pay)}`
+  ({ account, marketplace, pay, title }: typeof buyBook.input.Type) =>
+    `Buy "${title}" on Audible (${marketplace ?? "us"}), ${accountWords(account)}, for ${costOf(pay)}`
 );
