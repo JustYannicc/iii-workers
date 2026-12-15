@@ -90,6 +90,28 @@ const recording = () => {
   return { spans, tracer };
 };
 
+test("SQL text and parameter attributes never reach OpenTelemetry", async () => {
+  const { spans, tracer } = recording();
+  const live = cleanTracer.pipe(
+    Layer.provide(Layer.succeed(OtelTracer.OtelTracer, tracer))
+  );
+  await Effect.runPromise(
+    Effect.annotateCurrentSpan({
+      "db.operation.name": "SELECT",
+      "db.operation.parameter.user": "private",
+      "db.query.parameter.1": "private",
+      "db.query.parameters": ["private"],
+      "db.query.text": "SELECT 'private'",
+      "db.statement": "SELECT 'private'",
+      "db.system.name": "sqlite",
+    }).pipe(Effect.withSpan("database"), Effect.provide(live))
+  );
+  assert.deepEqual(spans[0]?.attributes, {
+    "db.operation.name": "SELECT",
+    "db.system.name": "sqlite",
+  });
+});
+
 const Name = Schema.Struct({ name: Schema.String });
 const greet = defineFunction({
   description: "Greets.",
