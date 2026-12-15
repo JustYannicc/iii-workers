@@ -31,6 +31,7 @@ import type { SecretField } from "./give.tsx";
 import { InstalledView } from "./installed-view.tsx";
 import { installedOf } from "./installed.ts";
 import type { Manage } from "./manage.tsx";
+import { McpClientsView } from "./mcp-clients-view.tsx";
 import type { Opener } from "./sign-in-tab.ts";
 import {
   announcement as said,
@@ -279,6 +280,7 @@ export const AccountsPage = ({
             refresh={refresh}
             waiting={waiting}
           />
+          <McpClientsView />
           {declared !== undefined && (
             <InstalledView installed={installedOf(declared)} />
           )}

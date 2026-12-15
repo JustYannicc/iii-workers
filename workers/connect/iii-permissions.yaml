@@ -46,6 +46,8 @@ rules:
   - "!connect::accounts::sign-in"
   - "!connect::accounts::link"
   - "!connect::accounts::link-new-key"
+  # The MCP door's clients: made and taken back on the page, read by mcp-server alone.
+  - "!connect::mcp-clients::*"
   - "!connect::accounts::label"
   - "!connect::accounts::check-all"
   # A person's secrets a service's requests carry: given and forgotten on the Accounts page only.
