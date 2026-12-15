@@ -151,8 +151,7 @@ test("reading many people reads each, and lists the ones Google refused as missi
   );
   assert.deepEqual(result.success.missing, [
     {
-      reason:
-        "Google Contacts answered HTTP 404: Requested entity was not found.",
+      reason: "Google Contacts answered HTTP 404: has nothing there",
       resource_name: "people/c404",
     },
   ]);

@@ -1,6 +1,7 @@
 // Invitations, contact points and tokens: the capability is the agent's, the credential never is.
 import assert from "node:assert/strict";
 
+import { refusedWith } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -96,11 +97,12 @@ test("an invitation Grafana could not email fails saying it may be kept unsent",
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(result.failure.status, 412);
-  assert.match(
-    result.failure.reason,
-    /SMTP not configured.*kept the invitation unsent/u
-  );
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "other",
+    status: 412,
+  });
+  assert.match(result.failure.reason, /kept the invitation unsent/u);
+  assert.ok(!result.failure.message.includes("SMTP"));
 });
 
 test("only an email address can be invited, so nothing is made that could not be sent", async () => {

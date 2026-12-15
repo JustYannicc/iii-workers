@@ -2,7 +2,7 @@
 // whoever runs the engine gives connect an app for a suite that cannot register one itself.
 import { isIP } from "node:net";
 
-import { Effect, Option, Redacted } from "effect";
+import { Effect, Option, Redacted, Schema } from "effect";
 import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -28,13 +28,13 @@ import {
   listClients,
   listServices,
   registerService,
-  ServiceRejected,
   keepClientSecretFn,
   setClient,
   MOST_KEY_FIELDS,
 } from "./contracts.ts";
 import type { KeyField, Service } from "./contracts.ts";
 import { classOf, groupsIn } from "./discovered-bounds.ts";
+import { serviceRejected } from "./failures.ts";
 import { whyNotInputs } from "./inputs.ts";
 import { keptName } from "./kept-client-secrets.ts";
 import { whyNotKept } from "./kept-declared.ts";
@@ -43,6 +43,9 @@ import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
 import { Operator } from "./operator.ts";
 import { whyNotHeaderLists } from "./request-headers.ts";
+import { NAME_PATTERN } from "./said-spec.ts";
+import { nameOf, say, suiteNameOf } from "./said.ts";
+import type { Said } from "./said.ts";
 import { SelfFetch } from "./self-fetch.ts";
 import {
   claim,
@@ -87,38 +90,42 @@ const badHeader = (name: string) =>
   !HEADER.test(name) || FORBIDDEN_HEADERS.has(name.toLowerCase());
 
 /** Why a service's way of saying who is signed in cannot be taken, if it cannot. */
-const whyNotIdentity = ({ api, identity }: Service): string | undefined => {
+const whyNotIdentity = ({ identity }: Service): Said | undefined => {
   if (identity === undefined) {
     return undefined;
   }
   if ((identity.path === undefined) === (identity.url === undefined)) {
-    return "identity needs either path or url";
+    return say("services.identity-path-or-url");
   }
   if (identity.path !== undefined && !identity.path.startsWith("/")) {
-    return `identity.path must be a path under ${api.base_url}`;
+    return say("services.identity-path");
   }
   return identity.url !== undefined && !safeAddress(identity.url)
-    ? `${identity.url} is not an HTTPS address`
+    ? say("services.identity-url")
     : undefined;
 };
 
 /** Why a key's placement cannot be taken, if it cannot. */
-const whyNotKey = (auth: Extract<Service["auth"], { type: "api_key" }>) => {
+const whyNotKey = (
+  auth: Extract<Service["auth"], { type: "api_key" }>
+): Said | undefined => {
   if (auth.in === "basic") {
-    return auth.name === undefined
-      ? undefined
-      : "a key sent as basic auth goes in Authorization; leave name out";
+    return auth.name === undefined ? undefined : say("services.basic-no-name");
   }
   if (auth.name === undefined) {
-    return `a key in the ${auth.in} needs the name it goes under`;
+    return say("services.key-needs-name", {
+      place: say(
+        auth.in === "query" ? "services.place.query" : "services.place.header"
+      ),
+    });
   }
   return auth.in === "header" && badHeader(auth.name)
-    ? `${auth.name} cannot carry a key`
+    ? say("services.header-cannot-carry")
     : undefined;
 };
 
 /** Why the headers a service sends with every request cannot be taken, if they cannot. */
-const whyNotHeaders = ({ api, auth }: Service): string | undefined => {
+const whyNotHeaders = ({ api, auth }: Service): Said | undefined => {
   const carriesCredential = (name: string) =>
     badHeader(name) ||
     name.toLowerCase() === "authorization" ||
@@ -130,37 +137,35 @@ const whyNotHeaders = ({ api, auth }: Service): string | undefined => {
       name.toLowerCase() === auth.header.toLowerCase());
   const header = Object.keys(api.headers ?? {}).find(carriesCredential);
   if (header !== undefined) {
-    return `api.headers may not set ${header}`;
+    return say("services.headers-may-not-set");
   }
   const clientIdHeader = api.client_id_header;
   if (clientIdHeader === undefined) {
     return undefined;
   }
   if (carriesCredential(clientIdHeader)) {
-    return `api.client_id_header may not be ${clientIdHeader}`;
+    return say("services.client-id-header-may-not");
   }
   return auth.type === "oauth2"
     ? undefined
-    : "api.client_id_header is for a service people sign in to with an OAuth app";
+    : say("services.client-id-header-oauth");
 };
 
 /** Why a credential cannot be delivered to a stock worker as described, if it cannot. */
-const whyNotDelivery = ({ auth, deliver }: Service): string | undefined => {
+const whyNotDelivery = ({ auth, deliver }: Service): Said | undefined => {
   if (deliver === undefined) {
     return undefined;
   }
   if (keyName(`secret://${deliver.secret}`) === undefined) {
-    return `deliver.secret ${deliver.secret} is where connect keeps a sign-in`;
+    return say("services.deliver-secret");
   }
   if (deliver.secret.includes("{ACCOUNT}") && deliver.account !== undefined) {
-    return "deliver.secret with {ACCOUNT} delivers every account; it takes no deliver.account";
+    return say("services.deliver-account");
   }
   if (auth.type === "web_session") {
-    return "a site's session stays in web-sessions; nothing is delivered";
+    return say("services.deliver-web");
   }
-  return auth.type === "mcp"
-    ? "an MCP server keeps its own session in mcp-client; nothing is delivered"
-    : undefined;
+  return auth.type === "mcp" ? say("services.deliver-mcp") : undefined;
 };
 
 /** Every address a description names, each of which must be https. */
@@ -180,34 +185,32 @@ const addressesOf = ({ api, auth }: Service): readonly string[] =>
   ].filter((address) => address !== undefined);
 
 /** Why an MCP server's declared sign-in origins cannot be taken: each must be a bare origin. */
-const whyNotSignInOrigins = (auth: Service["auth"]): string | undefined => {
+const whyNotSignInOrigins = (auth: Service["auth"]): Said | undefined => {
   if (auth.type !== "mcp") {
     return undefined;
   }
   const notOrigin = (auth.sign_in_origins ?? []).find(
     (origin) => !URL.canParse(origin) || new URL(origin).origin !== origin
   );
-  return notOrigin === undefined
-    ? undefined
-    : `sign_in_origins takes origins only (scheme and host), not ${notOrigin}`;
+  return notOrigin === undefined ? undefined : say("services.sign-in-origins");
 };
 
 /**
  * Why an Identity Center description cannot be taken: one sign-in per access portal, named by
  * it, at an address each account gives, in a suite of its own, delivered to no stock worker.
  */
-const whyNotCenter = (service: Service): string | undefined => {
+const whyNotCenter = (service: Service): Said | undefined => {
   if (service.auth.type !== "aws_identity_center") {
     return undefined;
   }
   if (service.site?.kind !== "host") {
-    return "an Identity Center sign-in asks for the access portal's host: site.kind host";
+    return say("services.center-host");
   }
   if (service.identity !== undefined) {
-    return "an Identity Center sign-in is named by its access portal; it takes no identity";
+    return say("services.center-identity");
   }
   if (service.suite !== undefined || service.deliver !== undefined) {
-    return "an Identity Center sign-in is a suite of its own and is delivered to no worker";
+    return say("services.center-suite");
   }
   return undefined;
 };
@@ -238,7 +241,7 @@ const FIXED_DOMAIN = /^(?:\\\.[a-z0-9-]+){2,}\$$/iu;
  * origin, its host pattern compiles and has the groups it names, and only a kind of sign-in that
  * sends a token per request may use it.
  */
-const whyNotDiscovered = ({ api, auth }: Service): string | undefined => {
+const whyNotDiscovered = ({ api, auth }: Service): Said | undefined => {
   const { discovered } = api;
   if (discovered === undefined) {
     return undefined;
@@ -248,32 +251,36 @@ const whyNotDiscovered = ({ api, auth }: Service): string | undefined => {
     auth.type !== "oauth2" &&
     auth.type !== "pin"
   ) {
-    return "api.discovered is for a service whose account sends a token with each request";
+    return say("services.discovered-token");
   }
   if (
     !discovered.from.path.startsWith("/") ||
     discovered.from.path.startsWith("//")
   ) {
-    return "api.discovered.from.path is a path under api.base_url, such as /api/v2/resources";
+    return say("services.discovered-path");
   }
   const { address_group: address, host, same_group: same } = discovered.bounds;
   const groups = groupsIn(host);
   if (groups === undefined) {
-    return "api.discovered.bounds.host is not a regular expression";
+    return say("services.discovered-regex");
   }
   if (!host.startsWith("^") || !host.endsWith("$")) {
-    return "api.discovered.bounds.host matches a whole host: it starts with ^ and ends with $";
+    return say("services.discovered-whole");
   }
   // After the last group only a fixed domain of two labels or more: no pattern can reach any
   // host it likes.
   if (alternates(host)) {
-    return "api.discovered.bounds.host has no alternation (|) outside a character class: every address matches one fixed shape";
+    return say("services.discovered-alternation");
   }
   if (!FIXED_DOMAIN.test(host.slice(host.lastIndexOf(")") + 1))) {
-    return "api.discovered.bounds.host ends in a fixed domain after its last group, such as \\.plex\\.direct$";
+    return say("services.discovered-fixed-domain");
   }
   if (same > groups || address > groups || same === address) {
-    return `api.discovered.bounds names groups ${same} and ${address}; host has ${groups}, and the two differ`;
+    return say("services.discovered-groups", {
+      count: same,
+      count2: address,
+      count3: groups,
+    });
   }
   return whyNotKept(api);
 };
@@ -292,7 +299,7 @@ const publicHost = (hostname: string): boolean => {
  * shows it, connect asks for the token at a path that names the code's id, its three headers are
  * distinct, it says whose the account is, and it has no site of its own and is delivered nowhere.
  */
-const whyNotPin = (service: Service): string | undefined => {
+const whyNotPin = (service: Service): Said | undefined => {
   const { auth } = service;
   if (auth.type !== "pin") {
     return undefined;
@@ -306,7 +313,7 @@ const whyNotPin = (service: Service): string | undefined => {
     !safeAddress(sample) ||
     !sample.startsWith("https:")
   ) {
-    return "auth.link is an https address that holds {code}";
+    return say("services.pin-link");
   }
   if (
     auth.origin !== undefined &&
@@ -314,16 +321,16 @@ const whyNotPin = (service: Service): string | undefined => {
       new URL(auth.origin).origin !== auth.origin ||
       !auth.origin.startsWith("https:"))
   ) {
-    return "auth.origin is an https origin (scheme and host), such as https://plex.tv";
+    return say("services.pin-origin");
   }
   if (auth.origin !== undefined && !publicHost(new URL(auth.origin).hostname)) {
-    return "auth.origin is a public host: not this machine, a home network or a tailnet";
+    return say("services.pin-origin-public");
   }
   if (!auth.start.path.startsWith("/") || !auth.poll.path.startsWith("/")) {
-    return "auth.start.path and auth.poll.path are paths under api.base_url";
+    return say("services.pin-paths");
   }
   if (!auth.poll.path.includes("{id}")) {
-    return "auth.poll.path holds {id}, the code's id";
+    return say("services.pin-poll-id");
   }
   const headers = [auth.name, auth.client_header, auth.product_header].map(
     (name) => name.toLowerCase()
@@ -332,25 +339,25 @@ const whyNotPin = (service: Service): string | undefined => {
     new Set(headers).size !== headers.length ||
     headers.some((name) => name === "" || name === "authorization")
   ) {
-    return "auth.name, auth.client_header and auth.product_header are three different headers, none of them Authorization";
+    return say("services.pin-headers");
   }
   if (auth.product.trim() === "") {
-    return "auth.product names this connect to the service";
+    return say("services.pin-product");
   }
   if (service.identity === undefined) {
-    return "a sign-in by code needs identity, to tell whose account it is";
+    return say("services.pin-identity");
   }
   return service.site === undefined && service.deliver === undefined
     ? undefined
-    : "a sign-in by code has no site of its own and is delivered to no worker";
+    : say("services.pin-no-site");
 };
 
 /** Why a service's discovered origins, its sign-in by code or its inputs cannot be taken, if one cannot. */
-const whyNotDiscoveredPinOrInputs = (service: Service): string | undefined =>
+const whyNotDiscoveredPinOrInputs = (service: Service): Said | undefined =>
   whyNotDiscovered(service) ?? whyNotPin(service) ?? whyNotInputs(service);
 
 /** Why a sign-in as a device (Identity Center's, or an Amazon device's) cannot be taken. */
-const whyNotDevice = (service: Service): string | undefined =>
+const whyNotDevice = (service: Service): Said | undefined =>
   whyNotCenter(service) ?? whyNotAmazon(service);
 
 /** What the page asks a person for, for a service whose requests may carry their inputs. */
@@ -368,25 +375,28 @@ const SECRET_LIKE =
   /password|passwd|token|secret|credential|(?:^|[-_])(?:key|pin)(?:[-_]|$)/iu;
 
 /** Why a key service's plain fields, or what it tells a person about connecting, cannot be taken. */
-const whyNotKeyFieldsOrConnecting = (service: Service): string | undefined =>
+const whyNotKeyFieldsOrConnecting = (service: Service): Said | undefined =>
   whyNotKeyFields(service) ?? whyNotConnecting(service);
 
 /** Why a key service's plain fields cannot be taken, if they cannot. */
-const whyNotKeyFields = ({ auth }: Service): string | undefined => {
+const whyNotKeyFields = ({ auth }: Service): Said | undefined => {
   if (auth.type !== "api_key" || auth.fields === undefined) {
     return undefined;
   }
   if (auth.fields.length > MOST_KEY_FIELDS) {
-    return `auth.fields names ${auth.fields.length} fields; at most ${MOST_KEY_FIELDS}`;
+    return say("services.key-fields-most", {
+      count: auth.fields.length,
+      count2: MOST_KEY_FIELDS,
+    });
   }
   const names = auth.fields.map(({ name }) => name);
   // A plain field is shown and kept as it is typed: a secret goes in the key, never beside it.
   const secretLike = names.find((name) => SECRET_LIKE.test(name));
   if (secretLike !== undefined) {
-    return `auth.fields names ${secretLike}, which reads as a secret; a plain field is never one, and the secret is the key`;
+    return say("services.key-fields-secret");
   }
   const twice = names.find((name, at) => names.indexOf(name) !== at);
-  return twice === undefined ? undefined : `auth.fields names ${twice} twice`;
+  return twice === undefined ? undefined : say("services.key-fields-twice");
 };
 
 /** What the page asks beside a key, and who reads the key when its own worker does. */
@@ -415,8 +425,44 @@ const keyOf = (service: Service, owner: string | undefined) => {
   return shown;
 };
 
+/** Why a description's error codes cannot be read: `at` must be a JSON pointer. */
+const isPointer = (pointer: string) =>
+  pointer === "" || pointer.startsWith("/");
+
+const isOnePointer = Schema.is(Schema.String);
+
+/** A description's error pointers, one or several, as a list. */
+const pointersOf = (at: string | readonly string[]): readonly string[] =>
+  isOnePointer(at) ? [at] : at;
+
+const whyNotErrors = ({ errors }: Service): Said | undefined => {
+  if (errors === undefined) {
+    return undefined;
+  }
+  return pointersOf(errors.at).every(isPointer)
+    ? undefined
+    : say("services.errors-at");
+};
+
+/** Why one of a description's parts cannot be taken: headers, signing, devices, inputs, keys, errors. */
+const whyNotParts = (service: Service): Said | undefined =>
+  whyNotHeaders(service) ??
+  whyNotHeaderLists(service) ??
+  whyNotSigned(service) ??
+  whyNotDevice(service) ??
+  whyNotDiscoveredPinOrInputs(service) ??
+  whyNotKeyFieldsOrConnecting(service) ??
+  whyNotErrors(service);
+
 /** Why a service's description cannot be taken, if it cannot. */
-export const whyNot = (given: Service): string | undefined => {
+export const whyNot = (given: Service): Said | undefined => {
+  // A name connect may put into its own words: so it is held to plain characters, here.
+  if (!NAME_PATTERN.test(given.name)) {
+    return say("services.bad-name");
+  }
+  if (given.suite !== undefined && !NAME_PATTERN.test(given.suite.name)) {
+    return say("services.bad-suite-name");
+  }
   const badSite = whyNotSite(given);
   if (badSite !== undefined) {
     return badSite;
@@ -430,15 +476,9 @@ export const whyNot = (given: Service): string | undefined => {
     return badOrigin;
   }
   if (unsafe !== undefined) {
-    return `${unsafe} is not an HTTPS address`;
+    return say("services.unsafe-address");
   }
-  const badHeaders =
-    whyNotHeaders(service) ??
-    whyNotHeaderLists(service) ??
-    whyNotSigned(service) ??
-    whyNotDevice(service) ??
-    whyNotDiscoveredPinOrInputs(service) ??
-    whyNotKeyFieldsOrConnecting(service);
+  const badHeaders = whyNotParts(service);
   if (badHeaders !== undefined) {
     return badHeaders;
   }
@@ -452,7 +492,7 @@ export const whyNot = (given: Service): string | undefined => {
     auth.type === "web_session" &&
     (given.suite?.id ?? given.id) !== auth.site
   ) {
-    return `a service of the site ${auth.site} is ${auth.site}, or in suite ${auth.site}`;
+    return say("services.web-site-suite");
   }
   const badIdentity = whyNotIdentity(service);
   if (badIdentity !== undefined) {
@@ -468,27 +508,27 @@ export const whyNot = (given: Service): string | undefined => {
     return undefined;
   }
   return identity === undefined
-    ? "a service people sign in to needs identity, to tell whose account a sign-in is"
+    ? say("services.needs-identity")
     : whyNotSignIn(auth);
 };
 
 /** Why an OAuth sign-in's parameters cannot be taken: connect sets the ones it relies on. */
 const whyNotSignIn = (
   auth: Extract<Service["auth"], { type: "oauth2" }>
-): string | undefined => {
+): Said | undefined => {
   if (
     auth.scope_param !== undefined &&
     ((auth.scope_param !== "scope" && RESERVED.has(auth.scope_param)) ||
       Object.hasOwn(auth.authorization_params ?? {}, auth.scope_param))
   ) {
-    return `scope_param may not be ${auth.scope_param}`;
+    return say("services.scope-param");
   }
   const reserved = Object.keys(auth.authorization_params ?? {}).find((name) =>
     RESERVED.has(name)
   );
   return reserved === undefined
     ? undefined
-    : `authorization_params may not set ${reserved}; connect sets it`;
+    : say("services.authorization-params");
 };
 
 // Everything about signing in but the scopes, which each service of a suite has its own of: the
@@ -514,8 +554,12 @@ const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(
     (member) => isWebSession(member) !== isWebSession(service)
   );
   if (otherKind !== undefined) {
-    const kind = isWebSession(service) ? "is" : "is not";
-    return `a suite is one or the other: ${service.id} ${kind} used through a site's own pages and ${otherKind.id} in ${suite} is the other kind; connect::services::remove forgets ${otherKind.id} first`;
+    return say("services.suite-kind", {
+      kind: say(isWebSession(service) ? "services.is" : "services.is-not"),
+      service: nameOf(service),
+      service2: nameOf(otherKind),
+      suite: suiteNameOf(service),
+    });
   }
   const other = (yield* services.get(suite)).pipe(Option.getOrUndefined);
   if (
@@ -523,21 +567,24 @@ const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(
     other.id !== service.id &&
     suiteOf(other) !== suite
   ) {
-    return `${suite} is a service of its own and cannot be a suite`;
+    return say("services.suite-is-service", { suite: suiteNameOf(service) });
   }
   if (
     // With no suite named, the suite is the service's own id: `others` are its members.
     service.suite === undefined &&
     others.length > 0
   ) {
-    return `${service.id} is the suite of other services; register it with suite ${service.id}`;
+    return say("services.suite-of-others", { service: nameOf(service) });
   }
   const differs = others.find(
     (member) => signInOf(member) !== signInOf(service)
   );
   return differs === undefined
     ? undefined
-    : `${service.name} signs in differently from ${differs.name}, which is in the same suite: a suite has one sign-in`;
+    : say("services.suite-differs", {
+        service: nameOf(service),
+        service2: nameOf(differs),
+      });
 });
 
 /**
@@ -550,13 +597,17 @@ const whyNotOwnerRead = Effect.fnUntraced(function* whyNotOwnerRead(
   service: Service
 ) {
   if (suiteOf(service) !== service.id) {
-    return `${service.id} has its own worker read its key, so it keeps a suite of its own; it names ${suiteOf(service)}`;
+    return say("services.owner-read-suite", {
+      service: nameOf(service),
+      suite: suiteNameOf(service),
+    });
   }
   const caller = (yield* CurrentInvocation)?.caller?.worker;
   const reader = (yield* PinnedOwners)[service.id] ?? service.id;
+  // A worker's name: the id, or the one whoever runs the engine pinned for it.
   return caller === reader
     ? undefined
-    : `${service.id} has its own worker read its key, which only the worker ${reader} may register`;
+    : say("services.owner-read-worker", { service: nameOf(service) });
 });
 
 export const registerServiceLive = implement(registerService, (service) =>
@@ -565,15 +616,15 @@ export const registerServiceLive = implement(registerService, (service) =>
     log.set({ connect: { service: service.id, suite: suiteOf(service) } });
     const reason = whyNot(service) ?? (yield* whyNotInSuite(service));
     if (reason !== undefined) {
-      return yield* new ServiceRejected({ reason });
+      return yield* serviceRejected(reason);
     }
     // A site's services come only from the site's own worker, so no other worker takes a site's
     // suite or adds a service to its accounts.
     const { auth } = service;
     if (auth.type === "web_session" && !(yield* servesSite(auth.site))) {
-      return yield* new ServiceRejected({
-        reason: `${service.id} is a service of the site ${auth.site}: only the worker ${auth.site} (or the one CONNECT_SERVICE_OWNERS names for it) registers its services`,
-      });
+      return yield* serviceRejected(
+        say("services.site-worker-only", { service: nameOf(service) })
+      );
     }
     // A key its own worker reads leaves connect: only for a service whoever runs the engine
     // listed, whatever the description says.
@@ -582,17 +633,17 @@ export const registerServiceLive = implement(registerService, (service) =>
       auth.read_by === "owner" &&
       !(yield* Operator).ownerReads.includes(service.id)
     ) {
-      return yield* new ServiceRejected({
-        reason: `${service.id} asks that its own worker read its key (auth.read_by: owner), which only a service named in CONNECT_OWNER_READS may`,
-      });
+      return yield* serviceRejected(
+        say("services.owner-reads-listed", { service: nameOf(service) })
+      );
     }
     if (auth.type === "api_key" && auth.read_by === "owner") {
       const why = yield* whyNotOwnerRead(service);
       if (why !== undefined) {
-        return yield* new ServiceRejected({ reason: why });
+        return yield* serviceRejected(why);
       }
     }
-    yield* claim(service.id);
+    yield* claim(service.id, nameOf(service));
     yield* services.set(service.id, service);
     return {
       service: service.id,
@@ -771,17 +822,17 @@ const appAt = Effect.fnUntraced(function* appAt(input: {
       site === undefined ||
       !isSite(found.service, site, placeOf(yield* publicUrl))
     ) {
-      return yield* new ServiceRejected({
-        reason: `${suiteName(found.service)}'s apps belong to one site: give the site this one was registered at`,
-      });
+      return yield* serviceRejected(
+        say("services.apps-one-site", { suite: suiteNameOf(found.service) })
+      );
     }
   }
   // The app belongs to the issuer it was registered with, at its site.
   const service = atSite(found.service, input.site?.toLowerCase());
   if (!isOAuth(service)) {
-    return yield* new ServiceRejected({
-      reason: `${suiteName(service)} takes a key; it has no OAuth app`,
-    });
+    return yield* serviceRejected(
+      say("services.takes-key", { suite: suiteNameOf(service) })
+    );
   }
   return { service, suite: found.suite };
 });
@@ -800,9 +851,7 @@ const commitApp = Effect.fnUntraced(function* commitApp(
   if (clientSecret !== undefined) {
     const name = keyName(clientSecret);
     if (name === undefined) {
-      return yield* new ServiceRejected({
-        reason: `${clientSecret} names a sign-in; a client secret is kept under a name of its own`,
-      });
+      return yield* serviceRejected(say("services.client-secret-is-sign-in"));
     }
     const why = yield* keepClientSecret(
       name,
@@ -814,7 +863,7 @@ const commitApp = Effect.fnUntraced(function* commitApp(
       Option.getOrUndefined(yield* operatorClients.get(suite))
     );
     if (why !== undefined) {
-      return yield* new ServiceRejected({ reason: why });
+      return yield* serviceRejected(why);
     }
   }
   // Accounts signed in with the app used before keep it until they sign in again.
@@ -831,7 +880,9 @@ const answerFor = Effect.fnUntraced(function* answerFor(suite: string) {
     (client) => client.suite === suite
   );
   if (state === undefined) {
-    return yield* new ServiceRejected({ reason: `${suite} has no services` });
+    return yield* serviceRejected(
+      say("services.no-services", { suite: suiteNameOf({ id: suite }) })
+    );
   }
   return state;
 });
@@ -862,7 +913,8 @@ const setAnswer = Effect.fnUntraced(function* setAnswer(
   return answer;
 });
 
-const NOT_KEPT = "The client secret could not be kept. Try again in a moment.";
+/** The one refusal a save gives for anything that went wrong while keeping the secret. */
+const notKept = () => serviceRejected(say("services.not-kept"));
 
 /** How many fresh names a save tries before it gives up: a taken name is never reused. */
 const NAME_TRIES = 3;
@@ -908,20 +960,16 @@ export const keepClientSecretLive = implement(keepClientSecretFn, (input) =>
     // A state call that fails is a defect in connect's records: said here as the same fixed
     // refusal, never with what the state worker answered.
     const name = yield* storeFresh(app, input.secret).pipe(
-      Effect.catchDefect(() =>
-        Effect.fail(new ServiceRejected({ reason: NOT_KEPT }))
-      )
+      Effect.catchDefect(() => notKept())
     );
     if (Option.isNone(name)) {
-      return yield* new ServiceRejected({ reason: NOT_KEPT });
+      return yield* notKept();
     }
     // The commit point: one write of the app record naming it. Connect deletes nothing here: a
     // secret this save or another displaced or left half made stays in the store, unreferenced,
     // until it is removed there.
     yield* commitApp(app, input.client_id, `secret://${name.value}`).pipe(
-      Effect.catchDefect(() =>
-        Effect.fail(new ServiceRejected({ reason: NOT_KEPT }))
-      )
+      Effect.catchDefect(() => notKept())
     );
     return yield* answerFor(app.suite).pipe(
       Effect.catchCause(() =>

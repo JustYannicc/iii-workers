@@ -7,6 +7,8 @@
 // `AccountNotFound`, `AnswerTooLarge`, `ServiceUnavailable`, `SignInRequired`).
 import * as Schema from "effect/Schema";
 
+import { SaidReason, SaidSpec } from "./said-spec.ts";
+
 /** A lowercase name of letters, digits and dashes, at most 32 long. */
 export const slug = (description: string) =>
   Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/u)).annotate({
@@ -47,7 +49,9 @@ export class SignInRequired extends Schema.TaggedError<SignInRequired>()(
   "SignInRequired",
   {
     account: Schema.String,
-    reason: Schema.String,
+    reason: SaidReason,
+    // What connect said, as its phrase: the reason is this, rendered. Absent from another worker's.
+    said: Schema.optionalKey(SaidSpec),
     service: Schema.String,
     sign_in_url: Schema.String,
   }
@@ -59,7 +63,11 @@ export class SignInRequired extends Schema.TaggedError<SignInRequired>()(
 
 export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()(
   "ServiceUnavailable",
-  { reason: Schema.String, service: Schema.String }
+  {
+    reason: SaidReason,
+    said: Schema.optionalKey(SaidSpec),
+    service: Schema.String,
+  }
 ) {
   override get message() {
     return `${this.service} could not be reached, and the saved sign-in was kept: ${this.reason}`;
@@ -79,10 +87,20 @@ export class AnswerTooLarge extends Schema.TaggedError<AnswerTooLarge>()(
 /** The service answered with a status outside 2xx. */
 export class ServiceRefused extends Schema.TaggedError<ServiceRefused>()(
   "ServiceRefused",
-  { reason: Schema.String, service: Schema.String, status: Schema.Int }
+  {
+    // The service's machine code, when its description declares it among its errors; other
+    // when it is not one of them. What a worker branches on, never the service's words.
+    code: Schema.optionalKey(Schema.String),
+    reason: SaidReason,
+    said: Schema.optionalKey(SaidSpec),
+    service: Schema.String,
+    status: Schema.Int,
+  }
 ) {
   override get message() {
-    return `${this.service} answered HTTP ${this.status}: ${this.reason}`;
+    const code =
+      this.code === undefined || this.code === "other" ? "" : ` (${this.code})`;
+    return `${this.service} answered HTTP ${this.status}${code}: ${this.reason}`;
   }
 }
 
@@ -92,7 +110,11 @@ export class ServiceRefused extends Schema.TaggedError<ServiceRefused>()(
  */
 export class UnexpectedAnswer extends Schema.TaggedError<UnexpectedAnswer>()(
   "UnexpectedAnswer",
-  { reason: Schema.String, service: Schema.String }
+  {
+    reason: SaidReason,
+    said: Schema.optionalKey(SaidSpec),
+    service: Schema.String,
+  }
 ) {
   override get message() {
     return `${this.service}'s answer could not be read, though the request reached it and may have taken effect: ${this.reason}`;

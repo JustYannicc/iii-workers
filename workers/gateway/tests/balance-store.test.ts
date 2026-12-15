@@ -32,7 +32,8 @@ test("a private proxy error body never reaches the balancing failure or wide eve
   assert.match(result.failure.message, /UnexpectedAnswer \(HTTP 500\)/u);
   const events = await stub.eventsOf(balanceRun.id);
   noFileName(JSON.stringify(events));
-  assert.match(JSON.stringify(events), /HTTP 500/u);
+  // The wide event names the failure by its tag alone; the status is on the failure itself.
+  assert.match(JSON.stringify(events), /"failure":"BalanceFailed"/u);
 });
 
 test("a state read failure keeps its private text out of the balancing failure and wide event", async () => {
@@ -56,7 +57,7 @@ test("a state read failure keeps its private text out of the balancing failure a
     result.failure.message,
     /read the balancing issue: state_failed$/u
   );
-  assert.match(JSON.stringify(events), /state_failed/u);
+  assert.match(JSON.stringify(events), /"failure":"BalanceFailed"/u);
 });
 
 test("each successful run replaces its vendor results, including with an empty snapshot", async () => {

@@ -58,12 +58,16 @@ import { suitesOf } from "./suites.ts";
 import type { Snapshot, SuiteRow } from "./suites.ts";
 import type { Waiting } from "./waiting.ts";
 
-/** This tab's window, as the sign-in opener needs it. */
-const browser: Opener = {
-  get host() {
-    return window.location.hostname;
-  },
-  open: (url, target) => window.open(url, target),
+/**
+ * The tab a click opens, inside the click itself so no popup blocker stops it, handed to the
+ * sign-in flow as the one it opens: the flow runs after the click has returned.
+ */
+const openedNow = (): Opener => {
+  const tab = window.open("", "_blank");
+  return {
+    host: window.location.hostname,
+    open: () => tab,
+  };
 };
 
 const Body = ({
@@ -253,7 +257,7 @@ export const AccountsPage = ({
 
   const onStart = useCallback<Start>(
     (suite, action) => {
-      start({ action, browser, suite });
+      start({ action, browser: openedNow(), suite });
     },
     [start]
   );

@@ -40,15 +40,18 @@ import {
   whoIs,
   withClientId,
 } from "./api.ts";
-import { AnswerTooLarge, isPin, SignInFailed } from "./contracts.ts";
-import type { PinService, Service } from "./contracts.ts";
+import { AnswerTooLarge, isPin } from "./contracts.ts";
+import type { PinService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { fromSaid, signInFailed } from "./failures.ts";
 import { at, isNumber, textAt } from "./json-pointer.ts";
 import type { Json } from "./json-pointer.ts";
 import { collection } from "./records.ts";
+import { nameOf, say, suiteNameOf } from "./said.ts";
 import { ownerOf } from "./service-owners.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
+import { traceWithoutUrl } from "./traced.ts";
 
 /** Where a sign-in by code is: waiting for the person, finished, or given up. */
 export type PinState =
@@ -101,8 +104,7 @@ export class PinSignIns extends Context.Service<PinSignIns, PinSignInsCalls>()(
   "connect/PinSignIns"
 ) {}
 
-const refused = (kind: SignInFailed["kind"], reason: string) =>
-  new SignInFailed({ kind, reason });
+const refused = signInFailed;
 
 /** The longest wait between asks when the service says to slow down. */
 const MOST_WAIT_SECONDS = 60;
@@ -116,13 +118,16 @@ const fill = (template: string, values: Readonly<Record<string, string>>) =>
 /**
  * One exchange with the service about the code: its status, its answer as JSON (read as every
  * service answer is; one connect cannot read with certainty fails the exchange), and how long it
- * asks to be left alone.
+ * asks to be left alone. Its path is the description's template, filled here with `values`; the
+ * span records the template alone, so neither the code's id nor the code (which a poll's query
+ * may carry) reaches a trace.
  */
 const exchange = Effect.fnUntraced(function* exchange(
   service: PinService,
   clientId: string,
   method: "GET" | "POST",
-  path: string,
+  template: string,
+  values: Readonly<Record<string, string>>,
   query: Readonly<Record<string, string>> | undefined
 ) {
   const client = yield* HttpClient.HttpClient;
@@ -131,14 +136,22 @@ const exchange = Effect.fnUntraced(function* exchange(
     service.auth.origin === undefined
       ? service
       : { ...service, api: { ...service.api, base_url: service.auth.origin } };
-  const url = yield* urlOf(where, { method, path, query });
-  const response = yield* manual(
-    client.execute(
-      HttpClientRequest.make(method)(url).pipe(
-        HttpClientRequest.setHeaders(
-          withClientId(service, clientId).api.headers ?? {}
-        ),
-        HttpClientRequest.acceptJson
+  const url = yield* urlOf(where, {
+    method,
+    path: fill(template, values),
+    query,
+  });
+  const response = yield* traceWithoutUrl(
+    method,
+    template,
+    manual(
+      client.execute(
+        HttpClientRequest.make(method)(url).pipe(
+          HttpClientRequest.setHeaders(
+            withClientId(service, clientId).api.headers ?? {}
+          ),
+          HttpClientRequest.acceptJson
+        )
       )
     )
   ).pipe(Effect.timeout("30 seconds"));
@@ -196,10 +209,7 @@ export const pinSignInsLive: Layer.Layer<
       const made = yield* clients.get(CLIENT_KEY);
       return Option.isSome(made)
         ? made.value
-        : yield* refused(
-            "store",
-            "Connect could not keep its id for this sign-in. Try again in a moment."
-          );
+        : yield* refused("store", say("pin-sign-in.no-client"));
     });
 
     /** Save the account the person just confirmed, as an OAuth sign-in's is saved. */
@@ -210,7 +220,7 @@ export const pinSignInsLive: Layer.Layer<
       token: Redacted.Redacted
     ) {
       const suite = suiteOf(service);
-      const name = suiteName(service);
+      const name = suiteNameOf(service);
       // Every service of the suite that signs in the same way, and that the worker of the
       // service the person started from owns, is turned on by this one sign-in. One another
       // worker put in the suite stays off: nobody chose to give it the token.
@@ -234,7 +244,7 @@ export const pinSignInsLive: Layer.Layer<
               Effect.mapError(() =>
                 refused(
                   "service",
-                  `${name} did not say who signed in. Nothing was saved.`
+                  say("pin-sign-in.no-identity", { suite: name })
                 )
               )
             );
@@ -242,7 +252,7 @@ export const pinSignInsLive: Layer.Layer<
       if (asked === undefined || identity === undefined) {
         return yield* refused(
           "service",
-          `${name} accepted the code but would not say who signed in. Nothing was saved.`
+          say("pin-sign-in.would-not-say", { suite: name })
         );
       }
       const others = yield* accountsOf(suite);
@@ -251,13 +261,14 @@ export const pinSignInsLive: Layer.Layer<
       if (conflict?.kind === "wrong_person") {
         return yield* refused(
           "wrong_person",
-          `"${account}" is ${conflict.record.identity.name}, but the code was confirmed as ${identity.name}. Confirm it as ${conflict.record.identity.name}, or give this one a name of its own.`
+          // No identity and no label is said: either may be the service's own words.
+          say("pin-sign-in.wrong-person", { suite: name })
         );
       }
       if (conflict?.kind === "already_connected") {
         return yield* refused(
           "already_connected",
-          `${identity.name} is already connected as "${conflict.record.account}".`
+          say("pin-sign-in.already-connected", { suite: name })
         );
       }
       const saved = yield* credentials
@@ -274,12 +285,7 @@ export const pinSignInsLive: Layer.Layer<
           false
         )
         .pipe(
-          Effect.mapError(() =>
-            refused(
-              "store",
-              "The sign-in worked but could not be saved here. Try again in a moment."
-            )
-          )
+          Effect.mapError(() => refused("store", say("pin-sign-in.not-saved")))
         );
       const connectedNow = yield* now;
       const fresh: AccountRecord = {
@@ -308,7 +314,7 @@ export const pinSignInsLive: Layer.Layer<
       if (others.length === 0) {
         yield* setDefault(suite, account);
       }
-      yield* announceConnected(name, record, connectedNow, "");
+      yield* announceConnected(suiteName(service), record, connectedNow, "");
       return record;
     });
 
@@ -329,10 +335,6 @@ export const pinSignInsLive: Layer.Layer<
             value.replaceAll("{code}", pin.code),
           ])
         );
-        const path = auth.poll.path.replaceAll(
-          "{id}",
-          encodeURIComponent(pin.id)
-        );
         const every = auth.poll.every_seconds ?? POLL_SECONDS;
         let pause = every;
         for (;;) {
@@ -341,7 +343,8 @@ export const pinSignInsLive: Layer.Layer<
             service,
             client,
             "GET",
-            path,
+            auth.poll.path,
+            { id: pin.id },
             query
           ).pipe(
             Effect.provideService(HttpClient.HttpClient, http),
@@ -367,13 +370,13 @@ export const pinSignInsLive: Layer.Layer<
           if (status === 401 || status === 403) {
             return yield* refused(
               "declined",
-              `${suiteName(service)} refused this sign-in. Start it again.`
+              say("pin-sign-in.declined", { suite: suiteNameOf(service) })
             );
           }
           if (status === 404 || status === 410) {
             return yield* refused(
               "expired",
-              `The code ran out before it was confirmed at ${suiteName(service)}. Start the sign-in again.`
+              say("pin-sign-in.expired", { suite: suiteNameOf(service) })
             );
           }
           const token =
@@ -391,9 +394,13 @@ export const pinSignInsLive: Layer.Layer<
                 _tag: "Failed",
                 name: suiteName(service),
                 reason:
-                  failure._tag === "SignInFailed"
-                    ? failure.reason
-                    : `The code ran out before it was confirmed at ${suiteName(service)}. Start the sign-in again.`,
+                  // A SignInFailed here is one this sign-in raised, in connect's words.
+                  (failure._tag === "SignInFailed"
+                    ? fromSaid(failure)
+                    : say("pin-sign-in.expired", {
+                        suite: suiteNameOf(service),
+                      })
+                  ).text,
               };
             }),
           onSuccess: (record) =>
@@ -412,7 +419,7 @@ export const pinSignInsLive: Layer.Layer<
         if (!isPin(given)) {
           return yield* refused(
             "not_set_up",
-            `${given.name} does not sign in with a code.`
+            say("pin-sign-in.not-pin", { service: nameOf(given) })
           );
         }
         const moment = yield* Clock.currentTimeMillis;
@@ -425,22 +432,20 @@ export const pinSignInsLive: Layer.Layer<
           }
         }
         if (attempts.size >= MOST_ATTEMPTS) {
-          return yield* refused(
-            "busy",
-            "Too many sign-ins were started and not finished. Wait a few minutes and try again."
-          );
+          return yield* refused("busy", say("pin-sign-in.busy"));
         }
         const client = yield* clientId;
         const { auth } = given;
         const unreachable = refused(
           "service",
-          `${suiteName(given)} did not start the sign-in. Try again in a moment.`
+          say("pin-sign-in.not-started", { suite: suiteNameOf(given) })
         );
         const started = yield* exchange(
           given,
           client,
           "POST",
           auth.start.path,
+          {},
           auth.start.query
         ).pipe(
           Effect.provideService(HttpClient.HttpClient, http),

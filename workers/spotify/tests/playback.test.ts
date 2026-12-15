@@ -2,7 +2,7 @@
 // 204 and no body, which connect passes on as null.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
+import { refusedWith, withConnect } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -198,7 +198,7 @@ test("a volume outside 0 to 100 is refused before anything is sent", async () =>
   assert.deepEqual(sent, []);
 });
 
-test("no active device reaches the caller with Spotify's reason", async () => {
+test("no active device reaches the caller as a refusal with its status", async () => {
   const { run } = withConnect(functions, {
     body: {
       error: {
@@ -213,10 +213,12 @@ test("no active device reaches the caller with Spotify's reason", async () => {
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "Spotify answered HTTP 404: Player command failed: No active device found"
-  );
+  // Its status in connect's words, never "No active device" as the service said it.
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "other",
+    status: 404,
+  });
+  assert.ok(!result.failure.message.includes("No active device"));
 });
 
 test("the queue skips what Spotify cannot show and keeps episodes", async () => {

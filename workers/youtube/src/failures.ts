@@ -23,9 +23,13 @@ export { NoChannel, QuotaBudgetSpent, QuotaExceeded } from "./errors.ts";
 export const badCursor = (reason: string) =>
   new ServiceFailed({ code: "bad_cursor", reason, service: "youtube" });
 
-// YouTube's own words for a token that lacks a scope, as Google writes them.
-const MISSING_SCOPE =
-  /insufficient (?:authentication )?scopes|insufficientPermissions/iu;
+// Google's reason codes for a token that lacks a scope the request needs: the Data API's own
+// (https://developers.google.com/youtube/v3/docs/errors) and ErrorInfo's
+// (https://docs.cloud.google.com/docs/authentication/troubleshoot-adc).
+const MISSING_SCOPE: ReadonlySet<string | undefined> = new Set([
+  "insufficientPermissions",
+  "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+]);
 
 /** Nothing of that id is the person's: the same failure YouTube's own 404 becomes. */
 export const notFound = (reason: string) =>
@@ -74,8 +78,7 @@ export const forLayer =
       }),
       Effect.catchIf(
         (failure) =>
-          failure._tag === "ServiceRefused" &&
-          MISSING_SCOPE.test(failure.reason),
+          failure._tag === "ServiceRefused" && MISSING_SCOPE.has(failure.code),
         (failure) =>
           signInOf(account).pipe(
             Effect.flatMap((url) =>

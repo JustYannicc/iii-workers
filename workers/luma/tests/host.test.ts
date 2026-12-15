@@ -2,6 +2,7 @@
 // what it makes of the answer.
 import assert from "node:assert/strict";
 
+import { refusedWith } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -40,7 +41,7 @@ test("cancelling asks Luma for a token, then cancels with it, and never returns 
   assert.doesNotMatch(JSON.stringify(result.success), /tok-123/u);
 });
 
-test("an event Luma does not know is a refusal with Luma's reason, and nothing more is sent", async () => {
+test("an event Luma does not know is a refusal with its status, and nothing more is sent", async () => {
   const { run, sent } = luma({
     body: { message: "Event not found" },
     status: 404,
@@ -49,7 +50,8 @@ test("an event Luma does not know is a refusal with Luma's reason, and nothing m
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.match(result.failure.message, /Event not found/u);
+  assert.deepEqual(refusedWith(result.failure), { code: "other", status: 404 });
+  assert.ok(!result.failure.message.includes("Event not found"));
   assert.equal(sent.length, 1);
 });
 

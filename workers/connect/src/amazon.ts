@@ -1,16 +1,20 @@
-// Amazon's device registration as connect speaks to it, the requests mkb79/Audible sends: a code
-// pair (/auth/create/codepair), the registration asked with it until the person enters the code
-// (/auth/register), renewing the access token (/auth/token) and removing the device
-// (/auth/deregister, this device only). Every request goes to api.<domain> and nowhere else.
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { readAnswerJson } from "./answer-json.ts";
 import type { AmazonService } from "./contracts.ts";
+import { oauthRejected, oauthUnavailable } from "./failures.ts";
 import { safeIdentity } from "./identity-filter.ts";
-import { OAuthRejected, OAuthUnavailable } from "./oauth.ts";
+import type { OAuthRejected } from "./oauth-rejected.ts";
+import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import type { Tokens } from "./oauth.ts";
-import { codeOf, statusSaid } from "./said.ts";
+import { codeOf, kindSaid, say, statusSaid } from "./said.ts";
+import type { Code, Said } from "./said.ts";
+// Amazon's device registration as connect speaks to it, the requests mkb79/Audible sends: a code
+// pair (/auth/create/codepair), the registration asked with it until the person enters the code
+// (/auth/register), renewing the access token (/auth/token) and removing the device
+// (/auth/deregister, this device only). Every request goes to api.<domain> and nowhere else.
+import { traceWithoutUrl } from "./traced.ts";
 
 /** Where Amazon's device API is for a domain: Amazon's own, or a stand-in's in a test. */
 export const amazonApi = (domain: string) => `https://api.${domain}`;
@@ -183,7 +187,7 @@ const codeIn = (error: AmazonError): string | undefined =>
  * Amazon's error code, lower-cased, as mkb79/Audible reads it (error_code in _registration.py):
  * `error` at the top or under `response`, a string or an object's code.
  */
-export const errorCode = (text: string): string | undefined => {
+export const errorCode = (text: string): Code | undefined => {
   const answer = readError(text);
   if (Option.isNone(answer)) {
     return undefined;
@@ -194,22 +198,25 @@ export const errorCode = (text: string): string | undefined => {
 };
 
 /** Why Amazon refused, in connect's words: its description may echo what the request carried. */
-const reasonOf = (status: number, text: string): string => {
+const reasonOf = (status: number, text: string): Said => {
   const code = errorCode(text);
-  return `Amazon answered ${statusSaid(status)}${code === undefined ? "" : ` (${code})`}`;
+  // A code codeOf kept: one connect knows, or `unknown`.
+  return code === undefined
+    ? say("amazon.answered", { answer: statusSaid(status) })
+    : say("amazon.answered-code", { answer: statusSaid(status), code });
 };
 
 /** A refusal as connect's own: lasting for a 4xx but 429, passing otherwise. */
 const failed = (status: number, text: string): Failure =>
   status >= SERVER_ERROR || status === TOO_MANY
-    ? new OAuthUnavailable({ reason: reasonOf(status, text) })
-    : new OAuthRejected({
-        code: errorCode(text) ?? `status_${status}`,
-        reason: reasonOf(status, text),
-      });
+    ? oauthUnavailable(reasonOf(status, text))
+    : oauthRejected(
+        errorCode(text) ?? codeOf(undefined),
+        reasonOf(status, text)
+      );
 
-const unreadable = (what: string) =>
-  new OAuthUnavailable({ reason: `Amazon's ${what} could not be read` });
+const unreadable = (what: Said) =>
+  oauthUnavailable(say("amazon.unreadable", { what }));
 
 const tokensOf = (
   access: string,
@@ -269,8 +276,14 @@ export const amazonLayer = (
       const client = yield* HttpClient.HttpClient;
 
       /** One exchange: its status and text, or why there was none. Redirects are not followed. */
+      // Its addresses may carry what the service listed (an account, a role): Effect's own span,
+      // which records them, is off.
       const exchange = (request: HttpClientRequest.HttpClientRequest) =>
-        client.execute(request).pipe(
+        traceWithoutUrl(
+          request.method,
+          undefined,
+          client.execute(request)
+        ).pipe(
           Effect.flatMap((response) =>
             response.text.pipe(
               Effect.map((text) => ({ status: response.status, text }))
@@ -281,11 +294,15 @@ export const amazonLayer = (
             redirect: "manual",
           }),
           Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-          Effect.mapError(
-            (failure) =>
-              new OAuthUnavailable({
-                reason: `Amazon did not answer: ${failure._tag}`,
+          // The transport's own message names the address and its text, so only the kind is said.
+          Effect.mapError((failure) =>
+            oauthUnavailable(
+              say("amazon.not-answered", {
+                why: kindSaid(
+                  failure._tag === "TimeoutError" ? "timeout" : "transport"
+                ),
               })
+            )
           )
         );
 
@@ -311,11 +328,11 @@ export const amazonLayer = (
           }
           const pair = readPair(text);
           if (Option.isNone(pair)) {
-            return yield* unreadable("code");
+            return yield* unreadable(say("amazon.what.code"));
           }
           const { value } = pair;
           if (value.expires_in <= 0 || value.polling_interval_in_seconds <= 0) {
-            return yield* unreadable("code's lifetime");
+            return yield* unreadable(say("amazon.what.code-lifetime"));
           }
           return {
             expiresInSeconds: value.expires_in,
@@ -365,7 +382,7 @@ export const amazonLayer = (
                 renewed.value.expires_in,
                 undefined
               )
-            : yield* unreadable("token");
+            : yield* unreadable(say("amazon.what.token"));
         }),
         register: Effect.fnUntraced(function* register(input) {
           const { profile } = input;
@@ -417,15 +434,15 @@ export const amazonLayer = (
           }
           const read = readRegistered(text);
           if (Option.isNone(read)) {
-            return yield* unreadable("registration");
+            return yield* unreadable(say("amazon.what.registration"));
           }
           const { extensions, tokens } = read.value.response.success;
           const device = extensions.device_info;
           if (device.device_serial_number !== input.serial) {
-            return yield* new OAuthRejected({
-              code: "other_device",
-              reason: "the registration belongs to another device",
-            });
+            return yield* oauthRejected(
+              codeOf("other_device"),
+              say("amazon.other-device")
+            );
           }
           // Who it is, only in a shape connect keeps and holding nothing of what came with it.
           const customer = safeIdentity(
@@ -443,11 +460,10 @@ export const amazonLayer = (
             ]
           );
           if (customer === undefined) {
-            return yield* new OAuthRejected({
-              code: "unknown_customer",
-              reason:
-                "Amazon said who signed in in a form connect will not keep. Remove the device at Amazon and sign in again.",
-            });
+            return yield* oauthRejected(
+              codeOf("unknown_customer"),
+              say("amazon.unkept-customer")
+            );
           }
           return {
             _tag: "Done",

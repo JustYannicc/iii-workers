@@ -26,10 +26,11 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
-import { linkKey, linkNewKey, SignInFailed, signsIn } from "./contracts.ts";
-import type { Service } from "./contracts.ts";
+import { linkKey, linkNewKey, signsIn } from "./contracts.ts";
+import type { Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
+import { fromSaid, signInFailed } from "./failures.ts";
 import {
   bindKey,
   isReserved,
@@ -43,10 +44,12 @@ import {
   takenTogether,
 } from "./key-bindings.ts";
 import { operatorClients } from "./oauth.ts";
+import { nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
+import type { Said } from "./said.ts";
 import { atSite, siteOf, placeOf } from "./sites.ts";
 import { keyName, sharedBeyondConnect, TokenStore } from "./token-store.ts";
 
-const refused = (reason: string) => new SignInFailed({ kind: "key", reason });
+const refused = (reason: Said): SignInFailed => signInFailed("key", reason);
 
 /**
  * Whose a key is, tried before anything is written: a key that cannot be read, or that the
@@ -54,37 +57,38 @@ const refused = (reason: string) => new SignInFailed({ kind: "key", reason });
  */
 const whoseKey = Effect.fnUntraced(function* whoseKey(
   service: Service,
-  trial: AccountRecord,
-  secret: string
+  trial: AccountRecord
 ) {
+  // Both failures are connect's own (credentials.ts), said again from the phrase they carry; the
+  // key's reference is never said, since a failure names no secret's name.
   const key = yield* (yield* Credentials).trial(service, trial).pipe(
-    Effect.catchTag("SignInRequired", ({ reason }) =>
-      Effect.fail(
+    Effect.catchTag("SignInRequired", (failure) => {
+      const said = fromSaid(failure);
+      return Effect.fail(
         refused(
-          reason.includes("is not in the secret store")
-            ? `connect could not find ${secret} in the secret store. Check the name, and that connect may read it.`
-            : reason
+          sayingOf(said).id === "credentials.key-missing"
+            ? say("keys.not-found")
+            : said
         )
-      )
-    ),
-    Effect.catchTag("ServiceUnavailable", ({ reason }) =>
-      Effect.fail(refused(`connect could not read ${secret}: ${reason}`))
+      );
+    }),
+    Effect.catchTag("ServiceUnavailable", (failure) =>
+      Effect.fail(refused(say("keys.unreadable", { why: fromSaid(failure) })))
     )
   );
+  const serviceName = nameOf(service);
   // A transport failure's message can hold the address, and a key sent in the query with it.
   const answer = yield* whoIs(service, key).pipe(
     Effect.mapError(() =>
-      refused(
-        `${service.name} could not be reached to ask whose the key is. Try again in a moment.`
-      )
+      refused(say("keys.unreachable", { service: serviceName }))
     )
   );
   if (Option.isSome(answer) && answer.value.identity === undefined) {
     const { status, withheld } = answer.value;
     return yield* refused(
       withheld === true
-        ? `${service.name} said who the key is for in a form connect will not keep: it could hold the key. Try once more; if it says so again, the description of ${service.name} reads the wrong field for who signed in, and whoever runs this engine should correct it.`
-        : keyCheckRefusal(service.name, status)
+        ? say("keys.withheld", { service: serviceName })
+        : keyCheckRefusal(service, status)
     );
   }
   return Option.isSome(answer)
@@ -93,12 +97,12 @@ const whoseKey = Effect.fnUntraced(function* whoseKey(
 });
 
 /** What a key check's answer means, by its status: connect never repeats the service's own words. */
-const ANSWERED = new Map<number, string>([
-  [200, "answered, but not with whose the key is"],
-  [402, "wants a payment for this key first (HTTP 402)"],
-  [403, "does not let this key ask whose it is (HTTP 403)"],
-  [404, "has nothing where connect asks whose the key is (HTTP 404)"],
-  [429, "is too busy to answer now (HTTP 429). Try again in a minute"],
+const ANSWERED = new Map<number, Said>([
+  [200, say("keys.answered-200")],
+  [402, say("keys.answered-402")],
+  [403, say("keys.answered-403")],
+  [404, say("keys.answered-404")],
+  [429, say("keys.answered-429")],
 ]);
 
 /**
@@ -106,16 +110,20 @@ const ANSWERED = new Map<number, string>([
  * only a 401 says the key itself is wrong, and nothing the service wrote is passed on, since a
  * message may echo the key in a form no filter knows.
  */
-export const keyCheckRefusal = (name: string, status: number): string => {
+export const keyCheckRefusal = (
+  of: { readonly id: string; readonly name: string },
+  status: number
+): Said => {
+  const service = nameOf(of);
   if (status === 401) {
-    return `${name} refused the key (HTTP 401). Check it was copied whole.`;
+    return say("keys.refused-401", { service });
   }
   const meant =
     ANSWERED.get(status) ??
     (status >= 500
-      ? `had trouble answering (HTTP ${status}). Try again later`
-      : `answered HTTP ${status} when connect asked whose the key is`);
-  return `${name} ${meant}. This is the check, not necessarily your key.`;
+      ? say("keys.answered-server", { status })
+      : say("keys.answered-other", { status }));
+  return say("keys.check-answered", { meant, service });
 };
 
 /** The user a key sent as basic auth goes with; none for other keys. */
@@ -134,13 +142,13 @@ const userOf = (
     return Effect.fail(
       refused(
         client
-          ? `${service.name} takes a client: say its client id, with its secret by reference.`
-          : `${service.name} takes the key with a user: say which, such as the account's email.`
+          ? say("keys.takes-client", { service: nameOf(service) })
+          : say("keys.takes-user", { service: nameOf(service) })
       )
     );
   }
   return user.includes(":")
-    ? Effect.fail(refused("A user cannot hold a colon."))
+    ? Effect.fail(refused(say("keys.user-colon")))
     : Effect.succeed(user);
 };
 
@@ -153,11 +161,10 @@ export const stillFree = Effect.fnUntraced(function* stillFree(
   suite: string,
   account: string
 ) {
+  // The reference is not said: a failure names no secret's name.
   const clients = yield* operatorClients.list;
   if (clients.some((client) => client.client_secret === secret)) {
-    return yield* refused(
-      `${secret} is an OAuth app's client secret, not a key.`
-    );
+    return yield* refused(say("keys.client-secret"));
   }
   const holder = (yield* accountsOf()).find(
     (record) =>
@@ -166,9 +173,7 @@ export const stillFree = Effect.fnUntraced(function* stillFree(
   );
   return holder === undefined
     ? undefined
-    : yield* refused(
-        `${secret} is already linked as ${holder.service} "${holder.account}". Remove that account first to use the key here.`
-      );
+    : yield* refused(say("keys.linked-elsewhere"));
 });
 
 /**
@@ -177,16 +182,13 @@ export const stillFree = Effect.fnUntraced(function* stillFree(
  * secret, or one any worker may read, is refused here, before anything is read or sent.
  */
 const givenKey = Effect.fnUntraced(function* givenKey(secret: string) {
+  // The reference is not said: a failure names no secret's name.
   const kept = keyName(secret);
   if (kept === undefined) {
-    return yield* refused(
-      `${secret} is where connect keeps a sign-in, not a key.`
-    );
+    return yield* refused(say("keys.is-sign-in"));
   }
   if (yield* sharedBeyondConnect(kept)) {
-    return yield* refused(
-      `${secret} is not a key given to connect alone. Give the key on the Accounts page, or keep it in the secret store with connect as its only reader.`
-    );
+    return yield* refused(say("keys.shared"));
   }
   return kept;
 });
@@ -208,7 +210,10 @@ const fieldsOf = Effect.fnUntraced(function* fieldsOf(
     (name) => !asked.some((field) => field.name === name)
   );
   if (unknown !== undefined) {
-    return yield* refused(`${service.name} asks for no field ${unknown}`);
+    // The field named is the caller's until it matches one the description asks for.
+    return yield* refused(
+      say("keys.no-such-field", { service: nameOf(service) })
+    );
   }
   if (asked.length === 0) {
     return {};
@@ -222,7 +227,9 @@ const fieldsOf = Effect.fnUntraced(function* fieldsOf(
       ""
     ).trim();
     if (value === "") {
-      return yield* refused(`Give the ${field.label} for ${service.name}.`);
+      return yield* refused(
+        say("keys.field-empty", { service: nameOf(service) })
+      );
     }
     fields[field.name] = value;
   }
@@ -303,23 +310,18 @@ const namedFor = (
 /** The same rules as a sign-in: an account keeps its person, and a person has one account. */
 const refuseConflict = (
   conflict: ReturnType<typeof personConflict>,
-  named: string,
-  who: string
+  given: Service
 ) => {
+  // No label and no identity is said: a label may have been made from an identity.
   if (conflict?.kind === "wrong_person") {
-    return Effect.fail(
-      new SignInFailed({
-        kind: "wrong_person",
-        reason: `"${named}" is ${conflict.record.identity.name}, but this key is ${who}'s.`,
-      })
-    );
+    return Effect.fail(signInFailed("wrong_person", say("keys.wrong-person")));
   }
   return conflict?.kind === "already_connected"
     ? Effect.fail(
-        new SignInFailed({
-          kind: "already_connected",
-          reason: `This key is already linked as "${conflict.record.account}".`,
-        })
+        signInFailed(
+          "already_connected",
+          say("keys.already-linked", { suite: suiteNameOf(given) })
+        )
       )
     : Effect.void;
 };
@@ -337,11 +339,7 @@ interface Placing {
 /** Tries to place a link before another link written at the same moment wins every time. */
 const PLACE_ATTEMPTS = 5;
 
-const meanwhile = (named: string) =>
-  new SignInFailed({
-    kind: "busy",
-    reason: `"${named}" was connected or changed while this key was checked. Look at it, then try again.`,
-  });
+const meanwhile = () => signInFailed("busy", say("keys.meanwhile"));
 
 /**
  * Stores a linked account without overwriting one written meanwhile: a new name is created only
@@ -355,20 +353,19 @@ const placeAccount = Effect.fnUntraced(function* placeAccount(
 ) {
   for (let attempt = 0; attempt < PLACE_ATTEMPTS; attempt += 1) {
     const current = yield* accountsOf(suite);
-    const named = byIdentity
+    const label = byIdentity
       ? namedFor(trial.identity, secret, given, current)
       : trial.account;
     yield* refuseConflict(
-      personConflict(current, named, trial.identity.id, site),
-      named,
-      trial.identity.name
+      personConflict(current, label, trial.identity.id, site),
+      given
     );
-    const record = { ...trial, account: named };
-    const stored = current.find((one) => one.account === named);
-    const relinked = existing?.account === named;
+    const record = { ...trial, account: label };
+    const stored = current.find((one) => one.account === label);
+    const relinked = existing?.account === label;
     // Another account under this name, or the account linked again removed meanwhile.
     if ((stored !== undefined) !== relinked) {
-      return yield* meanwhile(named);
+      return yield* meanwhile();
     }
     const written =
       stored === undefined
@@ -384,10 +381,10 @@ const placeAccount = Effect.fnUntraced(function* placeAccount(
       return { first: current.length === 0, record };
     }
     if (stored !== undefined) {
-      return yield* meanwhile(named);
+      return yield* meanwhile();
     }
   }
-  return yield* meanwhile(trial.account);
+  return yield* meanwhile();
 });
 
 export const link = (
@@ -400,10 +397,10 @@ export const link = (
     const suite = suiteOf(given);
     const name = suiteName(given);
     if (signsIn(given) || given.auth.type === "web_session") {
-      return yield* new SignInFailed({
-        kind: "not_set_up",
-        reason: `${given.name} is connected by signing in, not with a key. Use connect::accounts::sign-in.`,
-      });
+      return yield* signInFailed(
+        "not_set_up",
+        say("keys.signs-in", { service: nameOf(given) })
+      );
     }
     const keptAs = yield* givenKey(input.secret);
     const others = yield* accountsOf(suite);
@@ -466,7 +463,7 @@ export const link = (
       ...(user === undefined ? {} : { user }),
       ...kept,
     };
-    const identity = yield* whoseKey(service, trial, input.secret);
+    const identity = yield* whoseKey(service, trial);
     const placed = yield* placeAccount(
       { ...trial, checked_at: at, identity },
       { byIdentity, existing, given, secret: input.secret, site, suite }
@@ -533,31 +530,17 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
     const name = keptKeyName(suiteOf(service));
     // The name is reserved first: no other call uses it until this one binds or releases it.
     if (!(yield* reserveKey(name, service.id))) {
-      return yield* new SignInFailed({
-        kind: "store",
-        reason: "The key could not be kept. Try again in a moment.",
-      });
+      return yield* signInFailed("store", say("keys.not-kept"));
     }
     const written = yield* store
       .write(name, Redacted.make(input.key), Option.none())
       .pipe(
         Effect.tapError(() => releaseKey(name).pipe(Effect.ignore)),
-        Effect.mapError(
-          () =>
-            new SignInFailed({
-              kind: "store",
-              reason:
-                "The key could not be kept in the secret store. Try again in a moment.",
-            })
-        )
+        Effect.mapError(() => signInFailed("store", say("keys.store-refused")))
       );
     if (!written) {
       yield* releaseKey(name).pipe(Effect.ignore);
-      return yield* new SignInFailed({
-        kind: "store",
-        reason:
-          "The key could not be kept in the secret store. Try again in a moment.",
-      });
+      return yield* signInFailed("store", say("keys.store-refused"));
     }
     // A key that does not connect is taken out of the store again; the page still holds it.
     // One an account holds by now stays, whatever failed after the account was saved.

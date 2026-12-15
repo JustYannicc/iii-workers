@@ -18,14 +18,30 @@ import {
   suiteOf,
 } from "./accounts.ts";
 import { NotOwner, reportAccount } from "./contracts.ts";
+import { nameOf, say } from "./said.ts";
+import type { RegisteredName, Said } from "./said.ts";
 import { ownerOf } from "./service-owners.ts";
 
-/** Words, numbers and plain punctuation, no slash, at sign or anything that reads as a domain. */
-const PLAIN = /^[\p{L}\p{N} .,;:'()!?-]+$/u;
-const DOMAIN_LIKE = /\.\p{L}{2,}/u;
-
-const isPlainReason = (reason: string) =>
-  PLAIN.test(reason) && !DOMAIN_LIKE.test(reason) && reason.trim() !== "";
+/** What the row says for each kind a worker may report, in connect's words, with what to do. */
+const reportSaid = (
+  service: RegisteredName,
+  kind:
+    | "sign_in_again"
+    | "permission_missing"
+    | "service_unavailable"
+    | undefined
+): Said => {
+  if (kind === "sign_in_again") {
+    return say("report.sign-in-again", { service });
+  }
+  if (kind === "permission_missing") {
+    return say("report.permission-missing", { service });
+  }
+  if (kind === "service_unavailable") {
+    return say("report.unavailable", { service });
+  }
+  return say("report.does-not-work", { service });
+};
 
 export const reportAccountLive = implement(reportAccount, (input) =>
   Effect.gen(function* report() {
@@ -56,11 +72,10 @@ export const reportAccountLive = implement(reportAccount, (input) =>
     ) {
       return yield* new NotOwner({ service: service.id });
     }
-    // What the person reads, on the page and in the announcement: plain words, never an address.
-    const reason =
-      input.reason !== undefined && isPlainReason(input.reason)
-        ? input.reason
-        : `${service.name} says it does not work.`;
+    // What the person reads, on the page and in the announcement: connect's own words for the
+    // kind the worker chose. The worker's reason is its own text, which may pass on its service's,
+    // so it is not kept.
+    const reason = reportSaid(nameOf(service), input.kind);
     const record = yield* findAccount(suite, input.account, service.id);
     if (!input.ok) {
       yield* needsSignIn(record, suiteName(service), reason);

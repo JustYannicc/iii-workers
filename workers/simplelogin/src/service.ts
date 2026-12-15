@@ -1,11 +1,6 @@
 // How SimpleLogin is reached and whose a key is: everything connect needs to offer "Link
 // SimpleLogin key". The functions in this worker only ever name the service and an account.
-import {
-  defineService,
-  given,
-  ServiceRefused,
-  UnexpectedAnswer,
-} from "connect/service";
+import { defineService, given, UnexpectedAnswer } from "connect/service";
 import type { ServiceCall } from "connect/service";
 import { Effect, Schema } from "effect";
 import { flow } from "effect/Function";
@@ -47,23 +42,15 @@ const ADDRESS = /[^\s<>"'(),;:]*@[^\s<>"'(),;:]*/gu;
 export const hideAddresses = (text: string) =>
   text.replaceAll(ADDRESS, "<address>");
 
-/** Send a request as an account; a non-2xx answer is `ServiceRefused`, its reason without addresses. */
-export const send = (input: ServiceCall) =>
-  kit.send(input).pipe(
-    Effect.catchTag("ServiceRefused", (refused) =>
-      Effect.fail(
-        new ServiceRefused({
-          reason: hideAddresses(refused.reason),
-          service: refused.service,
-          status: refused.status,
-        })
-      )
-    )
-  );
+/**
+ * Send a request as an account; a non-2xx answer is `ServiceRefused`, with SimpleLogin's status
+ * and connect's words for it. SimpleLogin's own refusals name addresses ("alias … already
+ * exists"), and connect passes none of their words on.
+ */
+export const send = (input: ServiceCall) => kit.send(input);
 
-// A failure's message lands on the invocation's wide event, and SimpleLogin's refusals name
-// addresses ("alias … already exists", "Incorrect mailbox, please recheck …"), as can a decoding
-// failure that quotes what it read. Both reach the caller and the event without them.
+// A failure's message lands on the invocation's wide event, and a decoding failure may quote what
+// it read: it reaches the caller and the event without the addresses in it.
 export const service = {
   ...kit,
   /** Decode an answer with the function's schema; a mismatch is `UnexpectedAnswer`. */

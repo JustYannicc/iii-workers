@@ -1,6 +1,7 @@
 // A request path given as a template and params: connect sends the filled-in path, and what it
 // records of the request (every span the tracer is given, and a failure's reason) names the
-// template, never a value. A plain path, without params, is sent and traced as it always was.
+// template, never a value. A plain path, without params, is sent as it always was, and its span
+// records the method and status alone.
 import assert from "node:assert/strict";
 
 import { Effect, Exit, Layer, Redacted, Tracer } from "effect";
@@ -11,6 +12,7 @@ import { send } from "../src/api.ts";
 import type { ApiRequest } from "../src/api.ts";
 import { suites } from "../src/kit.ts";
 import { fillPath } from "../src/path-template.ts";
+import { knowService } from "../src/said.ts";
 import { defaults, settings } from "../src/settings.ts";
 
 const ADDRESS = "someone@example.com";
@@ -24,6 +26,8 @@ const service = suites.google({
   name: "Gmail",
   scopes: [],
 });
+// The registry holds it, as connect's would once it registered.
+knowService(service);
 
 interface Sent {
   /** Every span name and attribute the tracer was given, and how each span ended. */
@@ -117,7 +121,7 @@ test("a templated request sends the filled-in path and records only the template
   assert.ok(text.includes("server.address=example.com"), text);
 });
 
-test("a plain path, without params, is sent and traced as before: Effect's own span records it", async () => {
+test("a plain path, without params, is sent as before, and no span records its address, path or query", async () => {
   const sent = await sendOne(plain, answered);
   const before = await sendOne(templated, answered);
   assert.ok(Exit.isSuccess(sent.exit) && Exit.isSuccess(before.exit));
@@ -126,8 +130,16 @@ test("a plain path, without params, is sent and traced as before: Effect's own s
   assert.deepEqual(sent.exit.value, before.exit.value);
   const text = sent.traced.join("\n");
   assert.ok(text.includes("span GET (client)"), text);
-  assert.ok(text.includes(`url.path=${FILLED}`), text);
-  assert.equal(text.includes("url.template="), false, text);
+  assert.equal(holds(sent.traced, ENCODED), false, text);
+  assert.equal(holds(sent.traced, "example.com"), false, text);
+  for (const attribute of [
+    "url.path=",
+    "url.full=",
+    "url.query=",
+    "server.address=",
+  ]) {
+    assert.equal(text.includes(attribute), false, text);
+  }
 });
 
 test("a templated request that fails keeps the value out of its failure and its spans", async () => {
@@ -135,14 +147,26 @@ test("a templated request that fails keeps the value out of its failure and its 
   assert.ok(Exit.isFailure(sent.exit));
   const failure = String(sent.exit.cause);
   assert.ok(failure.includes("ServiceUnavailable"), failure);
-  assert.ok(failure.includes(`Gmail did not answer GET ${TEMPLATE}`), failure);
+  assert.ok(
+    failure.includes("Gmail did not answer: it could not be reached"),
+    failure
+  );
+  assert.equal(failure.includes("example.com"), false, failure);
+  assert.equal(failure.includes(TEMPLATE), false, failure);
   assert.equal(failure.includes("someone"), false, failure);
   assert.equal(failure.includes(ENCODED), false, failure);
   assert.equal(holds(sent.traced, "someone"), false, sent.traced.join("\n"));
-  // The plain request's failure names its path, as it always has.
+  // A plain request's failure names no path either, nor an origin: the service and the kind of
+  // failure only.
   const control = await sendOne(plain, unreachable);
   assert.ok(Exit.isFailure(control.exit));
-  assert.ok(String(control.exit.cause).includes(ENCODED));
+  const plainFailure = String(control.exit.cause);
+  assert.equal(plainFailure.includes(ENCODED), false, plainFailure);
+  assert.ok(
+    plainFailure.includes("Gmail did not answer: it could not be reached"),
+    plainFailure
+  );
+  assert.equal(plainFailure.includes("example.com"), false, plainFailure);
 });
 
 test("a placeholder without a param, a param without a placeholder, a stray brace and a dot segment are refused, naming the service and the template only", async () => {
@@ -299,7 +323,12 @@ test("a {+raw} request goes out byte for byte, its URL checked, and connect reco
   const failed = await sendOne(request, unreachable);
   assert.ok(Exit.isFailure(failed.exit));
   const failure = String(failed.exit.cause);
-  assert.ok(failure.includes("GET /api/v4/<raw path>"), failure);
+  assert.ok(
+    failure.includes("did not answer: it could not be reached"),
+    failure
+  );
+  assert.equal(failure.includes("example.com"), false, failure);
+  assert.equal(failure.includes("/api/v4"), false, failure);
   assert.equal(failure.includes("group"), false, failure);
   const refused = await sendOne(
     { ...request, params: { raw: "group%2Fproject/a b" } },

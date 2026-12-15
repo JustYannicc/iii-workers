@@ -2,7 +2,7 @@
 // and what they make of Google's answers. No engine, no connect, no Google.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
+import { refusedWith, withConnect } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -334,7 +334,7 @@ test("an id or a range that could leave the spreadsheet's path is never sent", a
   assert.equal(sent[0]?.path, `${BASE}/values/..%2Fx`);
 });
 
-test("Google's refusal reaches the caller with its reason", async () => {
+test("Google's refusal reaches the caller by its status and code, never its words, which echo the range", async () => {
   const { run } = withConnect(functions(), {
     body: {
       error: {
@@ -351,10 +351,11 @@ test("Google's refusal reaches the caller with its reason", async () => {
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "Google Sheets answered HTTP 400: Unable to parse range: Nope!A1"
-  );
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "INVALID_ARGUMENT",
+    status: 400,
+  });
+  assert.ok(!result.failure.message.includes("Nope"));
 });
 
 test("several ranges come back in the order asked, and a range left out whole is named as it is", async () => {

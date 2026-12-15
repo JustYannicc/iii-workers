@@ -1,15 +1,19 @@
-// AWS IAM Identity Center as connect speaks to it: the device sign-in at its OIDC endpoint
-// (RegisterClient, StartDeviceAuthorization, CreateToken), renewal, and the access portal's
-// GetRoleCredentials and Logout. Plain JSON over HTTPS, as AWS defines those APIs. The client
-// secret, the tokens and a role's keys go to these two hosts of the account's region only.
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { isRegion } from "./addresses.ts";
 import { readAnswerJson } from "./answer-json.ts";
-import { OAuthRejected, OAuthUnavailable } from "./oauth.ts";
+import { oauthRejected, oauthUnavailable } from "./failures.ts";
+import type { OAuthRejected } from "./oauth-rejected.ts";
+import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import type { Tokens } from "./oauth.ts";
-import { codeOf, codeSaid, statusSaid } from "./said.ts";
+import { codeOf, codeSaid, kindSaid, say, statusSaid } from "./said.ts";
+import type { Said } from "./said.ts";
+// AWS IAM Identity Center as connect speaks to it: the device sign-in at its OIDC endpoint
+// (RegisterClient, StartDeviceAuthorization, CreateToken), renewal, and the access portal's
+// GetRoleCredentials and Logout. Plain JSON over HTTPS, as AWS defines those APIs. The client
+// secret, the tokens and a role's keys go to these two hosts of the account's region only.
+import { traceWithoutUrl } from "./traced.ts";
 
 /** Where Identity Center's OIDC API is for a region: AWS's own, or a stand-in's in a test. */
 export const awsOidc = (region: string) =>
@@ -177,14 +181,63 @@ const TOO_MANY = 429;
 const failed = (status: number, text: string): Failure => {
   const { code, reason } = refusalOf(text);
   return status >= SERVER_ERROR || status === TOO_MANY
-    ? new OAuthUnavailable({
-        reason: `AWS answered ${statusSaid(status)}: ${reason}`,
-      })
-    : new OAuthRejected({ code, reason });
+    ? oauthUnavailable(
+        say("identity-center.answered", {
+          answer: statusSaid(status),
+          reason,
+        })
+      )
+    : oauthRejected(code, reason);
 };
 
-const unreadable = (what: string) =>
-  new OAuthUnavailable({ reason: `AWS's ${what} could not be read` });
+const unreadable = (what: Said) =>
+  oauthUnavailable(say("identity-center.unreadable", { what }));
+
+/** The hosts AWS shows its sign-in pages at: its own domains, over https. */
+const AWS_HOSTS = [".amazonaws.com", ".awsapps.com"];
+
+/** Whether a link AWS handed back is one of AWS's pages: https, at a host of AWS's own domains. */
+export const isAwsLink = (link: string): boolean => {
+  if (!URL.canParse(link)) {
+    return false;
+  }
+  const { hostname, password, port, protocol, username } = new URL(link);
+  return (
+    protocol === "https:" &&
+    username === "" &&
+    password === "" &&
+    port === "" &&
+    AWS_HOSTS.some((suffix) => hostname.toLowerCase().endsWith(suffix))
+  );
+};
+
+/** A user code as AWS hands one out (WXYZ-1234): letters and digits in dash-joined groups. */
+const USER_CODE = /^[A-Za-z0-9]{1,16}(?:-[A-Za-z0-9]{1,16}){0,3}$/u;
+
+/** The longest user code connect shows. */
+const MOST_USER_CODE = 32;
+
+/** Whether a user code is one connect shows: letters, digits and dashes, at most 32. */
+export const isUserCode = (code: string): boolean =>
+  code.length <= MOST_USER_CODE && USER_CODE.test(code);
+
+/**
+ * The page connect sends the person to, built in AWS's form (`https://<host>/?user_code=<code>`)
+ * from the host of the verification page AWS named and the user code it handed out. Nothing
+ * else of AWS's links (a path, another query, a fragment) is passed on; a host that is not one
+ * of AWS's, or a code that is not a user code, gives no link.
+ */
+export const deviceLink = (
+  verificationUri: string,
+  userCode: string
+): string | undefined => {
+  if (!(isAwsLink(verificationUri) && isUserCode(userCode))) {
+    return undefined;
+  }
+  const link = new URL(`https://${new URL(verificationUri).hostname}/`);
+  link.searchParams.set("user_code", userCode);
+  return link.href;
+};
 
 /** Connect's Identity Center client; `oidc` says where a region's OIDC API is. */
 export const identityCenterLayer = (
@@ -196,8 +249,14 @@ export const identityCenterLayer = (
       const client = yield* HttpClient.HttpClient;
 
       /** One exchange: its status and text, or why there was none. Redirects are not followed. */
+      // Its addresses may carry what the service listed (an account, a role): Effect's own span,
+      // which records them, is off.
       const exchange = (request: HttpClientRequest.HttpClientRequest) =>
-        client.execute(request).pipe(
+        traceWithoutUrl(
+          request.method,
+          undefined,
+          client.execute(request)
+        ).pipe(
           Effect.flatMap((response) =>
             response.text.pipe(
               Effect.map((text) => ({ status: response.status, text }))
@@ -209,20 +268,24 @@ export const identityCenterLayer = (
           }),
           // The portal's addresses name the account and role; nothing here is traced by URL.
           Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-          Effect.mapError(
-            (failure) =>
-              new OAuthUnavailable({
-                reason: `AWS did not answer: ${failure._tag}`,
+          // The transport's own message names the address and its text, so only the kind is said.
+          Effect.mapError((failure) =>
+            oauthUnavailable(
+              say("identity-center.not-answered", {
+                why: kindSaid(
+                  failure._tag === "TimeoutError" ? "timeout" : "transport"
+                ),
               })
+            )
           )
         );
 
       const at = Effect.fnUntraced(function* at(region: string, path: string) {
         if (!isRegion(region)) {
-          return yield* new OAuthRejected({
-            code: "invalid_region",
-            reason: `${region} is not an AWS region`,
-          });
+          return yield* oauthRejected(
+            codeOf("invalid_region"),
+            say("identity-center.not-a-region")
+          );
         }
         return `${oidc(region)}${path}`;
       });
@@ -267,7 +330,7 @@ export const identityCenterLayer = (
             const created = readCreated(text);
             return Option.isSome(created)
               ? ({ _tag: "Done", tokens: tokensOf(created.value) } as const)
-              : yield* unreadable("token");
+              : yield* unreadable(say("identity-center.what.token"));
           }
           const { code } = refusalOf(text);
           if (code === "authorization_pending" || code === "slow_down") {
@@ -288,7 +351,7 @@ export const identityCenterLayer = (
           const created = readCreated(text);
           return Option.isSome(created)
             ? tokensOf(created.value)
-            : yield* unreadable("token");
+            : yield* unreadable(say("identity-center.what.token"));
         }),
         role: Effect.fnUntraced(function* role(input) {
           const url = new URL(`${input.portal}/federation/credentials`);
@@ -304,20 +367,24 @@ export const identityCenterLayer = (
             )
           );
           if (status >= SERVER_ERROR || status === TOO_MANY) {
-            return yield* new OAuthUnavailable({
-              reason: `the access portal answered ${status}`,
-            });
+            return yield* oauthUnavailable(
+              say("identity-center.portal-answered", {
+                answer: statusSaid(status),
+              })
+            );
           }
           if (status !== 200) {
             return {
               _tag: "Refused",
-              message: refusalOf(text).reason,
+              message: refusalOf(text).reason.text,
               status,
             } as const;
           }
           const answer = readRole(text);
           if (Option.isNone(answer)) {
-            return yield* unreadable("role credentials");
+            return yield* unreadable(
+              say("identity-center.what.role-credentials")
+            );
           }
           const keys = answer.value.roleCredentials;
           return {
@@ -341,7 +408,9 @@ export const identityCenterLayer = (
           }
           const app = readRegistered(registered.text);
           if (Option.isNone(app)) {
-            return yield* unreadable("client registration");
+            return yield* unreadable(
+              say("identity-center.what.client-registration")
+            );
           }
           const started = yield* post(input.region, "/device_authorization", {
             clientId: app.value.clientId,
@@ -353,7 +422,21 @@ export const identityCenterLayer = (
           }
           const device = readStarted(started.text);
           if (Option.isNone(device)) {
-            return yield* unreadable("device authorization");
+            return yield* unreadable(
+              say("identity-center.what.device-authorization")
+            );
+          }
+          // The person is sent to this link: built from the host of one of AWS's own pages and the
+          // user code alone, never with the path or query AWS's link carried.
+          if (!isUserCode(device.value.userCode)) {
+            return yield* oauthUnavailable(say("identity-center.code-not-aws"));
+          }
+          const link = deviceLink(
+            device.value.verificationUri,
+            device.value.userCode
+          );
+          if (link === undefined) {
+            return yield* oauthUnavailable(say("identity-center.link-not-aws"));
           }
           return {
             client: {
@@ -364,9 +447,7 @@ export const identityCenterLayer = (
             deviceCode: Redacted.make(device.value.deviceCode),
             expiresInSeconds: device.value.expiresIn,
             intervalSeconds: device.value.interval ?? 5,
-            link:
-              device.value.verificationUriComplete ??
-              device.value.verificationUri,
+            link,
             userCode: device.value.userCode,
           };
         }),

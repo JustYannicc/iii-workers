@@ -2,6 +2,7 @@
 // makes of the answer.
 import assert from "node:assert/strict";
 
+import { refusedWith } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -198,21 +199,19 @@ test("a paid subscription is yes with its tier, no on 404, and unknown on 403", 
   });
   assert.deepEqual(no.success, { subscribed: false });
   assert.deepEqual(unknown.success, {
-    reason: "subscription product not available",
+    reason: "Twitch does not show this subscription through its API",
     subscribed: "unknown",
   });
 });
 
-test("Twitch's other refusals reach the caller typed, with its reason", async () => {
+test("Twitch's other refusals reach the caller typed, with their status, never Twitch's words", async () => {
   const { run } = twitch(() => refused(400, "The ID in user_id is not valid."));
   const result = await run(call(checkSubscription, { channel_id: "11" }));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "Twitch answered HTTP 400: The ID in user_id is not valid."
-  );
+  assert.deepEqual(refusedWith(result.failure), { code: "other", status: 400 });
+  assert.ok(!result.failure.message.includes("user_id"));
 });
 
 test("following refuses, naming why and the route it needs, and sends nothing", async () => {

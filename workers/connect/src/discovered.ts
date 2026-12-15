@@ -25,18 +25,22 @@ import {
   withClientId,
 } from "./api.ts";
 import type { ApiRequest, ApiResponse } from "./api.ts";
-import {
-  AnswerTooLarge,
-  RequestRefused,
-  ServiceUnavailable,
-  SignInRequired,
-} from "./contracts.ts";
+import { AnswerTooLarge } from "./contracts.ts";
 import type { Discovered, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { choose, itemsOf } from "./discovered-bounds.ts";
 import type { Item, Refusal } from "./discovered-bounds.ts";
+import {
+  fromSaid,
+  requestRefused,
+  signInRequired,
+  unavailable as serviceUnavailable,
+} from "./failures.ts";
 import { namedInputs } from "./inputs.ts";
+import { kindSaid, nameOf, say, statusSaid } from "./said.ts";
+import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
+import { traceWithoutUrl } from "./traced.ts";
 
 /** One read of an account's items, and when it was made. */
 interface Read {
@@ -132,38 +136,47 @@ const readItems = Effect.fnUntraced(function* readItems(
     path: discovered.from.path,
     query: discovered.from.query,
   });
-  const unavailable = (reason: string) =>
-    new ServiceUnavailable({
-      reason: `${service.name} did not list what the account reaches: ${reason}`,
-      service: service.id,
-    });
+  const unavailable = (reason: Said) =>
+    serviceUnavailable(
+      service.id,
+      say("discovered.not-listed", { reason, service: nameOf(service) })
+    );
   const { most_answer_megabytes: megabytes } = yield* settings.get;
   const most = Math.floor(megabytes * 1024 * 1024);
-  const response = yield* manual(
-    client.execute(
-      HttpClientRequest.get(url).pipe(
-        HttpClientRequest.setHeaders(service.api.headers ?? {}),
-        credential(service, token),
-        HttpClientRequest.acceptJson
+  const response = yield* traceWithoutUrl(
+    "GET",
+    undefined,
+    manual(
+      client.execute(
+        HttpClientRequest.get(url).pipe(
+          HttpClientRequest.setHeaders(service.api.headers ?? {}),
+          credential(service, token),
+          HttpClientRequest.acceptJson
+        )
       )
     )
   ).pipe(
     Effect.timeout("30 seconds"),
-    Effect.mapError((failure) => unavailable(failure._tag))
+    // The transport's own message names the address and its text, so only the kind is said.
+    Effect.mapError((failure) =>
+      unavailable(
+        kindSaid(failure._tag === "TimeoutError" ? "timeout" : "transport")
+      )
+    )
   );
   if (response.status === 401) {
     return "refused" as const;
   }
   if (response.status < 200 || response.status >= 300) {
-    return yield* unavailable(`status ${response.status}`);
+    return yield* unavailable(statusSaid(response.status));
   }
   const bytes = yield* readCapped(
     response,
     most,
     (size) => new AnswerTooLarge({ bytes: size, most, service: service.id })
   ).pipe(
-    Effect.catchTag("HttpClientError", (failure) =>
-      Effect.fail(unavailable(failure._tag))
+    Effect.catchTag("HttpClientError", () =>
+      Effect.fail(unavailable(kindSaid("transport")))
     )
   );
   // Read as every service answer is: names that cannot be trusted, or nesting past the bound,
@@ -175,8 +188,8 @@ const readItems = Effect.fnUntraced(function* readItems(
   if ("unread" in read) {
     return yield* unavailable(
       read.unread === "not_json"
-        ? "its answer is not JSON"
-        : "its answer cannot be read with certainty"
+        ? say("discovered.not-json")
+        : say("discovered.not-certain")
     );
   }
   const items = itemsOf(discovered, read.json);
@@ -184,7 +197,7 @@ const readItems = Effect.fnUntraced(function* readItems(
   // requests. Such a list is refused whole.
   const ids = new Set(items.map(({ id }) => id));
   if (ids.size !== items.length) {
-    return yield* unavailable("it lists more than one item under the same id");
+    return yield* unavailable(say("discovered.same-id"));
   }
   return items;
 });
@@ -234,8 +247,10 @@ export const readList = Effect.fn("connect.readList")(function* readList(
           token: renewed,
         };
       }
-      const reason = `${service.name} refused a sign-in that had just been renewed.`;
-      return yield* new SignInRequired({
+      const reason = say("discovered.renewed-refused", {
+        service: nameOf(service),
+      });
+      return yield* signInRequired({
         account: record.account,
         reason,
         service: record.service,
@@ -245,18 +260,43 @@ export const readList = Effect.fn("connect.readList")(function* readList(
   );
 });
 
-/** Why no address of a target was used, as counts per bound: never the addresses themselves. */
-const summary = (refused: Readonly<Partial<Record<Refusal, number>>>) => {
-  const parts = Object.entries(refused).map(
-    ([why, count]) => `${why} ${count}`
-  );
-  return parts.length === 0 ? "it lists none" : parts.join(", ");
+/** Each of connect's own refusals of an address (discovered-bounds.ts), by its phrase. */
+const REFUSALS = [
+  ["unreadable", "discovered.refusal.unreadable"],
+  ["not_https", "discovered.refusal.not_https"],
+  ["host", "discovered.refusal.host"],
+  ["certificate", "discovered.refusal.certificate"],
+  ["address", "discovered.refusal.address"],
+  ["private", "discovered.refusal.private"],
+] as const satisfies readonly (readonly [Refusal, string])[];
+
+/** Counts joined by a comma, as one sentence. */
+const listed = (parts: readonly Said[]): Said | undefined => {
+  const [first, ...rest] = parts;
+  if (first === undefined) {
+    return undefined;
+  }
+  const others = listed(rest);
+  return others === undefined
+    ? first
+    : say("discovered.listed", { first, rest: others });
 };
+
+/** Why no address of a target was used, as counts per bound: never the addresses themselves. */
+const summary = (refused: Readonly<Partial<Record<Refusal, number>>>): Said =>
+  listed(
+    REFUSALS.flatMap(([why, phrase]) => {
+      const count = refused[why];
+      return count === undefined
+        ? []
+        : [say("discovered.refused", { count, why: say(phrase) })];
+    })
+  ) ?? say("discovered.lists-none");
 
 type Tried =
   | { readonly _tag: "Answered"; readonly response: ApiResponse }
   | { readonly _tag: "TokenRefused"; readonly response: ApiResponse }
-  | { readonly _tag: "NoneAnswered"; readonly reason: string }
+  | { readonly _tag: "NoneAnswered"; readonly reason: Said }
   | { readonly _tag: "NotListed" };
 
 /**
@@ -277,10 +317,7 @@ export const sendToTarget = Effect.fn("connect.sendToTarget")(
     // Only a path under the target goes there: never the identity address a request may name
     // instead, which would take the item's token past the bounds.
     if (request.url !== undefined) {
-      return yield* new RequestRefused({
-        reason:
-          "a request to a target goes to a path of it, not to another address",
-      });
+      return yield* requestRefused(say("discovered.path-only"));
     }
     // An input fills only where its declaration says, at the service's own origin: a body that
     // names one is refused here, not sent with the marker as it is.
@@ -289,9 +326,9 @@ export const sendToTarget = Effect.fn("connect.sendToTarget")(
       request.body !== undefined &&
       (Option.isNone(body) || namedInputs(body.value).length > 0)
     ) {
-      return yield* new RequestRefused({
-        reason: `${service.name}: a request to a target carries no input of the person's`,
-      });
+      return yield* requestRefused(
+        say("discovered.no-input", { service: nameOf(service) })
+      );
     }
     const credentials = yield* Credentials;
     const discovery = yield* Discovery;
@@ -311,12 +348,14 @@ export const sendToTarget = Effect.fn("connect.sendToTarget")(
             _tag: "NoneAnswered",
             reason:
               item.token === undefined
-                ? "it comes with no token"
-                : `no address of it may carry its token (${summary(choice.refused)})`,
+                ? say("discovered.no-token")
+                : say("discovered.no-address", {
+                    refused: summary(choice.refused),
+                  }),
           } satisfies Tried;
         }
         const token = Redacted.make(item.token);
-        let last = "";
+        let last = say("said.nothing");
         for (const origin of choice.origins) {
           const at: Service = {
             ...service,
@@ -329,12 +368,18 @@ export const sendToTarget = Effect.fn("connect.sendToTarget")(
               ? []
               : [Redacted.make(each.token)]
           );
-          const sent = yield* send(at, token, request, [
-            accountToken,
-            ...others,
-          ]).pipe(
+          // The address is the service's choice: no span records it (api.ts).
+          const sent = yield* send(
+            at,
+            token,
+            request,
+            [accountToken, ...others],
+            false,
+            "listed"
+          ).pipe(
+            // send's own failure, in connect's words.
             Effect.catchTag("ServiceUnavailable", (failure) =>
-              Effect.succeed({ unavailable: failure.reason })
+              Effect.succeed({ unavailable: fromSaid(failure) })
             )
           );
           if ("unavailable" in sent) {
@@ -347,7 +392,10 @@ export const sendToTarget = Effect.fn("connect.sendToTarget")(
         }
         return {
           _tag: "NoneAnswered",
-          reason: `none of its ${choice.origins.length} addresses answered: ${last}`,
+          reason: say("discovered.none-answered", {
+            count: choice.origins.length,
+            last,
+          }),
         } satisfies Tried;
       });
 
@@ -379,12 +427,15 @@ export const sendToTarget = Effect.fn("connect.sendToTarget")(
     if (final._tag === "Answered" || final._tag === "TokenRefused") {
       return final.response;
     }
-    return yield* new ServiceUnavailable({
-      reason:
-        final._tag === "NotListed"
-          ? `${service.name} lists no ${target} for this account`
-          : `${service.name}: ${target}: ${final.reason}`,
-      service: service.id,
-    });
+    // The target is the caller's, and the list's ids the service's, so it is not repeated.
+    return yield* serviceUnavailable(
+      service.id,
+      final._tag === "NotListed"
+        ? say("discovered.no-such-target", { service: nameOf(service) })
+        : say("discovered.target-failed", {
+            reason: final.reason,
+            service: nameOf(service),
+          })
+    );
   }
 );

@@ -174,7 +174,7 @@ test("a title a credit cannot buy, or one already owned, spends nothing", async 
   assert.match(owned.message, /already in the library/u);
 });
 
-test("Audible refusing the order is CannotBuy with its reason", async () => {
+test("Audible refusing the order is CannotBuy with its status, never Audible's words", async () => {
   const input = { asin: ASIN, pay: BY_CREDIT, title: TITLE };
   allowing(input);
   const { run } = standIn((sent) =>
@@ -184,7 +184,8 @@ test("Audible refusing the order is CannotBuy with its reason", async () => {
   );
   const result = await run(buy(input));
   assert.ok(result._tag === "Failure" && result.failure instanceof CannotBuy);
-  assert.match(result.failure.message, /Insufficient credits/u);
+  assert.match(result.failure.message, /refused the order \(HTTP 400\)/u);
+  assert.ok(!result.failure.message.includes("Insufficient credits"));
 });
 
 test("no person's allow, no purchase: a standing allow, a grant or mode full sends nothing to Audible", async () => {

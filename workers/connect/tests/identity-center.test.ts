@@ -11,11 +11,16 @@ import type { Service } from "../src/contracts.ts";
 import { DeviceSignIns } from "../src/device-sign-in.ts";
 import type { DeviceState } from "../src/device-sign-in.ts";
 import { removeAccountLive, requestLive } from "../src/functions.ts";
-import { whyNot } from "../src/services.ts";
+import { deviceLink, isAwsLink } from "../src/identity-center.ts";
+import { whyNot as whyNotSaid } from "../src/services.ts";
 import { tokenName, TokenStore } from "../src/token-store.ts";
 import { CLIENT_SECRET, KEYS, startAwsStandIn } from "./aws-stand-in.ts";
 import type { AwsStandIn } from "./aws-stand-in.ts";
 import { makeWorld, open } from "./harness.ts";
+
+/** Why connect refuses a description, as the words it says. */
+const whyNot = (service: Parameters<typeof whyNotSaid>[0]) =>
+  whyNotSaid(service)?.text;
 
 const PORTAL_HOST = "example.awsapps.com";
 const REGION = "eu-west-1";
@@ -85,6 +90,13 @@ const signIn = (aws: Service, account = "work") =>
     const first = yield* signIns.state(id);
     return { first, last: yield* settled(id) };
   });
+
+/** An address with a user in it, as a link that would sign someone in elsewhere carries one. */
+const withUser = (address: string) => {
+  const url = new URL(address);
+  url.username = "someone";
+  return url.href;
+};
 
 test("the aws worker's description is taken, and its header lists may not carry a credential", async () => {
   const stand = await startAwsStandIn();
@@ -162,7 +174,10 @@ test("a device sign-in shows AWS's code, waits for the person, and saves the acc
   assert.equal(first?._tag, "Waiting");
   assert.ok(first?._tag === "Waiting");
   assert.equal(first.code, "WXYZ-1234");
-  assert.equal(first.link, "https://device.example.com/?user_code=WXYZ-1234");
+  assert.equal(
+    first.link,
+    "https://device.sso.us-east-1.amazonaws.com/?user_code=WXYZ-1234"
+  );
   assert.equal(last?._tag, "Done", JSON.stringify(last));
   // Pending once, then approved: it kept asking.
   assert.equal(stand.polls, 2);
@@ -179,6 +194,120 @@ test("a device sign-in shows AWS's code, waits for the person, and saves the acc
   assert.ok(!JSON.stringify(record.value).includes(CLIENT_SECRET));
   assert.ok(Option.isSome(stored));
   assert.ok(Redacted.value(stored.value).includes(CLIENT_SECRET));
+});
+
+test("only a link at one of AWS's own https hosts is shown to the person", () => {
+  for (const link of [
+    "https://device.sso.us-east-1.amazonaws.com/?user_code=WXYZ-1234",
+    "https://d-1234567890.awsapps.com/start/#/device?user_code=WXYZ-1234",
+  ]) {
+    assert.equal(isAwsLink(link), true, link);
+  }
+  for (const link of [
+    "http://device.sso.us-east-1.amazonaws.com/?user_code=WXYZ-1234",
+    "https://device.example.com/?user_code=WXYZ-1234",
+    "https://amazonaws.com.example.com/",
+    "https://notamazonaws.com/",
+    "https://example.com/?next=.amazonaws.com",
+    "https://device.sso.us-east-1.amazonaws.com:8443/",
+    withUser("https://device.sso.us-east-1.amazonaws.com/"),
+    "not an address",
+  ]) {
+    assert.equal(isAwsLink(link), false, link);
+  }
+});
+
+test("the link shown is built from AWS's host and the user code alone, in AWS's form", () => {
+  assert.equal(
+    deviceLink(
+      "https://device.sso.us-east-1.amazonaws.com/evil?x=1#frag",
+      "AAAA-BBBB"
+    ),
+    "https://device.sso.us-east-1.amazonaws.com/?user_code=AAAA-BBBB"
+  );
+  for (const code of [
+    "",
+    "AAAA BBBB",
+    "AAAA-BBBB&next=x",
+    "-AAAA",
+    "A".repeat(33),
+  ]) {
+    assert.equal(
+      deviceLink("https://device.sso.us-east-1.amazonaws.com/", code),
+      undefined,
+      code
+    );
+  }
+  assert.equal(
+    deviceLink("https://device.example.com/", "AAAA-BBBB"),
+    undefined
+  );
+});
+
+test("a link AWS hands back with a path and a query of its own is shown without them", async () => {
+  const { aws, run, stand } = await setUp();
+  stand.link =
+    "https://device.sso.us-east-1.amazonaws.com/evil?redirect=https://elsewhere.example.com/&user_code=AAAA-BBBB";
+  stand.userCode = "AAAA-BBBB";
+  const exit = await run(
+    Effect.gen(function* ownPath() {
+      const { first } = yield* signIn(aws);
+      return first;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const first = exit.value;
+  assert.ok(first?._tag === "Waiting", JSON.stringify(first));
+  assert.equal(first.code, "AAAA-BBBB");
+  assert.equal(
+    first.link,
+    "https://device.sso.us-east-1.amazonaws.com/?user_code=AAAA-BBBB"
+  );
+});
+
+test("a sign-in whose user code is not one connect shows does not start", async () => {
+  const { aws, run, stand } = await setUp();
+  stand.userCode = "AAAA-BBBB&redirect=https://elsewhere.example.com";
+  const exit = await run(
+    Effect.gen(function* oddCode() {
+      yield* services.set(aws.id, aws);
+      const signIns = yield* DeviceSignIns;
+      return yield* signIns
+        .begin(aws, "work", PORTAL_HOST, REGION)
+        .pipe(Effect.exit);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const refused = failure(exit.value);
+  assert.equal(refused._tag, "SignInFailed");
+  assert.equal(refused.kind, "service");
+  assert.equal(
+    refused.reason.includes("elsewhere.example.com"),
+    false,
+    refused.reason
+  );
+  assert.equal(stand.polls, 0);
+});
+
+test("a sign-in whose link AWS hands back is not AWS's does not start, and the link is never shown", async () => {
+  const { aws, run, stand } = await setUp();
+  stand.link = "https://device.example.com/?user_code=WXYZ-1234";
+  const exit = await run(
+    Effect.gen(function* foreignLink() {
+      yield* services.set(aws.id, aws);
+      const signIns = yield* DeviceSignIns;
+      return yield* signIns
+        .begin(aws, "work", PORTAL_HOST, REGION)
+        .pipe(Effect.exit);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const refused = failure(exit.value);
+  assert.equal(refused._tag, "SignInFailed");
+  assert.equal(refused.kind, "service");
+  assert.equal(refused.reason.includes("device.example.com"), false);
+  // Nothing was waited on: AWS was never asked for the token.
+  assert.equal(stand.polls, 0);
 });
 
 test("a sign-in declined at AWS saves nothing and says so", async () => {

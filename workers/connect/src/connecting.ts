@@ -3,20 +3,23 @@
 // Checked at registration: an address is an https page with no user in it, words are words with no
 // address in them, and a field named is one the key asks for.
 import type { Service } from "./contracts.ts";
+import { say } from "./said.ts";
+import type { Said } from "./said.ts";
 
 /** Words that hold an address: a scheme, or anything the page would turn into a link. */
 const HOLDS_ADDRESS = /:\/\/|www\./iu;
 
 /** Why one `GetIt` cannot be taken, if it cannot. */
 const whyNotGetIt = (
-  at: string,
+  /** Which part it is, in connect's words: never a field's own name. */
+  at: Said,
   given: { readonly how?: string; readonly url?: string }
-): string | undefined => {
+): Said | undefined => {
   if (given.how === undefined && given.url === undefined) {
-    return `connecting.${at} says where with url, how or both`;
+    return say("connecting.where", { at });
   }
   if (given.how !== undefined && HOLDS_ADDRESS.test(given.how)) {
-    return `connecting.${at}.how is words; an address goes in url`;
+    return say("connecting.how-words", { at });
   }
   if (given.url === undefined) {
     return undefined;
@@ -26,12 +29,12 @@ const whyNotGetIt = (
     url.protocol !== "https:" ||
     url.username !== "" ||
     url.password !== ""
-    ? `connecting.${at}.url is an https page with no user or password in it`
+    ? say("connecting.url-https", { at })
     : undefined;
 };
 
 /** Why a service's `connecting` cannot be taken, if it cannot. */
-export const whyNotConnecting = (service: Service): string | undefined => {
+export const whyNotConnecting = (service: Service): Said | undefined => {
   const { connecting } = service;
   if (connecting === undefined) {
     return undefined;
@@ -40,10 +43,10 @@ export const whyNotConnecting = (service: Service): string | undefined => {
     connecting.not_yet !== undefined &&
     HOLDS_ADDRESS.test(connecting.not_yet)
   ) {
-    return "connecting.not_yet is words, with no address in them";
+    return say("connecting.not-yet-words");
   }
   if (connecting.part_of === service.id) {
-    return "connecting.part_of names another service, not this one";
+    return say("connecting.part-of");
   }
   const asked =
     service.auth.type === "api_key"
@@ -53,14 +56,14 @@ export const whyNotConnecting = (service: Service): string | undefined => {
     (name) => !asked.includes(name)
   );
   if (unasked !== undefined) {
-    return `connecting.fields_from names ${unasked}, which auth.fields does not ask for`;
+    return say("connecting.fields-from-unasked");
   }
   const places = [
-    ["app_from", connecting.app_from],
-    ["key_from", connecting.key_from],
-    ["site_from", connecting.site_from],
-    ...Object.entries(connecting.fields_from ?? {}).map(
-      ([name, from]) => [`fields_from.${name}`, from] as const
+    [say("connecting.at.app-from"), connecting.app_from],
+    [say("connecting.at.key-from"), connecting.key_from],
+    [say("connecting.at.site-from"), connecting.site_from],
+    ...Object.values(connecting.fields_from ?? {}).map(
+      (from) => [say("connecting.at.field"), from] as const
     ),
   ] as const;
   for (const [at, from] of places) {

@@ -23,8 +23,12 @@ import { Credentials } from "../src/credentials.ts";
 import { answeredWithItems } from "../src/discovered-answers.ts";
 import { choose, itemsOf } from "../src/discovered-bounds.ts";
 import { discoveryLive, sendToTarget } from "../src/discovered.ts";
-import { whyNot } from "../src/services.ts";
+import { whyNot as whyNotSaid } from "../src/services.ts";
 import { defaults, settings } from "../src/settings.ts";
+
+/** Why connect refuses a description, as the words it says. */
+const whyNot = (service: Parameters<typeof whyNotSaid>[0]) =>
+  whyNotSaid(service)?.text;
 
 const OWN = "a".repeat(32);
 const OTHER = "b".repeat(32);
@@ -505,7 +509,8 @@ test("a target the account does not reach is refused by name, without sending an
   );
   const missing = await run((send) => send("elsewhere"));
   assert.ok(Exit.isFailure(missing));
-  assert.match(String(missing), /lists no elsewhere/u);
+  assert.match(String(missing), /lists no such target/u);
+  assert.equal(String(missing).includes("elsewhere"), false);
   const fenced = await run((send) => send("rented"));
   assert.ok(Exit.isFailure(fenced));
   assert.match(String(fenced), /private 1/u);
@@ -587,7 +592,7 @@ test("the list is the list however it is asked for: in another case, with an ext
       accept: "application/xml",
       method: "GET",
       path: "/api/v2/resources",
-    }) ?? "",
+    })?.text ?? "",
     /JSON only/u
   );
   assert.equal(
@@ -663,7 +668,7 @@ test("the list is read without following a redirect", async () => {
   );
   const exit = await run((send) => send("rented"));
   assert.ok(Exit.isFailure(exit));
-  assert.match(String(exit), /status 302/u);
+  assert.match(String(exit), /HTTP 302/u);
   assert.deepEqual(
     exchanges.map(({ url }) => url),
     [LISTING]

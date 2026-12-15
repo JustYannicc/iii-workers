@@ -61,6 +61,8 @@ export interface Provider {
   machineTokens: number;
   /** Scopes the person unticks on the consent page. */
   withhold: string[];
+  /** Scopes every token answer says were granted beside those asked for, which nobody asked for. */
+  grantExtra: string[];
   /** The scopes the last consent page asked for. */
   asked: string[];
   /** The client secret each token request came with, or "" without one. */
@@ -129,6 +131,7 @@ export const startProvider = async (): Promise<Provider> => {
     headers: [] as Record<string, string | string[] | undefined>[],
     keys: new Map<string, { id: string; email: string }>(),
     withhold: [] as string[],
+    grantExtra: Array.of<string>(),
     slack: false,
     clients: new Map<
       string,
@@ -165,11 +168,12 @@ export const startProvider = async (): Promise<Provider> => {
     tokens.set(access, person);
     grants.set(refresh, { person, scope });
     state.accessToken = access;
+    const said = [scope, ...state.grantExtra].filter(Boolean).join(" ");
     return {
       access_token: access,
       expires_in: state.lifetime,
       refresh_token: refresh,
-      scope: state.scopeAsList ? scope.split(" ").filter(Boolean) : scope,
+      scope: state.scopeAsList ? said.split(" ").filter(Boolean) : said,
       token_type: "Bearer",
       ...state.tokenExtra,
     };

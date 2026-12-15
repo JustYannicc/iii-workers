@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { refusedWith } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -113,7 +114,7 @@ test("a place id that could leave its path is refused before anything is sent", 
   assert.deepEqual(sent, []);
 });
 
-test("Google's refusal reaches the caller with its message", async () => {
+test("Google's refusal reaches the caller with its status and Google's code, not its message", async () => {
   const { run } = maps({
     body: {
       error: {
@@ -128,10 +129,11 @@ test("Google's refusal reaches the caller with its message", async () => {
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "Google Maps Places answered HTTP 403: Places API (New) has not been used in project 1 before."
-  );
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "PERMISSION_DENIED",
+    status: 403,
+  });
+  assert.ok(!result.failure.message.includes("has not been used"));
 });
 
 test("hours without openNow mean closed, and no hours at all mean unknown", async () => {

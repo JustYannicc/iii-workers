@@ -75,17 +75,32 @@ export const encodeGrant = Schema.encodeSync(GrantJson);
  * have, unless the service rotates them: then the one we have is spent, and using it again an
  * hour later would look like theft and get every token of the app revoked.
  */
+/**
+ * The granted scopes connect keeps: only those it asked for. An answer that says more was granted
+ * says it in the service's words, which connect does not keep.
+ */
+export const askedOnly = (
+  granted: readonly string[],
+  asked: readonly string[]
+): string[] => [...new Set(granted.filter((scope) => asked.includes(scope)))];
+
 export const grantOf = (
   tokens: Tokens,
   clientId: string,
   at: number,
+  /**
+   * The scopes the sign-in asked for: the granted scopes kept are cut down to them, whatever the
+   * answer (or the grant it renews) says was granted.
+   */
+  asked: readonly string[],
   previous?: {
     readonly refreshToken: string | undefined;
     readonly rotates: boolean;
     readonly scopes?: readonly string[] | undefined;
   }
 ): Grant => {
-  const scopes = Option.getOrUndefined(tokens.scopes) ?? previous?.scopes;
+  const said = Option.getOrUndefined(tokens.scopes) ?? previous?.scopes;
+  const scopes = said === undefined ? undefined : askedOnly(said, asked);
   const refresh = Option.match(tokens.refreshToken, {
     onNone: () =>
       previous === undefined || previous.rotates

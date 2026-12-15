@@ -17,10 +17,14 @@ import {
   withheldFor,
   withhold,
 } from "./api.ts";
-import { getAccount, request, RequestRefused } from "./contracts.ts";
+import { getAccount, request } from "./contracts.ts";
 import type { Account, RequestFailure, Service } from "./contracts.ts";
+import { requestRefused } from "./failures.ts";
 import { namedInputs, whyNotPlaced } from "./inputs.ts";
 import { fillPath, hasSideBySide } from "./path-template.ts";
+import { knowService, nameOf, say } from "./said.ts";
+import type { Said } from "./said.ts";
+import type { ServiceRefused } from "./service-contract.ts";
 import { whyNot } from "./services.ts";
 import { originFor } from "./signed.ts";
 import { atSite, sampleRegion } from "./sites.ts";
@@ -62,21 +66,18 @@ const filledIn = (
   input: typeof request.input.Type
 ):
   | { readonly ok: true; readonly sent: Sent }
-  | { readonly ok: false; readonly reason: string } => {
+  | { readonly ok: false; readonly said: Said } => {
   const { params, ...rest } = input;
   if (params === undefined) {
     return { ok: true, sent: rest };
   }
   if (hasSideBySide(input.path)) {
-    return {
-      ok: false,
-      reason: `${input.path} puts two placeholders side by side: put the literal part in the template (/tasks/{task}/close), never in a param`,
-    };
+    return { ok: false, said: say("testing.side-by-side") };
   }
   const filled = fillPath(input.path, params);
   return filled.ok
     ? { ok: true, sent: { ...rest, path: filled.path } }
-    : filled;
+    : { ok: false, said: filled.said };
 };
 
 /**
@@ -87,7 +88,7 @@ const filledIn = (
 export const asSent = (input: typeof request.input.Type): Sent => {
   const filled = filledIn(input);
   if (!filled.ok) {
-    throw new Error(`connect would refuse this request: ${filled.reason}`);
+    throw new Error(`connect would refuse this request: ${filled.said.text}`);
   }
   return filled.sent;
 };
@@ -107,24 +108,24 @@ const sendsTo = Effect.fnUntraced(function* sendsTo(
   const body = Option.getOrUndefined(readJson(input.body));
   const misplaced =
     input.sign !== undefined && namedInputs(body).length > 0
-      ? "an input goes only in a request sent with the account's token"
+      ? say("testing.input-signed")
       : whyNotPlaced(service, input.path, body);
   if (misplaced !== undefined) {
-    return yield* new RequestRefused({
-      reason: `${service.name}: ${misplaced}`,
-    });
+    return yield* requestRefused(
+      say("testing.refused", { reason: misplaced, service: nameOf(service) })
+    );
   }
   if (input.site !== undefined) {
     // A store a request names must be one the description lists, as connect requires.
     if (service.auth.type !== "amazon_device") {
-      return yield* new RequestRefused({
-        reason: `${service.name} sends every request to its own address; it takes no site`,
-      });
+      return yield* requestRefused(
+        say("testing.no-site", { service: nameOf(service) })
+      );
     }
     if (!service.auth.sites.includes(input.site)) {
-      return yield* new RequestRefused({
-        reason: `${service.name} sends requests only to ${service.auth.sites.join(", ")}; ${input.site} is not one of them`,
-      });
+      return yield* requestRefused(
+        say("testing.not-a-store", { service: nameOf(service) })
+      );
     }
     return yield* urlOf(
       {
@@ -176,8 +177,10 @@ export const withConnect = (
   if (service !== undefined) {
     const refused = whyNot(service);
     if (refused !== undefined) {
-      throw new Error(`connect would refuse this description: ${refused}`);
+      throw new Error(`connect would refuse this description: ${refused.text}`);
     }
+    // The stand-in's registry holds the one service it stands in for, so its name is said.
+    knowService(service);
   }
   // The address the account's requests go to, at its site when the service has sites.
   const at =
@@ -201,7 +204,7 @@ export const withConnect = (
           yield* sendsTo(at, input);
         }
         if (!filled.ok) {
-          return yield* new RequestRefused({ reason: filled.reason });
+          return yield* requestRefused(filled.said);
         }
         const reply = typeof answer === "function" ? answer(one) : answer;
         if (isFailure(reply)) {
@@ -251,3 +254,26 @@ export const withConnect = (
     sent,
   };
 };
+
+/** How a service refused, as a worker branches on it: the HTTP status and the service's code. */
+export interface Refusal {
+  readonly status: number;
+  /** The service's code when its description declares it among its errors, else `other`. */
+  readonly code: string;
+}
+
+/**
+ * How a failure says the service refused, for a test to assert on (`refusedWith(failure)` deep
+ * equal to `{ status: 403, code: "rateLimitExceeded" }`), or undefined when it is no refusal. A
+ * test asserts on these, never on the service's words, which connect does not pass on.
+ */
+const isRefusal = (failure: {
+  readonly _tag: string;
+}): failure is ServiceRefused => failure._tag === "ServiceRefused";
+
+export const refusedWith = (failure: {
+  readonly _tag: string;
+}): Refusal | undefined =>
+  isRefusal(failure)
+    ? { code: failure.code ?? "other", status: failure.status }
+    : undefined;

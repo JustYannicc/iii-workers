@@ -1,5 +1,5 @@
-// What connect says about a service's answer is its own: a status in its words, a code only while
-// it is a short word, and a Content-Type cut down to its media type and charset.
+// What connect says about a service's answer is its own: a status in its words, a code only when
+// it is one connect knows, and a Content-Type cut down to its media type and charset.
 import assert from "node:assert/strict";
 
 import { test } from "vitest";
@@ -8,19 +8,27 @@ import { contentTypeOf, passedOn } from "../src/api.ts";
 import { codeOf, codeSaid, statusSaid } from "../src/said.ts";
 
 test("a status is said in connect's words", () => {
-  assert.equal(statusSaid(404), "HTTP 404, has nothing there");
-  assert.equal(statusSaid(503), "HTTP 503, had trouble answering");
-  assert.equal(statusSaid(418), "HTTP 418, refused the request");
+  assert.equal(statusSaid(404).text, "HTTP 404, has nothing there");
+  assert.equal(statusSaid(503).text, "HTTP 503, had trouble answering");
+  assert.equal(statusSaid(418).text, "HTTP 418, refused the request");
 });
 
-test("a code is kept only while it is a short word, which cannot carry a key", () => {
+test("a code is kept only when connect knows it, so none can carry a key", () => {
   assert.equal(codeOf("invalid_grant"), "invalid_grant");
+  assert.equal(codeOf("Invalid_Grant"), "invalid_grant");
   assert.equal(codeOf("InvalidValue"), "invalidvalue");
+  assert.equal(codeOf("weird_thing"), "unknown");
   assert.equal(codeOf("sk_live_0123456789"), "unknown");
   assert.equal(codeOf("a".repeat(40)), "unknown");
   assert.equal(codeOf(undefined), "unknown");
-  assert.equal(codeSaid("invalid_client"), "the app's client was refused");
-  assert.equal(codeSaid("weird_thing"), "the service refused (weird_thing)");
+  assert.equal(
+    codeSaid(codeOf("invalid_client")).text,
+    "the app's client was refused"
+  );
+  assert.equal(
+    codeSaid(codeOf("weird_thing")).text,
+    "the service refused, for a reason connect does not know"
+  );
 });
 
 test("a Content-Type is passed on as its media type and charset alone", () => {

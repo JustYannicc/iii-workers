@@ -215,7 +215,7 @@ test("without an account, read finds the accounts that can open the spreadsheet 
     result.success.missed.map((each) => each.account),
     ["personal"]
   );
-  assert.match(result.success.missed[0]?.reason ?? "", /not found/u);
+  assert.match(result.success.missed[0]?.reason ?? "", /HTTP 404/u);
   assert.ok(!sent.some((each) => each.account === "photos"));
   assert.deepEqual(
     valuesAsked(sent).map((each) => each.account),

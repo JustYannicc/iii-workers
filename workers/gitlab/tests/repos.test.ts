@@ -1,6 +1,7 @@
 // Projects and repositories: what is asked of connect, and what comes back.
 import assert from "node:assert/strict";
 
+import { refusedWith } from "connect/testing";
 import { Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
@@ -136,7 +137,7 @@ test("a file that is not text comes back as base64", async () => {
   );
 });
 
-test("a refusal reaches the caller with GitLab's reason", async () => {
+test("a refusal reaches the caller with its status, not GitLab's words", async () => {
   const { run } = gitlab({
     body: { message: "404 Project Not Found" },
     status: 404,
@@ -145,5 +146,10 @@ test("a refusal reaches the caller with GitLab's reason", async () => {
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.match(result.failure.message, /404 Project Not Found/u);
+  // Its status in connect's words, never "Project Not Found" as the service said it.
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "other",
+    status: 404,
+  });
+  assert.ok(!result.failure.message.includes("Project Not Found"));
 });

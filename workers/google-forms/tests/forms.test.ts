@@ -2,7 +2,7 @@
 // what they make of Google Forms' answers. No engine, no connect, no Google.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
+import { refusedWith, withConnect } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -166,7 +166,7 @@ test("unpublishing never asks Google to accept answers, which it would refuse", 
   });
 });
 
-test("a legacy form is Google's refusal, with its reason", async () => {
+test("a legacy form is Google's refusal, by its status, never Google's words", async () => {
   const { run } = withConnect(functions, google);
   const result = await run(
     call(setPublishSettings, { account: "d", id: "d-legacy", published: true })
@@ -174,7 +174,8 @@ test("a legacy form is Google's refusal, with its reason", async () => {
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.match(result.failure.message, /Legacy forms aren't supported/u);
+  assert.deepEqual(refusedWith(result.failure), { code: "other", status: 400 });
+  assert.ok(!result.failure.message.includes("Legacy forms"));
 });
 
 test("an id that would change the address is refused before anything is sent", async () => {

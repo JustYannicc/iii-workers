@@ -250,8 +250,9 @@ export const paidFor = (
         return Effect.succeed<Paid>({ subscribed: false });
       }
       if (refused.status === 403) {
+        // Twitch says why only in words, which are not passed on.
         return Effect.succeed<Paid>({
-          reason: refused.reason,
+          reason: "Twitch does not show this subscription through its API",
           subscribed: "unknown",
         });
       }

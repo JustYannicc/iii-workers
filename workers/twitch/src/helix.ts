@@ -1,9 +1,10 @@
-// One request to Helix through connect: sent in the account's turn (src/pace.ts), refused with
-// Twitch's reason when it is not 2xx, and at Twitch's limit holding the account until it resets.
+// One request to Helix through connect: sent in the account's turn (src/pace.ts), refused with its
+// status when it is not 2xx, and at Twitch's limit holding the account until it resets.
 import { request as connectRequest } from "connect/contracts";
+import { statusMeant } from "connect/service";
 import { ServiceRefused, ServiceUnavailable } from "connect/service-contract";
-import { Effect, Option, Schema } from "effect";
-import type { Types } from "effect";
+import { Effect } from "effect";
+import type { Schema, Types } from "effect";
 import { call, EvlogLogger } from "iii-effect";
 
 import { holdUntil, paced } from "./pace.ts";
@@ -28,15 +29,6 @@ const queryOf = (query: NonNullable<Helix["query"]>) =>
     )
   );
 
-/** What Twitch says went wrong, from its error answer. */
-const RefusalAnswer = Schema.Struct({
-  message: Schema.optionalKey(Schema.String),
-  error: Schema.optionalKey(Schema.String),
-});
-
-const refusalOf = (answer: typeof RefusalAnswer.Type | undefined) =>
-  answer?.message ?? answer?.error ?? "no reason given";
-
 /** When Twitch's limit resets, from its Ratelimit-Reset header (seconds since 1970), if it says. */
 const resetOf = (headers: Readonly<Record<string, string>>) => {
   const value = Object.entries(headers).find(
@@ -50,8 +42,9 @@ const resetOf = (headers: Readonly<Record<string, string>>) => {
 
 /**
  * Sends one request to Helix through connect, in the account's turn (src/pace.ts), and answers its
- * body. An answer that is not 2xx is ServiceRefused with Twitch's reason; at Twitch's limit (429)
- * the account's next request waits until the limit resets, and the reason says when.
+ * body. An answer that is not 2xx is ServiceRefused with its status and connect's words for it,
+ * never Twitch's own, which may echo what the request carried; at Twitch's limit (429) the
+ * account's next request waits until the limit resets, and the reason says when.
  */
 export const send = (input: Helix) =>
   Effect.gen(function* sending() {
@@ -87,23 +80,20 @@ export const send = (input: Helix) =>
       })
     );
     log.set({ twitch: { status: response.status } });
-    const refusal = Option.getOrUndefined(
-      Schema.decodeUnknownOption(RefusalAnswer)(response.body)
-    );
     if (response.status === 429) {
       const reset = resetOf(response.headers ?? {});
       if (reset !== undefined) {
         holdUntil(input.account, reset);
       }
       return yield* new ServiceRefused({
-        reason: `${refusalOf(refusal)}${reset === undefined ? "" : `; Twitch's limit resets at ${new Date(reset).toISOString()}`}`,
+        reason: `${statusMeant(429)}${reset === undefined ? "" : `; Twitch's limit resets at ${new Date(reset).toISOString()}`}`,
         service: service.service.name,
         status: 429,
       });
     }
     if (response.status < 200 || response.status >= 300) {
       return yield* new ServiceRefused({
-        reason: refusalOf(refusal),
+        reason: statusMeant(response.status),
         service: service.service.name,
         status: response.status,
       });

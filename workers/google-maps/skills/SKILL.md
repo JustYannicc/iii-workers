@@ -27,7 +27,7 @@ Every call is billed to the Google Cloud project behind the key, so prefer one g
 - Navigation, offline maps, sharing one's own location, saving parking, Live View and road incident reports happen on the person's phone: their functions always fail with `NotPossible`, whose `reason` says what to use instead. Give directions and the Maps link.
 - Search results with `near` lean towards the point; `google-maps::places::nearby` stays inside the circle.
 - Reviews are at most five per place: that is all Google's API gives.
-- A Geocoding refusal such as `REQUEST_DENIED` arrives as `ServiceRefused` with HTTP 200, because Google answers that way.
+- A Geocoding refusal arrives as `ServiceRefused` with HTTP 200, because Google answers that way, and its `code` says which (`REQUEST_DENIED`, `OVER_QUERY_LIMIT`).
 - Turn-by-turn steps come only with `steps`; a long route has hundreds.
 
 ## Functions

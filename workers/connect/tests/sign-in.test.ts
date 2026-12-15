@@ -12,15 +12,22 @@ import {
   needsSignIn,
 } from "../src/accounts.ts";
 import { requestLive } from "../src/functions.ts";
-import { whyNot } from "../src/services.ts";
+import { say } from "../src/said.ts";
+import { whyNot as whyNotSaid } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { tokenName } from "../src/token-store.ts";
 import { connect, makeWorld, open, SCOPES } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
+/** Why connect refuses a description, as the words it says. */
+const whyNot = (service: Parameters<typeof whyNotSaid>[0]) =>
+  whyNotSaid(service)?.text;
+
 // One stand-in service for the file; its server does not keep the process alive.
 const provider = await startProvider();
 const ADA = { email: "ada@example.com", id: "u-1" };
+/** A person whose name at the service reads like a secret: it must never be said back. */
+const DIFFERENT = { email: "approval code 739201", id: "different" };
 const as = (person: { email: string; id: string }) => {
   provider.person = person;
 };
@@ -74,6 +81,25 @@ test("connects an account: registers once, saves the sign-in, makes it the defau
   ]);
   assert.doesNotMatch(outside, /access-|refresh-/u);
   assert.doesNotMatch(JSON.stringify(world.events), /@/u);
+});
+
+test("an account keeps only the granted scopes the sign-in asked for", async ({
+  onTestFinished,
+}) => {
+  provider.grantExtra = ["admin", "sk_live_0123456789"];
+  onTestFinished(() => {
+    provider.grantExtra = [];
+  });
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(connect(provider, "main"));
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value.record.scopes, ["read", "write"]);
+  const stored = world.secrets.get(tokenName("tasks", "main")) ?? "";
+  for (const extra of provider.grantExtra) {
+    assert.equal(stored.includes(extra), false, extra);
+  }
 });
 
 test("reloading the page the service sent back shows the same result and signs in once", async () => {
@@ -146,8 +172,11 @@ test("signing in as someone else does not take over an account", async () => {
   assert.equal(refused.kind, "wrong_person");
   assert.match(
     refused.reason,
-    /"main" is ada@example\.com, but this browser signed in to Tasks as eve@example\.com\. Sign out of Tasks/u
+    /This browser signed in to another account of Tasks than this one\. Sign out of Tasks/u
   );
+  for (const named of ["ada@example.com", "eve@example.com", '"main"']) {
+    assert.equal(refused.reason.includes(named), false, named);
+  }
   assert.equal(world.secrets.get(tokenName("tasks", "main")), exit.value.saved);
 });
 
@@ -164,7 +193,8 @@ test("a browser still signed in as the first account cannot connect it under a s
   assert.ok(Exit.isSuccess(exit));
   const refused = failure(exit.value);
   assert.equal(refused.kind, "already_connected");
-  assert.match(refused.reason, /already connected as "main"/u);
+  assert.match(refused.reason, /already connected under another name/u);
+  assert.equal(refused.reason.includes("main"), false, refused.reason);
   assert.equal(world.secrets.has(tokenName("tasks", "work")), false);
 });
 
@@ -234,7 +264,7 @@ test("an account that was removed stays removed when a late update arrives", asy
     Effect.gen(function* late() {
       const { record } = yield* connect(provider, "main");
       yield* deleteAccount(record);
-      yield* needsSignIn(record, "Tasks", "Tasks no longer accepts it.");
+      yield* needsSignIn(record, "Tasks", say("said.generic"));
       return yield* accountsOf("tasks");
     })
   );
@@ -268,7 +298,7 @@ test("a service is registered only with addresses a token may travel to", () => 
         authorization_params: { redirect_uri: "https://x.example.com" },
       })
     ) ?? "",
-    /may not set redirect_uri/u
+    /authorization_params may not set a parameter connect sets/u
   );
   assert.equal(
     whyNot(withAuth({ authorization_params: { access_type: "offline" } })),
@@ -287,7 +317,7 @@ test("a service is registered only with addresses a token may travel to", () => 
       ...service,
       api: { ...service.api, headers: { Authorization: "x" } },
     }) ?? "",
-    /may not set Authorization/u
+    /api\.headers may not set a header that belongs to the request or carries the credential/u
   );
   // A service people sign in to has to say how to tell whose a sign-in is.
   const { identity: _identity, ...nameless } = service;
@@ -317,4 +347,36 @@ test("a token answered with 201, as Zendesk does, signs in and renews", async ()
   assert.equal(exit.value.record.status, "connected");
   assert.equal(exit.value.renewed, 1);
   assert.equal(exit.value.answer.status, 200);
+});
+
+test("an identity never reaches a failure: not the one signing in, not the one kept", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* conflicts() {
+      yield* connect(provider, "main");
+      as(DIFFERENT);
+      const wrongPerson = yield* connect(provider, "main").pipe(Effect.exit);
+      yield* connect(provider, "work");
+      const already = yield* connect(provider, "spare").pipe(Effect.exit);
+      return { already, wrongPerson };
+    })
+  );
+  as(ADA);
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const wrongPerson = failure(exit.value.wrongPerson);
+  const already = failure(exit.value.already);
+  assert.equal(wrongPerson.kind, "wrong_person");
+  assert.equal(already.kind, "already_connected");
+  for (const refused of [wrongPerson, already]) {
+    for (const said of [refused.reason, refused.message]) {
+      assert.equal(said.includes("739201"), false, said);
+      assert.equal(said.includes(ADA.email), false, said);
+      assert.equal(said.includes('"different"'), false, said);
+      // Neither label is said: the account is "this account", the other one another account.
+      assert.equal(said.includes('"main"'), false, said);
+      assert.equal(said.includes('"work"'), false, said);
+    }
+  }
 });

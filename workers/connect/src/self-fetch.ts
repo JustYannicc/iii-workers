@@ -28,13 +28,7 @@ import {
   Ref,
   Schedule,
 } from "effect";
-import {
-  call,
-  failureText,
-  implement,
-  saidOnce,
-  sayOnChange,
-} from "iii-effect";
+import { call, implement, saidOnce, sayOnChange } from "iii-effect";
 
 import { publicUrl } from "./accounts.ts";
 import { functionsList, webFetch } from "./callees.ts";
@@ -191,17 +185,24 @@ const unknown = (why: string): Option.Option<SelfFetchRefusal> =>
 
 type Verdict = "reached" | "refused" | "unknown";
 
-/** What a web::fetch call's end says: its verdict, and what to say when it is "unknown". */
+/**
+ * Why web::fetch settled nothing, as a kind: the call failed, or web answered with an error of its
+ * own. Never the failure's message or web's error text, which may name the address it fetched or
+ * pass on what answered there.
+ */
+type Unsettled = "call_failed" | "answered_error";
+
+/** What a web::fetch call's end says: its verdict, and its kind when it is "unknown". */
 interface Asked {
   readonly verdict: Verdict;
-  readonly failure?: string;
+  readonly failure?: Unsettled;
 }
 
 const verdictOf = (
   exit: Exit.Exit<typeof webFetch.output.Type, unknown>
 ): Asked => {
   if (Exit.isFailure(exit)) {
-    return { failure: failureText(exit.cause), verdict: "unknown" };
+    return { failure: "call_failed", verdict: "unknown" };
   }
   if (exit.value.ok) {
     return { verdict: "reached" };
@@ -209,21 +210,30 @@ const verdictOf = (
   if (exit.value.error === "blocked_host") {
     return { verdict: "refused" };
   }
-  return {
-    failure: `it answered ${exit.value.error ?? "no error"}`,
-    verdict: "unknown",
-  };
+  return { failure: "answered_error", verdict: "unknown" };
 };
+
+/** Which of this engine's addresses web::fetch is asked about: the http worker's, or the front. */
+type Target = "own address" | "public_url";
 
 /**
  * What web::fetch does with one address. A call that fails, or an answer that says neither, is
- * "unknown", and what it was is said once per change.
+ * "unknown", and its kind is said once per change, under which address it was, never the address.
  */
-const askWeb = (url: string) =>
+const askWeb = ({
+  target,
+  url,
+}: {
+  readonly target: Target;
+  readonly url: string;
+}) =>
   Effect.gen(function* ask() {
     const exit = yield* Effect.exit(call(webFetch, { ...PROBE, url }));
     const verdict = verdictOf(exit);
-    yield* sayOnChange(`Asking web::fetch about ${url}`, verdict.failure);
+    yield* sayOnChange(
+      `Asking web::fetch about this engine's ${target}`,
+      verdict.failure
+    );
     return verdict.verdict;
   });
 
@@ -295,13 +305,14 @@ const selfFetching = (machine: Machine, httpAddress: string) =>
     if (throughFront === "unknown") {
       return unknown(`public_url, ${base}, did not answer in time`);
     }
-    const targets = [
-      own,
+    const asked = [
+      { target: "own address" as const, url: own },
       ...(Option.isSome(front) && throughFront === "connect"
-        ? [front.value]
+        ? [{ target: "public_url" as const, url: front.value }]
         : []),
     ];
-    const verdicts = yield* Effect.forEach(targets, askWeb, {
+    const targets = asked.map(({ url }) => url);
+    const verdicts = yield* Effect.forEach(asked, askWeb, {
       concurrency: "unbounded",
     });
     const reached = targets.filter((_, at) => verdicts[at] === "reached");

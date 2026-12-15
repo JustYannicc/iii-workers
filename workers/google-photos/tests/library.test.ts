@@ -262,8 +262,7 @@ test("reading many items answers each, and one Google cannot find does not sink 
       {
         found: false,
         id: "gone",
-        reason:
-          "Google Photos Library answered HTTP 404: Requested entity was not found.",
+        reason: "Google Photos Library answered HTTP 404: has nothing there",
       },
     ]
   );

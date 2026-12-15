@@ -2,6 +2,7 @@
 // how a presentation is described. No engine, no connect, no Google.
 import assert from "node:assert/strict";
 
+import { refusedWith } from "connect/testing";
 import { Effect } from "effect";
 import { call, waitFor } from "iii-effect";
 import { test } from "vitest";
@@ -398,16 +399,26 @@ test("an id that would change the address is refused before anything is sent", a
   assert.equal(sent.length, 0);
 });
 
-test("Google's refusal reaches the caller with its reason", async () => {
+test("Google's refusal reaches the caller by its status and code, never its words", async () => {
   const { run } = slides({
-    body: { error: { code: 404, message: "Requested entity was not found." } },
+    body: {
+      error: {
+        code: 404,
+        message: "Requested entity was not found.",
+        status: "NOT_FOUND",
+      },
+    },
     status: 404,
   });
   const result = await run(call(getPresentation, { presentation_id: "gone1" }));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.match(result.failure.message, /404: Requested entity was not found/u);
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "NOT_FOUND",
+    status: 404,
+  });
+  assert.ok(!result.failure.message.includes("Requested entity"));
 });
 
 test("the wide event names the presentation and counts slides, but carries no title or text", async () => {

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 
 import { Service } from "connect/contracts";
-import { withConnect } from "connect/testing";
+import { refusedWith, withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Schema } from "effect";
 import { call, serve } from "iii-effect";
@@ -374,7 +374,7 @@ test("deleting a branch hands back its name, as PlanetScale answers with nothing
   assert.deepEqual(result.success, { branch: "fix-index" });
 });
 
-test("a refusal reaches the caller as a typed failure with PlanetScale's reason", async () => {
+test("a refusal reaches the caller as a typed failure with its status", async () => {
   const { run } = connect({
     body: { code: "forbidden", message: "Missing scope write_branches" },
     status: 403,
@@ -385,10 +385,12 @@ test("a refusal reaches the caller as a typed failure with PlanetScale's reason"
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "PlanetScale answered HTTP 403: Missing scope write_branches"
-  );
+  // Its status in connect's words, never "write_branches" as the service said it.
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "other",
+    status: 403,
+  });
+  assert.ok(!result.failure.message.includes("write_branches"));
 });
 
 test("an answer that is not the documented shape is UnexpectedAnswer", async () => {

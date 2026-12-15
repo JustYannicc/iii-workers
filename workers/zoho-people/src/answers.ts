@@ -7,7 +7,7 @@ import { ServiceRefused, UnexpectedAnswer } from "connect/service";
 //   with every long number kept as text.
 // - Its older API answers a failure with HTTP 200 and says so inside: { response: { status: 1,
 //   errors } }. Its newer one answers { status: "failure", errors }.
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Option, Predicate, Schema } from "effect";
 
 export const NAME = "Zoho People";
 
@@ -27,25 +27,43 @@ export const parseExact = (text: string): unknown =>
 export const at = (value: unknown, key: string): unknown =>
   Predicate.hasProperty(value, key) ? value[key] : undefined;
 
-// What Zoho said went wrong, from either API's shape.
-const reasonOf = (body: unknown): string => {
+/**
+ * Zoho's error codes a refusal keeps as its `code`, those a function branches on: permission
+ * denied (7037 to 7040 in its older API, 9000 in its time tracker). Any other is `other`; Zoho's
+ * words are never passed on, since they may echo what the request carried.
+ */
+export const PERMISSION_CODES: ReadonlySet<string> = new Set([
+  "7037",
+  "7038",
+  "7039",
+  "7040",
+  "9000",
+]);
+
+/** A code given as text or a number. */
+const asCode = Schema.decodeUnknownOption(
+  Schema.Union([Schema.String, Schema.Finite])
+);
+
+/** A code given as a number. */
+const asNumber = Schema.decodeUnknownOption(Schema.Finite);
+
+// Zoho's error code, from either API's shape, when it is one the worker knows.
+const codeOf = (body: unknown): string => {
   const inner = at(body, "response") ?? body;
   // v1 { response: { errors } } (an object or a list), v2 { error }, v3 { code, message }.
   const errors: unknown =
     at(inner, "errors") ?? at(body, "errors") ?? at(body, "error");
   const list: readonly unknown[] = Array.isArray(errors) ? errors : [errors];
   const [first] = list;
-  const parts = [
-    at(first, "message"),
-    at(first, "code") === undefined
-      ? undefined
-      : `code ${String(at(first, "code"))}`,
-    typeof at(body, "code") === "number"
-      ? `code ${String(at(body, "code"))}`
-      : undefined,
-    at(inner, "message"),
-  ].filter((part) => typeof part === "string" && part !== "");
-  return parts.length === 0 ? "no reason given" : parts.join("; ");
+  // Exactly where the worker read a code before: an error's own code, as a number or text, or a
+  // code at the top only when it is a number. Wider would let a punch fall back to the web app on
+  // answers that used to refuse.
+  const candidates = [
+    Option.getOrElse(Option.map(asCode(at(first, "code")), String), () => ""),
+    Option.getOrElse(Option.map(asNumber(at(body, "code")), String), () => ""),
+  ];
+  return candidates.find((code) => PERMISSION_CODES.has(code)) ?? "other";
 };
 
 /** Whether an answer says, inside, that the request failed. */
@@ -72,7 +90,7 @@ export const readAnswer = (download: {
   } catch {
     return Effect.fail(
       new UnexpectedAnswer({
-        reason: `the answer was not JSON: ${text.slice(0, 120)}`,
+        reason: "the answer was not JSON",
         service: NAME,
       })
     );
@@ -80,7 +98,8 @@ export const readAnswer = (download: {
   return failed(body)
     ? Effect.fail(
         new ServiceRefused({
-          reason: reasonOf(body),
+          code: codeOf(body),
+          reason: "said inside its answer that the request failed",
           service: NAME,
           status: 200,
         })

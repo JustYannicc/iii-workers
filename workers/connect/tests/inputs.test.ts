@@ -320,7 +320,7 @@ const whyNotFills = (fills: ServiceInput["fills"]) =>
       captures: [],
       inputs: [{ fills, kind: "text", label: "x", name: "x" }],
     },
-  }) ?? "";
+  })?.text ?? "";
 
 test("a description's inputs need a path, and a capture a declared input", () => {
   assert.match(whyNotFills([]), /names no path/u);
@@ -331,7 +331,7 @@ test("a description's inputs need a path, and a capture a declared input", () =>
         ...tasks.api,
         captures: [{ field: "token", input: "nope", path: "/api/mint" }],
       },
-    }) ?? "",
+    })?.text ?? "",
     /must be a declared input/u
   );
 });
@@ -388,7 +388,10 @@ test("a marker anywhere but where its input fills is refused unsent, the declare
   for (const refused of exit.value.refused) {
     const error = failure(refused);
     assert.equal(error._tag, "RequestRefused");
-    assert.match(error.message, /goes only at \/password/u);
+    assert.match(
+      error.message,
+      /goes only at the places its description names/u
+    );
   }
   assert.equal(provider.apiCalls.length, exit.value.before);
 });
@@ -540,7 +543,7 @@ const long = (name: string) =>
       ],
     },
     id: "a-very-long-service-name-here-xx",
-  }) ?? "";
+  })?.text ?? "";
 
 test("an input whose secret name could pass the console's 128 characters is refused at registration", () => {
   assert.match(long("a-much-too-long-input-name-here"), /longer than the 128/u);

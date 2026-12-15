@@ -15,6 +15,7 @@ import {
   removeFromWishlist,
   searchCatalog,
 } from "./contracts.ts";
+import { wishlist } from "./look.ts";
 import { at, note, service } from "./service.ts";
 import type { Marketplace } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -192,10 +193,22 @@ export const addToWishlistLive = implement(
           ...at(marketplace),
         })
         .pipe(
-          // Already there: Audible says so with a 4xx, and the wishlist is as asked.
+          // Already there: Audible refuses the add with a 4xx and says why only in words, which
+          // connect does not pass on, so the wishlist is read: with the title on it, it is as
+          // asked. A read that fails leaves Audible's refusal as it was.
           Effect.catchTag("ServiceRefused", (refused) =>
-            /already/iu.test(refused.reason)
-              ? Effect.void
+            refused.status >= 400 &&
+            refused.status < 500 &&
+            refused.status !== 429
+              ? wishlist(account, marketplace).pipe(
+                  Effect.map((items) =>
+                    items.some((item) => item.asin === asin)
+                  ),
+                  Effect.orElseSucceed(() => false),
+                  Effect.flatMap((there) =>
+                    there ? Effect.void : Effect.fail(refused)
+                  )
+                )
               : Effect.fail(refused)
           )
         );

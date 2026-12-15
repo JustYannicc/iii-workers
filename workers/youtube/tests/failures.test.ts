@@ -62,7 +62,15 @@ test("a token without the write scope asks the person to sign in again, with con
           body: {
             error: {
               code: 403,
+              errors: [
+                {
+                  domain: "global",
+                  message: "Insufficient Permission",
+                  reason: "insufficientPermissions",
+                },
+              ],
               message: "Request had insufficient authentication scopes.",
+              status: "PERMISSION_DENIED",
             },
           },
           status: 403,
@@ -78,7 +86,41 @@ test("a token without the write scope asks the person to sign in again, with con
   assert.equal(sent.at(-1)?.method, "POST");
 });
 
-test("a spent quota is quota_exceeded with YouTube's reason; a missing playlist is not_found", async () => {
+test("a token without the scope, said only as Google's ErrorInfo, asks the person to sign in again too", async () => {
+  // The shape every Google API gives (https://google.aip.dev/193), with the reason and the words
+  // https://docs.cloud.google.com/docs/authentication/troubleshoot-adc names, and no errors[].
+  const { run } = standIn((request: Sent) =>
+    request.method === "GET"
+      ? ok(page([]))
+      : {
+          body: {
+            error: {
+              code: 403,
+              details: [
+                {
+                  "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                  domain: "googleapis.com",
+                  metadata: { service: "youtube.googleapis.com" },
+                  reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+                },
+              ],
+              message: "Request had insufficient authentication scopes.",
+              status: "PERMISSION_DENIED",
+            },
+          },
+          status: 403,
+        }
+  );
+  const refused = failure(
+    await run(call(watching.addToList, { item_id: "v1", list: "PL1" }))
+  );
+  assert.ok(refused instanceof ServiceFailed);
+  assert.equal(refused.code, "sign_in_required");
+  assert.equal(refused.sign_in_url, "http://127.0.0.1:3111/connect");
+  assert.ok(!refused.reason.includes("insufficient authentication scopes"));
+});
+
+test("a spent quota is quota_exceeded by YouTube's code, never its words; a missing playlist is not_found", async () => {
   // The lookup before adding finds nothing; the insert meets the spent quota; any other read
   // meets a playlist that is not there.
   const { run } = standIn((request: Sent) => {
@@ -113,7 +155,8 @@ test("a spent quota is quota_exceeded with YouTube's reason; a missing playlist 
   );
   assert.ok(quota instanceof ServiceFailed);
   assert.equal(quota.code, "quota_exceeded");
-  assert.match(quota.reason, /exceeded your quota/u);
+  assert.match(quota.reason, /quotaExceeded/u);
+  assert.ok(!quota.reason.includes("exceeded your quota"));
   const missing = failure(
     await run(call(watching.listItems, { list: "PLgone" }))
   );

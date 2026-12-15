@@ -27,7 +27,7 @@ Each function acts in one Google account connected through `connect`; the worker
 - It sees only what the person picked in a session, and what this app made. Browsing, searching and adding to their own library go through `photos::list`, `photos::search` and `photos::add`, which answer `partial` or `NotOffered` with the route. Their own albums, sharing, people, memories, edits, prints, settings and downloads are not built yet: the functions marked "not built yet" below fail with `NotOffered`, which names the planned route. Offer picking instead, or tell the person the route.
 - Picked items cannot go into the app's albums: Google lets an app add only items it uploaded, and this worker cannot upload yet.
 - No answer carries Google's base URL for an item's bytes; the bytes are not reached yet (`google-photos::media::download` refuses).
-- `google-photos::media::list` fails with a 400 `ServiceRefused` while the person is still picking.
+- `google-photos::media::list` fails with a 400 `ServiceRefused`, code `FAILED_PRECONDITION`, while the person is still picking.
 - `google-photos::library-items::search` takes an album or filters, not both.
 - A session ends at `expires_at`, or when deleted; what was picked in it is then out of reach.
 

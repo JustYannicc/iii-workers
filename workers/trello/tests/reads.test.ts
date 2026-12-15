@@ -3,7 +3,7 @@
 // in Trello's REST reference.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
+import { refusedWith, withConnect } from "connect/testing";
 import { call, serve } from "iii-effect";
 import { test } from "vitest";
 
@@ -150,7 +150,7 @@ test("a card by its short link, and an id that is not one never reaches the addr
   assert.equal(sent.length, 1);
 });
 
-test("Trello's refusal, in plain text as Trello sends it, reaches the caller with its reason", async () => {
+test("Trello's refusal, in plain text as Trello sends it, reaches the caller with its status alone", async () => {
   const { run } = withConnect(functions, {
     body: "The requested resource was not found.",
     status: 404,
@@ -159,10 +159,12 @@ test("Trello's refusal, in plain text as Trello sends it, reaches the caller wit
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "Trello answered HTTP 404: The requested resource was not found."
-  );
+  // Its status in connect's words, never "requested resource" as the service said it.
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "other",
+    status: 404,
+  });
+  assert.ok(!result.failure.message.includes("requested resource"));
 });
 
 test("a label without a name, as Trello may send it, still reads as a card", async () => {

@@ -119,7 +119,7 @@ Luma emails an invitation file for each event a person registers for, and its fe
 | `AccountNotFound` | No Luma calendar is connected, or none has that name | A person links a key |
 | `SignInRequired` | Luma refused the key, or it is gone from the secret store | A person links a working key |
 | `ServiceUnavailable` | Luma or connect could not be reached | Try again later |
-| `ServiceRefused` | Luma answered with an error, such as `Event not found` | Read its `reason` |
+| `ServiceRefused` | Luma answered with an error, such as 404 for an event it does not know | Read its `status`; its `reason` says what the status means, never Luma's own words |
 | `UnexpectedAnswer` | Luma answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `FeedUnavailable` | A feed could not be read: iii's web worker is away, or Luma answered with an error or something that is not a calendar | Try again later; check the id |
 | `LookUnavailable` | iii's state worker, which keeps the watch list and what was seen, could not be reached, or another look held it for two minutes | Try again later |

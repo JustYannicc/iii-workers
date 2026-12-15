@@ -18,6 +18,7 @@ import {
   renameAccountLive,
   requestLive,
 } from "../src/functions.ts";
+import { fromSaying } from "../src/said.ts";
 import { tokenName } from "../src/token-store.ts";
 import { connect, makeWorld, open } from "./harness.ts";
 import type { World } from "./harness.ts";
@@ -199,8 +200,11 @@ test("a revoked sign-in fails clearly, is recorded once, and is not asked for ag
   assert.equal(asked, 0, "an account waiting for a person is not tried again");
   assert.equal(record?.status, "needs_sign_in");
   // People read the reason; the service's own code is kept beside it for whoever debugs.
-  assert.equal(record?.reason, "Tasks no longer accepts the saved sign-in.");
-  assert.match(record?.last_error ?? "", /^invalid_grant/u);
+  assert.equal(
+    fromSaying(record?.reason).text,
+    "Tasks no longer accepts the saved sign-in."
+  );
+  assert.match(fromSaying(record?.last_error).text, /^invalid_grant/u);
   const needs = world.events.filter(
     (event) => event.status === "needs_sign_in"
   );

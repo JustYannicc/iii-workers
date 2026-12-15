@@ -2,7 +2,7 @@
 // what they make of the answer. No engine, no connect, no Sample Service.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
+import { refusedWith, withConnect } from "connect/testing";
 import { call, serve } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
 import { test } from "vitest";
@@ -64,19 +64,34 @@ test("listing items asks connect for the account's items and keeps the contract'
   });
 });
 
-test("an answer the service refuses reaches the caller as a typed failure with its reason", async () => {
+test("an answer the service refuses reaches the caller as a typed failure with its status and code", async () => {
   const { run } = standIn({
-    body: { error: "not allowed" },
-    status: 403,
+    body: { error: { code: "item_not_found", message: "no item i9 here" } },
+    status: 404,
   });
   const result = await run(call(listItems, {}));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "Sample Service answered HTTP 403: not allowed"
-  );
+  // The declared code and the status, never the service's words.
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "item_not_found",
+    status: 404,
+  });
+  assert.ok(!result.failure.message.includes("i9"));
+});
+
+test("a code the description does not declare reaches the caller as other", async () => {
+  const { run } = standIn({
+    body: { error: { code: "not_allowed", message: "not allowed" } },
+    status: 403,
+  });
+  const result = await run(call(listItems, {}));
+  assert.ok(result._tag === "Failure");
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "other",
+    status: 403,
+  });
 });
 
 const fromSession = { metadata: { __harness_session: "s_1" } };

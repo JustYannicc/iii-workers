@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import { defineFunction, Need } from "iii-effect/contract";
 
 import { KeptSchema } from "./answer-kept.ts";
+import { SaidReason, SaidSpec } from "./said-spec.ts";
 import {
   AccountLabel,
   AccountNotFound,
@@ -747,6 +748,29 @@ export const Service = Schema.Struct({
         "For a service a stock worker carries, such as iii's slack or github: connect signs the person in or links the key here, and hands the credential to that worker by reference.",
     })
   ),
+  errors: Schema.optionalKey(
+    Schema.Struct({
+      at: Schema.Union([
+        Schema.String,
+        Schema.Array(Schema.String).check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(8)
+        ),
+      ]).annotate({
+        description:
+          'Where the service puts its machine error code in a refusal: a JSON pointer, such as /error/code, or several tried in order, the first holding a declared code winning, for a service whose routes put it in different places or that says a specific code beside a general one. A code that is a number counts as its digits (8054 is "8054").',
+      }),
+      codes: Schema.Array(
+        Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,64}$/u))
+      ).annotate({
+        description:
+          "The service's machine error codes a worker of it may branch on, such as bad_verification_code. A refusal's code is kept on ServiceRefused only when it is one of these; any other is other. Never its message.",
+      }),
+    }).annotate({
+      description:
+        "The service's machine error codes, by where they are and which: what a worker branches on instead of the service's words.",
+    })
+  ),
   id: ServiceId,
   identity: Schema.optionalKey(
     Schema.Struct({
@@ -876,12 +900,14 @@ export const Account = Schema.Struct({
   identity: Schema.Struct({ id: Schema.String, name: Schema.String }),
   last_error: Schema.optionalKey(
     Schema.String.annotate({
-      description: "Why the last renewal or check did not go through.",
+      description:
+        "Why the last renewal or check did not go through, in connect's own words: one of its phrases, never a service's message. unknown earlier failure for one kept before connect kept phrases.",
     })
   ),
   reason: Schema.optionalKey(
     Schema.String.annotate({
-      description: "Why the account needs a person, when it does.",
+      description:
+        "Why the account needs a person, when it does, in connect's own words: one of its phrases, never a service's message, an identity or a label. unknown earlier failure for one kept before connect kept phrases.",
     })
   ),
   labels: Schema.Array(Schema.String).annotate({
@@ -959,7 +985,7 @@ export class UnknownService extends Schema.TaggedError<UnknownService>()(
 
 export class RequestRefused extends Schema.TaggedError<RequestRefused>()(
   "RequestRefused",
-  { reason: Schema.String }
+  { reason: SaidReason, said: Schema.optionalKey(SaidSpec) }
 ) {
   override get message() {
     return `The request was not sent: ${this.reason}`;
@@ -982,7 +1008,8 @@ export class SignInFailed extends Schema.TaggedError<SignInFailed>()(
       "service",
       "store",
     ]),
-    reason: Schema.String,
+    reason: SaidReason,
+    said: Schema.optionalKey(SaidSpec),
   }
 ) {
   override get message() {
@@ -991,7 +1018,8 @@ export class SignInFailed extends Schema.TaggedError<SignInFailed>()(
 }
 
 export class NotRenamed extends Schema.TaggedError<NotRenamed>()("NotRenamed", {
-  reason: Schema.String,
+  reason: SaidReason,
+  said: Schema.optionalKey(SaidSpec),
 }) {
   override get message() {
     return `The account was not renamed: ${this.reason}`;
@@ -1009,7 +1037,7 @@ export class NameTaken extends Schema.TaggedError<NameTaken>()("NameTaken", {
 
 export class ServiceRejected extends Schema.TaggedError<ServiceRejected>()(
   "ServiceRejected",
-  { reason: Schema.String }
+  { reason: SaidReason, said: Schema.optionalKey(SaidSpec) }
 ) {
   override get message() {
     return `The service was not registered: ${this.reason}`;
@@ -1035,7 +1063,7 @@ export const registerService = defineFunction({
 /** A description connect keeps, because removing it would let any worker take its id. */
 export class ServiceKept extends Schema.TaggedError<ServiceKept>()(
   "ServiceKept",
-  { reason: Schema.String }
+  { reason: SaidReason, said: Schema.optionalKey(SaidSpec) }
 ) {
   override get message() {
     return `The service was not removed: ${this.reason}`;
@@ -1270,7 +1298,7 @@ export const removeAccount = defineFunction({
 /** An input that cannot be given or removed as asked: not declared, not the person's, too large. */
 export class InputRefused extends Schema.TaggedError<InputRefused>()(
   "InputRefused",
-  { reason: Schema.String }
+  { reason: SaidReason, said: Schema.optionalKey(SaidSpec) }
 ) {
   override get message() {
     return `The input was not kept: ${this.reason}`;
@@ -1564,17 +1592,27 @@ export const accountDevice = defineFunction({
 
 export const reportAccount = defineFunction({
   description:
-    "A service's own worker says whether one of its accounts works, for a key only it can test (auth.checked_by: worker): not ok sets the account to needs a sign-in with the reason, which the Accounts page shows; ok sets it connected. Only the worker that registered the service may call it.",
+    "A service's own worker says whether one of its accounts works, for a key only it can test (auth.checked_by: worker): not ok sets the account to needs a sign-in, which the Accounts page shows in connect's words; ok sets it connected. Only the worker that registered the service may call it.",
   error: Schema.Union([UnknownService, AccountNotFound, NotOwner]),
   id: "connect::accounts::report",
   onBehalf: "nobody_else",
   input: Schema.Struct({
     account: AccountLabel,
+    kind: Schema.optionalKey(
+      Schema.Literals([
+        "sign_in_again",
+        "permission_missing",
+        "service_unavailable",
+      ]).annotate({
+        description:
+          "What is wrong, as one of connect's own kinds: the key or sign-in is no longer accepted (sign_in_again), it lacks a permission the worker needs (permission_missing), or the service could not be reached (service_unavailable). The row says what to do in connect's words for it.",
+      })
+    ),
     ok: Schema.Boolean,
     reason: Schema.optionalKey(
       Schema.String.check(Schema.isMaxLength(300)).annotate({
         description:
-          "Why it does not work, in plain words a person reads, such as the vault iii secrets was not found. Never a value.",
+          "Why it does not work, such as the vault iii secrets was not found. Never a value. Connect keeps and shows its own sentence, not this one, since a worker's words may pass on its service's.",
       })
     ),
     service: ServiceId,
@@ -1979,7 +2017,8 @@ export const callbackPage = page(
 );
 
 export class NotAKeeper extends Schema.TaggedError<NotAKeeper>()("NotAKeeper", {
-  reason: Schema.String,
+  reason: SaidReason,
+  said: Schema.optionalKey(SaidSpec),
 }) {
   override get message() {
     return `No session is kept for this caller: ${this.reason}`;

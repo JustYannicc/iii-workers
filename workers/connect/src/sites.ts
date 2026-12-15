@@ -5,8 +5,10 @@ import { Effect } from "effect";
 
 import type { AccountRecord } from "./accounts.ts";
 import { isLoopbackHttp, isRegion, safeAddress } from "./addresses.ts";
-import { SignInFailed } from "./contracts.ts";
-import type { Service } from "./contracts.ts";
+import type { Service, SignInFailed } from "./contracts.ts";
+import { signInFailed } from "./failures.ts";
+import { say, suiteNameOf } from "./said.ts";
+import type { Said } from "./said.ts";
 
 const PLACE = "{site}";
 const REGION_PLACE = "{region}";
@@ -156,24 +158,24 @@ const inside = (address: string): boolean => {
 };
 
 /** Why a description's site cannot be taken, if it cannot. */
-export const whyNotSite = (service: Service): string | undefined => {
+export const whyNotSite = (service: Service): Said | undefined => {
   const { auth, site } = service;
   // An Identity Center site is the access portal, which names the sign-in and is no API address.
   if (
     auth.type !== "aws_identity_center" &&
     hasSite(service) !== (site !== undefined)
   ) {
-    return "addresses with {site} and a site description go together";
+    return say("sites.go-together");
   }
   if (site === undefined) {
     return undefined;
   }
   const regional = auth.type === "aws_identity_center";
   if (regional !== (site.region !== undefined)) {
-    return "site.region goes with an Identity Center sign-in, and it needs one";
+    return say("sites.region");
   }
   if (regional !== service.api.base_url.includes(REGION_PLACE)) {
-    return "an Identity Center sign-in writes {region} in api.base_url";
+    return say("sites.region-in-base");
   }
   // Where a sign-in goes depends on the site, so the issuer an operator's app is bound to must too.
   const endpoints =
@@ -189,11 +191,15 @@ export const whyNotSite = (service: Service): string | undefined => {
     !auth.issuer.includes(PLACE) &&
     endpoints.some((address) => address?.includes(PLACE) === true)
   ) {
-    return "an issuer must hold {site} when its endpoints do";
+    return say("sites.issuer");
   }
   return isSite(service, site.example)
     ? undefined
-    : `site.example ${site.example} is not a ${site.kind}`;
+    : say("sites.example", {
+        kind: say(
+          site.kind === "host" ? "sites.kind.host" : "sites.kind.label"
+        ),
+      });
 };
 
 const fill = (address: string, site: string) => address.replaceAll(PLACE, site);
@@ -274,8 +280,14 @@ export const atSite = <S extends Service>(
  * The site a sign-in is for: the account's own when it has one, else the one given, which must
  * be a site of the service. None for a service without sites.
  */
-const ask = (reason: string) =>
-  Effect.fail(new SignInFailed({ kind: "site", reason }));
+const ask = (reason: Said) => Effect.fail(signInFailed("site", reason));
+
+/**
+ * Where an account is connected, as connect says it: another site, or another address. The site
+ * itself is the person's words, so it is never said.
+ */
+export const siteSaid = (site: string | undefined): Said =>
+  say(site === undefined ? "sites.another-address" : "sites.another-site");
 
 export const siteOf = (
   service: Service,
@@ -290,21 +302,18 @@ export const siteOf = (
   }
   const site = given?.trim().toLowerCase();
   const kept = existing?.site;
+  // The kind of site, its example and the site given are words connect did not write: only the
+  // name the service registered under is said.
+  const suite = suiteNameOf(service);
   if (kept !== undefined) {
     return site === undefined || site === kept
       ? Effect.succeed(kept)
-      : ask(
-          `"${account}" is connected to ${kept}. Give an account for ${site} a name of its own.`
-        );
+      : ask(say("sites.kept-elsewhere", { suite }));
   }
   if (site === undefined || site === "") {
-    return ask(
-      `Say which ${service.site.name} to connect, such as ${service.site.example}.`
-    );
+    return ask(say("sites.say-which", { suite }));
   }
   return isSite(service, site, place)
     ? Effect.succeed(site)
-    : ask(
-        `${site} is not a ${service.site.name}. It looks like ${service.site.example}.`
-      );
+    : ask(say("sites.not-a-site", { suite }));
 };

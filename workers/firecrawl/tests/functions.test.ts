@@ -3,7 +3,7 @@
 // Firecrawl's v2 API reference.
 import assert from "node:assert/strict";
 
-import { withConnect as connectStandIn } from "connect/testing";
+import { refusedWith, withConnect as connectStandIn } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Layer } from "effect";
 import { call, serve } from "iii-effect";
@@ -393,7 +393,7 @@ test("credits come back under the contract's names", async () => {
   });
 });
 
-test("Firecrawl's refusal reaches the caller as a typed failure with its reason", async () => {
+test("Firecrawl's refusal reaches the caller as a typed failure with its status", async () => {
   const { run } = withConnect({
     body: {
       code: "insufficient_credits",
@@ -406,10 +406,12 @@ test("Firecrawl's refusal reaches the caller as a typed failure with its reason"
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "Firecrawl answered HTTP 402: Insufficient credits"
-  );
+  // Its status in connect's words, never "Insufficient credits" as the service said it.
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "other",
+    status: 402,
+  });
+  assert.ok(!result.failure.message.includes("Insufficient credits"));
 });
 
 test("only a whole-number skip is taken from Firecrawl's next address", () => {

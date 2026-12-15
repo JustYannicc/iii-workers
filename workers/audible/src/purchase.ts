@@ -125,7 +125,7 @@ export const buyBookLive = implement(
               refused.status >= 400 && refused.status < 500
                 ? new CannotBuy({
                     asin,
-                    reason: `Audible refused the order: ${refused.reason}`,
+                    reason: `Audible refused the order (HTTP ${refused.status}): ${refused.reason}`,
                   })
                 : refused
             )

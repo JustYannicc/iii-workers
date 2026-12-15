@@ -21,30 +21,40 @@ import { AnswerNamesTrusted } from "./answer-json.ts";
 import {
   answerOf,
   contentTypeOf,
+  kindOf,
   passedOn,
   protocolHeaders,
   readCapped,
   scrubAll,
-  untrustedAnswer,
   statusOf,
+  untrustedAnswer,
   urlOf,
 } from "./api.ts";
 import type { ApiRequest, ApiResponse } from "./api.ts";
-import {
-  AnswerTooLarge,
-  isCenter,
+import { AnswerTooLarge, isCenter } from "./contracts.ts";
+import type {
   RequestRefused,
+  Service,
   ServiceUnavailable,
+  SignedOrigin,
   SignInRequired,
 } from "./contracts.ts";
-import type { Service, SignedOrigin } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import {
+  fromSaid,
+  requestRefused,
+  signInRequired,
+  unavailable as serviceUnavailable,
+} from "./failures.ts";
 import { IdentityCenter } from "./identity-center.ts";
 import type { RoleKeys } from "./identity-center.ts";
 import { namedInputs } from "./inputs.ts";
+import { nameOf, say } from "./said.ts";
+import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { atSite } from "./sites.ts";
+import { traceWithoutUrl } from "./traced.ts";
 
 const readJson = Schema.decodeUnknownOption(Schema.Json);
 
@@ -60,15 +70,16 @@ export interface Sign {
 const AHEAD_MS = 5 * 60_000;
 
 /** Why a description's signed origins cannot be taken, if they cannot. */
-export const whyNotSigned = ({ api, auth }: Service): string | undefined => {
+export const whyNotSigned = (service: Service): Said | undefined => {
+  const { api, auth } = service;
   const signed = api.signed ?? [];
   if (signed.length > 0 && auth.type !== "aws_identity_center") {
-    return "api.signed is for an Identity Center sign-in, whose roles sign requests";
+    return say("signed.only-identity-center");
   }
   const names = new Set<string>();
   for (const origin of signed) {
     if (names.has(origin.name)) {
-      return `api.signed names ${origin.name} twice`;
+      return say("signed.named-twice");
     }
     names.add(origin.name);
     if (
@@ -76,10 +87,10 @@ export const whyNotSigned = ({ api, auth }: Service): string | undefined => {
       new URL(origin.base_url).origin !== origin.base_url ||
       !safeAddress(origin.base_url)
     ) {
-      return `api.signed takes HTTPS origins only (scheme and host), not ${origin.base_url}`;
+      return say("signed.https-origins-only");
     }
     if (!isRegion(origin.region)) {
-      return `${origin.region} is not an AWS region`;
+      return say("signed.not-a-region");
     }
   }
   return undefined;
@@ -93,9 +104,10 @@ export const originFor = (
   const origin = (service.api.signed ?? []).find((each) => each.name === name);
   return origin === undefined || !isCenter(service)
     ? Effect.fail(
-        new RequestRefused({
-          reason: `${service.name} signs no requests for ${name}`,
-        })
+        // The origin's name is the caller's until it matches one the description lists.
+        requestRefused(
+          say("signed.no-such-origin", { service: nameOf(service) })
+        )
       )
     : Effect.succeed(origin);
 };
@@ -156,9 +168,9 @@ export const rolesLive: Layer.Layer<
       return yield* center
         .role({ accountId, portal: service.api.base_url, role, token })
         .pipe(
-          Effect.mapError(
-            ({ reason }) =>
-              new ServiceUnavailable({ reason, service: service.id })
+          // The portal's failure is connect's own (identity-center.ts), in its words.
+          Effect.mapError((failure) =>
+            serviceUnavailable(service.id, fromSaid(failure))
           )
         );
     });
@@ -207,8 +219,10 @@ export const rolesLive: Layer.Layer<
           answer = yield* ask(service, renewed, accountId, role);
         }
         if (answer._tag === "Refused" && answer.status === 401) {
-          const reason = `${service.name} refused a sign-in that had just been renewed.`;
-          return yield* new SignInRequired({
+          const reason = say("signed.renewed-refused", {
+            service: nameOf(service),
+          });
+          return yield* signInRequired({
             account: record.account,
             reason,
             service: record.service,
@@ -244,12 +258,7 @@ const bodyOf = (
           bytes: Buffer.from(request.body_base64, "base64"),
           type: request.content_type,
         })
-      : Effect.fail(
-          new RequestRefused({
-            reason:
-              "body_base64 goes with content_type and without body: send JSON or bytes, not both",
-          })
-        );
+      : Effect.fail(requestRefused(say("signed.body-or-bytes")));
   }
   return Effect.succeed(
     request.body === undefined
@@ -277,9 +286,9 @@ export const sendSigned = Effect.fn("connect.sendSigned")(function* sendSigned(
   const origin = yield* originFor(service, sign.origin);
   // A person's input goes only to the service's own API, never to a signed origin.
   if (namedInputs(Option.getOrUndefined(readJson(request.body))).length > 0) {
-    return yield* new RequestRefused({
-      reason: `${service.name}: an input goes only to the service's API, not to ${origin.name}`,
-    });
+    return yield* requestRefused(
+      say("signed.input-stays", { service: nameOf(service) })
+    );
   }
   const url = yield* urlOf(
     { ...service, api: { ...service.api, base_url: origin.base_url } },
@@ -312,11 +321,7 @@ export const sendSigned = Effect.fn("connect.sendSigned")(function* sendSigned(
     headers.set("content-type", body.type);
   }
   const signed = yield* Effect.tryPromise({
-    catch: () =>
-      new ServiceUnavailable({
-        reason: "the request could not be signed",
-        service: service.id,
-      }),
+    catch: () => serviceUnavailable(service.id, say("signed.not-signed")),
     try: async () =>
       await new AwsV4Signer({
         accessKeyId: held.accessKeyId,
@@ -343,7 +348,12 @@ export const sendSigned = Effect.fn("connect.sendSigned")(function* sendSigned(
     new AnswerTooLarge({ bytes, most, service: service.id });
   const client = yield* HttpClient.HttpClient;
   return yield* Effect.gen(function* exchange() {
-    const response = yield* client.execute(outgoing);
+    // The path is the caller's: Effect's own span, which records it, is off.
+    const response = yield* traceWithoutUrl(
+      request.method,
+      undefined,
+      client.execute(outgoing)
+    );
     const type = contentTypeOf(response.headers["content-type"]);
     const bytes = scrubAll(
       yield* readCapped(response, most, tooLarge),
@@ -377,11 +387,17 @@ export const sendSigned = Effect.fn("connect.sendSigned")(function* sendSigned(
     Effect.catchIf(
       (failure) => failure._tag !== "AnswerTooLarge",
       (failure) =>
+        // connect's own failure passes on its words; any other is said by its kind.
         Effect.fail(
-          new ServiceUnavailable({
-            reason: `${service.name} did not answer ${request.method} at ${origin.name}: ${failure._tag}`,
-            service: service.id,
-          })
+          serviceUnavailable(
+            service.id,
+            failure._tag === "ServiceUnavailable"
+              ? fromSaid(failure)
+              : say("signed.not-answered", {
+                  service: nameOf(service),
+                  why: kindOf(failure),
+                })
+          )
         )
     ),
     Effect.withSpan(`signed ${request.method} ${origin.name}`, {

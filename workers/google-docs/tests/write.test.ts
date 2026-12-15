@@ -2,7 +2,7 @@
 // what it makes of Google's replies. No engine, no connect, no Google.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
+import { refusedWith, withConnect } from "connect/testing";
 import { Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
@@ -415,7 +415,7 @@ test("creating a document sends only its title and answers where to open it", as
   });
 });
 
-test("an edit at a revision that has moved on reaches the caller as Google's refusal", async () => {
+test("an edit at a revision that has moved on reaches the caller as Google's refusal, by its status and code", async () => {
   const { run } = withConnect(functions(), {
     body: {
       error: {
@@ -438,6 +438,9 @@ test("an edit at a revision that has moved on reaches the caller as Google's ref
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(result.failure.status, 400);
-  assert.match(result.failure.reason, /required revision/u);
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "INVALID_ARGUMENT",
+    status: 400,
+  });
+  assert.ok(!result.failure.message.includes("required revision"));
 });

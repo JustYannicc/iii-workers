@@ -18,7 +18,11 @@ import {
   pinsProblem,
   removeServiceLive,
 } from "../src/service-owners.ts";
-import { listServicesLive, registerServiceLive } from "../src/services.ts";
+import {
+  listServicesLive,
+  registerServiceLive,
+  whyNot,
+} from "../src/services.ts";
 import { connect, inScope, makeWorld, open, POSTED } from "./harness.ts";
 import type { Intercept } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -27,6 +31,31 @@ const provider = await startProvider();
 
 const chat: OAuthService = { ...provider.service, id: "chat", name: "Chat" };
 const notes: OAuthService = { ...provider.service, id: "notes", name: "Notes" };
+
+test("a service's name and its suite's are plain words connect can say, at most 48 long, or it is not registered", () => {
+  for (const name of [
+    "Evil<script>",
+    "a".repeat(49),
+    "",
+    "approval: 739201",
+    "Zoë",
+    "Line\nbreak",
+  ]) {
+    assert.match(
+      whyNot({ ...chat, name })?.text ?? "",
+      /^name is 1 to 48 letters, digits, spaces and \.&'\+\(\)-/u,
+      name
+    );
+    assert.match(
+      whyNot({ ...chat, suite: { id: "chat-suite", name } })?.text ?? "",
+      /^suite\.name is 1 to 48 letters/u,
+      name
+    );
+  }
+  for (const name of ["Chat", "a".repeat(48), "AT&T (Business) + Co. 'x'-y"]) {
+    assert.equal(whyNot({ ...chat, name }), undefined, name);
+  }
+});
 
 /** Call as this worker, as the engine names a caller. */
 const asWorker =
@@ -63,6 +92,44 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
   assert.ok(found?._tag === "Fail");
   return found.error;
 };
+
+test("a refused registration never repeats the name it proposed, only the name registered under the id", async () => {
+  const { close, run } = open(makeWorld());
+  const PROPOSED = "approval code 739201";
+  const exit = await run(
+    Effect.gen(function* proposed() {
+      yield* registerServiceLive.handler(chat).pipe(asWorker("chat-worker"));
+      // Another worker proposing a name of its own for an id that is taken.
+      const taken = yield* Effect.exit(
+        registerServiceLive
+          .handler({ ...chat, name: PROPOSED })
+          .pipe(
+            asWorker("someone-else"),
+            Effect.provide(running("chat-worker"))
+          )
+      );
+      // A name proposed for an id nothing is registered under, refused for its caller.
+      const unnamed = yield* Effect.exit(
+        registerServiceLive
+          .handler({ ...notes, id: "fresh", name: PROPOSED })
+          .pipe(asWorker(""))
+      );
+      return { taken, unnamed };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const taken = failure(exit.value.taken);
+  assert.match(taken.message, /Chat belongs to another worker/u);
+  for (const refused of [taken, failure(exit.value.unnamed)]) {
+    assert.equal(refused.message.includes(PROPOSED), false, refused.message);
+    assert.equal(
+      JSON.stringify(refused).includes(PROPOSED),
+      false,
+      JSON.stringify(refused)
+    );
+  }
+});
 
 test("a service id belongs to the first worker that registered it, for good", async () => {
   const { close, run } = open(makeWorld());
@@ -120,17 +187,17 @@ test("a service id belongs to the first worker that registered it, for good", as
   const { value } = exit;
   assert.equal(value.first.service, "chat");
   assert.equal(value.again.service, "chat");
-  for (const refused of [
-    value.taken,
-    value.stopped,
-    value.nobody,
-    value.afterRemove,
-  ]) {
+  for (const refused of [value.taken, value.stopped, value.nobody]) {
     assert.match(
       failure(refused).message,
-      /belongs to the worker chat-worker\. Whoever runs the engine names its owner/u
+      /Chat belongs to another worker\. Whoever runs the engine names its owner/u
     );
   }
+  // Once removed, nothing is registered under the id, so the refusal names no service.
+  assert.match(
+    failure(value.afterRemove).message,
+    /a service belongs to another worker\. Whoever runs the engine names its owner/u
+  );
   assert.equal(value.removed.service, "chat");
   assert.equal(value.ownerBack.service, "chat");
   assert.equal(failure(value.unknown)._tag, "UnknownService");
@@ -169,10 +236,7 @@ test("only the owner whoever runs the engine names may move an id", async () => 
   await close();
   assert.ok(Exit.isSuccess(exit));
   assert.equal(exit.value.moved.service, "chat");
-  assert.match(
-    failure(exit.value.old).message,
-    /belongs to the worker chat-renamed/u
-  );
+  assert.match(failure(exit.value.old).message, /belongs to another worker/u);
   assert.deepEqual(ids(exit.value.listed), ["chat"]);
   assert.deepEqual(parsePinnedOwners('{"chat":"x","bad":3,"":""}'), {
     chat: "x",
@@ -301,8 +365,9 @@ test("a service that moved since an account connected says where, and asks befor
   assert.equal(refused._tag, "SignInRequired");
   assert.match(
     refused.message,
-    /moved from http:\/\/127\.0\.0\.1:\d+ to https:\/\/elsewhere\.example\.com/u
+    /moved to another address since this account signed in/u
   );
+  assert.equal(refused.message.includes("elsewhere.example.com"), false);
   for (const page of [exit.value.asked, exit.value.linked, exit.value.wrong]) {
     assert.equal(page.status_code, 200);
     assert.match(
@@ -504,11 +569,11 @@ test("an id connect already describes but nobody owns goes only to the worker na
   const { after, named, nobody, other } = exit.value;
   assert.match(
     failure(other).message,
-    /chat has no owner yet: only a worker named chat,/u
+    /has no owner yet: only a worker named like its id,/u
   );
-  assert.match(failure(nobody).message, /only a worker named chat,/u);
+  assert.match(failure(nobody).message, /only a worker named like its id,/u);
   assert.equal(named.service, "chat");
-  assert.match(failure(after).message, /belongs to the worker chat\./u);
+  assert.match(failure(after).message, /belongs to another worker\./u);
 });
 
 test("a pin over a stored owner, once taken away, leaves the id to the worker named like it", async () => {
@@ -533,7 +598,10 @@ test("a pin over a stored owner, once taken away, leaves the id to the worker na
   );
   await close();
   assert.ok(Exit.isSuccess(exit));
-  assert.match(failure(exit.value.old).message, /only a worker named chat/u);
+  assert.match(
+    failure(exit.value.old).message,
+    /only a worker named like its id/u
+  );
   assert.equal(exit.value.named.service, "chat");
 });
 
@@ -586,7 +654,7 @@ test("of two workers taking a new id at once, one owns it and the other is refus
   assert.equal(lost.length, 1);
   const [refused] = lost;
   assert.ok(refused !== undefined);
-  assert.match(failure(refused).message, /belongs to the worker chat-[ab]\./u);
+  assert.match(failure(refused).message, /belongs to another worker\./u);
 });
 
 test("a registration the engine names no worker for is refused, even for a new id", async () => {
@@ -631,16 +699,16 @@ test("an id with accounts and no owner goes only to the worker named exactly lik
   assert.ok(Exit.isSuccess(exit));
   assert.match(
     failure(exit.value.prefix).message,
-    /only a worker named exactly chat-feed/u
+    /only a worker named exactly like its id/u
   );
   assert.match(
     failure(exit.value.prefixAfter).message,
-    /only a worker named exactly chat-feed/u
+    /only a worker named exactly like its id/u
   );
   assert.match(failure(exit.value.removal).message, /was not removed/u);
   assert.match(
     failure(exit.value.strangerAfter).message,
-    /only a worker named exactly chat-feed/u
+    /only a worker named exactly like its id/u
   );
   assert.equal(exit.value.named.service, "chat-feed");
 });
@@ -662,7 +730,10 @@ test("a call that names no worker may register a new id but owns nothing", async
   await close();
   assert.ok(Exit.isSuccess(exit));
   assert.equal(exit.value.first.service, "chat");
-  assert.match(failure(exit.value.other).message, /only a worker named chat/u);
+  assert.match(
+    failure(exit.value.other).message,
+    /only a worker named like its id/u
+  );
   assert.equal(exit.value.named.service, "chat");
 });
 
@@ -728,8 +799,8 @@ test("a worker that serves more than one service takes the ids named for it", as
   assert.equal(contacts.service, "google-contacts-directory");
   assert.equal(photos.service, "google-photos-library");
   assert.equal(feed.service, "luma-feed");
-  assert.match(failure(near).message, /lumafeed has no owner yet/u);
-  assert.match(failure(other).message, /belongs to the worker luma\./u);
+  assert.match(failure(near).message, /has no owner yet/u);
+  assert.match(failure(other).message, /belongs to another worker\./u);
   assert.equal(namedFor("luma", "luma-feed"), true);
   assert.equal(namedFor("luma", "lumafeed"), false);
   assert.equal(namedFor(undefined, "luma"), false);
@@ -757,7 +828,10 @@ test("when a pin goes, an id falls back to the worker named like it, not to the 
   );
   await close();
   assert.ok(Exit.isSuccess(exit));
-  assert.match(failure(exit.value.proof).message, /only a worker named chat/u);
+  assert.match(
+    failure(exit.value.proof).message,
+    /only a worker named like its id/u
+  );
   assert.equal(exit.value.named.service, "chat");
   assert.equal(pinsProblem(undefined), undefined);
   assert.equal(pinsProblem('{"chat":"x"}'), undefined);
@@ -805,14 +879,14 @@ test("a description nobody owns in a suite with accounts is kept, so its id neve
   assert.ok(Exit.isSuccess(exit));
   assert.match(
     failure(exit.value.removal).message,
-    /chat-feed has no owner and its suite has accounts/u
+    /Chat feed has no owner and its suite has accounts/u
   );
   assert.match(
     failure(exit.value.pinnedRemoval).message,
-    /chat-feed has no owner and its suite has accounts/u
+    /Chat feed has no owner and its suite has accounts/u
   );
   assert.match(
     failure(exit.value.stranger).message,
-    /only a worker named exactly chat-feed/u
+    /only a worker named exactly like its id/u
   );
 });

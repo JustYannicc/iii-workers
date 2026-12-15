@@ -15,9 +15,10 @@ import {
   mcpClientsRevoke,
   mcpClientsShown,
   NotOwnerOf,
-  ServiceUnavailable,
 } from "./contracts.ts";
+import { unavailable as serviceUnavailable } from "./failures.ts";
 import { collection } from "./records.ts";
+import { say } from "./said.ts";
 import { TokenStore } from "./token-store.ts";
 
 /** The worker that checks bearers, and the only one answered. */
@@ -46,11 +47,7 @@ const idFor = (label: string, taken: readonly string[]) => {
 };
 
 const unavailable = () =>
-  new ServiceUnavailable({
-    reason:
-      "the secret store did not take the client's bearer; nothing was made",
-    service: "mcp-clients",
-  });
+  serviceUnavailable("mcp-clients", say("mcp-clients.store-refused"));
 
 export const mcpClientsListLive = implement(mcpClientsList, () =>
   Effect.gen(function* listClients() {

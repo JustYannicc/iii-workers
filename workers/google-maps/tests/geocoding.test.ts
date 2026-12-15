@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { refusedWith } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -65,7 +66,7 @@ test("a call's own language wins, and an empty region setting sends none", async
   assert.deepEqual(result.success, { results: [] });
 });
 
-test("a refusal inside a 200 answer reaches the caller as ServiceRefused with Google's words", async () => {
+test("a refusal inside a 200 answer reaches the caller as ServiceRefused with Google's status as its code", async () => {
   const { run } = maps({
     body: {
       error_message: "This API project is not authorized to use this API.",
@@ -78,10 +79,12 @@ test("a refusal inside a 200 answer reaches the caller as ServiceRefused with Go
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.reason,
-    "REQUEST_DENIED: This API project is not authorized to use this API."
-  );
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "REQUEST_DENIED",
+    status: 200,
+  });
+  // Google's words may echo what was asked: they are not passed on.
+  assert.ok(!result.failure.message.includes("not authorized"));
 });
 
 test("reverse geocoding sends the point as latlng", async () => {

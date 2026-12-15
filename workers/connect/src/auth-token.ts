@@ -19,10 +19,12 @@ import {
   storedAccount,
   suiteOf,
 } from "./accounts.ts";
-import { authGetToken, ServiceUnavailable } from "./contracts.ts";
+import { authGetToken } from "./contracts.ts";
 import type { IssuedCredential, Service } from "./contracts.ts";
 import { deliveries, deliveryStates, freshToken } from "./deliver.ts";
+import { unavailable } from "./failures.ts";
 import { Operator } from "./operator.ts";
+import { say } from "./said.ts";
 import { ownerOf, PinnedOwners } from "./service-owners.ts";
 import { atSite, isSite, placeOf } from "./sites.ts";
 import { keyName, TokenStore } from "./token-store.ts";
@@ -142,16 +144,15 @@ const ownerRead = Effect.fnUntraced(function* ownerRead(
   const key =
     name === undefined
       ? Option.none<Redacted.Redacted>()
-      : yield* (yield* TokenStore).read(name).pipe(
-          Effect.catchTag("TokenStoreFailed", () =>
-            Effect.fail(
-              new ServiceUnavailable({
-                reason: "the secret store did not answer",
-                service: service.id,
-              })
+      : yield* (yield* TokenStore)
+          .read(name)
+          .pipe(
+            Effect.catchTag("TokenStoreFailed", () =>
+              Effect.fail(
+                unavailable(service.id, say("auth-token.store-silent"))
+              )
             )
-          )
-        );
+          );
   if (Option.isNone(key)) {
     return Option.some(null);
   }

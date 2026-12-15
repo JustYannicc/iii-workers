@@ -227,7 +227,9 @@ test("an import Google refuses part way answers what was created and where it st
   assert.ok(first._tag === "Success");
   assert.equal(first.success.created.length, 200);
   assert.equal(first.success.stopped?.at, 200);
-  assert.match(first.success.stopped?.reason ?? "", /Quota/u);
+  // Where it stopped says why in connect's words, never Google's.
+  assert.match(first.success.stopped?.reason ?? "", /HTTP 429/u);
+  assert.ok(!(first.success.stopped?.reason ?? "").includes("Quota"));
   // The label of that name already existed, so none was created.
   assert.equal(first.success.label, "contactGroups/f1");
   assert.ok(

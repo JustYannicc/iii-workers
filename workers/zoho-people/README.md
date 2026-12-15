@@ -137,7 +137,7 @@ Every function takes `account`; most take `employee`, another employee's email, 
 | `AccountNotFound` | No Zoho account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | Zoho refused the sign-in, or the person removed the app | A person signs in again at its `sign_in_url` |
 | `ServiceUnavailable` | Zoho or connect could not be reached | Try again later |
-| `ServiceRefused` | Zoho refused, with its reason: no permission, a rule (future day, holiday, over the attendance hours), or its rate limit | Read the reason; Zoho locks an endpoint for 2 to 10 minutes after its per-minute limit |
+| `ServiceRefused` | Zoho refused: no permission, a rule (future day, holiday, over the attendance hours), or its rate limit. Zoho's own words are not passed on: its `status`, and as `code` a permission code (7037 to 7040, 9000) or `other` | Ask the person what Zoho's page says; Zoho locks an endpoint for 2 to 10 minutes after its per-minute limit |
 | `UnexpectedAnswer` | Zoho answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `NeedsAnotherRoute` | Zoho's API cannot do this; its route is named and not built yet | The person does it in Zoho People's web app |
 | `BrowserUnavailable` | The browser worker is not running or could not open the page | Start `browser`; try again |

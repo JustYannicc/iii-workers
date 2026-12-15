@@ -2,6 +2,8 @@
 // connect to send, and what they make of Audible's answers. No engine, no Audible.
 import assert from "node:assert/strict";
 
+import { refusedWith } from "connect/testing";
+import type { Sent } from "connect/testing";
 import { Effect } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
@@ -289,14 +291,42 @@ test("the wishlist counts pages from 0 at Audible and from 1 here", async () => 
   assert.equal(result.success.items[0]?.asin, "B000000005");
 });
 
+// Audible refuses adding a title already there, and connect passes none of its words on: the
+// wishlist is read, and the title on it makes the add done.
+const wished = (onIt: boolean) => (asked: Sent) =>
+  asked.method === "POST"
+    ? {
+        body: { message: "Item already exists in the wishlist" },
+        status: 400,
+      }
+    : {
+        body: { products: onIt ? [product("B000000006")] : [] },
+        status: 200,
+      };
+
 test("adding and removing a wishlist title are safe to repeat", async () => {
-  const added = standIn({
-    body: { message: "Item already exists in the wishlist" },
-    status: 400,
-  });
+  const added = standIn(wished(true));
   const add = await added.run(call(addToWishlist, { asin: "B000000006" }));
   assert.deepEqual(added.sent[0]?.body, { asin: "B000000006" });
+  assert.deepEqual(
+    added.sent.map((one) => `${one.method} ${one.path}`),
+    ["POST /1.0/wishlist", "GET /1.0/wishlist"]
+  );
   assert.ok(add._tag === "Success" && add.success.wishlisted);
+
+  // Refused, and not on the wishlist: the refusal stands.
+  const notThere = standIn(wished(false));
+  const refusedAdd = await notThere.run(
+    call(addToWishlist, { asin: "B000000006" })
+  );
+  assert.ok(
+    refusedAdd._tag === "Failure" &&
+      refusedAdd.failure instanceof ServiceRefused
+  );
+  assert.deepEqual(refusedWith(refusedAdd.failure), {
+    code: "other",
+    status: 400,
+  });
 
   const removed = standIn({ body: {}, status: 404 });
   const remove = await removed.run(

@@ -13,26 +13,24 @@ import {
 import type { IIIWorker } from "iii-effect";
 import * as oauth from "oauth4webapi";
 
-import { signedInAt, suiteName, suiteOf } from "./accounts.ts";
+import { signedInAt, suiteOf } from "./accounts.ts";
 import { isLoopbackHttp } from "./addresses.ts";
 import { readAnswerJson } from "./answer-json.ts";
 import { clientSecretMayGo } from "./client-secrets.ts";
 import type { MachineService, OAuthService as Service } from "./contracts.ts";
+import { oauthRejected, oauthUnavailable } from "./failures.ts";
+import type { OAuthRejected } from "./oauth-rejected.ts";
+import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import { collection } from "./records.ts";
-import { codeOf, codeSaid, statusSaid } from "./said.ts";
+import {
+  codeOf,
+  codeSaid,
+  nameOf,
+  say,
+  statusSaid,
+  suiteNameOf,
+} from "./said.ts";
 import { keyName, TokenStore } from "./token-store.ts";
-
-/** The authorization server said no for good: the grant, the client or the person's consent. */
-export class OAuthRejected extends Schema.TaggedError<OAuthRejected>()(
-  "OAuthRejected",
-  { code: Schema.String, reason: Schema.String }
-) {}
-
-/** The authorization server could not be asked, or did not give a usable answer. Try again later. */
-export class OAuthUnavailable extends Schema.TaggedError<OAuthUnavailable>()(
-  "OAuthUnavailable",
-  { reason: Schema.String }
-) {}
 
 /** Nobody can sign in yet: the service needs an OAuth app from whoever runs the engine. */
 export class OAuthNotSetUp extends Schema.TaggedError<OAuthNotSetUp>()(
@@ -356,26 +354,33 @@ const classify = (error: unknown): OAuthRejected | OAuthUnavailable => {
     // The code alone, in connect's words: a description may echo a code or a token.
     const code = codeOf(error.error);
     const reason = codeSaid(code);
+    // A code codeOf kept: one connect knows, or `unknown`.
     return FINAL.has(code)
-      ? new OAuthRejected({ code, reason })
-      : new OAuthUnavailable({ reason: `${code}: ${reason}` });
+      ? oauthRejected(code, reason)
+      : oauthUnavailable(say("oauth.coded", { code, reason }));
   }
   // A client refused at the token endpoint, said with a challenge header (RFC 6749 5.2) or with
   // no body to read, is refused for good: asking again changes nothing.
   const status = refusedStatus(error);
   if (status === 401 || status === 403) {
-    return new OAuthRejected({
-      code: "invalid_client",
-      reason: `the token endpoint answered HTTP ${status}`,
-    });
+    return oauthRejected(
+      codeOf("invalid_client"),
+      say("oauth.token-endpoint-answered", { status })
+    );
   }
   // Its kind and status only: an exception's message may hold what the answer held.
-  const named = Predicate.hasProperty(error, "code") ? error.code : undefined;
+  const given = Predicate.hasProperty(error, "code") ? error.code : undefined;
   const fallback = error instanceof Error ? error.name : undefined;
-  const kind = codeOf(typeof named === "string" ? named : fallback);
-  return new OAuthUnavailable({
-    reason: `the sign-in could not be finished (${kind}${status === undefined ? "" : `, ${statusSaid(status)}`})`,
-  });
+  // A code codeOf kept: one connect knows, or `unknown`.
+  const code = codeOf(Predicate.isString(given) ? given : fallback);
+  return oauthUnavailable(
+    status === undefined
+      ? say("oauth.not-finished", { code })
+      : say("oauth.not-finished-status", {
+          answer: statusSaid(status),
+          code,
+        })
+  );
 };
 
 const ask = <A>(run: (signal: AbortSignal) => Promise<A>) =>
@@ -451,9 +456,9 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
       const name = keyName(reference);
       // A sign-in is never read as a client secret, whatever the reference says.
       if (name === undefined) {
-        return yield* new OAuthUnavailable({
-          reason: `${suiteName(service)}'s client secret cannot be a sign-in (${reference})`,
-        });
+        return yield* oauthUnavailable(
+          say("oauth.secret-is-sign-in", { suite: suiteNameOf(service) })
+        );
       }
       // Only a secret kept as this app's client secret, for exactly where it signs in, is read.
       const mayGo = yield* clientSecretMayGo(
@@ -466,21 +471,18 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         Option.isSome(operator) ? operator.value.signs_in_at : undefined
       );
       if (!mayGo) {
-        return yield* new OAuthUnavailable({
-          reason: `${suiteName(service)}'s client secret was not kept for this app at this address. Give the app's client secret again on the Connections page.`,
-        });
-      }
-      const secret = yield* store
-        .read(name)
-        .pipe(
-          Effect.mapError(
-            (error) => new OAuthUnavailable({ reason: error.message })
-          )
+        return yield* oauthUnavailable(
+          say("oauth.secret-not-kept-here", { suite: suiteNameOf(service) })
         );
+      }
+      const secret = yield* store.read(name).pipe(
+        // The store's own message is iii's secrets worker's text, so only the fact is said.
+        Effect.mapError(() => oauthUnavailable(say("oauth.store-silent")))
+      );
       if (Option.isNone(secret)) {
-        return yield* new OAuthUnavailable({
-          reason: `${suiteName(service)}'s client secret is not in the secret store under ${reference}`,
-        });
+        return yield* oauthUnavailable(
+          say("oauth.secret-missing", { suite: suiteNameOf(service) })
+        );
       }
       return oauth.ClientSecretPost(Redacted.value(secret.value));
     });
@@ -564,9 +566,9 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         const { service } = input;
         const as = yield* server(service);
         if (as.authorization_endpoint === undefined) {
-          return yield* new OAuthUnavailable({
-            reason: `${service.name} publishes no authorization endpoint`,
-          });
+          return yield* oauthUnavailable(
+            say("oauth.no-authorization-endpoint", { service: nameOf(service) })
+          );
         }
         // The operator's app when there is one; else the worker registers itself where the
         // service allows it; else nobody can sign in yet.

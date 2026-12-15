@@ -14,7 +14,7 @@ import { requestLive } from "../src/functions.ts";
 import { startPinSignIn } from "../src/pin-route.ts";
 import { PinSignIns } from "../src/pin-sign-in.ts";
 import type { PinState } from "../src/pin-sign-in.ts";
-import { whyNot } from "../src/services.ts";
+import { whyNot as whyNotSaid } from "../src/services.ts";
 import { tokenName, TokenStore } from "../src/token-store.ts";
 import { makeWorld, open, PUBLIC_URL } from "./harness.ts";
 import {
@@ -24,6 +24,10 @@ import {
   startPinStandIn,
   TOKEN,
 } from "./pin-stand-in.ts";
+
+/** Why connect refuses a description, as the words it says. */
+const whyNot = (service: Parameters<typeof whyNotSaid>[0]) =>
+  whyNotSaid(service)?.text;
 
 // Who registered each service, as connect records it when a worker registers one: plex's own
 // services, and one another worker put in the suite.

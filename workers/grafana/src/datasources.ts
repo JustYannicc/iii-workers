@@ -1,5 +1,5 @@
 import { request, ServiceUnavailable } from "connect/contracts";
-import { ServiceRefused } from "connect/service";
+import { ServiceRefused, statusMeant } from "connect/service";
 // Data sources, and running a query against one as a panel would (POST /api/ds/query).
 import { Effect, Predicate, Schema } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
@@ -117,15 +117,10 @@ const send = Effect.fn("grafana.query.send")(function* send(
   const withResults =
     response.status === 400 && Predicate.hasProperty(response.body, "results");
   if (!ok && !withResults) {
-    const said = ["message", "error"]
-      .map((field) =>
-        Predicate.hasProperty(response.body, field)
-          ? response.body[field]
-          : undefined
-      )
-      .find((value) => typeof value === "string" && value !== "");
+    // Grafana's own message may echo the query, so only the status is passed on, as the kit
+    // passes a refusal on.
     return yield* new ServiceRefused({
-      reason: typeof said === "string" ? said.slice(0, 300) : "no reason given",
+      reason: statusMeant(response.status),
       service: grafana.service.name,
       status: response.status,
     });

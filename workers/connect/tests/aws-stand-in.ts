@@ -22,6 +22,10 @@ export interface AwsStandIn {
   readonly portal: string;
   /** What the next poll of CreateToken answers: pending once, then approved, or declined. */
   answer: "approve" | "decline" | "pending";
+  /** The page StartDeviceAuthorization sends the person to, with the code in it. */
+  link: string;
+  /** The code StartDeviceAuthorization hands out for the person to confirm. */
+  userCode: string;
   polls: number;
   /** Role-credential requests so far, by role. */
   readonly roleAsks: string[];
@@ -235,10 +239,9 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
         deviceCode: "stand-in-device-code-0123456789",
         expiresIn: 600,
         interval: 0,
-        userCode: "WXYZ-1234",
-        verificationUri: "https://device.example.com/",
-        verificationUriComplete:
-          "https://device.example.com/?user_code=WXYZ-1234",
+        userCode: stand.userCode,
+        verificationUri: new URL("/", stand.link).href,
+        verificationUriComplete: stand.link,
       });
     } else if (url.pathname === "/token") {
       createToken(given, response);
@@ -271,6 +274,7 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
     },
     deadTokens: new Set(),
     last: { body: "", headers: {}, verified: false },
+    link: "https://device.sso.us-east-1.amazonaws.com/?user_code=WXYZ-1234",
     logouts: [],
     polls: 0,
     portal: `${url}/{region}`,
@@ -278,6 +282,7 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
     startUrls: [],
     tokens: [],
     url,
+    userCode: "WXYZ-1234",
   };
   return stand;
 };

@@ -12,9 +12,13 @@ import type { Kept } from "../src/answer-kept.ts";
 import type { Discovered, Service, Withheld } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { PinSignIns } from "../src/pin-sign-in.ts";
-import { whyNot } from "../src/services.ts";
+import { whyNot as whyNotSaid } from "../src/services.ts";
 import { makeWorld, open } from "./harness.ts";
 import { describePin, ITEM_TOKEN, startPinStandIn } from "./pin-stand-in.ts";
+
+/** Why connect refuses a description, as the words it says. */
+const whyNot = (service: Parameters<typeof whyNotSaid>[0]) =>
+  whyNotSaid(service)?.text;
 
 // Who registered the service, as connect records it when a worker registers one.
 process.env.CONNECT_SERVICE_OWNERS = JSON.stringify({ "plex-tv": "plex" });
@@ -717,7 +721,7 @@ test("a declaration naming a path twice, or with a query, is refused", async () 
   );
   assert.match(
     whyNot(declared([{ keeps: "string", path: "/api/x?y=1" }])) ?? "",
-    /no query/u
+    /without a query/u
   );
 });
 

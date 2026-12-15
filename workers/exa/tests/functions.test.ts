@@ -3,7 +3,7 @@
 // OpenAPI document (exa.ai/docs/exa-spec.yaml) describes them.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
+import { refusedWith, withConnect } from "connect/testing";
 import type { Answer } from "connect/testing";
 import { Layer, Schema } from "effect";
 import { call, serve } from "iii-effect";
@@ -316,7 +316,7 @@ test("the description connect keeps sends the key in x-api-key to Exa's API only
   });
 });
 
-test("Exa refusing a call, as when the team is out of credits, reaches the caller with Exa's reason", async () => {
+test("Exa refusing a call, as when the team is out of credits, reaches the caller with its status", async () => {
   const { run } = exaWith({
     body: {
       error: "You have exceeded your credits limit",
@@ -329,10 +329,12 @@ test("Exa refusing a call, as when the team is out of credits, reaches the calle
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "Exa answered HTTP 402: You have exceeded your credits limit"
-  );
+  // Its status in connect's words, never "credits limit" as the service said it.
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "other",
+    status: 402,
+  });
+  assert.ok(!result.failure.message.includes("credits limit"));
 });
 
 test("an answer that is not Exa's shape is a typed failure, not a guess", async () => {

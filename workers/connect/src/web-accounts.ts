@@ -27,26 +27,75 @@ import type { AccountRecord } from "./accounts.ts";
 import type { WebState } from "./callees.ts";
 import { AccountLabel } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
+import { fromSaying, say, sayingOf } from "./said.ts";
+import type { Said } from "./said.ts";
 
-// What web-sessions' reasons mean to a person. A payment to confirm is about one order, not the
-// account: connect never shows it as a sign-in.
-const REASONS = new Map([
-  ["captcha", "The site wants to see that a person is there."],
-  ["confirm_identity", "The site asks you to confirm who you are."],
-  ["never_signed_in", "It has not been signed in yet."],
-  ["second_factor", "The site asks for a second step, such as a code."],
-  ["sign_in_failed", "The sign-in did not go through."],
-  ["signed_out", "The site signed it out."],
-]);
+// What web-sessions' reasons mean to a person, each with the code as connect keeps it. A payment
+// to confirm is about one order, not the account: connect never shows it as a sign-in.
+const REASONS = new Map<string, { readonly code: Said; readonly reason: Said }>(
+  [
+    [
+      "captcha",
+      {
+        code: say("web-accounts.why.captcha"),
+        reason: say("web-accounts.reason.captcha"),
+      },
+    ],
+    [
+      "confirm_identity",
+      {
+        code: say("web-accounts.why.confirm-identity"),
+        reason: say("web-accounts.reason.confirm-identity"),
+      },
+    ],
+    [
+      "never_signed_in",
+      {
+        code: say("web-accounts.why.never-signed-in"),
+        reason: say("web-accounts.reason.never-signed-in"),
+      },
+    ],
+    [
+      "second_factor",
+      {
+        code: say("web-accounts.why.second-factor"),
+        reason: say("web-accounts.reason.second-factor"),
+      },
+    ],
+    [
+      "sign_in_failed",
+      {
+        code: say("web-accounts.why.sign-in-failed"),
+        reason: say("web-accounts.reason.sign-in-failed"),
+      },
+    ],
+    [
+      "signed_out",
+      {
+        code: say("web-accounts.why.signed-out"),
+        reason: say("web-accounts.reason.signed-out"),
+      },
+    ],
+  ]
+);
 
-/** Why a web account needs a person, in words for them. */
-export const reasonOf = (why: string | undefined): string =>
-  why === undefined
-    ? "The site needs you to sign in again."
-    : (REASONS.get(why) ?? `The site needs you to sign in again (${why}).`);
+/**
+ * Why a web account needs a person, in words for them. A code connect does not know is
+ * web-sessions' text, so it is not repeated.
+ */
+export const reasonOf = (why: string | undefined): Said =>
+  (why === undefined ? undefined : REASONS.get(why)?.reason) ??
+  say("web-accounts.reason.other");
 
-/** What a person reads for a web account that needs them: web-sessions' own sentence, or why. */
-const reasonFor = (state: WebState): string => state.fix ?? reasonOf(state.why);
+/** web-sessions' code as connect keeps it: one it knows, else `unknown`. */
+export const whyOf = (why: string): Said =>
+  REASONS.get(why)?.code ?? say("web-accounts.why.unknown");
+
+/**
+ * What a person reads for a web account that needs them, in connect's words for why: web-sessions'
+ * own sentence (`fix`) is another worker's text, so it is not kept.
+ */
+const reasonFor = (state: WebState): Said => reasonOf(state.why);
 
 const isLabel = Schema.is(AccountLabel);
 
@@ -132,10 +181,14 @@ const checkedBy = (record: AccountRecord, state: WebState): AccountRecord =>
 const waitingFor = (
   state: WebState,
   stored: AccountRecord,
-  reason: string,
+  reason: Said,
   at: string
 ): Option.Option<AccountRecord> => {
-  if (stored.status === "needs_sign_in" && stored.reason === reason) {
+  if (
+    stored.status === "needs_sign_in" &&
+    stored.reason !== undefined &&
+    fromSaying(stored.reason).text === reason.text
+  ) {
     return state.checked_at === undefined ||
       state.checked_at === stored.web_checked_at
       ? Option.none()
@@ -144,12 +197,14 @@ const waitingFor = (
   const kept: AccountRecord = {
     ...Struct.omit(stored, ["last_error"]),
     checked_at: state.checked_at ?? at,
-    reason,
+    reason: sayingOf(reason),
     status: "needs_sign_in",
   };
   return Option.some(
     checkedBy(
-      state.why === undefined ? kept : { ...kept, last_error: state.why },
+      state.why === undefined
+        ? kept
+        : { ...kept, last_error: sayingOf(whyOf(state.why)) },
       state
     )
   );
@@ -224,8 +279,8 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
       yield* (yield* Announce).send({
         account: state.account,
         at,
-        message: `${suiteName(first)} (${state.account}) needs you to sign in again. ${reason}`,
-        reason,
+        message: `${suiteName(first)} (${state.account}) needs you to sign in again. ${reason.text}`,
+        reason: reason.text,
         service: suite,
         sign_in_url: linkOf(yield* publicUrl, written.value.after),
         status: "needs_sign_in",

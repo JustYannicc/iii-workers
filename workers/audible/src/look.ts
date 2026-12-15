@@ -37,7 +37,11 @@ const library = (account: string | undefined, marketplace: Marketplace) =>
     return items;
   });
 
-const wishlist = (account: string | undefined, marketplace: Marketplace) =>
+/** The whole wishlist, newest first, up to its bound. */
+export const wishlist = (
+  account: string | undefined,
+  marketplace: Marketplace | undefined
+) =>
   Effect.gen(function* readWishlist() {
     const items: (typeof RawProduct.Type)[] = [];
     for (let page = 0; page < WISHLIST_PAGES; page += 1) {

@@ -8,6 +8,8 @@ import type { AccountRecord } from "./accounts.ts";
 import { isLoopbackHttp, isNearName } from "./addresses.ts";
 import { isAmazonDomain, MOST_AMAZON_SITES } from "./contracts.ts";
 import type { AmazonService, Service } from "./contracts.ts";
+import { nameOf, say } from "./said.ts";
+import type { Said } from "./said.ts";
 import { isOwn } from "./sites.ts";
 import type { Place } from "./sites.ts";
 
@@ -65,17 +67,20 @@ export const storeOrigin = (site: string): string =>
   LOOPBACK.test(site) ? `http://${site}` : `https://${site}`;
 
 /** Why the stores and the base a description names cannot be taken, if they cannot. */
-const whyNotStores = (service: Service, sites: readonly string[]) => {
+const whyNotStores = (
+  service: Service,
+  sites: readonly string[]
+): Said | undefined => {
   if (sites.length === 0 || sites.length > MOST_AMAZON_SITES) {
-    return `auth.sites lists the stores requests go to: 1 to ${MOST_AMAZON_SITES} hosts`;
+    return say("amazon-sites.sites-count", { count: MOST_AMAZON_SITES });
   }
   const bad = sites.find((site) => !isStoreHost(site));
   if (bad !== undefined) {
-    return `auth.sites takes host names only, in lowercase, such as api.audible.com; not ${bad}`;
+    return say("amazon-sites.sites-hosts");
   }
   const twice = sites.find((site, at) => sites.indexOf(site) !== at);
   if (twice !== undefined) {
-    return `auth.sites names ${twice} twice`;
+    return say("amazon-sites.sites-twice");
   }
   const base = URL.canParse(service.api.base_url)
     ? new URL(service.api.base_url)
@@ -84,30 +89,28 @@ const whyNotStores = (service: Service, sites: readonly string[]) => {
     base !== undefined &&
     base.pathname === "/" &&
     sites.some((site) => storeOrigin(site) === base.origin);
-  return isStore
-    ? undefined
-    : "api.base_url is the store a request naming no site goes to: one of auth.sites, as https://<site>";
+  return isStore ? undefined : say("amazon-sites.base-url");
 };
 
 /** Why the rest of a description cannot sit beside an Amazon device sign-in, if it cannot. */
-const whyNotBeside = (service: Service) => {
+const whyNotBeside = (service: Service): Said | undefined => {
   const { api } = service;
   if (service.site !== undefined) {
-    return "an Amazon device sign-in lists its stores in auth.sites; it takes no site";
+    return say("amazon-sites.no-site");
   }
   if (service.identity !== undefined) {
-    return "an Amazon device sign-in is named by Amazon's customer; it takes no identity";
+    return say("amazon-sites.no-identity");
   }
   if ((api.inputs?.length ?? 0) > 0 || (api.captures?.length ?? 0) > 0) {
-    return "an Amazon device sign-in takes no api.inputs or api.captures: its requests go to stores whose paths an input is not bound to";
+    return say("amazon-sites.no-inputs");
   }
   return service.suite !== undefined || service.deliver !== undefined
-    ? "an Amazon device sign-in is a suite of its own and is delivered to no worker"
+    ? say("amazon-sites.own-suite")
     : undefined;
 };
 
 /** Why an Amazon device description cannot be taken, if it cannot. */
-export const whyNotAmazon = (service: Service): string | undefined => {
+export const whyNotAmazon = (service: Service): Said | undefined => {
   const { auth } = service;
   if (auth.type !== "amazon_device") {
     return undefined;
@@ -115,21 +118,21 @@ export const whyNotAmazon = (service: Service): string | undefined => {
   // The refresh token goes to api.<domain>: one of Amazon's own marketplaces, never a pattern.
   const domain = auth.domain ?? "amazon.com";
   if (!isAmazonDomain(domain)) {
-    return `auth.domain ${domain} is not one of Amazon's marketplaces, such as amazon.com or amazon.de`;
+    return say("amazon-sites.domain");
   }
   const stores = whyNotStores(service, auth.sites);
   if (stores !== undefined) {
     return stores;
   }
   if (!/^[A-Za-z0-9-]{1,64}$/u.test(auth.header)) {
-    return `auth.header ${auth.header} is not a header name`;
+    return say("amazon-sites.header-name");
   }
   if (
     ["cookie", "host", "content-type", "content-length"].includes(
       auth.header.toLowerCase()
     )
   ) {
-    return `${auth.header} cannot carry a token`;
+    return say("amazon-sites.header-carry");
   }
   return whyNotBeside(service);
 };
@@ -145,24 +148,25 @@ export const storeFor = (
   place: Place
 ):
   | { readonly ok: true; readonly origin: string }
-  | { readonly ok: false; readonly reason: string } => {
+  | { readonly ok: false; readonly reason: Said } => {
   const listed = service.auth.sites.includes(site);
   const connected = record.sites === undefined || record.sites.includes(site);
+  // Neither the sites nor the one a caller named is said: only the service's registered name.
   if (!listed || !connected) {
     return {
       ok: false,
-      reason: `${service.name} sends requests only to ${service.auth.sites.join(", ")}; ${site} is not one of them`,
+      reason: say("amazon-sites.not-listed", { service: nameOf(service) }),
     };
   }
   // Checked again on every request, so a list taken before a rule tightened goes nowhere near.
   if (!isStoreHost(site)) {
     return {
       ok: false,
-      reason: `${site} is not a store on the internet: an address, a name kept for near hosts, or this machine outside a proof against a stand-in`,
+      reason: say("amazon-sites.not-a-store"),
     };
   }
   const origin = storeOrigin(site);
   return isOwn(origin, place)
-    ? { ok: false, reason: `${site} is connect's own address` }
+    ? { ok: false, reason: say("amazon-sites.own-address") }
     : { ok: true, origin };
 };
