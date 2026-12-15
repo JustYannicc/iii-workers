@@ -3,11 +3,12 @@
 // connection's own name lookup, so the address checked is the address connected to, and a name
 // that answers a public address first and a private one next (DNS rebinding) cannot slip through.
 import { lookup as dnsLookup } from "node:dns";
+import { lookup as dnsLookupAll } from "node:dns/promises";
 import { isIP } from "node:net";
 import type { LookupFunction } from "node:net";
 
 import { Context } from "effect";
-import { Agent } from "undici";
+import { Agent, ProxyAgent } from "undici";
 
 const privateV4 = (address: string): boolean => {
   const [a = 0, b = 0] = address.split(".").map(Number);
@@ -182,4 +183,46 @@ export const routeFor = (
   return isIP(bare) !== 0 && !isPublic(bare)
     ? { refused: "a private or local address" }
     : { dispatcher: publicOnly };
+};
+
+/** One agent per proxy, kept: each holds its connections to the proxy. */
+const proxies = new Map<string, ProxyAgent>();
+
+const proxyAgent = (proxy: string) => {
+  const kept = proxies.get(proxy);
+  if (kept !== undefined) {
+    return kept;
+  }
+  const made = new ProxyAgent({ uri: proxy });
+  proxies.set(proxy, made);
+  return made;
+};
+
+/**
+ * How a request to `url` leaves through an egress route's HTTP proxy. The proxy dials the site, so
+ * the address is checked here first, as this machine resolves it: never a private or local one
+ * (the exit node's own network included), and this machine only when the operator allowed it.
+ */
+export const routeThrough = async (
+  url: URL,
+  proxy: string,
+  loopback: boolean
+): Promise<
+  { readonly dispatcher: ProxyAgent } | { readonly refused: string }
+> => {
+  const direct = routeFor(url, loopback);
+  if ("refused" in direct) {
+    return direct;
+  }
+  const bare = url.hostname.replaceAll(/^\[|\]$/gu, "");
+  if (!LOOPBACK.has(url.hostname) && isIP(bare) === 0) {
+    // A name that does not resolve here answers no address, and is refused like a private one.
+    const addresses = await dnsLookupAll(bare, { all: true }).catch(
+      (): readonly { readonly address: string }[] => []
+    );
+    if (addresses.length === 0 || addresses.some((a) => !isPublic(a.address))) {
+      return { refused: `${bare}, which answers no public address` };
+    }
+  }
+  return { dispatcher: proxyAgent(proxy) };
 };

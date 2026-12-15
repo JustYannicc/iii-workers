@@ -6,7 +6,13 @@ const Route = Schema.Struct({
   egress: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
       description:
-        "A named egress route of the tailscale worker (an exit node the site must see the account come from). Not available yet: the stock browser has no proxy per tab, so such an account fails closed",
+        "A named egress route of iii's tailscale worker (home, say): the account's tabs and requests leave through its exit node, only while the route is up and has proved where it leaves, and are refused, naming the route, while it is not. The browser takes the route's proxy only when its operator listed it in allowed_proxies",
+    })
+  ),
+  on_down: Schema.optionalKey(
+    Schema.Literals(["fail", "direct"]).annotate({
+      description:
+        "What happens while the egress route is down or cannot prove where it leaves: fail (the default) refuses every tab and request, naming the route; direct sends them straight out from the engine instead",
     })
   ),
   runs_on: Schema.Literals(["engine", "device", "hosted"]).annotate({
@@ -56,7 +62,7 @@ export const settings = defineSettings({
     routes: Schema.Record(Schema.String, Route)
       .annotate({
         description:
-          "Where each account's browser runs, by site/account (migros/personal). An account not listed runs on the engine",
+          "Where traffic leaves, by site (linkedin) for all its accounts and signed-out calls, or by site/account (linkedin/personal) for one account, which wins over its site. A site not listed leaves from the engine",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
     sign_in_minutes: Schema.Int.check(

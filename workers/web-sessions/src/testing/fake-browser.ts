@@ -33,6 +33,10 @@ export interface FakeBrowser {
   readonly layer: Layer.Layer<Browser>;
   /** How many tabs were opened, and which are open now. */
   readonly opened: { count: number; open: number };
+  /** The proxy each tab was opened with, in order; undefined for the browser's own network. */
+  readonly proxies: (string | undefined)[];
+  /** Whether this browser takes a proxy per tab, as the browser with per-tab proxies does. */
+  takesProxy: boolean;
   /** Everything typed into any field of any tab, in order. */
   readonly typedValues: () => readonly string[];
   /** What a person does during a handoff, given the tab; answers whether they pressed continue. */
@@ -190,6 +194,8 @@ export const fakeBrowser = (
   const typed: string[] = [];
   const state: Omit<FakeBrowser, "layer"> = {
     opened: { count: 0, open: 0 },
+    proxies: [],
+    takesProxy: true,
     typedValues: () => [...typed],
     person: async () => await Promise.resolve(false),
   };
@@ -594,9 +600,11 @@ export const fakeBrowser = (
       Browser,
       Browser.of({
         ready: Effect.succeed(true),
-        open: () =>
+        takesProxy: Effect.sync(() => state.takesProxy),
+        open: ({ proxy }) =>
           Effect.acquireRelease(
             Effect.sync(() => {
+              state.proxies.push(proxy);
               state.opened.count += 1;
               state.opened.open += 1;
               return makeTab(`tab-${state.opened.count}`);

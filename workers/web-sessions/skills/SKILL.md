@@ -57,7 +57,7 @@ Agents call none of these functions: agent-guard denies `web-sessions::*`. A sit
 - `NeedsPerson` with `payment_confirmation` is about one order, not the account: tell the person to confirm the payment; do not place the order again.
 - `PageChanged` means the site changed and the service worker's steps need updating. Retrying doesn't help.
 - `TooFast` gives `retry_after_ms`. Wait at least that long, or don't retry. Nothing goes faster than one request a second per account.
-- `RouteUnavailable` means the account is set to run where no browser is available yet (another device, a hosted browser, an egress route), or the site requires an egress route (`require_egress`) the account is not set to.
+- `RouteUnavailable` means the person put the site or account on a route that is not available now (an egress route that is down or unproven, another device, a hosted browser); its reason names the route. Nothing was sent. The person changes the route in web-sessions' `routes` setting; an agent cannot.
 
 ## Functions
 

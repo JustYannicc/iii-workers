@@ -8,12 +8,11 @@ import { Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { canSignIn, continueSignIn } from "./account-contracts.ts";
-import { routeOf, siteFor } from "./account-of.ts";
+import { siteFor } from "./account-of.ts";
 import type { BrowserFailed } from "./browser.ts";
 import type { UnknownSite } from "./contracts.ts";
-import { browserAnswers } from "./gate.ts";
+import { browserAnswers, tabRoute } from "./gate.ts";
 import { isManager } from "./owners.ts";
-import { settings } from "./settings.ts";
 
 /** The sign-in tabs that wait for their person, by site and account: what Continue presses. */
 const waiting = new Map<string, Effect.Effect<boolean, BrowserFailed>>();
@@ -60,11 +59,11 @@ export const canSignInLive = implement(canSignIn, ({ account, site: id }) =>
         why: "unknown_site" as const,
       };
     }
-    const s = yield* settings.get;
-    const routed = yield* routeOf(site.value, account ?? "", s).pipe(
+    // The route as a tab takes it: refused too when the browser here takes no proxy per tab.
+    const routed = yield* tabRoute(site.value, account ?? "").pipe(
       Effect.as(undefined),
       Effect.catchTag("RouteUnavailable", (refused) =>
-        Effect.succeed(refused.reason)
+        Effect.succeed(refused.message)
       )
     );
     if (routed !== undefined) {

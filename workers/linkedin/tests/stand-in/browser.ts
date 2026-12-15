@@ -419,6 +419,7 @@ export const formBrowser = (): FormBrowser => {
       Browser,
       Browser.of({
         ready: Effect.succeed(true),
+        takesProxy: Effect.succeed(false),
         open: () =>
           Effect.acquireRelease(
             Effect.sync(() => {

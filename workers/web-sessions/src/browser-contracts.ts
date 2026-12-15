@@ -25,6 +25,8 @@ export const start = defineFunction({
   input: Schema.Struct({
     incognito: Schema.Boolean,
     preview: Schema.Boolean,
+    // The tab's own proxy; the browser takes only one its operator listed in allowed_proxies.
+    proxy: Schema.optionalKey(Schema.String),
     ttl_ms: Ms,
   }),
   output: Schema.Struct({
@@ -146,4 +148,14 @@ export const networkRead = defineFunction({
       })
     ),
   }),
+});
+
+// The engine's own registry: what the running browser's `sessions::start` takes, read before a tab
+// is opened through a proxy, since a browser without per-tab proxies ignores the field.
+export const functionsInfo = defineFunction({
+  description: "Describe registered functions, with their request schemas.",
+  id: "engine::functions::info",
+  input: Schema.Struct({ function_ids: Schema.Array(Schema.String) }),
+  output: Schema.Struct({ functions: Schema.Array(Schema.Json) }),
+  readOnly: true,
 });

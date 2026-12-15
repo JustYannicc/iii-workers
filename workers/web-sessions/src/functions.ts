@@ -76,7 +76,7 @@ export const runLive = implement(run, (input) =>
         site: site.id,
       });
     }
-    yield* routeOf(site, rec.account, s, input.require_egress);
+    yield* routeOf(site, rec.account, s);
     const turn = turnOf(site, s);
     const saved = yield* sessionOf(site, rec);
     // The tokens the run's json steps sent: withheld from what it returns, as they are.

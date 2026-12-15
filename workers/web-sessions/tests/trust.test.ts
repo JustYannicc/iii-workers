@@ -815,28 +815,19 @@ test("with no session stored yet, a vault login still goes only to the hosts it 
   assert.deepEqual(result.success, { again: "NotAllowed", typed: 0 });
 });
 
-/** What a call that requires egress route `home` gets, for an account set to `route`. */
-const askingForHome = async (
-  route: { readonly egress: string; readonly runs_on: "engine" } | undefined
-) => {
-  const h = harness({
-    settings: {
-      routes: route === undefined ? {} : { "stand-in/personal": route },
-    },
-    vault,
-  });
+test("a call that asks for an egress route is not refused for it: the call does not choose where it leaves", async () => {
+  const h = harness({ vault });
   const sent = site.requests.length;
   const result = await h.run(
     Effect.gen(function* flow() {
       yield* call(register, describeStandIn(site.origin));
-      // An account already connected; its route is what the setting says.
       yield* saveAccount({
         account: "personal",
         site: "stand-in",
         state: "connected",
       });
       // No account named: the call checks the account it resolves to.
-      return yield* Effect.flip(
+      return yield* Effect.result(
         call(json, {
           method: "GET",
           path: "/api/cart",
@@ -847,39 +838,19 @@ const askingForHome = async (
     })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  const failure = result.success;
-  return {
-    reason:
-      failure._tag === "RouteUnavailable" &&
-      failure.reason.includes("requires egress route home"),
-    sent: site.requests.length - sent,
-    tag: failure._tag,
-  };
-};
-
-test("a call that requires an egress route is refused unless the account is set to exactly it", async () => {
-  // Not set to the route, or set to another: refused for that, with nothing sent.
-  assert.deepEqual(await askingForHome(undefined), {
-    reason: true,
-    sent: 0,
-    tag: "RouteUnavailable",
-  });
-  assert.deepEqual(
-    await askingForHome({ egress: "office", runs_on: "engine" }),
-    { reason: true, sent: 0, tag: "RouteUnavailable" }
+  // Not a route refusal: the account has no session yet, so it needs its person.
+  assert.ok(
+    result.success._tag === "Failure" &&
+      result.success.failure._tag !== "RouteUnavailable",
+    JSON.stringify(result.success)
   );
-  // Set to it: the route itself is not available yet (no proxy per account), still closed.
-  assert.deepEqual(await askingForHome({ egress: "home", runs_on: "engine" }), {
-    reason: false,
-    sent: 0,
-    tag: "RouteUnavailable",
-  });
+  assert.equal(site.requests.length - sent, 0);
 });
 
 test("the hourly check never opens an account whose route is not available", async () => {
   const h = harness({
     settings: {
-      routes: { "stand-in/personal": { egress: "home", runs_on: "engine" } },
+      routes: { "stand-in/personal": { runs_on: "device" } },
     },
     vault,
   });

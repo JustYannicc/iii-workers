@@ -81,7 +81,7 @@ export const run = defineFunction({
     require_egress: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:
-          "Refuse with RouteUnavailable, before anything is sent, unless the account is set to leave by this egress route",
+          "Accepted and ignored: a call does not choose where it leaves. The person sets that in web-sessions' routes setting",
       })
     ),
     site: SiteId,
@@ -133,7 +133,7 @@ export const json = defineFunction({
     require_egress: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:
-          "Refuse with RouteUnavailable, before anything is sent, unless the account is set to leave by this egress route",
+          "Accepted and ignored: a call does not choose where it leaves. The person sets that in web-sessions' routes setting",
       })
     ),
     approved: Schema.optionalKey(
@@ -198,7 +198,7 @@ export const download = defineFunction({
     require_egress: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:
-          "Refuse with RouteUnavailable, before anything is sent, unless the account is set to leave by this egress route",
+          "Accepted and ignored: a call does not choose where it leaves. The person sets that in web-sessions' routes setting",
       })
     ),
     site: SiteId,

@@ -1,6 +1,5 @@
 // The Browser service on iii's stock browser worker: every tab operation is one `browser::*` call.
-import { Effect, Layer, Option } from "effect";
-import type { Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -10,6 +9,7 @@ import {
   cookiesSet,
   chromiumStatus,
   execute,
+  functionsInfo,
   handoff,
   handoffConfirm,
   navigate,
@@ -46,6 +46,29 @@ const keyOf = (value: Schema.Json, key: string): Schema.Json | undefined =>
   isObject(value) ? value[key] : undefined;
 
 /** iii's stock browser worker, through its functions. */
+/** The part of a registry entry read here: whether its request schema has a `proxy` property. */
+const Properties = Schema.Struct({
+  properties: Schema.optionalKey(
+    Schema.Struct({ proxy: Schema.optionalKey(Schema.Json) })
+  ),
+});
+const Described = Schema.Struct({
+  request_format: Schema.optionalKey(Properties),
+  request_schema: Schema.optionalKey(Properties),
+});
+const describedAs = Schema.decodeUnknownOption(Described);
+
+/** Whether a registry entry's request schema has a `proxy` property. */
+const takesProxyField = (entry: Schema.Json) =>
+  Option.match(describedAs(entry), {
+    onNone: () => false,
+    onSome: (described) => {
+      const properties = (described.request_schema ?? described.request_format)
+        ?.properties;
+      return properties !== undefined && "proxy" in properties;
+    },
+  });
+
 export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
   Layer.effect(
     Browser,
@@ -251,13 +274,24 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
           Effect.orElseSucceed(() => false),
           provide
         ),
-        open: ({ visible, ttlMs }) =>
+        // Read from the engine's registry: a browser without per-tab proxies has no `proxy` field.
+        takesProxy: call(
+          functionsInfo,
+          { function_ids: [start.id] },
+          { timeout: "5 seconds" }
+        ).pipe(
+          Effect.map((out) => out.functions.some(takesProxyField)),
+          Effect.orElseSucceed(() => false),
+          provide
+        ),
+        open: ({ visible, ttlMs, proxy }) =>
           Effect.acquireRelease(
             call(
               start,
               {
                 incognito: true,
                 preview: visible,
+                ...(proxy === undefined ? {} : { proxy }),
                 // No address: the tab opens blank, so nothing is sent before the session is in it.
                 ttl_ms: ttlMs,
                 // The first tab launches Chromium, which takes longer than a call usually waits.

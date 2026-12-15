@@ -1,7 +1,7 @@
 // The account functions: list, sign in (from the vault, else by the person in a tab), check,
 // forget, and the job that keeps every connected session alive.
 import { Clock, Deferred, Effect, Option } from "effect";
-import { EvlogLogger, implement, sayOnChange } from "iii-effect";
+import { EvlogLogger, implement, sayOnChange, sayingChanges } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
 
 import manifest from "../package.json" with { type: "json" };
@@ -429,7 +429,9 @@ export const sweepDue = Effect.gen(function* sweep() {
     if (Option.isNone(site)) {
       continue;
     }
+    // A route that does not answer is said once per change; the sweep counts the account as unroutable.
     const routed = yield* routeOf(site.value, rec.account, s).pipe(
+      sayingChanges(`the route of ${rec.site}/${rec.account}`),
       Effect.as(true),
       Effect.catchTag("RouteUnavailable", () => Effect.succeed(false))
     );

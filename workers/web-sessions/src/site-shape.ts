@@ -142,7 +142,7 @@ export type Api = typeof Api.Type;
 /**
  * The version of the site description and of the calls on it. Raised with every change a service
  * worker must follow; web-sessions refuses a description written for another one. 2 added
- * `require_egress`, so a web-sessions without it refuses such a site rather than ignore it.
+ * `require_egress`, which is now accepted and ignored: where traffic leaves is the person's setting.
  */
 export const CONTRACT = 2;
 
@@ -183,7 +183,7 @@ export const Site = Schema.Struct({
   require_egress: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
       description:
-        "Every account of this site must leave by this egress route: each tab, request and file for it is refused with RouteUnavailable, before anything is sent, unless the account is set to exactly { runs_on: engine, egress: this }. Sign-in, the hourly check and discover included",
+        "Accepted and ignored: a site does not choose where its accounts leave. The person puts a site, or one account of it, on an egress route in web-sessions' routes setting; by default everything leaves from the engine",
     })
   ),
   pages: Schema.Array(Glob).annotate({

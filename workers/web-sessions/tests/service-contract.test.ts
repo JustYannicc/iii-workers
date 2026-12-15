@@ -11,20 +11,13 @@ import type { OnBehalf } from "iii-effect/contract";
 import { afterAll, test } from "vitest";
 
 import { approvedIntent } from "../src/approval.ts";
-import {
-  check,
-  CONTRACT,
-  discover,
-  json,
-  register,
-  signIn,
-} from "../src/contracts.ts";
+import { CONTRACT, register, signIn } from "../src/contracts.ts";
 import { canonical } from "../src/preview.ts";
-import { findAccount, saveAccount } from "../src/records.ts";
+import { findAccount } from "../src/records.ts";
 import { stepsRefusal } from "../src/run-rules.ts";
 import { defineSite } from "../src/site.ts";
 import type { Step } from "../src/site.ts";
-import { harness, sweepNow } from "./harness.ts";
+import { harness } from "./harness.ts";
 import {
   describeStandIn,
   PASSWORD,
@@ -909,40 +902,27 @@ test("a run marks at most one committing step, and only one that acts", async ()
   });
 });
 
-// ---- A site that requires an egress route ----------------------------------------------------
+// ---- A site that asks for an egress route ---------------------------------------------------
 
-test("a site's require_egress holds for every way to it: no account leaves by the engine's own network", async () => {
+test("a site's require_egress and a call's are accepted and ignored: where traffic leaves is the person's setting", async () => {
   const h = harness({ vault });
-  const sent = site.requests.length;
+  let sent = 0;
   const result = await h.run(
     Effect.gen(function* flow() {
+      yield* signedIn;
       yield* call(register, {
         ...shop.site,
         contract: CONTRACT,
         require_egress: "home",
       });
-      // A connected account with a session, as if signed in before the site asked for a route.
-      yield* saveAccount({ account, site: shop.site.id, state: "connected" });
-      h.kept.set(`${shop.site.id}/${account}`, {
-        cookies: [{ name: "sid", value: "s-1" }],
-        hosts: [site.origin],
-        saved_at: "2026-12-12T00:00:00.000Z",
-        storage: {},
-      });
-      const as = { account, site: shop.site.id };
+      sent = site.requests.length;
       return {
-        check: yield* outcome(call(check, as)),
-        discover: yield* outcome(call(discover, as)),
-        json: yield* outcome(
-          call(json, { ...as, method: "GET", path: "/api/cart" })
-        ),
-        // A description for contract 1 cannot carry it: a web-sessions without it would ignore it.
-        oldContract: yield* outcome(
-          call(register, { ...shop.site, contract: 1, require_egress: "home" })
-        ),
-        // Nor one that names no contract at all.
+        // A description for contract 1 still cannot carry the field, nor one naming no contract.
         noContract: yield* outcome(
           call(register, { ...shop.site, require_egress: "home" })
+        ),
+        oldContract: yield* outcome(
+          call(register, { ...shop.site, contract: 1, require_egress: "home" })
         ),
         otherRoute: yield* outcome(
           shop.json({
@@ -952,34 +932,19 @@ test("a site's require_egress holds for every way to it: no account leaves by th
             require_egress: "work",
           })
         ),
-        run: yield* outcome(
-          shop.run({
-            account,
-            intent: "read",
-            steps: [{ do: "go", path: "/cart" }],
-          })
-        ),
-        signInByPerson: yield* outcome(call(signIn, as)),
-        signInFromVault: yield* outcome(call(signIn, { ...as, login })),
-        sweep: yield* call(sweepNow, {}),
       };
     })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.deepEqual(result.success, {
-    check: "RouteUnavailable",
-    discover: "RouteUnavailable",
-    json: "RouteUnavailable",
     noContract: "NotAllowed",
     oldContract: "NotAllowed",
-    otherRoute: "RouteUnavailable",
-    run: "RouteUnavailable",
-    signInByPerson: "RouteUnavailable",
-    signInFromVault: "RouteUnavailable",
-    sweep: { checked: 0, unroutable: 1 },
+    otherRoute: "ok",
   });
-  assert.equal(h.browser.opened.count, 0, "no tab opened");
-  assert.equal(site.requests.length - sent, 0, "nothing reached the site");
+  assert.ok(
+    site.requests.length > sent,
+    "the call left from the engine and reached the site"
+  );
 });
 
 // ---- Registering ---------------------------------------------------------------------------------
