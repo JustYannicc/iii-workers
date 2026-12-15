@@ -30,6 +30,18 @@ const attempt = (command: string, args: readonly string[]): boolean => {
 
 const USAGE = "Usage: pnpm land <pull request number> [--cancel]";
 
+/** This checkout's head, when its branch is `branch`; undefined anywhere else. */
+const localHead = (branch: string | undefined): string | undefined => {
+  try {
+    return branch !== undefined &&
+      run("git", ["rev-parse", "--abbrev-ref", "HEAD"]) === branch
+      ? run("git", ["rev-parse", "HEAD"])
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 const decodeNumbers = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Array(Schema.Struct({ number: Schema.Int })))
 );
@@ -70,15 +82,23 @@ const main = (argv: readonly string[]): number => {
       "view",
       number,
       "--json",
-      "headRefOid,isDraft,state,statusCheckRollup",
+      "headRefName,headRefOid,isDraft,state,statusCheckRollup",
     ])
   );
+  // Run from the pull request's own branch, GitHub's head must be this checkout's: right after a
+  // push GitHub may still show the head before it, and a queue comment naming that would bounce.
+  const local = localHead(pull.headRefName);
   // The lander's token can neither push nor merge a change to a workflow, and such a change decides
   // what runs with a token that can write, so a person reads it first (AGENTS.md says how).
   const workflows = run("gh", ["pr", "diff", number, "--name-only"])
     .split("\n")
     .filter((file) => file.startsWith(".github/workflows/"));
   const refusals = [
+    ...(local === undefined || local === pull.headRefOid
+      ? []
+      : [
+          `GitHub shows its head at ${short(pull.headRefOid)}, but this branch is at ${short(local)}: push it, or give the push a moment to show, then run pnpm land ${number} again`,
+        ]),
     ...(pull.state === "OPEN" ? [] : [`it is ${pull.state.toLowerCase()}`]),
     ...(pull.isDraft ? ["it is a draft: mark it ready for review"] : []),
     ...(workflows.length > 0
