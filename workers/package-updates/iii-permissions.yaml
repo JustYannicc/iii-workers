@@ -1,0 +1,5 @@
+version: 1
+rules:
+  - "!package-updates::on-config-change"
+  - package-updates::status
+  - package-updates::ui-content
