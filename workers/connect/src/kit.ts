@@ -2,20 +2,18 @@
 // description registered with connect, the `account` field and failures its functions share, and
 // one call that sends a request as an account. A service worker never sees a token or a key.
 import * as Effect from "effect/Effect";
-import * as Base64 from "effect/encoding/Base64";
 import { pipe } from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
-import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { EvlogLogger } from "evlog/effect";
 import { call } from "iii-effect/client";
 
-import { readAnswerJson } from "./answer-json.ts";
 import { getAccount, registerService, request } from "./contracts.ts";
 import type { Service, Withheld } from "./contracts.ts";
+import { statusMeant } from "./said.ts";
 import {
   serviceContract,
   ServiceRefused,
@@ -38,13 +36,6 @@ export {
   UnexpectedAnswer,
 } from "./service-contract.ts";
 
-/** Base64 as text; text that is not Base64 as it is. Works without Node, so a page can load the kit. */
-const textOf = (base64: string) =>
-  Result.getOrElse(Base64.decodeString(base64), () => base64);
-
-// The most of a refusal's reason that is passed on.
-const MOST_REASON = 300;
-
 type Query = Readonly<Record<string, string | number | boolean | undefined>>;
 type Params = Readonly<Record<string, string | number | undefined>>;
 
@@ -59,36 +50,6 @@ export const queryOf = (query: Query): Record<string, string> =>
 /** A copy without the keys whose value is undefined, so only given fields are sent. */
 export const given = (fields: Readonly<Record<string, unknown>>) =>
   pipe(fields, Record.filter(Predicate.isNotUndefined));
-
-// A refusal fetched as bytes is usually JSON all the same; one that cannot be read with
-// certainty says nothing.
-const readRefusal = (text: string): unknown => {
-  const answer = readAnswerJson(text);
-  if ("json" in answer) {
-    return answer.json;
-  }
-  return answer.unread === "not_json" ? text : "";
-};
-
-const reasonOf = (body: unknown): string => {
-  if (typeof body === "string" && body !== "") {
-    return body.slice(0, MOST_REASON);
-  }
-  for (const field of ["error_description", "message", "error"]) {
-    const value = Predicate.hasProperty(body, field) ? body[field] : undefined;
-    if (typeof value === "string" && value !== "") {
-      return value.slice(0, MOST_REASON);
-    }
-    // Google and others nest it: { error: { message } }.
-    if (
-      Predicate.hasProperty(value, "message") &&
-      typeof value.message === "string"
-    ) {
-      return value.message.slice(0, MOST_REASON);
-    }
-  }
-  return "no reason given";
-};
 
 /** One request to the service's API, as one of its accounts. */
 export interface ServiceCall {
@@ -196,12 +157,9 @@ export const defineService = (service: Service) => {
     });
     if (response.status < 200 || response.status >= 300) {
       return yield* new ServiceRefused({
-        // A refusal asked for as bytes is still usually words.
-        reason: reasonOf(
-          answer === "base64" && typeof response.body === "string"
-            ? readRefusal(textOf(response.body))
-            : response.body
-        ),
+        // The status in connect's words: the service's message may echo what the request
+        // carried. The body is still the caller's to read, through the answer itself.
+        reason: statusMeant(response.status),
         service: service.name,
         status: response.status,
       });

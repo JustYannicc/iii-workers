@@ -127,7 +127,7 @@ test("a key in the store that connect has no record of is sent nowhere", async (
   assert.equal(exit.value.sent, 0, "nothing was asked of the service");
 });
 
-test("a key saved on the page is not offered for a service at a person's own address", async () => {
+test("a key saved on the page is not offered for a service at a person's own address; the row says to paste it again", async () => {
   const { made, run } = world();
   made.secrets.set(savedKeyName("dashboard"), "k-saved-dash");
   const exit = await run(
@@ -148,6 +148,11 @@ test("a key saved on the page is not offered for a service at a person's own add
     exit.value.listed.services.find((each) => each.id === "dashboard")
       ?.saved_key,
     undefined
+  );
+  assert.equal(
+    exit.value.listed.services.find((each) => each.id === "dashboard")
+      ?.saved_key_unusable,
+    true
   );
   assert.match(exit.value.said, /sends it nowhere/u);
 });

@@ -75,7 +75,7 @@ test("a 200 the description calls a failure reaches the function as a refusal", 
   );
   assert.equal(
     result.failure.message,
-    "Notes answered HTTP 400: note_not_found"
+    "Notes answered HTTP 400: did not accept the request"
   );
 });
 
@@ -96,7 +96,7 @@ test("connect's own failures can be the answer", async () => {
   );
 });
 
-test("a download the service refuses says why in words, though the answer came as base64", async () => {
+test("a download the service refuses says why in connect's words, never the service's", async () => {
   const file = defineFunction({
     description: "Reads one file's bytes.",
     error: notes.Failure,
@@ -120,7 +120,8 @@ test("a download the service refuses says why in words, though the answer came a
   assert.ok(
     result._tag === "Success" && result.success instanceof ServiceRefused
   );
-  assert.equal(result.success.reason, "quota exceeded");
+  assert.equal(result.success.reason, "does not allow this");
+  assert.doesNotMatch(result.success.message, /quota/u);
 });
 
 const byTitle = defineFunction({

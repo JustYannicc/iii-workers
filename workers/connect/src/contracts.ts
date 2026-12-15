@@ -1090,6 +1090,12 @@ export const listServices = defineFunction({
               "A key a person saved for it on the page and never connected: the page offers to connect it in one step.",
           })
         ),
+        saved_key_unusable: Schema.optionalKey(
+          Schema.Literal(true).annotate({
+            description:
+              "A key a person saved on the page before connect kept keys, which connect will not send for this service: it is at an address a person gives, or the name could be another service's. The page asks for the key again.",
+          })
+        ),
         read_by_owner: Schema.optionalKey(
           Schema.String.annotate({
             description:

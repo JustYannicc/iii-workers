@@ -9,6 +9,7 @@ import { readAnswerJson } from "./answer-json.ts";
 import type { AmazonService } from "./contracts.ts";
 import { OAuthRejected, OAuthUnavailable } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
+import { codeOf, statusSaid } from "./said.ts";
 
 /** Where Amazon's device API is for a domain: Amazon's own, or a stand-in's in a test. */
 export const amazonApi = (domain: string) => `https://api.${domain}`;
@@ -187,13 +188,14 @@ export const errorCode = (text: string): string | undefined => {
     return undefined;
   }
   const error = answer.value.error ?? answer.value.response?.error;
-  return error === undefined ? undefined : codeIn(error)?.toLowerCase();
+  const code = error === undefined ? undefined : codeIn(error);
+  return code === undefined ? undefined : codeOf(code);
 };
 
-/** Why Amazon refused, in words that hold nothing the request carried. */
+/** Why Amazon refused, in connect's words: its description may echo what the request carried. */
 const reasonOf = (status: number, text: string): string => {
-  const described = Option.getOrUndefined(readError(text))?.error_description;
-  return `Amazon answered ${status}${described === undefined ? "" : `: ${described}`}`;
+  const code = errorCode(text);
+  return `Amazon answered ${statusSaid(status)}${code === undefined ? "" : ` (${code})`}`;
 };
 
 /** A refusal as connect's own: lasting for a 4xx but 429, passing otherwise. */

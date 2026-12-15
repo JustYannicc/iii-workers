@@ -596,17 +596,21 @@ export const registerServiceLive = implement(registerService, (service) =>
   })
 );
 
-/** A key saved on the page for a service and never connected, offered on its row. */
+/** A key saved on the page for a service and never connected: offered, or said to be unusable. */
 interface SavedShown {
   saved_key?: true;
+  saved_key_unusable?: true;
 }
 
-const savedKeyOf = (id: string, saved: ReadonlySet<string>): SavedShown => {
-  const shown: SavedShown = {};
-  if (saved.has(id)) {
-    shown.saved_key = true;
+const savedKeyOf = (
+  id: string,
+  saved: ReadonlyMap<string, boolean>
+): SavedShown => {
+  const usable = saved.get(id);
+  if (usable === undefined) {
+    return {};
   }
-  return shown;
+  return usable ? { saved_key: true } : { saved_key_unusable: true };
 };
 
 /** The worker that registered a service, when connect knows it. */
@@ -650,12 +654,12 @@ export const listServicesLive = implement(listServices, () =>
     }
     // Keys a person saved on the page and never connected: offered as one step on their row.
     const store = yield* TokenStore;
-    const saved = new Set<string>();
+    // Offered only where connecting it is allowed (savedKeyUsable); elsewhere the row says to
+    // paste it again.
+    const saved = new Map<string, boolean>();
     for (const service of known) {
-      // Offered only where connecting it is allowed: see savedKeyUsable.
       const unconnected =
         service.auth.type === "api_key" &&
-        savedKeyUsable(service, known) &&
         !records.some((record) => record.service === suiteOf(service));
       const kept = unconnected
         ? yield* store
@@ -663,7 +667,7 @@ export const listServicesLive = implement(listServices, () =>
             .pipe(Effect.orElseSucceed(() => Option.none()))
         : Option.none();
       if (Option.isSome(kept)) {
-        saved.add(service.id);
+        saved.set(service.id, savedKeyUsable(service, known));
       }
     }
     const off = yield* SelfFetch.use((self) => self.last);

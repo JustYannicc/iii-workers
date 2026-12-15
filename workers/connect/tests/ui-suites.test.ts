@@ -212,6 +212,23 @@ test("a key service with a site takes its key here too, asking for the site", ()
   assert.deepEqual(row?.keyHere, { service: "media", site: "Server address" });
 });
 
+test("a key saved before that connect will not send here is said on the row, to be pasted again", () => {
+  const server = {
+    accounts: [],
+    id: "media",
+    name: "Media server",
+    saved_key_unusable: true as const,
+    sign_in_url: "https://engine.example.com:3111/connect#media",
+    site: "Server address",
+    suite: "media",
+    suite_name: "Media server",
+    takes: "key" as const,
+  };
+  const [row] = suitesOf([server], [], []);
+  assert.equal(row?.keyHere?.savedUnusable, true);
+  assert.equal(row?.keyHere?.saved, undefined);
+});
+
 test("a secret given on the page is named as the console's secrets field takes names", () => {
   assert.equal(secretName("google", "client_secret"), "GOOGLE_CLIENT_SECRET");
   assert.equal(
