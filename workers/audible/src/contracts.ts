@@ -14,6 +14,7 @@ export {
   Copy,
   DownloadFailed,
   DownloadReason,
+  LicenceDenial,
   Stored,
   downloadBook,
 } from "./contracts/download.ts";

@@ -14,6 +14,11 @@ export interface Device {
 
 export class BadVoucherError extends Error {
   override readonly name = "BadVoucherError";
+  readonly code: "not_blocks" | "wrong_device";
+  constructor(code: "not_blocks" | "wrong_device", message: string) {
+    super(message);
+    this.code = code;
+  }
 }
 
 const HEX = /^[0-9a-f]{32}$/iu;
@@ -36,7 +41,10 @@ export const openVoucher = (device: Device, asin: string, voucher: string) => {
   const seal = sealFor(device, asin);
   const sealed = Buffer.from(voucher, "base64");
   if (sealed.length === 0 || sealed.length % 16 !== 0) {
-    throw new BadVoucherError("the voucher is not whole AES blocks");
+    throw new BadVoucherError(
+      "not_blocks",
+      "the voucher is not whole AES blocks"
+    );
   }
   const decipher = createDecipheriv("aes-128-cbc", seal.key, seal.iv);
   decipher.setAutoPadding(false);
@@ -54,6 +62,7 @@ export const openVoucher = (device: Device, asin: string, voucher: string) => {
     !HEX.test(iv)
   ) {
     throw new BadVoucherError(
+      "wrong_device",
       "the voucher did not open with this account's device: the licence was made for another registration"
     );
   }

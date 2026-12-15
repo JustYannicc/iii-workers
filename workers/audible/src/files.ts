@@ -132,10 +132,7 @@ export const upload = (
     });
     const { size } = yield* Effect.promise(async () => await stat(path));
     const response = yield* Effect.tryPromise({
-      catch: (error) =>
-        new StorageTroubleError(
-          `storage did not take ${key}: ${String(error)}`
-        ),
+      catch: () => new StorageTroubleError("storage could not be reached"),
       try: async () =>
         await fetch(url, {
           body: Readable.toWeb(createReadStream(path)) as ReadableStream,
@@ -148,13 +145,9 @@ export const upload = (
         }),
     });
     if (!response.ok) {
-      const said = yield* Effect.promise(
-        async () => await response.text().catch(() => "")
-      );
+      // Its status only: what storage said may hold the signed address.
       return yield* Effect.fail(
-        new StorageTroubleError(
-          `storage answered ${response.status} to ${key}: ${said.slice(0, 200)}`
-        )
+        new StorageTroubleError(`storage answered HTTP ${response.status}`)
       );
     }
     return size;

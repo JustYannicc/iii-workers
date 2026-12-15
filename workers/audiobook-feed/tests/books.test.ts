@@ -105,7 +105,8 @@ const worker = (state: World, options: Partial<typeof defaults> = {}) => {
       if (state.refusing.has(asin)) {
         return Effect.fail(
           new ServiceRefused({
-            reason: "Forbidden",
+            reason:
+              "Forbidden: this account is blocked, see https://help.example.com/blocked?id=7",
             service: "Audible",
             status: 403,
           })
@@ -113,9 +114,12 @@ const worker = (state: World, options: Partial<typeof defaults> = {}) => {
       }
       if (state.failing.has(asin)) {
         return Effect.fail(
+          // Words a worker should never pass on, as if one did: an address and Audible's sentence.
           new DownloadFailed({
             asin,
-            message: "Audible did not grant a download",
+            denied: ["CustomerThrottled"],
+            message:
+              "Your request was throttled, see https://help.example.com/throttle?sig=SECRET for more.",
             reason: "not_licensed",
           })
         );
@@ -222,7 +226,7 @@ test("adding a book records it copying, then ready with its own feed address", a
   assert.equal(result.success.listed.books.length, 1);
 });
 
-test("a copy Audible refuses is recorded failed, with its reason", async () => {
+test("a copy Audible refuses is recorded failed with the feed's own sentence, never the failure's words or address", async () => {
   const state = world({ failing: new Set(["B000000002"]) });
   const run = worker(state);
   const result = await run(
@@ -240,7 +244,21 @@ test("a copy Audible refuses is recorded failed, with its reason", async () => {
       result.success.failed.failure instanceof CopyFailed
   );
   assert.equal(result.success.listed.books[0]?.status, "failed");
-  assert.match(result.success.listed.books[0]?.reason ?? "", /did not grant/u);
+  assert.equal(
+    result.success.listed.books[0]?.reason,
+    "Audible did not grant a download of this book (CustomerThrottled)"
+  );
+  assert.ok(
+    result.success.failed._tag === "Failure" &&
+      result.success.failed.failure instanceof CopyFailed
+  );
+  assert.doesNotMatch(
+    JSON.stringify([
+      result.success.listed.books,
+      result.success.failed.failure,
+    ]),
+    /was throttled|https|help\.example|SECRET/u
+  );
 });
 
 test("files already in storage come into the feeds without Audible; missing ones are refused", async () => {
@@ -429,7 +447,7 @@ test("a book owned in another marketplace is copied from that marketplace, by th
   );
 });
 
-test("any refusal from the audible worker marks the book failed with its reason, freeing its place", async () => {
+test("any refusal from the audible worker marks the book failed with the feed's sentence and its status only, freeing its place", async () => {
   const state = world({ refusing: new Set(["B000000031"]) });
   const run = worker(state);
   const result = await run(
@@ -441,7 +459,7 @@ test("any refusal from the audible worker marks the book failed with its reason,
   assert.ok(result._tag === "Success");
   const [book] = result.success.books;
   assert.equal(book?.status, "failed");
-  assert.match(book?.reason ?? "", /403/u);
+  assert.equal(book?.reason, "Audible refused the request (HTTP 403)");
 });
 
 test("a purchase event for a book already in the feeds leaves it as it is", async () => {
@@ -485,7 +503,7 @@ test("a sync whose audible worker does not answer records the book failed with w
   assert.deepEqual(result.success.synced.started, ["B000000041"]);
   const [book] = result.success.books;
   assert.equal(book?.status, "failed");
-  assert.match(book?.reason ?? "", /did not answer/u);
+  assert.equal(book?.reason, "the audible worker did not answer");
 });
 
 test("a direct call of on-new-book, or one for another observer, copies nothing", async () => {
