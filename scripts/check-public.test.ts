@@ -347,13 +347,16 @@ test("the check stops on a malformed exemption, and --text applies an exempted r
   assert.equal(checkText("plover !workers/birds/**", "A gull.").status, 0);
 });
 
-test("in files, exemptions name paths from the checkout root, and letters beyond ASCII match", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "check-public-"));
-  execFileSync("git", ["init", "-q"], { cwd: root });
-  const birds = path.join(root, "workers/birds");
-  mkdirSync(birds, { recursive: true });
-  writeFileSync(path.join(birds, "a.md"), "The Plöver.\n");
-  writeFileSync(path.join(birds, "b.md"), "The Plöver.\n");
+// Files named on the command line are read as staged.
+const root = mkdtempSync(path.join(tmpdir(), "check-public-"));
+execFileSync("git", ["init", "-q"], { cwd: root });
+const birds = path.join(root, "workers/birds");
+mkdirSync(birds, { recursive: true });
+writeFileSync(path.join(birds, "a.md"), "The Plöver.\n");
+writeFileSync(path.join(birds, "b.md"), "The Plöver.\n");
+execFileSync("git", ["add", "."], { cwd: root });
+
+test("in files, exemptions name paths from the checkout root, and letters beyond ASCII match, on the staged bytes", () => {
   const rules = "/\\bpl[oö]ver\\b/i !workers/birds/a.md";
   assert.equal(
     checkPublic(rules, ["workers/birds/a.md"], { cwd: root }).status,

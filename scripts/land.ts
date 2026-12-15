@@ -14,7 +14,13 @@ import { execFileSync } from "node:child_process";
 
 import { Schema } from "effect";
 
-import { checkState, decodePullRequest, short } from "./land-decision.ts";
+import {
+  checkState,
+  decodePullRequest,
+  pinsAddedOrChanged,
+  pinsAtResult,
+  short,
+} from "./land-decision.ts";
 import {
   LABEL,
   QUEUE_WINDOW_DAYS,
@@ -44,6 +50,69 @@ const system: LandIo = {
 };
 
 const USAGE = "Usage: pnpm land <pull request number> [--cancel]";
+const PINS = "scripts/pinned-files.json";
+
+const CommandOutput = Schema.Union([Schema.String, Schema.instanceOf(Buffer)]);
+const CommandError = Schema.Struct({
+  status: Schema.optional(Schema.NullOr(Schema.Int)),
+  stderr: Schema.optional(Schema.NullOr(CommandOutput)),
+  stdout: Schema.optional(Schema.NullOr(CommandOutput)),
+});
+const isCommandError = Schema.is(CommandError);
+
+const textOf = (value: string | Buffer | null | undefined): string => {
+  if (Buffer.isBuffer(value)) {
+    return value.toString("utf-8");
+  }
+  return value ?? "";
+};
+
+/** The pins file at `ref`; only a confirmed 404 means there is no file there. */
+const pinsAt = (run: LandIo["run"], ref: string): string | undefined => {
+  try {
+    return run("gh", [
+      "api",
+      "-H",
+      "Accept: application/vnd.github.raw",
+      `repos/{owner}/{repo}/contents/${PINS}?ref=${ref}`,
+    ]);
+  } catch (error) {
+    const details = isCommandError(error) ? error : {};
+    return pinsAtResult(ref, {
+      error: error instanceof Error ? error : undefined,
+      status: details.status ?? null,
+      stderr: textOf(details.stderr),
+      stdout: textOf(details.stdout),
+    });
+  }
+};
+
+interface PinState {
+  readonly pins: readonly string[];
+  readonly errors: readonly string[];
+}
+
+const pinsFor = (
+  run: LandIo["run"],
+  changed: readonly string[],
+  base: string | undefined,
+  head: string
+): PinState => {
+  if (!changed.includes(PINS)) {
+    return { errors: [], pins: [] };
+  }
+  try {
+    return {
+      errors: [],
+      pins: pinsAddedOrChanged(pinsAt(run, base ?? "main"), pinsAt(run, head)),
+    };
+  } catch (error) {
+    return {
+      errors: [error instanceof Error ? error.message : String(error)],
+      pins: [],
+    };
+  }
+};
 
 /** This checkout's head, when its branch is `branch`; undefined anywhere else. */
 const localHead = (
@@ -77,6 +146,48 @@ const queued = (run: LandIo["run"]): readonly number[] =>
       "number",
     ])
   ).map((pull) => pull.number);
+
+interface RefusalInput {
+  readonly number: string;
+  readonly pull: ReturnType<typeof decodePullRequest>;
+  readonly local: string | undefined;
+  readonly workflows: readonly string[];
+  readonly pins: readonly string[];
+  readonly pinErrors: readonly string[];
+}
+
+const refusalReasons = ({
+  number,
+  pull,
+  local,
+  workflows,
+  pins,
+  pinErrors,
+}: RefusalInput): string[] => {
+  const reasons = [...pinErrors];
+  if (local !== undefined && local !== pull.headRefOid) {
+    reasons.push(
+      `GitHub shows its head at ${short(pull.headRefOid)}, but this branch is at ${short(local)}: push it, or give the push a moment to show, then run pnpm land ${number} again`
+    );
+  }
+  if (pull.state !== "OPEN") {
+    reasons.push(`it is ${pull.state.toLowerCase()}`);
+  }
+  if (pull.isDraft) {
+    reasons.push("it is a draft: mark it ready for review");
+  }
+  if (workflows.length > 0) {
+    reasons.push(
+      `it changes GitHub workflows (${workflows.join(", ")}), which the lander does not land: send its number and head ${short(pull.headRefOid)} for an independent read; on a clean read, merge it at exactly that head, rebased on main and green, with gh pr merge ${number} --squash --match-head-commit <the head that was read>`
+    );
+  }
+  if (pins.length > 0) {
+    reasons.push(
+      `it adds or changes a pin in ${PINS} (${pins.join(", ")}), which the lander does not land: send its number and head ${short(pull.headRefOid)} for an independent read; on a clean read, merge it at exactly that head, rebased on main, every check green except the gate whose only finding is the by-hand message, which the independent read covers, with gh pr merge ${number} --squash --match-head-commit <the head that was read>`
+    );
+  }
+  return reasons;
+};
 
 export const main = (argv: readonly string[], io: LandIo = system): number => {
   const { run } = io;
@@ -126,7 +237,7 @@ export const main = (argv: readonly string[], io: LandIo = system): number => {
       "view",
       number,
       "--json",
-      "headRefName,headRefOid,isDraft,state,statusCheckRollup",
+      "baseRefName,headRefName,headRefOid,isDraft,state,statusCheckRollup",
     ])
   );
   // Run from the pull request's own branch, GitHub's head must be this checkout's: right after a
@@ -134,23 +245,21 @@ export const main = (argv: readonly string[], io: LandIo = system): number => {
   const local = localHead(run, pull.headRefName);
   // The lander's token can neither push nor merge a change to a workflow, and such a change decides
   // what runs with a token that can write, so a person reads it first (AGENTS.md says how).
-  const workflows = run("gh", ["pr", "diff", number, "--name-only"])
-    .split("\n")
-    .filter((file) => file.startsWith(".github/workflows/"));
-  const refusals = [
-    ...(local === undefined || local === pull.headRefOid
-      ? []
-      : [
-          `GitHub shows its head at ${short(pull.headRefOid)}, but this branch is at ${short(local)}: push it, or give the push a moment to show, then run pnpm land ${number} again`,
-        ]),
-    ...(pull.state === "OPEN" ? [] : [`it is ${pull.state.toLowerCase()}`]),
-    ...(pull.isDraft ? ["it is a draft: mark it ready for review"] : []),
-    ...(workflows.length > 0
-      ? [
-          `it changes GitHub workflows (${workflows.join(", ")}), which the lander does not land: send its number and head ${short(pull.headRefOid)} for an independent read; on a clean read, merge it at exactly that head, rebased on main and green, with gh pr merge ${number} --squash --match-head-commit <the head that was read>`,
-        ]
-      : []),
-  ];
+  const changed = run("gh", ["pr", "diff", number, "--name-only"]).split("\n");
+  const workflows = changed.filter((file) =>
+    file.startsWith(".github/workflows/")
+  );
+  // A pin lets a file past check:public or lint:counts --since. A pull request that adds or changes
+  // one is read by hand, and failed API reads must not turn into an empty pin set.
+  const pinState = pinsFor(run, changed, pull.baseRefName, pull.headRefOid);
+  const refusals = refusalReasons({
+    number,
+    pull,
+    local,
+    workflows,
+    pins: pinState.pins,
+    pinErrors: pinState.errors,
+  });
   const { failed, pending } = checkState(pull.statusCheckRollup);
   if (failed.length > 0) {
     refusals.push(

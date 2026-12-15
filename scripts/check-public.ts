@@ -2,10 +2,16 @@
 // or person, or at how the work was organised: a tailnet or private name or address, a machine's
 // host name, a home directory, a key, a credential, an email address, review talk, a plan, a
 // thread link. See public-patterns.ts for the rules.
-//   pnpm check:public                     every file git does not ignore
-//   pnpm check:public <file>…             these files only (a commit hook passes the staged ones)
+//   pnpm check:public                     every file of the commit HEAD names, and every blob a
+//                                         commit since its merge base with origin/main added (CI)
+//   pnpm check:public --since <ref>       the same, from the merge base with <ref>
+//   pnpm check:public --commit <rev>      the same for that commit
+//   pnpm check:public --staged [<file>…]  every file of the index, or these files of it, as they
+//                                         would be committed (the commit hook passes its staged
+//                                         files; a bare list of files means the same)
 //   pnpm check:public --text <file|->     a text: a commit message, a pull request's description
-//   pnpm check:public --commits <range>   the messages of the commits in a git range
+//   pnpm check:public --commits <range>   the messages, authors and committers of the commits in a
+//                                         git range
 // What is private to one person (their name, their machines' names) cannot be written here without
 // publishing it. It lives in a list outside the repository, one literal or /regex/ per line, read
 // from the first of: the file CHECK_PUBLIC_DENY names, `.public-deny` in this checkout (ignored by
@@ -15,17 +21,24 @@
 // checked against the whole rule. public-deny.ts has the syntax. CI runs the
 // built-in rules on the files, the commit messages and the description; the private list exists
 // only on a maintainer's machine, so the full check runs there before a push.
-import { isUtf8 } from "node:buffer";
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+// Files are read from git's objects, never the working tree (public-sources.ts): what is checked is
+// what is committed, byte for byte, under the path git records. A third-party file copied
+// unchanged is read without the built-in rules its digest pin names (pins.ts), only while its path
+// and bytes are exactly the pinned ones, and only as the merge base pins it: with no origin/main
+// (and no --since) there is no merge base, and no pin is trusted, so the check fails closed.
+// The text modes import nothing but Node, so CI's text job runs them with no install; the modules
+// for files are imported only when files are read.
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
 import { denyRule } from "./public-deny.ts";
-import { checked } from "./public-files.ts";
 import { flaggedLines } from "./public-patterns.ts";
 import type { Source } from "./public-patterns.ts";
 import type { Rule } from "./public-rule.ts";
+import type { Files, From } from "./public-sources.ts";
+import { readings } from "./public-text.ts";
 
 // Lines that match on purpose: the exact line, and why it is harmless.
 const allowed = [
@@ -88,87 +101,193 @@ console.log(
     : `check:public: private list from ${denyList.shown}, ${extra.length} rules`
 );
 
-// Files are named from the checkout root, wherever the check runs, as exemptions are written.
-const root = (() => {
-  try {
-    return execFileSync("git", ["rev-parse", "--show-toplevel"], {
+// git is run from the checkout's root, reached by a relative path (`../..`), so the checkout's own
+// folder name is never decoded or re-encoded on the way.
+const checkout = () => {
+  const cdup = execFileSync("git", ["rev-parse", "--show-cdup"], {
+    encoding: "utf-8",
+  }).trim();
+  return {
+    // What a path given on the command line is relative to: the folder the check runs in.
+    prefix: execFileSync("git", ["rev-parse", "--show-prefix"], {
       encoding: "utf-8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-  } catch {
-    return process.cwd();
-  }
-})();
-
-const fileSource = (file: string): Source | undefined => {
-  try {
-    // Text as UTF-8, so a rule with letters beyond ASCII matches; anything else as latin1, which
-    // reads any bytes, so a binary file is searched for text in it too.
-    const bytes = readFileSync(file);
-    return {
-      lines: bytes.toString(isUtf8(bytes) ? "utf-8" : "latin1").split(/\n|\0/u),
-      name: path
-        .relative(realpathSync(root), realpathSync(file))
-        .replaceAll("\\", "/"),
-      text: false,
-    };
-  } catch {
-    // Listed but gone from the working tree (deleted, not yet committed).
-    return undefined;
-  }
+    }).trim(),
+    root: path.resolve(cdup === "" ? "." : cdup),
+  };
 };
 
-const textSource = (name: string, content: string): Source => ({
-  lines: content.split("\n"),
-  name,
-  text: true,
-});
+const textSources = (name: string, bytes: Buffer): Source[] =>
+  readings(bytes).map((lines) => ({ lines, name, text: true }));
 
-const commitSources = (range: string): Source[] =>
-  execFileSync("git", ["log", "--format=%H%x00%B%x01", range], {
-    encoding: "utf-8",
-  })
-    .split("\u0001")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry !== "")
-    .map((entry) => {
-      const [sha = "", message = ""] = entry.split("\0");
-      return textSource(`commit ${sha.slice(0, 8)}`, message);
+/**
+ * The messages of the commits in `range`, each split from the next at the NUL git puts there, and
+ * each commit's author and committer, which GitHub shows beside it. Those are read with the
+ * built-in rules alone: they name whoever made the commit, whose own name the private list holds.
+ */
+const commitSources = (range: string): Source[] => {
+  const log = spawnSync(
+    "git",
+    [
+      "log",
+      "-z",
+      "--format=%H%n%an <%ae>%n%cn <%ce>%n%B",
+      "--end-of-options",
+      range,
+    ],
+    { maxBuffer: 256 * 1024 * 1024 }
+  );
+  if (log.status !== 0) {
+    console.error(
+      `check:public: git log ${range}: ${log.stderr.toString("utf-8").trim()}`
+    );
+    process.exit(2);
+  }
+  return log.stdout
+    .toString("latin1")
+    .split("\0")
+    .filter((entry) => entry.trim() !== "")
+    .flatMap((entry) => {
+      const [sha = "", author = "", committer = "", ...message] =
+        entry.split("\n");
+      const name = `commit ${sha.slice(0, 8)}`;
+      return [
+        ...textSources(name, Buffer.from(message.join("\n"), "latin1")),
+        ...readings(Buffer.from(`${author}\n${committer}`, "latin1")).map(
+          (lines) => ({
+            builtInOnly: true,
+            lines,
+            name: `${name} (author, committer)`,
+            text: true,
+          })
+        ),
+      ];
     });
+};
 
-const sources = (args: readonly string[]): Source[] => {
+/** The commit `rev` names, or nothing when it names none. */
+const resolved = (root: string, rev: string): string | undefined => {
+  const run = spawnSync(
+    "git",
+    ["rev-parse", "--verify", "--quiet", "--end-of-options", `${rev}^{commit}`],
+    { cwd: root, encoding: "utf-8" }
+  );
+  return run.status === 0 ? run.stdout.trim() : undefined;
+};
+
+/**
+ * Where `tip` left `ref`, or `null` when there is no such place: `ref` names nothing (a clone that
+ * never fetched origin), or the two share no history.
+ */
+const mergeBaseOf = (root: string, tip: string, ref: string): string | null => {
+  const at = resolved(root, ref);
+  const from = resolved(root, tip);
+  if (at === undefined || from === undefined) {
+    return null;
+  }
+  const run = spawnSync("git", ["merge-base", "--end-of-options", from, at], {
+    cwd: root,
+    encoding: "utf-8",
+  });
+  return run.status === 0 ? run.stdout.trim() : null;
+};
+
+const fileMode = async (
+  from: (fromRoot: (file: string) => string) => {
+    readonly from: From;
+    readonly tip: string;
+    readonly since?: string;
+  }
+): Promise<Files> => {
+  const { prefix, root } = checkout();
+  /** A path given on the command line, from the checkout's root, as git names it. */
+  const fromRoot = (file: string): string =>
+    path.posix.normalize(
+      path.isAbsolute(file)
+        ? path.relative(root, file).split(path.sep).join("/")
+        : `${prefix}${file.split(path.sep).join("/")}`
+    );
+  const chosen = from(fromRoot);
+  if (
+    chosen.since !== undefined &&
+    resolved(root, chosen.since) === undefined
+  ) {
+    console.error(
+      `check:public: --since ${chosen.since} names no commit. Fix: fetch it, or name another.`
+    );
+    process.exit(2);
+  }
+  const base = mergeBaseOf(root, chosen.tip, chosen.since ?? "origin/main");
+  const { fileSources } = await import("./public-sources.ts");
+  const files = fileSources(root, chosen.from, base);
+  console.log(
+    {
+      adopting: `check:public: the merge base ${base?.slice(0, 8)} has no scripts/pinned-files.json, so pins are being adopted and this change's own are read`,
+      "merge base": `check:public: pins as the merge base ${base?.slice(0, 8)} has them`,
+      none: "check:public: no merge base with origin/main (fetch it, or pass --since <ref>), so no pin is trusted",
+    }[files.pinsFrom]
+  );
+  return files;
+};
+
+const sources = async (args: readonly string[]): Promise<Files> => {
   const [mode, value] = args;
   if (mode === "--text") {
     const from = value ?? "-";
-    return [
-      textSource(
+    return {
+      pinsFrom: "none",
+      problems: [],
+      sources: textSources(
         from === "-" ? "text" : from,
-        readFileSync(from === "-" ? 0 : from, "utf-8")
+        readFileSync(from === "-" ? 0 : from)
       ),
-    ];
+    };
   }
   if (mode === "--commits") {
-    return commitSources(value ?? "origin/main..HEAD");
+    return {
+      pinsFrom: "none",
+      problems: [],
+      sources: commitSources(value ?? "origin/main..HEAD"),
+    };
   }
-  // Tracked files and the ones about to be added: everything git does not ignore.
-  const files =
-    args.length > 0
-      ? [...args]
-      : execFileSync(
-          "git",
-          ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-          { encoding: "utf-8" }
-        ).split("\0");
-  return files
-    .filter((file) => checked(file))
-    .flatMap((file) => fileSource(file) ?? []);
+  if (mode === "--commit") {
+    const tip = value ?? "HEAD";
+    return await fileMode(() => ({ from: { commit: tip }, tip }));
+  }
+  if (mode === "--since") {
+    return await fileMode(() => ({
+      from: { commit: "HEAD" },
+      since: value ?? "origin/main",
+      tip: "HEAD",
+    }));
+  }
+  if (mode === "--staged" || args.length > 0) {
+    // Files named on their own (the commit hook's staged files): their staged bytes.
+    const paths = mode === "--staged" ? args.slice(1) : args;
+    return await fileMode((fromRoot) => ({
+      from:
+        paths.length === 0
+          ? { staged: true }
+          : { paths: paths.map(fromRoot), staged: true },
+      tip: "HEAD",
+    }));
+  }
+  return await fileMode(() => ({ from: { commit: "HEAD" }, tip: "HEAD" }));
 };
 
-const flagged = sources(process.argv.slice(2)).flatMap((source) =>
-  flaggedLines(source, extra, (name, line) =>
-    allowed.some((entry) => entry.file === name && entry.line === line)
-  )
+const { problems: pinned, sources: read } = await sources(
+  process.argv.slice(2)
 );
+// A line read the same in two decodings is reported once.
+const flagged = [
+  ...new Set([
+    ...pinned,
+    ...read.flatMap((source) =>
+      flaggedLines(source, extra, (name, line) =>
+        allowed.some((entry) => entry.file === name && entry.line === line)
+      )
+    ),
+  ]),
+];
 
 if (flagged.length > 0) {
   console.error("This repository is public. These lines look private:\n");

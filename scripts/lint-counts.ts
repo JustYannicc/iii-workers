@@ -10,9 +10,17 @@
 //                              on main's replay of a merge, never in a change of one's own. It
 //                              prints each entry it adds or raises, and never counts a template's
 //                              findings
-//   pnpm lint:counts --since <ref>   fail when, since the merge base with <ref>, a count rose, a
-//                              new one appeared or an override turned a rule off for a file
-//                              (pull-request CI); lint-since.ts says what passes
+//   pnpm lint:counts --since <ref>   fail when, since the merge base of HEAD with <ref>, a count
+//                              rose, a new one appeared, the config (as oxlint resolves it)
+//                              weakened a rule or hid a file, a comment turned a landmines or
+//                              counted preset's rule off or moved onto other code, a nested oxlint
+//                              config, a config text edit, lint dependency version/integrity change,
+//                              override, patch, .eslintignore or changed pin appeared, or a tracked file is
+//                              hidden from oxlint (pull-request CI). It reads the commit HEAD
+//                              names, never the working tree, but for the .gitignore check;
+//                              lint-since.ts says what passes
+// oxlint runs with OXLINT_FLAGS (nested configs and .eslintignore off), and every mode fails on a tracked file a
+// .gitignore hides, since oxlint never lints one.
 //   pnpm lint:counts --in <path>…   check the files under these paths only, for a lint of them
 //                              alone (scripts/scope.ts, on a branch)
 import { spawnSync } from "node:child_process";
@@ -26,10 +34,17 @@ import {
   compare,
   countFindings,
   move,
+  OXLINT_FLAGS,
   within,
 } from "./lint-counts-core.ts";
 import type { Counts, Finding } from "./lint-counts-core.ts";
-import { blessingsSince } from "./lint-since.ts";
+import {
+  atCommit,
+  blessingsSince,
+  ignoredLinted,
+  mergeBase,
+} from "./lint-since.ts";
+import { blessableRuleNames } from "./oxlint-directives.ts";
 import { runCores } from "./run-cores.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -98,6 +113,7 @@ const findings = (paths: readonly string[]): Finding[] => {
     [
       "exec",
       "oxlint",
+      ...OXLINT_FLAGS,
       "--format",
       "json",
       ...(cores === undefined ? [] : [`--threads=${cores}`]),
@@ -133,9 +149,16 @@ if (args[0] === "--since") {
   if (ref === undefined) {
     fail([], "Usage: pnpm lint:counts --since <ref>");
   } else {
-    const { adopting, base, problems } = blessingsSince(root, ref, (file) =>
-      readFileSync(path.join(root, file), "utf-8")
+    // The rules of the merge base's config as well as the head's, so a change that drops a plugin
+    // from the config cannot bless its rules.
+    const baseConfig = atCommit(root, mergeBase(root, ref), "oxlint.config.ts");
+    const names = await blessableRuleNames(
+      root,
+      baseConfig === "" ? undefined : baseConfig
     );
+    const { adopting, base, problems } = blessingsSince(root, ref, {
+      blessable: (rule) => names.has(rule),
+    });
     if (problems.length > 0) {
       fail(
         problems,
@@ -158,6 +181,14 @@ const only =
     : undefined;
 if (only !== undefined && only.length === 0) {
   fail([], "Usage: pnpm lint:counts --in <path>…");
+}
+// A tracked file a .gitignore hides is one oxlint never lints, whatever it is given.
+const hidden = ignoredLinted(root);
+if (hidden.length > 0) {
+  fail(
+    hidden,
+    `\n${hidden.length} tracked file${hidden.length === 1 ? "" : "s"} hidden from oxlint.`
+  );
 }
 const counts = only === undefined ? readCounts() : within(readCounts(), only);
 const found = findings(only ?? ["."]);

@@ -52,7 +52,7 @@ const landmines = {
       allow: {
         "packages/iii-effect/tests/across-call-scope.test.ts": 2,
         "packages/iii-effect/tests/main.test.ts": 3,
-        "scripts/check-public.test.ts": 7,
+        "scripts/check-public.test.ts": 6,
         "scripts/tarball.test.ts": 2,
         "workers/obsidian/tests/repository.test.ts": 18,
       },

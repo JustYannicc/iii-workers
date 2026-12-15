@@ -4,7 +4,8 @@
 // The copies are removed afterwards, and the lockfile and README put back.
 //   pnpm check:templates
 import { execFileSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { helperFirst, optOutReason } from "./trace-payloads.ts";
@@ -57,7 +58,34 @@ try {
     }
   }
   run("pnpm", "check");
-  run("pnpm", "check:public");
+  // check:public reads git's objects: the copies, staged in an index of this run's own, are read
+  // as they would be committed, and the checkout's own index is left alone.
+  const index = path.join(
+    mkdtempSync(path.join(tmpdir(), "templates-")),
+    "index"
+  );
+  copyFileSync(
+    path.resolve(
+      root,
+      execFileSync("git", ["rev-parse", "--git-path", "index"], {
+        cwd: root,
+        encoding: "utf-8",
+      }).trim()
+    ),
+    index
+  );
+  const staged = { ...process.env, GIT_INDEX_FILE: index };
+  execFileSync(
+    "git",
+    ["add", "-A", "--", ...RESTORED, `workers/${WORKER}`, `workers/${SERVICE}`],
+    { cwd: root, env: staged }
+  );
+  console.log("\n$ pnpm check:public --staged");
+  execFileSync("pnpm", ["check:public", "--staged"], {
+    cwd: root,
+    env: staged,
+    stdio: "inherit",
+  });
   run("pnpm", "check:worker");
   run("pnpm", "check:runners");
   for (const folder of [WORKER, SERVICE]) {

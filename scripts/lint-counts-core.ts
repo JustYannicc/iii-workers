@@ -1,5 +1,6 @@
 // What lint-counts.ts does with the counts, kept apart from oxlint and the file system so a test
 // can drive it: compare what is found with what is counted, lower, move, and adopt.
+import { devNull } from "node:os";
 
 /** Rule, then file, then how many findings. */
 export type Counts = Map<string, Map<string, number>>;
@@ -10,6 +11,17 @@ export interface Finding {
   readonly file: string;
   readonly line: number;
 }
+
+/**
+ * What every lint here passes oxlint (lint:counts, and `pnpm check` through ultracite): nested
+ * configs off, so a `.oxlintrc.json` in a folder cannot turn a rule off there; and the system's
+ * empty file as the ignore file, so a root `.eslintignore` (oxlint's default) hides nothing. The
+ * config's `ignorePatterns` still apply. lint:counts --since fails on either file besides.
+ */
+export const OXLINT_FLAGS: readonly string[] = [
+  "--disable-nested-config",
+  `--ignore-path=${devNull}`,
+];
 
 /** The presets whose findings may be counted. Landmines keeps its own `allow` in the config. */
 export const ADOPTABLE = ["anti-slop/", "gdp-ts/", "react/", "jsx-a11y/"];
