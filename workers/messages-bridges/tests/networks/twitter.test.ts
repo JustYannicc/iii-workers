@@ -37,7 +37,7 @@ test("X has its own row beside WhatsApp and signs in only in the browser", () =>
     { id: "messages-bridges-whatsapp", name: "WhatsApp" },
     { id: row.service, name: "X" },
   ]);
-  assert.equal(x.browserSignIn?.site, "twitter");
+  assert.equal(x.browserSignIn?.site, row.service);
   assert.equal(x.flow(["password", "cookies"], { code: false }), "cookies");
   assert.equal(x.flow(["password"], { code: false }), undefined);
   assert.equal(x.flow(["cookies"], { code: true }), undefined);

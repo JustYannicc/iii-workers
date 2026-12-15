@@ -70,7 +70,9 @@ What the person types goes into one request to the bridge and nowhere else: neve
 
 **Browser sign-in is unavailable in this version.** The X module selects the browser flow, but the worker cancels the login when the bridge asks for the browser step. Completing it requires Connect's browser step and a single-use hand-over from web-sessions to the pending bridge login.
 
-For [mautrix-twitter](https://github.com/mautrix/twitter), use the network id `twitter` in `MESSAGES_BRIDGES_NETWORKS`. Reserve the site for the hand-over by adding `"twitter":"messages-bridges"` to the JSON object in the **web-sessions** worker's `WEB_SESSIONS_SITE_OWNERS` environment variable. If this is the first site, set `WEB_SESSIONS_SITE_OWNERS='{"twitter":"messages-bridges"}'`. The pin sets ownership only. This worker does not yet register the site. The X service id is `messages-bridges-twitter` and the hub names its accounts `bridges:twitter:<login>`.
+For [mautrix-twitter](https://github.com/mautrix/twitter), use the network id `twitter` in `MESSAGES_BRIDGES_NETWORKS`. The hub names its accounts `bridges:twitter:<login>`. The Connect service and browser site both use `messages-bridges-twitter` so the bridge has its own session.
+
+In the **web-sessions** worker's environment, add `"messages-bridges-twitter":"messages-bridges"` to the JSON object in `WEB_SESSIONS_SITE_OWNERS`. In `WEB_SESSIONS_HAND_OVER`, include the bridge's exact provisioning origin in the array for `messages-bridges`. The scheme, host and port must match. These settings reserve the site and limit where the hand-over can go. This worker does not yet register the site.
 
 The intended flow opens X's own sign-in page in iii Browser. After the hand-over, the only field the X row accepts is the existing four-digit X Chat PIN, masked. Set up a new PIN in X itself. The bridge holds the session and X Chat keys, and the local homeserver stores readable message history.
 
