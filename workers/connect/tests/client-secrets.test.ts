@@ -3,10 +3,16 @@
 // token endpoint, least of all one at an address a caller names.
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Exit, Fiber, Layer, Option } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
 import { call, CallFailed, serve } from "iii-effect";
 import { IIIWorker } from "iii-effect/client";
-import { stateGet, stateKeys, stateList, stateSet } from "iii-effect/state";
+import {
+  stateGet,
+  stateKeys,
+  stateList,
+  stateSet,
+  stateSwap,
+} from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import { services } from "../src/accounts.ts";
@@ -162,12 +168,12 @@ test("a client secret pasted on the page is kept and the app set in one step, bo
   assert.equal(answer.state, "set");
   assert.equal(answer.client_id, "forge-app");
   assert.ok(!JSON.stringify(answer).includes(PASTED));
-  assert.match(reference, /^secret:\/\/FORGE_CLIENT_SECRET_[0-9A-F]{16}$/u);
+  assert.match(reference, /^secret:\/\/FORGE_CLIENT_SECRET_[0-9A-F]{32}$/u);
   assert.equal(made.secrets.get(reference.slice("secret://".length)), PASTED);
   assert.match(elsewhere, /kept for something else/u);
 });
 
-test("a client secret the store keeps refusing leaves nothing kept, bound or set", async () => {
+test("a client secret the store keeps refusing leaves nothing kept or set, only inert bindings", async () => {
   const made = makeWorld();
   const opened = open(made);
   onTestFinished(opened.close);
@@ -180,10 +186,11 @@ test("a client secret the store keeps refusing leaves nothing kept, bound or set
   );
   assert.ok(Exit.isFailure(exit));
   assert.ok(!String(exit).includes(PASTED));
-  assert.deepEqual(keptFor(made), { apps: 0, bindings: 0, secrets: [] });
+  // Each try bound its name before the store refused it: three bindings no app names.
+  assert.deepEqual(keptFor(made), { apps: 0, bindings: 3, secrets: [] });
 });
 
-test("a name someone else already holds in the store is left as it is, and the secret goes under a fresh one", async () => {
+test("a name someone else already holds in the store is left as it is, its binding inert, and the secret goes under a fresh one", async () => {
   const made = makeWorld();
   const opened = open(made);
   onTestFinished(opened.close);
@@ -206,8 +213,9 @@ test("a name someone else already holds in the store is left as it is, and the s
   assert.equal(made.secrets.get(first), "someone else's");
   const { held, reference } = appSecret(made);
   assert.ok(held && reference !== first, String(reference));
-  // Only the fresh name is bound: the item that was there is not.
-  assert.equal(made.records("connect.key-bindings").length, 1);
+  // The name was bound before the store said it was taken: that binding stays, inert, since no
+  // app names it, and the fresh name has its own.
+  assert.equal(made.records("connect.key-bindings").length, 2);
 });
 
 /** A world whose writes of the apps fail as `howItFails` says: the second half of the step. */
@@ -364,7 +372,7 @@ const afterTheWrite = (
 const appSecretOf = (made: ReturnType<typeof makeWorld>, value: string) => {
   const [app] = made.records("connect.operator-clients");
   const reference =
-    /secret:\/\/(?<name>FORGE_CLIENT_SECRET_[0-9A-F]{16})/u.exec(
+    /secret:\/\/(?<name>FORGE_CLIENT_SECRET_[0-9A-F]{32})/u.exec(
       JSON.stringify(app ?? {})
     )?.groups?.name;
   return {
@@ -447,9 +455,10 @@ test("an app given again leaves the secret it displaced in the store; one that f
   made.storeDown = false;
   assert.ok(Exit.isFailure(refused));
   assert.equal(appSecret(made).reference, before);
+  // The refused save's three tries left bindings no app names, and no value.
   assert.deepEqual(keptFor(made), {
     apps: 1,
-    bindings: 1,
+    bindings: 4,
     secrets: [before],
   });
   const replaced = await opened.run(pasteApp("forge-client-secret-third"));
@@ -459,7 +468,7 @@ test("an app given again leaves the secret it displaced in the store; one that f
   // The displaced secret stays, unreferenced, until it is removed in the store.
   assert.deepEqual(keptFor(made), {
     apps: 1,
-    bindings: 2,
+    bindings: 5,
     secrets: [before, after],
   });
   assert.equal(made.secrets.get(after), "forge-client-secret-third");
@@ -579,4 +588,75 @@ test("an app record that does not decode, or reads back empty, never lets a secr
     ["forge-over-empty", "forge-over-unreadable", "kept before"].toSorted()
   );
   assert.equal(made.records("connect.key-bindings").length, 3);
+});
+
+test("a name already bound is left as it is, and nothing is written under it", async () => {
+  // The state worker answers the first drawn name's create-only binding as taken.
+  const taken: string[] = [];
+  const made = makeWorld({}, ({ functionId, payload }, proceed) => {
+    const key = Schema.decodeUnknownOption(
+      Schema.Struct({ key: Schema.String })
+    )(payload);
+    if (
+      taken.length === 0 &&
+      functionId === stateSwap.id &&
+      inScope("connect.key-bindings")(payload) &&
+      Option.isSome(key)
+    ) {
+      taken.push(key.value.key);
+      return Effect.succeed({ swapped: false });
+    }
+    return proceed;
+  });
+  const opened = open(made);
+  onTestFinished(opened.close);
+  const exit = await opened.run(
+    Effect.gen(function* bound() {
+      yield* services.set(forge.id, forge);
+      return yield* pasteApp();
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [first] = taken;
+  assert.ok(first !== undefined);
+  assert.equal(
+    made.secrets.has(first),
+    false,
+    "a value went under a bound name"
+  );
+  const { held, reference } = appSecret(made);
+  assert.ok(held && reference !== first, String(reference));
+});
+
+test("a binding store that fails is the fixed refusal, never its own words, and nothing is stored", async () => {
+  const made = makeWorld({}, ({ functionId, payload }, proceed) =>
+    functionId === stateSwap.id && inScope("connect.key-bindings")(payload)
+      ? Effect.fail(
+          new CallFailed({
+            code: "invocation_failed",
+            functionId,
+            message: "storage backend unavailable",
+          })
+        )
+      : proceed
+  );
+  const opened = open(made);
+  onTestFinished(opened.close);
+  const exit = await opened.run(
+    Effect.gen(function* down() {
+      yield* services.set(forge.id, forge);
+      return yield* pasteApp();
+    })
+  );
+  assert.ok(Exit.isFailure(exit));
+  const [reason] = exit.cause.reasons;
+  assert.ok(reason?._tag === "Fail", String(exit.cause));
+  assert.ok(reason.error._tag === "ServiceRejected");
+  assert.equal(
+    reason.error.reason,
+    "The client secret could not be kept. Try again in a moment."
+  );
+  assert.equal(JSON.stringify(exit).includes("storage backend"), false);
+  assert.equal(String(exit).includes("storage backend"), false);
+  assert.deepEqual(keptFor(made), { apps: 0, bindings: 0, secrets: [] });
 });

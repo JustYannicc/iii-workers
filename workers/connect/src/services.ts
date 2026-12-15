@@ -36,8 +36,8 @@ import {
 import type { KeyField, Service } from "./contracts.ts";
 import { classOf, groupsIn } from "./discovered-bounds.ts";
 import { whyNotInputs } from "./inputs.ts";
-import { whyNotKept } from "./kept-declared.ts";
 import { keptName } from "./kept-client-secrets.ts";
+import { whyNotKept } from "./kept-declared.ts";
 import { bindClientSecret } from "./key-bindings-store.ts";
 import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
@@ -868,9 +868,11 @@ const NOT_KEPT = "The client secret could not be kept. Try again in a moment.";
 const NAME_TRIES = 3;
 
 /**
- * Stores the pasted secret under a fresh name and binds it to the app and where it signs in: the
- * name, or none when every try found its name taken or the store refused. Nothing that was there
- * is touched, and nothing this makes is ever removed.
+ * Reserves a fresh name by binding it to the app and where it signs in, then stores the pasted
+ * secret under it: the name, or none when every try found its name bound or held in the store, or
+ * the store refused. The value is only ever written under a name this call has just bound, and
+ * nothing that was there is touched; a binding left without a value is inert, since nothing reads
+ * through a binding no app names.
  */
 const storeFresh = Effect.fnUntraced(function* storeFresh(
   app: Effect.Success<ReturnType<typeof appAt>>,
@@ -879,16 +881,19 @@ const storeFresh = Effect.fnUntraced(function* storeFresh(
   const store = yield* TokenStore;
   for (let attempt = 0; attempt < NAME_TRIES; attempt += 1) {
     const name = keptName(app.suite);
-    // Written only where nothing is stored: a name someone else holds is left as it is.
-    const written = yield* store
-      .write(name, Redacted.make(secret), Option.none())
-      .pipe(Effect.orElseSucceed(() => false));
-    // Bound to this app and where it signs in before any app names it: no other app, address or
-    // key ever reads it. A binding already there is somebody else's.
-    if (
-      written &&
-      (yield* bindClientSecret(name, app.suite, signsInAt(app.service.auth)))
-    ) {
+    // Bound create-only: a name already bound is somebody else's.
+    const bound = yield* bindClientSecret(
+      name,
+      app.suite,
+      signsInAt(app.service.auth)
+    );
+    // Written only where nothing is stored: an item already under the name is left as it is.
+    const written =
+      bound &&
+      (yield* store
+        .write(name, Redacted.make(secret), Option.none())
+        .pipe(Effect.orElseSucceed(() => false)));
+    if (written) {
       return Option.some(name);
     }
   }
@@ -900,7 +905,13 @@ export const keepClientSecretLive = implement(keepClientSecretFn, (input) =>
     const log = yield* EvlogLogger;
     const app = yield* appAt(input);
     log.set({ connect: { suite: app.suite } });
-    const name = yield* storeFresh(app, input.secret);
+    // A state call that fails is a defect in connect's records: said here as the same fixed
+    // refusal, never with what the state worker answered.
+    const name = yield* storeFresh(app, input.secret).pipe(
+      Effect.catchDefect(() =>
+        Effect.fail(new ServiceRejected({ reason: NOT_KEPT }))
+      )
+    );
     if (Option.isNone(name)) {
       return yield* new ServiceRejected({ reason: NOT_KEPT });
     }
