@@ -139,3 +139,68 @@ test("two requests at once, with nothing kept, read the list once", async () => 
     1
   );
 });
+
+/** A server's token the list did not hold when it was read. */
+const ADDED_TOKEN = "stand-in-added-server-token-0123456789";
+
+/** The older list of the account's servers, asked for as a worker would. */
+const olderList = requestLive.handler({
+  method: "GET",
+  path: "/api/resources",
+  service: "plex-tv",
+});
+
+/** How often the declared list was read. */
+const listReads = (stand: { readonly seen: readonly { what: string }[] }) =>
+  stand.seen.filter(({ what }) => what.startsWith("GET /api/v2/resources"))
+    .length;
+
+test("a server added inside the cache window has its token blanked: the list is read again first", async () => {
+  const { run, signIn, stand } = await signedIn();
+  const exit = await run(
+    Effect.gen(function* addedSince() {
+      yield* signIn;
+      yield* olderList;
+      // Added after that read, well inside cache_seconds and the few seconds a read stands in.
+      stand.items.push({ id: "added", token: ADDED_TOKEN });
+      return yield* olderList;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const answer = JSON.stringify(exit.value);
+  assert.equal(answer.includes(ADDED_TOKEN), false);
+  assert.equal(answer.includes(ITEM_TOKEN), false);
+  assert.ok(answer.includes('clientIdentifier=\\"added\\"'));
+  assert.equal(listReads(stand), 2);
+});
+
+test("an answer naming a server the list does not hold is withheld, not sent unblanked", async () => {
+  const { run, signIn, stand } = await signedIn();
+  stand.olderOnly.push({ id: "unlisted", token: ADDED_TOKEN });
+  const exit = await run(
+    Effect.gen(function* unlisted() {
+      yield* signIn;
+      return yield* olderList;
+    })
+  );
+  assert.ok(Exit.isFailure(exit));
+  const failure = String(exit);
+  assert.match(failure, /ServiceUnavailable/u);
+  assert.match(failure, /does not hold, so the answer is withheld/u);
+  assert.equal(failure.includes(ADDED_TOKEN), false);
+  // Read once to blank, and once more because the answer named a server it did not hold.
+  assert.equal(listReads(stand), 2);
+});
+
+test("a token under the item's field that connect does not know is withheld, even beside a known id", async () => {
+  const { run, signIn, stand } = await signedIn();
+  stand.olderOnly.push({ id: "rented", token: ADDED_TOKEN });
+  const exit = await run(
+    Effect.gen(function* unknownToken() {
+      yield* signIn;
+      return yield* olderList;
+    })
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.equal(String(exit).includes(ADDED_TOKEN), false);
+});

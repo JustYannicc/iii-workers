@@ -52,7 +52,8 @@ import {
 import type { Discovered, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
-import { itemTokens, sendToTarget } from "./discovered.ts";
+import { answeredWithItems } from "./discovered-answers.ts";
+import { sendToTarget } from "./discovered.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { shownTemplate } from "./path-template.ts";
 import { Roles, sendSigned } from "./signed.ts";
@@ -344,19 +345,20 @@ const routed = (
     return sendAs(service, record, input, store);
   }
   // A service that lists discovered items may hand their tokens back anywhere, not only in the
-  // list: every answer of it has each item's token blanked, whatever its path or form, and the
-  // list itself is read as JSON only.
+  // list: every answer of it has each item's token blanked, whatever its path or form, an answer
+  // naming an item the list did not hold is withheld unless a new read of the list holds it, and
+  // the list itself is read as JSON only.
   return Effect.gen(function* withItems() {
     const refusal = whyNotList(service, input);
     if (refusal !== undefined) {
       return yield* new RequestRefused({ reason: refusal });
     }
-    return yield* sendAs(
+    return yield* answeredWithItems(
       service,
+      discovered,
       record,
-      input,
-      store,
-      yield* itemTokens(service, discovered, record)
+      input.answer === "base64",
+      (blank) => sendAs(service, record, input, store, blank)
     );
   });
 };

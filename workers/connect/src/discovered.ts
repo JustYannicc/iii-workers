@@ -185,13 +185,14 @@ const readItems = Effect.fnUntraced(function* readItems(
 
 /**
  * The account's items, read from `from` with its token, one read at a time per account: a read
- * that finished in the last few seconds, while this one waited its turn, stands in for it. A
- * refused token is renewed once, as for any request.
+ * that finished in the last few seconds, while this one waited its turn, stands in for it, when
+ * it `holds` what the caller needs. A refused token is renewed once, as for any request.
  */
 export const readList = Effect.fn("connect.readList")(function* readList(
   given: Service,
   discovered: Discovered,
-  record: AccountRecord
+  record: AccountRecord,
+  holds: (items: readonly Item[]) => boolean = () => true
 ) {
   // The list is asked for as the account's every request is: with the client id it sends.
   const service = withClientId(given, record.client_id);
@@ -203,7 +204,11 @@ export const readList = Effect.fn("connect.readList")(function* readList(
     Effect.gen(function* freshRead() {
       const now = yield* Clock.currentTimeMillis;
       const last = yield* discovery.last(key);
-      if (last !== undefined && now - last.at < MOST_READS_EVERY_MS) {
+      if (
+        last !== undefined &&
+        now - last.at < MOST_READS_EVERY_MS &&
+        holds(last.items)
+      ) {
         return {
           items: last,
           token: yield* credentials.token(service, record),
@@ -227,23 +232,6 @@ export const readList = Effect.fn("connect.readList")(function* readList(
         sign_in_url: yield* credentials.broken(service, record, reason),
       });
     })
-  );
-});
-
-/**
- * The tokens of every item the account reaches, blanked from every answer of a service that
- * declares them, whatever its path or form: as last read, or read now when none was. A list that
- * cannot be read fails the request, since what to blank is not known.
- */
-export const itemTokens = Effect.fn("connect.itemTokens")(function* itemTokens(
-  service: Service,
-  discovered: Discovered,
-  record: AccountRecord
-) {
-  const kept = yield* (yield* Discovery).last(discoveryKey(service, record));
-  const read = kept ?? (yield* readList(service, discovered, record)).items;
-  return read.items.flatMap(({ token }) =>
-    token === undefined ? [] : [Redacted.make(token)]
   );
 });
 
