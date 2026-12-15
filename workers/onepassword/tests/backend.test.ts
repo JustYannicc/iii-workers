@@ -23,9 +23,10 @@ import {
   items as inventory,
   put,
   remove,
+  removeOrphan,
   status,
 } from "../src/contracts.ts";
-import { itemsLive } from "../src/inventory.ts";
+import { itemsLive, removeOrphanLive } from "../src/inventory.ts";
 import { settings } from "../src/settings.ts";
 import { layerOver } from "../src/store.ts";
 import type { Port, Vault } from "../src/store.ts";
@@ -129,6 +130,7 @@ const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
   options: {
     readonly caller?: string;
+    readonly age?: number;
     readonly index?: Effect.Effect<unknown, CallFailed>;
     readonly port?: Port | undefined;
     readonly vault?: string;
@@ -142,12 +144,16 @@ const run = async <A, E>(
     putLive,
     getLive,
     itemsLive,
+    removeOrphanLive,
     removeLive,
     statusLive
   ).pipe(
     Layer.provide(
       Layer.mergeAll(
-        settings.of({ vault: options.vault ?? "Secrets" }),
+        settings.of({
+          vault: options.vault ?? "Secrets",
+          orphanAgeHours: options.age ?? 24,
+        }),
         layerOver(
           port === undefined
             ? undefined
@@ -653,7 +659,7 @@ test("unidentified callers, agents and other workers cannot list items", async (
     assert.deepEqual(success(result), {
       error: {
         code: "CALLER_REFUSED",
-        message: "Only iii call may list items.",
+        message: "Only the console and iii call may list items.",
       },
     });
   }
@@ -721,4 +727,219 @@ test("a missing, failed or malformed index never turns every item into an orphan
         "The secrets worker could not supply a complete list of references.",
     },
   });
+});
+
+const page = "browser:tab";
+const unused = Effect.succeed({ references: [] });
+const owned = { tags: [TAG], title: "SAME_NAME", value: VALUE, vaultId: "v1" };
+const none = { count: 0, ids: [] };
+
+test("the console removes one exact id, never its live namesake, and a retry does nothing", async () => {
+  const { items, port } = standIn();
+  items.set("old", owned);
+  items.set("live", owned);
+  const { events, result } = await run(
+    Effect.gen(function* clean() {
+      const removed = yield* call(removeOrphan, { id: "old" });
+      const again = yield* call(removeOrphan, { id: "old" });
+      const kept = yield* call(removeOrphan, { id: "live" });
+      return { removed, again, kept };
+    }),
+    {
+      caller: page,
+      index: Effect.succeed({ references: ["v1/live", "v2/old"] }),
+      port,
+    }
+  );
+  assert.deepEqual(success(result), {
+    removed: { count: 1, ids: ["old"] },
+    again: none,
+    kept: none,
+  });
+  assert.deepEqual([...items.keys()], ["live"]);
+  for (const text of [owned.title, VALUE, "private notes"]) {
+    assert.ok(!JSON.stringify(events).includes(text));
+  }
+});
+
+test("a new reference after listing saves the item", async () => {
+  const { items, port } = standIn();
+  items.set("old", owned);
+  const reads: string[] = [];
+  const { result } = await run(
+    Effect.gen(function* stale() {
+      const list = yield* call(inventory, {});
+      assert.ok("items" in list && list.items.length === 1);
+      return yield* call(removeOrphan, { id: "old" });
+    }),
+    {
+      caller: page,
+      index: Effect.sync(() => {
+        reads.push("index");
+        return { references: reads.length > 2 ? ["v1/old"] : [] };
+      }),
+      port: {
+        ...port,
+        items: async (vault) => {
+          reads.push("vault");
+          return await port.items(vault);
+        },
+      },
+    }
+  );
+  assert.deepEqual(success(result), none);
+  assert.deepEqual(reads, ["vault", "index", "vault", "index"]);
+  assert.ok(items.has("old"));
+});
+
+test("a deleted marker, a foreign vault, a different case and missing items all leave the vault alone", async () => {
+  const { items, port } = standIn();
+  items.set("gone", { ...owned, tags: [`${TAG}-extra`] });
+  items.set("outside", { ...owned, vaultId: "v2" });
+  items.set("MixedCase", owned);
+  const results = await Promise.all(
+    ["gone", "outside", "mixedcase", "absent"].map(
+      async (id) =>
+        await run(call(removeOrphan, { id }), {
+          caller: page,
+          port,
+          index: unused,
+        })
+    )
+  );
+  for (const { result } of results) {
+    assert.deepEqual(success(result), none);
+  }
+  assert.equal(items.size, 3);
+});
+
+test("patterns, all, blank and padded ids never reach a vault", async () => {
+  const { port, state } = standIn();
+  const results = await Promise.all(
+    ["*", "all", "ALL", "a?", "", " i1", "v1/i1", "i1,i2", "i1\n"].map(
+      async (id) =>
+        await run(call(removeOrphan, { id }), {
+          caller: page,
+          port,
+          index: unused,
+        })
+    )
+  );
+  for (const { result } of results) {
+    assert.ok(Result.isFailure(result));
+  }
+  assert.equal(state.calls, 0);
+});
+
+test("only the console or secrets with an exact identity in this namespace can remove", async () => {
+  const { items, port, state } = standIn();
+  items.set("old", owned);
+  const denied = [
+    ...["", "browser:", cli, "harness", "connect", "secrets "].map(
+      (caller) => ({ caller, id: SECRETS })
+    ),
+    { caller: "secrets", id: FOREIGN },
+    { caller: "secrets", id: OTHER },
+    { caller: "secrets", id: "missing" },
+    { caller: "secrets", id: "padded" },
+    { caller: "secrets", id: "unknown" },
+  ];
+  const listing = Effect.succeed({
+    workers: [
+      ...WORKERS.workers,
+      { id: "padded", name: "secrets ", namespace: "default" },
+      { id: "unknown", name: "secrets" },
+    ],
+  });
+  const results = await Promise.all(
+    denied.map(
+      async ({ caller, id }) =>
+        await run(call(removeOrphan, { id: "old", _caller_worker_id: id }), {
+          caller,
+          port,
+          index: unused,
+          listing,
+        })
+    )
+  );
+  for (const { result } of results) {
+    assert.ok(Result.isFailure(result));
+    assert.equal(result.failure.code, "CALLER_REFUSED");
+  }
+  assert.equal(state.calls, 0);
+  const { result } = await run(
+    call(removeOrphan, { id: "old", _caller_worker_id: SECRETS }),
+    { caller: "secrets", port, index: unused }
+  );
+  assert.deepEqual(success(result), { count: 1, ids: ["old"] });
+  assert.equal(items.size, 0);
+});
+
+test("the worker enforces the configured age when a caller skips the listing", async () => {
+  const { items, port } = standIn();
+  items.set("old", owned);
+  const createdAt = Date.now() - 2 * 3_600_000;
+  const options = {
+    caller: page,
+    index: unused,
+    port: {
+      ...port,
+      items: async (vault: string) => {
+        const rows = await port.items(vault);
+        return rows.map((row) => ({ ...row, createdAt }));
+      },
+    },
+  };
+  const initial = await run(call(inventory, {}), options);
+  const listed = success(initial.result);
+  assert.ok("items" in listed);
+  assert.equal(listed.items[0]?.removableAt, createdAt + 86_400_000);
+  const held = await run(call(removeOrphan, { id: "old" }), options);
+  assert.deepEqual(success(held.result), none);
+  assert.ok(items.has("old"));
+  const allowed = await run(call(removeOrphan, { id: "old" }), {
+    ...options,
+    age: 1,
+  });
+  assert.deepEqual(success(allowed.result), { count: 1, ids: ["old"] });
+});
+
+test("a malformed or unavailable index and a conflicting write fail without a blind retry", async () => {
+  const { items, port } = standIn();
+  items.set("old", owned);
+  let attempts = 0;
+  const conflicting = {
+    ...port,
+    remove: async () => {
+      attempts += 1;
+      await Promise.reject(new Error(`data conflict: ${VALUE}`));
+    },
+  };
+  const results = await Promise.all(
+    [
+      Effect.succeed({ references: ["v2/other", "invalid"] }),
+      Effect.succeed({}),
+      Effect.fail(
+        new CallFailed({
+          code: "VAULT_ERROR",
+          functionId: "secrets::backend-references",
+          message: VALUE,
+        })
+      ),
+      unused,
+    ].map(
+      async (index) =>
+        await run(call(removeOrphan, { id: "old" }), {
+          caller: page,
+          port: conflicting,
+          index,
+        })
+    )
+  );
+  for (const { events, result } of results) {
+    assert.ok(Result.isFailure(result));
+    assert.ok(!JSON.stringify([events, result]).includes(VALUE));
+  }
+  assert.equal(attempts, 1);
+  assert.ok(items.has("old"));
 });

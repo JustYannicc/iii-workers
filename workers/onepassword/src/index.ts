@@ -3,13 +3,13 @@
 // environment said: this worker is the one place a value must never be copied.
 import "iii-effect/private";
 import { Layer } from "effect";
-import { layer, runMain, serve } from "iii-effect";
+import { consolePage, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { getLive, putLive, removeLive, statusLive } from "./backend.ts";
 import { callerCheckLive } from "./caller-check.ts";
 import { callersLayer } from "./callers.ts";
-import { itemsLive } from "./inventory.ts";
+import { itemsLive, removeOrphanLive } from "./inventory.ts";
 import { roundTripLive } from "./round-trip.ts";
 import { layer as onePassword } from "./sdk.ts";
 import { settings } from "./settings.ts";
@@ -24,14 +24,18 @@ const worker = layer({
 });
 
 runMain(
-  serve(
-    putLive,
-    getLive,
-    itemsLive,
-    removeLive,
-    statusLive,
-    callerCheckLive,
-    roundTripLive
+  Layer.merge(
+    consolePage(new URL("../ui/dist/", import.meta.url)),
+    serve(
+      putLive,
+      getLive,
+      itemsLive,
+      removeOrphanLive,
+      removeLive,
+      statusLive,
+      callerCheckLive,
+      roundTripLive
+    )
   ).pipe(
     Layer.provide(
       Layer.mergeAll(

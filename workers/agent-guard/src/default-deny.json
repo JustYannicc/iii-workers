@@ -12,6 +12,10 @@
     "why": "The owner's vault inventory includes secret names and item ids."
   },
   {
+    "glob": "onepassword::items::remove",
+    "why": "Removes an unreferenced item from the owner's vault."
+  },
+  {
     "glob": "shell::*",
     "why": "The ide worker: commands and files on the host."
   },
