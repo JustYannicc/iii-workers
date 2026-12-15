@@ -144,7 +144,7 @@ test("two requests at once, with nothing kept, read the list once", async () => 
 });
 
 /** A server's token the list did not hold when it was read. */
-const ADDED_TOKEN = "stand-in-added-server-token-0123456789";
+const ADDED_TOKEN = "stand-in-added-server-0123456789";
 
 /** The older list of the account's servers, asked for as a worker would. */
 /** The same servers as JSON at another path, asked for as a worker would. */
@@ -393,6 +393,9 @@ test("a value of megabytes under a credential's name is judged without a pattern
   assert.doesNotMatch(String(exit).slice(0, 2000), /RangeError/u);
 });
 
+/** A server's token with no credential's word in it, so only where it is written gives it away. */
+const PLAIN_TOKEN = "plainvalue0123456789abcdef";
+
 const IN_A_STRING = [
   [
     "JSON written into a string, naming a server the list does not hold",
@@ -447,6 +450,24 @@ const IN_A_STRING = [
     JSON.stringify({ next: `/x?X-Plex-Token&equals;${ADDED_TOKEN}` }),
   ],
   [
+    "a key of an object",
+    JSON.stringify({
+      [`https://plex.tv/?X-Plex-%54oken=${PLAIN_TOKEN}`]: { a: 1 },
+    }),
+  ],
+  [
+    "a key whose value is blank",
+    JSON.stringify({ [`https://plex.tv/?X-Plex-Token=${PLAIN_TOKEN}`]: null }),
+  ],
+  [
+    "a hash written as name => value",
+    JSON.stringify({ note: `{"token" => "${ADDED_TOKEN}"}` }),
+  ],
+  [
+    "a backslash before its value",
+    JSON.stringify({ note: `token=[withheld]\\${ADDED_TOKEN}` }),
+  ],
+  [
     "a value following the blanked one",
     JSON.stringify({ thumb: `/photo?X-Plex-Token=[withheld]${ADDED_TOKEN}` }),
   ],
@@ -465,6 +486,7 @@ for (const [how, body] of IN_A_STRING) {
     assert.ok(Exit.isFailure(exit));
     assert.match(String(exit), /is withheld/u);
     assert.equal(String(exit).includes(ADDED_TOKEN), false);
+    assert.equal(String(exit).includes(PLAIN_TOKEN), false);
   });
 }
 
@@ -546,4 +568,17 @@ test("strings that only start like JSON are not tried as JSON, however many", as
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit).slice(0, 300));
+});
+
+test("a content type the service answers with is judged as a header", async () => {
+  const { run, signIn, stand } = await signedIn();
+  stand.olderHeaders["content-type"] = `application/json; token=${ADDED_TOKEN}`;
+  const exit = await run(
+    Effect.gen(function* contentType() {
+      yield* signIn;
+      return yield* devicesList;
+    })
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.equal(String(exit).includes(ADDED_TOKEN), false);
 });
