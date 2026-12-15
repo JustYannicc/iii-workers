@@ -48,12 +48,23 @@ export const cleanExit = (
   return Exit.failCause(cleaned);
 };
 
-/** `inner` with `cleanExit` applied to every span it ends. */
+// Effect SQL adds the compiled statement even when SDK payload tracing is off.
+// OpenTelemetry records each attribute as it is set, before the span ends.
+const sqlPayload =
+  /^db\.(?:statement|query\.text|(?:(?:query|operation|sql)\.)?parameters?)(?:\.|$)/u;
+
+/** Omit SQL payloads at the point of recording and clean failures at span end. */
 export const cleaning = (inner: Tracer.Tracer): Tracer.Tracer =>
   Tracer.make({
     context: inner.context,
     span: (options) => {
       const span = inner.span(options);
+      const attribute = span.attribute.bind(span);
+      span.attribute = (key, value) => {
+        if (!sqlPayload.test(key)) {
+          attribute(key, value);
+        }
+      };
       const end = span.end.bind(span);
       span.end = (endTime, exit) => {
         end(endTime, cleanExit(exit));
