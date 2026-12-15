@@ -162,16 +162,16 @@ test("a client secret pasted on the page is kept and the app set in one step, bo
   assert.equal(answer.state, "set");
   assert.equal(answer.client_id, "forge-app");
   assert.ok(!JSON.stringify(answer).includes(PASTED));
-  assert.match(reference, /^secret:\/\/FORGE_CLIENT_SECRET_[0-9A-F]{8}$/u);
+  assert.match(reference, /^secret:\/\/FORGE_CLIENT_SECRET_[0-9A-F]{16}$/u);
   assert.equal(made.secrets.get(reference.slice("secret://".length)), PASTED);
   assert.match(elsewhere, /kept for something else/u);
 });
 
-test("a client secret the store refuses leaves nothing kept, bound or set", async () => {
+test("a client secret the store keeps refusing leaves nothing kept, bound or set", async () => {
   const made = makeWorld();
   const opened = open(made);
   onTestFinished(opened.close);
-  made.failNextWrite = true;
+  made.storeDown = true;
   const exit = await opened.run(
     Effect.gen(function* refused() {
       yield* services.set(forge.id, forge);
@@ -181,6 +181,33 @@ test("a client secret the store refuses leaves nothing kept, bound or set", asyn
   assert.ok(Exit.isFailure(exit));
   assert.ok(!String(exit).includes(PASTED));
   assert.deepEqual(keptFor(made), { apps: 0, bindings: 0, secrets: [] });
+});
+
+test("a name someone else already holds in the store is left as it is, and the secret goes under a fresh one", async () => {
+  const made = makeWorld();
+  const opened = open(made);
+  onTestFinished(opened.close);
+  // The first name the save draws is already taken in the store, by an item it did not make.
+  const taken: string[] = [];
+  made.beforeWrite = (name) => {
+    made.beforeWrite = undefined;
+    taken.push(name);
+    made.secrets.set(name, "someone else's");
+  };
+  const exit = await opened.run(
+    Effect.gen(function* collided() {
+      yield* services.set(forge.id, forge);
+      return yield* pasteApp();
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [first] = taken;
+  assert.ok(first !== undefined);
+  assert.equal(made.secrets.get(first), "someone else's");
+  const { held, reference } = appSecret(made);
+  assert.ok(held && reference !== first, String(reference));
+  // Only the fresh name is bound: the item that was there is not.
+  assert.equal(made.records("connect.key-bindings").length, 1);
 });
 
 /** A world whose writes of the apps fail as `howItFails` says: the second half of the step. */
@@ -336,9 +363,10 @@ const afterTheWrite = (
 /** The secret the forge's app names, and whether connect still holds it and its binding. */
 const appSecretOf = (made: ReturnType<typeof makeWorld>, value: string) => {
   const [app] = made.records("connect.operator-clients");
-  const reference = /secret:\/\/(?<name>FORGE_CLIENT_SECRET_[0-9A-F]{8})/u.exec(
-    JSON.stringify(app ?? {})
-  )?.groups?.name;
+  const reference =
+    /secret:\/\/(?<name>FORGE_CLIENT_SECRET_[0-9A-F]{16})/u.exec(
+      JSON.stringify(app ?? {})
+    )?.groups?.name;
   return {
     bound:
       reference !== undefined &&
@@ -402,7 +430,7 @@ test("a save cut short once its app is written leaves the app set and its secret
   assert.deepEqual({ bound, held }, { bound: true, held: true });
 });
 
-test("an app given again retires the secret it displaced; one that fails before it is written leaves the old one working", async () => {
+test("an app given again leaves the secret it displaced in the store; one that fails before it is written leaves the old one working", async () => {
   const made = makeWorld();
   const opened = open(made);
   onTestFinished(opened.close);
@@ -413,9 +441,10 @@ test("an app given again retires the secret it displaced; one that fails before 
     })
   );
   assert.ok(Exit.isSuccess(first), String(first));
-  const before = appSecret(made).reference;
-  made.failNextWrite = true;
+  const before = appSecret(made).reference ?? "";
+  made.storeDown = true;
   const refused = await opened.run(pasteApp("forge-client-secret-second"));
+  made.storeDown = false;
   assert.ok(Exit.isFailure(refused));
   assert.equal(appSecret(made).reference, before);
   assert.deepEqual(keptFor(made), {
@@ -427,8 +456,14 @@ test("an app given again retires the secret it displaced; one that fails before 
   assert.ok(Exit.isSuccess(replaced), String(replaced));
   const after = appSecret(made).reference ?? "";
   assert.notEqual(after, before);
-  assert.deepEqual(keptFor(made), { apps: 1, bindings: 1, secrets: [after] });
+  // The displaced secret stays, unreferenced, until it is removed in the store.
+  assert.deepEqual(keptFor(made), {
+    apps: 1,
+    bindings: 2,
+    secrets: [before, after],
+  });
   assert.equal(made.secrets.get(after), "forge-client-secret-third");
+  assert.equal(made.secrets.get(before), PASTED);
 });
 
 /**
@@ -476,24 +511,30 @@ const twoSaves = async (functionId: string) => {
   return made;
 };
 
-test("a save that read the app before another save was written leaves the app's secret in place", async () => {
-  // A reads the app, B saves whole, then A writes: A's app wins, and its secret is there.
-  const made = await twoSaves(stateGet.id);
-  const { held, reference } = appSecretOf(made, "forge-first");
+/** After two saves: one app, the winner's secret in the store, and the other's still there. */
+const oneAppBothKept = (
+  made: ReturnType<typeof makeWorld>,
+  winner: string,
+  other: string
+) => {
+  const { held, reference } = appSecretOf(made, winner);
   assert.ok(reference !== undefined && held, JSON.stringify(keptFor(made)));
   assert.equal(made.records("connect.operator-clients").length, 1);
+  assert.deepEqual(
+    [...made.secrets.values()].toSorted(),
+    [other, winner].toSorted()
+  );
+  assert.equal(made.records("connect.key-bindings").length, 2);
+};
+
+test("a save that read the app before another save was written wins, and the other's secret stays", async () => {
+  // A reads the app, B saves whole, then A writes: A's app wins.
+  oneAppBothKept(await twoSaves(stateGet.id), "forge-first", "forge-second");
 });
 
-test("a save whose app another save overwrote removes its own secret, and only it", async () => {
-  // A writes, B saves whole, then A reads the app back: B's won, so A's own secret goes.
-  const made = await twoSaves(stateSet.id);
-  const { held, reference } = appSecretOf(made, "forge-second");
-  assert.ok(reference !== undefined && held, JSON.stringify(keptFor(made)));
-  assert.deepEqual(keptFor(made), {
-    apps: 1,
-    bindings: 1,
-    secrets: [reference],
-  });
+test("a save whose app another save overwrote loses, and its own secret stays", async () => {
+  // A writes, B saves whole, then A goes on: B's app wins.
+  oneAppBothKept(await twoSaves(stateSet.id), "forge-second", "forge-first");
 });
 
 test("an app record that does not decode, or reads back empty, never lets a secret go", async () => {

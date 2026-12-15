@@ -37,13 +37,11 @@ import type { KeyField, Service } from "./contracts.ts";
 import { classOf, groupsIn } from "./discovered-bounds.ts";
 import { whyNotInputs } from "./inputs.ts";
 import { whyNotKept } from "./kept-declared.ts";
-import { keptIn, keptName, removeKept } from "./kept-client-secrets.ts";
+import { keptName } from "./kept-client-secrets.ts";
 import { bindClientSecret } from "./key-bindings-store.ts";
 import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
-import type { OperatorClient } from "./oauth.ts";
 import { Operator } from "./operator.ts";
-import type { Read } from "./records.ts";
 import { whyNotHeaderLists } from "./request-headers.ts";
 import { SelfFetch } from "./self-fetch.ts";
 import {
@@ -796,9 +794,7 @@ const appAt = Effect.fnUntraced(function* appAt(input: {
 const commitApp = Effect.fnUntraced(function* commitApp(
   app: Effect.Success<ReturnType<typeof appAt>>,
   clientId: string,
-  clientSecret: string | undefined,
-  /** Told just before the app record is sent, once nothing can refuse it any more. */
-  sending: Effect.Effect<void> = Effect.void
+  clientSecret: string | undefined
 ) {
   const { service, suite } = app;
   if (clientSecret !== undefined) {
@@ -822,7 +818,6 @@ const commitApp = Effect.fnUntraced(function* commitApp(
     }
   }
   // Accounts signed in with the app used before keep it until they sign in again.
-  yield* sending;
   yield* operatorClients.set(suite, {
     client_id: clientId,
     ...(clientSecret === undefined ? {} : { client_secret: clientSecret }),
@@ -867,83 +862,56 @@ const setAnswer = Effect.fnUntraced(function* setAnswer(
   return answer;
 });
 
-/**
- * After this call's app record was written: the secret the app before it named goes, when that
- * record was read and decoded and named one connect kept; and when a decoded read shows another
- * save's record written after this one, this call's own secret goes, the loser of the two. A read
- * that fails or does not decode removes nothing.
- */
-const retireAfterCommit = Effect.fnUntraced(function* retireAfterCommit(
-  suite: string,
-  reference: string,
-  before: Read<typeof OperatorClient.Type>
-) {
-  const displaced =
-    before._tag === "present" ? keptIn(before.value.client_secret) : undefined;
-  if (displaced !== undefined && `secret://${displaced}` !== reference) {
-    yield* removeKept(displaced);
-  }
-  const now = yield* operatorClients.read(suite);
-  const own = keptIn(reference);
-  if (
-    now._tag === "present" &&
-    now.value.client_secret !== reference &&
-    own !== undefined
-  ) {
-    yield* removeKept(own);
-  }
-});
-
 const NOT_KEPT = "The client secret could not be kept. Try again in a moment.";
+
+/** How many fresh names a save tries before it gives up: a taken name is never reused. */
+const NAME_TRIES = 3;
+
+/**
+ * Stores the pasted secret under a fresh name and binds it to the app and where it signs in: the
+ * name, or none when every try found its name taken or the store refused. Nothing that was there
+ * is touched, and nothing this makes is ever removed.
+ */
+const storeFresh = Effect.fnUntraced(function* storeFresh(
+  app: Effect.Success<ReturnType<typeof appAt>>,
+  secret: string
+) {
+  const store = yield* TokenStore;
+  for (let attempt = 0; attempt < NAME_TRIES; attempt += 1) {
+    const name = keptName(app.suite);
+    // Written only where nothing is stored: a name someone else holds is left as it is.
+    const written = yield* store
+      .write(name, Redacted.make(secret), Option.none())
+      .pipe(Effect.orElseSucceed(() => false));
+    // Bound to this app and where it signs in before any app names it: no other app, address or
+    // key ever reads it. A binding already there is somebody else's.
+    if (
+      written &&
+      (yield* bindClientSecret(name, app.suite, signsInAt(app.service.auth)))
+    ) {
+      return Option.some(name);
+    }
+  }
+  return Option.none<string>();
+});
 
 export const keepClientSecretLive = implement(keepClientSecretFn, (input) =>
   Effect.gen(function* keepClientSecretHandler() {
     const log = yield* EvlogLogger;
     const app = yield* appAt(input);
     log.set({ connect: { suite: app.suite } });
-    const name = keptName(app.suite);
-    const reference = `secret://${name}`;
-    // The app this one replaces, read before anything is written: its secret is retired only
-    // when this read decoded it.
-    const before = yield* operatorClients.read(app.suite);
-    // Bound to this app and where it signs in before it holds anything: no other app, address or
-    // key ever reads it. A name already taken is somebody else's, and nothing is made.
-    if (
-      !(yield* bindClientSecret(name, app.suite, signsInAt(app.service.auth)))
-    ) {
+    const name = yield* storeFresh(app, input.secret);
+    if (Option.isNone(name)) {
       return yield* new ServiceRejected({ reason: NOT_KEPT });
     }
-    const sent = { yes: false };
-    yield* Effect.gen(function* storeAndCommit() {
-      const written = yield* (yield* TokenStore)
-        .write(name, Redacted.make(input.secret), Option.none())
-        .pipe(Effect.orElseSucceed(() => false));
-      if (!written) {
-        return yield* new ServiceRejected({ reason: NOT_KEPT });
-      }
-      // The commit point: one write of the app record naming it.
-      yield* commitApp(
-        app,
-        input.client_id,
-        reference,
-        Effect.sync(() => {
-          sent.yes = true;
-        })
-      );
-    }).pipe(
-      // Before the commit point the app set before stays as it was. What this call made goes
-      // only while no record naming it was ever sent; once one was, it may land late, so the
-      // secret stays, unreferenced at worst.
-      Effect.onError(() =>
-        sent.yes
-          ? Effect.logWarning(
-              "a client secret was kept; its app may not name it"
-            )
-          : removeKept(name)
+    // The commit point: one write of the app record naming it. Connect deletes nothing here: a
+    // secret this save or another displaced or left half made stays in the store, unreferenced,
+    // until it is removed there.
+    yield* commitApp(app, input.client_id, `secret://${name.value}`).pipe(
+      Effect.catchDefect(() =>
+        Effect.fail(new ServiceRejected({ reason: NOT_KEPT }))
       )
     );
-    // Past it nothing takes the new secret back.
-    yield* retireAfterCommit(app.suite, reference, before);
     return yield* answerFor(app.suite).pipe(
       Effect.catchCause(() =>
         Effect.logWarning("the app was set; its state could not be read").pipe(

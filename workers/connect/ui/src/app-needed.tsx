@@ -38,6 +38,9 @@ const whyNotApp = (clientId: string, site: string | undefined) => {
 /** How long a pasted secret may sit in its field with nothing typed before it is blanked. */
 export const IDLE_BLANK_MS = 120_000;
 
+/** What a save says when the page blanked a pasted secret that was never sent. */
+const CLEARED = "The secret was cleared for safety. Paste it again.";
+
 /** What the secret field holds, read once: the field is blank when this returns. */
 const takeSecret = (field: HTMLInputElement | null) => {
   if (field === null) {
@@ -65,6 +68,9 @@ const AppForm = ({
   const [site, setSite] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const secretField = useRef<HTMLInputElement>(null);
+  // Whether the page blanked what was pasted without sending it, since it was last typed in: only
+  // that, never the value. A save then asks for it again rather than set the app without it.
+  const cleared = useRef(false);
   const id = useId();
   // What was pasted and never sent is blanked when the tab is hidden or shown again (any change of
   // its visibility, so a tab switched away from never comes back holding it), after a while with
@@ -73,9 +79,12 @@ const AppForm = ({
     const field = secretField.current;
     let idle: ReturnType<typeof setTimeout> | undefined;
     const blank = () => {
-      takeSecret(field);
+      if (takeSecret(field) !== "") {
+        cleared.current = true;
+      }
     };
     const typed = () => {
+      cleared.current = false;
       clearTimeout(idle);
       idle = setTimeout(blank, idleMs);
     };
@@ -91,14 +100,21 @@ const AppForm = ({
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const secret = takeSecret(secretField.current);
+    if (secret === "" && cleared.current) {
+      setProblem(CLEARED);
+      return;
+    }
     const given = needs.site === undefined ? undefined : site.trim();
     const why = whyNotApp(clientId.trim(), given);
     if (why !== null) {
+      // Blanked unsent: the next save asks for it again.
+      cleared.current = secret !== "";
       setProblem(
         secret === "" ? why : `${why} Then paste the client secret again.`
       );
       return;
     }
+    cleared.current = false;
     setProblem(null);
     const app: Mutable<AppInput> = { clientId: clientId.trim() };
     if (secret !== "") {

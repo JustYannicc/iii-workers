@@ -270,3 +270,54 @@ test("a pasted secret left with nothing typed is blanked after a while", async (
   });
   assert.ok(nowhereInTheDom(MARKER));
 });
+
+test("a save after the page blanked an unsent secret asks for it again and sends nothing", () => {
+  const { container, field, saved, submit } = render(needing);
+  const secret = field("Client secret");
+  act(() => {
+    type(field("Client ID"), "zd-app");
+    type(secret, MARKER);
+  });
+  hideTab();
+
+  submit();
+
+  assert.deepEqual(saved, []);
+  assert.equal(
+    container.querySelector("[role=alert]")?.textContent,
+    "The secret was cleared for safety. Paste it again."
+  );
+  // Pasted again, it saves.
+  act(() => {
+    type(secret, MARKER);
+  });
+  submit();
+  assert.deepEqual(saved, [{ clientId: "zd-app", secret: MARKER }]);
+});
+
+test("a save refused on the page blanks the secret, and the next save asks for it again", () => {
+  const { container, field, saved, submit } = render(needing);
+  act(() => {
+    type(field("Client secret"), MARKER);
+  });
+  submit();
+  act(() => {
+    type(field("Client ID"), "zd-app");
+  });
+  submit();
+  assert.deepEqual(saved, []);
+  assert.equal(
+    container.querySelector("[role=alert]")?.textContent,
+    "The secret was cleared for safety. Paste it again."
+  );
+});
+
+test("an app saved without a secret, the field never typed in, is sent as it is", () => {
+  const { field, saved, submit } = render(needing);
+  act(() => {
+    type(field("Client ID"), "zd-app");
+  });
+  hideTab();
+  submit();
+  assert.deepEqual(saved, [{ clientId: "zd-app" }]);
+});
