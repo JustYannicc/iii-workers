@@ -176,6 +176,30 @@ export const addWorkers = async (
   const inputs = workers.map((worker) =>
     isContainer(worker) ? worker : JSON.stringify(worker)
   );
+  // On a cold start compose::status can answer before the daemon has
+  // registered the mutation and its progress reader. Probe registration
+  // only. Never retry the mutation after an ambiguous result.
+  const registered = () => {
+    try {
+      return ["compose::add", "compose::operation"].every(
+        (id) =>
+          callJson(url, "engine::functions::info", [`function_id=${id}`])
+            .function_id === id
+      );
+    } catch {
+      return false;
+    }
+  };
+  const ready = await poll(
+    () => (registered() ? true : undefined),
+    250,
+    Date.now() + 15_000
+  );
+  if (!ready) {
+    throw new Error(
+      "Compose did not register compose::add and compose::operation within 15 seconds."
+    );
+  }
   const operation = text(
     callJson(url, "compose::add", [`workers=[${inputs.join(",")}]`])
       .operation_id
