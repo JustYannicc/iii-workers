@@ -14,6 +14,7 @@ export const CREDENTIAL_WORDS = [
   "accesskey",
   "apikey",
   "authkey",
+  "authorization",
   "bearer",
   "cookie",
   "credential",
