@@ -15,6 +15,7 @@ import { afterAll, test } from "vitest";
 
 import {
   canSignIn,
+  forHost,
   json,
   listAccounts,
   register,
@@ -87,6 +88,25 @@ interface Route {
   proves: boolean;
   http: boolean;
   verified: number;
+  listening?: { socks: boolean; http: boolean | null };
+  omitListening?: boolean;
+  expectedBy?: "list" | "tailnet" | null;
+  omitExpectedBy?: boolean;
+  socksProxy?: string;
+  httpProxy?: string;
+}
+
+interface StatusAnswer {
+  http_proxy?: string;
+  listening?: { http: boolean | null; socks: boolean };
+  proxy: string;
+  up: boolean;
+}
+
+interface VerifyAnswer {
+  expected_by?: "list" | "tailnet" | null;
+  ok: boolean;
+  reason?: string;
 }
 
 const tailscale = (route: Route) =>
@@ -96,16 +116,39 @@ const tailscale = (route: Route) =>
         if (!route.up) {
           return { reason: "its exit node is offline", up: false };
         }
-        const socks = { proxy: "socks5h://127.0.0.1:1055", up: true };
-        return route.http ? { ...socks, http_proxy: proxy.url } : socks;
+        const status: StatusAnswer = {
+          proxy: route.socksProxy ?? "socks5h://127.0.0.1:1055",
+          up: true,
+        };
+        if (route.http) {
+          status.http_proxy = route.httpProxy ?? proxy.url;
+        }
+        if (route.omitListening !== true) {
+          status.listening = route.listening ?? {
+            http: route.http,
+            socks: true,
+          };
+        }
+        return status;
       })
     ),
     implement(egressVerify, () =>
       Effect.sync(() => {
         route.verified += 1;
-        return route.proves
-          ? { ok: true }
-          : { ok: false, reason: "traffic left at another address" };
+        const verified: VerifyAnswer = { ok: route.proves };
+        if (route.omitExpectedBy !== true) {
+          if (route.expectedBy !== undefined) {
+            verified.expected_by = route.expectedBy;
+          } else if (route.proves) {
+            verified.expected_by = "list";
+          } else {
+            verified.expected_by = null;
+          }
+        }
+        if (!route.proves) {
+          verified.reason = "traffic left at another address";
+        }
+        return verified;
       })
     )
   );
@@ -113,6 +156,24 @@ const tailscale = (route: Route) =>
 /** A harness whose routes setting is `routes`, with the tailscale worker answering as `route`. */
 const onRoute = (routes: Settings["routes"], route: Route) =>
   harness({ functions: tailscale(route), settings: { routes } });
+
+/** A browser call from outside an invocation, with the registered site's secrets. */
+const browserWithRoute = (
+  routes: Settings["routes"],
+  route: Route,
+  vault: Map<string, string>
+) =>
+  harness({
+    caller: "browser",
+    functions: tailscale(route),
+    settings: { routes },
+    vault,
+  });
+
+const askBrowser = async (h: ReturnType<typeof harness>, host: string) =>
+  await Effect.runPromise(
+    Effect.result(call(forHost, { host })).pipe(Effect.provide(h.worker))
+  );
 
 const as = { account: "personal", site: "stand-in" };
 
@@ -219,7 +280,7 @@ for (const [what, route, says] of [
   [
     "cannot prove where it leaves",
     { http: true, proves: false, up: true, verified: 0 },
-    /egress route home-c.*traffic left at another address/u,
+    /egress route home-c.*exit address is not proven/u,
   ],
 ] as const) {
   test(`a route that ${what} is a refusal naming it: no tab, nothing sent, never the engine's network`, async () => {
@@ -290,7 +351,10 @@ test("a route with no HTTP proxy refuses a request, naming the route", async () 
   assert.ok(
     called._tag === "Failure" && called.failure._tag === "RouteUnavailable"
   );
-  assert.match(called.failure.message, /egress route home-d.*no HTTP proxy/u);
+  assert.match(
+    called.failure.message,
+    /egress route home-d.*HTTP gate is not held by the tailscale worker/u
+  );
   assert.equal(site.requests.length - sent, 0, "nothing reached the site");
 });
 
@@ -346,4 +410,421 @@ test("a route set to go direct while down sends straight from the engine, and sa
     h.events.some((e) => JSON.stringify(e).includes('"went":"direct"')),
     "the call's event says it went direct"
   );
+});
+
+test("a host without a matching site route uses the engine", async () => {
+  const owner = harness();
+  const registered = await owner.run(
+    call(register, describeStandIn("https://shop.example.com:8443"))
+  );
+  assert.ok(registered._tag === "Success", JSON.stringify(registered));
+  const browser = harness({ caller: "browser", vault: owner.vault });
+
+  const registeredHost = await askBrowser(browser, "shop.example.com");
+  const unknownHost = await askBrowser(browser, "unregistered.example.com");
+  assert.ok(registeredHost._tag === "Success", JSON.stringify(registeredHost));
+  assert.ok(unknownHost._tag === "Success", JSON.stringify(unknownHost));
+  assert.deepEqual(registeredHost.success, { via: "engine" });
+  assert.deepEqual(unknownHost.success, { via: "engine" });
+});
+
+test("the browser's host answer uses a proven site route and ignores account routes", async () => {
+  const route = {
+    expectedBy: "tailnet" as const,
+    http: true,
+    proves: true,
+    up: true,
+    verified: 0,
+  };
+  const routes: Settings["routes"] = {
+    "stand-in": { egress: "host-route", runs_on: "engine" },
+  };
+  const owner = onRoute(routes, route);
+  const registered = await owner.run(
+    call(register, describeStandIn("https://shop.example.com:8443"))
+  );
+  assert.ok(registered._tag === "Success", JSON.stringify(registered));
+
+  const browser = browserWithRoute(routes, route, owner.vault);
+  const answer = await askBrowser(browser, "shop.example.com");
+  assert.ok(answer._tag === "Success", JSON.stringify(answer));
+  assert.deepEqual(answer.success, {
+    proxy: "socks5://127.0.0.1:1055",
+    route: "host-route",
+    via: "route",
+  });
+  assert.equal(route.verified, 1);
+
+  const accountRoute = { http: true, proves: true, up: false, verified: 0 };
+  const accountRoutes: Settings["routes"] = {
+    "stand-in/personal": { egress: "account-only", runs_on: "engine" },
+  };
+  const accountOwner = onRoute(accountRoutes, accountRoute);
+  const accountSite = await accountOwner.run(
+    call(register, describeStandIn("https://account.example.com"))
+  );
+  assert.ok(accountSite._tag === "Success", JSON.stringify(accountSite));
+  const accountBrowser = browserWithRoute(
+    accountRoutes,
+    accountRoute,
+    accountOwner.vault
+  );
+  const ignored = await askBrowser(accountBrowser, "account.example.com");
+  assert.ok(ignored._tag === "Success", JSON.stringify(ignored));
+  assert.deepEqual(ignored.success, { via: "engine" });
+  assert.equal(accountRoute.verified, 0);
+});
+
+test("a host route that is down is refused, or goes direct when the site says so", async () => {
+  const downRoute = { http: true, proves: true, up: false, verified: 0 };
+  const downSettings: Settings["routes"] = {
+    "stand-in": { egress: "host-down", runs_on: "engine" },
+  };
+  const downOwner = onRoute(downSettings, downRoute);
+  const downSite = await downOwner.run(
+    call(register, describeStandIn("https://down.example.com"))
+  );
+  assert.ok(downSite._tag === "Success", JSON.stringify(downSite));
+  const downBrowser = browserWithRoute(
+    downSettings,
+    downRoute,
+    downOwner.vault
+  );
+  const refused = await askBrowser(downBrowser, "down.example.com");
+  assert.ok(refused._tag === "Success", JSON.stringify(refused));
+  assert.deepEqual(refused.success, {
+    reason: "its exit node is offline",
+    route: "host-down",
+    via: "refused",
+  });
+
+  const directRoute = { http: true, proves: true, up: false, verified: 0 };
+  const directSettings: Settings["routes"] = {
+    "stand-in": {
+      egress: "host-direct",
+      on_down: "direct",
+      runs_on: "engine",
+    },
+  };
+  const directOwner = onRoute(directSettings, directRoute);
+  const directSite = await directOwner.run(
+    call(register, describeStandIn("https://direct.example.com"))
+  );
+  assert.ok(directSite._tag === "Success", JSON.stringify(directSite));
+  const directBrowser = browserWithRoute(
+    directSettings,
+    directRoute,
+    directOwner.vault
+  );
+  const answer = await askBrowser(directBrowser, "direct.example.com");
+  assert.ok(answer._tag === "Success", JSON.stringify(answer));
+  assert.deepEqual(answer.success, { via: "engine" });
+  assert.ok(
+    directBrowser.events.some((event) =>
+      JSON.stringify(event).includes('"went":"direct"')
+    )
+  );
+});
+
+test("sites sharing a host with different route entries are refused", async () => {
+  const routes: Settings["routes"] = {
+    "stand-in": { egress: "first-route", runs_on: "engine" },
+    "stand-in-shop": { egress: "second-route", runs_on: "engine" },
+  };
+  const route = { http: true, proves: true, up: true, verified: 0 };
+  const h = onRoute(routes, route);
+  const sameOrigin = "https://shared.example.com";
+  const second = { ...describeStandIn(sameOrigin), id: "stand-in-shop" };
+  const registered = await h.run(
+    Effect.gen(function* registerBoth() {
+      yield* call(register, describeStandIn(sameOrigin));
+      yield* call(register, second);
+    })
+  );
+  assert.ok(registered._tag === "Success", JSON.stringify(registered));
+
+  const browser = browserWithRoute(routes, route, h.vault);
+  const answer = await askBrowser(browser, "shared.example.com");
+  assert.ok(answer._tag === "Success", JSON.stringify(answer));
+  assert.deepEqual(answer.success, {
+    reason: "sites on shared.example.com are set to different routes",
+    route: "conflict",
+    via: "refused",
+  });
+});
+
+test("the host answer refuses callers other than browser, including an unnamed caller", async () => {
+  const named = await Effect.runPromise(
+    Effect.result(call(forHost, { host: "shop.example.com" })).pipe(
+      Effect.provide(harness({ caller: "x" }).worker)
+    )
+  );
+  const unnamed = await Effect.runPromise(
+    Effect.result(call(forHost, { host: "shop.example.com" })).pipe(
+      Effect.provide(harness().worker)
+    )
+  );
+  assert.ok(named._tag === "Failure", JSON.stringify(named));
+  assert.equal(named.failure._tag, "NotAllowed");
+  assert.ok(unnamed._tag === "Failure", JSON.stringify(unnamed));
+  assert.equal(unnamed.failure._tag, "NotAllowed");
+});
+
+test("a proof without an approved expected_by does not establish the exit address", async () => {
+  const routes: Settings["routes"] = {
+    "stand-in": { egress: "unlisted-proof", runs_on: "engine" },
+  };
+  const route = {
+    expectedBy: null,
+    http: true,
+    proves: true,
+    up: true,
+    verified: 0,
+  };
+  const owner = onRoute(routes, route);
+  const registered = await owner.run(
+    call(register, describeStandIn("https://unlisted.example.com"))
+  );
+  assert.ok(registered._tag === "Success", JSON.stringify(registered));
+  const browser = browserWithRoute(routes, route, owner.vault);
+  const answer = await askBrowser(browser, "unlisted.example.com");
+  assert.ok(answer._tag === "Success", JSON.stringify(answer));
+  assert.equal(answer.success.via, "refused");
+  if (answer.success.via === "refused") {
+    assert.match(answer.success.reason, /exit address is not proven/u);
+    assert.equal(answer.success.route, "unlisted-proof");
+  }
+});
+
+test("a failed verification does not prove the exit address even when expected_by is listed", async () => {
+  const routes: Settings["routes"] = {
+    "stand-in": { egress: "failed-proof", runs_on: "engine" },
+  };
+  const route = {
+    expectedBy: "list" as const,
+    http: true,
+    proves: false,
+    up: true,
+    verified: 0,
+  };
+  const owner = onRoute(routes, route);
+  const registered = await owner.run(
+    call(register, describeStandIn("https://failed-proof.example.com"))
+  );
+  assert.ok(registered._tag === "Success", JSON.stringify(registered));
+  const browser = browserWithRoute(routes, route, owner.vault);
+  const answer = await askBrowser(browser, "failed-proof.example.com");
+  assert.ok(answer._tag === "Success", JSON.stringify(answer));
+  assert.deepEqual(answer.success, {
+    reason: "the route's exit address is not proven",
+    route: "failed-proof",
+    via: "refused",
+  });
+});
+
+test("a route without the new status and proof fields fails closed", async () => {
+  const h = onRoute(
+    { "stand-in": { egress: "older-worker", runs_on: "engine" } },
+    {
+      http: true,
+      omitExpectedBy: true,
+      omitListening: true,
+      proves: true,
+      up: true,
+      verified: 0,
+    }
+  );
+  const sent = site.requests.length;
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* call(register, describeStandIn(site.origin));
+      const ready = yield* call(canSignIn, as);
+      const request = yield* Effect.result(
+        call(json, {
+          guest: true,
+          method: "GET",
+          path: "/api/cart",
+          site: "stand-in",
+        })
+      );
+      return { ready, request };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.ready.why, "route_unavailable");
+  assert.match(
+    result.success.ready.reason ?? "",
+    /SOCKS gate is not held by the tailscale worker/u
+  );
+  assert.ok(
+    result.success.request._tag === "Failure" &&
+      result.success.request.failure._tag === "RouteUnavailable"
+  );
+  assert.match(
+    result.success.request._tag === "Failure"
+      ? result.success.request.failure.reason
+      : "",
+    /exit address is not proven/u
+  );
+  assert.equal(h.browser.opened.count, 0);
+  assert.equal(site.requests.length, sent);
+});
+
+test("a missing SOCKS gate refuses tabs", async () => {
+  const route = {
+    http: true,
+    listening: { http: true, socks: false },
+    proves: true,
+    up: true,
+    verified: 0,
+  };
+  const h = onRoute(
+    { "stand-in": { egress: "no-socks", runs_on: "engine" } },
+    route
+  );
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* call(register, describeStandIn(site.origin));
+      const ready = yield* call(canSignIn, as);
+      const started = yield* Effect.result(call(signIn, as));
+      return { ready, started };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.ok(
+    result.success.started._tag === "Failure" &&
+      result.success.started.failure._tag === "RouteUnavailable"
+  );
+  assert.match(
+    result.success.ready.reason ?? "",
+    /SOCKS gate is not held by the tailscale worker/u
+  );
+  assert.match(
+    result.success.started._tag === "Failure"
+      ? result.success.started.failure.reason
+      : "",
+    /SOCKS gate is not held by the tailscale worker/u
+  );
+  assert.equal(result.success.ready.why, "route_unavailable");
+  assert.equal(h.browser.opened.count, 0);
+});
+
+for (const [label, listening] of [
+  ["false", false],
+  ["null", null],
+] as const) {
+  test(`the HTTP gate set to ${label} refuses requests without blocking tabs`, async () => {
+    const route = {
+      http: true,
+      listening: { http: listening, socks: true },
+      proves: true,
+      up: true,
+      verified: 0,
+    };
+    const h = onRoute(
+      { "stand-in": { egress: `no-http-${label}`, runs_on: "engine" } },
+      route
+    );
+    signsIn(h);
+    const through = proxy.seen.length;
+    const result = await h.run(
+      Effect.gen(function* flow() {
+        yield* call(register, describeStandIn(site.origin));
+        const ready = yield* call(canSignIn, as);
+        const started = yield* Effect.result(call(signIn, as));
+        const request = yield* Effect.result(
+          call(json, {
+            guest: true,
+            method: "GET",
+            path: "/api/cart",
+            site: "stand-in",
+          })
+        );
+        return { ready, request, started };
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.deepEqual(result.success.ready, { ready: true });
+    assert.equal(result.success.started._tag, "Success");
+    assert.deepEqual(h.browser.proxies, ["socks5://127.0.0.1:1055"]);
+    assert.ok(
+      result.success.request._tag === "Failure" &&
+        result.success.request.failure._tag === "RouteUnavailable"
+    );
+    assert.match(
+      result.success.request._tag === "Failure"
+        ? result.success.request.failure.reason
+        : "",
+      /HTTP gate is not held by the tailscale worker/u
+    );
+    assert.equal(proxy.seen.length, through);
+  });
+}
+
+test("SOCKS and HTTP proxies outside loopback are refused", async () => {
+  const socksRoutes: Settings["routes"] = {
+    "stand-in": { egress: "remote-socks", runs_on: "engine" },
+  };
+  const socksRoute = {
+    http: true,
+    proves: true,
+    socksProxy: "socks5h://proxy.example.com:1055",
+    up: true,
+    verified: 0,
+  };
+  const socksOwner = onRoute(socksRoutes, socksRoute);
+  const socksSite = await socksOwner.run(
+    call(register, describeStandIn("https://remote-socks.example.com"))
+  );
+  assert.ok(socksSite._tag === "Success", JSON.stringify(socksSite));
+  const socksBrowser = browserWithRoute(
+    socksRoutes,
+    socksRoute,
+    socksOwner.vault
+  );
+  const socksAnswer = await askBrowser(
+    socksBrowser,
+    "remote-socks.example.com"
+  );
+  assert.ok(socksAnswer._tag === "Success", JSON.stringify(socksAnswer));
+  assert.equal(socksAnswer.success.via, "refused");
+  if (socksAnswer.success.via === "refused") {
+    assert.match(socksAnswer.success.reason, /SOCKS proxy is not on loopback/u);
+  }
+
+  const http = onRoute(
+    { "stand-in": { egress: "remote-http", runs_on: "engine" } },
+    {
+      http: true,
+      httpProxy: "http://proxy.example.com:8080",
+      proves: true,
+      up: true,
+      verified: 0,
+    }
+  );
+  const httpSite = await http.run(
+    call(register, describeStandIn("https://remote-http.example.com"))
+  );
+  assert.ok(httpSite._tag === "Success", JSON.stringify(httpSite));
+  const request = await http.run(
+    Effect.result(
+      call(json, {
+        guest: true,
+        method: "GET",
+        path: "/api/cart",
+        site: "stand-in",
+      })
+    )
+  );
+  assert.ok(request._tag === "Success", JSON.stringify(request));
+  assert.ok(
+    request.success._tag === "Failure" &&
+      request.success.failure._tag === "RouteUnavailable"
+  );
+  if (request.success._tag === "Failure") {
+    assert.match(
+      request.success.failure.reason,
+      /HTTP proxy is not on loopback/u
+    );
+  }
 });

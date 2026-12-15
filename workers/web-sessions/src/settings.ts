@@ -6,14 +6,14 @@ const Route = Schema.Struct({
   egress: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
       description:
-        "A named egress route of iii's tailscale worker (home, say): the account's tabs and requests leave through its exit node, only while the route is up and has proved where it leaves, and are refused, naming the route, while it is not. The browser takes the route's proxy only when its operator listed it in allowed_proxies",
+        "A named egress route of iii's tailscale worker (home, say): tabs need its held SOCKS gate and loopback proxy; requests and files need its held HTTP gate and loopback proxy. Both need a proof whose expected_by is list or tailnet. Otherwise the route is refused, naming it, unless on_down is direct. The browser takes the route's proxy only when its operator listed it in allowed_proxies",
     })
   ),
   on_down: Schema.optionalKey(
     Schema.Literals(["fail", "direct"]).annotate({
       title: "When the route is unavailable",
       description:
-        "When the route is down or unverified, fail (the default) blocks all tabs and requests while direct sends them from the engine.",
+        "When the route is unavailable or its needed gate is not held, fail (the default) blocks tabs and requests while direct sends them from the engine.",
     })
   ),
   runs_on: Schema.Literals(["engine", "device", "hosted"]).annotate({

@@ -218,3 +218,29 @@ export const download = defineFunction({
     status: Schema.Int,
   }),
 });
+
+export const forHost = defineFunction({
+  description:
+    "Answers iii's browser filtering proxy before it dials a new host: whether the host uses the engine or a named egress route. It matches registered site origins to site-level routes, and returns a route only while the tailscale worker holds its SOCKS gate and proves the exit address. Only the browser worker may call it.",
+  error: NotAllowed,
+  id: "web-sessions::routes::for-host",
+  input: Schema.Struct({
+    host: Schema.NonEmptyString.annotate({
+      description: "The host iii's browser filtering proxy is about to dial",
+    }),
+  }),
+  output: Schema.Union([
+    Schema.Struct({ via: Schema.Literal("engine") }),
+    Schema.Struct({
+      proxy: Schema.String,
+      route: Schema.String,
+      via: Schema.Literal("route"),
+    }),
+    Schema.Struct({
+      reason: Schema.String,
+      route: Schema.String,
+      via: Schema.Literal("refused"),
+    }),
+  ]),
+  readOnly: true,
+});

@@ -7,6 +7,7 @@ import { BrowserFailed } from "./browser.ts";
 import { NotAllowed, SiteUnavailable, UnknownSite } from "./contracts.ts";
 import type { NeedsPerson, Site, Why } from "./contracts.ts";
 import { leaveFor } from "./egress.ts";
+import type { RouteUse } from "./egress.ts";
 import { authorise } from "./owners.ts";
 import { findAccount, findSite, listAccounts, saveAccount } from "./records.ts";
 import type { Account } from "./records.ts";
@@ -75,8 +76,12 @@ export const usable = (site: Site, rec: Account) =>
  * so a setting changed during a call still holds. A site or a call no longer chooses a route
  * (`require_egress` is accepted and ignored): where traffic leaves is the person's setting.
  */
-export const routeOf = (site: Site, account: string, s: Settings) =>
-  leaveFor(site, account, s);
+export const routeOf = (
+  site: Site,
+  account: string,
+  s: Settings,
+  use?: RouteUse
+) => leaveFor(site, account, s, use);
 
 export const now = Clock.currentTimeMillis.pipe(
   Effect.map((ms) => new Date(ms).toISOString())

@@ -16,6 +16,7 @@ import { stockBrowser } from "./browser-stock.ts";
 import { downloadLive, jsonLive } from "./calls.ts";
 import { connectSessions } from "./connect-store.ts";
 import { discoverLive, discoveriesLive } from "./discovery.ts";
+import { forHostLive } from "./egress.ts";
 import { registerLive, runLive } from "./functions.ts";
 import { movedToConnect } from "./move-sessions.ts";
 import { pace } from "./pace.ts";
@@ -45,7 +46,8 @@ runMain(
       forgetLive,
       changedLive,
       discoverLive,
-      discoveriesLive
+      discoveriesLive,
+      forHostLive
     ),
     keepAlive.layer,
     movedToConnect

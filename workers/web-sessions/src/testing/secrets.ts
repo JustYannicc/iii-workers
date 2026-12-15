@@ -55,6 +55,14 @@ export const fakeSecrets =
           deleted: vault.delete(String(field(payload, "name"))),
         });
       }
+      case "secrets::list": {
+        return Effect.succeed({
+          secrets: [...vault.keys()].map((name) => ({
+            consumers: [],
+            name,
+          })),
+        });
+      }
       default: {
         return proceed;
       }

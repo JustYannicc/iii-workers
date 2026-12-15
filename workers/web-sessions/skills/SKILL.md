@@ -19,7 +19,7 @@ Agents call none of these functions: agent-guard denies `web-sessions::*`. A sit
 
 ## Boundaries
 
-- Never call `web-sessions::*` yourself: every function is refused to agents, and to any worker that did not register the site.
+- Never call `web-sessions::*` yourself: agent-guard denies these functions. Site functions belong to their registering worker, and `web-sessions::routes::for-host` is only for iii's `browser` worker.
 - web-sessions cannot know a person approved anything: it proves only that the page showed exactly the approved facts in that run. A service worker's spend or send function asks the person first (`requirePersonApproval`, which `pnpm check:worker` holds), takes the approved facts as its arguments, and builds the write with `approvedWrite` (a write through one of the site's endpoints with `approvedJson`); a spend's preview names the total paid, and a send's the recipient or, with no one recipient, what it publishes and who can see it (`published`), because what a preview does not read is not compared. A hold is not an allow. The preview run acts before anyone approves, so nothing before the commit may spend, send, or hold something another person sees: every acting step before it is marked `prepares: true` by the site's author, or the run is refused. The one way a service worker writes it, with the same steps in both functions:
 
   ```ts
@@ -73,6 +73,7 @@ Agents call none of these functions: agent-guard denies `web-sessions::*`. A sit
 - `web-sessions::accounts::forget` — for Connect and service workers: forget an account's saved session.
 - `web-sessions::discover` — for Connect and service workers: open a site for the person in iii's Browser app and record which endpoints its pages call, to write a site's description.
 - `web-sessions::discoveries::get` — for Connect and service workers: the endpoints the last discovery saw, as method, host and path pattern.
+- `web-sessions::routes::for-host` — for iii's browser filtering proxy: before dialing a host, return its site-level route or a refusal.
 - `web-sessions::accounts::on-changed` — event: an account turned connected or needs its person; observe it, never call it.
 
 ## Observing events
