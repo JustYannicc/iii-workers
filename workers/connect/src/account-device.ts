@@ -12,14 +12,10 @@ import {
   publicUrl,
   suiteOf,
 } from "./accounts.ts";
-import {
-  accountDevice,
-  isAmazon,
-  NotOwner,
-  RequestRefused,
-  SignInRequired,
-} from "./contracts.ts";
+import { accountDevice, isAmazon, NotOwner } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { requestRefused, signInRequired } from "./failures.ts";
+import { nameOf, say } from "./said.ts";
 import { ownerOf } from "./service-owners.ts";
 
 export const accountDeviceLive = implement(accountDevice, (input) =>
@@ -38,9 +34,9 @@ export const accountDeviceLive = implement(accountDevice, (input) =>
       return yield* new NotOwner({ service: service.id });
     }
     if (!isAmazon(service)) {
-      return yield* new RequestRefused({
-        reason: `${service.name} does not sign in as an Amazon device, so it has no device`,
-      });
+      return yield* requestRefused(
+        say("account-device.not-amazon", { service: nameOf(service) })
+      );
     }
     const record = yield* findAccount(
       suiteOf(service),
@@ -53,9 +49,9 @@ export const accountDeviceLive = implement(accountDevice, (input) =>
       record.account
     );
     if (Option.isNone(facts)) {
-      return yield* new SignInRequired({
+      return yield* signInRequired({
         account: record.account,
-        reason: "No device registration is saved for it.",
+        reason: say("account-device.none-saved"),
         service: record.service,
         sign_in_url: linkOf(yield* publicUrl, record),
       });

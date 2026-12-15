@@ -141,7 +141,7 @@ const run = async (name: string) => {
   return spans;
 };
 
-test("an expected failure is recorded on every span with its tag and message, without a stack", async () => {
+test("an expected failure is recorded on every span by its tag alone, without its fields or a stack", async () => {
   const spans = await run("Ada");
   const own = spans.find((span) => span.name === "handler's own span");
   assert.ok(own !== undefined);
@@ -151,9 +151,9 @@ test("an expected failure is recorded on every span with its tag and message, wi
   for (const span of failed) {
     for (const exception of span.exceptions) {
       assert.equal(exception.name, "Shy");
-      // No message of its own: its fields say what happened.
-      assert.equal(exception.message, '{"name":"Ada"}');
-      assert.equal(exception.stack, 'Shy: {"name":"Ada"}');
+      // Its fields may hold a person's words or what a service answered: only the tag is kept.
+      assert.equal(exception.message, "Shy");
+      assert.doesNotMatch(String(exception.stack), /Ada/u);
     }
   }
 });
@@ -181,14 +181,14 @@ const recorded = (exit: Exit.Exit<unknown, unknown>) => {
   return failure.value;
 };
 
-test("an expected failure's own message loses this host's paths; a plain string keeps its words", () => {
+test("an expected failure's message is never recorded, a plain string's words neither", () => {
   const lost = recorded(
     Exit.fail(new Lost({ message: `no file at ${process.cwd()}/data/x.json` }))
   );
   assert.equal(lost.name, "Lost");
-  assert.equal(lost.message, "no file at data/x.json");
+  assert.equal(lost.message, "Lost");
   assert.equal(lost.stack, undefined);
   const plain = recorded(Exit.fail("quota spent"));
   assert.equal(plain.name, "Failure");
-  assert.equal(plain.message, "quota spent");
+  assert.equal(plain.message, "Failure");
 });

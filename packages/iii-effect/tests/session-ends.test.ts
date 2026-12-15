@@ -171,7 +171,8 @@ const refusedDelete = (code: string) => async () => {
     (event) => event.action === "iii-effect::session"
   );
   assert.equal(reports.length, 1);
-  assert.match(String(at(reports[0], "error.message")), /not removed/u);
+  // Reported by its kind alone: a failure's message stays out of traces and events.
+  assert.equal(String(at(reports[0], "error.message")), "SessionWriteDropped");
   assert.deepEqual(storedKeys(state), []);
 };
 

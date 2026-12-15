@@ -975,6 +975,12 @@ importers:
         specifier: 3.8.9
         version: 3.8.9
     devDependencies:
+      '@babel/parser':
+        specifier: 8.0.4
+        version: 8.0.4
+      '@babel/types':
+        specifier: 8.0.4
+        version: 8.0.4
       '@iii-dev/console-ui':
         specifier: 0.5.0
         version: 0.5.0(react@19.3.1)

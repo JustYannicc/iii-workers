@@ -226,9 +226,9 @@ The layer's functions fail with its `ServiceFailed`, under the layer's codes and
 
 ## Needs from Connect
 
-1. **The service's reason code on `ServiceRefused`.** The kit's `ServiceRefused` keeps a refusal's words, not the service's own code (Google's `error.errors[].reason`), so this worker sends through `connect::request` itself to tell `quotaExceeded` and `rateLimitExceeded` apart from other refusals. With the code on `ServiceRefused`, it would use the kit's `send`.
+1. **The service's reason code on `ServiceRefused`.** The kit's `ServiceRefused` keeps one code, read where the description says (`errors.at`); the Google suite reads `error.status` (`PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`), not Google's `error.errors[].reason`, so this worker sends through `connect::request` itself to tell `quotaExceeded` and `rateLimitExceeded` apart from other refusals, and a token without a scope (`insufficientPermissions`). With that code on `ServiceRefused`, it would use the kit's `send`.
 2. **A 401 that is not about the sign-in.** Connect reads any 401 as a token gone bad: it renews, gets 401 again, and marks the whole Google account as needing sign-in. YouTube's `youtubeSignupRequired` 401 means the account has no channel, which signing in again cannot fix, so this worker checks for a channel before such requests. Connect telling a refused token apart from a 401 with another reason would make that check unnecessary.
-3. **Scopes that grew.** Connect does not re-check an account when a service asks for more scopes; this worker maps Google's 403 "insufficient authentication scopes" to `sign_in_required` and asks connect for the link itself.
+3. **Scopes that grew.** Connect does not re-check an account when a service asks for more scopes; this worker maps Google's 403 with the reason code `insufficientPermissions` to `sign_in_required` and asks connect for the link itself.
 
 ## Permissions
 

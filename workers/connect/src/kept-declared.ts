@@ -5,13 +5,15 @@ import { Predicate } from "effect";
 import { MOST_KEPT_DEPTH, namesIn } from "./answer-kept.ts";
 import type { Service } from "./contracts.ts";
 import { isCredentialName } from "./credential-text.ts";
+import { say } from "./said.ts";
+import type { Said } from "./said.ts";
 
 /**
  * Why what a discovered service's answers keep cannot be taken: each path once, a path under the
  * service's origin with no query, no deeper than MOST_KEPT_DEPTH, and no field kept that is named
  * like a credential, is the item token's field, or is one the service withholds.
  */
-export const whyNotKept = (api: Service["api"]): string | undefined => {
+export const whyNotKept = (api: Service["api"]): Said | undefined => {
   const { discovered } = api;
   if (discovered === undefined) {
     return undefined;
@@ -30,15 +32,18 @@ export const whyNotKept = (api: Service["api"]): string | undefined => {
   const seen = new Set<string>();
   for (const { keeps, path } of discovered.answers ?? []) {
     if (!path.startsWith("/") || path.startsWith("//") || path.includes("?")) {
-      return `api.discovered.answers names ${path}: a path under api.base_url, with no query`;
+      return say("kept-declared.path");
     }
     if (seen.has(path)) {
-      return `api.discovered.answers names ${path} twice`;
+      return say("kept-declared.twice");
     }
     seen.add(path);
     const { depth, names } = namesIn(keeps);
     if (depth > MOST_KEPT_DEPTH) {
-      return `api.discovered.answers keeps fields of ${path} ${depth} levels deep; at most ${MOST_KEPT_DEPTH}`;
+      return say("kept-declared.too-deep", {
+        count: depth,
+        count2: MOST_KEPT_DEPTH,
+      });
     }
     const credential = names.find((name) => {
       const lower = name.toLowerCase();
@@ -49,7 +54,7 @@ export const whyNotKept = (api: Service["api"]): string | undefined => {
       );
     });
     if (credential !== undefined) {
-      return `api.discovered.answers keeps ${credential} of ${path}: a field named like a credential, or one withheld, is never kept`;
+      return say("kept-declared.credential");
     }
   }
   return undefined;

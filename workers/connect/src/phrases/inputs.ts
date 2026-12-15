@@ -1,0 +1,40 @@
+// What inputs.ts says, by phrase id: connect's own words, rendered by said.ts.
+import type { Phrases } from "../said-spec.ts";
+
+export const inputsPhrases = {
+  "inputs.marker-undeclared": "a marker names an input it does not declare",
+  "inputs.not-that-path": "the input does not go to that path",
+  "inputs.not-where-it-stands":
+    "the input goes only at the places its description names in the body of a request to that path, not where it stands",
+  "inputs.not-base64": "the input is not a file's bytes in base64",
+  "inputs.too-large":
+    "the input holds {{count}} bytes; the most it may hold is {{count2}}",
+  "inputs.refused": "{{service}}: {{reason}}",
+  "inputs.no-such-input": "it declares no such input",
+  "inputs.not-given":
+    "the input is not given for this account: give it on the Accounts page",
+  "inputs.no-longer-alone":
+    "the input is no longer connect's alone: give it again on the Accounts page",
+  "inputs.json-only":
+    "that path hands back a secret connect keeps, so its answer comes back as JSON only",
+  "inputs.api-only": "an input goes only to the service's API",
+  "inputs.capture-not-json":
+    "its answer to that path holds a secret connect keeps, and is not JSON: it is withheld",
+  "inputs.capture-not-text":
+    "its answer to that path holds a field it captures as something other than text, which connect cannot keep: it is withheld",
+  "inputs.fill-not-own-path":
+    "an input's path is not a path under api.base_url without {+name} or {name*}",
+  "inputs.fill-twice": "an input names the same path twice",
+  "inputs.fill-no-place": "an input names no place in a path's body it fills",
+  "inputs.fill-bad-pointer":
+    "an input's pointer is not a JSON pointer into the body, such as /password",
+  "inputs.no-path": "an input names no path it may go to",
+  "inputs.named-twice": "api.inputs names the same input twice",
+  "inputs.name-too-long":
+    "an input would be kept under a secret name longer than the {{count}} characters iii's console takes for some account names: give it, or the service, a shorter name",
+  "inputs.max-bytes-text": "an input is text; max_bytes is for a file",
+  "inputs.bad-capture":
+    "api.captures keeps a field as an input, which must be a declared input, at a path, from a named field",
+  "inputs.written-meanwhile":
+    "the input's place under the new name was written meanwhile",
+} as const satisfies Phrases<"inputs">;

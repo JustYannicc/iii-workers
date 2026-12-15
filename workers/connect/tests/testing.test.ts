@@ -7,8 +7,8 @@ import { test } from "vitest";
 
 import { request, SignInRequired } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
-import { defineService, ServiceRefused } from "../src/kit.ts";
-import { wentTo, withConnect } from "../src/testing.ts";
+import { defineService, googleErrors, ServiceRefused } from "../src/kit.ts";
+import { wentTo, withConnect, refusedWith } from "../src/testing.ts";
 import type { Sent } from "../src/testing.ts";
 
 const notes = defineService({
@@ -17,6 +17,7 @@ const notes = defineService({
     failed: { equals: false, field: "ok" },
   },
   auth: { in: "header", name: "x-api-key", type: "api_key" },
+  errors: { at: "/error", codes: ["note_not_found"] },
   id: "notes",
   name: "Notes",
 });
@@ -45,7 +46,7 @@ test("a description connect would refuse fails the test at once", () => {
           },
         }
       ),
-    /connect would refuse this description: http:\/\/plain\.example\.com is not an HTTPS address/u
+    /connect would refuse this description: an address it names is not an HTTPS address/u
   );
 });
 
@@ -73,9 +74,14 @@ test("a 200 the description calls a failure reaches the function as a refusal", 
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
+  // Its declared code, and connect's words for the status: never the service's own message.
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "note_not_found",
+    status: 400,
+  });
   assert.equal(
     result.failure.message,
-    "Notes answered HTTP 400: note_not_found"
+    "Notes answered HTTP 400 (note_not_found): did not accept the request"
   );
 });
 
@@ -96,7 +102,7 @@ test("connect's own failures can be the answer", async () => {
   );
 });
 
-test("a download the service refuses says why in words, though the answer came as base64", async () => {
+test("a download the service refuses says how by its code, though the answer came as base64, never in its words", async () => {
   const file = defineFunction({
     description: "Reads one file's bytes.",
     error: notes.Failure,
@@ -120,7 +126,8 @@ test("a download the service refuses says why in words, though the answer came a
   assert.ok(
     result._tag === "Success" && result.success instanceof ServiceRefused
   );
-  assert.equal(result.success.reason, "quota exceeded");
+  assert.deepEqual(refusedWith(result.success), { code: "other", status: 403 });
+  assert.doesNotMatch(result.success.message, /quota/u);
 });
 
 const byTitle = defineFunction({
@@ -324,4 +331,151 @@ test("a signed request is held to the origins and headers the description declar
   assert.ok(origin._tag === "Success" && origin.success._tag === "Failure");
   assert.equal(sent.length, 3);
   assert.deepEqual(sent[0]?.sign?.origin, "mcp");
+});
+
+/** A service that puts its code in different places on different routes, some as numbers. */
+const leave = defineService({
+  api: { base_url: "https://api.leave.example.com" },
+  auth: { in: "header", name: "x-api-key", type: "api_key" },
+  errors: {
+    at: ["/response/errors/0/code", "/response/errors/code", "/code"],
+    codes: ["7109", "8008"],
+  },
+  id: "leave",
+  name: "Leave",
+});
+
+const apply = defineFunction({
+  description: "Applies for a leave.",
+  error: leave.Failure,
+  id: "leave::apply",
+  input: Schema.Struct({ path: Schema.String }),
+  output: Schema.Unknown,
+});
+
+const refusedBy = async (body: Schema.Json) => {
+  const { run } = withConnect(
+    serve(implement(apply, ({ path }) => leave.send({ method: "POST", path }))),
+    { body, status: 400 },
+    { service: leave.service }
+  );
+  const result = await run(
+    call(apply, { path: "/v1/leave" }).pipe(Effect.flip)
+  );
+  return result._tag === "Success" ? refusedWith(result.success) : undefined;
+};
+
+test("a numeric code counts as its digits, read at whichever declared place holds one", async () => {
+  assert.deepEqual(
+    await refusedBy({ response: { errors: [{ code: 7109, message: "x" }] } }),
+    { code: "7109", status: 400 }
+  );
+  assert.deepEqual(await refusedBy({ response: { errors: { code: 8008 } } }), {
+    code: "8008",
+    status: 400,
+  });
+  assert.deepEqual(await refusedBy({ code: 9999 }), {
+    code: "other",
+    status: 400,
+  });
+  // A place holding a code the description does not declare is passed over for the next.
+  assert.deepEqual(
+    await refusedBy({ code: 8008, response: { errors: [{ code: 1234 }] } }),
+    { code: "8008", status: 400 }
+  );
+  assert.deepEqual(await refusedBy({ message: "no code here" }), {
+    code: "other",
+    status: 400,
+  });
+});
+
+/** A service on Google's refusals, as `suites.google` gives every Google service. */
+const googly = defineService({
+  api: { base_url: "https://googly.googleapis.example.com" },
+  auth: { in: "header", name: "x-goog-api-key", type: "api_key" },
+  errors: googleErrors,
+  id: "googly",
+  name: "Googly",
+});
+
+const googlyWrite = defineFunction({
+  description: "Writes something at Googly.",
+  error: googly.Failure,
+  id: "googly::write",
+  input: Schema.Struct({ path: Schema.String }),
+  output: Schema.Unknown,
+});
+
+const googleRefused = async (body: Schema.Json) => {
+  const { run } = withConnect(
+    serve(
+      implement(googlyWrite, ({ path }) =>
+        googly.send({ method: "POST", path })
+      )
+    ),
+    { body, status: 403 },
+    { service: googly.service }
+  );
+  const result = await run(
+    call(googlyWrite, { path: "/v1/things" }).pipe(Effect.flip)
+  );
+  return result._tag === "Success" ? refusedWith(result.success) : undefined;
+};
+
+test("Google's reason wins over its status when it is one a worker acts on, and its message is never read", async () => {
+  // A token without the scope, as AIP-193's ErrorInfo says it
+  // (https://docs.cloud.google.com/docs/authentication/troubleshoot-adc).
+  assert.deepEqual(
+    await googleRefused({
+      error: {
+        code: 403,
+        details: [
+          {
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            domain: "googleapis.com",
+            reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+          },
+        ],
+        message: "Request had insufficient authentication scopes.",
+        status: "PERMISSION_DENIED",
+      },
+    }),
+    { code: "ACCESS_TOKEN_SCOPE_INSUFFICIENT", status: 403 }
+  );
+  // A reason no worker acts on, after a detail with none: the status.
+  assert.deepEqual(
+    await googleRefused({
+      error: {
+        code: 403,
+        details: [
+          { "@type": "type.googleapis.com/google.rpc.Help" },
+          {
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            reason: "SERVICE_DISABLED",
+          },
+        ],
+        message: "Googly API has not been used in project 1 before.",
+        status: "PERMISSION_DENIED",
+      },
+    }),
+    { code: "PERMISSION_DENIED", status: 403 }
+  );
+  // An older API's reason, without a status
+  // (https://developers.google.com/youtube/v3/docs/errors).
+  assert.deepEqual(
+    await googleRefused({
+      error: {
+        code: 403,
+        errors: [{ domain: "youtube.quota", reason: "quotaExceeded" }],
+        message: "quota",
+      },
+    }),
+    { code: "quotaExceeded", status: 403 }
+  );
+  assert.deepEqual(
+    await googleRefused({
+      error: { message: "Request had insufficient authentication scopes." },
+    }),
+    { code: "other", status: 403 }
+  );
 });

@@ -1,0 +1,113 @@
+// What services.ts says, by phrase id: connect's own words, rendered by said.ts.
+import type { Phrases } from "../said-spec.ts";
+
+export const servicesPhrases = {
+  "services.bad-name":
+    "name is 1 to 48 letters, digits, spaces and .&'+()-, so connect can say it",
+  "services.bad-suite-name":
+    "suite.name is 1 to 48 letters, digits, spaces and .&'+()-, so connect can say it",
+  "services.identity-path-or-url": "identity needs either path or url",
+  "services.identity-path": "identity.path must be a path under api.base_url",
+  "services.identity-url": "identity.url is not an HTTPS address",
+  "services.basic-no-name":
+    "a key sent as basic auth goes in Authorization; leave name out",
+  "services.key-needs-name":
+    "a key in the {{place}} needs the name it goes under",
+  "services.place.header": "header",
+  "services.place.query": "query",
+  "services.header-cannot-carry":
+    "the header auth.name names cannot carry a key",
+  "services.headers-may-not-set":
+    "api.headers may not set a header that belongs to the request or carries the credential",
+  "services.client-id-header-may-not":
+    "api.client_id_header may not be a header that belongs to the request or carries the credential",
+  "services.client-id-header-oauth":
+    "api.client_id_header is for a service people sign in to with an OAuth app",
+  "services.deliver-secret":
+    "deliver.secret names where connect keeps a sign-in",
+  "services.deliver-account":
+    "deliver.secret with {ACCOUNT} delivers every account; it takes no deliver.account",
+  "services.deliver-web":
+    "a site's session stays in web-sessions; nothing is delivered",
+  "services.deliver-mcp":
+    "an MCP server keeps its own session in mcp-client; nothing is delivered",
+  "services.sign-in-origins":
+    "sign_in_origins takes origins only (scheme and host), and one it lists is not one",
+  "services.center-host":
+    "an Identity Center sign-in asks for the access portal's host: site.kind host",
+  "services.center-identity":
+    "an Identity Center sign-in is named by its access portal; it takes no identity",
+  "services.center-suite":
+    "an Identity Center sign-in is a suite of its own and is delivered to no worker",
+  "services.discovered-token":
+    "api.discovered is for a service whose account sends a token with each request",
+  "services.discovered-path":
+    "api.discovered.from.path is a path under api.base_url, such as /api/v2/resources",
+  "services.discovered-regex":
+    "api.discovered.bounds.host is not a regular expression",
+  "services.discovered-whole":
+    "api.discovered.bounds.host matches a whole host: it starts with ^ and ends with $",
+  "services.discovered-alternation":
+    "api.discovered.bounds.host has no alternation (|) outside a character class: every address matches one fixed shape",
+  "services.discovered-fixed-domain":
+    "api.discovered.bounds.host ends in a fixed domain after its last group, such as \\.plex\\.direct$",
+  "services.discovered-groups":
+    "api.discovered.bounds names groups {{count}} and {{count2}}; host has {{count3}}, and the two differ",
+  "services.pin-link": "auth.link is an https address that holds {code}",
+  "services.pin-origin":
+    "auth.origin is an https origin (scheme and host), such as https://plex.tv",
+  "services.pin-origin-public":
+    "auth.origin is a public host: not this machine, a home network or a tailnet",
+  "services.pin-paths":
+    "auth.start.path and auth.poll.path are paths under api.base_url",
+  "services.pin-poll-id": "auth.poll.path holds {id}, the code's id",
+  "services.pin-headers":
+    "auth.name, auth.client_header and auth.product_header are three different headers, none of them Authorization",
+  "services.pin-product": "auth.product names this connect to the service",
+  "services.pin-identity":
+    "a sign-in by code needs identity, to tell whose account it is",
+  "services.pin-no-site":
+    "a sign-in by code has no site of its own and is delivered to no worker",
+  "services.key-fields-most":
+    "auth.fields names {{count}} fields; at most {{count2}}",
+  "services.key-fields-secret":
+    "auth.fields names a field that reads as a secret; a plain field is never one, and the secret is the key",
+  "services.key-fields-twice": "auth.fields names a field twice",
+  "services.errors-at":
+    "errors.at is a JSON pointer, or a list of them: each empty, or starting with /",
+  "services.unsafe-address": "an address it names is not an HTTPS address",
+  "services.web-site-suite":
+    "a service of a site has the site's name as its id, or as its suite",
+  "services.needs-identity":
+    "a service people sign in to needs identity, to tell whose account a sign-in is",
+  "services.scope-param":
+    "scope_param may not be a parameter connect sets or one authorization_params sets",
+  "services.authorization-params":
+    "authorization_params may not set a parameter connect sets",
+  "services.is": "is",
+  "services.is-not": "is not",
+  "services.suite-kind":
+    "a suite is one or the other: {{service}} {{kind}} used through a site's own pages and {{service2}} in {{suite}} is the other kind; connect::services::remove forgets {{service2}} first",
+  "services.suite-is-service":
+    "{{suite}} is a service of its own and cannot be a suite",
+  "services.suite-of-others":
+    "{{service}} is the suite of other services; register it with its own id as its suite",
+  "services.suite-differs":
+    "{{service}} signs in differently from {{service2}}, which is in the same suite: a suite has one sign-in",
+  "services.owner-read-suite":
+    "{{service}} has its own worker read its key, so it keeps a suite of its own; it names {{suite}}",
+  "services.owner-read-worker":
+    "{{service}} has its own worker read its key, which only the worker named like its id (or the one CONNECT_SERVICE_OWNERS names for it) may register",
+  "services.site-worker-only":
+    "{{service}} is a service of a site: only the site's own worker (or the one CONNECT_SERVICE_OWNERS names for it) registers its services",
+  "services.owner-reads-listed":
+    "{{service}} asks that its own worker read its key (auth.read_by: owner), which only a service named in CONNECT_OWNER_READS may",
+  "services.apps-one-site":
+    "{{suite}}'s apps belong to one site: give the site this one was registered at",
+  "services.takes-key": "{{suite}} takes a key; it has no OAuth app",
+  "services.client-secret-is-sign-in":
+    "the client secret given names a sign-in; a client secret is kept under a name of its own",
+  "services.no-services": "{{suite}} has no services",
+  "services.not-kept":
+    "The client secret could not be kept. Try again in a moment.",
+} as const satisfies Phrases<"services">;

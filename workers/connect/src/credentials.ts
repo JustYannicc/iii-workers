@@ -22,13 +22,13 @@ import {
   needsSignIn,
   signedInAt,
   signInBinding,
-  suiteName,
   onOf,
-  issuerOf,
   originOf,
   publicUrl,
   signInUrl,
+  membersOf,
   storedAccount,
+  suiteOf,
   updateAccount,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
@@ -38,11 +38,21 @@ import {
   isAmazon,
   isCenter,
   isPin,
-  ServiceUnavailable,
-  SignInRequired,
   signsIn,
 } from "./contracts.ts";
-import type { MachineService, Service, SignedInService } from "./contracts.ts";
+import type {
+  MachineService,
+  Service,
+  ServiceUnavailable,
+  SignedInService,
+  SignInRequired,
+} from "./contracts.ts";
+import {
+  fromSaid,
+  oauthRejected,
+  signInRequired,
+  unavailable as serviceUnavailable,
+} from "./failures.ts";
 import {
   decodeGrant,
   encodeGrant,
@@ -52,8 +62,17 @@ import {
 } from "./grant.ts";
 import type { Grant, GrantExtras } from "./grant.ts";
 import { IdentityCenter } from "./identity-center.ts";
-import { OAuth, OAuthRejected } from "./oauth.ts";
+import { OAuth } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
+import {
+  codeOf,
+  fromSaying,
+  nameOf,
+  say,
+  sayingOf,
+  suiteNameOf,
+} from "./said.ts";
+import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { isSite, placeOf } from "./sites.ts";
@@ -67,12 +86,18 @@ const rotates = (service: SignedInService) =>
   service.auth.type === "oauth2" &&
   service.auth.rotating_refresh_tokens === true;
 
+/** The scopes a sign-in to a service asks for: an OAuth app's, or Identity Center's. */
+const askedBy = (member: Service): readonly string[] =>
+  member.auth.type === "oauth2" || member.auth.type === "aws_identity_center"
+    ? member.auth.scopes
+    : [];
+
 /** The facts of the device an Amazon device sign-in registered as. */
 export type DeviceFacts = NonNullable<Grant["device"]>;
 
-const unavailable =
-  (service: string) => (failure: { readonly message: string }) =>
-    new ServiceUnavailable({ reason: failure.message, service });
+// The store's own message is iii's secrets worker's text, so only the fact is said.
+const unavailable = (service: string) => () =>
+  serviceUnavailable(service, say("credentials.store-silent"));
 
 export interface CredentialsShape {
   /**
@@ -138,8 +163,8 @@ export interface CredentialsShape {
   readonly broken: (
     service: Service,
     record: AccountRecord,
-    reason: string,
-    detail?: string
+    reason: Said,
+    detail?: Said
   ) => Effect.Effect<string, never, AccountsEnv>;
   readonly forget: (
     service: string,
@@ -239,9 +264,9 @@ export const credentialsLive: Layer.Layer<
           schedule: Schedule.exponential("200 millis"),
           times: 2,
         }),
-        Effect.catchTag("TokenStoreFailed", ({ reason }) =>
+        Effect.catchTag("TokenStoreFailed", () =>
           Effect.logError(
-            `a renewed sign-in (${name}) is held in memory: the token store refused it: ${reason}`
+            `a renewed sign-in (${name}) is held in memory: the token store refused it`
           ).pipe(
             Effect.andThen(
               Effect.sync(() => {
@@ -266,7 +291,7 @@ export const credentialsLive: Layer.Layer<
 
     // A service that could not be reached is not asked again by every call that follows: each
     // try may spend the refresh token, and only the first can be answered if it did.
-    const cooling = new Map<string, { until: number; reason: string }>();
+    const cooling = new Map<string, { until: number; reason: Said }>();
 
     // The store reports every change; what is remembered for that name is no longer trusted.
     yield* store.changes.pipe(
@@ -297,9 +322,12 @@ export const credentialsLive: Layer.Layer<
     });
 
     const waiting = Effect.fnUntraced(function* waiting(record: AccountRecord) {
-      return new SignInRequired({
+      return signInRequired({
         account: record.account,
-        reason: record.reason ?? "The saved sign-in stopped working.",
+        reason:
+          record.reason === undefined
+            ? say("credentials.stopped-working")
+            : fromSaying(record.reason),
         service: record.service,
         sign_in_url: linkOf(yield* publicUrl, record),
       });
@@ -314,9 +342,9 @@ export const credentialsLive: Layer.Layer<
       if (origin !== undefined) {
         return origin === originOf(service.api.base_url);
       }
-      return yield* new SignInRequired({
+      return yield* signInRequired({
         account: record.account,
-        reason: `${service.name} is not turned on for this account yet.`,
+        reason: say("credentials.not-turned-on", { service: nameOf(service) }),
         service: record.service,
         sign_in_url: signInUrl(yield* publicUrl, service.id, record.account),
       });
@@ -330,20 +358,21 @@ export const credentialsLive: Layer.Layer<
       rejected: Redacted.Redacted | undefined,
       quiet: boolean
     ) {
-      const fail = Effect.fnUntraced(function* fail(reason: string) {
+      const fail = Effect.fnUntraced(function* fail(reason: Said) {
         const url = quiet
           ? linkOf(yield* publicUrl, record)
           : yield* needsSignIn(record, service.name, reason);
-        return yield* new SignInRequired({
+        return yield* signInRequired({
           account: record.account,
           reason,
           service: record.service,
           sign_in_url: url,
         });
       });
+      const serviceName = nameOf(service);
       if (!(yield* turnedOn(service, record))) {
         return yield* fail(
-          `${service.name} moved from ${onOf(record)[service.id] ?? "another address"} to ${originOf(service.api.base_url)} since this key was linked. Link it again only if ${originOf(service.api.base_url)} is ${service.name}.`
+          say("credentials.key-moved", { service: serviceName })
         );
       }
       // A client's own token that was refused is only stale: a fresh one is asked for below.
@@ -351,19 +380,19 @@ export const credentialsLive: Layer.Layer<
         rejected !== undefined &&
         service.auth.type !== "client_credentials"
       ) {
-        return yield* fail(`${service.name} refused the key.`);
+        return yield* fail(
+          say("credentials.key-refused", { service: serviceName })
+        );
       }
       const name = keyName(record.secret);
       if (name === undefined) {
-        return yield* fail("No usable key is linked to it.");
+        return yield* fail(say("credentials.no-key"));
       }
       const value = yield* store
         .read(name)
         .pipe(Effect.mapError(unavailable(service.id)));
       if (Option.isNone(value)) {
-        return yield* fail(
-          `The key it points to (${record.secret}) is not in the secret store.`
-        );
+        return yield* fail(say("credentials.key-missing"));
       }
       // A key or a client goes only where it was linked to sign in: a description registered
       // again with another token endpoint, or turned from a key into a client, gets nothing.
@@ -373,12 +402,12 @@ export const credentialsLive: Layer.Layer<
         record.signed_in_at !== signedInAt(service)
       ) {
         return yield* fail(
-          `${service.name} now asks for tokens at ${issuerOf(signedInAt(service))}, not ${issuerOf(record.signed_in_at)}. Link it again only if that is ${service.name}.`
+          say("credentials.key-issuer-moved", { service: serviceName })
         );
       }
       if (service.auth.type === "client_credentials") {
         if (record.user === undefined) {
-          return yield* fail("No client id is linked with its secret.");
+          return yield* fail(say("credentials.no-client-id"));
         }
         const machine: MachineService = { ...service, auth: service.auth };
         return yield* machineToken(
@@ -388,18 +417,24 @@ export const credentialsLive: Layer.Layer<
           value.value,
           rejected
         ).pipe(
-          Effect.catchTag("OAuthRejected", ({ reason }) =>
-            fail(`${service.name} refused the client: ${reason}`)
+          // Both are connect's own failures (oauth.ts), in its words.
+          Effect.catchTag("OAuthRejected", (failure) =>
+            fail(
+              say("credentials.client-refused", {
+                reason: fromSaid(failure),
+                service: serviceName,
+              })
+            )
           ),
-          Effect.catchTag("OAuthUnavailable", ({ reason }) =>
-            unavailable(service.id)({ message: reason })
+          Effect.catchTag("OAuthUnavailable", (failure) =>
+            Effect.fail(serviceUnavailable(service.id, fromSaid(failure)))
           )
         );
       }
       // Basic auth sends the key with the account's user; the two are put together here.
       if (service.auth.type === "api_key" && service.auth.in === "basic") {
         return record.user === undefined
-          ? yield* fail("No user is linked with its key.")
+          ? yield* fail(say("credentials.no-user"))
           : Redacted.make(`${record.user}:${Redacted.value(value.value)}`);
       }
       return value.value;
@@ -471,10 +506,10 @@ export const credentialsLive: Layer.Layer<
     ) {
       // A code's token is the whole sign-in: nothing renews it, so this is never asked of one.
       if (isPin(service)) {
-        return yield* new OAuthRejected({
-          code: "no_renewal",
-          reason: "a sign-in by code is not renewed: the person signs in again",
-        });
+        return yield* oauthRejected(
+          codeOf("no_renewal"),
+          say("credentials.code-not-renewed")
+        );
       }
       if (isAmazon(service)) {
         return yield* amazon.refresh({
@@ -492,10 +527,10 @@ export const credentialsLive: Layer.Layer<
         record.region === undefined ||
         (grant.client_expires_at ?? 0) <= at
       ) {
-        return yield* new OAuthRejected({
-          code: "client_expired",
-          reason: "the client registered with AWS for this sign-in ran out",
-        });
+        return yield* oauthRejected(
+          codeOf("client_expired"),
+          say("credentials.aws-client-ran-out")
+        );
       }
       return yield* center.refresh({
         clientId,
@@ -514,8 +549,8 @@ export const credentialsLive: Layer.Layer<
     ) {
       const name = tokenName(record.service, record.account);
       const fail = Effect.fnUntraced(function* fail(
-        reason: string,
-        detail?: string
+        reason: Said,
+        detail?: Said
       ) {
         remembered.delete(name);
         // A trial says nothing about the account: its record is someone else's to change.
@@ -523,13 +558,15 @@ export const credentialsLive: Layer.Layer<
           assumed === undefined
             ? yield* needsSignIn(record, service.name, reason, detail)
             : linkOf(yield* publicUrl, record);
-        return yield* new SignInRequired({
+        return yield* signInRequired({
           account: record.account,
           reason,
           service: record.service,
           sign_in_url: url,
         });
       });
+      const serviceName = nameOf(service);
+      const suite = suiteNameOf(service);
 
       // While this call waited its turn the account may have been found dead, or removed.
       const current =
@@ -537,15 +574,15 @@ export const credentialsLive: Layer.Layer<
           ? yield* storedAccount(record)
           : Option.some(assumed);
       if (Option.isNone(current)) {
-        return yield* fail("It was removed.");
+        return yield* fail(say("credentials.removed"));
       }
       if (current.value.status === "needs_sign_in") {
         return yield* yield* waiting(current.value);
       }
       if (!(yield* turnedOn(service, current.value))) {
         return yield* fail(
-          `${service.name} moved from ${onOf(current.value)[service.id] ?? "another address"} to ${originOf(service.api.base_url)} since this account signed in. Sign in again only if ${originOf(service.api.base_url)} is ${service.name}.`,
-          `signed in for ${onOf(current.value)[service.id]}, registered now as ${service.api.base_url}`
+          say("credentials.sign-in-moved", { service: serviceName }),
+          say("credentials.sign-in-moved-detail")
         );
       }
       // A refresh token goes back only to where it came from: never to a token endpoint a
@@ -553,13 +590,13 @@ export const credentialsLive: Layer.Layer<
       const where = current.value.signed_in_at;
       if (where !== undefined && where !== signedInAt(service)) {
         return yield* fail(
-          `${suiteName(service)} now signs people in at ${issuerOf(signedInAt(service))}, not ${issuerOf(where)}. Sign in again only if that is ${suiteName(service)}.`,
-          `signed in at ${where}, registered now at ${signedInAt(service) ?? "none"}`
+          say("credentials.issuer-moved", { suite }),
+          say("credentials.issuer-moved-detail")
         );
       }
       const { client_id: clientId } = current.value;
       if (clientId === undefined) {
-        return yield* fail("It has no sign-in to renew.");
+        return yield* fail(say("credentials.nothing-to-renew"));
       }
 
       // A grant the store would not take is the newest there is, and is offered to it again.
@@ -595,7 +632,7 @@ export const credentialsLive: Layer.Layer<
             )
           : Option.some(pending);
       if (Option.isNone(grant)) {
-        return yield* fail("No usable sign-in is saved for it.");
+        return yield* fail(say("credentials.no-sign-in"));
       }
       // Someone renewed it while this call waited for its turn, or the store was edited.
       if (yield* usable(grant.value, rejected)) {
@@ -605,7 +642,7 @@ export const credentialsLive: Layer.Layer<
       const { refresh_token: refreshToken } = grant.value;
       if (refreshToken === undefined) {
         return yield* fail(
-          `${service.name} stopped accepting it and gave nothing to renew it with.`
+          say("credentials.no-refresh-token", { service: serviceName })
         );
       }
 
@@ -618,10 +655,7 @@ export const credentialsLive: Layer.Layer<
         cool.until > at &&
         cool.until - at <= wait * 1000
       ) {
-        return yield* new ServiceUnavailable({
-          reason: cool.reason,
-          service: service.id,
-        });
+        return yield* serviceUnavailable(service.id, cool.reason);
       }
 
       // From the request to the save nothing may cut in: once the service has replaced the
@@ -642,31 +676,44 @@ export const credentialsLive: Layer.Layer<
           }),
           // A refusal that lasts asks the person, and is never asked again by itself: for an
           // Amazon device, the device was removed at Amazon or its sign-in ended there.
-          Effect.catchTag("OAuthRejected", ({ code, reason }) =>
+          // Both are connect's own failures (oauth.ts, amazon.ts, identity-center.ts or above),
+          // their codes known ones or `unknown` (codeOf), their reasons in connect's words.
+          Effect.catchTag("OAuthRejected", (failure) =>
             fail(
               isAmazon(service)
-                ? `Amazon no longer accepts this device for ${service.name}: it was removed at Amazon, or its sign-in ended there. Sign in again.`
-                : `${service.name} no longer accepts the saved sign-in.`,
-              `${code}: ${reason}`
+                ? say("credentials.amazon-device-gone", {
+                    service: serviceName,
+                  })
+                : say("credentials.no-longer-accepted", {
+                    service: serviceName,
+                  }),
+              say("credentials.coded", {
+                code: codeOf(failure.code),
+                reason: fromSaid(failure),
+              })
             )
           ),
-          Effect.catchTag("OAuthUnavailable", ({ reason }) =>
+          Effect.catchTag("OAuthUnavailable", (failure) =>
             Effect.gen(function* coolDown() {
+              const reason = fromSaid(failure);
               cooling.set(name, {
                 reason,
                 until: (yield* Clock.currentTimeMillis) + wait * 1000,
               });
               yield* updateAccount(record, (account) => ({
                 ...account,
-                last_error: reason,
+                last_error: sayingOf(reason),
               }));
-              return yield* unavailable(service.id)({ message: reason });
+              return yield* serviceUnavailable(service.id, reason);
             })
           )
         );
         const renewedAt = yield* Clock.currentTimeMillis;
+        // A renewal keeps only scopes some sign-in of the suite asks for, as a sign-in does: a
+        // refresh answer that says more was granted is not kept, nor persisted when it rotates.
+        const asked = (yield* membersOf(suiteOf(service))).flatMap(askedBy);
         const renewed = {
-          ...grantOf(tokens, clientId, renewedAt, {
+          ...grantOf(tokens, clientId, renewedAt, asked, {
             refreshToken,
             rotates: rotates(service),
             scopes: grant.value.scopes,
@@ -738,10 +785,10 @@ export const credentialsLive: Layer.Layer<
               yield* store.read(name)
             );
             if (!written) {
-              return yield* new ServiceUnavailable({
-                reason: "the sign-in could not be saved under the new name",
+              return yield* serviceUnavailable(
                 service,
-              });
+                say("credentials.not-saved-renamed")
+              );
             }
             remembered.set(name, grant);
             lastStored.set(name, value);
@@ -752,8 +799,8 @@ export const credentialsLive: Layer.Layer<
           lastStored.delete(old);
           return unsaved.delete(old);
         }).pipe(
-          Effect.catchTag("TokenStoreFailed", (failure) =>
-            Effect.fail(unavailable(service)(failure))
+          Effect.catchTag("TokenStoreFailed", () =>
+            Effect.fail(unavailable(service)())
           ),
           Effect.asVoid,
           // Always in the same order, so two renames between the same names cannot wait on
@@ -816,10 +863,13 @@ export const credentialsLive: Layer.Layer<
                   Effect.mapError(unavailable(service))
                 )))
             : undefined;
+          // Every caller cuts what was granted to what it asked first (sign-in.ts, importer.ts,
+          // with askedOnly); the rest say no scopes. So what it hands over is what was asked.
           const plain = grantOf(
             tokens,
             clientId,
             yield* Clock.currentTimeMillis,
+            Option.getOrElse(tokens.scopes, () => []),
             before?.client_id === clientId
               ? { refreshToken: before.refresh_token, rotates: false }
               : undefined
@@ -834,10 +884,10 @@ export const credentialsLive: Layer.Layer<
             if (prior !== undefined) {
               unsaved.set(name, prior);
             }
-            return yield* new ServiceUnavailable({
-              reason: "the sign-in could not be saved in the token store",
+            return yield* serviceUnavailable(
               service,
-            });
+              say("credentials.not-saved")
+            );
           }
           cooling.delete(name);
           remembered.set(name, grant);
@@ -868,9 +918,11 @@ export const credentialsLive: Layer.Layer<
           record.site !== undefined &&
           !isSite(service, record.site, placeOf(base))
         ) {
-          return yield* new SignInRequired({
+          return yield* signInRequired({
             account: record.account,
-            reason: `${record.site} is not an address connect sends ${service.name}'s credentials to now.`,
+            reason: say("credentials.site-not-sent-to", {
+              service: nameOf(service),
+            }),
             service: record.service,
             sign_in_url: linkOf(base, record),
           });

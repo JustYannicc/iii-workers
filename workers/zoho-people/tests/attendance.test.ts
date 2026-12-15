@@ -1,6 +1,7 @@
 // Attendance against a stand-in for connect and Zoho People: what is asked, and what comes back.
 import assert from "node:assert/strict";
 
+import { refusedWith } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -224,7 +225,7 @@ test("a regularization sends the day's times as minutes, keyed by the organisati
   });
 });
 
-test("a refusal Zoho writes inside a 200 reaches the caller as ServiceRefused with its reason", async () => {
+test("a refusal Zoho writes inside a 200 reaches the caller as ServiceRefused with its code, never its words", async () => {
   const { run } = standIn(
     zoho({
       response: {
@@ -245,7 +246,8 @@ test("a refusal Zoho writes inside a 200 reaches the caller as ServiceRefused wi
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.match(result.failure.message, /Permission denied to add; code 7038/u);
+  assert.deepEqual(refusedWith(result.failure), { code: "7038", status: 200 });
+  assert.ok(!result.failure.message.includes("Permission denied"));
 });
 
 test("an invalid token answers 401, which connect renews before the worker sees it", async () => {

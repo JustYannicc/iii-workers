@@ -34,7 +34,8 @@ import { defaults, settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
 import { SignIns, signInsLive } from "../src/sign-in.ts";
 import { rolesLive } from "../src/signed.ts";
-import { TokenStore, TokenStoreFailed } from "../src/token-store.ts";
+import { TokenStoreFailed } from "../src/token-store-failed.ts";
+import { TokenStore } from "../src/token-store.ts";
 import type { Provider } from "./provider.ts";
 
 /** A writable copy of a read-only shape, filled one field at a time. */

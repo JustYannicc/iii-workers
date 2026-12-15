@@ -11,7 +11,6 @@ import type { AccountRecord } from "./accounts.ts";
 import { copiedOut } from "./answer-kept.ts";
 import { scrubAll } from "./api.ts";
 import type { ApiResponse } from "./api.ts";
-import { ServiceUnavailable } from "./contracts.ts";
 import type { Discovered, Service } from "./contracts.ts";
 import type { Item } from "./discovered-bounds.ts";
 import {
@@ -20,6 +19,8 @@ import {
   namesUnknownItem,
 } from "./discovered-check.ts";
 import { Discovery, discoveryKey, readList } from "./discovered.ts";
+import { unavailable } from "./failures.ts";
+import { nameOf, say } from "./said.ts";
 
 const isText = Schema.is(Schema.String);
 const isJson = Schema.is(Schema.Json);
@@ -167,10 +168,10 @@ export const answeredWithItems = <E, R>(
     const judged = judgedBy(discovered);
     const response = yield* answer(tokensOf(known));
     const log = yield* EvlogLogger;
-    const withheld = new ServiceUnavailable({
-      reason: `${service.name}'s answer is withheld: its worker did not declare it, or it names an item the account's list does not hold. The request was sent; do not repeat a write on this failure alone.`,
-      service: service.id,
-    });
+    const withheld = unavailable(
+      service.id,
+      say("discovered-answers.withheld", { service: nameOf(service) })
+    );
     const copy = keptOf(discovered, asked, response);
     if (copy === undefined) {
       log.set({ connect: { discovered: { withheld: "undeclared" } } });

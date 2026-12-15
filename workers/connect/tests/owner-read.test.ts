@@ -90,7 +90,7 @@ test("the fields beside a key take their default, refuse a name not asked for, a
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.match(failure(exit.value.unknown).message, /no field colour/u);
+  assert.match(failure(exit.value.unknown).message, /no field of that name/u);
   assert.deepEqual(exit.value.linked.fields, { vault: "iii secrets" });
   assert.equal(exit.value.linked.account, "main");
 });
@@ -160,16 +160,32 @@ test("the worker's report is the account's state, it still reads the key after a
         account: "main",
         service: "vaultkeeper",
       });
-      return { refused, stillRead, stored, stranger, working };
+      const permission = yield* reportAccountLive
+        .handler({
+          account: "main",
+          kind: "permission_missing",
+          ok: false,
+          reason: "token lacks vault:read on iii secrets",
+          service: "vaultkeeper",
+        })
+        .pipe(as("vaultkeeper"));
+      return { permission, refused, stillRead, stored, stranger, working };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.equal(failure(exit.value.stranger)._tag, "NotOwner");
   assert.equal(exit.value.refused.status, "needs_sign_in");
+  // The worker's own words are not kept: the person reads connect's.
   assert.equal(
     exit.value.refused.reason,
-    "The vault iii secrets was not found."
+    "Vault keeper says it does not work."
   );
+  // The kind the worker chose says what to do, in connect's words; its own words are not kept.
+  assert.equal(
+    exit.value.permission.reason,
+    "Vault keeper accepts this key, but it lacks a permission the worker needs. Give a key with that permission."
+  );
+  assert.doesNotMatch(exit.value.permission.reason ?? "", /vault:read/u);
   assert.equal(exit.value.stillRead?.api_key, KEY);
   assert.equal(exit.value.working.status, "connected");
   assert.equal(exit.value.working.reason, undefined);
@@ -280,7 +296,7 @@ test("only the worker named like the id, or the one pinned for it, registers a k
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.match(
     failure(exit.value.stranger).message,
-    /only the worker vaultkeeper may register/u
+    /only the worker named like its id \(or the one CONNECT_SERVICE_OWNERS names for it\) may register/u
   );
   assert.match(failure(exit.value.suited).message, /a suite of its own/u);
   assert.ok(Exit.isSuccess(exit.value.pinned), String(exit.value.pinned));

@@ -1,0 +1,21 @@
+// What sites.ts says, by phrase id: connect's own words, rendered by said.ts.
+import type { Phrases } from "../said-spec.ts";
+
+export const sitesPhrases = {
+  "sites.go-together":
+    "addresses with {site} and a site description go together",
+  "sites.region":
+    "site.region goes with an Identity Center sign-in, and it needs one",
+  "sites.region-in-base":
+    "an Identity Center sign-in writes {region} in api.base_url",
+  "sites.issuer": "an issuer must hold {site} when its endpoints do",
+  "sites.example": "site.example is not a {{kind}}",
+  "sites.kind.host": "host",
+  "sites.kind.label": "label",
+  "sites.another-address": "another address",
+  "sites.another-site": "another site",
+  "sites.kept-elsewhere":
+    "This account is connected to another {{suite}} site. Give an account for another site a name of its own.",
+  "sites.say-which": "Say which {{suite}} site to connect.",
+  "sites.not-a-site": "That is not a {{suite}} site.",
+} as const satisfies Phrases<"sites">;

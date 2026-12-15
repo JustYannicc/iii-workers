@@ -97,7 +97,7 @@ test("reading a group asks for its members, and many groups list the unknown one
   );
   assert.deepEqual(many.success.missing, [
     {
-      reason: "Google Contacts answered HTTP 404: Contact group not found.",
+      reason: "Google Contacts answered HTTP 404: has nothing there",
       resource_name: "contactGroups/zz",
     },
   ]);

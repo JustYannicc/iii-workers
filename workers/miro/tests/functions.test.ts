@@ -3,7 +3,7 @@
 // Miro's REST API v2 documents.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
+import { refusedWith, withConnect } from "connect/testing";
 import { call, serve } from "iii-effect";
 import { test } from "vitest";
 
@@ -278,7 +278,7 @@ test("a sticky note goes up as escaped HTML with only what was given", async () 
   assert.equal(result.success.text, "a <b>");
 });
 
-test("an answer Miro refuses reaches the caller as a typed failure with its reason", async () => {
+test("an answer Miro refuses reaches the caller as a typed failure with its status", async () => {
   const { run } = withConnect(functions, {
     body: {
       code: "2.0703",
@@ -292,10 +292,12 @@ test("an answer Miro refuses reaches the caller as a typed failure with its reas
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "Miro answered HTTP 404: Board not found"
-  );
+  // Its status in connect's words, never "Board not found" as the service said it.
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "other",
+    status: 404,
+  });
+  assert.ok(!result.failure.message.includes("Board not found"));
 });
 
 test("a team's boards are asked for the last changed first", async () => {

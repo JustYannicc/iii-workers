@@ -131,7 +131,7 @@ What a subscriber may rely on:
 | `AccountNotFound` | No SimpleLogin account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | SimpleLogin refused the key, or the key is gone from the secret store | A person links a working key |
 | `ServiceUnavailable` | SimpleLogin or connect could not be reached | Try again later |
-| `ServiceRefused` | SimpleLogin answered with an error, such as the free plan's alias limit, or a suffix the account does not have | Read its `reason`; SimpleLogin's are meant for people |
+| `ServiceRefused` | SimpleLogin answered with an error, such as the free plan's alias limit, or a suffix the account does not have | Read its `status`; its `reason` says what the status means, never SimpleLogin's own words, which name addresses |
 | `UnexpectedAnswer` | SimpleLogin answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `NotOffered` | SimpleLogin's API cannot do it | Tell the person; `route` says what will |
 | `NotPossible` | Only the person does it | Tell the person where in SimpleLogin |
@@ -143,7 +143,7 @@ Reads may be called by agents without approval. Everything that changes SimpleLo
 
 ## Observability
 
-Each invocation is one wide event in the engine's logs with the account, SimpleLogin's status and ids (alias, contact, mailbox), never an address, note, site or search. A failure's message is on the event too: the worker takes every email address out of SimpleLogin's refusals and of a decoding failure (`alias <address> already exists`) before they reach the caller or the event. Each event's poll is an invocation of its own, whose wide event says which event and how many changes it sent. The worker keeps function payloads out of the engine's traces (`import "iii-effect/private"`): they are the person's addresses and who they write to. An id in a request path goes to connect as a param, so its span names only the template.
+Each invocation is one wide event in the engine's logs with the account, SimpleLogin's status and ids (alias, contact, mailbox), never an address, note, site or search. A failure's message is on the event too: a refusal carries SimpleLogin's status and connect's words for it, never SimpleLogin's own (`alias … already exists`), and the worker takes every email address out of a decoding failure before it reaches the caller or the event. Each event's poll is an invocation of its own, whose wide event says which event and how many changes it sent. The worker keeps function payloads out of the engine's traces (`import "iii-effect/private"`): they are the person's addresses and who they write to. An id in a request path goes to connect as a param, so its span names only the template.
 
 ## Files
 

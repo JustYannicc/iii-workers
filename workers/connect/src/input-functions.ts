@@ -10,19 +10,16 @@ import {
   suiteOf,
   updateAccount,
 } from "./accounts.ts";
-import {
-  InputRefused,
-  removeInput,
-  ServiceUnavailable,
-  setInput,
-} from "./contracts.ts";
+import { removeInput, setInput } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
+import { inputRefused, unavailable as serviceUnavailable } from "./failures.ts";
 import { givenKey, inputSecret, whyNotFile } from "./inputs.ts";
+import { nameOf, say } from "./said.ts";
 import { secretRef, sharedBeyondConnect, TokenStore } from "./token-store.ts";
 
-const unavailable =
-  (service: Service) => (failure: { readonly message: string }) =>
-    new ServiceUnavailable({ reason: failure.message, service: service.id });
+// The secret store's own message is iii's secrets worker's text, so only the fact is said.
+const unavailable = (service: Service) => () =>
+  serviceUnavailable(service.id, say("input-functions.store-silent"));
 
 /** The service, the account and the declared input a call names. */
 const resolveInput = Effect.fnUntraced(function* resolveInput(input: {
@@ -54,20 +51,20 @@ export const setInputLive = implement(setInput, (input) =>
   Effect.gen(function* setInputHandler() {
     const { declared, record, service } = yield* resolveInput(input);
     if (declared === undefined) {
-      return yield* new InputRefused({
-        reason: `${service.name} declares no input ${input.input}`,
-      });
+      return yield* inputRefused(
+        say("input-functions.not-declared", { service: nameOf(service) })
+      );
     }
     const name = inputSecret(service.id, record.account, declared.name);
     const store = yield* TokenStore;
     if (declared.kind === "file") {
       const base64 = input.file_base64;
-      const bad =
-        base64 === undefined
-          ? `${declared.label} is a file: give its bytes`
-          : whyNotFile(declared, base64);
-      if (bad !== undefined || base64 === undefined) {
-        return yield* new InputRefused({ reason: bad ?? "no file given" });
+      if (base64 === undefined) {
+        return yield* inputRefused(say("input-functions.file-needed"));
+      }
+      const bad = whyNotFile(declared, base64);
+      if (bad !== undefined) {
+        return yield* inputRefused(bad);
       }
       // Written for connect alone (no other reader), replacing whatever was kept.
       const before = yield* store
@@ -77,26 +74,22 @@ export const setInputLive = implement(setInput, (input) =>
         .write(name, Redacted.make(base64), before)
         .pipe(Effect.mapError(unavailable(service)));
       if (!written) {
-        return yield* new ServiceUnavailable({
-          reason: "the file could not be kept; give it again",
-          service: service.id,
-        });
+        return yield* serviceUnavailable(
+          service.id,
+          say("input-functions.not-kept")
+        );
       }
     } else {
       // A text comes from the console's secrets field, under the name connect derives, and is
       // taken only while connect is its one reader.
       if (input.secret !== secretRef(name)) {
-        return yield* new InputRefused({
-          reason: `${declared.label} is given on the Accounts page, which keeps it as ${secretRef(name)}`,
-        });
+        return yield* inputRefused(say("input-functions.given-on-page"));
       }
       const present = yield* store
         .readersOf(name)
         .pipe(Effect.mapError(unavailable(service)));
       if (Option.isNone(present) || (yield* sharedBeyondConnect(name))) {
-        return yield* new InputRefused({
-          reason: `${secretRef(name)} is not a secret given to connect alone`,
-        });
+        return yield* inputRefused(say("input-functions.not-alone"));
       }
     }
     yield* updateAccount(record, (current) => ({

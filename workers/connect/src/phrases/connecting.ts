@@ -1,0 +1,19 @@
+// What connecting.ts says, by phrase id: connect's own words, rendered by said.ts.
+import type { Phrases } from "../said-spec.ts";
+
+export const connectingPhrases = {
+  "connecting.at.app-from": "connecting.app_from",
+  "connecting.at.key-from": "connecting.key_from",
+  "connecting.at.site-from": "connecting.site_from",
+  "connecting.at.field": "a field's connecting.fields_from",
+  "connecting.where": "{{at}} says where with url, how or both",
+  "connecting.how-words": "{{at}}.how is words; an address goes in url",
+  "connecting.url-https":
+    "{{at}}.url is an https page with no user or password in it",
+  "connecting.not-yet-words":
+    "connecting.not_yet is words, with no address in them",
+  "connecting.part-of":
+    "connecting.part_of names another service, not this one",
+  "connecting.fields-from-unasked":
+    "connecting.fields_from names a field auth.fields does not ask for",
+} as const satisfies Phrases<"connecting">;

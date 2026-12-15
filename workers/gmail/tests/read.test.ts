@@ -1,6 +1,7 @@
 // Reading: what the functions ask Gmail (through connect) and what they make of its answers.
 import assert from "node:assert/strict";
 
+import { refusedWith } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -104,16 +105,17 @@ test("an id that is not an id never becomes part of the address", async () => {
   assert.deepEqual(sent, []);
 });
 
-test("Google's error message reaches the caller", async () => {
+test("Google's refusal reaches the caller by its status, never its message", async () => {
   const { run } = gmail(() => refused(404, "Requested entity was not found."));
   const result = await run(call(getMessage, { id: "gone" }));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "Gmail answered HTTP 404: Requested entity was not found."
-  );
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "other",
+    status: 404,
+  });
+  assert.ok(!result.failure.message.includes("Requested entity"));
 });
 
 test("a search asks every account with Gmail on, newest first across them, each with its account", async () => {

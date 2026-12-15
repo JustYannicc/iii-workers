@@ -2,6 +2,7 @@
 // comes back. No engine, no connect, no Google.
 import assert from "node:assert/strict";
 
+import { refusedWith } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -329,19 +330,26 @@ test("an event the account is not a guest of has no invitation to answer", async
   assert.equal(sent.length, 1);
 });
 
-test("Google's error message reaches the caller", async () => {
+test("Google's refusal reaches the caller by its status and code, never its message", async () => {
   const { run } = withConnect(functions(), {
-    body: { error: { code: 404, message: "Not Found" } },
+    body: {
+      error: {
+        code: 404,
+        message: "Event gone not found",
+        status: "NOT_FOUND",
+      },
+    },
     status: 404,
   });
   const result = await run(call(getEvent, { id: "gone" }));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "Google Calendar answered HTTP 404: Not Found"
-  );
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "NOT_FOUND",
+    status: 404,
+  });
+  assert.ok(!result.failure.message.includes("Event gone"));
 });
 
 test("an event its organizer deleted reads as cancelled, without times, and cannot be answered", async () => {

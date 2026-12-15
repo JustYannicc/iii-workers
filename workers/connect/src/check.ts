@@ -30,17 +30,27 @@ import {
 import { isOAuth } from "./contracts.ts";
 import type { AccountStatus, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { fromSaid } from "./failures.ts";
+import {
+  kindSaid,
+  nameOf,
+  say,
+  sayingOf,
+  statusSaid,
+  suiteNameOf,
+} from "./said.ts";
+import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import { hasSite } from "./sites.ts";
 import { accountOf, keyName, secretRef } from "./token-store.ts";
 
 export type Checked = typeof AccountStatus.Type | "unreachable";
 
-const noted = (record: AccountRecord, error: string, at: string) =>
+const noted = (record: AccountRecord, error: Said, at: string) =>
   updateAccount(record, (current) => ({
     ...current,
     checked_at: at,
-    last_error: error,
+    last_error: sayingOf(error),
   }));
 
 /** Ask the service who this account is. Renews the token on the way when it is due. */
@@ -56,7 +66,7 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
     yield* credentials.broken(
       service,
       record,
-      `${suiteName(service)} now says who is signed in at another address. Sign in again to confirm it.`
+      say("check.identity-moved", { suite: suiteNameOf(service) })
     );
     return "needs_sign_in";
   }
@@ -81,7 +91,14 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
     if (failure._tag === "SignInRequired") {
       return "needs_sign_in";
     }
-    yield* noted(record, failure.message, at);
+    // The failures connect raised itself pass on their words; anything else is said by its kind.
+    yield* noted(
+      record,
+      failure._tag === "ServiceUnavailable" || failure._tag === "RequestRefused"
+        ? fromSaid(failure)
+        : kindSaid(failure._tag),
+      at
+    );
     return "unreachable";
   }
   const { status } = answer.success;
@@ -89,12 +106,22 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
     yield* credentials.broken(
       service,
       record,
-      `${service.name} says this ${isOAuth(service) ? "sign-in" : "key"} is no longer allowed to read the account.`
+      say("check.no-longer-allowed", {
+        service: nameOf(service),
+        what: say(isOAuth(service) ? "check.sign-in" : "check.key"),
+      })
     );
     return "needs_sign_in";
   }
   if (status !== 200) {
-    yield* noted(record, `${service.name} answered HTTP ${status}`, at);
+    yield* noted(
+      record,
+      say("check.answered", {
+        answer: statusSaid(status),
+        service: nameOf(service),
+      }),
+      at
+    );
     return "unreachable";
   }
   yield* updateAccount(record, (current) => ({
@@ -393,11 +420,11 @@ export const checkAll = Effect.fn("connect.checkAll")(function* checkAll(
     },
     { concurrency: 4 }
   );
-  const named = (wanted: Checked) =>
+  const listed = (wanted: Checked) =>
     results.filter(([, result]) => result === wanted).map(([name]) => name);
   return {
-    checked: named("connected"),
-    needs_sign_in: named("needs_sign_in"),
-    unreachable: named("unreachable"),
+    checked: listed("connected"),
+    needs_sign_in: listed("needs_sign_in"),
+    unreachable: listed("unreachable"),
   };
 });

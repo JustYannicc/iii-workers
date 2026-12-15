@@ -86,7 +86,7 @@ test("a key another worker may read, or any worker may, is refused before anythi
   );
   assert.ok(Exit.isSuccess(exit));
   for (const refused of [exit.value.shared, exit.value.anyone]) {
-    assert.match(failure(refused).message, /not a key given to connect alone/u);
+    assert.match(failure(refused).message, /not given to connect alone/u);
   }
   assert.equal(world.reads, 0, "the key was never read");
   assert.equal(provider.headers.length, before, "the service saw no request");

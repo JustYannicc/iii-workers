@@ -310,7 +310,7 @@ test("a key that cannot be found, or names a sign-in, links nothing", async () =
     ),
   ]);
   await close();
-  assert.match(failure(missing).message, /could not find secret:\/\/NOPE/u);
+  assert.match(failure(missing).message, /could not find this key/u);
   assert.match(failure(stolen).message, /where connect keeps a sign-in/u);
   assert.deepEqual(world.records("connect.accounts"), []);
 });
@@ -559,7 +559,10 @@ test("a key linked to one account cannot be linked to another", async () => {
   );
   await close();
   assert.ok(Exit.isSuccess(exit));
-  assert.match(failure(exit.value).message, /already linked as notes "main"/u);
+  assert.match(
+    failure(exit.value).message,
+    /already linked to another account/u
+  );
 });
 
 test("a refresh token goes back only to where it came from", async () => {
@@ -589,7 +592,7 @@ test("a refresh token goes back only to where it came from", async () => {
   assert.equal(exit.value.asked, 0, "the refresh token was not sent anywhere");
   assert.match(
     failure(exit.value.result).message,
-    /now signs people in at .+, not .+\. Sign in again only if that is Tasks/u
+    /now signs people in at another address\. Sign in again only if that is Tasks/u
   );
 });
 
@@ -815,7 +818,7 @@ test("a client's secret goes only to the token endpoint it was linked with", asy
   assert.equal(exit.value.asked, 0);
   assert.match(
     failure(exit.value.result).message,
-    /now asks for tokens at .+, not .+\. Link it again only if that is Fleet/u
+    /now asks for tokens at another address\. Link it again only if that is Fleet/u
   );
 });
 
@@ -841,4 +844,60 @@ test("a client the service no longer accepts needs a person, not another try", a
   await close();
   assert.ok(Exit.isSuccess(exit));
   assert.equal(exit.value.status, "needs_sign_in");
+});
+
+test("a key's person never reaches a failure: not the one it is for, not the one kept", async () => {
+  const different = { email: "approval code 739201", id: "different" };
+  provider.keys.set("k-ada", ADA);
+  provider.keys.set("kq-1", different);
+  provider.keys.set("kq-2", different);
+  const world = makeWorld();
+  world.secrets.set("ADA_KEY", "k-ada");
+  world.secrets.set("DIFFERENT_KEY", "kq-1");
+  world.secrets.set("DIFFERENT_TOO_KEY", "kq-2");
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* conflicts() {
+      yield* register(notes);
+      yield* linkKept({
+        account: "main",
+        secret: "secret://ADA_KEY",
+        service: "notes",
+      });
+      const wrongPerson = yield* Effect.exit(
+        linkKept({
+          account: "main",
+          secret: "secret://DIFFERENT_KEY",
+          service: "notes",
+        })
+      );
+      yield* linkKept({
+        account: "work",
+        secret: "secret://DIFFERENT_KEY",
+        service: "notes",
+      });
+      const already = yield* Effect.exit(
+        linkKept({
+          account: "spare",
+          secret: "secret://DIFFERENT_TOO_KEY",
+          service: "notes",
+        })
+      );
+      return { already, wrongPerson };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  for (const refused of [
+    failure(exit.value.wrongPerson),
+    failure(exit.value.already),
+  ]) {
+    assert.equal(refused._tag, "SignInFailed");
+    for (const said of [refused.reason, refused.message]) {
+      assert.equal(said.includes("739201"), false, said);
+      assert.equal(said.includes(ADA.email), false, said);
+      assert.equal(said.includes('"main"'), false, said);
+      assert.equal(said.includes('"work"'), false, said);
+    }
+  }
 });

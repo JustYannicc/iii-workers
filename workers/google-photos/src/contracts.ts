@@ -116,7 +116,7 @@ export const deleteSession = defineFunction({
 export const listMedia = defineFunction({
   ...reads,
   description:
-    "Lists the photos and videos a person picked in a session: kind, type, file name, when taken and size; not the bytes nor where they are (google-photos::media::download). Fails with ServiceRefused while they are still picking.",
+    "Lists the photos and videos a person picked in a session: kind, type, file name, when taken and size; not the bytes nor where they are (google-photos::media::download). Fails with ServiceRefused (400, code FAILED_PRECONDITION) while they are still picking.",
   error: Failure,
   id: "google-photos::media::list",
   input: Schema.Struct({

@@ -10,6 +10,14 @@ import type { Address } from "./contracts.ts";
 import { geocoding } from "./service.ts";
 import { localeFor } from "./settings.ts";
 
+/** The refusals Geocoding says in `status`, passed on as the refusal's code; any other is other. */
+const GEOCODING_REFUSALS: ReadonlySet<string> = new Set([
+  "INVALID_REQUEST",
+  "OVER_DAILY_LIMIT",
+  "OVER_QUERY_LIMIT",
+  "REQUEST_DENIED",
+]);
+
 const Answer = Schema.Struct({
   error_message: Schema.optionalKey(Schema.String),
   results: Schema.optionalKey(
@@ -40,18 +48,18 @@ const ask = Effect.fn("google-maps.geocode")(function* ask(
   // ZERO_RESULTS is an answer: nothing is there. UNKNOWN_ERROR is Google's own trouble, which
   // Google says may pass if asked again. Anything else is a refusal, such as REQUEST_DENIED for a
   // key without the Geocoding API.
+  // Google's error_message may echo what was asked, so only its status is passed on, as the
+  // refusal's code, and the reason is the worker's own.
   if (answer.status === "UNKNOWN_ERROR") {
     return yield* new ServiceUnavailable({
-      reason: answer.error_message ?? answer.status,
+      reason: "Google had trouble answering; asking again may work",
       service: geocoding.service.name,
     });
   }
   if (answer.status !== "OK" && answer.status !== "ZERO_RESULTS") {
     return yield* new ServiceRefused({
-      reason:
-        answer.error_message === undefined
-          ? answer.status
-          : `${answer.status}: ${answer.error_message}`,
+      code: GEOCODING_REFUSALS.has(answer.status) ? answer.status : "other",
+      reason: "refused the request",
       service: geocoding.service.name,
       status: 200,
     });

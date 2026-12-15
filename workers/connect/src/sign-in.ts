@@ -23,13 +23,28 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
-import { isOAuth, SignInFailed } from "./contracts.ts";
-import type { OAuthService, Service } from "./contracts.ts";
+import { isOAuth } from "./contracts.ts";
+import type { OAuthService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { signInFailed } from "./failures.ts";
+import { askedOnly } from "./grant.ts";
 import { OAuth } from "./oauth.ts";
+import { nameOf, say, statusSaid, suiteNameOf } from "./said.ts";
+import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { atSite, siteOf, placeOf } from "./sites.ts";
+
+/** The services named one after another: `Gmail`, `Gmail and Drive`, `Gmail and Drive and Docs`. */
+const namesOf = (services: readonly Service[]): Said => {
+  const [first, ...rest] = services;
+  if (first === undefined) {
+    return say("sign-in.none");
+  }
+  return rest.length === 0
+    ? say("sign-in.one", { service: nameOf(first) })
+    : say("sign-in.more", { rest: namesOf(rest), service: nameOf(first) });
+};
 
 /** A sign-in someone started and has not finished. Lives in memory: a restart means clicking again. */
 interface Attempt {
@@ -121,38 +136,34 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
         accessToken: Redacted.Redacted,
         clientId: string
       ) {
-        const refused = (detail: string) =>
-          new SignInFailed({
-            kind: "service",
-            reason: `${service.name} accepted the sign-in but would not say who signed in (${detail}). Nothing was saved.`,
-          });
+        const refused = (detail: Said) =>
+          signInFailed(
+            "service",
+            say("sign-in.no-identity", { detail, service: nameOf(service) })
+          );
         const answer = yield* whoIs(service, accessToken, clientId).pipe(
-          Effect.mapError(() => refused("no answer"))
+          Effect.mapError(() => refused(say("sign-in.no-answer")))
         );
         if (Option.isNone(answer)) {
-          return yield* refused("it has no way to ask");
+          return yield* refused(say("sign-in.no-way-to-ask"));
         }
         const { identity, status } = answer.value;
-        return identity ?? (yield* refused(`HTTP ${status}`));
+        return identity ?? (yield* refused(statusSaid(status)));
       });
 
       return SignIns.of({
         begin: Effect.fn("signIn.begin")(
           function* begin(given, account, turnOn, site) {
             if (!isOAuth(given)) {
-              return yield* new SignInFailed({
-                kind: "not_set_up",
-                reason: `${given.name} takes a key rather than a sign-in. Pick its key on the accounts page.`,
-              });
+              return yield* signInFailed(
+                "not_set_up",
+                say("sign-in.takes-key", { service: nameOf(given) })
+              );
             }
             const at = yield* Clock.currentTimeMillis;
             tidy(at);
             if (attempts.size >= MOST_ATTEMPTS) {
-              return yield* new SignInFailed({
-                kind: "busy",
-                reason:
-                  "Too many sign-ins were started and not finished. Wait a few minutes and try again.",
-              });
+              return yield* signInFailed("busy", say("sign-in.busy"));
             }
             // What the account has on stays on: a sign-in that asked for less would take it away.
             const suite = suiteOf(given);
@@ -206,14 +217,18 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
                 ),
                 Effect.mapError((failure) =>
                   failure._tag === "OAuthNotSetUp"
-                    ? new SignInFailed({
-                        kind: "not_set_up",
-                        reason: `Nobody can sign in to ${suiteName(service)} here yet. Whoever runs this engine has to set up its OAuth app once; the README of connect says how.`,
-                      })
-                    : new SignInFailed({
-                        kind: "service",
-                        reason: `${suiteName(service)} could not be reached to start the sign-in. Try again in a moment.`,
-                      })
+                    ? signInFailed(
+                        "not_set_up",
+                        say("sign-in.not-set-up", {
+                          suite: suiteNameOf(service),
+                        })
+                      )
+                    : signInFailed(
+                        "service",
+                        say("sign-in.not-reached", {
+                          suite: suiteNameOf(service),
+                        })
+                      )
                 )
               );
             attempts.set(state, {
@@ -242,11 +257,7 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
           // One use: whatever happens next, this link cannot finish a sign-in again.
           attempts.delete(state);
           if (attempt === undefined) {
-            return yield* new SignInFailed({
-              kind: "expired",
-              reason:
-                "This sign-in took too long or was already finished. Start it again from the accounts page.",
-            });
+            return yield* signInFailed("expired", say("sign-in.expired"));
           }
           const { account, service } = attempt;
           const tokens = yield* oauth
@@ -265,30 +276,41 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
               Effect.mapError((failure) =>
                 failure._tag === "OAuthRejected" &&
                 failure.code === "access_denied"
-                  ? new SignInFailed({
-                      kind: "declined",
-                      reason: `${suiteName(service)} was not connected, because access was declined there.`,
-                    })
-                  : new SignInFailed({
-                      kind: "service",
-                      reason: `${suiteName(service)} did not complete the sign-in. Try again in a moment.`,
-                    })
+                  ? signInFailed(
+                      "declined",
+                      say("sign-in.declined", { suite: suiteNameOf(service) })
+                    )
+                  : signInFailed(
+                      "service",
+                      say("sign-in.not-completed", {
+                        suite: suiteNameOf(service),
+                      })
+                    )
               )
             );
           // A person may grant less than was asked; a service turns on only with all it needs.
-          const granted = Option.getOrElse(tokens.scopes, () => attempt.scopes);
+          // What the answer says was granted is kept only where it was asked for.
+          const granted = Option.match(tokens.scopes, {
+            onNone: () => attempt.scopes,
+            onSome: (said) => askedOnly(said, attempt.scopes),
+          });
           const on = attempt.services.filter((member) =>
             grants(member, granted)
           );
-          const withheld = attempt.services
-            .filter((member) => !on.includes(member))
-            .map((member) => member.name);
+          const left = attempt.services.filter(
+            (member) => !on.includes(member)
+          );
+          const withheld = left.map((member) => member.name);
           const [first] = on;
           if (first === undefined) {
-            return yield* new SignInFailed({
-              kind: "declined",
-              reason: `${suiteName(service)} was not connected: it was not given the access ${withheld.join(" and ")} need${withheld.length === 1 ? "s" : ""}. Try again and allow it.`,
-            });
+            return yield* signInFailed(
+              "declined",
+              say("sign-in.withheld", {
+                need: say(left.length === 1 ? "sign-in.needs" : "sign-in.need"),
+                services: namesOf(left),
+                suite: suiteNameOf(service),
+              })
+            );
           }
           const identity = yield* whoSignedIn(
             first,
@@ -297,17 +319,14 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
           );
 
           const suite = suiteOf(service);
-          const name = suiteName(service);
           const others = yield* accountsOf(suite);
           const existing = others.find((record) => record.account === account);
           // A browser still signed in to the first account would connect it a second time
           // under the new name. Two names for one person also share one fate at the service.
           // Another sign-in for this name may have finished at another site meanwhile.
           if (existing !== undefined && existing.site !== attempt.site) {
-            return yield* new SignInFailed({
-              kind: "site",
-              reason: `"${account}" is connected to ${existing.site ?? "another address"} now. Give this one a name of its own.`,
-            });
+            // Neither the site nor the person's label is said: only that it is another address.
+            return yield* signInFailed("site", say("sign-in.other-site"));
           }
           const conflict = personConflict(
             others,
@@ -316,16 +335,19 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
             attempt.site
           );
           if (conflict?.kind === "wrong_person") {
-            return yield* new SignInFailed({
-              kind: "wrong_person",
-              reason: `"${account}" is ${conflict.record.identity.name}, but this browser signed in to ${name} as ${identity.name}. Sign out of ${name} in this browser, then try again and sign in as ${conflict.record.identity.name}.`,
-            });
+            // No identity and no label is said: either may be the service's own words.
+            return yield* signInFailed(
+              "wrong_person",
+              say("sign-in.wrong-person", { suite: suiteNameOf(service) })
+            );
           }
           if (conflict?.kind === "already_connected") {
-            return yield* new SignInFailed({
-              kind: "already_connected",
-              reason: `${identity.name} is already connected as "${conflict.record.account}". To connect a different ${name} account, sign out of ${name} in this browser first, then try again.`,
-            });
+            return yield* signInFailed(
+              "already_connected",
+              say("sign-in.already-connected", {
+                suite: suiteNameOf(service),
+              })
+            );
           }
 
           const saved = yield* credentials
@@ -333,20 +355,15 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
               suite,
               account,
               attempt.clientId,
-              tokens,
+              { ...tokens, scopes: tokens.scopes.pipe(Option.as(granted)) },
               service.auth.rotating_refresh_tokens !== true
             )
             .pipe(
               Effect.tapError((failure) =>
                 Effect.logError(`sign-in not saved: ${failure.reason}`)
               ),
-              Effect.mapError(
-                () =>
-                  new SignInFailed({
-                    kind: "store",
-                    reason:
-                      "The sign-in worked but could not be saved here. Try again in a moment.",
-                  })
+              Effect.mapError(() =>
+                signInFailed("store", say("sign-in.not-saved"))
               )
             );
           const connectedNow = yield* now;
@@ -378,7 +395,7 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
             yield* setDefault(suite, account);
           }
           yield* announceConnected(
-            name,
+            suiteName(service),
             record,
             connectedNow,
             suite === service.id

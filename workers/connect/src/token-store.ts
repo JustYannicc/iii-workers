@@ -26,15 +26,9 @@ import { resolveSecret } from "iii-effect-adapters/secrets";
 
 import manifest from "../package.json" with { type: "json" };
 import { storeChanged } from "./contracts.ts";
-
-export class TokenStoreFailed extends Schema.TaggedError<TokenStoreFailed>()(
-  "TokenStoreFailed",
-  { operation: Schema.String, reason: Schema.String }
-) {
-  override get message() {
-    return `the token store could not ${this.operation}: ${this.reason}`;
-  }
-}
+import { tokenStoreFailed } from "./failures.ts";
+import { say } from "./said.ts";
+import type { StoreOperation, TokenStoreFailed } from "./token-store-failed.ts";
 
 /** A stored name and who besides connect may read it. */
 export interface StoredReaders {
@@ -183,8 +177,10 @@ const listSecrets = defineFunction({
 /** Who besides connect may read a secret, from its consumers. */
 const othersThan = (consumers: readonly string[]) =>
   consumers.filter((consumer) => consumer !== WORKER);
-const failed = (operation: string) => (failure: { readonly message: string }) =>
-  new TokenStoreFailed({ operation, reason: failure.message });
+// The call failure's own message is the secrets worker's text, which may pass on its backend's, so
+// only the fact is kept.
+const failed = (operation: StoreOperation) => () =>
+  tokenStoreFailed(operation, say("token-store.no-answer"));
 
 /** Sign-ins in iii's secrets worker, readable by this worker only. */
 export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =

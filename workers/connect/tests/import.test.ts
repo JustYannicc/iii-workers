@@ -93,6 +93,43 @@ test("an exported sign-in becomes an account without signing in again", async ()
   assert.ok(world.secrets.has(tokenName("tasks", "main")));
 });
 
+test("an imported account keeps only the granted scopes some service of its suite asks for", async ({
+  onTestFinished,
+}) => {
+  provider.person = { email: "ada@example.com", id: "u-1" };
+  const { clientId, refreshToken } = await elsewhere();
+  // The renewal the import makes answers with scopes nobody asked for.
+  provider.grantExtra = ["admin", "sk_live_0123456789"];
+  onTestFinished(() => {
+    provider.grantExtra = [];
+  });
+  const world = makeWorld();
+  world.secrets.set("IMPORT_TASKS_MAIN", refreshToken);
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* imported() {
+      yield* services.set(keeps.id, keeps);
+      yield* operatorClients.set("tasks", {
+        client_id: clientId,
+        signs_in_at: signsInAt(provider.service.auth),
+      });
+      yield* importLive.handler({
+        client_id: clientId,
+        refresh_token: "secret://IMPORT_TASKS_MAIN",
+        service: "tasks",
+      });
+      return yield* findAccount("tasks", "main");
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value.scopes, ["read", "write"]);
+  const stored = world.secrets.get(tokenName("tasks", "main")) ?? "";
+  for (const extra of provider.grantExtra) {
+    assert.equal(stored.includes(extra), false, extra);
+  }
+});
+
 test("a sign-in from another app, or one the service no longer accepts, is refused", async () => {
   provider.person = { email: "bo@example.com", id: "u-2" };
   const { clientId, refreshToken } = await elsewhere();
@@ -261,7 +298,10 @@ test("an export changed while it was renewed is left alone, and the renewed sign
   await close();
   assert.ok(Exit.isSuccess(exit));
   assert.equal(provider.refreshes - renewals, 1);
-  assert.match(failure(exit.value).message, /IMPORT_TASKS_MAIN_RENEWED/u);
+  assert.match(
+    failure(exit.value).message,
+    /kept beside the export, under its name followed by _RENEWED/u
+  );
   assert.equal(world.secrets.get("IMPORT_TASKS_MAIN"), "written-meanwhile");
   const aside = world.secrets.get("IMPORT_TASKS_MAIN_RENEWED");
   assert.ok(aside !== undefined && aside !== refreshToken);
@@ -306,7 +346,10 @@ test("a spent export is removed when the renewed sign-in is kept beside it", asy
   provider.rotates = false;
   await close();
   assert.ok(Exit.isSuccess(exit));
-  assert.match(failure(exit.value).message, /IMPORT_TASKS_MAIN_RENEWED/u);
+  assert.match(
+    failure(exit.value).message,
+    /kept beside the export, under its name followed by _RENEWED/u
+  );
   assert.equal(
     world.secrets.has("IMPORT_TASKS_MAIN"),
     false,

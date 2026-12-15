@@ -32,7 +32,7 @@ import { startPageLive } from "../src/routes.ts";
 import {
   listServicesLive,
   registerServiceLive,
-  whyNot,
+  whyNot as whyNotSaid,
 } from "../src/services.ts";
 import { applyWebState, reasonOf } from "../src/web-accounts.ts";
 import {
@@ -45,6 +45,10 @@ import {
   webSessionOf,
 } from "../src/web-session-custody.ts";
 import { inScope, makeWorld, open, POSTED } from "./harness.ts";
+
+/** Why connect refuses a description, as the words it says. */
+const whyNot = (service: Parameters<typeof whyNotSaid>[0]) =>
+  whyNotSaid(service)?.text;
 
 const network: Service = {
   api: { base_url: "https://network.example.com" },
@@ -192,7 +196,7 @@ test("web-sessions' states keep connect's account: connected, then needing a per
   assert.deepEqual(connected?.services, ["network"]);
   const [needs] = exit.value.needs.accounts;
   assert.equal(needs?.status, "needs_sign_in");
-  assert.equal(needs?.reason, reasonOf("second_factor"));
+  assert.equal(needs?.reason, reasonOf("second_factor").text);
   assert.deepEqual(
     world.events.map((event) => event.status),
     ["connected", "needs_sign_in"]
@@ -439,7 +443,7 @@ test("a first sign-in that did not go through is kept, its reason stays current,
   );
   assert.equal(byName.get("work")?.status, "connected");
   assert.equal(byName.get("home")?.status, "needs_sign_in");
-  assert.equal(byName.get("home")?.reason, reasonOf("second_factor"));
+  assert.equal(byName.get("home")?.reason, reasonOf("second_factor").text);
 });
 
 test("a link does not sign a connected account in again; the page's own button does", async () => {
@@ -559,12 +563,12 @@ test("a web account keeps its name, and only the site's own worker adds a servic
   assert.equal(failure(exit.value.renamed)._tag, "NotRenamed");
   assert.match(
     failure(exit.value.elsewhere).message,
-    /a service of the site network is network/u
+    /a service of a site has the site's name as its id, or as its suite/u
   );
   for (const refused of [exit.value.stranger, exit.value.squatter]) {
     assert.match(
       failure(refused).message,
-      /only the worker network \(or the one CONNECT_SERVICE_OWNERS names for it\) registers its services/u
+      /only the site's own worker \(or the one CONNECT_SERVICE_OWNERS names for it\) registers its services/u
     );
   }
   assert.equal(exit.value.own.service, "network-feed");
@@ -598,7 +602,8 @@ test("the session is connect's secret, which only the keeper is told of and may 
       yield* keep("home");
       const home = yield* sessionOf("home");
       const waiting = yield* listAccountsLive.handler({});
-      // web-sessions' own sentence is what the person reads.
+      // web-sessions' own sentence is another worker's text: the person reads connect's words for
+      // why, and never that sentence.
       yield* applyWebState(
         state("home", "needs_person", {
           fix: "Open the site and confirm the code it sent you.",
@@ -655,7 +660,7 @@ test("the session is connect's secret, which only the keeper is told of and may 
   assert.equal(home.secret, "secret://connect.web.network.home");
   const homeWaiting = waiting.accounts.find((each) => each.account === "home");
   assert.equal(homeWaiting?.status, "needs_sign_in");
-  assert.equal(homeWaiting?.reason, reasonOf("never_signed_in"));
+  assert.equal(homeWaiting?.reason, reasonOf("never_signed_in").text);
   // An account already connected stays so when its session is asked for.
   assert.equal(
     waiting.accounts.find((each) => each.account === "work")?.status,
@@ -663,7 +668,7 @@ test("the session is connect's secret, which only the keeper is told of and may 
   );
   assert.equal(
     fixed.accounts.find((each) => each.account === "home")?.reason,
-    "Open the site and confirm the code it sent you."
+    reasonOf("second_factor").text
   );
   assert.deepEqual(kept, {
     consumers: ["connect", "web-sessions"],
@@ -762,7 +767,7 @@ test("a site's service is the site, or in its suite", () => {
   );
   assert.match(
     whyNot({ ...network, id: "squatter" }) ?? "",
-    /a service of the site network is network, or in suite network/u
+    /a service of a site has the site's name as its id, or as its suite/u
   );
 });
 
@@ -908,7 +913,7 @@ test("a connected account web-sessions no longer lists needs a sign-in again", a
   assert.equal(statusOf(exit.value.gone.accounts, "work"), "needs_sign_in");
   assert.equal(
     exit.value.gone.accounts.find((each) => each.account === "work")?.reason,
-    reasonOf("signed_out")
+    reasonOf("signed_out").text
   );
   // One that never signed in stays as it was.
   assert.equal(statusOf(exit.value.gone.accounts, "home"), "needs_sign_in");

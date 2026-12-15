@@ -3,6 +3,8 @@
 // could carry one, or that belong to the request itself, are refused when a service registers
 // and again when a request names them.
 import type { Service } from "./contracts.ts";
+import { say } from "./said.ts";
+import type { Said } from "./said.ts";
 
 const NAME = /^[a-z0-9-]{1,64}$/u;
 // The request's own, or a credential's, whatever a service declares.
@@ -30,15 +32,15 @@ const declarable = (name: string): boolean => {
 };
 
 /** Why a description's header lists cannot be taken, if they cannot. */
-export const whyNotHeaderLists = ({ api }: Service): string | undefined => {
+export const whyNotHeaderLists = ({ api }: Service): Said | undefined => {
   const lists = [
-    ["api.send_headers", api.send_headers ?? []],
-    ["api.pass_headers", api.pass_headers ?? []],
+    [say("request-headers.send"), api.send_headers ?? []],
+    [say("request-headers.pass"), api.pass_headers ?? []],
   ] as const;
   for (const [field, names] of lists) {
-    const bad = names.find((name) => !declarable(name));
-    if (bad !== undefined) {
-      return `${field} may not name ${bad}`;
+    // The header is the description's, so it is not repeated.
+    if (!names.every(declarable)) {
+      return say("request-headers.not-declarable", { field });
     }
   }
   return undefined;

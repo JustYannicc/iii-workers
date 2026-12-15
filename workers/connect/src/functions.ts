@@ -41,8 +41,6 @@ import {
   listAccounts,
   isAmazon,
   NameTaken,
-  NotRenamed,
-  RequestRefused,
   removeAccount,
   renameAccount,
   request,
@@ -54,8 +52,11 @@ import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
 import { answeredWithItems } from "./discovered-answers.ts";
 import { sendToTarget } from "./discovered.ts";
+import { fromSaid, notRenamed, requestRefused } from "./failures.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { shownTemplate } from "./path-template.ts";
+import { fromSaying, nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
+import type { Said } from "./said.ts";
 import { Roles, sendSigned } from "./signed.ts";
 import { atSite, placeOf } from "./sites.ts";
 import { webSites } from "./web-accounts.ts";
@@ -190,11 +191,14 @@ export const removeAccountLive = implement(removeAccount, (input) =>
     yield* deleteWebSessions(sites, record.account).pipe(
       // Marked, and no longer placed: web-sessions' list connects it again only after a new
       // sign-in, so the mark stays until the person removes it or signs in.
-      Effect.tapError(({ reason }) =>
+      // The failure is connect's own (web-session-custody.ts), in its words.
+      Effect.tapError((failure) =>
         modifyAccount(record, ({ web_session_at: _placed, ...current }) =>
           Option.some({
             ...current,
-            reason: `It could not be removed: its session could not be deleted (${reason}). Remove it again.`,
+            reason: sayingOf(
+              say("functions.not-removed", { why: fromSaid(failure) })
+            ),
             status: "needs_sign_in" as const,
           })
         )
@@ -262,9 +266,9 @@ export const renameAccountLive = implement(renameAccount, (input) =>
       (member) => suiteOf(member) === suite
     );
     if (webSites(members).length > 0) {
-      return yield* new NotRenamed({
-        reason: `${name} is signed in by web-sessions under this name; remove it and connect it again under the new one`,
-      });
+      return yield* notRenamed(
+        say("functions.rename-web", { suite: suiteNameOf(service) })
+      );
     }
     const taken = yield* storedAccount({ account: input.to, service: suite });
     if (Option.isSome(taken)) {
@@ -274,11 +278,10 @@ export const renameAccountLive = implement(renameAccount, (input) =>
     // The sign-in moves first: if that fails, the account is still whole under its old name.
     // The person's inputs move first: if that fails, nothing else has changed yet.
     yield* moveInputs(record, input.to).pipe(
-      Effect.mapError(
-        () =>
-          new NotRenamed({
-            reason: `${name}'s inputs could not be moved to the new name; it keeps the old one`,
-          })
+      Effect.mapError(() =>
+        notRenamed(
+          say("functions.inputs-not-moved", { suite: suiteNameOf(service) })
+        )
       )
     );
     yield* (yield* Credentials).move(suite, record.account, input.to);
@@ -294,11 +297,14 @@ export const renameAccountLive = implement(renameAccount, (input) =>
       message:
         record.status === "connected"
           ? `${name} (${input.to}) is connected.`
-          : `${name} (${input.to}) needs you to sign in again. ${record.reason ?? ""}`.trim(),
+          : `${name} (${input.to}) needs you to sign in again. ${record.reason === undefined ? "" : fromSaying(record.reason).text}`.trim(),
       service: suite,
       sign_in_url: signInUrl(yield* publicUrl, service.id, input.to),
       status: record.status,
-      ...(record.reason === undefined ? {} : { reason: record.reason }),
+      // The stored phrase, said again from connect's table; the record moved with it as it was.
+      ...(record.reason === undefined
+        ? {}
+        : { reason: fromSaying(record.reason).text }),
     });
     return { account: input.to, service: suite };
   })
@@ -351,7 +357,7 @@ const routed = (
   return Effect.gen(function* withItems() {
     const refusal = whyNotList(service, input);
     if (refusal !== undefined) {
-      return yield* new RequestRefused({ reason: refusal });
+      return yield* requestRefused(refusal);
     }
     return yield* answeredWithItems(
       service,
@@ -367,24 +373,25 @@ const routed = (
 const whyNotSent = (
   carried: Service,
   input: typeof request.input.Type
-): string | undefined => {
+): Said | undefined => {
+  const service = nameOf(carried);
   if (carried.auth.type === "mcp") {
-    return `${carried.name} is an MCP server: call its tools through mcp-client`;
+    return say("functions.mcp", { service });
   }
   if (carried.auth.type === "web_session") {
-    return `${carried.name} is used through its own pages: call its worker's functions, which go through web-sessions`;
+    return say("functions.web", { service });
   }
   if (input.sign !== undefined && carried.auth.type !== "aws_identity_center") {
-    return `${carried.name} does not sign requests as a role`;
+    return say("functions.no-role", { service });
   }
   if (input.target !== undefined && input.sign !== undefined) {
-    return "a request goes to a target or is signed as a role, not both";
+    return say("functions.target-or-role");
   }
   if (input.target !== undefined && carried.api.discovered === undefined) {
-    return `${carried.name} declares no discovered origins, so a request names no target`;
+    return say("functions.no-targets", { service });
   }
   if (input.site !== undefined && !isAmazon(carried)) {
-    return `${carried.name} sends every request to its own address; it takes no site`;
+    return say("functions.no-site", { service });
   }
   return undefined;
 };
@@ -402,7 +409,7 @@ export const requestLive = implement(request, (input) =>
     const carried = yield* findService(input.service);
     const refused = whyNotSent(carried, input);
     if (refused !== undefined) {
-      return yield* new RequestRefused({ reason: refused });
+      return yield* requestRefused(refused);
     }
     const { discovered } = carried.api;
     const { record, service } = yield* resolve(input);
@@ -413,7 +420,7 @@ export const requestLive = implement(request, (input) =>
         : storeFor(service, record, input.site, placeOf(yield* publicUrl));
     if (store?.ok === false) {
       log.set({ connect: { refused: "site" } });
-      return yield* new RequestRefused({ reason: store.reason });
+      return yield* requestRefused(store.reason);
     }
     if (store !== undefined) {
       log.set({ connect: { site: input.site } });

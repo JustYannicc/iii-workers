@@ -13,19 +13,23 @@ import type { HttpClientResponse } from "effect/http";
 import type { AccountRecord } from "./accounts.ts";
 import { isLoopbackHttp, safeAddress } from "./addresses.ts";
 import { AnswerNamesTrusted, readAnswerJson } from "./answer-json.ts";
-import {
-  AnswerTooLarge,
-  RequestRefused,
-  ServiceUnavailable,
-  SignInRequired,
-} from "./contracts.ts";
-import type { Service, Withheld } from "./contracts.ts";
+import { AnswerTooLarge } from "./contracts.ts";
+import type { RequestRefused, Service, Withheld } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import {
+  fromSaid,
+  requestRefused,
+  signInRequired,
+  unavailable,
+} from "./failures.ts";
 import { safeIdentity } from "./identity-filter.ts";
 import { afterAnswer, fillInputs } from "./inputs.ts";
 import { fillPath, shownTemplate } from "./path-template.ts";
 import { passedNames, sentHeaders } from "./request-headers.ts";
+import { kindSaid, nameOf, say } from "./said.ts";
+import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
+import { statusAttributes, traceWithoutUrl } from "./traced.ts";
 
 export interface ApiRequest {
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -169,40 +173,42 @@ export const urlOf = (
       // Only the identity address the description names; the caller checked it is the account's.
       return request.url === service.identity?.url
         ? new URL(request.url)
-        : yield* new RequestRefused({
-            reason: `${request.url} is not ${service.name}'s`,
-          });
+        : yield* requestRefused(
+            say("api.not-its-address", { service: nameOf(service) })
+          );
     }
-    // A templated path is checked filled in, and named by its template.
-    const shown =
-      request.params === undefined ? request.path : shownTemplate(request.path);
+    // A templated path is checked filled in.
     const filled =
       request.params === undefined
         ? { ok: true as const, path: request.path }
         : fillPath(request.path, request.params);
     if (!filled.ok) {
-      // Shown to agents: the service and the template, never a value.
-      return yield* new RequestRefused({
-        reason: `${service.name}: ${filled.reason}`,
-      });
+      // Shown to agents: the service and why, in connect's words, never a value.
+      return yield* requestRefused(
+        say("api.path-refused", {
+          reason: filled.said,
+          service: nameOf(service),
+        })
+      );
     }
     const { path } = filled;
+    // The path is the caller's, so it is not repeated.
     if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
-      return yield* new RequestRefused({
-        reason: `path must be a path under ${service.api.base_url}, such as /api/v1/tasks; got ${shown}`,
-      });
+      return yield* requestRefused(
+        say("api.not-a-path", { service: nameOf(service) })
+      );
     }
     if (!safeAddress(service.api.base_url)) {
-      return yield* new RequestRefused({
-        reason: `${service.api.base_url} is not an HTTPS address`,
-      });
+      return yield* requestRefused(
+        say("api.base-not-https", { service: nameOf(service) })
+      );
     }
     const base = new URL(service.api.base_url);
     const url = new URL(path, base);
     if (url.origin !== base.origin) {
-      return yield* new RequestRefused({
-        reason: `${shown} leaves ${base.origin}, the only place ${service.name}'s token is sent`,
-      });
+      return yield* requestRefused(
+        say("api.path-leaves", { service: nameOf(service) })
+      );
     }
     for (const [name, value] of Object.entries(request.query ?? {})) {
       url.searchParams.set(name, value);
@@ -335,13 +341,13 @@ export const whoIs = (
     ? Effect.succeed(Option.none<WhoAnswer>())
     : send(withClientId(service, clientId), token, asked).pipe(
         Effect.map(({ body, status }) => {
-          const named = status === 200 ? identityOf(service, body) : undefined;
+          const found = status === 200 ? identityOf(service, body) : undefined;
           const identity =
-            named === undefined
+            found === undefined
               ? undefined
-              : keptIdentity(service, named, token);
+              : keptIdentity(service, found, token);
           return Option.some<WhoAnswer>(
-            named !== undefined && identity === undefined
+            found !== undefined && identity === undefined
               ? { identity, status, withheld: true }
               : { identity, status }
           );
@@ -502,16 +508,16 @@ export const asksForList = (service: Service, path: string): boolean => {
 export const whyNotList = (
   service: Service,
   request: ApiRequest
-): string | undefined =>
+): Said | undefined =>
   asksForList(service, request.path) && request.accept !== undefined
-    ? `${service.name}'s list of what the account reaches is read as JSON only: it takes no accept`
+    ? say("api.list-json-only", { service: nameOf(service) })
     : undefined;
 
 export const withheldFor = (service: Service, path: string): string[] => {
-  const named = withheldAt(service.api.withhold, path);
+  const fields = withheldAt(service.api.withhold, path);
   const { discovered } = service.api;
   if (discovered === undefined || !asksForList(service, path)) {
-    return named;
+    return fields;
   }
   const tokenField = discovered.token
     .split("/")
@@ -519,8 +525,8 @@ export const withheldFor = (service: Service, path: string): string[] => {
     ?.replaceAll("~1", "/")
     .replaceAll("~0", "~");
   return tokenField === undefined || tokenField === ""
-    ? named
-    : [...named, tokenField];
+    ? fields
+    : [...fields, tokenField];
 };
 
 /** A copy of an answer without the fields a service says never to pass on, at any depth. */
@@ -576,6 +582,27 @@ const valueAt = (body: unknown, path: string): unknown => {
     value = Predicate.hasProperty(value, part) ? value[part] : undefined;
   }
   return value;
+};
+
+/** What an answer that could not be read fails with, as Effect names it. */
+const UNREADABLE = new Set([
+  "DecodeError",
+  "EmptyBodyError",
+  "StatusCodeError",
+]);
+
+/**
+ * What kind of failure an exchange was, in connect's words: never its message, which names the
+ * URL it was sent to (a redirect's included) and the transport's own text.
+ */
+export const kindOf = (failure: { readonly _tag: string }): Said => {
+  if (failure._tag === "TimeoutError") {
+    return kindSaid("timeout");
+  }
+  return HttpClientError.isHttpClientError(failure) &&
+    UNREADABLE.has(failure.reason._tag)
+    ? kindSaid("unreadable")
+    : kindSaid("transport");
 };
 
 const MOST_HOPS = 5;
@@ -637,7 +664,19 @@ const follow = Effect.fnUntraced(function* follow(
     const again = repeat
       ? yield* withBody(withCredential, request)
       : withCredential;
-    response = yield* manual(client.execute(again));
+    // Where a redirect led is the service's answer: a failure there says only that it was one.
+    response = yield* manual(client.execute(again)).pipe(
+      Effect.mapError((failure) =>
+        unavailable(
+          service.id,
+          say("api.redirect-not-answered", {
+            kind: kindOf(failure),
+            redirected: kindSaid("redirected"),
+            service: nameOf(service),
+          })
+        )
+      )
+    );
     at = next;
   }
   return { at, carried, response };
@@ -775,10 +814,7 @@ export const UNREAD_NOTE =
 
 /** What a call ends in when its answer is `untrusted`: nothing of it goes on. */
 export const untrustedAnswer = (service: Service) =>
-  new ServiceUnavailable({
-    reason: `${service.name} answered in a form connect cannot read with certainty, so nothing of the answer is passed on`,
-    service: service.id,
-  });
+  unavailable(service.id, say("api.untrusted", { service: nameOf(service) }));
 
 /** What answerOf makes of an answer. */
 interface Answered {
@@ -868,12 +904,7 @@ const withBody = (
     );
   }
   if (request.body !== undefined || request.content_type === undefined) {
-    return Effect.fail(
-      new RequestRefused({
-        reason:
-          "body_base64 goes with content_type and without body: send JSON or bytes, not both",
-      })
-    );
+    return Effect.fail(requestRefused(say("api.body-and-bytes")));
   }
   return Effect.succeed(
     HttpClientRequest.bodyUint8Array(
@@ -893,17 +924,12 @@ export const protocolHeaders = (
   return sent.ok
     ? Effect.succeed(sent.headers)
     : Effect.fail(
-        new RequestRefused({
-          reason: `${service.name} does not take the header ${sent.name}: only those its api.send_headers names`,
-        })
+        // The header's name is the caller's, so it is not repeated.
+        requestRefused(
+          say("api.header-not-taken", { service: nameOf(service) })
+        )
       );
 };
-
-/** What kind of failure it was, as Effect names it: `TransportError`, `TimeoutError`. */
-const kindOf = (failure: { readonly _tag: string }): string =>
-  HttpClientError.isHttpClientError(failure)
-    ? failure.reason._tag
-    : failure._tag;
 
 const EVERY_NAME = [/^/u];
 const HTTP_PORT = 80;
@@ -911,22 +937,31 @@ const HTTPS_PORT = 443;
 // Connect sends only to HTTPS, or to plain HTTP on this machine.
 const defaultPort = (url: URL) =>
   url.protocol === "http:" ? HTTP_PORT : HTTPS_PORT;
-const CLIENT_ERROR = 400;
-const PAST_SERVER_ERROR = 600;
+
+/**
+ * Where a request goes: an address its description declares (`declared`), or one a service's
+ * answer listed (`listed`), as a discovered target's is. A listed address is the service's choice,
+ * so no span records it.
+ */
+export type Destination = "declared" | "listed";
 
 /**
  * A templated request's exchange, traced as Effect's HTTP client traces one but naming the
  * template: Effect's own client span, which would record the filled-in path, is off for it, and
  * this span records `url.template`, and `url.path` and `url.full` with the template in place of
  * the path and every query value redacted. Effect does the same for an `HttpApiClient` endpoint,
- * through a path redaction it keeps internal.
+ * through a path redaction it keeps internal. A request to a listed address is traced without it.
  */
 const traceTemplated = <A extends ApiResponse, E, R>(
   request: ApiRequest,
   url: URL,
+  destination: Destination,
   exchange: Effect.Effect<A, E, R>
 ): Effect.Effect<A, E, R> => {
   const template = shownTemplate(request.path);
+  if (destination === "listed") {
+    return traceWithoutUrl(request.method, template, exchange);
+  }
   const query = UrlParams.redactUrl(url.search, EVERY_NAME).slice(1);
   const always = {
     "http.request.method": request.method,
@@ -940,14 +975,7 @@ const traceTemplated = <A extends ApiResponse, E, R>(
   const attributes = query === "" ? always : { ...always, "url.query": query };
   return exchange.pipe(
     Effect.tap((response) =>
-      Effect.annotateCurrentSpan(
-        response.status >= CLIENT_ERROR && response.status < PAST_SERVER_ERROR
-          ? {
-              "error.type": String(response.status),
-              "http.response.status_code": response.status,
-            }
-          : { "http.response.status_code": response.status }
-      )
+      Effect.annotateCurrentSpan(statusAttributes(response.status))
     ),
     Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
     Effect.withSpan(`${request.method} ${template}`, {
@@ -995,7 +1023,9 @@ export const send = Effect.fn("connect.send")(function* send(
   /** Secrets filled into the request beside the token: blanked in the answer, and no redirect. */
   filled: readonly Redacted.Redacted[] = [],
   /** Whether a redirect is followed: never with secrets filled in, and never where told not to. */
-  redirects: boolean = filled.length === 0
+  redirects: boolean = filled.length === 0,
+  /** Whether the address is the description's, or one a service's answer listed. */
+  destination: Destination = "declared"
 ) {
   const secrets = [token];
   const client = yield* HttpClient.HttpClient;
@@ -1014,15 +1044,16 @@ export const send = Effect.fn("connect.send")(function* send(
     new AnswerTooLarge({ bytes, most, service: service.id });
   // Withheld fields are matched on the path as given, or, for a template, on the URL it made.
   const sentPath = request.params === undefined ? request.path : url.pathname;
-  // A failure's message names the URL it was sent to, a redirect's included: for a templated
-  // request only the service, the template and the kind of failure are said, never a value.
-  const shown = (failure: {
-    readonly _tag: string;
-    readonly message: string;
-  }) =>
-    request.params === undefined
-      ? failure.message
-      : `${service.name} did not answer ${request.method} ${shownTemplate(request.path)}: ${kindOf(failure)}`;
+  // A failure's message names the URL it was sent to, a redirect's included: only the service
+  // and the kind of failure are said, never an origin, a method, a path, a query or the
+  // transport's text. connect's own failures are said again from the phrase they carry.
+  const shown = (failure: { readonly _tag: string }): Said =>
+    failure._tag === "ServiceUnavailable" || failure._tag === "RequestRefused"
+      ? fromSaid(failure)
+      : say("api.not-answered", {
+          kind: kindOf(failure),
+          service: nameOf(service),
+        });
   const exchanged = Effect.gen(function* exchange() {
     // A request carrying a person's input follows no redirect: the redirect is the answer.
     const { at, carried, response } = redirects
@@ -1068,18 +1099,14 @@ export const send = Effect.fn("connect.send")(function* send(
     Effect.timeout(TIMEOUT),
     Effect.catchIf(
       (failure) => failure._tag !== "AnswerTooLarge",
-      (failure) =>
-        Effect.fail(
-          new ServiceUnavailable({
-            reason: shown(failure),
-            service: service.id,
-          })
-        )
+      (failure) => Effect.fail(unavailable(service.id, shown(failure)))
     )
   );
+  // Effect's own client span is never used here: it would record a plain path, which may hold a
+  // person's words, and the address and path of every redirect followed.
   return yield* request.params === undefined
-    ? exchanged
-    : traceTemplated(request, url, exchanged);
+    ? traceWithoutUrl(request.method, undefined, exchanged)
+    : traceTemplated(request, url, destination, exchanged);
 });
 
 /**
@@ -1137,9 +1164,9 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   if (second.status !== 401 || !second.credentialed) {
     return yield* answered(second);
   }
-  const reason = `${service.name} refused a sign-in that had just been renewed.`;
+  const reason = say("api.renewed-refused", { service: nameOf(service) });
   const url = yield* credentials.broken(service, record, reason);
-  return yield* new SignInRequired({
+  return yield* signInRequired({
     account: record.account,
     reason,
     service: record.service,

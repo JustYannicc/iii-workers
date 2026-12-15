@@ -16,14 +16,18 @@ import { call } from "iii-effect/client";
 import { readAnswerJson } from "./answer-json.ts";
 import { getAccount, registerService, request } from "./contracts.ts";
 import type { Service, Withheld } from "./contracts.ts";
-import {
-  serviceContract,
-  ServiceRefused,
-  ServiceUnavailable,
-  UnexpectedAnswer,
-} from "./service-contract.ts";
+import { serviceRefused, unavailable, unexpectedAnswer } from "./failures.ts";
+import { at as pointerAt } from "./json-pointer.ts";
+import type { Json } from "./json-pointer.ts";
+import { fromSaying, say, sayingOf, statusMeant as meantBy } from "./said.ts";
+import { serviceContract } from "./service-contract.ts";
 
 export type { Service } from "./contracts.ts";
+/**
+ * What a status means, in connect's words (`has nothing there`): the reason the kit gives a
+ * refusal, for a worker that builds a `ServiceRefused` from an answer it read itself.
+ */
+export const statusMeant = (status: number): string => meantBy(status).text;
 export {
   AccountLabel,
   AccountNotFound,
@@ -41,9 +45,6 @@ export {
 /** Base64 as text; text that is not Base64 as it is. Works without Node, so a page can load the kit. */
 const textOf = (base64: string) =>
   Result.getOrElse(Base64.decodeString(base64), () => base64);
-
-// The most of a refusal's reason that is passed on.
-const MOST_REASON = 300;
 
 type Query = Readonly<Record<string, string | number | boolean | undefined>>;
 type Params = Readonly<Record<string, string | number | undefined>>;
@@ -70,24 +71,41 @@ const readRefusal = (text: string): unknown => {
   return answer.unread === "not_json" ? text : "";
 };
 
-const reasonOf = (body: unknown): string => {
-  if (typeof body === "string" && body !== "") {
-    return body.slice(0, MOST_REASON);
+const isJson = Schema.is(Schema.Json);
+const isCode = Schema.is(Schema.String);
+const isWholeNumber = Schema.is(Schema.Int);
+
+/** A code where a pointer says: text as it is, a whole number as its digits; nothing else is one. */
+const codeAt = (body: Json, pointer: string): string | undefined => {
+  const found = pointerAt(body, pointer);
+  if (isCode(found) && found !== "") {
+    return found;
   }
-  for (const field of ["error_description", "message", "error"]) {
-    const value = Predicate.hasProperty(body, field) ? body[field] : undefined;
-    if (typeof value === "string" && value !== "") {
-      return value.slice(0, MOST_REASON);
-    }
-    // Google and others nest it: { error: { message } }.
-    if (
-      Predicate.hasProperty(value, "message") &&
-      typeof value.message === "string"
-    ) {
-      return value.message.slice(0, MOST_REASON);
+  return isWholeNumber(found) ? String(found) : undefined;
+};
+
+/**
+ * A refusal's machine code, as the service's description declares its errors: the first of its
+ * places, in order, that holds one of its codes, else `other`. A place holding a code the
+ * description does not declare is passed over, so a specific code (Google's reason) wins over a
+ * general one (its status) only when both are declared. Nothing else of the answer is read, so
+ * its words never reach the failure.
+ */
+const codeIn = (service: Service, body: unknown): string | undefined => {
+  if (service.errors === undefined) {
+    return undefined;
+  }
+  const { at, codes } = service.errors;
+  const pointers = isCode(at) ? [at] : at;
+  // Only an answer that is JSON holds a code.
+  const json = isJson(body) ? body : undefined;
+  for (const pointer of pointers) {
+    const found = json === undefined ? undefined : codeAt(json, pointer);
+    if (found !== undefined && codes.includes(found)) {
+      return found;
     }
   }
-  return "no reason given";
+  return "other";
 };
 
 /** One request to the service's API, as one of its accounts. */
@@ -175,13 +193,9 @@ export const defineService = (service: Service) => {
       Effect.catchTags({
         // Connect is not running, or did not answer in time: nothing a caller can fix, and the
         // sign-in is untouched.
-        CallFailed: ({ message }) =>
-          Effect.fail(
-            new ServiceUnavailable({
-              reason: `connect did not answer: ${message}`,
-              service: service.id,
-            })
-          ),
+        // The call failure's own message is the engine's text, so only the fact is said.
+        CallFailed: () =>
+          Effect.fail(unavailable(service.id, say("kit.connect-silent"))),
         // A path connect refuses, or the service not being registered, is a fault in the worker.
         RequestRefused: Effect.die,
         UnknownService: Effect.die,
@@ -195,16 +209,20 @@ export const defineService = (service: Service) => {
       },
     });
     if (response.status < 200 || response.status >= 300) {
-      return yield* new ServiceRefused({
-        // A refusal asked for as bytes is still usually words.
-        reason: reasonOf(
+      // The status in connect's words, and the service's own code only when its description
+      // declares it: the service's message may echo what the request carried. The body is still
+      // the caller's to read, through the answer itself.
+      return yield* serviceRefused(
+        service.name,
+        response.status,
+        meantBy(response.status),
+        codeIn(
+          service,
           answer === "base64" && typeof response.body === "string"
             ? readRefusal(textOf(response.body))
             : response.body
-        ),
-        service: service.name,
-        status: response.status,
-      });
+        )
+      );
     }
     return response;
   });
@@ -222,12 +240,7 @@ export const defineService = (service: Service) => {
               base64: response.body,
               content_type: response.content_type ?? null,
             })
-          : Effect.fail(
-              new UnexpectedAnswer({
-                reason: "the answer to a download was not a file",
-                service: service.name,
-              })
-            )
+          : Effect.fail(unexpectedAnswer(service.name, say("kit.not-a-file")))
       )
     );
 
@@ -238,12 +251,10 @@ export const defineService = (service: Service) => {
     as: <A>(schema: Schema.Codec<A, unknown>) =>
       Effect.flatMap((body: unknown) =>
         Schema.decodeUnknownEffect(schema)(body).pipe(
-          Effect.mapError(
-            (issue) =>
-              new UnexpectedAnswer({
-                reason: issue.message,
-                service: service.name,
-              })
+          // The decode's message quotes the answer, and where it did not match is no name
+          // connect may repeat, so only the fact is said.
+          Effect.mapError(() =>
+            unexpectedAnswer(service.name, say("kit.not-expected"))
           )
         )
       ),
@@ -256,16 +267,23 @@ export const defineService = (service: Service) => {
      */
     registered: Layer.effectDiscard(
       call(registerService, service).pipe(
+        // A failure's message may carry the engine's or connect's text: only its tag and code.
         Effect.tapError((failure) =>
-          Effect.logWarning(`connect is not answering yet: ${failure.message}`)
+          Effect.logWarning(
+            `connect is not answering yet (${failure._tag}${failure._tag === "CallFailed" ? `, ${failure.code}` : ""})`
+          )
         ),
         Effect.retry({
           schedule: Schedule.spaced("5 seconds"),
           // A description connect refuses will not be taken on the next try either.
           while: (failure) => failure._tag === "CallFailed",
         }),
-        Effect.catchTag("ServiceRejected", ({ message }) =>
-          Effect.logError(message)
+        // Which of connect's phrases refused it, by its id alone (checked against connect's
+        // table): never the reason as it came over the bus, nor what its arguments would say.
+        Effect.catchTag("ServiceRejected", ({ _tag, said }) =>
+          Effect.logError(
+            `connect did not register ${service.id} (${_tag}: ${sayingOf(fromSaying(said)).id})`
+          )
         ),
         Effect.forkScoped
       )
@@ -279,13 +297,8 @@ export const defineService = (service: Service) => {
         ...(account === undefined ? {} : { account }),
         service: service.id,
       }).pipe(
-        Effect.catchTag("CallFailed", ({ message }) =>
-          Effect.fail(
-            new ServiceUnavailable({
-              reason: `connect did not answer: ${message}`,
-              service: service.id,
-            })
-          )
+        Effect.catchTag("CallFailed", () =>
+          Effect.fail(unavailable(service.id, say("kit.connect-silent")))
         ),
         Effect.catchTag("UnknownService", Effect.die)
       ),
@@ -299,6 +312,52 @@ const GOOGLE_IDENTITY_SCOPES = [
   "openid",
   "https://www.googleapis.com/auth/userinfo.email",
 ];
+
+/**
+ * Google's refusals, as every Google API answers one (https://google.aip.dev/193):
+ * `{ error: { code, message, status, details } }`, `status` one of Google's canonical codes
+ * (google.rpc.Code) and `details` holding an ErrorInfo whose `reason` says more, such as
+ * ACCESS_TOKEN_SCOPE_INSUFFICIENT for a token without a scope the request needs
+ * (https://docs.cloud.google.com/docs/authentication/troubleshoot-adc). The older APIs (YouTube's
+ * Data API) say it in `errors[].reason` instead, as insufficientPermissions or a quota's code
+ * (https://developers.google.com/youtube/v3/docs/errors). The reason is read first, from the first
+ * two details and the first of `errors`, and the status when no declared reason is there: what a
+ * Google worker branches on, never the message. `suites.google` gives it to every Google service;
+ * one outside the suite on Google's hosts (Maps) declares it itself.
+ */
+export const googleErrors: NonNullable<Service["errors"]> = {
+  at: [
+    "/error/details/0/reason",
+    "/error/details/1/reason",
+    "/error/errors/0/reason",
+    "/error/status",
+  ],
+  codes: [
+    "ABORTED",
+    "ALREADY_EXISTS",
+    "CANCELLED",
+    "DATA_LOSS",
+    "DEADLINE_EXCEEDED",
+    "FAILED_PRECONDITION",
+    "INTERNAL",
+    "INVALID_ARGUMENT",
+    "NOT_FOUND",
+    "OUT_OF_RANGE",
+    "PERMISSION_DENIED",
+    "RESOURCE_EXHAUSTED",
+    "UNAUTHENTICATED",
+    "UNAVAILABLE",
+    "UNIMPLEMENTED",
+    "UNKNOWN",
+    // The reasons a Google worker acts on: a sign-in without the scope, and a spent quota.
+    "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+    "insufficientPermissions",
+    "quotaExceeded",
+    "rateLimitExceeded",
+    "dailyLimitExceeded",
+    "userRateLimitExceeded",
+  ],
+};
 
 /**
  * Sign-in suites: services that share one sign-in. Each gives the service everything about signing
@@ -347,6 +406,7 @@ export const suites = {
         url: "https://console.cloud.google.com/apis/credentials",
       },
     },
+    errors: googleErrors,
     id: service.id,
     identity: {
       id: "sub",

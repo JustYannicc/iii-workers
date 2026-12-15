@@ -632,7 +632,7 @@ test("a marker a caller hides in customSchemas is refused unsent, whatever else 
     assert.equal(result._tag, "Failure");
     assert.match(
       JSON.stringify(result),
-      /was not sent: .*user-password goes only at \/password in the body.*not at \/customSchemas\/notes\/kept/u
+      /was not sent: Google Admin: the input goes only at the places its description names in the body of a request to that path, not where it stands/u
     );
   }
 });

@@ -4,7 +4,7 @@
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { given, string } from "./answers.ts";
+import { given, PERMISSION_CODES, string } from "./answers.ts";
 import {
   addAttendance,
   checkIn,
@@ -195,12 +195,11 @@ export const listEntriesLive = implement(listEntries, (input) =>
   })
 );
 
-// Zoho refuses some roles their own check-in through the API (Permission denied); the web app's
-// button still works for them.
-// Zoho's codes for "permission denied" (7037-7040 in its older API, 9000 in its time tracker).
-const PERMISSION = /\bcode (?:703[7-9]|7040|9000)\b|permission denied/iu;
+// Zoho refuses some roles their own check-in through the API (permission denied: a 403, or one of
+// its permission codes inside a 200); the web app's button still works for them.
 const refusedForRole = (failure: ServiceRefused) =>
-  failure.status === 403 || PERMISSION.test(failure.reason);
+  failure.status === 403 ||
+  (failure.code !== undefined && PERMISSION_CODES.has(failure.code));
 
 const punch =
   (direction: "in" | "out") => (input: { account?: string; note?: string }) =>

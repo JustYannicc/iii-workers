@@ -7,9 +7,13 @@ import { test } from "vitest";
 
 import type { OAuthService } from "../src/contracts.ts";
 import { listAccountsLive, requestLive } from "../src/functions.ts";
-import { registerServiceLive, whyNot } from "../src/services.ts";
+import { registerServiceLive, whyNot as whyNotSaid } from "../src/services.ts";
 import { connect, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
+
+/** Why connect refuses a description, as the words it says. */
+const whyNot = (service: Parameters<typeof whyNotSaid>[0]) =>
+  whyNotSaid(service)?.text;
 
 const provider = await startProvider();
 
@@ -87,7 +91,7 @@ test("an API that wants the app's client id gets it on every request, as the acc
   assert.ok(Exit.isFailure(exit.value.refused));
   assert.match(
     String(exit.value.refused.cause),
-    /api\.client_id_header may not be Authorization/u
+    /api\.client_id_header may not be a header that belongs to the request or carries the credential/u
   );
 });
 
@@ -107,6 +111,6 @@ test("only a service signed in to with an OAuth app may ask for its client id", 
       api: { ...api, client_id_header: "x-api-key" },
       auth: { in: "header", name: "x-api-key", type: "api_key" },
     }) ?? "",
-    /client_id_header may not be x-api-key/u
+    /client_id_header may not be a header that belongs to the request or carries the credential/u
   );
 });

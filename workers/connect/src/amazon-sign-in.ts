@@ -22,9 +22,13 @@ import {
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { Amazon, profileOf } from "./amazon.ts";
 import type { CodePair, Registered } from "./amazon.ts";
-import { amazonDomain, isAmazon, SignInFailed } from "./contracts.ts";
-import type { AmazonService, Service } from "./contracts.ts";
+import { amazonDomain, isAmazon } from "./contracts.ts";
+import type { AmazonService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { fromSaid, signInFailed } from "./failures.ts";
+import type { Saying } from "./said-spec.ts";
+import { nameOf, say } from "./said.ts";
+import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 
@@ -100,21 +104,25 @@ export class AmazonSignIns extends Context.Service<
   AmazonSignInsCalls
 >()("connect/AmazonSignIns") {}
 
-const refused = (kind: SignInFailed["kind"], reason: string) =>
-  new SignInFailed({ kind, reason });
+const refused = signInFailed;
 
 /** What the person is told when a sign-in did not finish; the log gets no more than the kind. */
 const reasonOf = (
   service: AmazonService,
-  failure: { readonly _tag: string; readonly reason?: string }
-): string => {
+  failure: { readonly _tag: string; readonly said?: Saying | undefined }
+): Said => {
+  const name = nameOf(service);
   if (failure._tag === "TimeoutError") {
-    return `The code ran out before it was entered at Amazon. Start ${service.name}'s sign-in again.`;
+    return say("amazon-sign-in.expired", { service: name });
+  }
+  // A SignInFailed here is one save() raised: said again from the phrase it carries.
+  if (failure._tag === "SignInFailed" && failure.said !== undefined) {
+    return fromSaid(failure);
   }
   if (failure._tag === "SignInFailed") {
-    return failure.reason ?? "The sign-in could not be saved.";
+    return say("amazon-sign-in.store");
   }
-  return `Amazon did not register the device for ${service.name}. Start the sign-in again.`;
+  return say("amazon-sign-in.not-registered", { service: name });
 };
 
 export const amazonSignInsLive: Layer.Layer<
@@ -151,15 +159,16 @@ export const amazonSignInsLive: Layer.Layer<
       const existing = others.find((record) => record.account === account);
       const conflict = personConflict(others, account, customer.id, undefined);
       if (conflict?.kind === "wrong_person") {
+        // No identity and no label is said: either may be Amazon's own words.
         return yield* refused(
           "wrong_person",
-          `"${account}" is ${conflict.record.identity.name}, but the code was entered as ${customer.name}. Enter it as ${conflict.record.identity.name}, or give this one a name of its own.`
+          say("amazon-sign-in.wrong-person", { service: nameOf(service) })
         );
       }
       if (conflict?.kind === "already_connected") {
         return yield* refused(
           "already_connected",
-          `${customer.name} is already connected as "${conflict.record.account}".`
+          say("amazon-sign-in.already-connected", { service: nameOf(service) })
         );
       }
       const clientId = deviceClientId(registered.serial, registered.type);
@@ -175,10 +184,7 @@ export const amazonSignInsLive: Layer.Layer<
         })
         .pipe(
           Effect.mapError(() =>
-            refused(
-              "store",
-              "The device was registered but could not be saved here. Remove it at Amazon and try again in a moment."
-            )
+            refused("store", say("amazon-sign-in.not-saved"))
           )
         );
       const at = yield* now;
@@ -258,7 +264,7 @@ export const amazonSignInsLive: Layer.Layer<
                   attempt.state = {
                     _tag: "Failed",
                     name: service.name,
-                    reason: reasonOf(service, failure),
+                    reason: reasonOf(service, failure).text,
                   };
                 })
               )
@@ -275,7 +281,7 @@ export const amazonSignInsLive: Layer.Layer<
         if (!isAmazon(given)) {
           return yield* refused(
             "not_set_up",
-            `${given.name} does not sign in as an Amazon device.`
+            say("amazon-sign-in.not-amazon", { service: nameOf(given) })
           );
         }
         const at = yield* Clock.currentTimeMillis;
@@ -289,10 +295,7 @@ export const amazonSignInsLive: Layer.Layer<
           }
         }
         if (attempts.size >= MOST_ATTEMPTS) {
-          return yield* refused(
-            "busy",
-            "Too many sign-ins were started and not finished. Wait a few minutes and try again."
-          );
+          return yield* refused("busy", say("amazon-sign-in.busy"));
         }
         const domain = amazonDomain(given);
         const serial = newSerial();
@@ -305,7 +308,7 @@ export const amazonSignInsLive: Layer.Layer<
             Effect.mapError(() =>
               refused(
                 "service",
-                `Amazon did not give a code for ${given.name}. Try again in a moment.`
+                say("amazon-sign-in.no-code", { service: nameOf(given) })
               )
             )
           );

@@ -3,7 +3,17 @@
 // when an account is connected or starts needing a person.
 import { createHash } from "node:crypto";
 
-import { Clock, Context, Effect, Option, Schema, Struct } from "effect";
+import {
+  Clock,
+  Context,
+  Effect,
+  Option,
+  Predicate,
+  Schema,
+  SchemaGetter,
+  Struct,
+} from "effect";
+import type { Types } from "effect";
 import type { IIIWorker } from "iii-effect";
 
 import {
@@ -18,6 +28,16 @@ import {
 } from "./contracts.ts";
 import type { AccountEvent } from "./contracts.ts";
 import { collection } from "./records.ts";
+import { SaidSpec } from "./said-spec.ts";
+import {
+  EARLIER,
+  forgetService,
+  fromSaying,
+  knowService,
+  knowServices,
+  sayingOf,
+} from "./said.ts";
+import type { Said } from "./said.ts";
 import { atSite } from "./sites.ts";
 
 /** The address a person's browser reaches this engine's http worker at, without a trailing slash. */
@@ -39,6 +59,19 @@ export type AccountsEnv = IIIWorker | PublicUrl | Announce;
 export const publicUrl = PublicUrl.use((url) => url.get);
 
 /**
+ * A reason as an account record keeps it: the phrase connect said, by id and arguments. Text a
+ * record written before phrases holds is never read back: it is "unknown earlier failure".
+ */
+export const StoredSaid = Schema.Union([SaidSpec, Schema.String]).pipe(
+  Schema.decodeTo(SaidSpec, {
+    decode: SchemaGetter.transform((stored) =>
+      Predicate.isString(stored) ? EARLIER : stored
+    ),
+    encode: SchemaGetter.passthrough(),
+  })
+);
+
+/**
  * An account as connect keeps it: what anyone may see, plus the OAuth client its grant belongs
  * to and, for each service turned on, the API origin it was turned on for, the only place its
  * token is sent. `service` is the suite the account belongs to.
@@ -49,7 +82,13 @@ export const AccountRecord = Schema.Struct({
     "sign_in_url",
     "services",
     "labels",
+    "last_error",
+    "reason",
   ]),
+  // Why it needs a person, and why its last renewal or check failed: connect's phrases, by id and
+  // arguments. A record from before held free text, which reads back as one fixed phrase.
+  last_error: Schema.optionalKey(StoredSaid),
+  reason: Schema.optionalKey(StoredSaid),
   client_id: Schema.optionalKey(Schema.String),
   // The origin of the suite's identity address, when it has one of its own (identity.url).
   identity_origin: Schema.optionalKey(Schema.String),
@@ -87,7 +126,50 @@ export const onOf = (record: AccountRecord): Readonly<Record<string, string>> =>
   record.on ??
   (record.origin === undefined ? {} : { [record.service]: record.origin });
 
-export const services = collection("connect.services", Service);
+const registry = collection("connect.services", Service);
+
+/**
+ * connect's registry of services. Everything it reads, writes or removes here tells said.ts which
+ * names are registered now, so a phrase naming a service by its id says the name registered under
+ * it, and one naming an id nothing is registered under says `a service`.
+ */
+export const services = {
+  get: (id: string) =>
+    registry.get(id).pipe(
+      Effect.tap((found) =>
+        Effect.sync(() => {
+          if (Option.isSome(found)) {
+            knowService(found.value);
+          } else {
+            forgetService(id);
+          }
+        })
+      )
+    ),
+  list: registry.list.pipe(
+    Effect.tap((all) =>
+      Effect.sync(() => {
+        knowServices(all);
+      })
+    )
+  ),
+  remove: (id: string) =>
+    registry.remove(id).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          forgetService(id);
+        })
+      )
+    ),
+  set: (id: string, service: Service) =>
+    registry.set(id, service).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          knowService(service);
+        })
+      )
+    ),
+};
 const accounts = collection("connect.accounts", AccountRecord);
 const defaults = collection(
   "connect.defaults",
@@ -507,6 +589,18 @@ const shownIdentity = (identity: AccountRecord["identity"]) =>
       }
     : identity;
 
+/** A record's stored reasons, said again from connect's table: never text it read back. */
+const reasonsShown = (record: AccountRecord) => {
+  const reasons: Types.Mutable<Pick<Account, "last_error" | "reason">> = {};
+  if (record.last_error !== undefined) {
+    reasons.last_error = fromSaying(record.last_error).text;
+  }
+  if (record.reason !== undefined) {
+    reasons.reason = fromSaying(record.reason).text;
+  }
+  return reasons;
+};
+
 const shown = (record: AccountRecord, base: string, isDefault: boolean) => {
   const turnedOn = Object.keys(onOf(record)).toSorted();
   return {
@@ -514,11 +608,14 @@ const shown = (record: AccountRecord, base: string, isDefault: boolean) => {
     ...Struct.omit(record, [
       "client_id",
       "identity_origin",
+      "last_error",
       "origin",
       "on",
+      "reason",
       "secret",
       "signed_in_at",
     ]),
+    ...reasonsShown(record),
     default: isDefault,
     identity: shownIdentity(record.identity),
     labels: record.labels ?? [],
@@ -532,6 +629,8 @@ const shown = (record: AccountRecord, base: string, isDefault: boolean) => {
 export const publicAccount = Effect.fnUntraced(function* publicAccount(
   record: AccountRecord
 ) {
+  // The registry, read now: a stored reason names services by the names registered under them.
+  yield* services.list;
   const fallback = yield* defaultOf(record.service);
   return shown(
     record,
@@ -544,8 +643,9 @@ export const publicAccount = Effect.fnUntraced(function* publicAccount(
 export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
   service?: string
 ) {
+  // The registry is read with them: a stored reason names services by the names registered now.
   const [base, records, chosen] = yield* Effect.all(
-    [publicUrl, accountsOf(service), defaults.list],
+    [publicUrl, accountsOf(service), defaults.list, services.list],
     { concurrency: "unbounded" }
   );
   return records.map((record) => {
@@ -572,8 +672,8 @@ export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
 export const needsSignIn = Effect.fnUntraced(function* needsSignIn(
   record: AccountRecord,
   serviceName: string,
-  reason: string,
-  detail?: string
+  reason: Said,
+  detail?: Said
 ) {
   const at = yield* now;
   const url = linkOf(yield* publicUrl, record);
@@ -584,15 +684,15 @@ export const needsSignIn = Effect.fnUntraced(function* needsSignIn(
   yield* saveAccount({
     ...Struct.omit(stored.value, ["last_error"]),
     checked_at: at,
-    ...(detail === undefined ? {} : { last_error: detail }),
-    reason,
+    ...(detail === undefined ? {} : { last_error: sayingOf(detail) }),
+    reason: sayingOf(reason),
     status: "needs_sign_in",
   });
   yield* (yield* Announce).send({
     account: record.account,
     at,
-    message: `${serviceName} (${record.account}) needs you to sign in again. ${reason}`,
-    reason,
+    message: `${serviceName} (${record.account}) needs you to sign in again. ${reason.text}`,
+    reason: reason.text,
     service: record.service,
     sign_in_url: url,
     status: "needs_sign_in",

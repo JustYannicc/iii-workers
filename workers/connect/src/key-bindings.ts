@@ -6,10 +6,11 @@ import { Effect, Option } from "effect";
 
 import { accountsOf, onOf, originOf, suiteOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { SignInFailed } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
+import { signInFailed } from "./failures.ts";
 import { bindings } from "./key-bindings-store.ts";
 import type { KeyBinding } from "./key-bindings-store.ts";
+import { say } from "./said.ts";
 import { ownerOf } from "./service-owners.ts";
 
 /** The origins a service's key is sent to: its API's and, when it asks elsewhere, its identity's. */
@@ -76,11 +77,8 @@ export const takenTogether = Effect.fnUntraced(function* takenTogether(
   );
 });
 
-const nowhere = (secret: string) =>
-  new SignInFailed({
-    kind: "key",
-    reason: `connect keeps no record that ${secret} was given for this service at this address, so it sends it nowhere. Paste the key again on the Connections page.`,
-  });
+// The key's reference is not said: a failure names no secret's name.
+const nowhere = () => signInFailed("key", say("key-bindings.nowhere"));
 
 /** Whether an account already holds the key for this service at this site. */
 const heldHere = Effect.fnUntraced(function* heldHere(
@@ -171,7 +169,7 @@ export const keyMayGo = Effect.fnUntraced(function* keyMayGo(
   const bound = yield* bindings.get(kept);
   if (Option.isSome(bound)) {
     const origins = yield* boundHere(bound.value, secret, going);
-    return origins ?? (yield* nowhere(secret));
+    return origins ?? (yield* nowhere());
   }
   const holder = (yield* accountsOf()).find(
     (record) => record.secret === secret
@@ -179,9 +177,9 @@ export const keyMayGo = Effect.fnUntraced(function* keyMayGo(
   if (holder !== undefined) {
     return (yield* heldHere(holder, given, site, known))
       ? undefined
-      : yield* nowhere(secret);
+      : yield* nowhere();
   }
   return kept === savedKeyName(given.id) && savedKeyUsable(given, known)
     ? undefined
-    : yield* nowhere(secret);
+    : yield* nowhere();
 });

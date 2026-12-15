@@ -2,7 +2,7 @@
 // it: what the functions ask for, and what they make of the answers. No engine, no SimpleLogin.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
+import { refusedWith, withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
@@ -228,15 +228,16 @@ test("a contact gives the reverse alias to write from the alias; blocking is sai
   );
 });
 
-test("an alias SimpleLogin does not know reaches the caller as a refusal with its reason", async () => {
+test("an alias SimpleLogin does not know reaches the caller as a refusal with its status", async () => {
   const { run } = standIn();
   const result = await run(call(getAlias, { id: 9999 }));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
+  assert.deepEqual(refusedWith(result.failure), { code: "other", status: 403 });
   assert.equal(
     result.failure.message,
-    "SimpleLogin answered HTTP 403: Forbidden"
+    "SimpleLogin answered HTTP 403: does not allow this"
   );
 });
 
@@ -356,16 +357,14 @@ test("SimpleLogin's refusals reach the caller, and the wide event, without the a
   assert.ok(
     again._tag === "Failure" && again.failure instanceof ServiceRefused
   );
-  assert.equal(
-    again.failure.message,
-    "SimpleLogin answered HTTP 409: alias <address> already exists"
-  );
+  assert.deepEqual(refusedWith(again.failure), { code: "other", status: 409 });
+  assert.doesNotMatch(again.failure.message, /@|already exists/u);
   const refusal = JSON.stringify(events.at(-1));
-  assert.match(refusal, /alias <address> already exists/u);
-  assert.doesNotMatch(refusal, /shop\.cat@example\.net/u);
+  assert.match(refusal, /"failure":"ServiceRefused"/u);
+  assert.doesNotMatch(refusal, /shop\.cat@example\.net|already exists/u);
 });
 
-test("a malformed address SimpleLogin echoes back in its refusal is taken out too", async () => {
+test("a malformed address SimpleLogin echoes back in its refusal does not reach the caller", async () => {
   const { run } = standIn();
   const { alias } = success(
     await run(call(aliasForSite, { site: "shop.example.com" }))
@@ -376,8 +375,6 @@ test("a malformed address SimpleLogin echoes back in its refusal is taken out to
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "SimpleLogin answered HTTP 400: <address> is not a valid email address"
-  );
+  assert.deepEqual(refusedWith(result.failure), { code: "other", status: 400 });
+  assert.doesNotMatch(result.failure.message, /jane|@|valid email/u);
 });

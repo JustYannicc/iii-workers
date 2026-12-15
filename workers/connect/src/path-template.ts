@@ -14,7 +14,10 @@
 // none of its segments empty or a dot segment once or twice decoded, and comes after a fixed
 // prefix that ends in `/` (`/api/v4/{+raw}`), never as the whole path. What connect records
 // shows it as `<raw path>`. The filled-in path then goes through every check a plain path does, on
-// the URL it makes.
+// the URL it makes. Why a template is refused is said in connect's own words: the template and its
+// param names are a caller's, so they are not repeated.
+import { say } from "./said.ts";
+import type { Said } from "./said.ts";
 
 /** `{name}`, `{name*}` or `{+name}`; the name is letters, digits and `_`, not starting with a digit. */
 const PLACEHOLDER = /\{(?<raw>\+?)(?<name>[A-Za-z_]\w*)(?<many>\*?)\}/gu;
@@ -68,7 +71,7 @@ export const shownTemplate = (template: string): string =>
  * Why a template's `{+name}` is out of place, if it is: one at most, and only after a fixed
  * prefix that starts and ends with `/` and is more than `/`, so it cannot take the path's root.
  */
-const misplacedRaw = (template: string): string | undefined => {
+const misplacedRaw = (template: string): Said | undefined => {
   const raws = [...template.matchAll(PLACEHOLDER)].filter(
     (match) => match.groups?.raw === "+"
   );
@@ -77,7 +80,7 @@ const misplacedRaw = (template: string): string | undefined => {
     return undefined;
   }
   if (raws.length > 1) {
-    return "holds more than one {+name}";
+    return say("path-template.raw-twice");
   }
   const prefix = template.slice(0, first.index);
   // A prefix the URL would read as it is: no query, fragment or dot segment it would resolve away.
@@ -88,16 +91,24 @@ const misplacedRaw = (template: string): string | undefined => {
     !/[{}?#\\]/u.test(prefix) &&
     // check-public: allow-next-line a placeholder base, never fetched
     new URL(prefix, "http://path.invalid").pathname === prefix;
-  return fixed
-    ? undefined
-    : "puts {+name} where a fixed prefix such as /api/v4/ should come first, one the URL reads as it is";
+  return fixed ? undefined : say("path-template.raw-misplaced");
 };
 
 export type Filled =
   | { readonly ok: true; readonly path: string }
-  | { readonly ok: false; readonly reason: string };
+  | {
+      readonly ok: false;
+      // Connect's words, rendered, for a worker that passes them on as text (web-sessions).
+      readonly reason: string;
+      // The phrase they were rendered from, for a failure connect raises.
+      readonly said: Said;
+    };
 
-const refused = (reason: string): Filled => ({ ok: false, reason });
+const refused = (said: Said): Filled => ({
+  ok: false,
+  reason: said.text,
+  said,
+});
 
 /**
  * The path with every placeholder filled from `params`, or why it cannot be: a placeholder with
@@ -112,30 +123,23 @@ export const fillPath = (
   for (const match of template.matchAll(PLACEHOLDER)) {
     named.add(match.groups?.name ?? "");
   }
-  const shown = shownTemplate(template);
   const both = [...template.matchAll(PLACEHOLDER)].some(
     (match) => match.groups?.raw === "+" && match.groups.many === "*"
   );
   if (both || /[{}]/u.test(template.replaceAll(PLACEHOLDER, ""))) {
-    return refused(
-      `${shown} holds a { or } that is not a placeholder: write {name}, {name*} or {+name}, the name letters, digits and _`
-    );
+    return refused(say("path-template.stray-brace"));
   }
   const misplaced = misplacedRaw(template);
   if (misplaced !== undefined) {
-    return refused(`${shown} ${misplaced}`);
+    return refused(misplaced);
   }
   const missing = [...named].filter((name) => !Object.hasOwn(params, name));
   if (missing.length > 0) {
-    return refused(
-      `${shown} names ${missing.map((name) => `{${name}}`).join(", ")} without a param of that name`
-    );
+    return refused(say("path-template.missing", { count: missing.length }));
   }
   const unused = Object.keys(params).filter((name) => !named.has(name));
   if (unused.length > 0) {
-    return refused(
-      `params ${unused.join(", ")} have no placeholder in ${shown}: put {${unused[0] ?? ""}} where each goes, or leave it out`
-    );
+    return refused(say("path-template.unused", { count: unused.length }));
   }
   const empty = [...template.matchAll(PLACEHOLDER)].find((match) => {
     const value = params[match.groups?.name ?? ""] ?? "";
@@ -147,16 +151,14 @@ export const fillPath = (
       : namesNoSegment(value);
   });
   if (empty !== undefined) {
-    const { many = "", name = "", raw = "" } = empty.groups ?? {};
+    const { many = "", raw = "" } = empty.groups ?? {};
     if (raw === "+") {
-      return refused(
-        `the ${RAW_SHOWN} in ${shown} holds a character no path may (a space, ?, #, a bare %), or a segment that is empty, . or ..`
-      );
+      return refused(say("path-template.raw-bad"));
     }
     return refused(
       many === "*"
-        ? `{${name}*} in ${shown} has a segment that is empty, . or .., which names nothing`
-        : `{${name}} in ${shown} is empty, . or .., which names no segment`
+        ? say("path-template.segment-empty")
+        : say("path-template.value-empty")
     );
   }
   return {

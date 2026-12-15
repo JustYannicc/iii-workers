@@ -2,7 +2,7 @@
 // sends a credential to one origin per service, so Google Maps is a suite of five services that
 // share one key: the key is linked for each, and every service uses it.
 // Connect's README explains each field.
-import { defineService } from "connect/service";
+import { defineService, googleErrors } from "connect/service";
 import type { Service } from "connect/service";
 
 // A Maps Platform API key, sent as the `key` query parameter: the one way every Maps host
@@ -23,6 +23,9 @@ const mapsService = (id: string, name: string, base_url: string): Service => ({
   api: { base_url },
   auth,
   connecting,
+  // Places, Routes, Weather and Air Quality refuse as every Google API does; Geocoding answers 200
+  // and says why in its own status (src/geocoding.ts).
+  errors: googleErrors,
   id,
   name,
   suite,

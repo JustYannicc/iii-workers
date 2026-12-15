@@ -8,11 +8,15 @@ import { test } from "vitest";
 import { findAccount, onOf, services } from "../src/accounts.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
-import { whyNot } from "../src/services.ts";
+import { whyNot as whyNotSaid } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { atSite, isSite, placeOf, siteOf } from "../src/sites.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
+
+/** Why connect refuses a description, as the words it says. */
+const whyNot = (service: Parameters<typeof whyNotSaid>[0]) =>
+  whyNotSaid(service)?.text;
 
 const [first, second] = await Promise.all([startProvider(), startProvider()]);
 const portOf = (provider: typeof first) =>
@@ -190,7 +194,9 @@ test("a sign-in names a site that fits, and an account keeps the one it has", as
   assert.ok(Exit.isSuccess(exit));
   const { elsewhere, kept, moved, none } = exit.value;
   assert.equal(failure(none).kind, "site");
-  assert.match(failure(elsewhere).reason, /is not a Your desk's port/u);
+  assert.equal(failure(elsewhere).reason, "That is not a Desk site.");
+  // The site given is the person's words: never said back.
+  assert.doesNotMatch(failure(elsewhere).reason, /evil/u);
   assert.match(failure(moved).reason, /is connected to/u);
   assert.equal(kept.site, portOf(first));
 });

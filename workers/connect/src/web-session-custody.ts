@@ -25,16 +25,19 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { webForget } from "./callees.ts";
-import {
-  NotAKeeper,
-  ServiceUnavailable,
-  UnknownService,
-  webSession,
-} from "./contracts.ts";
+import { UnknownService, webSession } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
+import { notAKeeper, unavailable as serviceUnavailable } from "./failures.ts";
 import { Operator } from "./operator.ts";
+import { say, sayingOf } from "./said.ts";
 import { secretRef, TokenStore, WORKER } from "./token-store.ts";
-import { reasonOf, webMembers, webRecord, webSites } from "./web-accounts.ts";
+import {
+  reasonOf,
+  webMembers,
+  webRecord,
+  webSites,
+  whyOf,
+} from "./web-accounts.ts";
 import { servedByKeeper } from "./web-keepers.ts";
 
 /** What every web session's name starts with. */
@@ -91,8 +94,8 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
         suite,
         at
       ),
-      last_error: "never_signed_in",
-      reason: reasonOf("never_signed_in"),
+      last_error: sayingOf(whyOf("never_signed_in")),
+      reason: sayingOf(reasonOf("never_signed_in")),
       status: "needs_sign_in",
     };
     if (!(yield* createAccount(record))) {
@@ -118,7 +121,8 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
       return {
         created: false,
         kept: Option.none<AccountRecord>(),
-        why: `a session left under ${account} could not be deleted (${cleared.failure.reason}). Try again.`,
+        // The store's own message is iii's secrets worker's text, so only the fact is said.
+        why: `a session left under ${account} could not be deleted (the secret store did not answer). Try again.`,
       };
     }
     // A keeper told of the leftover meanwhile (a second request's sign-in) placed nothing.
@@ -145,9 +149,7 @@ export const webSessionLive = implement(webSession, ({ account, site }) =>
     const caller = (yield* CurrentInvocation)?.caller?.worker;
     const { webKeepers } = yield* Operator;
     if (caller === undefined || !webKeepers.includes(caller)) {
-      return yield* new NotAKeeper({
-        reason: `only ${webKeepers.join(", ")} keeps web sessions`,
-      });
+      return yield* notAKeeper(say("web-session-custody.not-a-keeper"));
     }
     const known = yield* services.list;
     const members = webMembers(known, site);
@@ -179,10 +181,11 @@ export const webSessionLive = implement(webSession, ({ account, site }) =>
         (sameReaders(present.value, readers) ||
           (yield* store.setReaders(name, readers).pipe(unavailable)));
       if (!readable) {
-        return yield* new ServiceUnavailable({
-          reason: `${name} was deleted while connect looked at it; try again`,
-          service: "secrets",
-        });
+        return yield* serviceUnavailable(
+          "secrets",
+          // The reference's name holds the account's label, so it is not said.
+          say("web-session-custody.deleted")
+        );
       }
     }
     // Removed while this ran: its deletes may have come before the write, so this one is the last.
@@ -265,9 +268,9 @@ export const keepWebReaders = Effect.fn("connect.keepWebReaders")(
 );
 
 /** A failure of iii's secrets worker, as connect's functions report it. */
-const unavailable = Effect.mapError(
-  ({ reason }: { readonly reason: string }) =>
-    new ServiceUnavailable({ reason, service: "secrets" })
+// The store's own message is iii's secrets worker's text, so only the fact is said.
+const unavailable = Effect.mapError(() =>
+  serviceUnavailable("secrets", say("web-session-custody.store-silent"))
 );
 
 /** Who besides connect reads a web session: the keepers. */

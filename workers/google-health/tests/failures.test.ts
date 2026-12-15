@@ -52,6 +52,39 @@ test("an account without Google Health is refused with the link to set it up", a
   );
 });
 
+test("where Google says to set Google Health up is never passed on: the failure names the fixed page", async () => {
+  const elsewhere = "https://evil.example.com/setup?token=sk_live_0123456789";
+  const { run } = standIn(data, {}, () => ({
+    body: {
+      error: {
+        code: 400,
+        details: [
+          {
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            metadata: { redirect_uri: elsewhere },
+            reason: "ACCOUNT_NOT_LINKED",
+          },
+        ],
+        message: `Set it up at ${elsewhere}`,
+        status: "FAILED_PRECONDITION",
+      },
+    },
+    status: 400,
+  }));
+  const asked = await run(call(identity, {}));
+  assert.ok(
+    asked._tag === "Failure" && asked.failure instanceof HealthNotSetUp
+  );
+  assert.equal(
+    asked.failure.set_up_url,
+    "https://fitbit.google.com/auth/signup"
+  );
+  for (const said of [asked.failure.reason, asked.failure.message]) {
+    assert.equal(said.includes("evil.example"), false, said);
+    assert.equal(said.includes("sk_live"), false, said);
+  }
+});
+
 test("a sign-in that needs a person reaches the layer with connect's link", async () => {
   const { run } = standIn(
     data,

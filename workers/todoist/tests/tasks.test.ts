@@ -2,7 +2,7 @@
 // ask connect for, and what they make of its answer. No engine and no Todoist.
 import assert from "node:assert/strict";
 
-import { withConnect as connectStandIn } from "connect/testing";
+import { refusedWith, withConnect as connectStandIn } from "connect/testing";
 import type { Answer } from "connect/testing";
 import { call, serve } from "iii-effect";
 import { test } from "vitest";
@@ -108,7 +108,7 @@ test("creating a task sends only the fields that were given", async () => {
   ]);
 });
 
-test("an answer Todoist refuses reaches the caller as a typed failure with its reason", async () => {
+test("an answer Todoist refuses reaches the caller as a typed failure with its status", async () => {
   const { run } = withConnect({
     body: { error: "Task not found" },
     status: 404,
@@ -117,10 +117,12 @@ test("an answer Todoist refuses reaches the caller as a typed failure with its r
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "Todoist answered HTTP 404: Task not found"
-  );
+  // Its status in connect's words, never "Task not found" as the service said it.
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "other",
+    status: 404,
+  });
+  assert.ok(!result.failure.message.includes("Task not found"));
 });
 
 test("an id that is not an id never becomes part of the address", async () => {

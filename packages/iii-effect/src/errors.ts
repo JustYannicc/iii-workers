@@ -1,7 +1,5 @@
 import { Predicate } from "effect";
 
-import { cleanPaths } from "./host-paths.ts";
-
 /** iii's error code of a rejected SDK promise, or `UNKNOWN`. */
 export const codeOf = (error: unknown): string => {
   try {
@@ -61,41 +59,18 @@ export const stackOf = (error: unknown): string | undefined => {
   }
 };
 
-/** The most of an expected failure's message a span or an event records. */
-const MAX_EXPECTED_MESSAGE = 2048;
-
-/** What an expected failure says: its message, else its fields as JSON, else nothing. */
-const said = (failure: unknown): string => {
-  if (typeof failure === "string") {
-    return failure;
-  }
-  const own = failure instanceof Error ? messageOf(failure) : "";
-  if (own !== "" || typeof failure !== "object" || failure === null) {
-    return own;
-  }
-  try {
-    const fields = Object.fromEntries(
-      Object.entries(failure).filter(([key]) => key !== "_tag")
-    );
-    return Object.keys(fields).length === 0 ? "" : JSON.stringify(fields);
-  } catch {
-    return "";
-  }
-};
-
 /**
- * An expected failure as a span or a wide event records it: its tag as the name, what it says
- * (its message, else its fields) without this host's paths and capped, and no stack.
+ * An expected failure as a span or a wide event records it: by its tag alone, with no message and
+ * no stack. A failure's message and fields may hold what a service answered, a person's words or a
+ * credential echoed back, and traces are kept where the worker does not decide who reads them; the
+ * failure itself still reaches its caller whole.
  */
 export const expectedError = (failure: unknown): Error => {
   const tag =
     Predicate.hasProperty(failure, "_tag") && typeof failure._tag === "string"
       ? failure._tag
       : "Failure";
-  const message = said(failure);
-  const error = new Error(
-    cleanPaths(message === "" ? tag : message).slice(0, MAX_EXPECTED_MESSAGE)
-  );
+  const error = new Error(tag);
   error.name = tag;
   Reflect.deleteProperty(error, "stack");
   return error;

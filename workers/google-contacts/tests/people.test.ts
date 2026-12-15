@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 
 import { request } from "connect/contracts";
-import { withConnect } from "connect/testing";
+import { refusedWith, withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
@@ -246,7 +246,8 @@ test("an account Google refuses is missed, and the others still answer", async (
     ["personal"]
   );
   assert.equal(result.missed[0]?.account, "work");
-  assert.match(result.missed[0]?.reason ?? "", /insufficient/u);
+  assert.match(result.missed[0]?.reason ?? "", /HTTP 403/u);
+  assert.ok(!(result.missed[0]?.reason ?? "").includes("insufficient"));
   // A failed warm-up is not remembered: the second search warms work up again, not personal.
   const warmUps = (name: string) =>
     sent.filter((each) => each.account === name && each.query?.query === "")
@@ -396,19 +397,26 @@ test("an account without contacts is an empty last page", async () => {
   });
 });
 
-test("Google's error message reaches the caller", async () => {
+test("Google's refusal reaches the caller by its status and code, never its message", async () => {
   const { run } = withConnect(functions(), {
-    body: { error: { code: 404, message: "Requested entity was not found." } },
+    body: {
+      error: {
+        code: 404,
+        message: "Requested entity was not found.",
+        status: "NOT_FOUND",
+      },
+    },
     status: 404,
   });
   const result = await run(call(getPerson, { resource_name: "people/c404" }));
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "Google Contacts answered HTTP 404: Requested entity was not found."
-  );
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "NOT_FOUND",
+    status: 404,
+  });
+  assert.ok(!result.failure.message.includes("Requested entity"));
 });
 
 test("wide events carry counts and ids, never the search, names, email addresses or numbers", async () => {

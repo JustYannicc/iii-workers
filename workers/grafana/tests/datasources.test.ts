@@ -1,6 +1,7 @@
 // Data sources, and running a query as a panel would.
 import assert from "node:assert/strict";
 
+import { refusedWith } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -202,7 +203,7 @@ test("a query Grafana refuses with a reason in its result returns that reason", 
   });
 });
 
-test("any other refusal is ServiceRefused with Grafana's message", async () => {
+test("any other refusal is ServiceRefused with its status, not Grafana's message", async () => {
   const { run } = grafana({
     "POST /api/ds/query": {
       body: { message: "Data source not found" },
@@ -215,8 +216,9 @@ test("any other refusal is ServiceRefused with Grafana's message", async () => {
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "Grafana answered HTTP 404: Data source not found"
-  );
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "other",
+    status: 404,
+  });
+  assert.ok(!result.failure.message.includes("Data source not found"));
 });

@@ -3,7 +3,7 @@
 // no Google.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
+import { refusedWith, withConnect } from "connect/testing";
 import { call, serve } from "iii-effect";
 import { test } from "vitest";
 
@@ -134,7 +134,7 @@ test("listing what was picked names the session and keeps the fields a caller ne
   });
 });
 
-test("listing before the person is done passes Google's reason on", async () => {
+test("listing before the person is done is refused with Google's code, never its words", async () => {
   const { run } = withConnect(functions, {
     body: {
       error: {
@@ -149,10 +149,11 @@ test("listing before the person is done passes Google's reason on", async () => 
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "Google Photos answered HTTP 400: The user has not picked media items yet."
-  );
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "FAILED_PRECONDITION",
+    status: 400,
+  });
+  assert.ok(!result.failure.message.includes("not picked"));
 });
 
 test("ending a session deletes it", async () => {

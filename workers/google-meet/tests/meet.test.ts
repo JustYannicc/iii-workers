@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import { listAccounts } from "connect/contracts";
 import type { Account } from "connect/contracts";
-import { withConnect } from "connect/testing";
+import { refusedWith, withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import { call, implement, serve } from "iii-effect";
@@ -381,7 +381,7 @@ test("an id that is not an id never becomes part of the address", async () => {
   assert.deepEqual(sent, []);
 });
 
-test("Google's error message reaches the caller", async () => {
+test("Google's refusal reaches the caller by its status and code, never its message", async () => {
   const { run } = meet({
     body: {
       error: {
@@ -396,10 +396,11 @@ test("Google's error message reaches the caller", async () => {
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    "Google Meet answered HTTP 403: The caller does not have permission"
-  );
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "PERMISSION_DENIED",
+    status: 403,
+  });
+  assert.ok(!result.failure.message.includes("caller does not have"));
 });
 
 // One conference record, as Meet lists it, for the account named.

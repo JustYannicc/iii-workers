@@ -23,15 +23,13 @@ import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
 import { accountsOf, onOf, services, suiteOf } from "./accounts.ts";
 import { workersList } from "./callees.ts";
-import {
-  removeService,
-  ServiceKept,
-  ServiceRejected,
-  UnknownService,
-} from "./contracts.ts";
+import { removeService, UnknownService } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { takeBackService } from "./deliver.ts";
+import { serviceKept, serviceRejected } from "./failures.ts";
 import { collection } from "./records.ts";
+import { nameOf, say } from "./said.ts";
+import type { RegisteredName } from "./said.ts";
 
 const Owner = Schema.Struct({ service: Schema.String, worker: Schema.String });
 const owners = collection("connect.service-owners", Owner);
@@ -180,28 +178,35 @@ export const servesSite = Effect.fn("connect.servesSite")(function* servesSite(
  * was removed. Only an id connect has never seen goes to the first worker that registers it. A
  * call the engine names no worker for is refused.
  */
-export const claim = Effect.fn("connect.claim")(function* claim(id: string) {
+export const claim = Effect.fn("connect.claim")(function* claim(
+  id: string,
+  /** The name it registers under, for connect's words; without one it is "this service". */
+  name?: RegisteredName
+) {
   // An empty name names no worker either.
   const invocation = yield* CurrentInvocation;
-  const named = invocation?.caller?.worker;
-  const caller = named === undefined || named === "" ? undefined : named;
-  const pin =
-    "Whoever runs the engine names its owner in CONNECT_SERVICE_OWNERS";
+  const given = invocation?.caller?.worker;
+  const caller = given === undefined || given === "" ? undefined : given;
+  // The service being registered, by its registered name: never a worker's name or an id.
+  const service =
+    name === undefined
+      ? say("service-owners.this")
+      : say("service-owners.named", { service: name });
   // On an engine every registration comes from a worker the engine names; one it names nobody for
   // (a connection that never gave a name) could otherwise overwrite a named worker's description
   // while that one is still taking the id. Only a handler run outside any invocation, as tests do,
   // registers without a name, and owns nothing.
   if (invocation !== undefined && caller === undefined) {
-    return yield* new ServiceRejected({
-      reason: `${id} was registered by a connection with no worker name; a service is registered by its worker`,
-    });
+    return yield* serviceRejected(
+      say("service-owners.no-worker-name", { who: service })
+    );
   }
   const owner = yield* ownerOf(id);
   if (Option.isSome(owner)) {
     if (owner.value !== caller) {
-      return yield* new ServiceRejected({
-        reason: `${id} belongs to the worker ${owner.value}. ${pin}`,
-      });
+      return yield* serviceRejected(
+        say("service-owners.belongs", { who: service })
+      );
     }
     // A pinned id keeps no owner of its own: the pinned worker's registration forgets one stored
     // before, so when the pin goes the rule below (the worker named like the id) applies again.
@@ -214,14 +219,14 @@ export const claim = Effect.fn("connect.claim")(function* claim(id: string) {
   // An id with accounts goes only to the worker named exactly like it: a shorter name that begins
   // it (google for google-contacts) must not take it first.
   if (withAccounts && caller !== id) {
-    return yield* new ServiceRejected({
-      reason: `${id} has accounts and no owner yet: only a worker named exactly ${id} may take it. ${pin}`,
-    });
+    return yield* serviceRejected(
+      say("service-owners.accounts-no-owner", { who: service })
+    );
   }
   if (described && !namedFor(caller, id)) {
-    return yield* new ServiceRejected({
-      reason: `${id} has no owner yet: only a worker named ${id}, or one whose name and a dash begin it, may take it. ${pin}`,
-    });
+    return yield* serviceRejected(
+      say("service-owners.no-owner", { who: service })
+    );
   }
   if (caller === undefined) {
     return;
@@ -231,12 +236,9 @@ export const claim = Effect.fn("connect.claim")(function* claim(id: string) {
   if (!(yield* owners.create(id, { service: id, worker: caller }))) {
     const first = yield* owners.get(id);
     if (Option.isNone(first) || first.value.worker !== caller) {
-      return yield* new ServiceRejected({
-        reason: `${id} belongs to the worker ${Option.match(first, {
-          onNone: () => "that registered it first",
-          onSome: (stored) => stored.worker,
-        })}. ${pin}`,
-      });
+      return yield* serviceRejected(
+        say("service-owners.belongs", { who: service })
+      );
     }
   }
 });
@@ -292,9 +294,9 @@ export const removeServiceLive = implement(removeService, ({ service }) =>
       Option.isNone(yield* owners.get(service)) &&
       (yield* seenBefore(service)).withAccounts
     ) {
-      return yield* new ServiceKept({
-        reason: `${service} has no owner and its suite has accounts. Let the worker named ${service} register it, then remove it.`,
-      });
+      return yield* serviceKept(
+        say("service-owners.kept", { service: nameOf(found.value) })
+      );
     }
     // What it delivered is taken back now; failing that, by the next scheduled check, which finds
     // the service gone.

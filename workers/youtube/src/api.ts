@@ -5,9 +5,10 @@
 // Every request is counted against the day's budget (budget.ts) before it is sent, and goes
 // through connect's `connect::request` here rather than its kit's `send`, so a refusal keeps
 // Google's reason code (`error.errors[].reason`): a spent quota or a rate limit is QuotaExceeded
-// by that code, whatever its words.
+// by that code, whatever its words. Google's words are never passed on: they may echo what the
+// request carried.
 import { request, ServiceUnavailable } from "connect/contracts";
-import { ServiceRefused, UnexpectedAnswer } from "connect/service";
+import { ServiceRefused, statusMeant, UnexpectedAnswer } from "connect/service";
 import { Effect, Predicate } from "effect";
 import type { Schema } from "effect";
 import { call } from "iii-effect";
@@ -32,35 +33,31 @@ const QUOTA_REASONS = new Set([
   "userRequestsExceedRateLimit",
 ]);
 
+// The other reason codes a refusal keeps as its `code`, those the worker branches on: a token
+// without the scope a request needs (src/failures.ts), as the Data API's own reason or as the
+// ErrorInfo every Google API gives (https://google.aip.dev/193). Any other is `other`.
+const KEPT_REASONS: ReadonlySet<string> = new Set([
+  "insufficientPermissions",
+  "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+]);
+
 const errorOf = (body: unknown) =>
   Predicate.hasProperty(body, "error") ? body.error : undefined;
 
-/** Google's reason codes in a refusal, such as quotaExceeded. */
+/** Google's reason codes in a refusal, such as quotaExceeded: the Data API's and ErrorInfo's. */
 const reasonsOf = (body: unknown): string[] => {
   const error = errorOf(body);
-  const errors =
-    Predicate.hasProperty(error, "errors") && Array.isArray(error.errors)
-      ? (error.errors as unknown[])
-      : [];
-  return errors.flatMap((each) =>
-    Predicate.hasProperty(each, "reason") && typeof each.reason === "string"
-      ? [each.reason]
-      : []
-  );
-};
-
-/** Google's words for a refusal. */
-const wordsOf = (body: unknown): string => {
-  const error = errorOf(body);
-  if (
-    Predicate.hasProperty(error, "message") &&
-    typeof error.message === "string"
-  ) {
-    return error.message.slice(0, 300);
-  }
-  return typeof body === "string" && body !== ""
-    ? body.slice(0, 300)
-    : "no reason given";
+  return (["errors", "details"] as const).flatMap((field) => {
+    const entries =
+      Predicate.hasProperty(error, field) && Array.isArray(error[field])
+        ? (error[field] as unknown[])
+        : [];
+    return entries.flatMap((each) =>
+      Predicate.hasProperty(each, "reason") && typeof each.reason === "string"
+        ? [each.reason]
+        : []
+    );
+  });
 };
 
 const queryOf = (query: Query): Record<string, string> =>
@@ -107,17 +104,17 @@ const send = (
         if (response.status >= 200 && response.status < 300) {
           return response.body;
         }
-        const quota = reasonsOf(response.body).find((reason) =>
-          QUOTA_REASONS.has(reason)
-        );
+        const reasons = reasonsOf(response.body);
+        const quota = reasons.find((reason) => QUOTA_REASONS.has(reason));
         if (quota !== undefined) {
           return yield* new QuotaExceeded({
             code: quota,
-            reason: wordsOf(response.body),
+            reason: "the day's quota is spent, or requests came too fast.",
           });
         }
         return yield* new ServiceRefused({
-          reason: wordsOf(response.body),
+          code: reasons.find((reason) => KEPT_REASONS.has(reason)) ?? "other",
+          reason: statusMeant(response.status),
           service: through.service.name,
           status: response.status,
         });

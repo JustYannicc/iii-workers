@@ -2,6 +2,7 @@
 // connect and Zoho People, in the shapes Zoho documents (with made-up ids).
 import assert from "node:assert/strict";
 
+import { refusedWith } from "connect/testing";
 import type { Sent } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
@@ -85,10 +86,8 @@ test("a work-from-home refusal Zoho writes at the top of its answer is ServiceRe
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.match(
-    result.failure.message,
-    /within 31 days; code 8054|code 8054.*within 31 days/u
-  );
+  assert.deepEqual(refusedWith(result.failure), { code: "other", status: 200 });
+  assert.ok(!result.failure.message.includes("within 31 days"));
 });
 
 test("on duty is asked for day by day in the organisation's format, by part of a day or by the hour", async () => {

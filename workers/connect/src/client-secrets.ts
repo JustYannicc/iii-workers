@@ -6,6 +6,7 @@ import { Effect, Option } from "effect";
 import { accountsOf } from "./accounts.ts";
 import { bindClientSecret, bindings } from "./key-bindings-store.ts";
 import type { KeyBinding } from "./key-bindings-store.ts";
+import { say } from "./said.ts";
 
 /** Names connect gives keys: the page's saved key, and a key it kept from a paste. */
 const KEY_NAME = /_MAIN_KEY$|_KEY_[0-9A-F]{8}$/u;
@@ -75,10 +76,10 @@ export const keepClientSecret = Effect.fnUntraced(function* keepClientSecret(
   if (Option.isSome(bound)) {
     return boundForApp(bound.value, place)
       ? undefined
-      : `secret://${name} was kept for something else; give the client secret again`;
+      : say("client-secrets.kept-for-else");
   }
   if (yield* isKey(name)) {
-    return `secret://${name} is a key, not a client secret`;
+    return say("client-secrets.is-key");
   }
   // The app's own secret goes on only for the place it was set for; one with no place recorded,
   // only at an address of the service's own.
@@ -87,11 +88,11 @@ export const keepClientSecret = Effect.fnUntraced(function* keepClientSecret(
     (before.signs_in_at === place.signsInAt ||
       (before.signs_in_at === undefined && !place.sited));
   if (!usedHere && name !== clientSecretName(place.suite)) {
-    return `give the client secret in its field on the Connections page, which keeps it as ${clientSecretName(place.suite)}`;
+    return say("client-secrets.use-field");
   }
   return (yield* bindForApp(name, place))
     ? undefined
-    : `secret://${name} was kept for something else; give the client secret again`;
+    : say("client-secrets.kept-for-else");
 });
 
 /**

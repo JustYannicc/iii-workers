@@ -84,7 +84,7 @@ What a subscriber may rely on, from `changes()` in [`iii-effect-adapters`](https
 | `AccountNotFound` | No Sample Service account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | Sample Service refused the key, or the key is gone from the secret store | A person links a working key |
 | `ServiceUnavailable` | Sample Service or connect could not be reached | Try again later. For an order, the person's approval was used up and nothing was ordered: ask the person again |
-| `ServiceRefused` | Sample Service answered with an error | Read its `reason` |
+| `ServiceRefused` | Sample Service answered with an error | Read its `status` and `code` (`item_not_found`, `out_of_stock`, else `other`); its `reason` is connect's phrase for the status, never the service's words |
 | `UnexpectedAnswer` | Sample Service answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `NeedsPersonApproval` | No person approved exactly this order, the approval was already used, or the arguments changed | Ask again with the arguments the person should approve |
 
@@ -123,6 +123,7 @@ The page calls `sample-service::items::list` and nothing else, and carries no ot
 | What it needs to be connected, said in `package.json` and served by `layer()` for the Connections overview: an account through connect (`"account"`), which `check:worker` requires of a worker that imports `connect/service` | `package.json` (`connections`), `src/index.ts` (`connections: manifest.connections`) |
 | A secret by reference: a person picks the key's `secret://` place on connect's page; no key is ever pasted or held here | `src/service.ts`, Configuration above |
 | Where a person gets what the sign-in asks for, for the Connections page: the key's page and what to do there (`connecting.key_from`); `not_yet` for a service that cannot be connected yet | `src/service.ts` (`connecting`) |
+| A refusal is branched on by its status and the service's machine code, which the description declares (`errors`), never by the service's words; tests assert `refusedWith(failure)` from `connect/testing` | `src/service.ts` (`errors`), `tests/functions.test.ts` |
 | One request through connect per function, decoded with the contract's schema | `src/functions.ts` |
 | Numbers as `Schema.Int` with bounds, an optional `account` that defaults | `src/contracts.ts` |
 | Typed failures shared with connect (`ServiceRefused`, …) and the `account` field, from `connect/service-contract`, so the contracts and the page carry nothing of connect that runs | `src/contracts.ts` (`named`, `serviceContract`) |

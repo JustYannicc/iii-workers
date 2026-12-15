@@ -1,0 +1,10 @@
+// What web-session-custody.ts says, by phrase id: connect's own words, rendered by said.ts.
+import type { Phrases } from "../said-spec.ts";
+
+export const webSessionCustodyPhrases = {
+  "web-session-custody.deleted":
+    "The web session's secret was deleted while connect looked at it; try again",
+  "web-session-custody.store-silent": "the secret store did not answer",
+  "web-session-custody.not-a-keeper":
+    "only the workers this engine names as keepers keep web sessions",
+} as const satisfies Phrases<"web-session-custody">;

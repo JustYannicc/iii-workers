@@ -33,6 +33,10 @@ export const service = defineService({
       url: "https://example.com/settings/keys",
     },
   },
+  // The service's machine error codes a function may branch on, and where its refusals put them
+  // (a JSON pointer). A refusal carries one of these as `code`, any other as `other`; never the
+  // service's own message, which may echo what the request carried.
+  errors: { at: "/error/code", codes: ["item_not_found", "out_of_stock"] },
   ...named,
   // A request that says whose the key is. It is how connect tells two accounts apart and checks
   // that a key still works. Leave it out for an API that has none: the key is then linked

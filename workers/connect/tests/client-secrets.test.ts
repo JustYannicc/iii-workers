@@ -85,7 +85,8 @@ test("an app at a caller's address takes no key, no other secret, and its own on
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.match(exit.value.boundKey, /kept for something else/u);
   assert.match(exit.value.legacyKey, /is a key/u);
-  assert.match(exit.value.loose, /FORGE_CLIENT_SECRET/u);
+  assert.match(exit.value.loose, /under the suite's own name/u);
+  assert.equal(exit.value.loose.includes("SOMETHING_ELSE"), false);
   assert.equal(exit.value.first, "set");
   assert.match(exit.value.elsewhere, /kept for something else/u);
 });

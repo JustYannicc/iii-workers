@@ -22,7 +22,7 @@ import {
   requestLive,
 } from "../src/functions.ts";
 import { startPageLive } from "../src/routes.ts";
-import { registerServiceLive, whyNot } from "../src/services.ts";
+import { registerServiceLive, whyNot as whyNotSaid } from "../src/services.ts";
 import { tokenName, TokenStore } from "../src/token-store.ts";
 import {
   ADP_TOKEN,
@@ -36,6 +36,10 @@ import {
 } from "./amazon-stand-in.ts";
 import type { AmazonStandIn } from "./amazon-stand-in.ts";
 import { makeWorld, open, POSTED } from "./harness.ts";
+
+/** Why connect refuses a description, as the words it says. */
+const whyNot = (service: Parameters<typeof whyNotSaid>[0]) =>
+  whyNotSaid(service)?.text;
 
 const SERVICE = "audible-app";
 const OWNER = "audible";

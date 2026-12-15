@@ -156,6 +156,6 @@ test("without send_headers in the description, connect refuses the session's hea
   assert.ok(refused._tag === "Failure");
   assert.match(
     refused.failure.message,
-    /does not take the header mcp-protocol-version: only those its api.send_headers names/u
+    /was not sent: AWS does not take a header it was given: only those its api.send_headers names/u
   );
 });

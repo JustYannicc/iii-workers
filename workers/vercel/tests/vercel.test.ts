@@ -3,7 +3,7 @@
 // no Vercel.
 import assert from "node:assert/strict";
 
-import { withConnect as connectStandIn } from "connect/testing";
+import { refusedWith, withConnect as connectStandIn } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Schema } from "effect";
 import { call, serve } from "iii-effect";
@@ -469,7 +469,7 @@ test("a project with one variable may be answered with the variable itself", asy
   ]);
 });
 
-test("an answer Vercel refuses reaches the caller as a typed failure with Vercel's reason", async () => {
+test("an answer Vercel refuses reaches the caller as a typed failure with its status", async () => {
   const { run } = withConnect({
     body: {
       error: {
@@ -484,8 +484,10 @@ test("an answer Vercel refuses reaches the caller as a typed failure with Vercel
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.equal(
-    result.failure.message,
-    'Vercel answered HTTP 403: Not authorized: Trying to access resource under scope "acme".'
-  );
+  // Its status in connect's words, never "Not authorized" as the service said it.
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "other",
+    status: 403,
+  });
+  assert.ok(!result.failure.message.includes("Not authorized"));
 });

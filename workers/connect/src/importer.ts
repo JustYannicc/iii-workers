@@ -24,11 +24,15 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
-import { importAccount, isOAuth, SignInFailed } from "./contracts.ts";
-import type { OAuthService } from "./contracts.ts";
+import { importAccount, isOAuth } from "./contracts.ts";
+import type { OAuthService, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { fromSaid, signInFailed } from "./failures.ts";
+import { askedOnly } from "./grant.ts";
 import { stillFree } from "./keys.ts";
 import { OAuth, operatorFor } from "./oauth.ts";
+import { codeOf, joined, nameOf, say, suiteNameOf } from "./said.ts";
+import type { Said } from "./said.ts";
 import { atSite, siteOf, placeOf } from "./sites.ts";
 import {
   keyName,
@@ -46,8 +50,8 @@ const refused = (
     | "site"
     | "wrong_person"
     | "already_connected",
-  reason: string
-) => new SignInFailed({ kind, reason });
+  reason: Said
+): SignInFailed => signInFailed(kind, reason);
 
 // Only a secret made for the import is read as a refresh token, and deleted once connect has its
 // own: never a key, a client secret or a token another worker reads.
@@ -60,31 +64,23 @@ export const exported = Effect.fnUntraced(function* exported(
   account: string
 ) {
   const name = keyName(reference);
+  // The reference is not said: a failure names no secret's name.
   if (name === undefined || !name.startsWith(IMPORT_PREFIX)) {
-    return yield* refused(
-      "key",
-      `${reference} is not an export: name it ${IMPORT_PREFIX}<something>, a secret made for this import.`
-    );
+    return yield* refused("key", say("importer.not-export"));
   }
   yield* stillFree(reference, suite, account);
   // The refresh token goes to the service's token endpoint: only an export given to connect alone
   // is taken, as for a key. One that is not there is refused below, where it is read.
   if (yield* sharedBeyondConnect(name)) {
-    return yield* refused(
-      "key",
-      `${reference} is not an export given to connect alone: keep it in the secret store with connect as its only reader.`
-    );
+    return yield* refused("key", say("importer.shared"));
   }
-  const value = yield* (yield* TokenStore)
-    .read(name)
-    .pipe(
-      Effect.mapError(({ message }) =>
-        refused("key", `connect could not read ${reference}: ${message}`)
-      )
-    );
+  const value = yield* (yield* TokenStore).read(name).pipe(
+    // The store's own message is iii's secrets worker's text, so only the fact is said.
+    Effect.mapError(() => refused("key", say("importer.store-silent")))
+  );
   return Option.isSome(value)
     ? { name, token: value.value }
-    : yield* refused("key", `${reference} is not in the secret store.`);
+    : yield* refused("key", say("importer.not-found"));
 });
 
 /**
@@ -102,12 +98,19 @@ const renewExport = (
     const answer = yield* (yield* OAuth)
       .refresh({ clientId: input.client_id, refreshToken: token, service })
       .pipe(
+        // Both are connect's own failures (oauth.ts), their codes known ones or `unknown`.
         Effect.mapError((failure) =>
           refused(
             "service",
             failure._tag === "OAuthRejected"
-              ? `${suiteName(given)} no longer accepts that sign-in (${failure.code}); it has to be signed in again.`
-              : `${suiteName(given)} could not be reached to check the sign-in: ${failure.reason}`
+              ? say("importer.no-longer-accepted", {
+                  code: codeOf(failure.code),
+                  suite: suiteNameOf(given),
+                })
+              : say("importer.unreachable", {
+                  suite: suiteNameOf(given),
+                  why: fromSaid(failure),
+                })
           )
         )
       );
@@ -115,7 +118,7 @@ const renewExport = (
       if (given.auth.rotating_refresh_tokens === true) {
         return yield* refused(
           "service",
-          `${suiteName(given)} renewed the sign-in without a new refresh token, and the one it replaced is spent.`
+          say("importer.no-new-token", { suite: suiteNameOf(given) })
         );
       }
       return { answer, parked: undefined };
@@ -146,7 +149,8 @@ const renewExport = (
     }
     return yield* refused(
       "store",
-      `The sign-in was renewed, but its new refresh token could not be kept in ${input.refresh_token} or ${secretRef(aside)}; it has to be signed in again.`
+      // The references are not said: a failure names no secret's name.
+      say("importer.renewed-not-kept")
     );
   }).pipe(Effect.uninterruptible);
 
@@ -189,7 +193,7 @@ export const importLive = implement(importAccount, (input) =>
     if (!isOAuth(given)) {
       return yield* refused(
         "not_set_up",
-        `${given.name} is connected with a key, not a sign-in: use connect::accounts::link.`
+        say("importer.takes-key", { service: nameOf(given) })
       );
     }
     const account = yield* accountFor(suite, input.account);
@@ -213,7 +217,14 @@ export const importLive = implement(importAccount, (input) =>
     ) {
       return yield* refused(
         "not_set_up",
-        `Set the OAuth app this sign-in was issued to with connect::clients::set first; ${suiteName(given)} has ${Option.isNone(operator) ? "none" : "another"} here.`
+        say("importer.set-app", {
+          has: say(
+            Option.isNone(operator)
+              ? "importer.app-none"
+              : "importer.app-another"
+          ),
+          suite: suiteNameOf(given),
+        })
       );
     }
     const { name, token } = yield* exported(
@@ -230,10 +241,11 @@ export const importLive = implement(importAccount, (input) =>
       token
     );
     // A refusal from here on says where the renewed sign-in is when it is not the export.
+    // The parked reference is not said, only how it is named from the export's.
     const where =
       parked === undefined || parked === name
-        ? ""
-        : ` The renewed sign-in is kept in ${secretRef(parked)}: import from there.`;
+        ? undefined
+        : say("importer.parked");
     return yield* Effect.gen(function* afterRenewal() {
       // A service that keeps its refresh token sends none back: the exported one stays good.
       const kept = Option.isSome(tokens.refreshToken)
@@ -244,13 +256,18 @@ export const importLive = implement(importAccount, (input) =>
       const members = (yield* membersOf(suite))
         .map((member) => atSite(member, site))
         .filter((member): member is OAuthService => isOAuth(member));
-      const granted = Option.getOrUndefined(tokens.scopes);
+      // What the answer says was granted is kept only where some service of the suite asks for it.
+      const asked = members.flatMap((member) => member.auth.scopes);
+      const scopes = tokens.scopes.pipe(
+        Option.map((said) => askedOnly(said, asked))
+      );
+      const granted = Option.getOrUndefined(scopes);
       const on = turnedOn(members, service, granted, existing);
       const [first] = on;
       if (first === undefined) {
         return yield* refused(
           "service",
-          `That sign-in was not granted what any ${suiteName(given)} service here needs.`
+          say("importer.nothing-granted", { suite: suiteNameOf(given) })
         );
       }
       const answer = yield* whoIs(
@@ -259,14 +276,17 @@ export const importLive = implement(importAccount, (input) =>
         input.client_id
       ).pipe(
         Effect.mapError(() =>
-          refused("service", `${suiteName(given)} would not say who signed in.`)
+          refused(
+            "service",
+            say("importer.no-identity", { suite: suiteNameOf(given) })
+          )
         )
       );
       const identity = Option.getOrUndefined(answer)?.identity;
       if (identity === undefined) {
         return yield* refused(
           "service",
-          `${suiteName(given)} would not say who signed in.`
+          say("importer.no-identity", { suite: suiteNameOf(given) })
         );
       }
       // Read again: another sign-in or import may have finished meanwhile.
@@ -275,16 +295,18 @@ export const importLive = implement(importAccount, (input) =>
       if (current !== undefined && current.site !== site) {
         return yield* refused(
           "site",
-          `"${account}" is connected to ${current.site ?? "another address"} now. Give this one a name of its own.`
+          // Neither the label nor the site is said.
+          say("importer.other-site")
         );
       }
       const conflict = personConflict(latest, account, identity.id, site);
       if (conflict !== undefined) {
         return yield* refused(
           conflict.kind,
+          // No label and no identity is said: a label may have been made from an identity.
           conflict.kind === "wrong_person"
-            ? `"${account}" is ${conflict.record.identity.name}; this sign-in is ${identity.name}'s.`
-            : `${identity.name} is already connected as "${conflict.record.account}".`
+            ? say("importer.wrong-person")
+            : say("importer.already-connected", { suite: suiteNameOf(given) })
         );
       }
       const saved = yield* (yield* Credentials)
@@ -292,14 +314,15 @@ export const importLive = implement(importAccount, (input) =>
           suite,
           account,
           input.client_id,
-          kept,
+          { ...kept, scopes },
           given.auth.rotating_refresh_tokens !== true
         )
         .pipe(
           Effect.mapError(() =>
             refused(
               "store",
-              `The sign-in could not be saved here; ${input.refresh_token} still holds it, so the import can be tried again.`
+              // The reference is not said: a failure names no secret's name.
+              say("importer.not-saved")
             )
           )
         );
@@ -343,11 +366,12 @@ export const importLive = implement(importAccount, (input) =>
         }
       }
       yield* store.remove(parked ?? name).pipe(
-        Effect.catch(({ message }) =>
+        // The store's own message is iii's secrets worker's text, so only the fact is said.
+        Effect.catch(() =>
           Effect.sync(() => {
             log.set({
               connect: {
-                export_left: `${secretRef(parked ?? name)} could not be deleted: ${message}`,
+                export_left: `${secretRef(parked ?? name)} could not be deleted: the secret store did not answer`,
               },
             });
           })
@@ -357,11 +381,9 @@ export const importLive = implement(importAccount, (input) =>
       return yield* publicAccount(record);
     }).pipe(
       Effect.mapError((failure) =>
-        failure._tag === "SignInFailed" && where !== ""
-          ? new SignInFailed({
-              kind: failure.kind,
-              reason: `${failure.reason}${where}`,
-            })
+        // A SignInFailed here is one this import raised, in connect's words.
+        failure._tag === "SignInFailed" && where !== undefined
+          ? signInFailed(failure.kind, joined([fromSaid(failure), where]))
           : failure
       )
     );

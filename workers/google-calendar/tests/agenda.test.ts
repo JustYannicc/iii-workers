@@ -153,7 +153,7 @@ test("the agenda reads every shown calendar of every account with Calendar on, s
     {
       account: "work",
       calendar_id: "team@example.org",
-      reason: "Google Calendar answered HTTP 404: Not Found",
+      reason: "Google Calendar answered HTTP 404: has nothing there",
     },
   ]);
   assert.equal(truncated, false);

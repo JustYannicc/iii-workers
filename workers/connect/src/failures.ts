@@ -1,0 +1,133 @@
+// Every failure connect raises with a reason is built here, from a `Said` (said.ts): one of
+// connect's phrases with typed arguments, never a service's words. Each carries the phrase it was
+// rendered from (`said`) beside its `reason`, so connect can say it again (`fromSaid`) without
+// reading the reason. No other file of connect's builds one, which a test of connect's holds
+// (tests/said-boundary.test.ts).
+import {
+  InputRefused,
+  NotAKeeper,
+  NotRenamed,
+  RequestRefused,
+  ServiceKept,
+  ServiceRejected,
+  SignInFailed,
+} from "./contracts.ts";
+import { OAuthRejected } from "./oauth-rejected.ts";
+import { OAuthUnavailable } from "./oauth-unavailable.ts";
+import type { Saying } from "./said-spec.ts";
+import { fromSaying, say, sayingOf } from "./said.ts";
+import type { Code, Said } from "./said.ts";
+import {
+  ServiceRefused,
+  ServiceUnavailable,
+  SignInRequired,
+  UnexpectedAnswer,
+} from "./service-contract.ts";
+import { TokenStoreFailed } from "./token-store-failed.ts";
+import type { StoreOperation } from "./token-store-failed.ts";
+
+/** A failure's reason, rendered, and the phrase it was rendered from. */
+const carried = (said: Said) => ({ reason: said.text, said: sayingOf(said) });
+
+/**
+ * Every failure built here, by identity, with the phrase it was built from: one decoded from
+ * another worker's answer, or from the bus, is never in it, whatever it carries.
+ */
+const built = new WeakMap<object, Said>();
+
+const kept = <F extends { readonly said?: Saying | undefined }>(
+  failure: F
+): F => {
+  built.set(failure, fromSaying(failure.said));
+  return failure;
+};
+
+/**
+ * A failure connect built here, said again from the phrase it was built from; neither its
+ * `reason` nor its `said` is read. Any other failure (from another worker or the bus) is said as
+ * one generic phrase.
+ */
+export const fromSaid = (failure: { readonly _tag: string }): Said =>
+  built.get(failure) ?? say("said.generic");
+
+/** A sign-in or a link that did not go through, and why, in connect's words. */
+export const signInFailed = (kind: SignInFailed["kind"], reason: Said) =>
+  kept(new SignInFailed({ kind, ...carried(reason) }));
+
+/** A service connect could not ask, or whose answer it could not use, and why. */
+export const unavailable = (service: string, reason: Said) =>
+  kept(new ServiceUnavailable({ service, ...carried(reason) }));
+
+/**
+ * A service that answered a request with a refusal: its status, connect's words for it, and the
+ * service's code when its description declares it.
+ */
+export const serviceRefused = (
+  service: string,
+  status: number,
+  reason: Said,
+  code?: string
+) =>
+  kept(
+    new ServiceRefused(
+      code === undefined
+        ? { service, status, ...carried(reason) }
+        : { code, service, status, ...carried(reason) }
+    )
+  );
+
+/** An answer that is not what the function expected, and why. */
+export const unexpectedAnswer = (service: string, reason: Said) =>
+  kept(new UnexpectedAnswer({ service, ...carried(reason) }));
+
+/** A request connect will not send, and why. */
+export const requestRefused = (reason: Said) =>
+  kept(new RequestRefused(carried(reason)));
+
+/** A description, app or input connect will not take, and why. */
+export const serviceRejected = (reason: Said) =>
+  kept(new ServiceRejected(carried(reason)));
+
+/** An input that cannot be given or removed as asked, and why. */
+export const inputRefused = (reason: Said) =>
+  kept(new InputRefused(carried(reason)));
+
+/** An account that needs its person, and why, with where they sign in again. */
+export const signInRequired = (fields: {
+  readonly account: string;
+  readonly reason: Said;
+  readonly service: string;
+  readonly sign_in_url: string;
+}) =>
+  kept(
+    new SignInRequired({
+      account: fields.account,
+      service: fields.service,
+      sign_in_url: fields.sign_in_url,
+      ...carried(fields.reason),
+    })
+  );
+
+/** A refusal of the authorization server's that lasts, by its code, in connect's words. */
+export const oauthRejected = (code: Code, reason: Said) =>
+  kept(new OAuthRejected({ code, ...carried(reason) }));
+
+/** An authorization server that could not be asked, and why. */
+export const oauthUnavailable = (reason: Said) =>
+  kept(new OAuthUnavailable(carried(reason)));
+
+/** An account that was not renamed, and why. */
+export const notRenamed = (reason: Said) =>
+  kept(new NotRenamed(carried(reason)));
+
+/** A description connect keeps rather than removes, and why. */
+export const serviceKept = (reason: Said) =>
+  kept(new ServiceKept(carried(reason)));
+
+/** A caller that keeps no web sessions, and why. */
+export const notAKeeper = (reason: Said) =>
+  kept(new NotAKeeper(carried(reason)));
+
+/** What the token store did not do, and why. */
+export const tokenStoreFailed = (operation: StoreOperation, reason: Said) =>
+  kept(new TokenStoreFailed({ operation, ...carried(reason) }));

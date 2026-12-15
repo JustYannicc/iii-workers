@@ -274,8 +274,10 @@ const playbackSteps = (playlist: string) =>
       Effect.mapError(() => "a command with no active device was taken")
     );
     yield* check(
-      "a command with no active device fails with Spotify's reason",
-      refused.message.includes("No active device"),
+      "a command with no active device is refused with its status, never Spotify's words",
+      refused._tag === "ServiceRefused" &&
+        refused.status === 404 &&
+        !refused.message.includes("No active device"),
       refused.message
     );
     const { devices } = yield* call(listDevices, { account: ACCOUNT });

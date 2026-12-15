@@ -36,8 +36,8 @@ type Change = ContactFields & {
 const Raw = Schema.Record(Schema.String, Schema.Unknown);
 
 /**
- * Google's own refusal of a change made since the read (400, failedPrecondition on the etag), as
- * the same Changed the worker's own check raises.
+ * Google's own refusal of a change made since the read (400, FAILED_PRECONDITION: the etag is not
+ * the contact's), as the same Changed the worker's own check raises.
  */
 export const changedSince =
   (resourceName: string) =>
@@ -46,7 +46,7 @@ export const changedSince =
       Effect.mapError((failure) =>
         failure instanceof ServiceRefused &&
         failure.status === 400 &&
-        /etag/iu.test(failure.reason)
+        failure.code === "FAILED_PRECONDITION"
           ? new Changed({ resource_name: resourceName })
           : failure
       )

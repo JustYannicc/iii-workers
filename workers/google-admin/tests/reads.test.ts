@@ -2,7 +2,7 @@
 // what they make of the Directory API's documented answers. No engine, no connect, no Google.
 import assert from "node:assert/strict";
 
-import { withConnect } from "connect/testing";
+import { refusedWith, withConnect } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -233,12 +233,13 @@ test("members can be filtered by role, sent as Google's comma list", async () =>
   assert.equal(result.success.members[0]?.role, "OWNER");
 });
 
-test("an account that does not administer a Workspace gets Google's refusal", async () => {
+test("an account that does not administer a Workspace gets Google's refusal, by its status and code", async () => {
   const { run } = withConnect(functions, {
     body: {
       error: {
         code: 403,
         message: "Not Authorized to access this resource/api",
+        status: "PERMISSION_DENIED",
       },
     },
     status: 403,
@@ -247,5 +248,9 @@ test("an account that does not administer a Workspace gets Google's refusal", as
   assert.ok(
     result._tag === "Failure" && result.failure instanceof ServiceRefused
   );
-  assert.match(result.failure.message, /Not Authorized/u);
+  assert.deepEqual(refusedWith(result.failure), {
+    code: "PERMISSION_DENIED",
+    status: 403,
+  });
+  assert.ok(!result.failure.message.includes("Not Authorized"));
 });

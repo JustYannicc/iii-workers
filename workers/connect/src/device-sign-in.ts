@@ -17,12 +17,18 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { isRegion } from "./addresses.ts";
-import { isCenter, SignInFailed } from "./contracts.ts";
-import type { CenterService, Service } from "./contracts.ts";
+import { isCenter } from "./contracts.ts";
+import type { CenterService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { fromSaid, signInFailed } from "./failures.ts";
 import { IdentityCenter } from "./identity-center.ts";
 import type { Device } from "./identity-center.ts";
-import type { OAuthRejected, OAuthUnavailable, Tokens } from "./oauth.ts";
+import type { OAuthRejected } from "./oauth-rejected.ts";
+import type { OAuthUnavailable } from "./oauth-unavailable.ts";
+import type { Tokens } from "./oauth.ts";
+import type { Saying } from "./said-spec.ts";
+import { nameOf, say } from "./said.ts";
+import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { Roles } from "./signed.ts";
@@ -72,8 +78,7 @@ export class DeviceSignIns extends Context.Service<
   DeviceSignInsCalls
 >()("connect/DeviceSignIns") {}
 
-const refused = (kind: SignInFailed["kind"], reason: string) =>
-  new SignInFailed({ kind, reason });
+const refused = signInFailed;
 
 export const deviceSignInsLive: Layer.Layer<
   DeviceSignIns,
@@ -114,14 +119,15 @@ export const deviceSignInsLive: Layer.Layer<
       if (existing !== undefined && existing.site !== site) {
         return yield* refused(
           "site",
-          `"${account}" is connected to ${existing.site ?? "another address"} now. Give this one a name of its own.`
+          // Neither the site nor the person's label is said: only that it is another address.
+          say("device-sign-in.other-site")
         );
       }
       const conflict = personConflict(others, account, startUrl, site);
       if (conflict !== undefined) {
         return yield* refused(
           "already_connected",
-          `${site} is already connected as "${conflict.record.account}".`
+          say("device-sign-in.already-connected")
         );
       }
       const saved = yield* credentials
@@ -131,10 +137,7 @@ export const deviceSignInsLive: Layer.Layer<
         })
         .pipe(
           Effect.mapError(() =>
-            refused(
-              "store",
-              "The sign-in worked but could not be saved here. Try again in a moment."
-            )
+            refused("store", say("device-sign-in.not-saved"))
           )
         );
       const at = yield* now;
@@ -205,7 +208,7 @@ export const deviceSignInsLive: Layer.Layer<
               attempt.state = {
                 _tag: "Failed",
                 name: service.name,
-                reason: reasonOf(service, failure),
+                reason: reasonOf(service, failure).text,
               };
             }),
           onSuccess: (record) =>
@@ -221,16 +224,13 @@ export const deviceSignInsLive: Layer.Layer<
           if (!isCenter(given)) {
             return yield* refused(
               "not_set_up",
-              `${given.name} does not sign in through IAM Identity Center.`
+              say("device-sign-in.not-center", { service: nameOf(given) })
             );
           }
           const at = yield* Clock.currentTimeMillis;
           tidy(at);
           if (attempts.size >= MOST_ATTEMPTS) {
-            return yield* refused(
-              "busy",
-              "Too many sign-ins were started and not finished. Wait a few minutes and try again."
-            );
+            return yield* refused("busy", say("device-sign-in.busy"));
           }
           const existing = (yield* accountsOf(given.id)).find(
             (record) => record.account === account
@@ -244,10 +244,7 @@ export const deviceSignInsLive: Layer.Layer<
           );
           const where = existing?.region ?? region?.trim().toLowerCase();
           if (chosen === undefined || where === undefined || !isRegion(where)) {
-            return yield* refused(
-              "site",
-              `Say which ${given.site?.region ?? "region"} to use, such as us-east-1.`
-            );
+            return yield* refused("site", say("device-sign-in.which-region"));
           }
           const { app_name: appName, sign_in_minutes: minutes } =
             yield* settings.get;
@@ -267,7 +264,8 @@ export const deviceSignInsLive: Layer.Layer<
               Effect.mapError(() =>
                 refused(
                   "service",
-                  `AWS did not start the sign-in for ${chosen} in ${where}. Check both and try again.`
+                  // Neither the site nor the region is said: only that both were used.
+                  say("device-sign-in.not-started")
                 )
               )
             );
@@ -307,17 +305,22 @@ const reasonOf = (
   service: CenterService,
   failure: {
     readonly _tag: string;
-    readonly reason?: string;
+    readonly said?: Saying | undefined;
     readonly code?: string;
   }
-): string => {
+): Said => {
+  const name = nameOf(service);
   if (failure._tag === "TimeoutError") {
-    return `The code ran out before it was approved at AWS. Start ${service.name}'s sign-in again.`;
+    return say("device-sign-in.expired", { service: name });
+  }
+  // A SignInFailed here is one save() raised: said again from the phrase it carries.
+  if (failure._tag === "SignInFailed" && failure.said !== undefined) {
+    return fromSaid(failure);
   }
   if (failure._tag === "SignInFailed") {
-    return failure.reason ?? "The sign-in could not be saved.";
+    return say("device-sign-in.store");
   }
   return failure._tag === "OAuthRejected" && failure.code === "access_denied"
-    ? `${service.name} was not connected, because access was declined at AWS.`
-    : `AWS did not finish the sign-in. Start ${service.name}'s sign-in again.`;
+    ? say("device-sign-in.declined", { service: name })
+    : say("device-sign-in.not-finished", { service: name });
 };

@@ -1,21 +1,19 @@
 // One request to Google Health through connect. It is the kit's `service.send` with two failures
-// read out of Google's error body, which the kit reduces to a sentence: an account that has not
+// read out of Google's error body, which the kit reduces to its status and code: an account that has not
 // set up Google Health, with the link where the person does, and a 429 with how long to wait.
 import { request, ServiceUnavailable } from "connect/contracts";
-import { queryOf, ServiceRefused } from "connect/service";
+import {
+  googleErrors,
+  queryOf,
+  ServiceRefused,
+  statusMeant,
+} from "connect/service";
 import type { ServiceCall } from "connect/service";
 import { Effect, Schema } from "effect";
 import { call, EvlogLogger } from "iii-effect";
 
 import { HealthNotSetUp, RateLimited } from "./failures.ts";
-import {
-  asJson,
-  bodyOf,
-  listAt,
-  nonEmpty,
-  objectAt,
-  textAt,
-} from "./points.ts";
+import { asJson, bodyOf, listAt, textAt } from "./points.ts";
 import type { Building } from "./points.ts";
 import { readerOf, versionOf } from "./routes.ts";
 import { service } from "./service.ts";
@@ -24,9 +22,7 @@ import type { HealthService } from "./service.ts";
 /** Where Google sends a person to set up Google Health, when its answer names no other. */
 export const SET_UP_URL = "https://fitbit.google.com/auth/signup";
 
-const MOST_REASON = 300;
-
-/** Google's `{ error: { message, status, details: [{ reason, metadata }] } }`. */
+/** Google's `{ error: { message, status, details: [{ reason, metadata }] } }`, but its message. */
 const errorOf = (answer: Schema.Json | undefined) => {
   const body = asJson(answer);
   const error = body?.error;
@@ -35,14 +31,15 @@ const errorOf = (answer: Schema.Json | undefined) => {
   const linked = details.find(
     (each) => textAt(each, "reason") === "ACCOUNT_NOT_LINKED"
   );
+  const status = textAt(errorObject, "status");
   return {
-    message:
-      textAt(errorObject, "message") ??
-      nonEmpty(error) ??
-      nonEmpty(answer) ??
-      "no reason given",
+    // Google's canonical code, as the kit keeps it for every Google service; never its message.
+    code:
+      status !== undefined && googleErrors.codes.includes(status)
+        ? status
+        : "other",
+    // Where Google says to set it up (its redirect_uri) is Google's text: never passed on.
     notLinked: linked !== undefined,
-    setUpUrl: textAt(objectAt(linked, "metadata"), "redirect_uri"),
   };
 };
 
@@ -113,10 +110,10 @@ export const ask = Effect.fn("google-health.send")(function* ask(
   }
   const error = errorOf(bodyOf(response.body));
   if (response.status === 400 && error.notLinked) {
-    const url = error.setUpUrl ?? SET_UP_URL;
     return yield* new HealthNotSetUp({
-      reason: `This Google account has not set up Google Health, so there is no health data to read. The person opens ${url} in a browser signed in to the account, sets it up, and tries again.`,
-      set_up_url: url,
+      reason:
+        "This Google account has not set up Google Health, so there is no health data to read. The person opens Google Health's setup page (set_up_url) in a browser signed in to the account, sets it up, and tries again.",
+      set_up_url: SET_UP_URL,
     });
   }
   if (response.status === 429) {
@@ -129,8 +126,11 @@ export const ask = Effect.fn("google-health.send")(function* ask(
     }
     return yield* new RateLimited(limited);
   }
+  // Google's message may echo what the request carried: only its status and Google's code
+  // reach the caller.
   return yield* new ServiceRefused({
-    reason: error.message.slice(0, MOST_REASON),
+    code: error.code,
+    reason: statusMeant(response.status),
     service: via.service.name,
     status: response.status,
   });

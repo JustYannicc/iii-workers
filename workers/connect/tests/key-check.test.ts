@@ -9,19 +9,24 @@ import { test } from "vitest";
 import { keptIdentity } from "../src/api.ts";
 import type { Service } from "../src/contracts.ts";
 import { keyCheckRefusal } from "../src/keys.ts";
+import { knowService } from "../src/said.ts";
+
+const EXA = { id: "exa", name: "Exa" };
+// The registry holds it, as connect's would once it registered.
+knowService(EXA);
 
 test("only a 401 says the key was refused; any other answer is a fixed phrase for its status", () => {
   assert.equal(
-    keyCheckRefusal("Exa", 401),
+    keyCheckRefusal(EXA, 401).text,
     "Exa refused the key (HTTP 401). Check it was copied whole."
   );
   for (const status of [200, 402, 403, 404, 418, 429, 503]) {
-    const said = keyCheckRefusal("Exa", status);
+    const said = keyCheckRefusal(EXA, status).text;
     assert.doesNotMatch(said, /refused/u);
     assert.match(said, /not necessarily your key/u);
   }
-  assert.match(keyCheckRefusal("Exa", 403), /HTTP 403/u);
-  assert.match(keyCheckRefusal("Exa", 503), /HTTP 503/u);
+  assert.match(keyCheckRefusal(EXA, 403).text, /HTTP 403/u);
+  assert.match(keyCheckRefusal(EXA, 503).text, /HTTP 503/u);
 });
 
 const KEY = "exa_live_Q7rT2mXv9KpL4wZs8NbH";

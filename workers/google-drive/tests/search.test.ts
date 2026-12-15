@@ -135,7 +135,8 @@ test("an account that fails is listed in missed and the others still answer", as
     result.success.missed.map((each) => each.account),
     ["work"]
   );
-  assert.match(result.success.missed[0]?.reason ?? "", /not enabled/u);
+  assert.match(result.success.missed[0]?.reason ?? "", /HTTP 403/u);
+  assert.ok(!(result.success.missed[0]?.reason ?? "").includes("not enabled"));
 });
 
 test("a named account is the only one searched, sorted by Drive when there are no words", async () => {
