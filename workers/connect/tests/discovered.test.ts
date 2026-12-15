@@ -743,7 +743,7 @@ test("once cache_seconds have passed, the list is read before the request, so it
       return {
         body: tokens.includes("token-of-new-long-enough")
           ? "[withheld]"
-          : "token-of-new-long-enough",
+          : "the new server's key, unblanked",
         content_type: "text/plain",
         headers: {},
         status: 200,
@@ -766,8 +766,8 @@ test("once cache_seconds have passed, the list is read before the request, so it
 /** What a service answers at another path: a server the list never holds. */
 const answersUnlisted = () =>
   Effect.succeed({
-    body: '<Device clientIdentifier="unlisted"/>',
-    content_type: "application/xml",
+    body: { clientIdentifier: "unlisted" },
+    content_type: "application/json",
     headers: {},
     status: 200,
   });

@@ -31,11 +31,11 @@ export interface PinStandIn {
   person: { readonly uuid: string; readonly username: string };
   /** The servers the account reaches, each with its own token: the test may add one. */
   readonly items: StandInItem[];
-  /** Servers Plex's older /api/resources lists and the declared list does not. */
+  /** Servers /api/resources and /api/v2/devices list and the declared list does not. */
   readonly olderOnly: StandInItem[];
-  /** Headers Plex's older /api/resources answers with, beside its content type. */
+  /** Headers /api/resources and /api/v2/devices answer with, beside their content type. */
   readonly olderHeaders: Record<string, string>;
-  /** What Plex's older /api/resources answers instead of its list, when set. */
+  /** What /api/resources and /api/v2/devices answer instead of their lists, when set. */
   olderBody: string | undefined;
   /** Every request's method, path and the client and token headers it came with. */
   readonly seen: {
@@ -71,7 +71,7 @@ export interface StandInItem {
 
 /**
  * The servers the account reaches: as JSON at the declared list, and in XML at Plex's older
- * /api/resources, each with its own token. Whether it answered.
+ * /api/resources and as JSON at /api/v2/devices, each with its own token. Whether it answered.
  */
 const servesItems = (
   stand: Pick<
@@ -101,6 +101,23 @@ const servesItems = (
           owned: false,
         }))
       )
+    );
+    return true;
+  }
+  // The same servers as JSON at another path, as plex.tv's devices list holds them.
+  if (url.pathname === "/api/v2/devices") {
+    response.writeHead(200, {
+      ...stand.olderHeaders,
+      "content-type": "application/json",
+    });
+    response.end(
+      stand.olderBody ??
+        JSON.stringify(
+          [...stand.items, ...stand.olderOnly].map((item) => ({
+            clientIdentifier: item.id,
+            [item.field ?? "accessToken"]: item.token,
+          }))
+        )
     );
     return true;
   }
