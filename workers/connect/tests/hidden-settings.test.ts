@@ -12,7 +12,7 @@ const script = (path: string) => ({ kind: "script", path });
 
 test("a declared family with no form is absent even though its entry is listed", () => {
   const list = {
-    configurations: ["greeter", "http", "state", "secrets", "mcp-client"].map(
+    configurations: ["example", "http", "state", "secrets", "mcp-client"].map(
       entry
     ),
   };
@@ -20,7 +20,7 @@ test("a declared family with no form is absent even though its entry is listed",
     assets: [
       script("console/config-form.js"),
       script("state/page.js"),
-      script("greeter/settings.js"),
+      script("example/settings.js"),
       script("mcp-client/page.js"),
       { kind: "style", path: "secrets/styles.css" },
     ],
@@ -32,17 +32,17 @@ test("a declared family with no form is absent even though its entry is listed",
 });
 
 test("an unavailable manifest proves nothing, and a disabled script cannot supply a form", () => {
-  const list = { configurations: [entry("greeter")] };
-  const assets = [script("greeter/settings.js")];
+  const list = { configurations: [entry("example")] };
+  const assets = [script("example/settings.js")];
   assert.deepEqual(hiddenSettings(list, null), [
-    { worker: "greeter", form: "not_confirmed" },
+    { worker: "example", form: "not_confirmed" },
   ]);
-  const missing = [{ worker: "greeter", form: "missing" }];
+  const missing = [{ worker: "example", form: "missing" }];
   assert.deepEqual(hiddenSettings(list, { disabled: true, assets }), missing);
   assert.deepEqual(
     hiddenSettings(list, {
       assets,
-      workers: [{ worker: "greeter", enabled: false }],
+      workers: [{ worker: "example", enabled: false }],
     }),
     missing
   );
