@@ -87,9 +87,9 @@ interface Asked {
 
 /**
  * The answer as the caller may have it: its status, only what its worker declared its path keeps,
- * copied out, and of its headers only counts (Retry-After, rate limits); nothing when the path is
- * not declared, the answer is text or bytes rather than JSON, or it is not of the declared kind
- * at its top. An empty answer stays empty.
+ * copied out, and of its headers only counts (Retry-After, rate limits). Nothing when the path is
+ * not declared, or a 2xx answer is text or bytes rather than JSON or not of the declared kind at
+ * its top. An empty answer, and one whose status is not 2xx, comes back as status and counts.
  */
 const keptOf = (
   discovered: Discovered,
