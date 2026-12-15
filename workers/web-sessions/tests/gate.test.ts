@@ -18,9 +18,11 @@ import { KEEP_ALIVE } from "../src/account-functions.ts";
 import * as browserContracts from "../src/browser-contracts.ts";
 import * as contracts from "../src/contracts.ts";
 import {
+  canSignIn,
   changed,
   check,
   CONTRACT,
+  continueSignIn,
   discover,
   discoveries,
   download,
@@ -481,7 +483,9 @@ const reaches = {
 
 /** Each function that sends nothing to a site, whatever it is called with. */
 const sendsNothing = new Set([
+  canSignIn.id,
   changed.id,
+  continueSignIn.id,
   discoveries.id,
   listAccounts.id,
   register.id,

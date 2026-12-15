@@ -35,6 +35,7 @@ import { noteAccount } from "./registry.ts";
 import { hostsOf } from "./rules.ts";
 import { settings } from "./settings.ts";
 import type { Settings } from "./settings.ts";
+import { canSignInLive, continueSignInLive } from "./sign-in-ready.ts";
 import type { Api, Auth } from "./site-shape.ts";
 import { memorySessions } from "./store.ts";
 import { fakeBrowser } from "./testing/fake-browser.ts";
@@ -158,6 +159,8 @@ export const withWebSessions = async (
     registerLive,
     listAccountsLive,
     signInLive,
+    canSignInLive,
+    continueSignInLive,
     checkLive,
     forgetLive,
     changedLive,

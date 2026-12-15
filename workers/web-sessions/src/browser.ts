@@ -128,9 +128,13 @@ export interface Tab {
   }>;
   /** Waits for a person to press continue in the page; true when they did. */
   readonly handoff: (instructions: string, timeoutMs: number) => Run<boolean>;
+  /** Presses continue on the tab's waiting handoff, as its banner does; false when none waits. */
+  readonly confirm: Run<boolean>;
 }
 
 export interface BrowserShape {
+  /** Whether the browser answers and has a Chromium to run: a sign-in could start now. */
+  readonly ready: Run<boolean>;
   /** A private tab with its own cookie jar, closed when the scope ends. */
   readonly open: (options: {
     readonly visible: boolean;

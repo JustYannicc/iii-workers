@@ -67,6 +67,8 @@ Agents call none of these functions: agent-guard denies `web-sessions::*`. A sit
 - `web-sessions::sites::register` — for service workers: declare a site; the first worker to register an id owns it.
 - `web-sessions::accounts::list` — for Connect and service workers: accounts with their state (`connected`, `needs_person` with `why`, `signing_in`); never a session.
 - `web-sessions::accounts::sign-in` — for Connect and service workers: sign an account in, from the vault when a login reference is given, else in a private tab the person finishes in iii's Browser app.
+- `web-sessions::accounts::can-sign-in` — for Connect: whether a sign-in to a site can start now; when not, `why` (`unknown_site`, `route_unavailable`, `browser_unavailable`) and a reason in words to show the person.
+- `web-sessions::accounts::continue` — for Connect: presses Continue on the account's waiting sign-in tab, as its banner does; `continued: false` when none waits.
 - `web-sessions::accounts::check` — for Connect and service workers: open the site as the account to see whether it is still signed in; renews the saved session.
 - `web-sessions::accounts::forget` — for Connect and service workers: forget an account's saved session.
 - `web-sessions::discover` — for Connect and service workers: open a site for the person in iii's Browser app and record which endpoints its pages call, to write a site's description.

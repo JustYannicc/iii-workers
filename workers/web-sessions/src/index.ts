@@ -20,6 +20,7 @@ import { registerLive, runLive } from "./functions.ts";
 import { movedToConnect } from "./move-sessions.ts";
 import { pace } from "./pace.ts";
 import { settings } from "./settings.ts";
+import { canSignInLive, continueSignInLive } from "./sign-in-ready.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -38,6 +39,8 @@ runMain(
       registerLive,
       listAccountsLive,
       signInLive,
+      canSignInLive,
+      continueSignInLive,
       checkLive,
       forgetLive,
       changedLive,

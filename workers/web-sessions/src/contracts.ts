@@ -26,7 +26,9 @@ export {
 } from "./step-shape.ts";
 export {
   AccountState,
+  canSignIn,
   changed,
+  continueSignIn,
   check,
   discover,
   discoveries,
