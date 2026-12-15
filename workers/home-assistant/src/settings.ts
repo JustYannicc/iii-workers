@@ -11,8 +11,9 @@ export const settings = defineSettings({
       Schema.isBetween({ maximum: 120, minimum: 1 })
     )
       .annotate({
+        title: "Connection timeout (seconds)",
         description:
-          "How long a call waits for Home Assistant to connect and to answer.",
+          "Stop waiting if Home Assistant takes longer than this to connect and answer.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
   }),
