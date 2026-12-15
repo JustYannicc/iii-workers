@@ -117,7 +117,7 @@ const list = (field: Field) => {
           <SettingsSection
             key={pointer(child)}
             action={
-              !requiresReference(item) && (
+              !isReference(item) && (
                 <Remove
                   remove={() => {
                     change(items.filter((_, i) => i !== index));
@@ -255,7 +255,7 @@ const group = (field: Field) => {
           change: set,
           errors,
         });
-        if ((map || optional) && !requiresReference(child)) {
+        if ((map || optional) && !isReference(child)) {
           return (
             <SettingsSection
               key={key}
