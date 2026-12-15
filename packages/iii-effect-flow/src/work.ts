@@ -99,20 +99,26 @@ const tryWithPlace = <D, R>(
     // Marked running before the lease is written: a sweep in between sees the lease as held.
     rt.running.add(mine);
     return yield* Effect.gen(function* run() {
-      const { retryAt: _retry, ...rest } = record;
       // Read again just before the lease is written: a slow gate must not eat into the lease.
       const takeAt = yield* Clock.currentTimeMillis;
+      // Built from the record as stored now, never the copy read before the gate: another try may
+      // have written since (given up, parked, counted a late start) with `attempts` back where it was.
       const taken = yield* rt.store.update(
         record.key,
         (other) =>
           same(record)(other) &&
           other.attempts === record.attempts &&
+          other.failed === undefined &&
+          other.parked !== true &&
           !holds(rt, other.lease, takeAt),
-        () => ({
-          ...rest,
-          attempts: record.attempts + 1,
-          lease: { owner: mine, until: takeAt + rt.leaseMillis },
-        })
+        (stored) => {
+          const { retryAt: _retry, ...current } = stored;
+          return {
+            ...current,
+            attempts: stored.attempts + 1,
+            lease: { owner: mine, until: takeAt + rt.leaseMillis },
+          };
+        }
       );
       if (Option.isNone(taken)) {
         return "taken";

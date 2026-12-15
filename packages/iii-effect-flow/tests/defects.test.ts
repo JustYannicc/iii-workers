@@ -1016,6 +1016,9 @@ test("9b. an at-most-once reminder refused at its start is sent later, not dropp
     await clock.adjust("250 millis");
     assert.equal(effectsOf(ledger, "notify").length, 0, "nothing sent yet");
     await Effect.runPromise(Deferred.succeed(landed, true));
+    // Refused at its start, it waits as a failed reminder does, not a second.
+    await clock.adjust("5 seconds");
+    assert.equal(seen.claims, 1, "not claimed again within five seconds");
     await clock.stepUntil(
       "the reminder sent after all",
       () => effectsOf(ledger, "notify").length >= 1,
@@ -1067,6 +1070,132 @@ test("10f. a held run interrupted from outside ends its work before the caller's
     ["work ended", "lease freed"],
     "the work, its finalizer included, ended before the caller let go of the lease"
   );
+});
+
+test("10g. a take that read the record before another try gave it up is refused, not run", async () => {
+  const state = memoryState();
+  const ledger = newLedger();
+  const held = await Effect.runPromise(Deferred.make<boolean>());
+  const seen = { ran: false, takes: 0, takeDone: false };
+  const flow = mailFlow({
+    draft: () =>
+      Effect.sync(() => {
+        seen.ran = true;
+      }),
+  });
+  // The first write that takes the lease waits for the test, as a slow state worker's would.
+  const app = await boot(flow.layer, {
+    intercept: (made, proceed) => {
+      if (
+        made.functionId !== "state::compare-and-set" ||
+        Option.isNone(leaseWritten(made.payload))
+      ) {
+        return proceed;
+      }
+      seen.takes += 1;
+      return seen.takes === 1
+        ? Deferred.await(held).pipe(
+            Effect.andThen(proceed),
+            Effect.ensuring(
+              Effect.sync(() => {
+                seen.takeDone = true;
+              })
+            )
+          )
+        : proceed;
+    },
+    ledger,
+    state,
+  });
+  try {
+    await app.run(flow.start("g", { from: "ve", text: "bug" }));
+    await until("the take is being written", () => seen.takes >= 1);
+    // Meanwhile another try gave the record up, its count back where this take read it.
+    const record = stored(state, "flow.mail", "g");
+    assert.ok(record !== undefined, "the record is stored");
+    write(state, "flow.mail", "g", {
+      ...record,
+      failed: "given up by another try",
+    });
+    await Effect.runPromise(Deferred.succeed(held, true));
+    await until("the take was answered", () => seen.takeDone);
+    await app.run(call(flow.functions.sweep, {}));
+    assert.equal(seen.ran, false, "the stage did not run on a record given up");
+    assert.equal(
+      stored(state, "flow.mail", "g")?.failed,
+      "given up by another try",
+      "the give-up stands"
+    );
+  } finally {
+    await app.close();
+  }
+});
+
+test("10h. only late starts in a row give a visit up: a try that started clears the run", async () => {
+  const state = memoryState();
+  const ledger = newLedger();
+  const clock = await virtualClock();
+  // Four late takes, one that lands in time and whose try fails, then one more late take.
+  const plan = ["late", "late", "late", "late", "on time", "late"];
+  const pending: Deferred.Deferred<boolean>[] = [];
+  const seen = { takes: 0 };
+  const flow = mailFlow({
+    draft: () => Effect.fail("the draft failed"),
+  });
+  const app = await boot(flow.layer, {
+    clock,
+    intercept: (made, proceed) => {
+      if (
+        made.functionId !== "state::compare-and-set" ||
+        Option.isNone(leaseWritten(made.payload))
+      ) {
+        return proceed;
+      }
+      const which = plan[seen.takes];
+      seen.takes += 1;
+      return which === "late"
+        ? Effect.gen(function* slowTake() {
+            const landed = yield* Deferred.make<boolean>();
+            pending.push(landed);
+            yield* Deferred.await(landed);
+          }).pipe(Effect.andThen(proceed))
+        : proceed;
+    },
+    ledger,
+    state,
+  });
+  try {
+    await app.run(flow.start("h", { from: "ve", text: "bug" }));
+    const drive = async (take: number, late: number): Promise<void> => {
+      if (take >= plan.length) {
+        return;
+      }
+      await clock.stepUntil(`take ${take + 1}`, () => seen.takes > take, {
+        within: 10_000,
+      });
+      if (plan[take] !== "late") {
+        await drive(take + 1, late);
+        return;
+      }
+      await clock.adjust("200 millis");
+      const landed = pending[late];
+      assert.ok(landed !== undefined, "a late take is waiting");
+      await Effect.runPromise(Deferred.succeed(landed, true));
+      await drive(take + 1, late + 1);
+    };
+    await drive(0, 0);
+    await clock.stepUntil(
+      "the last late start was counted",
+      () => stored(state, "flow.mail", "h")?.lateStarts === 1,
+      { within: 10_000 }
+    );
+    const record = stored(state, "flow.mail", "h");
+    assert.equal(record?.failed, undefined, "it did not give up");
+    assert.equal(record?.attempts, 1, "the try that started counted once");
+  } finally {
+    await app.close();
+    await clock.close();
+  }
 });
 
 test("10c. a try whose lease another copy took stops at its next renewal", async () => {
