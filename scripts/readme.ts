@@ -11,6 +11,7 @@ import path from "node:path";
 
 import { parse } from "yaml";
 
+import { recordsProof } from "./publish-proof.ts";
 import { TEMPLATES } from "./templates.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -56,18 +57,19 @@ interface Row {
   readonly about: string;
   readonly tags: readonly string[];
   readonly uses: readonly string[];
-  /** `"iii": { "publish": true }` in package.json: what the publish job reads too. */
+  /** A recorded proof in package.json (scripts/publish-proof.ts): what the publish job reads too. */
   readonly published: boolean;
 }
 
 const workerRow = (folder: string): Row => {
   const manifest = record(parse(read("workers", folder, "iii.worker.yaml")));
-  const pkg = record(JSON.parse(read("workers", folder, "package.json")));
+  const packageJson = read("workers", folder, "package.json");
+  const pkg = record(JSON.parse(packageJson));
   return {
     about: text(manifest.description, ""),
     link: `workers/${folder}`,
     name: text(manifest.name, folder),
-    published: record(pkg.iii).publish === true,
+    published: recordsProof(packageJson, text(manifest.name, folder)),
     tags: Array.isArray(manifest.tags) ? manifest.tags.map(String) : [],
     uses: Object.keys(record(pkg.dependencies)),
   };

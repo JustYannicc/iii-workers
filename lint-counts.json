@@ -552,7 +552,6 @@
     "scripts/call.ts": 3,
     "scripts/effect-map/registry.ts": 2,
     "scripts/pack-worker.ts": 7,
-    "scripts/publish-worker.ts": 2,
     "scripts/readme.ts": 2,
     "scripts/rename-plain.ts": 3,
     "scripts/worker-shape.ts": 5,
