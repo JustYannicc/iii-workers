@@ -161,7 +161,11 @@ export type Verdict =
 /** What to do with a pull request once CI has run on it rebased onto main. */
 export const afterProof = (proof: Proof): Verdict => {
   if (!(proof.open && proof.queued)) {
-    return { kind: "keep", reason: "it left the queue while it was proved" };
+    return {
+      kind: "keep",
+      reason:
+        "it is no longer queued by a current approval of this head, or GitHub did not say; the next pick reads it again",
+    };
   }
   if (proof.headNow !== proof.head) {
     return {
@@ -190,3 +194,12 @@ export const afterProof = (proof: Proof): Verdict => {
   }
   return { kind: "merge" };
 };
+
+// Refusals that pass with time: main moved between the last look and the merge, GitHub failed, or
+// the token's allowance ran out. Anything else says something about the pull request.
+const PASSING_REFUSAL =
+  /base branch was modified|HTTP 5\d\d|HTTP 429|rate limit/iu;
+
+/** Whether a refused merge keeps the pull request queued, to be proved again, or bounces it. */
+export const refusalPasses = (message: string): boolean =>
+  PASSING_REFUSAL.test(message);

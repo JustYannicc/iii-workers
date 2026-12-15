@@ -26,6 +26,7 @@ import {
   queueOrder,
   quoted,
   readiness,
+  refusalPasses,
 } from "./lander-decision.ts";
 
 const run = (command: string, args: readonly string[], cwd?: string): string =>
@@ -92,19 +93,20 @@ const comment = (number: number, body: string): void => {
   ]);
 };
 
-const unqueue = (number: number): void => {
+const unqueue = (number: number): boolean =>
   attempt("gh", [
     "api",
     "-X",
     "DELETE",
     `repos/${repo()}/issues/${number}/labels/${LABEL}`,
   ]);
-};
 
 const bounce = (number: number, reason: string): void => {
   console.log(`#${number} leaves the queue: ${reason}`);
-  unqueue(number);
-  comment(number, `Not landed: ${reason}.`);
+  // Said once: when the label would not come off, the next run tries again and says it then.
+  if (unqueue(number)) {
+    comment(number, `Not landed: ${reason}.`);
+  }
 };
 
 const Numbers = Schema.fromJsonString(Schema.Int);
@@ -280,16 +282,21 @@ const rebase = (number: number, head: string, base: string): Rebased => {
     }
     // GitHub refuses a push or a merge that changes a workflow made with the token this job has,
     // and a token that may is one whose pushes start workflows, the pull request's among them.
-    const workflows = there([
-      "diff",
-      "--name-only",
-      base,
-      "HEAD",
-      "--",
-      ".github/workflows",
-    ])
-      .split("\n")
-      .filter((file) => file !== "");
+    // Every commit, not only the net change: GitHub refuses a push in which any commit touches one.
+    const workflows = [
+      ...new Set(
+        there([
+          "log",
+          "--format=",
+          "--name-only",
+          `${base}..HEAD`,
+          "--",
+          ".github/workflows",
+        ])
+          .split("\n")
+          .filter((file) => file !== "")
+      ),
+    ];
     if (workflows.length > 0) {
       return { files: workflows, kind: "workflows" };
     }
@@ -364,9 +371,16 @@ const tryOne = (number: number, queued: Candidate["queued"]): boolean => {
       "view",
       String(number),
       "--json",
-      "headRefOid,isDraft,state,statusCheckRollup",
+      "baseRefName,headRefOid,isDraft,state,statusCheckRollup",
     ])
   );
+  if (pull.baseRefName !== "main") {
+    bounce(
+      number,
+      `it merges into ${quoted(pull.baseRefName ?? "")}, and the lander lands into \`main\` only`
+    );
+    return false;
+  }
   const ready = readiness({
     checks: pull.statusCheckRollup,
     head: pull.headRefOid,
@@ -555,7 +569,13 @@ const finish = (): void => {
     return;
   }
   if ("refused" in merged) {
-    bounce(number, `GitHub refused the merge: ${quoted(merged.refused)}`);
+    if (refusalPasses(merged.refused)) {
+      console.log(
+        `#${number} stays queued: GitHub refused the merge for now (${merged.refused.split("\n")[0]}); it is proved again`
+      );
+    } else {
+      bounce(number, `GitHub refused the merge: ${quoted(merged.refused)}`);
+    }
     output({ landed: "false" });
     return;
   }

@@ -13,6 +13,7 @@ import {
   queueOrder,
   quoted,
   readiness,
+  refusalPasses,
 } from "./lander-decision.ts";
 
 const HEAD = "a".repeat(40);
@@ -169,4 +170,23 @@ test("a pull request that left the queue or closed while proved is left alone", 
 
 test("each pull request is proved on a branch of its own", () => {
   assert.equal(queueBranch(42), "land-queue/42");
+});
+
+test("a merge refused while main moved or GitHub failed stays queued; any other refusal bounces", () => {
+  assert.equal(
+    refusalPasses(
+      "gh: Base branch was modified. Review and try the merge again. (HTTP 405)"
+    ),
+    true
+  );
+  assert.equal(refusalPasses("gh: Server Error (HTTP 502)"), true);
+  assert.equal(refusalPasses("gh: API rate limit exceeded (HTTP 403)"), true);
+  assert.equal(
+    refusalPasses("gh: Head branch was modified. (HTTP 409)"),
+    false
+  );
+  assert.equal(
+    refusalPasses("gh: Pull Request is not mergeable (HTTP 405)"),
+    false
+  );
 });

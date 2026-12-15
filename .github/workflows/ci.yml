@@ -24,11 +24,14 @@ concurrency:
 # Read-only: no job here writes, so a pull request's code never runs with a token that can.
 permissions:
   contents: read
+# Every job has a timeout about four times its usual run: past it a job is stuck, and a stuck proof
+# would hold up the lander's queue.
 jobs:
   # Which packages to test, in which shards, and which workers to pack: on main, everything; on a
   # pull request, what scripts/affected.ts says the change can affect.
   affected:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
       workers: ${{ steps.plan.outputs.workers }}
@@ -60,6 +63,7 @@ jobs:
   # packages, whatever the change touches.
   static:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:
@@ -120,6 +124,7 @@ jobs:
     name: test (${{ matrix.shard }})
     needs: affected
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -176,6 +181,7 @@ jobs:
   pack:
     needs: affected
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
         with:
@@ -198,6 +204,7 @@ jobs:
     if: always()
     needs: [affected, static, test, pack]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - env:
           RESULTS: >-
@@ -212,6 +219,7 @@ jobs:
   # thread would, and run every check on the untouched copies.
   templates:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:

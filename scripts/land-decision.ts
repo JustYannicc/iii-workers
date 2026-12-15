@@ -31,6 +31,8 @@ const MainRunSchema = Schema.Struct({
 export type MainRun = typeof MainRunSchema.Type;
 
 const PullRequestSchema = Schema.Struct({
+  /** The branch it merges into; absent when not asked for. */
+  baseRefName: Schema.optional(Schema.String),
   headRefOid: Schema.String,
   isDraft: Schema.Boolean,
   state: Schema.String,
