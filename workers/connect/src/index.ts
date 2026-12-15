@@ -61,7 +61,6 @@ import { checkImportLive } from "./import-check.ts";
 import { importLive } from "./importer.ts";
 import { removeInputLive, setInputLive } from "./input-functions.ts";
 import { dropStaleInputs } from "./inputs.ts";
-import { sweepKept } from "./kept-client-secrets.ts";
 import { linkKeyLive, linkNewKeyLive } from "./keys.ts";
 import {
   mcpClientsCreateLive,
@@ -300,10 +299,6 @@ const recovery = Layer.effectDiscard(
   })
 );
 
-// Client secrets connect kept that no app names, left by a connect that stopped mid-save, go when
-// it starts again.
-const sweptOnStart = Layer.effectDiscard(sweepKept.pipe(Effect.forkScoped));
-
 // A proof against a stand-in of Amazon on this machine sets CONNECT_AMAZON_API_URL (amazon-sites.ts):
 // the host's choice, never a caller's. Unset, Amazon's own.
 const standIn = amazonStandIn();
@@ -328,13 +323,7 @@ const services = amazonSignInsLive.pipe(
 );
 
 runMain(
-  Layer.mergeAll(
-    observers,
-    recovery,
-    sweptOnStart,
-    consoleUiLayer,
-    pinsChecked
-  ).pipe(
+  Layer.mergeAll(observers, recovery, consoleUiLayer, pinsChecked).pipe(
     Layer.provide(functions),
     Layer.provide(services),
     Layer.provide(worker)

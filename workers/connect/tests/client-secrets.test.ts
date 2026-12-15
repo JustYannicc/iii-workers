@@ -4,16 +4,15 @@
 import assert from "node:assert/strict";
 
 import { Deferred, Effect, Exit, Fiber, Layer, Option } from "effect";
-import { CallFailed, serve } from "iii-effect";
+import { call, CallFailed, serve } from "iii-effect";
 import { IIIWorker } from "iii-effect/client";
-import { stateGet, stateKeys, stateList } from "iii-effect/state";
+import { stateGet, stateKeys, stateList, stateSet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import { services } from "../src/accounts.ts";
 import { clientSecretMayGo } from "../src/client-secrets.ts";
 import { keepClientSecretFn, MOST_KEY_LENGTH } from "../src/contracts.ts";
 import type { OAuthService } from "../src/contracts.ts";
-import { sweepKept, whileSaving } from "../src/kept-client-secrets.ts";
 import { bindKey, bindClientSecret } from "../src/key-bindings-store.ts";
 import { operatorClients } from "../src/oauth.ts";
 import { keepClientSecretLive, setClientLive } from "../src/services.ts";
@@ -194,7 +193,7 @@ const appsFailing = (
       : proceed
   );
 
-test("a client secret whose app cannot be set is removed with its binding", async () => {
+test("a client secret whose app record was sent but not acknowledged stays, since the record may land late", async () => {
   const made = appsFailing(
     Effect.fail(
       new CallFailed({
@@ -214,10 +213,18 @@ test("a client secret whose app cannot be set is removed with its binding", asyn
   );
   assert.ok(Exit.isFailure(exit));
   assert.ok(!String(exit).includes(PASTED));
-  assert.deepEqual(keptFor(made), { apps: 0, bindings: 0, secrets: [] });
+  const { apps, bindings, secrets } = keptFor(made);
+  assert.deepEqual(
+    { apps, bindings, held: secrets.length },
+    {
+      apps: 0,
+      bindings: 1,
+      held: 1,
+    }
+  );
 });
 
-test("a client secret whose step is cut short is removed with its binding", async () => {
+test("a client secret whose step is cut short while its record is sent stays too", async () => {
   const made = appsFailing(Effect.interrupt);
   const opened = open(made);
   onTestFinished(opened.close);
@@ -228,7 +235,15 @@ test("a client secret whose step is cut short is removed with its binding", asyn
     })
   );
   assert.ok(Exit.isFailure(exit));
-  assert.deepEqual(keptFor(made), { apps: 0, bindings: 0, secrets: [] });
+  const { apps, bindings, secrets } = keptFor(made);
+  assert.deepEqual(
+    { apps, bindings, held: secrets.length },
+    {
+      apps: 0,
+      bindings: 1,
+      held: 1,
+    }
+  );
 });
 
 /** connect::clients::keep-secret called from the page, its payload sent as given. */
@@ -319,7 +334,7 @@ const afterTheWrite = (
 };
 
 /** The secret the forge's app names, and whether connect still holds it and its binding. */
-const appSecret = (made: ReturnType<typeof makeWorld>) => {
+const appSecretOf = (made: ReturnType<typeof makeWorld>, value: string) => {
   const [app] = made.records("connect.operator-clients");
   const reference = /secret:\/\/(?<name>FORGE_CLIENT_SECRET_[0-9A-F]{8})/u.exec(
     JSON.stringify(app ?? {})
@@ -328,10 +343,13 @@ const appSecret = (made: ReturnType<typeof makeWorld>) => {
     bound:
       reference !== undefined &&
       made.records("connect.key-bindings").length > 0,
-    held: reference !== undefined && made.secrets.get(reference) === PASTED,
+    held: reference !== undefined && made.secrets.get(reference) === value,
     reference,
   };
 };
+
+const appSecret = (made: ReturnType<typeof makeWorld>) =>
+  appSecretOf(made, PASTED);
 
 test("an app whose state cannot be read back once it is written stays set, its secret kept", async () => {
   const made = afterTheWrite((functionId) =>
@@ -413,50 +431,111 @@ test("an app given again retires the secret it displaced; one that fails before 
   assert.equal(made.secrets.get(after), "forge-client-secret-third");
 });
 
-test("of two saves at once, the app names one secret and only that one is left", async () => {
-  const made = makeWorld({}, (_call, proceed) =>
-    Effect.yieldNow.pipe(Effect.andThen(proceed))
+/**
+ * A world whose first call of `functionId` on the apps' scope waits, once it is answered, until
+ * the test lets it go: so another save can run whole in between.
+ */
+const heldAfter = (functionId: string) => {
+  const reached = Effect.runSync(Deferred.make<true>());
+  const released = Effect.runSync(Deferred.make<true>());
+  const armed = { on: true };
+  const made = makeWorld({}, (asked, proceed) =>
+    Effect.gen(function* held() {
+      const answer = yield* proceed;
+      if (
+        armed.on &&
+        asked.functionId === functionId &&
+        inScope("connect.operator-clients")(asked.payload)
+      ) {
+        armed.on = false;
+        yield* Deferred.succeed(reached, true);
+        yield* Deferred.await(released);
+      }
+      return answer;
+    })
   );
+  return { made, reached, released };
+};
+
+/** Save A, held where `functionId` first answers; save B whole in between; then A goes on. */
+const twoSaves = async (functionId: string) => {
+  const { made, reached, released } = heldAfter(functionId);
   const opened = open(made);
   onTestFinished(opened.close);
   const exit = await opened.run(
-    Effect.gen(function* together() {
+    Effect.gen(function* interleaved() {
       yield* services.set(forge.id, forge);
-      return yield* Effect.all([pasteApp("forge-one"), pasteApp("forge-two")], {
-        concurrency: "unbounded",
-      });
+      const first = yield* Effect.forkChild(pasteApp("forge-first"));
+      yield* Deferred.await(reached);
+      const second = yield* pasteApp("forge-second");
+      yield* Deferred.succeed(released, true);
+      return { first: yield* Fiber.join(first), second };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const named = appSecret(made).reference ?? "";
-  assert.deepEqual(keptFor(made), { apps: 1, bindings: 1, secrets: [named] });
+  return made;
+};
+
+test("a save that read the app before another save was written leaves the app's secret in place", async () => {
+  // A reads the app, B saves whole, then A writes: A's app wins, and its secret is there.
+  const made = await twoSaves(stateGet.id);
+  const { held, reference } = appSecretOf(made, "forge-first");
+  assert.ok(reference !== undefined && held, JSON.stringify(keptFor(made)));
+  assert.equal(made.records("connect.operator-clients").length, 1);
 });
 
-test("a kept client secret no app names is swept, unless a save is storing it; others are never touched", async () => {
-  const made = makeWorld();
+test("a save whose app another save overwrote removes its own secret, and only it", async () => {
+  // A writes, B saves whole, then A reads the app back: B's won, so A's own secret goes.
+  const made = await twoSaves(stateSet.id);
+  const { held, reference } = appSecretOf(made, "forge-second");
+  assert.ok(reference !== undefined && held, JSON.stringify(keptFor(made)));
+  assert.deepEqual(keptFor(made), {
+    apps: 1,
+    bindings: 1,
+    secrets: [reference],
+  });
+});
+
+test("an app record that does not decode, or reads back empty, never lets a secret go", async () => {
+  // A record connect cannot read names a secret it kept; and later every read of the apps
+  // comes back empty though the records are there.
+  const empty = { on: false };
+  const made = makeWorld({}, ({ functionId, payload }, proceed) =>
+    empty.on &&
+    functionId === stateGet.id &&
+    inScope("connect.operator-clients")(payload)
+      ? Effect.succeed(null)
+      : proceed
+  );
   const opened = open(made);
   onTestFinished(opened.close);
-  // A connect that stopped between storing a secret and writing its app; the operator's own
-  // secret for the field; and a save still running.
-  made.secrets.set("FORGE_CLIENT_SECRET_DEADBEEF", "left over");
-  made.secrets.set("FORGE_CLIENT_SECRET", "the operator's");
-  made.secrets.set("FORGE_CLIENT_SECRET_0FF1CE00", "being saved");
+  made.secrets.set("FORGE_CLIENT_SECRET_DEADBEEF", "kept before");
   const exit = await opened.run(
-    Effect.gen(function* swept() {
-      for (const name of [
+    Effect.gen(function* unreadable() {
+      yield* services.set(forge.id, forge);
+      yield* bindClientSecret(
         "FORGE_CLIENT_SECRET_DEADBEEF",
-        "FORGE_CLIENT_SECRET",
-        "FORGE_CLIENT_SECRET_0FF1CE00",
-      ]) {
-        yield* bindClientSecret(name, "forge", "https://git.example.com");
-      }
-      yield* sweepKept.pipe(whileSaving("FORGE_CLIENT_SECRET_0FF1CE00"));
+        "forge",
+        "https://git.example.com"
+      );
+      yield* call(stateSet, {
+        key: "forge",
+        scope: "connect.operator-clients",
+        value: {
+          client_id: 42,
+          client_secret: "secret://FORGE_CLIENT_SECRET_DEADBEEF",
+        },
+      });
+      yield* pasteApp("forge-over-unreadable");
+      empty.on = true;
+      yield* pasteApp("forge-over-empty");
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.deepEqual(keptFor(made), {
-    apps: 0,
-    bindings: 2,
-    secrets: ["FORGE_CLIENT_SECRET", "FORGE_CLIENT_SECRET_0FF1CE00"],
-  });
+  // Nothing was proven unused, so every secret is still there.
+  assert.deepEqual(
+    [...made.secrets.values()].toSorted(),
+    ["forge-over-empty", "forge-over-unreadable", "kept before"].toSorted()
+  );
+  assert.equal(made.records("connect.key-bindings").length, 3);
 });
