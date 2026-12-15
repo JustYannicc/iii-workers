@@ -56,8 +56,7 @@ export const raise = <D, R>(
 export const remind = <D, R>(
   rt: Runtime<D, R>,
   record: Stored,
-  stage: AskStage<D, string, R>,
-  now: number
+  stage: AskStage<D, string, R>
 ) =>
   Effect.gen(function* sendReminder() {
     const reminder = stage.remind;
@@ -68,15 +67,17 @@ export const remind = <D, R>(
     const mine = newToken(rt);
     rt.running.add(mine);
     yield* Effect.gen(function* claimed() {
+      // Read just before the claim: raising the question may have taken a while.
+      const claimAt = yield* Clock.currentTimeMillis;
       const claim = yield* rt.store.update(
         record.key,
         (other) =>
           same(record)(other) &&
           other.reminded !== true &&
-          !holds(rt, other.reminding, now),
+          !holds(rt, other.reminding, claimAt),
         (stored) => ({
           ...stored,
-          reminding: { owner: mine, until: now + rt.leaseMillis },
+          reminding: { owner: mine, until: claimAt + rt.leaseMillis },
           ...(atMostOnce ? { reminded: true } : {}),
         })
       );
@@ -97,12 +98,15 @@ export const remind = <D, R>(
       );
       const sent = yield* whileHeld(
         rt,
-        now + rt.leaseMillis,
+        claimAt + rt.leaseMillis,
         renew,
         work.pipe(Effect.timeout(millis(reminder.timeout ?? REMIND_TIMEOUT)))
       ).pipe(Effect.exit);
+      // Only while the claim is still this copy's: a stalled copy must not end another's send.
+      const stillMine = (other: Stored) =>
+        same(record)(other) && other.reminding?.owner === mine;
       if (sent._tag === "Success") {
-        yield* rt.store.update(record.key, same(record), (stored) => {
+        yield* rt.store.update(record.key, stillMine, (stored) => {
           const { reminding: _done, ...kept } = stored;
           return { ...kept, reminded: true };
         });
@@ -113,7 +117,7 @@ export const remind = <D, R>(
       yield* Effect.logWarning(
         `${rt.id}: reminder for ${record.key} failed${lost ? ", and is not sent again (at most once)" : ""}: ${messageOf(sent.cause)}`
       );
-      yield* rt.store.update(record.key, same(record), (stored) => {
+      yield* rt.store.update(record.key, stillMine, (stored) => {
         const { reminding: _other, reminded: _sent, ...unclaimed } = stored;
         return lost ? { ...unclaimed, reminded: true } : unclaimed;
       });

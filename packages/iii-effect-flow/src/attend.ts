@@ -91,7 +91,7 @@ const attendAsk = <D, R>(
     } else {
       // Sent in the background: a sweep does not wait for a notice; its claim keeps it to one sender.
       rt.fork(
-        remind(rt, record, stage, now).pipe(
+        remind(rt, record, stage).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning(
               `${rt.id}: reminder for ${record.key}: ${messageOf(cause)}`

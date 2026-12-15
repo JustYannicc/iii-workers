@@ -96,16 +96,18 @@ const tryWithPlace = <D, R>(
     rt.running.add(mine);
     return yield* Effect.gen(function* run() {
       const { retryAt: _retry, ...rest } = record;
+      // Read again just before the lease is written: a slow gate must not eat into the lease.
+      const takeAt = yield* Clock.currentTimeMillis;
       const taken = yield* rt.store.update(
         record.key,
         (other) =>
           same(record)(other) &&
           other.attempts === record.attempts &&
-          !holds(rt, other.lease, now),
+          !holds(rt, other.lease, takeAt),
         () => ({
           ...rest,
           attempts: record.attempts + 1,
-          lease: { owner: mine, until: now + rt.leaseMillis },
+          lease: { owner: mine, until: takeAt + rt.leaseMillis },
         })
       );
       if (Option.isNone(taken)) {
@@ -126,7 +128,7 @@ const tryWithPlace = <D, R>(
           .pipe(Effect.map(Option.isSome));
       const result = yield* whileHeld(
         rt,
-        now + rt.leaseMillis,
+        takeAt + rt.leaseMillis,
         renew,
         stage.run(data, contextOf(rt, mineNow)).pipe(Effect.timeout(timeout))
       ).pipe(Effect.exit);

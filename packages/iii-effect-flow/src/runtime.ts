@@ -142,8 +142,12 @@ export const whileHeld = <A, E, R2, D, R>(
     function* holdLease() {
       for (;;) {
         const asleep = yield* Clock.currentTimeMillis;
+        // At most halfway to the stop: a renewal always has time left to be answered, even when
+        // a slow start left less than a period of the lease.
         yield* Effect.sleep(
-          Duration.millis(Math.max(0, Math.min(period, stopAt() - asleep)))
+          Duration.millis(
+            Math.max(0, Math.min(period, (stopAt() - asleep) / 2))
+          )
         );
         const now = yield* Clock.currentTimeMillis;
         if (now < stopAt()) {

@@ -838,9 +838,59 @@ test("10b. a try whose start used up its lease does not run past it", async () =
       return Number(record?.attempts) >= 1 && record?.lease === undefined;
     });
     assert.equal(seen.running, false, "the try is not running");
+    // A third of the lease was left when the write landed: too little to start on.
+    assert.equal(seen.stoppedAt, 0, "the try never started");
+  } finally {
+    await app.close();
+    await clock.close();
+  }
+});
+
+test("10d. a try whose start was slow keeps running while its renewals are answered", async () => {
+  const state = memoryState();
+  const ledger = newLedger();
+  const clock = await virtualClock();
+  const landed = await Effect.runPromise(Deferred.make<boolean>());
+  const seen = { leaseUntil: 0, running: false, stoppedAt: 0 };
+  const flow = mailFlow({
+    draft: untilStopped(clock, seen),
+  });
+  // Only the write that takes the lease is slow; every renewal after it is answered.
+  const app = await boot(flow.layer, {
+    clock,
+    intercept: (made, proceed) => {
+      const written = leaseWritten(made.payload);
+      if (
+        made.functionId !== "state::compare-and-set" ||
+        Option.isNone(written) ||
+        seen.leaseUntil !== 0
+      ) {
+        return proceed;
+      }
+      seen.leaseUntil = written.value.value.lease.until;
+      return Deferred.await(landed).pipe(Effect.andThen(proceed));
+    },
+    ledger,
+    state,
+  });
+  try {
+    await app.run(flow.start("d", { from: "ve", text: "bug" }));
+    await until("the try is taking its lease", () => seen.leaseUntil !== 0);
+    // Half the lease goes by before the write lands: less than a period is left before the stop.
+    await clock.adjust("150 millis");
+    await Effect.runPromise(Deferred.succeed(landed, true));
+    await until("the try is running", () => seen.running);
+    // Well past the lease it was first given: it holds on by renewing, not by luck.
+    await clock.stepUntil(
+      "two whole leases went by",
+      () => clock.now() >= seen.leaseUntil + 600
+    );
+    assert.equal(seen.running, true, "the try is still running");
+    assert.equal(seen.stoppedAt, 0, "the try was never stopped");
+    const held = leaseWritten({ value: stored(state, "flow.mail", "d") });
     assert.ok(
-      seen.stoppedAt < seen.leaseUntil,
-      `the try ran ${seen.stoppedAt - seen.leaseUntil} ms past its lease, when another copy may take it`
+      Option.isSome(held) && held.value.value.lease.until > seen.leaseUntil,
+      "its lease was renewed"
     );
   } finally {
     await app.close();
