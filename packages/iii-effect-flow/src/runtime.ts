@@ -3,7 +3,7 @@
 // and its reminder, attend.ts what a record needs whenever anything looks at it. Every step
 // re-reads the record and changes it by compare-and-set against the stage and visit it saw, so a
 // step that comes late (a second copy, a crash's leftovers, an old answer) changes nothing.
-import { Cause, Clock, Duration, Effect, Option, Schema } from "effect";
+import { Cause, Clock, Duration, Effect, Fiber, Option, Schema } from "effect";
 import type { Semaphore } from "effect";
 import type { FunctionSpec, IIIWorker } from "iii-effect";
 import { CallFailed } from "iii-effect/contract";
@@ -119,9 +119,13 @@ export class LeaseLostError extends Error {
 
 /**
  * Run `work` while renewing its lease every third of `leaseMillis`. A lease held by work that still
- * runs never expires, and one whose process died expires within `leaseMillis`. When renewals keep
- * failing (the state worker or the engine away), the work is stopped, with a warning, before its
- * last renewal runs out: another process may take the work over then, and two must not run it.
+ * runs never expires, and one whose process died expires within `leaseMillis`. The work is stopped,
+ * with a warning, once a renewal answers that the lease is no longer its own, and in any case a
+ * third of `leaseMillis` before the lease runs out unrenewed (the state worker or the engine away):
+ * another process may take the work over then, and two must not run it. That stop is a time, read
+ * off the clock before every step, not a count of renewals: a slow start, a slow renewal or a timer
+ * that fires late cannot carry the work past it, so only the one timer set for it can be late. The
+ * work has stopped, its finalizers run, when this fails.
  */
 export const whileHeld = <A, E, R2, D, R>(
   rt: Runtime<D, R>,
@@ -131,40 +135,52 @@ export const whileHeld = <A, E, R2, D, R>(
 ): Effect.Effect<A, E | LeaseLostError, R2> => {
   const period = Math.max(1, rt.leaseMillis / 3);
   const held = { until: heldUntil };
+  const stopAt = () => held.until - period;
+  const lost = (why: string) =>
+    Effect.fail(new LeaseLostError(`${rt.id}: ${why}`));
   const watch: Effect.Effect<never, LeaseLostError> = Effect.gen(
     function* holdLease() {
       for (;;) {
-        yield* Effect.sleep(Duration.millis(period));
+        const asleep = yield* Clock.currentTimeMillis;
+        yield* Effect.sleep(
+          Duration.millis(Math.max(0, Math.min(period, stopAt() - asleep)))
+        );
         const now = yield* Clock.currentTimeMillis;
-        const until = now + rt.leaseMillis;
-        if (
-          yield* renew(until).pipe(
-            // A renewal that cannot answer within a period counts as failed: the watch keeps its time.
-            Effect.timeoutOption(Duration.millis(period)),
-            Effect.map(
-              (answered) => answered._tag === "Some" && answered.value
-            ),
-            Effect.orElseSucceed(() => false)
-          )
-        ) {
-          held.until = until;
-        } else {
-          yield* Effect.logWarning(
-            `${rt.id}: a lease could not be renewed; it lasts until ${new Date(held.until).toISOString()}`
+        if (now < stopAt()) {
+          const until = now + rt.leaseMillis;
+          // A renewal still unanswered when the work must stop counts as failed.
+          const answered = yield* renew(until).pipe(
+            Effect.timeoutOption(Duration.millis(stopAt() - now)),
+            Effect.orElseSucceed(() => Option.none<boolean>())
           );
+          if (answered._tag === "None") {
+            yield* Effect.logWarning(
+              `${rt.id}: a lease could not be renewed; the work stops at ${new Date(stopAt()).toISOString()}`
+            );
+          } else if (answered.value) {
+            held.until = until;
+          } else {
+            return yield* lost("stopped: its lease is no longer its own");
+          }
         }
-        // Read again: the renewal itself took time. Stop while a period is still left.
-        if ((yield* Clock.currentTimeMillis) + period >= held.until) {
-          return yield* Effect.fail(
-            new LeaseLostError(
-              `${rt.id}: stopped before its lease ran out unrenewed`
-            )
-          );
+        // Read again, with no timer in between: the renewal itself took time.
+        if ((yield* Clock.currentTimeMillis) >= stopAt()) {
+          return yield* lost("stopped before its lease ran out unrenewed");
         }
       }
     }
   );
-  return Effect.raceFirst(work, watch);
+  return Effect.gen(function* holding() {
+    if ((yield* Clock.currentTimeMillis) >= stopAt()) {
+      return yield* lost("not started: too little of its lease was left");
+    }
+    const running = yield* Effect.forkChild(work);
+    // Stopped work is waited for: its lease is not given up while its code still runs.
+    return yield* Fiber.join(running).pipe(
+      Effect.raceFirst(watch),
+      Effect.onError(() => Fiber.interrupt(running))
+    );
+  });
 };
 
 export const same = (record: Stored) => (other: Stored) =>

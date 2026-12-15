@@ -3,7 +3,7 @@
 // are respected, one bad record not stopping the sweep, a reminder after a crash, and more.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { Deferred, Effect, Option, Schema } from "effect";
 import { CallFailed, memoryState } from "iii-effect";
 import { test } from "vitest";
 
@@ -19,8 +19,10 @@ import {
   stored,
   until,
   untilEffect,
+  virtualClock,
   write,
 } from "./harness.ts";
+import type { VirtualClock } from "./harness.ts";
 
 /** A write from one claim to another: a renewal of a set's close. */
 const renewal = (payload: unknown) =>
@@ -735,8 +737,12 @@ test("10. a try that cannot renew its lease stops before another copy may take i
         );
       }),
   });
+  // Time moves only when the test moves it, the same for both copies: a stall of this test's
+  // process cannot carry copy A past the time it must stop, as it would on a loaded runner.
+  const clock = await virtualClock();
   // Copy A's writes to state fail once its try is under way, as if its state worker were away.
   const first = await boot(flow.layer, {
+    clock,
     intercept: (made, proceed) =>
       seen.aRunning && made.functionId === "state::compare-and-set"
         ? Effect.fail(lost(made.functionId))
@@ -744,21 +750,16 @@ test("10. a try that cannot renew its lease stops before another copy may take i
     ledger,
     state,
   });
-  await first.run(flow.start("l", { from: "ve", text: "bug" }));
-  await until("copy A's try is running", () => seen.aRunning);
-  const second = await boot(flow.layer, { ledger, state });
+  const second = await boot(flow.layer, { clock, ledger, state });
   try {
-    await untilEffect(
-      second,
-      "copy B took the try over",
-      Effect.sync(() => seen.tries >= 2).pipe(
-        Effect.tap((taken) =>
-          taken
-            ? Effect.void
-            : call(flow.functions.sweep, {}).pipe(Effect.ignore)
-        )
-      )
-    );
+    await first.run(flow.start("l", { from: "ve", text: "bug" }));
+    await until("copy A's try is running", () => seen.aRunning);
+    // Copy B sweeps after every 10 ms until it takes the try over.
+    await clock.stepUntil("copy B took the try over", () => seen.tries >= 2, {
+      each: async () => {
+        await second.run(call(flow.functions.sweep, {}).pipe(Effect.ignore));
+      },
+    });
     assert.ok(seen.aStopped, "copy A stopped its try");
     assert.equal(
       seen.overlapped,
@@ -768,5 +769,113 @@ test("10. a try that cannot renew its lease stops before another copy may take i
   } finally {
     await first.close();
     await second.close();
+    await clock.close();
+  }
+});
+
+/** A compare-and-set that writes a record holding a lease: the take of a lease, or its renewal. */
+const leaseWritten = Schema.decodeUnknownOption(
+  Schema.Struct({
+    value: Schema.Struct({
+      lease: Schema.Struct({ until: Schema.Finite }),
+    }),
+  })
+);
+
+/** A draft that runs until it is stopped, noting when on `clock`. */
+const untilStopped =
+  (clock: VirtualClock, seen: { running: boolean; stoppedAt: number }) => () =>
+    Effect.suspend(() => {
+      seen.running = true;
+      return Effect.never.pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            seen.running = false;
+            seen.stoppedAt = clock.now();
+          })
+        )
+      );
+    });
+
+test("10b. a try whose start used up its lease does not run past it", async () => {
+  const state = memoryState();
+  const ledger = newLedger();
+  const clock = await virtualClock();
+  const landed = await Effect.runPromise(Deferred.make<boolean>());
+  const seen = { leaseUntil: 0, running: false, stoppedAt: 0 };
+  const flow = mailFlow({
+    draft: untilStopped(clock, seen),
+  });
+  // The write that takes the lease lands when the test says, as a slow state worker's would;
+  // every renewal after it fails, as if that worker then went away.
+  const app = await boot(flow.layer, {
+    clock,
+    intercept: (made, proceed) => {
+      const written = leaseWritten(made.payload);
+      if (
+        made.functionId !== "state::compare-and-set" ||
+        Option.isNone(written)
+      ) {
+        return proceed;
+      }
+      if (seen.leaseUntil !== 0) {
+        return Effect.fail(lost(made.functionId));
+      }
+      seen.leaseUntil = written.value.value.lease.until;
+      return Deferred.await(landed).pipe(Effect.andThen(proceed));
+    },
+    ledger,
+    state,
+  });
+  try {
+    await app.run(flow.start("s", { from: "ve", text: "bug" }));
+    await until("the try is taking its lease", () => seen.leaseUntil !== 0);
+    // Two thirds of the lease go by before the write lands.
+    await clock.adjust("200 millis");
+    await Effect.runPromise(Deferred.succeed(landed, true));
+    await clock.stepUntil("the first try took its lease and gave it up", () => {
+      const record = stored(state, "flow.mail", "s");
+      return Number(record?.attempts) >= 1 && record?.lease === undefined;
+    });
+    assert.equal(seen.running, false, "the try is not running");
+    assert.ok(
+      seen.stoppedAt < seen.leaseUntil,
+      `the try ran ${seen.stoppedAt - seen.leaseUntil} ms past its lease, when another copy may take it`
+    );
+  } finally {
+    await app.close();
+    await clock.close();
+  }
+});
+
+test("10c. a try whose lease another copy took stops at its next renewal", async () => {
+  const state = memoryState();
+  const ledger = newLedger();
+  const clock = await virtualClock();
+  const seen = { running: false, stoppedAt: 0 };
+  const flow = mailFlow({
+    draft: untilStopped(clock, seen),
+  });
+  const app = await boot(flow.layer, { clock, ledger, state });
+  try {
+    await app.run(flow.start("t", { from: "ve", text: "bug" }));
+    await until("the try is running", () => seen.running);
+    const record = stored(state, "flow.mail", "t");
+    const held = leaseWritten({ value: record });
+    assert.ok(Option.isSome(held), "the try holds a lease");
+    const runsOut = held.value.value.lease.until;
+    // Another copy found the lease run out (this process paused, its clock ahead) and took it.
+    write(state, "flow.mail", "t", {
+      ...record,
+      lease: { owner: "another-copy#1", until: clock.now() + 300 },
+    });
+    await clock.stepUntil("the try stopped", () => seen.stoppedAt > 0);
+    assert.ok(
+      seen.stoppedAt < runsOut - 100,
+      `it stopped at ${seen.stoppedAt}, on finding the lease gone, not a third of a lease before its own ran out at ${runsOut}`
+    );
+  } finally {
+    await app.close();
+    await clock.close();
   }
 });

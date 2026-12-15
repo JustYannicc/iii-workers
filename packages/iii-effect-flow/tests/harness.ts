@@ -1,7 +1,9 @@
 // A flow's worker without an engine: iii-effect's test layer over one in-memory state, with
 // stand-ins for what reaches the person and for outside functions that write a ledger. Closing a process is a
 // crash (its fibers stop, its leases stay); booting another over the same state is a restart.
-import { Effect, Exit, Layer, Option, Schema, Scope } from "effect";
+import { Clock, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
+import type { Duration } from "effect";
+import { TestClock } from "effect/testing";
 import {
   defineFunction,
   implement,
@@ -135,6 +137,81 @@ export interface Process<O = never> {
   readonly close: () => Promise<void>;
 }
 
+/** One `TestClock` for several processes: time moves only when the test moves it. */
+export interface VirtualClock {
+  readonly layer: Layer.Layer<never>;
+  /** Move time on, running every sleep that falls due on the way, in order. */
+  readonly adjust: (by: Duration.Input) => Promise<void>;
+  readonly now: () => number;
+  /**
+   * Move time on 10 ms at a time, running `each` after every step, until `done` holds; fails
+   * once `within` (2 seconds) of its time has passed without it.
+   */
+  readonly stepUntil: (
+    what: string,
+    done: () => boolean,
+    options?: { readonly each?: () => Promise<void>; readonly within?: number }
+  ) => Promise<void>;
+  /** Wait for `settling`, moving time on meanwhile: a shutdown's drain waits on the clock. */
+  readonly whileMoving: (settling: Promise<void>) => Promise<void>;
+  readonly close: () => Promise<void>;
+}
+
+export const virtualClock = async (): Promise<VirtualClock> => {
+  const scope = Effect.runSync(Scope.make());
+  const context = await Effect.runPromise(
+    Layer.buildWithScope(TestClock.layer(), scope)
+  );
+  const inClock = <A>(effect: Effect.Effect<A>) =>
+    Effect.runSync(effect.pipe(Effect.provideContext(context)));
+  const now = () => inClock(Clock.currentTimeMillis);
+  const adjust = async (by: Duration.Input) => {
+    await Effect.runPromise(
+      TestClock.adjust(by).pipe(Effect.provideContext(context))
+    );
+  };
+  // A step's length: what the tests' leases and backoffs are multiples of.
+  const step = 10;
+  const stepUntil: VirtualClock["stepUntil"] = async (
+    what,
+    done,
+    { each, within = 2000 } = {}
+  ) => {
+    await Effect.runPromise(
+      Effect.gen(function* stepping() {
+        for (let moved = 0; !done(); moved += step) {
+          if (moved > within) {
+            return yield* Effect.die(
+              new Error(`${what}: not within ${within} ms of the test's time`)
+            );
+          }
+          yield* TestClock.adjust(step);
+          if (each !== undefined) {
+            yield* Effect.promise(each);
+          }
+        }
+      }).pipe(Effect.provideContext(context))
+    );
+  };
+  return {
+    adjust,
+    close: async () => {
+      await Effect.runPromise(Scope.close(scope, Exit.void));
+    },
+    layer: Layer.succeedContext(context),
+    now,
+    stepUntil,
+    whileMoving: async (settling) => {
+      const settled = { now: false };
+      const watched = settling.finally(() => {
+        settled.now = true;
+      });
+      await stepUntil("closed", () => settled.now, { within: 30_000 });
+      await watched;
+    },
+  };
+};
+
 /** Start a "process": `flow` (its layer with what it needs provided) on a test worker over `state`. */
 export const boot = async <O>(
   flow: Layer.Layer<O, unknown, IIIWorker>,
@@ -145,6 +222,8 @@ export const boot = async <O>(
     readonly intercept?: TestLayerOptions["intercept"];
     /** Emits when the test says the connection to the engine came back. */
     readonly reconnects?: TestLayerOptions["reconnects"];
+    /** A clock the test moves (`virtualClock`), shared by every process given it. */
+    readonly clock?: VirtualClock;
   }
 ): Promise<Process<O>> => {
   const worker = standIns(options.ledger, options.hooks ?? {}).pipe(
@@ -159,14 +238,16 @@ export const boot = async <O>(
           ? {}
           : { reconnects: options.reconnects }),
       })
-    )
+    ),
+    Layer.provideMerge(options.clock?.layer ?? Layer.empty)
   );
   const app = flow.pipe(Layer.provideMerge(worker));
   const scope = Effect.runSync(Scope.make());
   const context = await Effect.runPromise(Layer.buildWithScope(app, scope));
   return {
     close: async () => {
-      await Effect.runPromise(Scope.close(scope, Exit.void));
+      const closing = Effect.runPromise(Scope.close(scope, Exit.void));
+      await (options.clock?.whileMoving(closing) ?? closing);
     },
     run: async (effect) =>
       await Effect.runPromise(effect.pipe(Effect.provideContext(context))),
