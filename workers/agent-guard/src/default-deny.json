@@ -224,6 +224,14 @@
     "why": "Labels and the scheduled check of every account change what a person sees and when connect asks the services: the person's page and connect's own cron, not an agent."
   },
   {
+    "glob": "connect::accounts::check",
+    "why": "Checks one account against its service with the account's token, renewing it: the Accounts page and connect's own schedule do that, not an agent."
+  },
+  {
+    "glob": "connect::accounts::report",
+    "why": "A service's own worker reports whether its account works, which sets the account's state; connect refuses every other caller, and agents are kept off it before that."
+  },
+  {
     "glob": "connect::inputs::*",
     "why": "A person's secrets a service's requests carry: given and forgotten on the Accounts page."
   },
