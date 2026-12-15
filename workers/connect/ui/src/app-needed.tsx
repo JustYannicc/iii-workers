@@ -2,7 +2,7 @@
 // and its form. The client secret is pasted into a masked field, read from it once when the form is
 // sent and handed to connect, which keeps it. No React state ever holds it: the field is a native
 // input nothing controls, blanked as it is read, whatever the form does next, and blanked again
-// when the form goes. The console's Button and Input come in as `controls`, so this module imports
+// when the tab is hidden, after a while with nothing typed, and when the form goes. The console's Button and Input come in as `controls`, so this module imports
 // nothing of the console at run time and renders as it is in a test.
 import type { Button, Input } from "@iii-dev/console-ui";
 import { useId, useLayoutEffect, useRef, useState } from "react";
@@ -35,6 +35,9 @@ const whyNotApp = (clientId: string, site: string | undefined) => {
   return site === "" ? "Give the site the app was registered at." : null;
 };
 
+/** How long a pasted secret may sit in its field with nothing typed before it is blanked. */
+export const IDLE_BLANK_MS = 120_000;
+
 /** What the secret field holds, read once: the field is blank when this returns. */
 const takeSecret = (field: HTMLInputElement | null) => {
   if (field === null) {
@@ -49,11 +52,13 @@ const AppForm = ({
   name,
   needs,
   controls: { Button: SaveButton, Input: TextInput },
+  idleMs,
   onSave,
 }: {
   name: string;
   needs: AppNeeds;
   controls: AppControls;
+  idleMs: number;
   onSave: (given: AppInput) => void;
 }) => {
   const [clientId, setClientId] = useState("");
@@ -61,14 +66,28 @@ const AppForm = ({
   const [problem, setProblem] = useState<string | null>(null);
   const secretField = useRef<HTMLInputElement>(null);
   const id = useId();
-  // The form goes when the app is set, here or in another tab, or the page closes: what was
-  // pasted and never sent goes with it.
+  // What was pasted and never sent is blanked when the tab is hidden or shown again (any change of
+  // its visibility, so a tab switched away from never comes back holding it), after a while with
+  // nothing typed, and when the form goes (the app set, here or in another tab, or the page closed).
   useLayoutEffect(() => {
     const field = secretField.current;
-    return () => {
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const blank = () => {
       takeSecret(field);
     };
-  }, []);
+    const typed = () => {
+      clearTimeout(idle);
+      idle = setTimeout(blank, idleMs);
+    };
+    document.addEventListener("visibilitychange", blank);
+    field?.addEventListener("input", typed);
+    return () => {
+      clearTimeout(idle);
+      document.removeEventListener("visibilitychange", blank);
+      field?.removeEventListener("input", typed);
+      blank();
+    };
+  }, [idleMs]);
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const secret = takeSecret(secretField.current);
@@ -147,15 +166,19 @@ const AppForm = ({
 export const AppNeeded = ({
   suite,
   controls,
+  idleMs = IDLE_BLANK_MS,
   onSave,
 }: {
   suite: SuiteRow;
   controls: AppControls;
+  /** How long a pasted secret may sit with nothing typed before it is blanked. */
+  idleMs?: number;
   onSave: (given: AppInput) => void;
 }) =>
   suite.needsApp === undefined ? null : (
     <AppForm
       controls={controls}
+      idleMs={idleMs}
       name={suite.name}
       needs={suite.needsApp}
       onSave={onSave}

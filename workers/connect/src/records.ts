@@ -5,7 +5,6 @@ import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import {
   stateGet,
-  stateKeys,
   stateList,
   stateSet,
   stateSwap,
@@ -16,6 +15,15 @@ import {
 // truthfully, and the engine reports the failed call.
 const state = <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
   effect.pipe(Effect.orDie);
+
+/** A record as read for a decision that may delete something. */
+export type Read<A> =
+  | { readonly _tag: "absent" }
+  | { readonly _tag: "present"; readonly value: A }
+  | { readonly _tag: "unreadable" };
+
+const ABSENT = { _tag: "absent" } as const;
+const UNREADABLE = { _tag: "unreadable" } as const;
 
 /** Typed access to one scope. A stored value that no longer decodes reads as missing. */
 /** How often `modify` reads again after another write came first, before it gives up. */
@@ -70,10 +78,25 @@ export const collection = <A>(
         );
         return Option.none<{ readonly before: A; readonly after: A }>();
       }),
-    /** The keys stored in the scope. */
-    keys: state(call(stateKeys, { scope })).pipe(
-      Effect.map(({ keys }) => keys)
-    ),
+    /**
+     * What the key holds, for a decision that may delete something: `absent` only when the state
+     * worker answered that nothing is stored there, `unreadable` when the call failed or what is
+     * stored does not decode, which a missing record must never be taken for.
+     */
+    read: (key: string) =>
+      call(stateGet, { key, scope }).pipe(
+        Effect.map((stored): Read<A> => {
+          if (stored === null || stored === undefined) {
+            return ABSENT;
+          }
+          const decoded = decode(stored);
+          return Option.isSome(decoded)
+            ? { _tag: "present", value: decoded.value }
+            : UNREADABLE;
+        }),
+        // Swallowed on purpose: a read that fails is the unreadable outcome, which removes nothing.
+        Effect.orElseSucceed((): Read<A> => UNREADABLE)
+      ),
     list: state(call(stateList, { scope })).pipe(
       Effect.map((values) =>
         values.flatMap((value) => Option.toArray(decode(value)))

@@ -15,7 +15,7 @@ import type {
 import * as Predicate from "effect/Predicate";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { onTestFinished, test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import { sample } from "../../ui/fixtures/sample.ts";
 import { AppNeeded } from "../../ui/src/app-needed.tsx";
@@ -114,22 +114,24 @@ const fibersReach = (container: HTMLElement, needle: string) => {
   return { reached: false, walked };
 };
 
-const render = (suite: SuiteRow) => {
+const render = (suite: SuiteRow, idleMs?: number) => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   const saved: AppInput[] = [];
   const draw = (next: SuiteRow) => {
+    const props: Parameters<typeof AppNeeded>[0] = {
+      controls,
+      onSave: (given: AppInput) => {
+        saved.push(given);
+      },
+      suite: next,
+    };
+    if (idleMs !== undefined) {
+      props.idleMs = idleMs;
+    }
     act(() => {
-      root.render(
-        createElement(AppNeeded, {
-          controls,
-          onSave: (given: AppInput) => {
-            saved.push(given);
-          },
-          suite: next,
-        })
-      );
+      root.render(createElement(AppNeeded, props));
     });
   };
   draw(suite);
@@ -232,4 +234,39 @@ test("the form goes when the app is set in another tab, and takes the pasted sec
     "React's tree holds the secret"
   );
   assert.equal(saved.length, 0);
+});
+
+/** The tab switched away from, as the browser tells the page. */
+const hideTab = () => {
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+};
+
+test("a pasted secret is blanked when the tab is hidden, and no fiber holds it", () => {
+  const { container, field, saved } = render(needing);
+  const secret = field("Client secret");
+  act(() => {
+    type(secret, MARKER);
+  });
+
+  hideTab();
+
+  assert.equal(secret.value, "");
+  assert.ok(nowhereInTheDom(MARKER));
+  assert.equal(fibersReach(container, MARKER).reached, false);
+  assert.equal(saved.length, 0);
+});
+
+test("a pasted secret left with nothing typed is blanked after a while", async () => {
+  const { field } = render(needing, 50);
+  const secret = field("Client secret");
+  act(() => {
+    type(secret, MARKER);
+  });
+  assert.equal(secret.value, MARKER, "blanked at once");
+  await vi.waitFor(() => {
+    assert.equal(secret.value, "");
+  });
+  assert.ok(nowhereInTheDom(MARKER));
 });
