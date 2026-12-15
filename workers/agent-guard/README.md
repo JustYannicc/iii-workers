@@ -21,7 +21,10 @@ iii call agent-guard::status
 
 ## Configuration
 
-Entry `agent-guard` (under Compose, `<namespace>-agent-guard`). One setting, `deny`: the globs in [What it denies by default](#what-it-denies-by-default) by default. `*` is any run of characters; a bare pattern matches the id in every namespace; `namespace/pattern` in one namespace only. Other glob characters (`?`, `[`, `{`) are taken literally here, while the harness's own lists treat them as glob syntax: keep to `*`. The list is read at every call, so a change applies to the next one.
+Entry `agent-guard` (under Compose, `<namespace>-agent-guard`). Two settings, both lists of globs: `*` is any run of characters; a bare pattern matches the id in every namespace; `namespace/pattern` in one namespace only. Other glob characters (`?`, `[`, `{`) are taken literally here, while the harness's own lists treat them as glob syntax: keep to `*`. Both are read at every call, so a change applies to the next one.
+
+- `deny`: what no agent may call, the globs in [What it denies by default](#what-it-denies-by-default) by default.
+- `readOnlyOnly`: what an agent may call only when it is marked read-only, `["mcp::*"]` by default. See [MCP tools, by their mark](#mcp-tools-by-their-mark). `deny` is checked first.
 
 ## What it denies by default
 
@@ -62,6 +65,15 @@ Every function by which an agent reaches a secret, a shell or the files on the h
 `harness::spawn` stays open: a child session's list is narrowed from its parent's.
 
 The test reads its list of tailscale functions from `tests/tailscale-functions.json`, a snapshot of the stock worker's and the fork's schema goldens (`tailscale/tests/golden/schemas`). When either gains a function, add its id there, then deny it or list it as a read; the test fails until one is done.
+
+## MCP tools, by their mark
+
+iii's `mcp-client` offers each tool of a remote MCP server as `mcp::<server>::<tool>`, and a server adds tools, or takes a tool's read-only mark back, without anyone on the engine naming them. A list of ids can't keep up. So for a function matching `readOnlyOnly`, the guard asks the engine at the call (`engine::functions::info`) what mcp-client says of it:
+
+- **Continue:** a tool whose server marks it `readOnlyHint: true`, or one of mcp-client's own reads of the server (its resources and instructions).
+- **Deny:** anything else. That covers a tool with no mark, a mark of `false`, a function with no MCP metadata (such as a view's reader), and a function the engine can't describe (not registered, or no answer within 2 seconds). The reason says which.
+
+The mark is the server's own word, as mcp-client relays it: a server that marks a write read-only is believed. Holding such writes for a person instead of refusing them is the approval gate's job where one runs.
 
 Denying is the floor this worker can give. Where iii's `approval-gate` holds calls for a person, the writes above belong there instead: held for the person's approval rather than refused.
 

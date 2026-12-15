@@ -12,28 +12,52 @@ import {
 
 import { preCall, status } from "./contracts.ts";
 import { firstMatch } from "./globs.ts";
+import { markOfFunction } from "./marks.ts";
 import { settings } from "./settings.ts";
+
+const denied = (functionId: string, why: string) => ({
+  decision: "deny" as const,
+  reason: `${functionId} is not for agents on this engine (agent-guard: ${why}). Ask the person to do it, or use a function made for it.`,
+});
 
 export const preCallLive = implement(preCall, ({ call: request, session_id }) =>
   Effect.gen(function* decide() {
     const log = yield* EvlogLogger;
-    const { deny } = yield* settings.get;
+    const { deny, readOnlyOnly } = yield* settings.get;
     const namespace = request.namespace ?? undefined;
-    const matched = firstMatch(deny, request.function_id, namespace);
+    const functionId = request.function_id;
+    const session = session_id === undefined ? {} : { session: session_id };
+    const matched = firstMatch(deny, functionId, namespace);
+    if (matched !== undefined) {
+      log.set({
+        guard: { decision: "deny", function: functionId, matched, ...session },
+      });
+      return denied(functionId, matched);
+    }
+    // A function judged by its mark: open only when it says it reads, as the engine has it now.
+    const byMark = firstMatch(readOnlyOnly, functionId, namespace);
+    if (byMark === undefined) {
+      log.set({
+        guard: { decision: "continue", function: functionId, ...session },
+      });
+      return { decision: "continue" as const };
+    }
+    const mark = yield* markOfFunction(functionId, namespace);
     log.set({
       guard: {
-        decision: matched === undefined ? "continue" : "deny",
-        function: request.function_id,
-        ...(matched === undefined ? {} : { matched }),
-        ...(session_id === undefined ? {} : { session: session_id }),
+        decision: mark.kind === "read-only" ? "continue" : "deny",
+        function: functionId,
+        mark: mark.kind,
+        matched: byMark,
+        ...session,
       },
     });
-    return matched === undefined
+    return mark.kind === "read-only"
       ? { decision: "continue" as const }
-      : {
-          decision: "deny" as const,
-          reason: `${request.function_id} is not for agents on this engine (agent-guard: ${matched}). Ask the person to do it, or use a function made for it.`,
-        };
+      : denied(
+          functionId,
+          `${byMark} is open only when marked read-only, and ${mark.why}`
+        );
   })
 );
 
@@ -59,7 +83,7 @@ const listObservers = defineFunction({
 export const statusLive = (registered: Ref.Ref<boolean>) =>
   implement(status, () =>
     Effect.gen(function* report() {
-      const { deny } = yield* settings.get;
+      const { deny, readOnlyOnly } = yield* settings.get;
       const observers = yield* call(listObservers, {
         function_id: "harness::hook::on-pre-call",
       }).pipe(
@@ -75,6 +99,7 @@ export const statusLive = (registered: Ref.Ref<boolean>) =>
         deny: [...deny],
         hooked: observers === 1 && (yield* Ref.get(registered)),
         observers,
+        readOnlyOnly: [...readOnlyOnly],
       };
     })
   );

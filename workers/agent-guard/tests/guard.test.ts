@@ -10,7 +10,12 @@ import manifest from "../package.json" with { type: "json" };
 import { preCall, status } from "../src/contracts.ts";
 import { firstMatch, matchesGlob } from "../src/globs.ts";
 import { hook, preCallLive, statusLive } from "../src/guard.ts";
-import { DEFAULT_DENY, settings } from "../src/settings.ts";
+import { decodeMcpMetadata, functionInfo, markOf } from "../src/marks.ts";
+import {
+  DEFAULT_DENY,
+  DEFAULT_READ_ONLY_ONLY,
+  settings,
+} from "../src/settings.ts";
 import tailscaleFunctions from "./tailscale-functions.json" with { type: "json" };
 
 interface HookSource {
@@ -48,22 +53,63 @@ const observersOf = (targets: readonly string[]) =>
       })
   );
 
+// The engine's description of functions, as a stand-in: metadata by id, in namespace "default".
+// An id it does not hold gets a description of another function.
+const infoOf = (
+  metadata: Readonly<Record<string, Record<string, Schema.Json>>>,
+  seen: string[]
+) =>
+  implement(functionInfo, ({ function_id }) =>
+    Effect.sync(() => {
+      seen.push(function_id);
+      const described = metadata[function_id];
+      return described === undefined
+        ? { function_id: "engine::other", namespace: "default" }
+        : { function_id, metadata: described, namespace: "default" };
+    })
+  );
+
+interface RunOptions {
+  readonly deny?: readonly string[];
+  readonly readOnlyOnly?: readonly string[];
+  readonly targets?: readonly string[];
+  /** Metadata the engine describes; undefined: no engine::functions::info at all. */
+  readonly info?:
+    | Readonly<Record<string, Record<string, Schema.Json>>>
+    | undefined;
+}
+
 const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
   deny: readonly string[] = DEFAULT_DENY,
   targets: readonly string[] = [
     "agent-guard::pre-call",
     "shell::turns::on-pre-call",
-  ]
+  ],
+  options?: Omit<RunOptions, "deny" | "targets">
 ) => {
+  const { info, readOnlyOnly } = options ?? { info: {} };
+  const infoCalls: string[] = [];
   const events: WideEvent[] = [];
   const observers: unknown[] = [];
   const hooked = Ref.makeUnsafe(false);
   const worker = hook(hooked).pipe(
     Layer.provideMerge(
-      serve(preCallLive, statusLive(hooked), observersOf(targets))
+      info === undefined
+        ? serve(preCallLive, statusLive(hooked), observersOf(targets))
+        : serve(
+            preCallLive,
+            statusLive(hooked),
+            observersOf(targets),
+            infoOf(info, infoCalls)
+          )
     ),
-    Layer.provide(settings.of({ deny })),
+    Layer.provide(
+      settings.of({
+        deny,
+        readOnlyOnly: readOnlyOnly ?? DEFAULT_READ_ONLY_ONLY,
+      })
+    ),
     Layer.provideMerge(
       testLayer({
         name: manifest.name,
@@ -79,7 +125,7 @@ const run = async <A, E>(
   const result = await Effect.runPromise(
     Effect.result(effect).pipe(Effect.provide(worker))
   );
-  return { events, observers, result };
+  return { events, infoCalls, observers, result };
 };
 
 // What the harness sends: the envelope and the call, here with arguments the guard must not keep.
@@ -358,4 +404,156 @@ test("every tailscale function is either a read agents keep or denied, none both
       `${id} is listed as a read but the worker does not register it`
     );
   }
+});
+
+// An MCP server's tools through mcp-client: open to agents only when the server marks them read-only.
+const engine = {
+  "mcp::notes-work::create_page": {
+    mcp: {
+      annotations: { readOnlyHint: false },
+      server: "notes-work",
+      tool: "create_page",
+    },
+  },
+  "mcp::notes-work::delete_page": {
+    mcp: {
+      annotations: { destructiveHint: true },
+      server: "notes-work",
+      tool: "delete_page",
+    },
+  },
+  "mcp::notes-work::instructions": {
+    mcp: { instructions: true, server: "notes-work" },
+  },
+  "mcp::notes-work::move_page": {
+    mcp: { server: "notes-work", tool: "move_page" },
+  },
+  "mcp::notes-work::resources::read": {
+    mcp: { resource: "read", server: "notes-work" },
+  },
+  "mcp::notes-work::search": {
+    mcp: {
+      annotations: { readOnlyHint: true },
+      server: "notes-work",
+      tool: "search",
+    },
+  },
+  "mcp::notes-work::ui::read": { internal: true },
+} satisfies Record<string, Record<string, Schema.Json>>;
+const decide = async (
+  functionId: string,
+  options?: Omit<RunOptions, "deny" | "targets">,
+  deny: readonly string[] = DEFAULT_DENY
+) => {
+  const { events, infoCalls, result } = await run(
+    call(preCall, hookInput(functionId)),
+    deny,
+    undefined,
+    options ?? { info: engine }
+  );
+  assert.ok(result._tag === "Success");
+  return { decision: result.success, events, infoCalls };
+};
+
+test("an MCP tool its server marks read-only continues; asked of the engine at the call", async () => {
+  const { decision, infoCalls } = await decide("mcp::notes-work::search");
+  assert.deepEqual(decision, { decision: "continue" });
+  assert.deepEqual(infoCalls, ["mcp::notes-work::search"]);
+});
+
+test("an MCP tool its server does not mark read-only is denied, saying why", async () => {
+  const ids = [
+    "mcp::notes-work::create_page",
+    "mcp::notes-work::move_page",
+    "mcp::notes-work::delete_page",
+  ];
+  const answers = await Promise.all(ids.map(async (id) => await decide(id)));
+  for (const [index, { decision }] of answers.entries()) {
+    assert.equal(decision.decision, "deny", ids[index]);
+    assert.match(
+      decision.reason ?? "",
+      /mcp::\* is open only when marked read-only, and its server does not mark it read-only/u
+    );
+  }
+});
+
+test("mcp-client's own reads of a server continue; anything else without a server's mark is denied", async () => {
+  const reads = [
+    "mcp::notes-work::resources::read",
+    "mcp::notes-work::instructions",
+  ];
+  const answers = await Promise.all(reads.map(async (id) => await decide(id)));
+  for (const [index, { decision }] of answers.entries()) {
+    assert.deepEqual(decision, { decision: "continue" }, reads[index]);
+  }
+  const { decision } = await decide("mcp::notes-work::ui::read");
+  assert.equal(decision.decision, "deny");
+  assert.match(decision.reason ?? "", /carries no MCP server's marks/u);
+});
+
+test("a tool the engine cannot describe is denied: fail closed", async () => {
+  const unknown = await decide("mcp::notes-work::added_later");
+  assert.equal(unknown.decision.decision, "deny");
+  assert.match(unknown.decision.reason ?? "", /described another function/u);
+  const silent = await decide("mcp::notes-work::search", { info: undefined });
+  assert.equal(silent.decision.decision, "deny");
+  assert.match(
+    silent.decision.reason ?? "",
+    /did not describe it \(no such function, or no answer within 2 seconds\)/u
+  );
+});
+
+test("deny wins over a read-only mark, and functions outside readOnlyOnly are not looked up", async () => {
+  const listed = await decide("mcp::notes-work::search", { info: engine }, [
+    ...DEFAULT_DENY,
+    "mcp::notes-work::*",
+  ]);
+  assert.equal(listed.decision.decision, "deny");
+  assert.match(
+    listed.decision.reason ?? "",
+    /agent-guard: mcp::notes-work::\*/u
+  );
+  assert.deepEqual(listed.infoCalls, []);
+  const other = await decide("reader::read");
+  assert.deepEqual(other.decision, { decision: "continue" });
+  assert.deepEqual(other.infoCalls, []);
+});
+
+test("readOnlyOnly is a setting: emptied, an unmarked MCP tool is no longer judged by its mark", async () => {
+  const { decision, infoCalls } = await decide("mcp::notes-work::create_page", {
+    info: engine,
+    readOnlyOnly: [],
+  });
+  assert.deepEqual(decision, { decision: "continue" });
+  assert.deepEqual(infoCalls, []);
+});
+
+test("the wide event names the mark and the glob, never the call's arguments", async () => {
+  const { events } = await decide("mcp::notes-work::create_page");
+  const text = JSON.stringify(events);
+  assert.match(text, /"mark":"write"/u);
+  assert.match(text, /"matched":"mcp::\*"/u);
+  assert.doesNotMatch(text, /MARKER-not-a-secret-guard/u);
+});
+
+test("status reports readOnlyOnly beside deny", async () => {
+  const { result } = await run(call(status, {}));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.readOnlyOnly, DEFAULT_READ_ONLY_ONLY);
+});
+
+const kindOf = (metadata: Schema.Json | undefined) =>
+  markOf(decodeMcpMetadata(metadata)).kind;
+
+test("markOf reads only mcp-client's metadata", () => {
+  assert.equal(kindOf(undefined), "unknown");
+  assert.equal(kindOf({ mcp: "x" }), "unknown");
+  assert.equal(
+    kindOf({ mcp: { annotations: { readOnlyHint: "true" }, tool: "t" } }),
+    "write"
+  );
+  assert.equal(
+    kindOf({ mcp: { annotations: { readOnlyHint: true }, tool: "t" } }),
+    "read-only"
+  );
 });

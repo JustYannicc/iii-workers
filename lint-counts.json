@@ -104,7 +104,6 @@
     "packages/person-approval/tests/quotes.test.ts": 2,
     "packages/zoho-suite/src/index.ts": 1,
     "scripts/public-deny.ts": 1,
-    "workers/agent-guard/src/guard.ts": 2,
     "workers/asvz/src/http.ts": 2,
     "workers/asvz/src/shapes.ts": 1,
     "workers/audible/src/answers.ts": 1,

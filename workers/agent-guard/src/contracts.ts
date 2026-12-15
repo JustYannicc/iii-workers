@@ -38,6 +38,8 @@ export const status = defineFunction({
     /** How many active observers of the hook target `agent-guard::pre-call`. One is right. */
     observers: Schema.Int,
     deny: Schema.Array(Schema.String),
+    /** Globs of functions open to agents only when marked read-only (an MCP server's mark). */
+    readOnlyOnly: Schema.Array(Schema.String),
   }),
   readOnly: true,
 });
