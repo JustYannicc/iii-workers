@@ -6,16 +6,18 @@ export const capacitySettings = {
     Schema.isBetween({ maximum: 120, minimum: 0 })
   )
     .annotate({
+      title: "Account limit check interval (minutes)",
       description:
-        "Minutes between readings of every account's limits, which gateway::capacity::runway reads its pace from. 0 stops the readings.",
+        "Choose how often to check each account's remaining capacity or set zero to stop updating the forecast with new readings.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
   capacityPaceHours: Schema.Int.check(
     Schema.isBetween({ maximum: 48, minimum: 1 })
   )
     .annotate({
+      title: "Usage history for the forecast (hours)",
       description:
-        "Hours of readings the pace of use is taken from. Readings older than twice this are dropped.",
+        "The forecast uses this much recent history and discards readings older than twice this window.",
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(3))),
 };

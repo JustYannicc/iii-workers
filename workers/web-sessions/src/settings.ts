@@ -11,8 +11,9 @@ const Route = Schema.Struct({
   ),
   on_down: Schema.optionalKey(
     Schema.Literals(["fail", "direct"]).annotate({
+      title: "When the route is unavailable",
       description:
-        "What happens while the egress route is down or cannot prove where it leaves: fail (the default) refuses every tab and request, naming the route; direct sends them straight out from the engine instead",
+        "When the route is down or unverified, fail (the default) blocks all tabs and requests while direct sends them from the engine.",
     })
   ),
   runs_on: Schema.Literals(["engine", "device", "hosted"]).annotate({
