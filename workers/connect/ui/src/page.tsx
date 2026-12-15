@@ -46,6 +46,7 @@ import {
   problems as suiteProblems,
   removeHere,
   renameHere,
+  pastedOnce,
   saveApp,
   shown,
   startSignIn,
@@ -210,8 +211,13 @@ export const AccountsPage = ({
           suite,
         });
       },
-      saveApp: (suite, app) => {
-        save({ ...app, suite });
+      saveApp: (suite, { secret, ...app }) => {
+        // The secret goes in a holder the call empties, so the atom keeps nothing of it.
+        save(
+          secret === undefined
+            ? { ...app, suite }
+            : { ...app, secret: pastedOnce(secret), suite }
+        );
       },
     }),
     [forgetOne, giveOne, link, save, secretField]

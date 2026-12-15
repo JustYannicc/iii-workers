@@ -785,73 +785,93 @@ const appAt = Effect.fnUntraced(function* appAt(input: {
   return { service, suite: found.suite };
 });
 
+/**
+ * Sets a suite's OAuth app, its client secret named by reference, binding that reference to the
+ * app and where it signs in before anything can read it.
+ */
+const installApp = Effect.fnUntraced(function* installApp(
+  app: Effect.Success<ReturnType<typeof appAt>>,
+  clientId: string,
+  clientSecret: string | undefined
+) {
+  const { service, suite } = app;
+  if (clientSecret !== undefined) {
+    const name = keyName(clientSecret);
+    if (name === undefined) {
+      return yield* new ServiceRejected({
+        reason: `${clientSecret} names a sign-in; a client secret is kept under a name of its own`,
+      });
+    }
+    const why = yield* keepClientSecret(
+      name,
+      {
+        signsInAt: signsInAt(service.auth),
+        sited: service.site !== undefined,
+        suite,
+      },
+      Option.getOrUndefined(yield* operatorClients.get(suite))
+    );
+    if (why !== undefined) {
+      return yield* new ServiceRejected({ reason: why });
+    }
+  }
+  // Accounts signed in with the app used before keep it until they sign in again.
+  yield* operatorClients.set(suite, {
+    client_id: clientId,
+    ...(clientSecret === undefined ? {} : { client_secret: clientSecret }),
+    signs_in_at: signsInAt(service.auth),
+  });
+  const state = (yield* clientStates()).find(
+    (client) => client.suite === suite
+  );
+  if (state === undefined) {
+    return yield* new ServiceRejected({ reason: `${suite} has no services` });
+  }
+  return state;
+});
+
 export const setClientLive = implement(setClient, (input) =>
   Effect.gen(function* setClientHandler() {
     const log = yield* EvlogLogger;
-    const { service, suite } = yield* appAt(input);
-    log.set({ connect: { suite } });
-    if (input.client_secret !== undefined) {
-      const name = keyName(input.client_secret);
-      if (name === undefined) {
-        return yield* new ServiceRejected({
-          reason: `${input.client_secret} names a sign-in; a client secret is kept under a name of its own`,
-        });
-      }
-      // The secret is bound to this app and where it signs in, before anything can read it.
-      const why = yield* keepClientSecret(
-        name,
-        {
-          signsInAt: signsInAt(service.auth),
-          sited: service.site !== undefined,
-          suite,
-        },
-        Option.getOrUndefined(yield* operatorClients.get(suite))
-      );
-      if (why !== undefined) {
-        return yield* new ServiceRejected({ reason: why });
-      }
-    }
-    // Accounts signed in with the app used before keep it until they sign in again.
-    yield* operatorClients.set(suite, {
-      client_id: input.client_id,
-      ...(input.client_secret === undefined
-        ? {}
-        : { client_secret: input.client_secret }),
-      signs_in_at: signsInAt(service.auth),
-    });
-    const state = (yield* clientStates()).find(
-      (client) => client.suite === suite
-    );
-    if (state === undefined) {
-      return yield* new ServiceRejected({ reason: `${suite} has no services` });
-    }
-    return state;
+    const app = yield* appAt(input);
+    log.set({ connect: { suite: app.suite } });
+    return yield* installApp(app, input.client_id, input.client_secret);
   })
 );
+
+const NOT_KEPT = "The client secret could not be kept. Try again in a moment.";
 
 export const keepClientSecretLive = implement(keepClientSecretFn, (input) =>
   Effect.gen(function* keepClientSecretHandler() {
     const log = yield* EvlogLogger;
-    const { service, suite } = yield* appAt(input);
-    log.set({ connect: { suite } });
+    const app = yield* appAt(input);
+    log.set({ connect: { suite: app.suite } });
     // A name of its own each time, bound to this app and where it signs in before it holds
     // anything: no other app, address or key ever reads it.
-    const name = `${clientSecretName(suite)}_${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-    const bound = yield* bindClientSecret(name, suite, signsInAt(service.auth));
-    if (!bound) {
-      return yield* new ServiceRejected({
-        reason: "The client secret could not be kept. Try again in a moment.",
-      });
+    const name = `${clientSecretName(app.suite)}_${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    if (
+      !(yield* bindClientSecret(name, app.suite, signsInAt(app.service.auth)))
+    ) {
+      return yield* new ServiceRejected({ reason: NOT_KEPT });
     }
-    const written = yield* (yield* TokenStore)
-      .write(name, Redacted.make(input.secret), Option.none())
-      .pipe(Effect.orElseSucceed(() => false));
-    if (!written) {
-      yield* bindings.remove(name).pipe(Effect.ignore);
-      return yield* new ServiceRejected({
-        reason: "The client secret could not be kept. Try again in a moment.",
-      });
-    }
-    return { client_secret: `secret://${name}` };
+    const store = yield* TokenStore;
+    // Stored and installed in one step: when either half fails, or the call is cut short, what
+    // was stored and its binding go, so no secret is left that no app names.
+    // The binding goes only once the secret has: a secret left behind stays bound to this app.
+    const forget = store.remove(name).pipe(
+      Effect.andThen(bindings.remove(name)),
+      Effect.catchCause(() =>
+        Effect.logWarning("a client secret connect kept could not be removed")
+      )
+    );
+    return yield* Effect.gen(function* keepAndInstall() {
+      const written = yield* store
+        .write(name, Redacted.make(input.secret), Option.none())
+        .pipe(Effect.orElseSucceed(() => false));
+      if (!written) {
+        return yield* new ServiceRejected({ reason: NOT_KEPT });
+      }
+      return yield* installApp(app, input.client_id, `secret://${name}`);
+    }).pipe(Effect.onError(() => forget));
   })
 );
