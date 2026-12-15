@@ -92,6 +92,11 @@ const check = Effect.gen(function* matrix() {
         yield* sql`SELECT current_setting('transaction_isolation') AS level`,
         [{ level: "serializable" }]
       );
+      yield* sql`CREATE TEMP TABLE documents (body jsonb, items jsonb) ON COMMIT DROP`;
+      yield* sql`INSERT INTO documents ${sql.insert({ body: document, items: [1, 2, 3] })}`;
+      assert.deepEqual(yield* sql`SELECT body, items FROM documents`, [
+        { body: document, items: [1, 2, 3] },
+      ]);
       yield* sql`CREATE TEMP TABLE adapter_types (
       id bigint PRIMARY KEY, epoch bigint, small smallint, regular integer, flag boolean,
       fraction real, precise double precision, amount numeric, cost numeric, label text, data bytea,
