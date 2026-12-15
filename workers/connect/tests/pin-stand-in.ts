@@ -35,6 +35,8 @@ export interface PinStandIn {
   readonly olderOnly: StandInItem[];
   /** Headers Plex's older /api/resources answers with, beside its content type. */
   readonly olderHeaders: Record<string, string>;
+  /** What Plex's older /api/resources answers instead of its list, when set. */
+  olderBody: string | undefined;
   /** Every request's method, path and the client and token headers it came with. */
   readonly seen: {
     readonly what: string;
@@ -72,7 +74,10 @@ export interface StandInItem {
  * /api/resources, each with its own token. Whether it answered.
  */
 const servesItems = (
-  stand: Pick<PinStandIn, "accepted" | "items" | "olderHeaders" | "olderOnly">,
+  stand: Pick<
+    PinStandIn,
+    "accepted" | "items" | "olderBody" | "olderHeaders" | "olderOnly"
+  >,
   request: IncomingMessage,
   url: URL,
   response: ServerResponse,
@@ -108,7 +113,9 @@ const servesItems = (
       ...stand.olderHeaders,
       "content-type": "application/xml",
     });
-    response.end(`<MediaContainer>${devices.join("")}</MediaContainer>`);
+    response.end(
+      stand.olderBody ?? `<MediaContainer>${devices.join("")}</MediaContainer>`
+    );
     return true;
   }
   return false;
@@ -146,6 +153,7 @@ export const startPinStandIn = async (): Promise<PinStandIn> => {
     deepStart: false,
     dropPolls: 0,
     items: [{ id: "rented", token: ITEM_TOKEN }],
+    olderBody: undefined,
     olderHeaders: {},
     olderOnly: [],
     pollAs: undefined,
