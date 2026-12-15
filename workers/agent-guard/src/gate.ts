@@ -6,6 +6,8 @@
 import { Duration, Effect, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 
+import { matchesGlob } from "./globs.ts";
+
 const gateEntry = defineFunction({
   description: "approval-gate's own configuration entry id.",
   id: "approval-gate::configuration-id",
@@ -40,15 +42,18 @@ const decodeEntry = Schema.decodeUnknownOption(
 );
 
 /** The gate's probe: what it would decide for this call, deciding nothing and writing nothing. */
+const EvaluateInput = Schema.Struct({
+  session_id: Schema.String,
+  function_id: Schema.String,
+  namespace: Schema.optionalKey(Schema.String),
+  implicit_namespace: Schema.optionalKey(Schema.String),
+});
+
 const evaluate = defineFunction({
   description:
     "What approval-gate would decide for a call, without deciding it.",
   id: "approval::evaluate",
-  input: Schema.Struct({
-    session_id: Schema.String,
-    function_id: Schema.String,
-    namespace: Schema.optionalKey(Schema.String),
-  }),
+  input: EvaluateInput,
   output: Schema.Struct({
     verdict: Schema.Literals(["allow", "needs_approval", "deny"]),
     reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -64,23 +69,69 @@ const readGate = Effect.gen(function* read() {
   return { id, value: value ?? {} };
 });
 
-/**
- * Whether the gate would hold this call for the person in `session`, as the gate runs now. An
- * allow, a deny, no gate or no answer: not held, so the guard refuses the call.
- */
-export const gateHolds = (
+/** Where a call runs, as the harness gives it: its namespace, and where a call naming none goes. */
+export interface Where {
+  readonly namespace: string | undefined;
+  readonly implicit: string | undefined;
+}
+
+const matchesAny = (
+  list: readonly string[] | null | undefined,
   functionId: string,
-  namespace: string,
+  namespace: string | undefined
+) => (list ?? []).some((p) => matchesGlob(p, functionId, namespace));
+
+/** Whether the gate's stored floor puts the function in always_ask and not in never. */
+const inFloor = (functionId: string, namespace: string | undefined) =>
+  readGate.pipe(
+    Effect.map(({ value }) => {
+      const floor = decodeFloor(value);
+      return (
+        floor._tag === "Some" &&
+        matchesAny(floor.value.always_ask, functionId, namespace) &&
+        !matchesAny(floor.value.never, functionId, namespace)
+      );
+    })
+  );
+
+/**
+ * Whether the gate holds every call of this function for the person in `session`. Two answers
+ * must agree: the gate's probe, as it runs now, says it would hold the call; and its floor puts
+ * the function in always_ask, which no allow rule lifts (the probe sees no arguments, so an allow
+ * rule constrained on them could let the real call through where the probe held it). An allow, a
+ * deny, no gate or no answer: not held, so the guard refuses the call.
+ */
+/** The probe's question, carrying the call's namespaces only as far as the harness gave them. */
+const probeOf = (
+  functionId: string,
+  where: Where,
   session: string
-) =>
-  call(
-    evaluate,
-    { function_id: functionId, namespace, session_id: session },
-    {
-      timeout: Duration.seconds(2),
-    }
+): typeof EvaluateInput.Type => {
+  let probe: typeof EvaluateInput.Type = {
+    function_id: functionId,
+    session_id: session,
+  };
+  if (where.namespace !== undefined) {
+    probe = { ...probe, namespace: where.namespace };
+  }
+  if (where.implicit !== undefined) {
+    probe = { ...probe, implicit_namespace: where.implicit };
+  }
+  return probe;
+};
+
+export const gateHolds = (functionId: string, where: Where, session: string) =>
+  Effect.all(
+    [
+      call(evaluate, probeOf(functionId, where, session), {
+        timeout: Duration.seconds(2),
+      }).pipe(Effect.map(({ verdict }) => verdict === "needs_approval")),
+      inFloor(functionId, where.namespace ?? where.implicit),
+    ],
+    { concurrency: 2 }
   ).pipe(
-    Effect.map(({ verdict }) => verdict === "needs_approval"),
+    Effect.map(([probe, floor]) => probe && floor),
+    Effect.timeout(Duration.seconds(2)),
     Effect.orElseSucceed(() => false)
   );
 

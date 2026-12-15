@@ -230,6 +230,12 @@ test("no choice holds for a worker connected on several versions, nor one made w
       .basis,
     "unclassified"
   );
+  // Mixed on both sides at once: the release strings are equal, and still no choice holds.
+  assert.equal(
+    at(known({ classes: madeThen, registry: mixed }), "kanban::ticket::create")
+      .decision,
+    "deny"
+  );
   const now = registryOf(fn("kanban::ticket::create", "kanban"));
   assert.equal(
     at(known({ classes: madeThen, registry: now }), "kanban::ticket::create")
@@ -271,7 +277,10 @@ const engineList = (listed: Ref.Ref<readonly Listed[]>) =>
     () => Ref.get(listed).pipe(Effect.map((all) => ({ functions: [...all] })))
   );
 
-/** Stand-in for engine::workers::list: each listed worker at version 1.0.0. */
+/** Workers connected a second time, on another version, for the several-versions case. */
+const secondCopies = Ref.makeUnsafe<readonly string[]>([]);
+
+/** Stand-in for engine::workers::list: each listed worker at version 1.0.0, a second copy at 2.0.0. */
 const workersList = (listed: Ref.Ref<readonly Listed[]>) =>
   implement(
     defineFunction({
@@ -285,11 +294,14 @@ const workersList = (listed: Ref.Ref<readonly Listed[]>) =>
       }),
     }),
     () =>
-      Ref.get(listed).pipe(
-        Effect.map((all) => ({
-          workers: [...new Set(all.map((each) => each.worker_name))].map(
-            (name) => ({ name, version: "1.0.0" })
-          ),
+      Effect.all([Ref.get(listed), Ref.get(secondCopies)]).pipe(
+        Effect.map(([all, twice]) => ({
+          workers: [
+            ...[...new Set(all.map((each) => each.worker_name))].map(
+              (name) => ({ name, version: "1.0.0" })
+            ),
+            ...twice.map((name) => ({ name, version: "2.0.0" })),
+          ],
         }))
       )
   );
@@ -317,14 +329,16 @@ const gateStandIns = (entry: Ref.Ref<typeof GateEntry.Type>) => [
     }),
     ({ function_id }) =>
       Ref.get(entry).pipe(
-        Effect.map(({ always_ask, never }) => {
+        Effect.map(({ always_ask, default_mode, never }) => {
           if (never.includes(function_id)) {
             return { verdict: "deny" as const };
           }
+          // Mode full lets through what always_ask does not hold; manual holds every call.
           return {
-            verdict: always_ask.includes(function_id)
-              ? ("needs_approval" as const)
-              : ("allow" as const),
+            verdict:
+              always_ask.includes(function_id) || default_mode === "manual"
+                ? ("needs_approval" as const)
+                : ("allow" as const),
           };
         })
       )
@@ -384,7 +398,8 @@ const STOCK: readonly Listed[] = [
 const runWorker = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
   listed: Ref.Ref<readonly Listed[]>,
-  gate: Ref.Ref<typeof GateEntry.Type> | undefined
+  gate: Ref.Ref<typeof GateEntry.Type> | undefined,
+  asks: readonly string[] = []
 ) => {
   const registry = Ref.makeUnsafe<Registry | undefined>(undefined);
   const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
@@ -405,7 +420,7 @@ const runWorker = async <A, E>(
     ),
     Layer.provide(
       settings.of({
-        asks: [],
+        asks,
         deny: DEFAULT_DENY,
         mode: "default_deny",
         readOnlyOnly: [],
@@ -582,4 +597,45 @@ test("the default list is data: every glob once, each with why", () => {
   for (const entry of defaultDeny) {
     assert.ok(entry.why.trim().length > 0, `${entry.glob} says why`);
   }
+});
+
+test("on the worker: an asks the gate holds only in its mode, not in its floor, is refused", async () => {
+  const { gate, listed } = fresh();
+  await Effect.runPromise(
+    Ref.update(gate, (entry) => ({ ...entry, default_mode: "manual" }))
+  );
+  // The probe says hold (manual mode holds everything), but always_ask does not name it, so an
+  // allow rule constrained on the call's arguments could let the real call through.
+  const answer = await runWorker(
+    asAgent("kanban::ticket::create"),
+    listed,
+    gate,
+    ["kanban::ticket::create"]
+  );
+  assert.equal(answer.decision, "deny");
+  assert.match(answer.reason ?? "", /approval-gate would not hold it/u);
+});
+
+test("on the worker: classify records nothing for a worker connected on two versions", async () => {
+  const { gate, listed } = fresh();
+  await Effect.runPromise(Ref.set(secondCopies, ["kanban"]));
+  const result = await runWorker(
+    Effect.gen(function* twoVersions() {
+      const answer = yield* call(classify, {
+        class: "reads",
+        functions: [
+          { function_id: "kanban::ticket::list", namespace: "default" },
+        ],
+      });
+      return { answer, call: yield* asAgent("kanban::ticket::list") };
+    }),
+    listed,
+    gate
+  );
+  await Effect.runPromise(Ref.set(secondCopies, []));
+  assert.equal(result.answer.classified, 0);
+  assert.deepEqual(result.answer.several_versions, [
+    "default/kanban::ticket::list",
+  ]);
+  assert.equal(result.call.decision, "deny");
 });
