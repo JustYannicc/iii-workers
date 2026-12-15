@@ -240,19 +240,15 @@ const decoded = (line: string): string => {
 /**
  * Why `line` looks private, each reason with the words that matched, or nothing. A URL-encoded
  * line is read decoded too. `text` is a line of a commit message or a pull request's title or
- * description, where a few more rules apply. `skipping` names built-in rules, by their reason, that
- * are not read: a pinned file's (pinned-upstream.ts); the rules in `extra` are always read.
+ * description, where a few more rules apply.
  */
 export const problems = (
   line: string,
   extra: readonly Rule[] = [],
-  {
-    text = false,
-    skipping = [],
-  }: { readonly text?: boolean; readonly skipping?: readonly string[] } = {}
+  { text = false }: { readonly text?: boolean } = {}
 ): string[] => {
   const forms = [...new Set([line, decoded(line)])];
-  return [...RULES.filter((rule) => !skipping.includes(rule.why)), ...extra]
+  return [...RULES, ...extra]
     .filter((rule) => text || rule.textOnly !== true)
     .flatMap((rule) => {
       const found = forms
@@ -281,22 +277,16 @@ export interface Source {
   readonly lines: readonly string[];
   /** A commit message or a pull request's title and description, not a file. */
   readonly text: boolean;
-  /**
-   * Built-in rules, by their reason, this file is not read with: only a pinned file whose bytes
-   * are the ones recorded for it (public-files.ts, `skippedRules`) has any.
-   */
-  readonly skipping?: readonly string[];
 }
 
 /**
  * The lines of `source` that look private, as `name:line: (reasons) text`. A marker allows a line
  * of a file only; a title, a description or a commit message is reworded instead. The
  * attribution lines and the lines `isAllowed` names pass. A deny rule's exemptions leave a file
- * (named from the checkout root) alone, never a text. A pinned file is not read with the rules
- * it `skipping` names; a text skips none.
+ * (named from the checkout root) alone, never a text.
  */
 export const flaggedLines = (
-  { name, lines, skipping = [], text }: Source,
+  { name, lines, text }: Source,
   extra: readonly Rule[] = [],
   isAllowed: (name: string, line: string) => boolean = () => false
 ): string[] => {
@@ -311,10 +301,7 @@ export const flaggedLines = (
     ) {
       return [];
     }
-    const why = problems(line, rules, {
-      skipping: text ? [] : skipping,
-      text,
-    });
+    const why = problems(line, rules, { text });
     return why.length === 0
       ? []
       : [`${name}:${index + 1}: (${why.join(", ")}) ${line.trim()}`];

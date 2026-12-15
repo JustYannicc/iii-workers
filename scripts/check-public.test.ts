@@ -228,38 +228,6 @@ test("a marker allows a line of a file, never a line of a description or a commi
   );
 });
 
-test("a file skips only the built-in rules it names; the private list and texts skip none", () => {
-  // Built, so this file holds no address or name for the check to find.
-  const own = ["amara", "acme.com"].join("@");
-  const host = `http://${["192", "168", "1", "20"].join(".")}:8080`;
-  const lines = [`owner: "${own}",`, `url: "${host}",`, "name: plover-box"];
-  const name = "packages/console-blocks/src/generated/x.tsx";
-  const extra = [denyRule("plover-box")];
-  const flaggedAt = (skipping: readonly string[]) =>
-    flaggedLines({ lines, name, skipping, text: false }, extra).map(
-      (flag) => flag.split(":")[1]
-    );
-  assert.deepEqual(flaggedAt([]), ["1", "2", "3"]);
-  assert.deepEqual(flaggedAt(["email address"]), ["2", "3"]);
-  // The private list's reason skips nothing: only built-in rules are skipped.
-  assert.deepEqual(flaggedAt(["email address", "on the local deny list"]), [
-    "2",
-    "3",
-  ]);
-  assert.equal(
-    flaggedLines(
-      {
-        lines: [own],
-        name: "description",
-        skipping: ["email address"],
-        text: true,
-      },
-      []
-    ).length,
-    1
-  );
-});
-
 const exempted = [denyRule("/\\bplover\\b/i !workers/birds/** !docs/birds.md")];
 const ploverLine = ["The Plover is here."];
 

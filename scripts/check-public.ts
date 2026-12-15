@@ -22,7 +22,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 import { denyRule } from "./public-deny.ts";
-import { checked, nameOf, skippedRules } from "./public-files.ts";
+import { checked } from "./public-files.ts";
 import { flaggedLines } from "./public-patterns.ts";
 import type { Source } from "./public-patterns.ts";
 import type { Rule } from "./public-rule.ts";
@@ -105,12 +105,12 @@ const fileSource = (file: string): Source | undefined => {
     // Text as UTF-8, so a rule with letters beyond ASCII matches; anything else as latin1, which
     // reads any bytes, so a binary file is searched for text in it too.
     const bytes = readFileSync(file);
-    const name = nameOf(realpathSync(root), realpathSync(file));
     return {
       lines: bytes.toString(isUtf8(bytes) ? "utf-8" : "latin1").split(/\n|\0/u),
-      name,
+      name: path
+        .relative(realpathSync(root), realpathSync(file))
+        .replaceAll("\\", "/"),
       text: false,
-      skipping: skippedRules(name, bytes),
     };
   } catch {
     // Listed but gone from the working tree (deleted, not yet committed).

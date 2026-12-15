@@ -1,29 +1,24 @@
-// Which files `pnpm check:public` reads, and with which rules, without reading any: kept apart from
-// the check so a test can ask it without running the check.
-import path from "node:path";
-
-import { pinOf } from "./pinned-upstream.ts";
+// Which files `pnpm check:public` reads, without reading any: kept apart from the check so a test
+// can ask it without running the check.
 
 // The lockfile holds registry URLs and hashes only.
 const skipped = new Set(["pnpm-lock.yaml"]);
 
-/** A file the check reads, by its path from the checkout's root: any but the lockfile. */
+// Third-party code copied unchanged: nothing of ours can be in it, and its code trips the rules.
+// ui-sdk's files, which a test holds byte for byte to a public commit's blobs
+// (packages/ui-sdk-effect/tests/pin.test.ts), where an object's property named `internal` reads as
+// a local network name; and the free Dashboard Blocks registry items as recorded from the public
+// registry, with what the pinned shadcn CLI writes from them, which a test holds byte for byte to
+// the CLI's output (packages/console-blocks/regenerate/tests/generated.test.ts), whose example
+// data holds made-up email addresses.
+const pinnedUpstream = [
+  "packages/ui-sdk-effect/upstream/",
+  "packages/console-blocks/registry-source/dashboardblocks/",
+  "packages/console-blocks/src/generated/",
+];
+
+/** A file the check reads, by its path from the checkout's root: anything but those. */
 export const checked = (file: string): boolean =>
-  file !== "" && !skipped.has(file);
-
-/**
- * `file`'s path from `root` with `/` between its parts, as files are listed: only the platform's
- * own separator is turned into `/`, so a backslash in a name on POSIX stays part of the name.
- */
-export const nameOf = (root: string, file: string): string =>
-  path.relative(root, file).split(path.sep).join("/");
-
-/**
- * The built-in rules, by their reason, the file `name` with these `bytes` is not read with: those
- * pinned-upstream.ts names for it, when it is listed at exactly that path and its bytes hash to the
- * digest recorded there; none for any other file or any other bytes.
- */
-export const skippedRules = (
-  name: string,
-  bytes: Uint8Array
-): readonly string[] => pinOf(name, bytes)?.publicRules ?? [];
+  file !== "" &&
+  !skipped.has(file) &&
+  !pinnedUpstream.some((folder) => file.startsWith(folder));

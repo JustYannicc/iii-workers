@@ -5,13 +5,10 @@
 // branched. A count that moves to another file with its code (`pnpm lint:counts --move`) keeps
 // its rule's total, and passes.
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 
 import { Schema } from "effect";
 
 import { ADOPTABLE } from "./lint-counts-core.ts";
-import { pinOf } from "./pinned-upstream.ts";
 
 /** `rule` and `file`, as one key. */
 const key = (rule: string, file: string) => `${rule}\u0000${file}`;
@@ -135,150 +132,43 @@ export const addedOffs = (
 
 const DISABLE =
   /oxlint-disable(?:-next-line|-line)?\s+(?<rules>[^\n]*?)(?:\s+--.*)?$/u;
+const HUNK = /^@@ -\d+(?:,\d+)? \+(?<start>\d+)(?:,\d+)? @@/u;
 const BLESSABLE = ["landmines/", ...ADOPTABLE];
 
-/** The landmines and counted preset rules a line's `oxlint-disable` comment turns off. */
-const blessedIn = (text: string): string[] =>
-  (DISABLE.exec(text)?.groups?.rules ?? "")
-    .split(/[\s,]+/u)
-    .filter((rule) => BLESSABLE.some((prefix) => rule.startsWith(prefix)));
-
-/** Each landmines or counted preset rule `text`'s comments turn off, with the lines that do. */
-export const disablesIn = (text: string): Map<string, number[]> => {
-  const found = new Map<string, number[]>();
-  for (const [index, line] of text.split(/\r?\n|\r/u).entries()) {
-    for (const rule of blessedIn(line)) {
-      found.set(rule, [...(found.get(rule) ?? []), index + 1]);
-    }
-  }
-  return found;
-};
-
-/** A file as it is now and at the merge base (`undefined` where it did not exist). */
-export interface FileThen {
-  readonly file: string;
-  readonly base: string | undefined;
-  readonly head: string;
-}
-
 /**
- * The comments that turn a landmines rule or a counted preset's rule off in place
- * (`oxlint-disable`, `-next-line`, `-line`) more often in a file now than at the merge base: the
- * third way to bless a finding. Counted in each file's whole content, never read from a diff, so a
- * binary file, a copy, a rename, a quoted path or a git setting changes nothing; a renamed file is
- * a new one, counted against nothing. Disables of other rules, given with their reason, are the
- * code's own business.
+ * Lines a diff adds that turn a landmines rule or a counted preset's rule off in place
+ * (`oxlint-disable`, `-next-line`, `-line`): the third way to bless a finding. Disables of other
+ * rules, given with their reason, are the code's own business.
  */
-export const raisedDisables = (files: readonly FileThen[]): string[] =>
-  files.flatMap(({ file, base, head }) => {
-    const before = disablesIn(base ?? "");
-    return [...disablesIn(head)].flatMap(([rule, lines]) => {
-      const was = before.get(rule)?.length ?? 0;
-      return lines.length > was
-        ? [
-            `${file}:${lines.join(",")}: comments turn ${rule} off ${lines.length} time(s) here and ${was} at the merge base. Fix the finding instead of turning the rule off.`,
-          ]
-        : [];
-    });
-  });
-
-/** Runs git in `root` and returns its output as bytes. */
-const gitBytes = (root: string, args: string[], input?: string): Buffer =>
-  execFileSync("git", args, {
-    cwd: root,
-    input,
-    maxBuffer: 1024 * 1024 * 1024,
-  });
-
-// Paths are read as latin1, one character per byte, so any path's bytes survive the round trip
-// to the file system and match between git's listings.
-
-/** The blob of each path in `commit`'s tree: NUL-separated, so no path is quoted or escaped. */
-const blobsAt = (root: string, commit: string): Map<string, string> => {
-  const blobs = new Map<string, string>();
-  for (const entry of gitBytes(root, [
-    "ls-tree",
-    "-r",
-    "-z",
-    "--full-tree",
-    commit,
-  ])
-    .toString("latin1")
-    .split("\0")) {
-    const tab = entry.indexOf("\t");
-    const [, type, oid] = entry.slice(0, tab).split(" ");
-    if (tab > 0 && type === "blob" && oid !== undefined) {
-      blobs.set(entry.slice(tab + 1), oid);
+export const addedDisables = (diff: string): string[] => {
+  const problems: string[] = [];
+  let file = "";
+  let line = 0;
+  for (const text of diff.split("\n")) {
+    if (text.startsWith("+++ ")) {
+      file = text.replace(/^\+\+\+ (?:b\/)?/u, "");
+    } else if (HUNK.test(text)) {
+      line = Number(HUNK.exec(text)?.groups?.start) - 1;
+    } else if (text.startsWith("+")) {
+      line += 1;
+      const rules = DISABLE.exec(text)?.groups?.rules ?? "";
+      const blessed = rules
+        .split(/[\s,]+/u)
+        .filter((rule) => BLESSABLE.some((prefix) => rule.startsWith(prefix)));
+      if (blessed.length > 0) {
+        problems.push(
+          `${file}:${line}: a comment turns ${blessed.join(", ")} off here and not at the merge base. Fix the finding instead of turning the rule off.`
+        );
+      }
     }
   }
-  return blobs;
+  return problems;
 };
 
-/** The content of each blob in `oids`, read in one `git cat-file --batch`. */
-const blobContents = (
-  root: string,
-  oids: readonly string[]
-): Map<string, string> => {
-  const contents = new Map<string, string>();
-  if (oids.length === 0) {
-    return contents;
-  }
-  const out = gitBytes(root, ["cat-file", "--batch"], `${oids.join("\n")}\n`);
-  let at = 0;
-  for (const oid of oids) {
-    const end = out.indexOf(10, at);
-    const size = Number(out.subarray(at, end).toString("utf-8").split(" ")[2]);
-    contents.set(oid, out.subarray(end + 1, end + 1 + size).toString("utf-8"));
-    at = end + 1 + size + 1;
-  }
-  return contents;
-};
-
-/** A tracked file's bytes in the working tree, or nothing when it is deleted there. */
-const readNow = (file: string): Buffer | undefined => {
-  try {
-    return readFileSync(Buffer.from(file, "latin1"));
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return undefined;
-    }
-    throw error;
-  }
-};
-
-/** Source files lint reads, by extension. */
-const LINTED = /\.(?:ts|tsx|mjs|js)$/u;
-
-/**
- * Every source file the checkout tracks, as it is in the working tree and at `base`, but pinned
- * upstream code whose bytes are the ones recorded for it (pinned-upstream.ts), whose disables are
- * its authors'.
- */
-export const filesSince = (root: string, base: string): FileThen[] => {
-  const tracked = gitBytes(root, ["ls-files", "-z", "--cached"])
-    .toString("latin1")
-    .split("\0")
-    .filter((file) => LINTED.test(file));
-  const now = tracked.flatMap((file) => {
-    const bytes = readNow(path.join(root, file));
-    return bytes === undefined || pinOf(file, bytes) !== undefined
-      ? []
-      : [{ file, head: bytes.toString("utf-8") }];
-  });
-  // Only a file with a disable now can have more than at the base.
-  const counted = now.filter(({ head }) => disablesIn(head).size > 0);
-  const blobs = blobsAt(root, base);
-  const oids = counted.flatMap(({ file }) => blobs.get(file) ?? []);
-  const contents = blobContents(root, [...new Set(oids)]);
-  return counted.map(({ file, head }) => {
-    const oid = blobs.get(file);
-    return {
-      base: oid === undefined ? undefined : contents.get(oid),
-      file,
-      head,
-    };
-  });
-};
+// What the shadcn CLI writes from the free Dashboard Blocks, which a test holds byte for byte to
+// its output (packages/console-blocks/regenerate/tests/generated.test.ts): its disables are its
+// authors', given with their reasons, so the diff leaves it out.
+const VENDORED = ["packages/console-blocks/src/generated/"];
 
 /** Everything the change from `base` to `head` does to bless a finding. */
 export const blessings = (
@@ -342,7 +232,24 @@ export const blessingsSince = (
         },
         { config: read("oxlint.config.ts"), counts: read("lint-counts.json") }
       ),
-      ...raisedDisables(filesSince(root, base)),
+      ...addedDisables(
+        spawnSync(
+          "git",
+          [
+            "diff",
+            "--no-color",
+            "--unified=0",
+            base,
+            "--",
+            "*.ts",
+            "*.tsx",
+            "*.mjs",
+            "*.js",
+            ...VENDORED.map((folder) => `:(top,exclude)${folder}`),
+          ],
+          { cwd: root, encoding: "utf-8", maxBuffer: 256 * 1024 * 1024 }
+        ).stdout
+      ),
     ],
   };
 };
