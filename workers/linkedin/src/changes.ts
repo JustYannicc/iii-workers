@@ -3,9 +3,7 @@
 // anything else (`requirePersonApproval(<contract>)`, person-approval), then builds its write from
 // that proof and runs the same steps (approval.ts), with the sentence that says what it changes.
 // Forms that need it are read first, so a sentence names the entry as the person knows it and a
-// box is ticked only when it is not already. Every run is held to the machine's egress
-// (egress.ts): with nowhere to leave from, a preview fails before anything is sent, and so does a
-// save, after the approval it asked for is spent. A save whose run failed after Save acted
+// box is ticked only when it is not already. A save whose run failed after Save acted
 // (MaybeDone) reads the profile back where it can tell: saved when it shows the change.
 import { Effect } from "effect";
 import { implement } from "iii-effect";

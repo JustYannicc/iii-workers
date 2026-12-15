@@ -19,7 +19,6 @@ import { NotAsAgreed, UnexpectedPage } from "web-sessions/site";
 import type { MaybeDone, Step } from "web-sessions/site";
 
 import type { Change } from "./edits.ts";
-import { runOnLinkedIn } from "./egress.ts";
 import { asAccount } from "./profile.ts";
 import { linkedin } from "./site.ts";
 
@@ -125,7 +124,7 @@ const previewOf = (
   at: Target
 ) =>
   Effect.gen(function* previewing() {
-    const done = yield* runOnLinkedIn({
+    const done = yield* linkedin.run({
       ...asAccount(at.asked.account),
       intent: { write: change.change },
       steps,
@@ -194,21 +193,23 @@ export const send = <E, R, R2 = never>(
       steps,
       write: change.change,
     });
-    const account = yield* runOnLinkedIn({
-      ...asAccount(at.asked.account),
-      intent,
-      steps,
-    }).pipe(
-      Effect.map((done) => done.account),
-      Effect.catchTag("MaybeDone", (maybe) => {
-        log.set({
-          linkedin: { maybe_done: { cause: maybe.cause, step: maybe.step } },
-        });
-        return settle === undefined
-          ? Effect.fail(maybe)
-          : settle(maybe).pipe(Effect.as(at.account));
+    const account = yield* linkedin
+      .run({
+        ...asAccount(at.asked.account),
+        intent,
+        steps,
       })
-    );
+      .pipe(
+        Effect.map((done) => done.account),
+        Effect.catchTag("MaybeDone", (maybe) => {
+          log.set({
+            linkedin: { maybe_done: { cause: maybe.cause, step: maybe.step } },
+          });
+          return settle === undefined
+            ? Effect.fail(maybe)
+            : settle(maybe).pipe(Effect.as(at.account));
+        })
+      );
     log.set({ linkedin: { status: "saved" } });
     return { account, change: change.change, status: "saved" as const };
   });

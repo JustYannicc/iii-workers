@@ -8,11 +8,10 @@ import { describeId, NeedsPersonApproval } from "person-approval/contract";
 import { AccountName } from "web-sessions/contracts";
 import { Failure, UnexpectedPage } from "web-sessions/site";
 
-import { ExitNodeRequired } from "./exit-node.ts";
 import { guardOf } from "./guard.ts";
 import { Changed, EntryId, ProfileAudience } from "./shapes.ts";
 
-export const failures = [Failure, UnexpectedPage, ExitNodeRequired] as const;
+export const failures = [Failure, UnexpectedPage] as const;
 export const Errors = Schema.Union(failures);
 /**
  * A save fails as a read does, and also when the person did not approve exactly it. A failure

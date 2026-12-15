@@ -11,11 +11,11 @@ iii call compose::add worker=web-sessions
 iii call compose::add worker=browser
 ```
 
-It needs [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), `web-sessions` and iii's `browser` worker on the engine, and a LinkedIn account added on Connect's page and signed in through `web-sessions` (see [The first account](#the-first-account)). The worker registers the service `linkedin` with Connect as it starts, so Connect's page offers **Connect** for LinkedIn. Saving a change also needs iii's `approval-gate` with receipts (`approval::receipt::consume`, the change listed in [`docs/upstream.md`](https://github.com/JustYannicc/iii-workers/tree/main/docs/upstream.md) as "a receipt for a person's allow, spent once"); with stock `approval-gate`, or none, every save is refused and only the preview works (see [Saving needs the person's approval](#saving-needs-the-persons-approval)). And it needs the machine's operator to say where LinkedIn sees the person from, in the worker's environment: `LINKEDIN_EGRESS_ROUTE`, or `LINKEDIN_ALLOW_ENGINE_ADDRESS=1` (see [Configuration](#configuration)). With neither, every function that opens a LinkedIn page fails with `ExitNodeRequired` and nothing is sent.
+It needs [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), `web-sessions` and iii's `browser` worker on the engine, and a LinkedIn account added on Connect's page and signed in through `web-sessions` (see [The first account](#the-first-account)). The worker registers the service `linkedin` with Connect as it starts, so Connect's page offers **Connect** for LinkedIn. Saving a change also needs iii's `approval-gate` with receipts (`approval::receipt::consume`, the change listed in [`docs/upstream.md`](https://github.com/JustYannicc/iii-workers/tree/main/docs/upstream.md) as "a receipt for a person's allow, spent once"); with stock `approval-gate`, or none, every save is refused and only the preview works (see [Saving needs the person's approval](#saving-needs-the-persons-approval)).
 
 ## Quickstart
 
-With `LINKEDIN_ALLOW_ENGINE_ADDRESS=1` in the worker's environment:
+With a LinkedIn account signed in:
 
 ```sh
 iii call linkedin::profile::get
@@ -38,15 +38,9 @@ Every function takes `account`, the name the LinkedIn account was signed in unde
 
 ## Configuration
 
-The worker's environment, set by whoever runs the engine. Neither is a setting: any caller of `configuration::set` could change a setting, and where LinkedIn sees the member is the machine operator's choice.
+Sign in on the Connections page. LinkedIn uses the browser and network route of `web-sessions`. By default the browser uses the engine's address.
 
-| Variable | What it does |
-| --- | --- |
-| `LINKEDIN_EGRESS_ROUTE` | The egress route of iii's `tailscale` worker every LinkedIn page must leave by, such as `home`: a name of lowercase letters, digits and hyphens, as `tailscale` takes it. Every run requires it (see [Where LinkedIn sees the person from](#where-linkedin-sees-the-person-from)). A value that is not a route's name is `ExitNodeRequired` |
-| `LINKEDIN_ALLOW_ENGINE_ADDRESS` | `1` lets LinkedIn traffic leave from the engine's own address when no route is named. Anything else, or unset, does not |
-| `LINKEDIN_SITE_ORIGIN` | For a proof against a stand-in only: a loopback origin (`http://127.0.0.1:<port>` or `http://localhost:<port>`) takes the place of `https://www.linkedin.com` in the site web-sessions drives, which web-sessions accepts only with `WEB_SESSIONS_ALLOW_LOOPBACK=1`. Any other value is ignored, with a warning when the worker starts |
-
-With no route named and no `LINKEDIN_ALLOW_ENGINE_ADDRESS=1`, every function that opens a LinkedIn page fails with `ExitNodeRequired`, naming `LINKEDIN_EGRESS_ROUTE`, and nothing is sent. A save asks for the person's approval before anything else, so a save the person allowed spends that allow and then fails the same way; its preview, which comes first, has already failed with `ExitNodeRequired`, so a person is not normally asked. The functions that open no page (the refusals and the describe functions) answer as always.
+For a local test, `LINKEDIN_SITE_ORIGIN` may point to a loopback site when `web-sessions` allows it. The worker ignores other overrides.
 
 Entry `linkedin` in iii's configuration worker for the rest, changed with `configuration::set` while the worker runs.
 
@@ -55,7 +49,7 @@ Entry `linkedin` in iii's configuration worker for the rest, changed with `confi
 | `pace_ms` | `5000` | The least time between two LinkedIn pages for one account. The worker registers LinkedIn with `web-sessions` at this pace, and again when it changes. `web-sessions` never goes faster than its own `pace_ms`, whatever this says |
 | `save_wait_ms` | `15000` | How long an edit waits for a form to appear, and for LinkedIn to close it after Save, before failing with `PageChanged` |
 
-This worker runs nothing in the background: no polling, no schedule. `web-sessions` does: its keep-alive opens every connected account each `keep_alive_hours` (12 by default) to check it and save its renewed session, which for a LinkedIn account is a LinkedIn page, from the engine's own address, whatever this worker's environment says. An account whose `routes` entry in `web-sessions` names an egress route (`{ "runs_on": "engine", "egress": "<route>" }`) is never opened by the keep-alive; set that entry for the account to keep LinkedIn from seeing it from the engine's address between calls.
+The worker runs no background jobs. `web-sessions` checks connected accounts at its own interval.
 
 ## Functions
 
@@ -96,7 +90,7 @@ Adding a role or a school can tell the person's network about it: LinkedIn's for
 
 ### Saving needs the person's approval
 
-A profile change is published in the person's name for others to see, so every change function is marked `onBehalf: "sends"` and goes through [`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval): its handler starts with `requirePersonApproval`, which spends approval-gate's receipt for the person's allow of exactly this call, with exactly these arguments, in this agent session, before it opens any page, reads its settings or checks the egress. Only refusing an uploaded file to feature, and turning Open to work off, come before it, from the input alone. Its preview, a function of its own, saves nothing and asks for nothing.
+A profile change is published in the person's name for others to see, so every change function is marked `onBehalf: "sends"` and goes through [`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval): its handler starts with `requirePersonApproval`, which spends approval-gate's receipt for the person's allow of exactly this call, with exactly these arguments, in this agent session, before it opens any page or reads its settings. Only refusing an uploaded file to feature, and turning Open to work off, come before it, from the input alone. Its preview, a function of its own, saves nothing and asks for nothing.
 
 `web-sessions` checks only that the form shows what the call's arguments say; it cannot know a person approved anything. None of these is the person's allow, and each is refused with `NeedsPersonApproval`, with nothing saved:
 
@@ -113,7 +107,7 @@ The failure's `reason` says which case it was; an agent treats every reason alik
 
 `MaybeDone { step, committed, cause }` means Save acted and the run failed after it (`committed` is the Save step, `step` the one that failed): the change may be saved. The worker reads the profile back where it can tell (the headline, the About text, a skill added, an entry removed) and answers `status: "saved"` when it shows the change; otherwise `MaybeDone` comes back. Read the profile back and tell the person it may be done; never run the same save again as if nothing happened.
 
-They fail with `NeedsPersonApproval` (above), `MaybeDone` (above), and with `web-sessions`' other failures, unretried: `NeedsPerson { why, fix }` (signed out, LinkedIn's security check, a captcha, a second factor: the person acts, and `fix` says how), `PageChanged` (LinkedIn's page no longer looks as this worker expects: [src/pages.ts](https://github.com/JustYannicc/iii-workers/blob/main/workers/linkedin/src/pages.ts) needs updating), `NotAsAgreed` (the form does not show what the call's arguments say, `expected` and `found` saying how; nothing saved), `NotAllowed`, `TooFast { retry_after_ms }` and `SiteUnavailable`. `ExitNodeRequired { variable }` means the machine names no egress route and does not allow the engine's own address, so nothing was sent: whoever runs the machine sets `LINKEDIN_EGRESS_ROUTE` or `LINKEDIN_ALLOW_ENGINE_ADDRESS=1`. `RouteUnavailable` means the machine names an egress route and the account does not leave by it, so nothing was sent (see [Where LinkedIn sees the person from](#where-linkedin-sees-the-person-from)). `UnexpectedPage` means a page read back in a shape this worker does not know. `NeedsAnotherRoute { route, reason }` says what this worker does not do, the route that does it, and why this worker does not: turning Open to work off, featuring an uploaded file, and every refusing function in [What a person does in LinkedIn's app](#what-a-person-does-in-linkedins-app). `NotPossible { reason }` is for what no route does for an agent; nothing here is.
+They fail with `NeedsPersonApproval` (above), `MaybeDone` (above), and with `web-sessions`' other failures, unretried: `NeedsPerson { why, fix }` (signed out, LinkedIn's security check, a captcha, a second factor: the person acts, and `fix` says how), `PageChanged` (LinkedIn's page no longer looks as this worker expects: [src/pages.ts](https://github.com/JustYannicc/iii-workers/blob/main/workers/linkedin/src/pages.ts) needs updating), `NotAsAgreed` (the form does not show what the call's arguments say, `expected` and `found` saying how; nothing saved), `NotAllowed`, `TooFast { retry_after_ms }` and `SiteUnavailable`. `RouteUnavailable` means web-sessions cannot use the selected route. A save has already used the person's approval. `UnexpectedPage` means a page read back in a shape this worker does not know. `NeedsAnotherRoute { route, reason }` says what this worker does not do, the route that does it, and why this worker does not: turning Open to work off, featuring an uploaded file, and every refusing function in [What a person does in LinkedIn's app](#what-a-person-does-in-linkedins-app). `NotPossible { reason }` is for what no route does for an agent; nothing here is.
 
 ## What a person does in LinkedIn's app
 
@@ -144,15 +138,11 @@ Of the 22 things below, 7 go through LinkedIn's own edit forms, 15 need another 
 | Apply to a job (Easy Apply) |  | `linkedin::jobs::apply`: LinkedIn's own app. An application sends the person's details and CV to an employer, and web-sessions has no step that uploads a file |  |
 | Change their email or password, close the account |  | `linkedin::account::change`: LinkedIn's own settings, by the person. Changing the account's email or password, or closing it, asks for the person's own password, which web-sessions withholds from every worker, and this worker declares no settings page |  |
 
-Each refusing function changes nothing, opens no page and asks no approval, whatever the machine's egress; its wide event says why (`refused`). Those that would reach another person (a message, an invitation, a post, a comment, a reaction, an endorsement, a follow, viewing a member's profile, which shows in their "Who viewed your profile", the photo or banner, and Easy Apply) are declared as the sends they would be: `onBehalf: "sends"` with a describe line and `NeedsPersonApproval` among their failures, `refuses` saying why, served by person-approval's `refusing`, so building one means removing `refuses` and asking for the person's approval. Reading the feed and the job listings stay `readOnly`, and changing the account itself (its email, its password, closing it) is the person's own account, reaching nobody else: `onBehalf: "nobody_else"`, which takes no `refuses`, with a handler that fails the same way.
+Each refusing function changes nothing, opens no page and asks no approval. Its wide event says why (`refused`). Those that would reach another person (a message, an invitation, a post, a comment, a reaction, an endorsement, a follow, viewing a member's profile, which shows in their "Who viewed your profile", the photo or banner, and Easy Apply) are declared as the sends they would be: `onBehalf: "sends"` with a describe line and `NeedsPersonApproval` among their failures, `refuses` saying why, served by person-approval's `refusing`, so building one means removing `refuses` and asking for the person's approval. Reading the feed and the job listings stay `readOnly`, and changing the account itself (its email, its password, closing it) is the person's own account, reaching nobody else: `onBehalf: "nobody_else"`, which takes no `refuses`, with a handler that fails the same way.
 
 ## Where LinkedIn sees the person from
 
-The machine's operator chooses, in the worker's environment; with neither variable set nothing reaches LinkedIn (`ExitNodeRequired`). With `LINKEDIN_ALLOW_ENGINE_ADDRESS=1` and no route, LinkedIn traffic leaves from the engine's own address, `web-sessions`' default. LinkedIn sees that address for every page this worker opens, and for `web-sessions`' keep-alive (see [Configuration](#configuration)), and may treat a new address, or a data centre's, as a reason for its security check.
-
-With `LINKEDIN_EGRESS_ROUTE` set in the worker's environment (a named egress route of iii's `tailscale` worker, as [`asvz`](https://github.com/JustYannicc/iii-workers/tree/main/workers/asvz) takes `ASVZ_EGRESS_ROUTE`), every run this worker asks of `web-sessions`, reads included, carries `require_egress: <route>`: `web-sessions` refuses it with `RouteUnavailable`, before anything is sent, unless the account's `routes` entry in `web-sessions` is exactly `{ "runs_on": "engine", "egress": "<route>" }`. Set that entry too; with it, `web-sessions` holds the sign-in to the route and its keep-alive never opens the account.
-
-web-sessions sends no browser tab through an egress route, so with `LINKEDIN_EGRESS_ROUTE` set every function fails with `RouteUnavailable` and nothing reaches LinkedIn. [`web-sessions`' README](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) says why: the stock `browser` has no proxy per private tab.
+The same `web-sessions` site handles sign-in, session checks, reads, previews and approved changes. LinkedIn may ask for a security check when the address changes.
 
 ## Reading the profile
 
@@ -168,7 +158,7 @@ The worker is built to act as the person would, and only when they ask:
 
 - **One change per call, each allowed by the person.** Every change is previewed first and saved only on the person's allow of exactly that call, used once; its sentence says what changes.
 - **A person's pace.** One LinkedIn page every 5 seconds per account by default (`pace_ms`), never faster than `web-sessions` allows; a call that would go faster fails with `TooFast` instead of queueing.
-- **Nothing in the background of its own.** No polling, no schedule, no keep-alive in this worker. `web-sessions`' keep-alive does open each connected account every `keep_alive_hours`, from the engine's own address unless the account's `routes` entry names an egress route (see [Configuration](#configuration)).
+- **Nothing in the background of its own.** Session checks belong to `web-sessions`.
 - **LinkedIn's own forms, not its private API.** Edits go through the same pages a person uses, so LinkedIn's own checks run on them. No JSON endpoint is declared, so `web-sessions` refuses any.
 - **Its checks stop it.** LinkedIn's security check ("let's do a quick security check") and captcha are declared to `web-sessions` as pages that need the person, so a run stops at once with `NeedsPerson`, and the account waits for its person instead of being retried.
 - **Only the person's own profile.** It reads no other member's profile and sends nothing to anyone: what would (messages, invitations, posts, comments, reactions, endorsements) refuses with `NeedsAnotherRoute`.
@@ -196,7 +186,7 @@ The tests run every function on `testLayer` with `web-sessions` standing in: the
 - each form's hidden CSRF token and the page's CSRF meta tag read `[withheld]` while saves still post the token;
 - Connect signs the account in from the vault, while a login from the linkedin worker is `NotAllowed`, as is a run from a second engine named for another worker, and one that names no worker.
 
-On `testLayer` they also prove that turning Open to work off and featuring an uploaded file refuse with `NeedsAnotherRoute`, opening no page and spending no approval, as does every refusing send, each marked and described; that an add sets the share switch off unless asked and on only when asked, saying which in the sentence and in approval-gate's line; that every refusing function fails with `NeedsAnotherRoute` naming its route and why, and asks nothing of `web-sessions`; that every function that opens a page (every read, preview and change: each served function but the refusals and the describe functions) fails with `ExitNodeRequired`, sending nothing, when no route is named and the engine's address is not allowed (a save the person allowed spends the allow first, since it asks before anything else), carries `require_egress` on every run when a route is named, and carries none when only the engine's address is allowed; that a route name that is not one, or an allow other than `1`, is `ExitNodeRequired`; and that the worker sets `III_DISABLE_TRACE_PAYLOADS` to `1` whatever its environment says.
+On `testLayer` they also prove that turning Open to work off and featuring an uploaded file refuse with `NeedsAnotherRoute`, opening no page and spending no approval, as does every refusing send, each marked and described; that an add sets the share switch off unless asked and on only when asked, saying which in the sentence and in approval-gate's line; that every refusing function fails with `NeedsAnotherRoute` naming its route and why, and asks nothing of `web-sessions`. Every read, preview and approved change leaves routing to `web-sessions`. The tests also check that the worker sets `III_DISABLE_TRACE_PAYLOADS` to `1` whatever its environment says.
 
 No test touches LinkedIn.
 
@@ -209,7 +199,7 @@ pnpm engine --with browser --with cron
 node workers/linkedin/live/stand-in.ts 4731
 # connect, web-sessions and linkedin, each from its folder, with the worker's dev command minus --watch:
 #   web-sessions: WEB_SESSIONS_MANAGERS=connect,linkedin-proof WEB_SESSIONS_ALLOW_LOOPBACK=1
-#   linkedin:     LINKEDIN_SITE_ORIGIN=http://127.0.0.1:4731 LINKEDIN_ALLOW_ENGINE_ADDRESS=1
+#   linkedin:     LINKEDIN_SITE_ORIGIN=http://127.0.0.1:4731
 cd workers/linkedin && LINKEDIN_SITE_ORIGIN=http://127.0.0.1:4731 \
   III_HTTP_URL=<the http worker's address, which pnpm engine prints> \
   III_URL=<.env's III_URL> node live/prove.ts
@@ -233,7 +223,7 @@ The paths and selectors in [src/pages.ts](https://github.com/JustYannicc/iii-wor
 
 The first time a LinkedIn account is connected, check the description against what LinkedIn shows that account:
 
-1. Start `browser`, `connect`, `web-sessions` and `linkedin`, with the operator's choice of egress in `linkedin`'s environment (see [Configuration](#configuration)). `linkedin` registers LinkedIn with `web-sessions`, and its `web_session` service `linkedin` with Connect, as it starts.
+1. Start `browser`, `connect`, `web-sessions` and `linkedin`. `linkedin` registers LinkedIn with `web-sessions`, and its `web_session` service `linkedin` with Connect, as it starts.
 2. Add the account on Connect's page (**Accounts** in iii's console, or `<public_url>/connect`): **Connect** beside LinkedIn, under a name such as `personal`. Connect makes the account and asks `web-sessions` to sign it in; `web-sessions` takes a sign-in only from LinkedIn's own worker or an account manager (Connect), so `iii call` names no worker and is refused. A login from the vault is likely to meet LinkedIn's security check, so the person signs in in the private tab that opens in iii's Browser app, and presses Continue there. `web-sessions::accounts::list` and Connect's Accounts page then say `connected`. The live proof (see [Proof](#the-live-proof)) adds an account the same way against the stand-in.
 
 3. Run discovery (`web-sessions::discover`, then `web-sessions::discoveries::get`, which take the same callers as a sign-in) while the person edits one thing by hand (their headline, set back afterwards), and presses Continue. While they edit, note the addresses the tab shows for the profile, the edit dialog and its Save.

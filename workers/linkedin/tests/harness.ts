@@ -17,7 +17,6 @@ import { CONTRACT, register, run } from "web-sessions/contracts";
 import type { Field, Step } from "web-sessions/site";
 
 import manifest from "../package.json" with { type: "json" };
-import { EgressRoute } from "../src/egress.ts";
 import { functions } from "../src/functions.ts";
 import { Vanities } from "../src/profile.ts";
 import { settings } from "../src/settings.ts";
@@ -152,10 +151,6 @@ export const harness = (
     readonly save_wait_ms?: number;
     /** Which worker the test's calls come from: the agent harness unless it says otherwise. */
     readonly caller?: string;
-    /** The egress route the machine names, as LINKEDIN_EGRESS_ROUTE would; none by default. */
-    readonly egress?: string;
-    /** Whether runs may leave from the engine's own address, as LINKEDIN_ALLOW_ENGINE_ADDRESS=1 says; yes by default. */
-    readonly engineAddress?: boolean;
   } = {}
 ) => {
   const gate = new GateStandIn();
@@ -190,11 +185,7 @@ export const harness = (
             pace_ms: options.pace_ms ?? 5000,
             save_wait_ms: options.save_wait_ms ?? 15_000,
           }),
-          Vanities.layer,
-          Layer.succeed(EgressRoute, {
-            engineAddress: options.engineAddress ?? true,
-            route: options.egress ?? "",
-          })
+          Vanities.layer
         )
       ),
       Layer.provideMerge(

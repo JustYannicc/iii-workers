@@ -4,7 +4,6 @@ import { Effect, Layer } from "effect";
 import { layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { egressRouteFromEnvironment } from "./egress.ts";
 import { functions } from "./functions.ts";
 import { Vanities } from "./profile.ts";
 import { web } from "./service.ts";
@@ -21,7 +20,7 @@ const worker = layer({
 
 // The functions; LinkedIn's description for web-sessions, registered when the worker starts and
 // again when its pace setting changes; and its service for Connect, where a person adds the
-// account. Every run is held to the machine's egress route when its environment names one.
+// account.
 runMain(
   Layer.mergeAll(
     functions,
@@ -35,9 +34,7 @@ runMain(
           )
     )
   ).pipe(
-    Layer.provide(
-      Layer.mergeAll(settings.layer, Vanities.layer, egressRouteFromEnvironment)
-    ),
+    Layer.provide(Layer.mergeAll(settings.layer, Vanities.layer)),
     Layer.provide(worker)
   )
 );
