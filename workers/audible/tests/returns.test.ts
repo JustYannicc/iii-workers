@@ -19,8 +19,8 @@ import {
   NotAsAgreed,
   PageChanged,
   previewReturn,
+  NeedsPerson,
   returnBook,
-  UnknownSite,
 } from "../src/contracts.ts";
 import {
   describeReturnLive,
@@ -29,14 +29,13 @@ import {
   returnBookLive,
 } from "../src/returns.ts";
 import { settings } from "../src/settings.ts";
-import { websiteOf } from "../src/web.ts";
+import { WEBSITES, website } from "../src/web.ts";
 import {
   defaults,
   fromSession,
   gate,
   product,
   refusedForApproval,
-  standIn,
 } from "./fixtures.ts";
 
 const ASIN = "B0EXAMPLE1";
@@ -58,6 +57,9 @@ interface Audible {
   /** Whether the book is in the library, as Audible's API answers. */
   owned: boolean;
   readonly returned: string[];
+  /** The website each confirmed return and each credits read went to. */
+  readonly returnedOn: string[];
+  readonly creditsOn: string[];
 }
 
 const audible = (): Audible => ({
@@ -68,8 +70,14 @@ const audible = (): Audible => ({
   paid: "1 Credit",
   removes: true,
   returned: [],
+  returnedOn: [],
+  creditsOn: [],
   title: "The Quiet Harbour",
 });
+
+const US = WEBSITES.us.audible;
+const DE = WEBSITES.de.audible;
+const UK = WEBSITES.uk.audible;
 
 const signedIn = '<a href="/signout">Sign out</a>';
 
@@ -84,10 +92,12 @@ const confirmationOf = (page: Audible) => {
   return `${signedIn}<p class="return-confirmation">${words}</p>`;
 };
 
-/** Audible's pages as the steps in src/web.ts read them. */
-const pagesOf = (page: Audible) => ({
-  "/account/credits": () =>
-    `${signedIn}<p>You have <span class="credits-balance">${page.balance}</span>.</p>`,
+/** One website's pages as the steps in src/web.ts read them. */
+const websitePages = (page: Audible) => ({
+  "/account/credits": (sent: SiteRequest) => {
+    page.creditsOn.push(sent.origin);
+    return `${signedIn}<p>You have <span class="credits-balance">${page.balance}</span>.</p>`;
+  },
   "/account/overview": signedIn,
   "/account/purchase-history": () =>
     `${signedIn}<div class="purchase-history-row" data-asin="${ASIN}">
@@ -99,6 +109,7 @@ const pagesOf = (page: Audible) => ({
       </form></div>`,
   "POST /account/return": (sent: SiteRequest) => {
     page.returned.push(sent.form.reason ?? "");
+    page.returnedOn.push(sent.origin);
     page.owned = !page.removes;
     return confirmationOf(page);
   },
@@ -112,6 +123,23 @@ const pagesOf = (page: Audible) => ({
       <button id="confirm-return">Confirm return</button>
     </form>`,
 });
+
+/**
+ * The US website's pages by path, and the German and British ones by address, the same pages: a
+ * call on another website lands there.
+ */
+const pagesOf = (page: Audible) => {
+  const pages: Record<string, string | ((sent: SiteRequest) => string)> = {};
+  for (const [key, answer] of Object.entries(websitePages(page))) {
+    pages[key] = answer;
+    for (const origin of [DE, UK]) {
+      const [method, path] = key.includes(" ") ? key.split(" ") : ["", key];
+      pages[method === "" ? `${origin}${path}` : `${method} ${origin}${path}`] =
+        answer;
+    }
+  }
+  return pages;
+};
 
 /** Connect standing in: the account, and Audible's library for it. */
 const connectFor = (page: Audible) =>
@@ -147,9 +175,9 @@ const connectFor = (page: Audible) =>
  * test's calls come as the agent harness releasing a held call (`asAgent`); what the worker's
  * functions call in turn comes from the worker, the site's owner.
  */
-const engine = async (page: Audible) =>
-  await withWebSessions(Effect.runSync(websiteOf("us")), pagesOf(page), {
-    accounts: [ACCOUNT],
+const engine = async (page: Audible, signedInOn: readonly string[] = [US]) => {
+  const h = await withWebSessions(website, pagesOf(page), {
+    accounts: [],
     functions: Layer.mergeAll(
       serve(
         previewReturnLive,
@@ -163,6 +191,9 @@ const engine = async (page: Audible) =>
     ).pipe(Layer.provide(settings.of(defaults))),
     worker: "audible",
   });
+  await h.connect(ACCOUNT, { origins: signedInOn });
+  return h;
+};
 
 /** How the test calls: as the agent harness releasing a held call. */
 const asAgent = { caller: "harness" };
@@ -353,15 +384,101 @@ test("what the person reads names the title and ASIN, the account, what leaves a
   assert.ok(result._tag === "Success");
   assert.equal(
     result.success.summary,
-    'Return "The Quiet Harbour" (B0EXAMPLE1) to Audible from account personal: it leaves the library, and 1 Credit comes back (paid: 1 Credit; reason: Accidental purchase)'
+    'Return "The Quiet Harbour" (B0EXAMPLE1) to Audible (us) from account personal: it leaves the library, and 1 Credit comes back (paid: 1 Credit; reason: Accidental purchase)'
   );
   await h.close();
 });
 
-test("a marketplace not served on the web is UnknownSite, and nothing runs", async () => {
-  const { run, sent } = standIn({ body: {}, status: 200 });
-  const result = await run(call(getCredits, { marketplace: "fr" }));
-  assert.ok(result._tag === "Failure" && result.failure instanceof UnknownSite);
-  assert.equal(result.failure.site, "audible (fr)");
-  assert.equal(sent.length, 0);
+test("credits in uk are read on the British website", async () => {
+  const page = audible();
+  const h = await engine(page, [US, UK]);
+  const result = await h.run(call(getCredits, { marketplace: "uk" }), asAgent);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, { credits: 3, marketplace: "uk" });
+  assert.deepEqual(page.creditsOn, [UK]);
+  await h.close();
+});
+
+test("a return in de is previewed, approved and confirmed on the German website", async () => {
+  gate.clear();
+  const page = audible();
+  const h = await engine(page, [US, DE]);
+  const shown = await h.run(
+    call(previewReturn, {
+      asin: ASIN,
+      marketplace: "de",
+      reason: "accidental",
+    }),
+    asAgent
+  );
+  assert.ok(shown._tag === "Success", JSON.stringify(shown));
+  assert.equal(shown.success.marketplace, "de");
+  gate.allow(returnBook, shown.success, "s_1");
+  const done = await h.run(
+    call(returnBook, shown.success, fromSession),
+    asAgent
+  );
+  assert.ok(done._tag === "Success", JSON.stringify(done));
+  assert.deepEqual(page.returnedOn, [DE]);
+  const onDe = h.seen.filter((sent) => sent.origin === DE).length;
+  const onUs = h.seen.filter((sent) => sent.origin === US).length;
+  assert.ok(onDe > 0);
+  assert.equal(onUs, 0);
+  await h.close();
+});
+
+test("a website the account never signed in to is NeedsPerson never_signed_in, with nothing opened", async () => {
+  gate.clear();
+  const page = audible();
+  const h = await engine(page);
+  const credits = await h.run(call(getCredits, { marketplace: "de" }), asAgent);
+  assert.ok(
+    credits._tag === "Failure" && credits.failure instanceof NeedsPerson,
+    JSON.stringify(credits)
+  );
+  assert.equal(credits.failure.why, "never_signed_in");
+  assert.match(credits.failure.fix, /www\.audible\.de/u);
+  const preview = await h.run(
+    call(previewReturn, {
+      asin: ASIN,
+      marketplace: "de",
+      reason: "accidental",
+    }),
+    asAgent
+  );
+  assert.ok(
+    preview._tag === "Failure" && preview.failure instanceof NeedsPerson
+  );
+  assert.equal(preview.failure.why, "never_signed_in");
+  assert.equal(h.seen.length, 0, "no page was asked for");
+  assert.deepEqual(page.returned, []);
+  await h.close();
+});
+
+test("an approval of a return in de does not return it in us", async () => {
+  gate.clear();
+  const page = audible();
+  const h = await engine(page, [US, DE]);
+  const shown = await h.run(
+    call(previewReturn, {
+      asin: ASIN,
+      marketplace: "de",
+      reason: "accidental",
+    }),
+    asAgent
+  );
+  assert.ok(shown._tag === "Success", JSON.stringify(shown));
+  gate.allow(returnBook, shown.success, "s_1");
+  const asked = h.seen.length;
+  const inUs = await h.run(
+    call(returnBook, { ...shown.success, marketplace: "us" }, fromSession),
+    asAgent
+  );
+  assert.ok(
+    refusedForApproval(inUs, "arguments_changed"),
+    JSON.stringify(inUs)
+  );
+  assert.equal(h.seen.length, asked, "no page was asked for");
+  assert.deepEqual(page.returned, []);
+  await h.close();
 });

@@ -152,12 +152,12 @@ const Web = Schema.Union([Failure, WebFailure]);
 /** The marketplace whose website a call goes to: the one the worker serves on the web. */
 const onTheWeb = optional(
   Marketplace,
-  "The marketplace the title or balance is in; the one the worker serves on the web unless given, and any other fails with UnknownSite."
+  "The marketplace the title or balance is in, us unless given: its website is where the call goes, and the account must be signed in to that marketplace's website (NeedsPerson, never_signed_in, otherwise)."
 );
 
 export const previewReturn = defineFunction({
   description:
-    "Reads what returning a book would give back, from Audible's website as the account, for the reason given: the title and what was paid from the purchase history, and the refund the return form shows. Opens the form and chooses the reason, which nobody else sees, and stops before the confirm click: nothing is returned. Then call audible::book::return with exactly these. Fails with NeedsPerson when the account's web session needs its person (show its fix), PageChanged when the purchase is not on the page or Audible's page changed, UnknownSite when the store is not served on the web.",
+    "Reads what returning a book would give back, from Audible's website as the account, for the reason given: the title and what was paid from the purchase history, and the refund the return form shows. Opens the form and chooses the reason, which nobody else sees, and stops before the confirm click: nothing is returned. Then call audible::book::return with exactly these. Goes to the website of the marketplace given, us unless given. Fails with NeedsPerson when the account's web session needs its person, or was never signed in to that marketplace's website (why never_signed_in; show its fix), PageChanged when the purchase is not on the page or Audible's page changed.",
   error: Web,
   id: "audible::returns::preview",
   input: Schema.Struct({
@@ -210,7 +210,7 @@ export const describeReturn = describeContract(returnBook);
 
 export const getCredits = defineFunction({
   description:
-    "Reads how many credits the person has to spend now, from Audible's website as the account (Audible's app API has no balance). Fails with NeedsPerson when the account's web session needs its person (show its fix), UnknownSite when the store is not served on the web.",
+    "Reads how many credits the person has to spend now, from Audible's website as the account (Audible's app API has no balance). Goes to the website of the marketplace given, us unless given. Fails with NeedsPerson when the account's web session needs its person, or was never signed in to that marketplace's website (why never_signed_in; show its fix).",
   error: Web,
   id: "audible::credits::get",
   input: Schema.Struct({ account, marketplace: onTheWeb }),
