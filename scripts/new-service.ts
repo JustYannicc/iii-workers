@@ -51,8 +51,9 @@ check as it is. It still points at a placeholder API. To make it ${name}, change
                           own things or its own state, costs nothing and reaches nobody else)
   src/functions.ts        their handlers, one connect request each
   ui/                     its page in iii's console: ui/src/state.ts (atoms over the contracts),
-                          ui/src/page.tsx (iii's components); with no page, delete ui/, the
-                          consolePage line in src/index.ts and the ui-content permission
+                          ui/src/page.tsx (Dashboard Blocks from console-blocks, in iii's
+                          frame); with no page, delete ui/, the consolePage line in
+                          src/index.ts and the ui-content permission
   tests/                  the handlers against a stand-in for connect
   iii.worker.yaml         description and tags (the description also in src/index.ts)
   README.md, skills/SKILL.md, iii-permissions.yaml

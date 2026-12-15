@@ -1,0 +1,26 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "module": "Preserve",
+    "moduleResolution": "Bundler",
+    // What shadcn's and Dashboard Blocks' code is written for, and nobody edits it here.
+    "exactOptionalPropertyTypes": false,
+    "noImplicitReturns": false,
+    "noUncheckedIndexedAccess": false,
+    // Where shadcn's CLI writes (components.json's aliases) and how the generated files import
+    // each other; the CLI reads these paths, and esbuild and every page follow package.json's
+    // exports to the same files.
+    "paths": {
+      "console-blocks/*": ["./src/*"]
+    },
+    // `pnpm types` writes the declarations pages read; `pnpm typecheck` only checks.
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "declarationDir": "types",
+    "rootDir": "src"
+  },
+  "include": ["src/generated", "src/utils.ts"]
+}

@@ -252,7 +252,7 @@ export const area: Area = {
       capability:
         "A worker's page in iii's console: `Atom`, `AtomRegistry` and `AsyncResult` with `@effect/atom-react`",
       onIii:
-        "The page runs in the console tab, drawn with iii's own components. Its reads and actions are atoms that call the worker's functions through the worker's own contracts, typed failures included, through the tab's engine client.",
+        "The page runs in the console tab, in iii's own frame, drawn with Dashboard Blocks from console-blocks. Its reads and actions are atoms that call the worker's functions through the worker's own contracts, typed failures included, through the tab's engine client.",
       backedBy: "the console's page host and its engine client (`host.iii`)",
       adapter:
         "`iii-effect-ui` (`query`, `action`, `ConsolePage`, `consoleWorker`)",

@@ -1,0 +1,4 @@
+/* The fixture page's own rule, after the kit's sheet. */
+[data-iii-ui="fixture"] .fixture-own {
+  color: var(--color-ink);
+}

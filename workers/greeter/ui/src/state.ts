@@ -22,5 +22,8 @@ export const preview = query(greet, (get) => ({ name: get(settledName) }), [
   configChangeId("greeter"),
 ]);
 
+/** Whether the welcome sheet is open: the sheet's `open` and `onOpenChange`, through useAtom. */
+export const welcoming = Atom.make(false);
+
 /** greeter::welcome, called when the person asks. */
 export const welcomeName = action(welcome);

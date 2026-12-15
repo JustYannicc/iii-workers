@@ -165,6 +165,11 @@ export const addedDisables = (diff: string): string[] => {
   return problems;
 };
 
+// What the shadcn CLI writes from the free Dashboard Blocks, which a test holds byte for byte to
+// its output (packages/console-blocks/regenerate/tests/generated.test.ts): its disables are its
+// authors', given with their reasons, so the diff leaves it out.
+const VENDORED = ["packages/console-blocks/src/generated/"];
+
 /** Everything the change from `base` to `head` does to bless a finding. */
 export const blessings = (
   base: { readonly counts: string; readonly config: string },
@@ -240,6 +245,7 @@ export const blessingsSince = (
             "*.tsx",
             "*.mjs",
             "*.js",
+            ...VENDORED.map((folder) => `:(top,exclude)${folder}`),
           ],
           { cwd: root, encoding: "utf-8", maxBuffer: 256 * 1024 * 1024 }
         ).stdout

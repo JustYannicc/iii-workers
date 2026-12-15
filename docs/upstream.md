@@ -739,6 +739,12 @@ Status: **issue** to iii-hq/workers (`packages/console-ui`, `SecretKeyField`).
 
 `SecretKeyField` keeps a typed or pasted value in the secrets worker, with only `secret://NAME` reaching the page. A secret that is a file (a PKCS#12 certificate, a key file) has no such field, so connect's page reads the file in the browser and hands its bytes, base64, to `connect::inputs::set`, which writes the secret for connect alone (`workers/connect/README.md`, "A person's secret in a request"): the one place a person's value crosses a function's input. A file mode on the field (`accept`, a size cap, the bytes written base64 under the name given) would keep it out of every function's input, as a typed value is.
 
+### `console-ui`: an escaped comma in a page's sheet
+
+Status: **pr** to iii-hq/workers (`packages/console-ui`, `build-worker-ui.mjs`).
+
+`assertScoped` splits a selector list at every comma outside parentheses, an escaped one in a class name too: Tailwind writes `[&>[role=checkbox],[role=radio]]:mt-px` as `.…\[role\=checkbox\]\,\[role\=radio\]…`, and the check refuses the half after the comma as an unscoped selector, though the rule is scoped. `splitSelectors` should keep the character after a backslash. `console-blocks` writes those commas as their hex escape (`\2c `) once esbuild has bundled the sheet, before the check reads it (`packages/console-blocks/src/scope.ts`, `commasEscaped`).
+
 ### `ade`: scope a page's calls to its own worker
 
 Status: **issue** to iii-hq/workers (`ade`).

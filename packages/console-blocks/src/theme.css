@@ -1,0 +1,128 @@
+/* What Tailwind compiles for a page built on the kit (build.ts), before every selector is put
+   under the page's [data-iii-ui="<worker>"], `:root` included.
+
+   No preflight: the console resets the document already. Tailwind's theme is a reference whose
+   values are written into each utility (`inline reference`), so no theme variable is declared and
+   nothing here shadows the console's own --radius-*, --font-* or --text-*. */
+@import "tailwindcss/theme.css" theme(inline reference);
+@import "tailwindcss/utilities.css";
+@import "tw-animate-css";
+
+/* Nothing else is changed from Tailwind's own theme, whose spacing and type scale iii's console,
+   Tailwind 4 too, uses as well: a block's `p-4` or `text-sm` is the console's. */
+
+/* The console's dark theme: `.dark` or `[data-theme=dark]` on an ancestor, as its own sheet has it. */
+@custom-variant dark (&:where(.dark, .dark *, [data-theme=dark], [data-theme=dark] *));
+
+/* shadcn's utility names, drawn from shadcn's variables below, and the console's radius and type. */
+@theme inline reference {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-xs: var(--radius-xs);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  /* The console's elevations: its raised and floating are its own shadow-md and shadow-lg. */
+  --shadow-md: var(--shadow-raised);
+  --shadow-lg: var(--shadow-floating);
+}
+
+/* shadcn's variables, each one of the console's public tokens (@iii-dev/console-ui's
+   token-names.mjs), so light and dark follow the console's theme. The console defines its tokens
+   from shadcn's own names; this is the same mapping read the other way. */
+:root {
+  --background: var(--color-bg);
+  --foreground: var(--color-ink);
+  --card: var(--color-paper-2);
+  --card-foreground: var(--color-ink);
+  --popover: var(--color-popover-surface);
+  --popover-foreground: var(--color-ink);
+  --primary: var(--color-accent);
+  --primary-foreground: var(--color-accent-fg);
+  --secondary: var(--color-surface-active);
+  --secondary-foreground: var(--color-ink);
+  --muted: var(--color-surface);
+  --muted-foreground: var(--color-muted-foreground);
+  --accent: var(--color-surface-hover);
+  --accent-foreground: var(--color-ink);
+  --destructive: var(--color-alert);
+  --border: var(--color-card-edge);
+  --input: var(--color-control-edge);
+  --ring: var(--color-ring);
+  --radius: var(--radius-lg);
+  /* Charts: the console has no chart tokens, so its glyph colours, which differ per theme. */
+  --chart-1: var(--color-glyph-blue);
+  --chart-2: var(--color-glyph-teal);
+  --chart-3: var(--color-glyph-amber);
+  --chart-4: var(--color-glyph-purple);
+  --chart-5: var(--color-glyph-rose);
+  --sidebar: var(--color-sidebar);
+  --sidebar-foreground: var(--color-ink);
+  --sidebar-primary: var(--color-accent);
+  --sidebar-primary-foreground: var(--color-accent-fg);
+  --sidebar-accent: var(--color-surface-hover);
+  --sidebar-accent-foreground: var(--color-ink);
+  --sidebar-border: var(--color-card-edge);
+  --sidebar-ring: var(--color-ring);
+
+  /* Tailwind's spacing unit, which tw-animate-css's slide-ins name themselves. */
+  --spacing: 0.25rem;
+
+  /* Theme variables the blocks name themselves in arbitrary values (`var(--color-card)`), which
+     an inline theme does not declare. Only names that are none of the console's tokens, so
+     nothing of the console's changes inside the page; tests/theme.test.ts keeps the list whole. */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  /* Tailwind's own orange-500, the blocks' fixed colour for a warning. */
+  --color-orange-500: oklch(70.5% 0.213 47.604);
+}
+
+/* shadcn's base: a border or outline with no colour of its own takes the theme's. In the base
+   layer, under every utility, the console's own included. */
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+    outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+}

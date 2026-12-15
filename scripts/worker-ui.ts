@@ -1,7 +1,7 @@
 // The rules for a worker's interfaces: what a page in iii's console, a view or an app needs from
 // the worker it belongs to. A page calls its worker's functions with the worker's own contracts,
 // so the contracts must reach a browser: no Node on the way there.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 import { build } from "esbuild";
@@ -147,6 +147,99 @@ export const foreignIds = (text: string, worker: string) =>
     ),
   ].toSorted();
 
+const KIT_BUILD = /\bbuildConsoleBlocksPage\s*\(/u;
+const PLAIN_BUILD = /\bbuildWorkerUi\s*\(/u;
+// A static, side-effect or dynamic import of the kit.
+const KIT_IMPORT = /(?:from\s+|import\s*\(?\s*)["']console-blocks\//u;
+const KIT_ROOT =
+  /from\s+["']console-blocks\/react["'][\s\S]*<Blocks\b|<Blocks\b[\s\S]*from\s+["']console-blocks\/react["']/u;
+// `strict: true` within the `lint` object (one level of objects inside it, such as `allow`).
+const STRICT_LINT = /\blint:\s*\{(?:[^{}]|\{[^{}]*\})*?\bstrict:\s*true\b/u;
+// Read as words, so a shorthand property (`{ disable }`, `{ strictTokens }`) counts as written.
+const LOOSE_LINT = /\blint\s*:\s*false\b|\bdisable\b/u;
+// iii's options that let a global selector, a foreign keyframe or an unknown token through:
+// either of the first two at all, and strictTokens unless it is written `true`.
+const LOOSE_CHECKS =
+  /\b(?:allowUnscopedSelectors|keyframePrefixes)\b|\bstrictTokens\b(?!\s*:\s*true\b)/u;
+// Comments out of a script before it is read, so a rule quoted in one counts for nothing.
+// A string is read whole first, so `//` inside one (a URL, a define) is no comment.
+const COMMENTS =
+  /(?<string>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/[^\n]*/gu;
+
+/** `text` with its comments left out and its strings kept whole. */
+const uncommented = (text: string) =>
+  text.replaceAll(
+    COMMENTS,
+    (_whole: string, string: string | undefined) => string ?? ""
+  );
+
+/**
+ * Read from the text, not followed through the page: `<Blocks>` in one file counts for the page.
+ * How a page builds: one that draws with console-blocks (any of its files imports the kit)
+ * builds with the kit's buildConsoleBlocksPage alone, which compiles the kit's sheet for it and
+ * holds iii's checks, and renders its blocks inside the kit's <Blocks>, the only place the kit's
+ * rules reach; one on iii's buildWorkerUi lints with `strict: true`, nothing turned off, and loosens none of iii's checks of its sheet. `buildScript` is ui/build.mjs, `sources` the page's own files.
+ */
+export const pageBuildProblems = (
+  buildScript: string,
+  sources: readonly string[]
+) => {
+  const script = uncommented(buildScript);
+  const code = sources.map(uncommented);
+  const drawsBlocks = code.some((source) => KIT_IMPORT.test(source));
+  const noRoot =
+    drawsBlocks && !code.some((source) => KIT_ROOT.test(source))
+      ? [
+          'its page draws with console-blocks but renders no <Blocks>, so the kit\'s rules reach none of its blocks. Fix: draw the blocks inside <Blocks> from "console-blocks/react", as workers/greeter/ui/src/page.tsx does',
+        ]
+      : [];
+  if (KIT_BUILD.test(script) && !PLAIN_BUILD.test(script)) {
+    return drawsBlocks
+      ? noRoot
+      : [
+          "ui/build.mjs builds on console-blocks, which lets Tailwind class names through iii's lint, but the page draws no block. Fix: buildWorkerUi({ lint: { strict: true }, root, scope }) for a page of iii's own components",
+        ];
+  }
+  if (drawsBlocks) {
+    return [
+      ...noRoot,
+      'its page draws with console-blocks, but ui/build.mjs does not build with it alone, so the blocks would have no sheet or iii\'s checks could be loosened. Fix: import { buildConsoleBlocksPage } from "console-blocks/build" and call only it, as workers/greeter/ui/build.mjs does',
+    ];
+  }
+  if (!PLAIN_BUILD.test(script)) {
+    return [
+      "ui/build.mjs calls neither buildWorkerUi nor buildConsoleBlocksPage, so none of iii's checks run on its page. Fix: buildWorkerUi({ lint: { strict: true }, root, scope }), or buildConsoleBlocksPage({ root, scope }) for a page on console-blocks",
+    ];
+  }
+  return [
+    ...(STRICT_LINT.test(script) && !LOOSE_LINT.test(script)
+      ? []
+      : [
+          "ui/build.mjs lints its page with less than `lint: { strict: true }`: iii's design rules hold for every page. Fix: buildWorkerUi({ lint: { strict: true }, root, scope }), or build on console-blocks with buildConsoleBlocksPage",
+        ]),
+    ...(LOOSE_CHECKS.test(script)
+      ? [
+          "ui/build.mjs loosens iii's checks of its sheet (allowUnscopedSelectors, keyframePrefixes or strictTokens: false), so a rule could reach past the page or name a token the console lacks. Fix: drop the option and scope the rule under the page's [data-iii-ui], as iii's checks ask",
+        ]
+      : []),
+  ];
+};
+
+/** The page's own files under ui/: what its build lints, without its build output. */
+const pageSources = (ui: string): string[] =>
+  readdirSync(ui, { recursive: true, withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        /\.(?:tsx?|css)$/u.test(entry.name) &&
+        !/(?:^|[\\/])(?:dist|node_modules)(?:[\\/]|$)/u.test(
+          path.relative(ui, entry.parentPath)
+        )
+    )
+    .map((entry) =>
+      readFileSync(path.join(entry.parentPath, entry.name), "utf-8")
+    );
+
 /** The problems of a worker's interfaces; a worker without ui/ has only the import rule. */
 export const uiProblems = async (dir: string) => {
   const imports = pendingFiles(tsFiles(path.join(dir, "src"))).map(
@@ -163,12 +256,20 @@ export const uiProblems = async (dir: string) => {
     ? await pageBundle(path.join(dir, "ui/page.tsx"))
     : { barrels: [], text: "" };
   const worker = path.basename(dir);
+  const buildFile = path.join(dir, "ui/build.mjs");
+  const builds = existsSync(buildFile)
+    ? pageBuildProblems(
+        readFileSync(buildFile, "utf-8"),
+        pageSources(path.join(dir, "ui"))
+      )
+    : [];
   // A stock layer's slot this worker serves (SLOTS) is its own function, under the layer's id.
   const foreign = foreignIds(text, worker).filter(
     (id) => SLOTS.get(id) !== worker
   );
   return [
     ...imports,
+    ...builds,
     ...(foreign.length === 0
       ? []
       : [

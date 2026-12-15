@@ -1,0 +1,4 @@
+/* A sheet the page's sheet imports. */
+[data-iii-ui="imports"] .imports-more {
+  color: var(--color-muted-foreground);
+}

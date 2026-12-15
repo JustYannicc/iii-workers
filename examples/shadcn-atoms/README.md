@@ -2,7 +2,7 @@
 
 Proof that shadcn's components work with Effect atoms as shadcn ships them, with no adapter per component, and an example of a shadcn registry item of our own, `async-result`. Private: nothing here is published to npm or meant to be installed from.
 
-It is for pages outside iii's console and for apps of one's own. A page in iii's console draws with iii's console kit (`@iii-dev/console-ui`, no Tailwind) and reads its worker through `query` and `action`, as [`iii-effect-ui`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-ui) says; the same atoms drive shadcn's components here.
+It is for pages outside iii's console and for apps of one's own. A page in iii's console draws with the same shadcn components, and Dashboard Blocks, through [`console-blocks`](https://github.com/JustYannicc/iii-workers/tree/main/packages/console-blocks), which builds them scoped to the page, and reads its worker through `query` and `action`, as [`iii-effect-ui`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-ui) says; the same atoms drive shadcn's components here.
 
 ## What is here
 

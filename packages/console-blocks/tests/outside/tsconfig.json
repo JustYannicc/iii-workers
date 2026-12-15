@@ -1,0 +1,13 @@
+{
+  // A page outside this repository's workers, as one adopting the kit has it: shadcn's `ui` and
+  // `utils` aliases, which blocks from any registry import, point at the kit's.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/components/ui/*": ["../../src/generated/ui/*"],
+      "@/lib/utils": ["../../src/utils.ts"]
+    }
+  },
+  "include": ["."],
+  "exclude": []
+}
