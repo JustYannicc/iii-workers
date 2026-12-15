@@ -4,7 +4,7 @@
 
 import { PROCESS_RULES } from "./public-process.ts";
 import { matches } from "./public-rule.ts";
-import type { Rule } from "./public-rule.ts";
+import type { Exception, Rule } from "./public-rule.ts";
 
 // The last label of a host a public document may name, besides any two-letter country code
 // (`.de`, `.rs`, `.co.uk`).
@@ -237,22 +237,54 @@ const decoded = (line: string): string => {
   }
 };
 
+// What stands in for a word a file may hold once a rule has found it, so the rule reads on past it:
+// no rule finds anything in it, nor across it.
+const HIDDEN = "\u0000";
+
+/**
+ * What `rule` finds in `form` that is not a word `allowed` lets pass. A word passes only as the
+ * whole finding: it is hidden where it stands and the rule reads the line again, so a later finding
+ * of the same rule on that line is still caught.
+ */
+const findingOf = (
+  rule: Rule,
+  form: string,
+  allowed: (exception: Exception) => boolean
+): string | undefined => {
+  let rest = form;
+  for (let left = form.length + 1; left > 0; left -= 1) {
+    const word = rule.test(rest);
+    if (word === undefined || !allowed({ why: rule.why, word })) {
+      return word;
+    }
+    rest = rest.replace(word, HIDDEN.repeat(word.length));
+  }
+  return undefined;
+};
+
 /**
  * Why `line` looks private, each reason with the words that matched, or nothing. A URL-encoded
  * line is read decoded too. `text` is a line of a commit message or a pull request's title or
- * description, where a few more rules apply.
+ * description, where a few more rules apply. `allowed` lets a rule's whole finding pass (a file's
+ * listed exceptions); nothing passes by default.
  */
 export const problems = (
   line: string,
   extra: readonly Rule[] = [],
-  { text = false }: { readonly text?: boolean } = {}
+  {
+    text = false,
+    allowed = () => false,
+  }: {
+    readonly text?: boolean;
+    readonly allowed?: (exception: Exception) => boolean;
+  } = {}
 ): string[] => {
   const forms = [...new Set([line, decoded(line)])];
   return [...RULES, ...extra]
     .filter((rule) => text || rule.textOnly !== true)
     .flatMap((rule) => {
       const found = forms
-        .map((form) => rule.test(form))
+        .map((form) => findingOf(rule, form, allowed))
         .find((words) => words !== undefined);
       return found === undefined ? [] : [`${rule.why}: "${found}"`];
     });
@@ -278,27 +310,39 @@ export interface Source {
   /** A commit message or a pull request's title and description, not a file. */
   readonly text: boolean;
   /**
-   * Words third-party code held to its source holds on its own, which trip a rule (public-files.ts,
-   * `ownWords`): taken out of each line before any rule reads the rest of it.
+   * Words of third-party code held to its source that a rule finds and that may stay
+   * (public-files.ts, `exceptions`): each passes only as that rule's whole finding.
    */
-  readonly own?: readonly string[];
+  readonly exceptions?: readonly Exception[];
 }
 
 /**
  * The lines of `source` that look private, as `name:line: (reasons) text`. A marker allows a line
  * of a file only; a title, a description or a commit message is reworded instead. The
  * attribution lines and the lines `isAllowed` names pass. A deny rule's exemptions leave a file
- * (named from the checkout root) alone, never a text. A file's `own` words are taken out of each
- * line first, and every rule reads what is left.
+ * (named from the checkout root) alone, never a text. A file's `exceptions` pass only as a rule's
+ * whole finding, and the rule reads on past them; `used` hears each one that did.
  */
 export const flaggedLines = (
-  { name, lines, own = [], text }: Source,
+  { name, lines, exceptions = [], text }: Source,
   extra: readonly Rule[] = [],
-  isAllowed: (name: string, line: string) => boolean = () => false
+  isAllowed: (name: string, line: string) => boolean = () => false,
+  used: (exception: Exception) => void = () => {
+    // Nobody is listening.
+  }
 ): string[] => {
   const rules = text
     ? extra
     : extra.filter((rule) => rule.exempts?.(name) !== true);
+  const allowed = (found: Exception) => {
+    const listed = exceptions.find(
+      ({ why, word }) => why === found.why && word === found.word
+    );
+    if (listed !== undefined) {
+      used(listed);
+    }
+    return listed !== undefined;
+  };
   return lines.flatMap((line, index) => {
     if (
       (!text && allowedByMarker(lines, index)) ||
@@ -307,11 +351,10 @@ export const flaggedLines = (
     ) {
       return [];
     }
-    let rest = line;
-    for (const word of own) {
-      rest = rest.replaceAll(word, "");
-    }
-    const why = problems(rest, rules, { text });
+    const why = problems(line, rules, {
+      allowed: text ? () => false : allowed,
+      text,
+    });
     return why.length === 0
       ? []
       : [`${name}:${index + 1}: (${why.join(", ")}) ${line.trim()}`];

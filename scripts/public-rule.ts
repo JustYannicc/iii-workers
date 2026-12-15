@@ -11,6 +11,15 @@ export interface Rule {
   readonly exempts?: (file: string) => boolean;
 }
 
+/**
+ * A word a rule finds in one file that the file may hold: the rule's `why` and the whole word it
+ * found, compared for equality once the rule has found it.
+ */
+export interface Exception {
+  readonly why: string;
+  readonly word: string;
+}
+
 export const matches =
   (pattern: RegExp) =>
   (line: string): string | undefined =>

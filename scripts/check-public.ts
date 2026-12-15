@@ -22,7 +22,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 import { denyRule } from "./public-deny.ts";
-import { checked, ownWords } from "./public-files.ts";
+import { checked, exceptions } from "./public-files.ts";
 import { flaggedLines } from "./public-patterns.ts";
 import type { Source } from "./public-patterns.ts";
 import type { Rule } from "./public-rule.ts";
@@ -112,7 +112,7 @@ const fileSource = (file: string): Source | undefined => {
       lines: bytes.toString(isUtf8(bytes) ? "utf-8" : "latin1").split(/\n|\0/u),
       name,
       text: false,
-      own: ownWords(name),
+      exceptions: exceptions(name),
     };
   } catch {
     // Listed but gone from the working tree (deleted, not yet committed).
