@@ -91,7 +91,20 @@ const tryWithPlace = <D, R>(
     }
     const limit = stage.attempts ?? 3;
     if (record.attempts >= limit) {
-      yield* giveUp(rt, record, stage, `cut off on its last try`);
+      // Only while the record is as read: another try may have put a late start back and taken
+      // the lease since, and giving up then would wipe a lease whose code is running.
+      const cutAt = yield* Clock.currentTimeMillis;
+      yield* giveUp(
+        rt,
+        record,
+        stage,
+        `cut off on its last try`,
+        (other) =>
+          other.attempts === record.attempts &&
+          other.failed === undefined &&
+          other.parked !== true &&
+          !holds(rt, other.lease, cutAt)
+      );
       return "failed";
     }
     const timeout = millis(stage.timeout ?? "10 minutes");
