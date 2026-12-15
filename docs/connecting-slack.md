@@ -68,4 +68,4 @@ Posting, reacting, pinning and uploading need `chat:write`, `reactions:write`, `
 
 ## What only the workspace's member can do
 
-For each workspace, once: on the Accounts page, under **Slack**, name the account (`work`, `personal`), press **Connect**, pick the workspace at Slack and agree; then **Allow** the hand-over to `slack` when the page asks. A workspace whose admins approve apps first shows Slack's request page instead: the app is installed once an admin approves it, and connecting again then goes through.
+For each workspace, once, on the Accounts page under **Slack**: press **Connect Slack** (the first account is saved as `main`; its menu's **Rename** gives it the name the `slack` worker's settings use, such as `work`) or **Add another account** with its name (`personal`), pick the workspace at Slack and agree. Then, on connect's `/connect` page, **Review** each account's hand-over to `slack` and **Allow slack**. Only a login connect's `CONNECT_ALLOW_LOGINS` names can allow one. A workspace whose admins approve apps first shows Slack's request page instead: the app is installed once an admin approves it, and connecting again then goes through.
