@@ -4,6 +4,10 @@ import { test } from "vitest";
 
 import type { Check } from "./land-decision.ts";
 import { checkState } from "./land-decision.ts";
+import type { LandIo } from "./land.ts";
+import { main } from "./land.ts";
+import type { SeenComment } from "./lander-queue.ts";
+import { LABEL, queueEntry } from "./lander-queue.ts";
 
 const green: readonly Check[] = [
   { conclusion: "SUCCESS", name: "check", status: "COMPLETED" },
@@ -104,4 +108,137 @@ test("a job left unexpanded by a cancelled run says nothing about the head", () 
   };
   assert.deepEqual(checkState([...green, unexpanded]).failed, []);
   assert.equal(checkState([unexpanded]).checks.length, 0);
+});
+
+/**
+ * GitHub as `pnpm land` sees one pull request: its head, labels and comments, each comment by the
+ * writer whose command posted it. Every call is recorded, in order.
+ */
+const pullOnGitHub = (head: string) => {
+  const labels = new Set<string>();
+  const comments: SeenComment[] = [];
+  const calls: string[] = [];
+  const answer = (by: string, args: readonly string[]): string => {
+    const said = args.join(" ");
+    if (said.includes("--json headRefOid --jq")) {
+      return head;
+    }
+    if (said.includes("--json headRefName")) {
+      return JSON.stringify({
+        headRefName: "topic",
+        headRefOid: head,
+        isDraft: false,
+        state: "OPEN",
+        statusCheckRollup: green,
+      });
+    }
+    if (said.startsWith("pr comment")) {
+      const at = `2026-12-15T10:${String(comments.length).padStart(2, "0")}:00Z`;
+      comments.push({
+        at,
+        body: args.at(-1) ?? "",
+        by,
+        id: 100 + comments.length,
+        updatedAt: at,
+      });
+      return "";
+    }
+    if (said.startsWith("pr edit")) {
+      const [change, label = ""] = args.slice(3);
+      if (change === "--add-label") {
+        labels.add(label);
+      } else {
+        labels.delete(label);
+      }
+      return "";
+    }
+    if (said.startsWith("pr diff")) {
+      return "scripts/land.ts";
+    }
+    if (said.startsWith("pr list")) {
+      return JSON.stringify(labels.has(LABEL) ? [{ number: 7 }] : []);
+    }
+    if (said.startsWith("label create")) {
+      throw new Error("label already exists");
+    }
+    return "";
+  };
+  /** A writer's terminal: `held` keeps its calls back from GitHub until `release`. */
+  const writer = (by: string) => {
+    const held: (() => void)[] = [];
+    let holding = false;
+    const io: LandIo = {
+      error: () => {},
+      log: () => {},
+      run: (command, args) => {
+        if (command === "git") {
+          throw new Error("not a checkout of the pull request's branch");
+        }
+        calls.push(`${by}: ${args.join(" ")}`);
+        if (holding) {
+          held.push(() => {
+            answer(by, args);
+          });
+          return "";
+        }
+        return answer(by, args);
+      },
+    };
+    return {
+      hold: () => {
+        holding = true;
+      },
+      io,
+      release: () => {
+        holding = false;
+        for (const each of held.splice(0)) {
+          each();
+        }
+      },
+    };
+  };
+  return { calls, comments, labels, writer };
+};
+
+const roleOf = (login: string): string =>
+  login.startsWith("writer") ? "write" : "read";
+
+// Reproduction: `pnpm land --cancel` took the label off after posting its verdict. Writer A
+// cancels, writer B queues the same head again, and A's removal, delayed, lands last: every later
+// pick passed over a current approval, and no verdict said why. Whatever A's terminal still has in
+// flight lands after B now, and none of it touches the label.
+test("a cancel whose calls land after someone queued again leaves the label and the approval", () => {
+  const head = "b".repeat(40);
+  const github = pullOnGitHub(head);
+  const a = github.writer("writer-a");
+  const b = github.writer("writer-b");
+  assert.equal(main(["7"], a.io), 0);
+  assert.equal(github.labels.has(LABEL), true);
+  // A's cancel posts its verdict; everything after that is held back until B is done.
+  const post = a.io.run;
+  const holdAfterVerdict: LandIo = {
+    ...a.io,
+    run: (command, args) => {
+      const said = post(command, args);
+      if (args[1] === "comment") {
+        a.hold();
+      }
+      return said;
+    },
+  };
+  assert.equal(main(["7", "--cancel"], holdAfterVerdict), 0);
+  assert.equal(queueEntry(github.comments, [], roleOf).kind, "none");
+  assert.equal(main(["7"], b.io), 0);
+  a.release();
+  assert.equal(github.labels.has(LABEL), true);
+  assert.deepEqual(queueEntry(github.comments, [], roleOf), {
+    at: github.comments.at(-1)?.at,
+    by: "writer-b",
+    head,
+    kind: "approved",
+  });
+  assert.deepEqual(
+    github.calls.filter((call) => call.includes("--remove-label")),
+    []
+  );
 });

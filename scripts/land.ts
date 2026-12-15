@@ -7,6 +7,8 @@
 //   pnpm land <number>            check it can be queued, comment `Queued to land at <head>.`
 //                                 naming its exact head, add the `land` label, start the lander
 //   pnpm land <number> --cancel   comment a verdict on its head, which takes it out of the queue
+// Nothing here takes the `land` label off: a removal that lands after someone queued the same head
+// again would hide a current approval from every pick, with no verdict saying why.
 import { execFileSync } from "node:child_process";
 
 import { Schema } from "effect";
@@ -14,25 +16,34 @@ import { Schema } from "effect";
 import { checkState, decodePullRequest, short } from "./land-decision.ts";
 import { LABEL, queueComment, verdictComment } from "./lander-queue.ts";
 
-const run = (command: string, args: readonly string[]): string =>
-  execFileSync(command, args, {
-    encoding: "utf-8",
-    stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
+/** What the command reaches outside itself: git and gh, and the terminal. */
+export interface LandIo {
+  readonly run: (command: string, args: readonly string[]) => string;
+  readonly log: (line: string) => void;
+  readonly error: (line: string) => void;
+}
 
-const attempt = (command: string, args: readonly string[]): boolean => {
-  try {
-    run(command, args);
-    return true;
-  } catch {
-    return false;
-  }
+const system: LandIo = {
+  error: (line) => {
+    console.error(line);
+  },
+  log: (line) => {
+    console.log(line);
+  },
+  run: (command, args) =>
+    execFileSync(command, args, {
+      encoding: "utf-8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim(),
 };
 
 const USAGE = "Usage: pnpm land <pull request number> [--cancel]";
 
 /** This checkout's head, when its branch is `branch`; undefined anywhere else. */
-const localHead = (branch: string | undefined): string | undefined => {
+const localHead = (
+  run: LandIo["run"],
+  branch: string | undefined
+): string | undefined => {
   try {
     return branch !== undefined &&
       run("git", ["rev-parse", "--abbrev-ref", "HEAD"]) === branch
@@ -47,7 +58,7 @@ const decodeNumbers = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Array(Schema.Struct({ number: Schema.Int })))
 );
 
-const queued = (): readonly number[] =>
+const queued = (run: LandIo["run"]): readonly number[] =>
   decodeNumbers(
     run("gh", [
       "pr",
@@ -61,7 +72,16 @@ const queued = (): readonly number[] =>
     ])
   ).map((pull) => pull.number);
 
-const main = (argv: readonly string[]): number => {
+export const main = (argv: readonly string[], io: LandIo = system): number => {
+  const { run } = io;
+  const attempt = (command: string, args: readonly string[]): boolean => {
+    try {
+      run(command, args);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const [number, flag] = argv;
   if (
     number === undefined ||
@@ -69,11 +89,12 @@ const main = (argv: readonly string[]): number => {
     (flag !== undefined && flag !== "--cancel") ||
     argv.length > 2
   ) {
-    console.error(USAGE);
+    io.error(USAGE);
     return 2;
   }
   if (flag === "--cancel") {
-    // The verdict is what takes it out: a writer's, on the head it is at. The label only lists it.
+    // The verdict is what takes it out: a writer's, on the head it is at. The label only lists it,
+    // and stays on.
     const head = run("gh", [
       "pr",
       "view",
@@ -90,8 +111,7 @@ const main = (argv: readonly string[]): number => {
       "--body",
       verdictComment(head, "taken out of the queue by hand"),
     ]);
-    attempt("gh", ["pr", "edit", number, "--remove-label", LABEL]);
-    console.log(`#${number} is out of the queue.`);
+    io.log(`#${number} is out of the queue.`);
     return 0;
   }
   const pull = decodePullRequest(
@@ -105,7 +125,7 @@ const main = (argv: readonly string[]): number => {
   );
   // Run from the pull request's own branch, GitHub's head must be this checkout's: right after a
   // push GitHub may still show the head before it, and a queue comment naming that would bounce.
-  const local = localHead(pull.headRefName);
+  const local = localHead(run, pull.headRefName);
   // The lander's token can neither push nor merge a change to a workflow, and such a change decides
   // what runs with a token that can write, so a person reads it first (AGENTS.md says how).
   const workflows = run("gh", ["pr", "diff", number, "--name-only"])
@@ -132,9 +152,9 @@ const main = (argv: readonly string[]): number => {
     );
   }
   if (refusals.length > 0) {
-    console.error(`#${number} is not queued:`);
+    io.error(`#${number} is not queued:`);
     for (const reason of refusals) {
-      console.error(`- ${reason}`);
+      io.error(`- ${reason}`);
     }
     return 1;
   }
@@ -157,8 +177,8 @@ const main = (argv: readonly string[]): number => {
     pending.length > 0
       ? ` Its checks still running (${pending.join(", ")}) have to pass first.`
       : "";
-  console.log(
-    `#${number} is queued at ${short(pull.headRefOid)} (${queued().length} listed in all).${waiting} The lander rebases it onto main's tip, runs CI there and merges it, or comments its verdict, \`Not landed at <head>: …\`, saying why not. Nothing more to run here: watch the pull request. A verdict, or a push to it while queued, takes it out of the queue: run pnpm land ${number} again once it is ready.`
+  io.log(
+    `#${number} is queued at ${short(pull.headRefOid)} (${queued(run).length} listed in all).${waiting} The lander rebases it onto main's tip, runs CI there and merges it, or comments its verdict, \`Not landed at <head>: …\`, saying why not. Nothing more to run here: watch the pull request. A verdict, or a push to it while queued, takes it out of the queue: run pnpm land ${number} again once it is ready.`
   );
   return 0;
 };
