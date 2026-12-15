@@ -252,6 +252,9 @@ export const download = defineFunction({
   description: `Downloads the video, or its audio alone, from a link into iii's storage worker, and answers with where it is. Get it with storage::presignUrl (method GET, a link a player can seek in) or storage::getObject in ranges. Files are deleted after a while (a setting). ${polling} ${failures}`,
   error: MediaFailed,
   id: "media::download",
+  // Bounded: a read of the link's site into the person's own bucket, at most maxDownloadMb,
+  // deleted after keepFileHours; it charges nothing and reaches nobody else.
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     fresh,
     link,
