@@ -58,6 +58,7 @@ For historical requests, tokens and estimated API costs, use the usage history f
 - `gateway::sign-in::cancel` — abandons a sign-in that has not finished.
 - `gateway::balance::shares` — the balancing rule, pure: accounts, readings, a time and the rule's settings in; per vendor a share, a weight out of 100 and a reason per account out.
 - `gateway::balance::explain` — the latest balancing result per vendor: mode, each account's left, reset, share, weight, the proxy's weight and why, when it was worked out and what triggered the run.
+- `gateway::capacity::runway` — when each kind of account (claude, codex) runs dry at the pace of the last hours, with `dryAt`, `backAt` and each account's longest window; `status: "unknown"` until the gateway has two readings 20 minutes apart.
 
 Internal functions are `gateway::on-config-change` for reloading settings, `gateway::balance::run` for working out and keeping the proposed shares, and `gateway::history::sync` for importing pages.
 

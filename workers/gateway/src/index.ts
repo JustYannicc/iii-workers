@@ -22,6 +22,12 @@ import { balanceExplainLive, balanceSharesLive } from "./balance-handlers.ts";
 import { balanceRunLive } from "./balance-run.ts";
 import { balanceStoreLayer } from "./balance-store.ts";
 import { balanceTriggersLayer } from "./balance-triggers.ts";
+import {
+  capacityRunwayLive,
+  capacitySampleLive,
+  capacitySamplerLayer,
+} from "./capacity-handlers.ts";
+import { capacityStoreLayer } from "./capacity-store.ts";
 import { destinationsCheckLayer } from "./destinations.ts";
 import { frontDoorLayer } from "./front-door.ts";
 import {
@@ -86,11 +92,14 @@ if (isMainThread) {
             usageAccountsLive,
             usageForecastLive,
             usageOverviewLive,
-            usageSeriesLive
+            usageSeriesLive,
+            capacityRunwayLive,
+            capacitySampleLive
           )
         )
       ),
       frontDoorLayer,
+      capacitySamplerLayer,
       consolePage(new URL("../ui/dist/", import.meta.url))
     ).pipe(
       // The balancer's triggers: the front door and the account writes nudge it.
@@ -99,6 +108,7 @@ if (isMainThread) {
       Layer.provide(HistoryStore.layer),
       Layer.provide(SignInCompletion.layer),
       Layer.provide(balanceStoreLayer),
+      Layer.provide(capacityStoreLayer),
       Layer.provide(conversation.layer),
       Layer.provide(ManagementKeys.layer),
       Layer.provide(AccountEmails.layer),

@@ -71,6 +71,8 @@ Entry `gateway` in iii's configuration worker. A change applies to the next call
 | `historyStaleMinutes` | `10` | Minutes after a history sync completes before another begins. |
 | `historyRetentionDays` | `400` | Days of request history to keep. |
 | `historyPagePauseMs` | `250` | Milliseconds between pages of imported history. |
+| `capacitySampleMinutes` | `10` | Minutes between readings of every account's limits, which `gateway::capacity::runway` takes its pace from. `0` stops the readings. |
+| `capacityPaceHours` | `3` | Hours of readings the pace of use is taken from. Readings older than twice this are dropped. |
 | `balance` | see [Balancing](#balancing) | Proposed shares of new conversations across each vendor's accounts |
 
 ```json
@@ -120,10 +122,12 @@ Manager Plus records each proxy attempt, including front-door traffic. The impor
 | `gateway::models::list` | `{ "instance"?: string }` | the models, each with its vendors and number of accounts | any read failure |
 | `gateway::usage::overview` | `{ from, to, instance? }` | daily lab totals, the previous period, hourly patterns and recent failure counts | `HistoryReadFailure`, `DestinationNotAllowed` |
 | `gateway::usage::series` | `{ from, to, instance? }` | daily model totals by lab | `HistoryReadFailure`, `DestinationNotAllowed` |
+| `gateway::capacity::runway` | `{ instance?, kind? }` | per kind of account: when it runs dry at the pace of the last `capacityPaceHours` (`dryAt`), when a window first resets after that (`backAt`), the pace, what is left and each account's longest window | `UnknownInstance`, `CapacityReadFailure` |
 | `gateway::usage::forecast` | `{ from, to, instance? }` | projections for requests, tokens and estimated API cost | `HistoryReadFailure`, `DestinationNotAllowed` |
 | `gateway::usage::accounts` | `{ from, to, instance?, cursor? }` | paged daily usage per account | `HistoryReadFailure`, `DestinationNotAllowed` |
 | `gateway::history::status` | `{ instance? }` | configured source, retention, import counts and sync status | `HistoryReadFailure`, `DestinationNotAllowed` |
 | `gateway::history::sync` | `{ instance? }` | number of new rows imported | `HistoryReadFailure`, `DestinationNotAllowed`. Internal. |
+| `gateway::capacity::sample` | `{}` | accounts and instances read | `CapacityReadFailure`. Internal: the gateway's own timer calls it every `capacitySampleMinutes`. |
 | `gateway::usage::read` | `{ "instance"?: string }` | per account: requests succeeded and failed since the proxy started, and per 10 minutes for the last 200 minutes | any read failure |
 | `gateway::accounts::set-enabled` | `{ "index": string, "enabled": boolean, "instance"?: string }` | `{ index, enabled }` | a read failure, `AccountNotFound` |
 | `gateway::accounts::remove` | `{ "index": string, "instance"?: string }` | `{ index, removed }` | a read failure, `AccountNotFound` |
@@ -198,6 +202,18 @@ A weight is the share as a whole number out of 100. Only an account skipped by a
 ```
 
 The gateway keeps the latest result for each instance and vendor at `latest/<instance>/<vendor>` in iii's `gateway.balance` state scope. It names accounts by index and label.
+
+## Capacity runway
+
+`gateway::capacity::runway` says when each kind of account runs dry at the pace of the last hours, so a person or an automation can see it coming and check it every half hour.
+
+- **Readings.** Every `capacitySampleMinutes` (10 by default) the gateway reads each instance's accounts and keeps, per account, its longest window: the used share and when the window resets. The readings live in iii's state, scope `gateway.capacity`, and are dropped after twice `capacityPaceHours`.
+- **Pace.** The pace is how much the used shares grew over the last `capacityPaceHours` (3 by default), summed over the accounts of a kind, per hour. A window that reset between two readings adds nothing.
+- **Running dry.** The runway takes what is left now on the available accounts, uses it up at that pace, and gives an account's used share back when its window resets on the way. The answer per kind:
+  - `dryAt`: when nothing is left;
+  - `backAt`: the first reset after that;
+  - `status`: `runs-dry`, or `lasts` (no use, or more than 14 days at this pace), or `unknown` (fewer than two readings 20 minutes apart).
+- **Accuracy.** It is a straight line through the recent pace: a burst of use pulls `dryAt` closer, a quiet hour pushes it out.
 
 ## The front door
 

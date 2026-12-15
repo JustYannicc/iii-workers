@@ -7,6 +7,7 @@ import { Layer, Schema } from "effect";
 import { testLayer } from "iii-effect";
 
 import { balanceDefaults } from "../src/balance-settings.ts";
+import { capacityDefaults } from "../src/capacity-settings.ts";
 import {
   AllowedDestinations,
   decodeDestinations,
@@ -43,6 +44,7 @@ export const doorBeside = (port: number, proxyPort: number) =>
     ),
     settings.of({
       ...historyDefaults,
+      ...capacityDefaults,
       balance: balanceDefaults,
       connectSeconds: 5,
       instances: [

@@ -12,6 +12,7 @@ import { test } from "vitest";
 import type { TriggerKind } from "../src/balance-contract.ts";
 import { balanceDefaults } from "../src/balance-settings.ts";
 import { BalanceTriggers } from "../src/balance-triggers.ts";
+import { capacityDefaults } from "../src/capacity-settings.ts";
 import {
   AllowedDestinations,
   decodeDestinations,
@@ -50,6 +51,7 @@ const get = async (port: number, path: string) => {
 const doorSettings = (port: number, proxyPort: number) =>
   settings.of({
     ...historyDefaults,
+    ...capacityDefaults,
     timeZone: "UTC",
     balance: balanceDefaults,
     connectSeconds: 5,

@@ -15,6 +15,7 @@ import {
   BalanceTriggers,
   balanceTriggersLayer,
 } from "../src/balance-triggers.ts";
+import { capacityDefaults } from "../src/capacity-settings.ts";
 import { settings } from "../src/settings.ts";
 import { historyDefaults } from "../src/usage/history-settings.ts";
 import { claudeSpent, accountList } from "./fixtures.ts";
@@ -55,6 +56,7 @@ const world = (
     Layer.provide(
       settings.of({
         ...historyDefaults,
+        ...capacityDefaults,
         timeZone: "UTC",
         balance: { ...balanceDefaults, staleMinutes: 0 },
         connectSeconds: 10,

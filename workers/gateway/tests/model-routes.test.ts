@@ -9,6 +9,7 @@ import { testLayer, waitFor } from "iii-effect";
 import { test } from "vitest";
 
 import { balanceDefaults } from "../src/balance-settings.ts";
+import { capacityDefaults } from "../src/capacity-settings.ts";
 import {
   AllowedDestinations,
   decodeDestinations,
@@ -152,6 +153,7 @@ test("the front door relays model routes and answers 404 to the proxy's other ro
     Layer.provide(
       settings.of({
         ...historyDefaults,
+        ...capacityDefaults,
         balance: balanceDefaults,
         connectSeconds: 5,
         instances: [
