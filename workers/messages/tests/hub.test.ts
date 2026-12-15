@@ -14,6 +14,8 @@ import {
   testLayer,
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { layer as sqlClient } from "iii-effect-adapters/sql-client";
+import { databaseInMemory } from "iii-effect-adapters/testing/database";
 import type { FunctionSpec } from "iii-effect/contract";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 import type { Mode } from "person-approval/testing";
@@ -86,6 +88,7 @@ import {
   listObjects,
   putObject,
 } from "../src/storage.ts";
+import { migrate } from "../src/store.ts";
 import { sweep } from "../src/sweep.ts";
 
 // Two stand-in backends, `alpha` and `beta`, served beside the hub, and the engine's function
@@ -245,6 +248,12 @@ const backend = (name: string, failing = false) => {
     implement(
       b.block,
       seen(b.block.id, () => ({ done: true as const }))
+    ),
+    implement(
+      b.get,
+      seen(b.get.id, (input: { message: string }) => ({
+        message: message(input.message, "2026-12-01T11:00:00Z"),
+      }))
     ),
     implement(
       b.list,
@@ -478,10 +487,16 @@ const run = async <A, E>(
     gate.consume,
     engineInfo(true)
   );
+  // The message history on a fresh database of the stand-in, migrated.
+  const history = Layer.effectDiscard(Effect.orDie(migrate)).pipe(
+    Layer.provideMerge(sqlClient()),
+    Layer.provideMerge(databaseInMemory().layer)
+  );
   const worker = Layer.mergeAll(
     options.guarded === true ? served.pipe(Layer.provide(guard())) : served,
     sweep.layer
   ).pipe(
+    Layer.provide(history),
     // The chats named as the person's own, as the hub's environment would give them.
     Layer.provide(
       Layer.succeed(
@@ -510,6 +525,9 @@ const run = async <A, E>(
       settings.of({
         attachmentHours: 24,
         backendSeconds: 5,
+        backfillDays: 90,
+        backfillPages: 10,
+        historyPage: 50,
         mostFileMegabytes: 10,
         sendsPerHour: 60,
         sendsPerMinute: 2,

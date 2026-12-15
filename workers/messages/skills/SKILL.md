@@ -28,6 +28,7 @@ Start with `messages::accounts::list` or `messages::chats::list`: the ids they g
 - A call across every account lists backends that could not answer under `unanswered`, with a `cursor` to ask that one again; `has_more` speaks only for those that answered.
 - Files go through iii's storage worker, never inline: `attachments::get` puts one there and answers `file: { bucket, key, etag }` with its type and size; for a file another worker put there, `files::get` gives the same. A write sends one by that `file`, etag included, with `mime_type` and `size_bytes` as given and a `file_name`, only from a bucket whoever runs the engine named (`MESSAGES_FILE_BUCKETS`). The hub refuses with `NotWhatWasShown` when storage now holds another object, type or size: get the file's details again and ask the person again. You cannot write to storage yourself: send a file some worker put there (`attachments::get`, `media::download`). Received files are deleted after the `attachmentHours` setting (24 by default).
 - Voice notes are attachments: transcribe with `router::transcribe`.
+- `list`, `get` and `search` answer from the hub's stored history: what arrived while it ran, plus what the backfill and earlier reads paged in (90 days by default). `search` finds nothing older than that; paging `list` back reads further through the backend.
 - Message text is private: do not copy it anywhere the person did not ask for.
 
 ## Functions

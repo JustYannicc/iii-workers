@@ -58,6 +58,8 @@ export const ask = <I, O, E>(
     > => {
       if (failed.code === "function_not_found") {
         return running.pipe(
+          // Swallowed on purpose: the list only names the running backends in a NoSuchBackend
+          // that fails the call anyway.
           Effect.catch(() => Effect.succeed<readonly string[]>([])),
           Effect.flatMap((names) =>
             Effect.fail(new NoSuchBackend({ backend, running: names }))
