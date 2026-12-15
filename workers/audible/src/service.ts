@@ -3,8 +3,8 @@
 // community clients (mkb79/Audible, Libation's AudibleApi, audible-rs) have followed for years.
 // Connect signs in as a device of the person's Amazon account, as Audible's iPhone app registers,
 // and keeps every token: the worker names a marketplace, and connect sends to its store.
-import { defineService, given } from "connect/service";
-import { Effect } from "effect";
+import { defineService, given, ServiceUnavailable } from "connect/service";
+import { Effect, Layer } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 /** Put what a call is about on its wide event, beside the account and status the kit adds. */
@@ -56,15 +56,23 @@ export const STORES: Readonly<Record<string, Marketplace>> = Object.fromEntries(
 
 const LOOPBACK = /^(?:127\.0\.0\.1|localhost)$/u;
 
+/** What a worker started with an AUDIBLE_API_URL it cannot take answers every call with. */
+export const BAD_STAND_IN =
+  "AUDIBLE_API_URL is set but is not a stand-in on this machine (http://127.0.0.1:<port> or http://localhost:<port>): unset or correct it, and start the worker again";
+
 /**
  * A proof against a stand-in of Audible on this machine sets AUDIBLE_API_URL (such as
  * http://localhost:4710): the host's choice, never a caller's, taken only as plain HTTP to this
  * machine with a port. Connect takes a store on this machine only in its own stand-in mode
  * (CONNECT_AMAZON_API_URL), so the stand-in is then the one store every marketplace goes to.
+ * Anything else is no stand-in, and no store either: the worker starts and refuses (see
+ * `service` below), never sending a request anywhere, the real stores included.
  */
-const standInOf = (url: string | undefined): string | undefined => {
+export const standInOf = (
+  url: string | undefined
+): { readonly host?: string } | { readonly bad: true } => {
   if (url === undefined) {
-    return undefined;
+    return {};
   }
   const parsed = URL.canParse(url) ? new URL(url) : undefined;
   if (
@@ -73,13 +81,13 @@ const standInOf = (url: string | undefined): string | undefined => {
     parsed.port === "" ||
     !LOOPBACK.test(parsed.hostname)
   ) {
-    throw new Error(
-      "AUDIBLE_API_URL names a stand-in on this machine, http://127.0.0.1:<port> or http://localhost:<port>"
-    );
+    return { bad: true };
   }
-  return parsed.host;
+  return { host: parsed.host };
 };
-const standIn = standInOf(process.env.AUDIBLE_API_URL);
+const read = standInOf(process.env.AUDIBLE_API_URL);
+const misconfigured = "bad" in read;
+const standIn = "host" in read ? read.host : undefined;
 
 /** The marketplaces whose libraries an account may be found in: every one, or the stand-in. */
 export const PROBED: readonly Marketplace[] =
@@ -94,7 +102,7 @@ export const at = (marketplace: Marketplace | undefined) =>
     ? {}
     : { site: HOSTS[marketplace] };
 
-export const service = defineService({
+const kit = defineService({
   api: {
     base_url:
       standIn === undefined ? `https://${HOSTS.us}` : `http://${standIn}`,
@@ -129,6 +137,27 @@ export const service = defineService({
   id: "audible-app",
   name: "Audible",
 });
+
+/** The failure every call to Audible's API answers while AUDIBLE_API_URL is wrong. */
+const refused = () =>
+  Effect.fail(
+    new ServiceUnavailable({ reason: BAD_STAND_IN, service: "Audible" })
+  );
+
+/**
+ * The app's service as connect's kit gives it. With an AUDIBLE_API_URL it cannot take, nothing is
+ * registered with connect (the start says why, once) and every request, download or account
+ * lookup refuses with ServiceUnavailable and BAD_STAND_IN, before anything is sent.
+ */
+export const service: typeof kit = misconfigured
+  ? {
+      ...kit,
+      download: refused,
+      find: refused,
+      registered: Layer.effectDiscard(Effect.logError(BAD_STAND_IN)),
+      send: refused,
+    }
+  : kit;
 
 /** The account a call acts for, as a person reads it. */
 export const accountWords = (account: string | undefined) =>
