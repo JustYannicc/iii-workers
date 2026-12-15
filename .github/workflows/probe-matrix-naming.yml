@@ -1,0 +1,35 @@
+name: Probe matrix naming
+# A naming probe, to be closed unmerged: how GitHub names the jobs of a matrix job that calls a
+# reusable workflow, and what a job that needs it sees as its result when one leg fails.
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  prove:
+    name: prefix-${{ matrix.prefix }}
+    strategy:
+      fail-fast: false
+      matrix:
+        prefix: [1, 2]
+    uses: ./.github/workflows/probe-matrix-naming-called.yml
+    with:
+      prefix: ${{ matrix.prefix }}
+  # The same, with the matrix as land.yml builds it: include from JSON.
+  prove-include:
+    name: train-${{ matrix.prefix }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON('[{"prefix":1,"ref":"a"},{"prefix":2,"ref":"b"}]') }}
+    uses: ./.github/workflows/probe-matrix-naming-called.yml
+    with:
+      prefix: ${{ matrix.prefix }}
+  after:
+    needs: [prove, prove-include]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "needs.prove.result=${{ needs.prove.result }}"
+          echo "needs.prove-include.result=${{ needs.prove-include.result }}"
