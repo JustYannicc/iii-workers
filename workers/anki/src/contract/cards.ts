@@ -126,13 +126,14 @@ const Rating = Schema.Literals(["again", "hard", "good", "easy"]);
 
 export const reviewNext = defineFunction({
   description:
-    "The next card to study in a deck, as Anki would show it: both sides as text and HTML, what each answer button would schedule (again 1m, good 10m, …) and how many are left. card is null when the deck is done for today. Show the question, then the answer, then call anki::review::answer. Choosing another deck is saved as in Anki, so it follows the write rules (NotSyncedYet, FullSyncRequired).",
+    "The next card to study in the deck being studied, as Anki would show it: both sides as text and HTML, what each answer button would schedule (again 1m, good 10m, …) and how many are left. card is null when the deck is done for today. Show the question, then the answer, then call anki::review::answer. It changes nothing: a deck other than the one being studied is refused (BadInput); anki::decks::study chooses it.",
   error: AnkiFailure,
   id: "anki::review::next",
   input: Schema.Struct({
     deck: Schema.optionalKey(
       DeckName.annotate({
-        description: "The deck to study; the current deck when absent",
+        description:
+          "The deck expected to be the one being studied; refused when it is another (anki::decks::study chooses it)",
       })
     ),
   }),
@@ -144,8 +145,7 @@ export const reviewNext = defineFunction({
     deck: Schema.String,
     remaining: Remaining,
   }),
-  // It changes no card: the one thing it saves is which deck is being studied, as opening a deck in
-  // Anki does, and that goes through the write rules.
+  // It changes nothing; choosing the deck is anki::decks::study, a write.
   readOnly: true,
 });
 

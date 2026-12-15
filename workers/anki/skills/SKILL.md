@@ -14,7 +14,7 @@ Searches use Anki's query language, as in its Browse window: `deck:Spanish`, `ta
 
 - A person wants a card made: `anki::notes::add` with `deck`, `note_type` and `fields` (see `anki::note-types::list` for the fields). For a cloze, the `Text` field holds `{{c1::…}}`. Several at once: `anki::notes::add-many`, dry run first.
 - A person asks what to study: `anki::due` for each deck's counts and the coming days, `anki::decks::list` for the deck screen.
-- A person wants to review here: `anki::review::next` with the deck, show `question`, wait for them, show `answer`, then `anki::review::answer` with `again`, `hard`, `good` or `easy`. Repeat until `card` is null.
+- A person wants to review here: `anki::decks::study` with the deck (a write), then `anki::review::next`, show `question`, wait for them, show `answer`, then `anki::review::answer` with `again`, `hard`, `good` or `easy`. Repeat until `card` is null.
 - A person asks how they are doing: `anki::stats` (today, retention, card counts), `anki::reviews::list` for single answers.
 - A person wants cards changed: find them with `anki::cards::find` or `anki::notes::find`, then the bulk function with the same `query`.
 - A person wants a deck shared or backed up: `anki::export`; a deck from elsewhere: `anki::import`, dry run first.
@@ -41,6 +41,7 @@ Searches use Anki's query language, as in its Browse window: `deck:Spanish`, `ta
 - `anki::decks::create` — make a deck (and its parents).
 - `anki::decks::create-filtered` — a filtered deck from a search (custom study).
 - `anki::decks::rename` — rename or move a deck.
+- `anki::decks::study` — choose the deck to study (saved, as in Anki); `anki::review::next` then shows its cards.
 - `anki::decks::delete` — delete a deck and its cards; dry run first.
 - `anki::decks::options::get` — a deck's options preset: limits, steps, intervals.
 - `anki::decks::options::set` — change the preset; reaches every deck sharing it.
@@ -73,7 +74,7 @@ Searches use Anki's query language, as in its Browse window: `deck:Spanish`, `ta
 - `anki::cards::flag` — flag cards; dry run first.
 - `anki::cards::reschedule` — set cards' due date; dry run first.
 - `anki::cards::forget` — reset cards to new; dry run first.
-- `anki::review::next` — the next card to study and what each answer would schedule.
+- `anki::review::next` — the next card of the deck being studied and what each answer would schedule; another deck is refused.
 - `anki::review::answer` — answer a card: again, hard, good or easy.
 - `anki::review::undo` — take back the last answer given here, before anything else changed the collection or it synced.
 - `anki::due` — what is due per deck, and the reviews of the coming days.

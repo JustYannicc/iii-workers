@@ -36,6 +36,7 @@ import {
   cardsUnbury,
   decksCreateFiltered,
   decksDelete,
+  decksStudy,
   optionsGet,
   decksCreate,
   DuplicateNote,
@@ -504,6 +505,15 @@ test("studying here: next card, answer, and the deck finished event", async () =
     events.some((event) => event.action === "anki::on-due"),
     "anki::on-due raised"
   );
+  // Reading the next card changes nothing: another deck than the one being studied is refused,
+  // and choosing it is a write of its own.
+  const elsewhere = await run(call(reviewNext, { deck: "Quick" }));
+  assert.ok(
+    elsewhere._tag === "Failure" && elsewhere.failure instanceof BadInput,
+    JSON.stringify(elsewhere)
+  );
+  const chosen = await ok(call(decksStudy, { deck: "Quick" }));
+  assert.equal(chosen.deck, "Quick");
   const next = await ok(call(reviewNext, { deck: "Quick" }));
   assert.ok(next.card !== null);
   assert.equal(next.card.question, "quick");

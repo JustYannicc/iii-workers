@@ -148,6 +148,10 @@ export const readAccount = (
             return unreadable(ref, "has a malformed %-escape");
           }
           const [username, password] = decoded;
+          // Anki's server reads its user as `username:password`, split at the first colon.
+          if (username.includes(":")) {
+            return unreadable(ref, "has a ':' in its username");
+          }
           const path = url.pathname.endsWith("/")
             ? url.pathname
             : `${url.pathname}/`;

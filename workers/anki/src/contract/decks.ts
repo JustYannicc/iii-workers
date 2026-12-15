@@ -78,6 +78,16 @@ export const decksCreateFiltered = defineFunction({
   }),
 });
 
+export const decksStudy = defineFunction({
+  description:
+    "Chooses the deck to study, as clicking it in Anki does: anki::review::next then shows its cards. It is saved in the collection, so it follows the write rules (NotSyncedYet, FullSyncRequired) and reaches the devices at their next sync.",
+  error: AnkiFailure,
+  id: "anki::decks::study",
+  input: Schema.Struct({ deck: DeckName }),
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ deck: Schema.String, id: Schema.Int }),
+});
+
 export const decksRename = defineFunction({
   description: "Renames a deck, or moves it under another with a :: name.",
   error: AnkiFailure,

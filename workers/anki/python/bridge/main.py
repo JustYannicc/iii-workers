@@ -95,6 +95,7 @@ OPS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "decks.create": decks.create,
     "decks.create-filtered": decks.create_filtered,
     "decks.rename": decks.rename,
+    "decks.study": review.study,
     "decks.delete": decks.delete,
     "decks.options.get": decks.options_get,
     "decks.options.set": decks.options_set,

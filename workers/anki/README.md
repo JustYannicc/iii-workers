@@ -31,7 +31,8 @@ iii call anki::sync
 # { "full_sync": "download", "received": true, … }   the first sync takes the server's copy
 
 iii call anki::notes::add '{"deck":"Spanish","note_type":"Basic","fields":{"Front":"comer","Back":"to eat"}}'
-iii call anki::review::next '{"deck":"Spanish"}'
+iii call anki::decks::study '{"deck":"Spanish"}'
+iii call anki::review::next
 # { "card": { "question": "comer", "answer": "comer\nto eat", … }, "buttons": [{ "rating": "again", "next": "<1m" }, …] }
 ```
 
@@ -108,7 +109,7 @@ Everything a person does in Anki, and the function for it. 56 functions and 3 ev
 | Flag: `anki::cards::flag` |  |  |
 | Set due date: `anki::cards::reschedule` |  |  |
 | Forget: `anki::cards::forget` |  |  |
-| Study the next card: `anki::review::next` |  |  |
+| Study the next card: `anki::review::next`; choose the deck: `anki::decks::study` |  |  |
 | Answer it: `anki::review::answer` |  |  |
 | Undo the answer: `anki::review::undo` |  |  |
 | What is due and when: `anki::due` |  |  |
@@ -178,7 +179,7 @@ A new server holds nothing. Its first collection comes from the device with the 
 
 ## Permissions
 
-Reads (decks, note types, notes, cards, due, history, statistics, media, sync status, backups, export) are allowed for agents without approval; `anki::review::next` saves which deck is studied, as opening it in Anki does. Every write needs approval: it changes the collection on every device at the next sync. The events, `anki::tick` and `anki::on-config-change` are the worker's own and denied to agents.
+Reads (decks, note types, notes, cards, due, history, statistics, media, sync status, backups, export) are allowed for agents without approval; `anki::review::next` changes nothing, and choosing the deck to study is `anki::decks::study`, a write, saved in the collection as clicking a deck in Anki is. Every write needs approval: it changes the collection on every device at the next sync. The events, `anki::tick` and `anki::on-config-change` are the worker's own and denied to agents.
 
 ## Observability
 

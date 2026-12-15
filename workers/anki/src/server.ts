@@ -24,6 +24,7 @@ import type { Listen } from "./listen.ts";
 import { machine, pythonCommand, readAccount } from "./machine.ts";
 import type { Account, Machine } from "./machine.ts";
 import { settings } from "./settings.ts";
+import { syncUserEnvironment } from "./sync-user.ts";
 
 type ServerCode = typeof ServerCodes.Type;
 
@@ -71,6 +72,24 @@ export const restartDelay = (stops: number) =>
 export const listeningOf = (line: string): string | undefined =>
   /listening addr=(?<addr>\S+)/u.exec(stripVTControlCharacters(line))?.groups
     ?.addr;
+
+/**
+ * What the sync server is started with, besides the worker's own environment: its data folder,
+ * where it listens, and its one user, the account's password as a hash only (sync-user.ts).
+ */
+export const serverEnvironment = (
+  folder: string,
+  account: Pick<Account, "password" | "username">,
+  at: Pick<Listen, "host" | "port">
+) =>
+  syncUserEnvironment(account.username, account.password).pipe(
+    Effect.map((user) => ({
+      ...user,
+      SYNC_BASE: path.join(folder, "server"),
+      SYNC_HOST: at.host,
+      SYNC_PORT: String(at.port),
+    }))
+  );
 
 // A server a previous worker on this folder left behind (it was killed hard) is stopped whenever
 // this worker runs none, whether or not it is to start its own: it would still take the old
@@ -182,15 +201,10 @@ export const syncServerLive = Layer.effect(
           "-m",
           "anki.syncserver",
         ]);
+        const own = yield* serverEnvironment(current.folder, account, at);
         const startedAt = Date.now();
         const started = spawn(command, args, {
-          env: {
-            ...process.env,
-            SYNC_BASE: path.join(current.folder, "server"),
-            SYNC_HOST: at.host,
-            SYNC_PORT: String(at.port),
-            SYNC_USER1: `${account.username}:${account.password}`,
-          },
+          env: { ...process.env, ...own },
           stdio: ["ignore", "pipe", "pipe"],
         });
         // Its pid, kept for a worker that starts after this one was killed, before any of its
