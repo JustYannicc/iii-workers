@@ -1,5 +1,9 @@
 // The subset of JSON Schema emitted by the settings declarations. A draft belongs to ADE.
-import type { ConfigFormProps, JsonValue } from "@iii-dev/console-ui";
+import type {
+  ConfigFormProps,
+  JsonValue,
+  ModelOption,
+} from "@iii-dev/console-ui";
 import { isBoolean, isNumber, isObject, isString } from "effect/Predicate";
 
 export type Document = NonNullable<ConfigFormProps["schema"]>;
@@ -237,4 +241,15 @@ export const sectionNeedsAttention = (
       )
     );
   });
+};
+
+/** Keep the saved choice visible even if the router is offline or a provider was removed. */
+export const modelOptions = (
+  models: ModelOption[] | null | undefined,
+  stored: string
+): ModelOption[] => {
+  const options = models ?? [];
+  return stored && !options.some((option) => option.id === stored)
+    ? [...options, { id: stored, label: stored }]
+    : options;
 };

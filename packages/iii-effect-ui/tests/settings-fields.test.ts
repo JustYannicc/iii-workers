@@ -10,6 +10,7 @@ import {
   itemTitle,
   limits,
   missingLabels,
+  modelOptions,
   pointer,
   referenceState,
   requiresReference,
@@ -145,4 +146,13 @@ test("sections open on nested validation errors and missing setup in the draft",
   assert.ok(
     !sectionNeedsAttention(schema, ["items"], { items: ["one"] }, undefined)
   );
+});
+
+test("a saved model stays visible without replacing it or offering duplicates", () => {
+  const listed = [{ id: "vendor::model", label: "Example" }];
+  assert.deepEqual(modelOptions(listed, "vendor::model"), listed);
+  assert.deepEqual(modelOptions(null, "older"), [
+    { id: "older", label: "older" },
+  ]);
+  assert.deepEqual(modelOptions([], ""), []);
 });

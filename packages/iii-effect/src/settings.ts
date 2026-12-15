@@ -40,6 +40,7 @@ import {
   SettingsRejected,
   SettingsUnavailable,
 } from "./settings-entry.ts";
+import { serveModels } from "./settings-models.ts";
 import { settingsSources } from "./settings-sources.ts";
 import { startSettings } from "./settings-start.ts";
 import { Activity, settingsStatus, trackSettings } from "./settings-status.ts";
@@ -123,6 +124,10 @@ export const defineSettings = <A>(spec: {
   readonly wait?: Duration.Input;
   /** Installation choices shown as set or unset. Their values stay on the host. */
   readonly operator?: readonly OperatorSetting[];
+  /** Chat model fields and the label for each field’s empty choice. */
+  readonly chatModels?: {
+    readonly [Key in keyof A]?: A[Key] extends string ? string : never;
+  };
   /** Fields a person must fill before use, even though the worker can start with them empty. */
   readonly requiredForUse?: readonly (keyof A & string)[];
   /** Ordered sections in the form. Fields outside the sections stay visible. */
@@ -262,6 +267,9 @@ export const defineSettings = <A>(spec: {
         )
       );
 
+      if (spec.chatModels && Object.keys(spec.chatModels).length > 0) {
+        yield* Layer.build(serveModels(worker.name));
+      }
       yield* settingsForm(worker.name);
       const ensure = call(ensureEntry, {
         description: spec.description,

@@ -91,7 +91,7 @@ What `greeter::compose` sends to the model (the prompt with the name in it) and 
 
 | Convention | Where |
 | --- | --- |
-| The Settings form shows the title, description and current value of each field, even without a page | `src/settings.ts` |
+| The Settings form shows each field and its help, with a router model picker declared by `chatModels` | `src/settings.ts` |
 | A contract: id, typed input and output, typed failures | `src/contracts.ts` (`greet`, `BlankName`) |
 | A handler in Effect, with its business key on the wide event | `src/greet.ts` (`greetLive`) |
 | A call to another function through its contract, its failures passed on typed | `src/greet.ts` (`welcomeLive` calls `greet`) |
