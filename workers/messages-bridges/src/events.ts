@@ -1,0 +1,258 @@
+// New messages, found by a /sync long-poll from the homeserver's token where the last look got to,
+// and handed to the messages hub one at a time, which raises messages::on-message for each. Edits
+// and redactions are not passed on: messages::list shows them.
+//
+// It follows the events rule of workers/watching/README.md. What a look took, the token it got to
+// and how often each event was raised live in iii's state (record.ts), so a restart neither
+// repeats nor loses them. A look takes what is new into the record and raises at most
+// raisesPerLook waiting events, oldest first, each try claimed by compare-and-set immediately
+// before its raise (raising.ts). An event the engine refused gets its try back; one that may have
+// landed keeps it, and after raiseAttempts it is given up and reported as gave_up. Events are
+// recorded once and delivered at least once: an observer deduplicates on event_id.
+import { Duration, Effect, Layer, Option } from "effect";
+import { call, implement, saidOnce } from "iii-effect";
+
+import * as c from "./contracts.ts";
+import { isEdit } from "./history-map.ts";
+import { Machine } from "./machine.ts";
+import { MESSAGE_TYPES, sync } from "./matrix.ts";
+import type { Synced } from "./matrix.ts";
+import { networkName, selfOf } from "./portals.ts";
+import { raiseInTurn, readRecord } from "./raising.ts";
+import { accept, eventIdOf, giveUp, newsOf, startingPoint } from "./record.ts";
+import type { FollowedRecord, Found } from "./record.ts";
+import { settings } from "./settings.ts";
+import { botOf, note, onePortal } from "./shared.ts";
+
+type LookCode = typeof c.LookCode.Type;
+
+/** The most of one room's new messages one sync answers. */
+const TIMELINE = 100;
+
+/** What a look's sync reads: each room's new messages, and nothing else. */
+const lookFilter = (limit: number) => ({
+  account_data: { types: [] },
+  presence: { types: [] },
+  room: {
+    account_data: { types: [] },
+    ephemeral: { types: [] },
+    state: { types: [] },
+    timeline: { limit, types: [...MESSAGE_TYPES] },
+  },
+});
+
+/** Each room's portal, asked of the homeserver once per room while the worker runs. */
+const portals = () => {
+  const known = new Map<string, { network: string; account: string } | null>();
+  return (room: string) =>
+    Effect.gen(function* finding() {
+      const cached = known.get(room);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const found = yield* onePortal(room).pipe(Effect.option);
+      const portal = Option.match(found, {
+        onNone: () => null,
+        onSome: (each) => ({
+          account: each.account,
+          network: each.info.network,
+        }),
+      });
+      // A room that is not a portal yet may become one when its bridge sets it up: ask again.
+      if (portal !== null) {
+        known.set(room, portal);
+      }
+      return portal;
+    });
+};
+
+/** The new messages a sync answered, in order, ids only; whether a room's were cut short. */
+const foundIn = (answer: Synced, portalOf: ReturnType<typeof portals>) =>
+  Effect.gen(function* reading() {
+    const { user } = yield* Machine;
+    const found: Found[] = [];
+    let cutShort = false;
+    for (const [room, joined] of Object.entries(answer.rooms?.join ?? {})) {
+      const events = (joined.timeline?.events ?? []).filter(
+        (each) => !isEdit(each) && each.unsigned?.redacted_because === undefined
+      );
+      if (events.length === 0) {
+        continue;
+      }
+      cutShort ||= joined.timeline?.limited === true;
+      const portal = yield* portalOf(room);
+      if (portal === null) {
+        continue;
+      }
+      const self = selfOf(user, portal.account);
+      for (const each of events) {
+        if (!botOf(portal.network)(each.sender)) {
+          found.push({
+            account: portal.account,
+            chat: room,
+            event_id: eventIdOf(room, each.event_id),
+            from_me: self(each.sender),
+            message_id: each.event_id,
+            network: networkName(portal.network),
+            sent_at: new Date(each.origin_server_ts).toISOString(),
+          });
+        }
+      }
+    }
+    return { cutShort, found };
+  });
+
+/**
+ * One look, as a function of its own so each is one wide event: counts and codes, never what a
+ * message said or whose it was. Looks that overlap are kept apart by the compare-and-set.
+ */
+export const lookLive = (() => {
+  const portalOf = portals();
+  return implement(c.look, () =>
+    Effect.gen(function* looking() {
+      const { mostWaiting, raiseAttempts, raisesPerLook, syncSeconds } =
+        yield* settings.get;
+      const codes: LookCode[] = [];
+      const ended = (fields: {
+        readonly first: boolean;
+        readonly given_up: readonly string[];
+        readonly new: number;
+        readonly raised: number;
+        readonly waiting: number;
+      }) =>
+        Effect.as(
+          note({ ...fields, codes, given_up: fields.given_up.length }),
+          {
+            ...fields,
+            codes,
+            given_up: [...fields.given_up],
+          }
+        );
+      const nothing = {
+        first: false,
+        given_up: [],
+        new: 0,
+        raised: 0,
+        waiting: 0,
+      };
+
+      // Swallowed on purpose: a record that cannot be read ends the look as state_unavailable, on its wide event.
+      const read = yield* Effect.option(readRecord);
+      if (Option.isNone(read)) {
+        codes.push("state_unavailable");
+        return yield* ended(nothing);
+      }
+      if (read.value.found !== "record") {
+        // Nothing yet, or nothing this worker can read: where the homeserver is now is the start.
+        if (read.value.found === "unreadable") {
+          codes.push("record_unreadable");
+          yield* Effect.logWarning(
+            "The record of new messages could not be read; looking again from now, and what waited in it is not passed on"
+          );
+        }
+        const now = yield* sync({
+          filter: lookFilter(0),
+          seconds: 0,
+          since: undefined,
+        }).pipe(Effect.option);
+        if (Option.isNone(now)) {
+          codes.push("homeserver_unavailable");
+          return yield* ended(nothing);
+        }
+        const started = yield* read.value.restart(
+          startingPoint(now.value.next_batch)
+        );
+        if (started.code !== undefined) {
+          codes.push(started.code);
+        }
+        return yield* ended({ ...nothing, first: true });
+      }
+      const { current } = read.value;
+
+      // Give up what was raised often enough, then sync as far as there is room.
+      const kept = giveUp(current.record, raiseAttempts);
+      if (kept.given.length > 0) {
+        codes.push("gave_up");
+        yield* Effect.logWarning(
+          `${kept.given.length} new messages were given up after ${raiseAttempts} attempts`
+        );
+      }
+      let next: FollowedRecord = kept.record;
+      let taken = 0;
+      const room = mostWaiting - next.waiting.length;
+      if (room <= 0) {
+        codes.push("full");
+      } else {
+        // While something waits, the sync does not wait for more: what waits goes out first.
+        const answer = yield* sync({
+          filter: lookFilter(TIMELINE),
+          seconds: next.waiting.length > 0 ? 0 : syncSeconds,
+          since: next.since,
+        }).pipe(Effect.option);
+        if (Option.isNone(answer)) {
+          codes.push("homeserver_unavailable");
+        } else {
+          const { cutShort, found } = yield* foundIn(answer.value, portalOf);
+          if (cutShort) {
+            codes.push("cut_short");
+          }
+          const news = newsOf(next, found);
+          const chosen = news.slice(0, room);
+          if (chosen.length < news.length) {
+            codes.push("full");
+          }
+          next = accept(
+            next,
+            chosen,
+            answer.value.next_batch,
+            chosen.length === news.length
+          );
+          taken = chosen.length;
+        }
+      }
+
+      // Raise in turn; the first write also records what was taken and given up.
+      const run = yield* raiseInTurn({ current, most: raisesPerLook, next });
+      if (run.notRaised) {
+        codes.push("not_raised");
+      }
+      if (run.stopped !== undefined) {
+        codes.push(run.stopped);
+      }
+      // A first write that lost its compare recorded nothing: what was given up is still waiting.
+      const unwritten = run.stopped === "record_conflict" && run.writes === 0;
+      return yield* ended({
+        first: false,
+        given_up: unwritten ? [] : kept.given,
+        new: unwritten ? 0 : taken,
+        raised: run.took,
+        waiting: run.waiting,
+      });
+    })
+  );
+})();
+
+/** Whether a look ended with nothing to wait for: the next one may start at once. */
+const clean = (looked: Option.Option<typeof c.look.output.Type>) =>
+  Option.isSome(looked) && looked.value.codes.length === 0;
+
+/**
+ * While events are switched on, one look after another: a clean look already waited at the
+ * homeserver, so the next starts at once; after any other, the worker waits `retrySeconds`. A
+ * failed look is said once each time what it fails with changes (`saidOnce`), never swallowed.
+ */
+export const events = Layer.effectDiscard(
+  Effect.forkScoped(
+    Effect.forever(
+      Effect.gen(function* following() {
+        const { events: on, retrySeconds } = yield* settings.get;
+        const looked = on
+          ? yield* call(c.look, {}).pipe(saidOnce("messages-bridges look"))
+          : Option.none();
+        if (!clean(looked)) {
+          yield* Effect.sleep(Duration.seconds(retrySeconds));
+        }
+      })
+    )
+  )
+);

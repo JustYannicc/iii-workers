@@ -1,0 +1,48 @@
+# Agent permissions for the messages-bridges worker. First match wins.
+#
+# The backend functions are reached through messages, which asks the rules; agents call those.
+# The sign-in steps are connect's alone: a step's input can hold a phone number or a code.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!messages-bridges::on-config-change"
+  - "!messages-bridges::accounts::list"
+  - "!messages-bridges::chats::list"
+  - "!messages-bridges::chats::get"
+  - "!messages-bridges::chats::start"
+  - "!messages-bridges::chats::update"
+  - "!messages-bridges::chats::arrange"
+  - "!messages-bridges::chats::mark-read"
+  - "!messages-bridges::chats::mark-unread"
+  - "!messages-bridges::list"
+  - "!messages-bridges::search"
+  - "!messages-bridges::get"
+  - "!messages-bridges::send"
+  - "!messages-bridges::edit"
+  - "!messages-bridges::delete"
+  - "!messages-bridges::react"
+  - "!messages-bridges::attachments::get"
+  - "!messages-bridges::people::search"
+  - "!messages-bridges::chats::create"
+  - "!messages-bridges::chats::members"
+  - "!messages-bridges::chats::leave"
+  - "!messages-bridges::people::block"
+  - "!messages-bridges::pin"
+  - "!messages-bridges::typing"
+  - "!messages-bridges::polls::create"
+  - "!messages-bridges::profile::update"
+  - "!messages-bridges::calls::start"
+  - "!messages-bridges::stories::post"
+  - "!messages-bridges::chats::admins"
+  - "!messages-bridges::locations::share"
+  - "!messages-bridges::forward"
+  - "!messages-bridges::report"
+  - "!messages-bridges::events::look"
+  # Connect drives a sign-in through these; nobody else calls them.
+  - "!messages-bridges::sign-in::step"
+  - "!messages-bridges::sign-in::cancel"
+  - "!messages-bridges::sign-in::forget"
