@@ -56,13 +56,16 @@ export class UnexpectedAnswer extends Schema.TaggedError<UnexpectedAnswer>()(
   }
 }
 
-/** The account is not signed in to ASVZ, or its sign-in lapsed: only its person can fix that. */
+export const SIGN_IN_UNAVAILABLE =
+  "ASVZ sign-in needs a fixed exit node. The browser cannot route the sign-in tab through it yet.";
+
+/** The account is not signed in to ASVZ, or its sign-in lapsed. */
 export class SignInRequired extends Schema.TaggedError<SignInRequired>()(
   "SignInRequired",
   { account: Schema.String, reason: Schema.String }
 ) {
   override get message() {
-    return `the ASVZ account ${this.account} needs its person to sign in: ${this.reason}`;
+    return `the ASVZ account ${this.account} is signed out: ${this.reason}`;
   }
 }
 

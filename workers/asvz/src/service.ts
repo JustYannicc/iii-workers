@@ -4,12 +4,14 @@
 // site's service.
 import { defineService } from "connect/service";
 
+import { SIGN_IN_UNAVAILABLE } from "./failures.ts";
 import { SITE_ID } from "./site.ts";
 
 export const web = defineService({
   // Connect sends nothing to it: web-sessions calls the member app.
   api: { base_url: "https://schalter.asvz.ch" },
   auth: { site: SITE_ID, type: "web_session" },
+  connecting: { not_yet: SIGN_IN_UNAVAILABLE },
   id: SITE_ID,
   name: "ASVZ (signed in on schalter.asvz.ch)",
 });

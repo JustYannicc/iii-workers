@@ -313,7 +313,7 @@ test("web-sessions' failures say whether anything reached ASVZ", async () => {
       `${failure._tag}: ${JSON.stringify(result)}`
     );
     if (result.failure instanceof SignInRequired) {
-      assert.equal(result.failure.reason, "Sign in to ASVZ on Connect's page.");
+      assert.match(result.failure.reason, /exit node.*browser/iu);
     }
   }
 });
@@ -438,6 +438,7 @@ test("a write with no account named goes as web-sessions' only ASVZ account, and
       none.result.failure instanceof SignInRequired,
     JSON.stringify(none.result)
   );
+  assert.match(none.result.failure.reason, /exit node.*browser/iu);
   assert.ok(
     several.result._tag === "Failure" &&
       several.result.failure instanceof SessionRefused,

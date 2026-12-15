@@ -11,7 +11,12 @@ import type { Failure as WebSessionsFailures } from "web-sessions/contracts";
 import type { ApprovedJsonIntent } from "web-sessions/site";
 
 import { routeName } from "./egress.ts";
-import { AsvzUnavailable, SessionRefused, SignInRequired } from "./failures.ts";
+import {
+  AsvzUnavailable,
+  SessionRefused,
+  SIGN_IN_UNAVAILABLE,
+  SignInRequired,
+} from "./failures.ts";
 import { Session, SESSION_TIMEOUT_MS } from "./http.ts";
 import type { Request } from "./http.ts";
 import { API_PATH, asvzKit, SITE_ID } from "./site.ts";
@@ -57,7 +62,10 @@ const answered = (
         ),
       NeedsPerson: (needs) =>
         Effect.fail(
-          new SignInRequired({ account: needs.account, reason: needs.fix })
+          new SignInRequired({
+            account: needs.account,
+            reason: SIGN_IN_UNAVAILABLE,
+          })
         ),
       NotAllowed: (not) => Effect.fail(refused(shown, not.reason)),
       NotAsAgreed: (not) => Effect.fail(refused(shown, not.message)),
@@ -165,8 +173,7 @@ export const accountFor = (account: string | undefined) =>
               return Effect.fail(
                 new SignInRequired({
                   account: "default",
-                  reason:
-                    "no ASVZ account is signed in: the person signs one in on connect's page",
+                  reason: SIGN_IN_UNAVAILABLE,
                 })
               );
             }

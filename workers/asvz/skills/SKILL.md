@@ -6,7 +6,7 @@ description: >-
 
 # asvz
 
-This worker turns ASVZ into functions. The timetable functions read what anyone can see on asvz.ch. The member functions act as a signed-in member, through web-sessions; pass the account's name as `account`, or leave it out for the default. Every request goes through the operator's exit node at no more than one a second, so a search across many weeks takes seconds.
+This worker turns ASVZ into functions. The timetable functions read what anyone can see on asvz.ch. Member functions need a signed-in account. Sign-in is unavailable because the browser cannot route the tab through the required exit node. Every request goes through the operator's exit node at no more than one a second, so a search across many weeks takes seconds.
 
 ASVZ's terms restrict automated booking, and a member who enrols and doesn't come gets a reminder, then a warning, then an eight-day suspension. Enrol only when the person asked for that lesson; the events tell a person, who decides. The worker never enrols by itself. Enrolling automatically on an event is the operator's own decision, and not what this skill shows.
 
@@ -16,7 +16,7 @@ ASVZ's terms restrict automated booking, and a member who enrols and doesn't com
 - What the person is booked into: `asvz::enrolments::list`, or `asvz::enrolments::get` for one lesson.
 - Booking a lesson: `asvz::enrolments::create` with the lesson's `title`, `starts` and `place` as `asvz::lessons::get` gives them (place: its facilities' names, joined by ", "). The person approves exactly that call; then it makes one attempt, now. Before enrolment opens it fails with `NotOpenYet` and sends nothing; call again at `opens`. Withdrawing (`asvz::enrolments::delete`) takes the same facts and `cancel_until`, and the same approval.
 - Watching a lesson or a class: `asvz::follows::add`, then observe the events below.
-- A `SignInRequired` failure: the person signs in to ASVZ again through Connect. Never ask for their password.
+- On `SignInRequired`, explain the exit node requirement. Never ask for a password.
 
 ## Boundaries
 
