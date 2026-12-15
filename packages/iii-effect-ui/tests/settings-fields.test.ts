@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
+  connectionsLink,
   defaultValue,
   initial,
   isReference,
   limits,
   missingLabels,
   pointer,
+  referenceState,
   without,
 } from "../src/settings-fields.ts";
 
@@ -53,4 +55,23 @@ test("an empty required setting needs attention while false and zero are valid",
   assert.deepEqual(missingLabels(schema, {}), ["Vault"]);
   assert.deepEqual(missingLabels(schema, { vault: "  " }), ["Vault"]);
   assert.deepEqual(missingLabels(schema, { vault: "Example" }), []);
+});
+
+test("credential fields only show the storage location and link by worker", () => {
+  const secret = { pattern: "[Ss][Ee][Cc][Rr][Ee][Tt]" };
+  assert.ok(isReference({ anyOf: [secret, { type: "null" }] }));
+  assert.ok(isReference({ allOf: [{ writeOnly: true }] }));
+  assert.equal(isReference({ properties: { secret } }), false);
+  assert.equal(referenceState("Env://HIDDEN"), "Set through the environment");
+  assert.equal(
+    referenceState("secret://HIDDEN"),
+    "Reference set in the secrets worker"
+  );
+  assert.equal(referenceState(undefined), "No reference set");
+  assert.equal(referenceState("HIDDEN"), "Check the credential in Connections");
+  const link = connectionsLink("example & more");
+  assert.equal(
+    link,
+    "#/worker/connect/connect-accounts?context=%7B%22worker%22%3A%22example%20%26%20more%22%7D"
+  );
 });

@@ -90,9 +90,30 @@ export const initial = (schema: Document): JsonValue => {
   }
 };
 
-export const isReference = (schema: Document) =>
+export const isReference = (schema: Document): boolean =>
   words(schema.pattern).includes("[Ss][Ee][Cc][Rr][Ee][Tt]") ||
-  schema.writeOnly === true;
+  schema.writeOnly === true ||
+  [schema.allOf, schema.anyOf, schema.oneOf].some(
+    (variants) =>
+      Array.isArray(variants) &&
+      variants.some((item) => isReference(node(item)))
+  );
+
+export const connectionsLink = (worker: string) =>
+  `#/worker/connect/connect-accounts?context=${encodeURIComponent(JSON.stringify({ worker }))}`;
+
+export const referenceState = (value: JsonValue | undefined) => {
+  const ref = words(value).toLowerCase();
+  if (!ref) {
+    return "No reference set";
+  }
+  if (ref.startsWith("env://") || ref.includes("${")) {
+    return "Set through the environment";
+  }
+  return ref.startsWith("secret://")
+    ? "Reference set in the secrets worker"
+    : "Check the credential in Connections";
+};
 
 const isJson = (value: Document[string]): value is JsonValue => {
   if (
