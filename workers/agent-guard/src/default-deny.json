@@ -408,6 +408,26 @@
     "why": "Only the gateway's sync jobs update retained usage history."
   },
   {
+    "glob": "gateway::usage::overview",
+    "why": "Usage history includes model, lab and account activity; only the Models page reads it."
+  },
+  {
+    "glob": "gateway::usage::series",
+    "why": "Usage history includes model, lab and account activity; only the Models page reads it."
+  },
+  {
+    "glob": "gateway::usage::forecast",
+    "why": "Usage history includes model, lab and account activity; only the Models page reads it."
+  },
+  {
+    "glob": "gateway::usage::accounts",
+    "why": "Usage history includes model, lab and account activity; only the Models page reads it."
+  },
+  {
+    "glob": "gateway::history::status",
+    "why": "Usage history includes model, lab and account activity; only the Models page reads it."
+  },
+  {
     "glob": "gateway::turn",
     "why": "The front door records its own turns."
   },

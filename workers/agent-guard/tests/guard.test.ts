@@ -172,7 +172,7 @@ test("lets a function off the list continue", async () => {
   assert.deepEqual(result.success, { decision: "continue" });
 });
 
-test("denies gateway writes and page functions while allowing account reads", async () => {
+test("denies gateway writes and history reads while allowing live account reads", async () => {
   const denied = [
     "gateway::accounts::remove",
     "gateway::accounts::set-enabled",
@@ -182,6 +182,11 @@ test("denies gateway writes and page functions while allowing account reads", as
     "gateway::sign-in::cancel",
     "gateway::balance::run",
     "gateway::history::sync",
+    "gateway::usage::overview",
+    "gateway::usage::series",
+    "gateway::usage::forecast",
+    "gateway::usage::accounts",
+    "gateway::history::status",
     "gateway::turn",
     "gateway::ui-content",
     "gateway::on-config-change",
@@ -191,7 +196,7 @@ test("denies gateway writes and page functions while allowing account reads", as
       [
         ...denied,
         "gateway::accounts::list",
-        "gateway::usage::accounts",
+        "gateway::usage::read",
         "gateway::balance::explain",
       ],
       (id) => call(preCall, hookInput(id))
@@ -285,6 +290,11 @@ test("the default list covers every known way around step A", () => {
     "aws::script::run",
     "home::backups::restore",
     "home::users::manage",
+    "gateway::usage::overview",
+    "gateway::usage::series",
+    "gateway::usage::forecast",
+    "gateway::usage::accounts",
+    "gateway::history::status",
     "home-assistant::on-config-change",
   ]) {
     assert.ok(firstMatch(DEFAULT_DENY, id, "default") !== undefined, id);

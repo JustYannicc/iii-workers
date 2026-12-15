@@ -8,13 +8,14 @@ import type { Mutable } from "effect/Types";
 import type { MemoryState } from "iii-effect";
 import type { TestContext } from "vitest";
 
+import { historyDefaults } from "../src/usage/history-settings.ts";
 import type { ManagerRow } from "../src/usage/manager-event.ts";
 import { accountList, claudeActive, FIXTURE_NOW } from "./fixtures.ts";
 import { harness, instance, KEY } from "./harness.ts";
 
 export const managerUrl = "https://history.example.com";
 export const pricesUrl = "https://prices.example.com/api.json";
-const managerRef = "secret://TEST_HISTORY_KEY";
+export const managerRef = "secret://TEST_HISTORY_KEY";
 export const historyKey = "fixture-history-key";
 export const account = claudeActive.auth_index;
 export const model = "fixture-model";
@@ -101,6 +102,13 @@ export const historyHarness = (
     retentionDays?: number;
     pagePauseMs?: number;
     staleMinutes?: number;
+    maxPageBytes?: number;
+    maxPagesPerSync?: number;
+    maxFileBytes?: number;
+    historyCaFile?: string;
+    historyIdSecretName?: string;
+    historyIdSecretAllowed?: boolean;
+    secret?: (ref: string) => string;
     start?: boolean;
     path?: string;
     now?: number;
@@ -148,6 +156,12 @@ export const historyHarness = (
   const history = {
     timeZone: options.timeZone ?? "UTC",
     historyPagePauseMs: options.pagePauseMs ?? 0,
+    historyMaxPageBytes:
+      options.maxPageBytes ?? historyDefaults.historyMaxPageBytes,
+    historyMaxPagesPerSync:
+      options.maxPagesPerSync ?? historyDefaults.historyMaxPagesPerSync,
+    historyMaxFileBytes:
+      options.maxFileBytes ?? historyDefaults.historyMaxFileBytes,
     historyRetentionDays: options.retentionDays ?? 400,
     historyStaleMinutes: options.staleMinutes ?? 10,
   };
@@ -155,6 +169,9 @@ export const historyHarness = (
     { "auth-files": { body: accountList } },
     {
       ...optional,
+      historyCaFile: options.historyCaFile,
+      historyIdSecretName: options.historyIdSecretName,
+      historyIdSecretAllowed: options.historyIdSecretAllowed,
       historyFile: path,
       pricesUrl,
       history:
@@ -165,7 +182,8 @@ export const historyHarness = (
         { ...instance, history: { adminKey: managerRef, url: origin } },
       ],
       now: () => time.now,
-      secret: (ref) => (ref === managerRef ? control.key : KEY),
+      secret:
+        options.secret ?? ((ref) => (ref === managerRef ? control.key : KEY)),
       respond: (request) => {
         if (request.url.href === pricesUrl) {
           priceRequests += 1;

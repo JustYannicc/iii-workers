@@ -51,6 +51,9 @@ export const HistorySource = Schema.Struct({
 });
 
 export const historyDefaults = {
+  historyMaxPageBytes: 16 * 1024 * 1024,
+  historyMaxPagesPerSync: 100,
+  historyMaxFileBytes: 1024 * 1024 * 1024,
   historyPagePauseMs: 250,
   historyRetentionDays: 400,
   historyStaleMinutes: 10,
@@ -59,6 +62,48 @@ export const historyDefaults = {
 };
 
 export const historySettings = {
+  historyMaxPageBytes: Schema.Int.check(
+    Schema.isBetween({ minimum: 1024 * 1024, maximum: 32 * 1024 * 1024 })
+  )
+    .annotate({
+      title: "History page byte limit",
+      description:
+        "Maximum response bytes read from one Manager Plus history request before JSON parsing.",
+    })
+    .pipe(
+      Schema.withDecodingDefaultKey(
+        Effect.succeed(historyDefaults.historyMaxPageBytes)
+      )
+    ),
+  historyMaxPagesPerSync: Schema.Int.check(
+    Schema.isBetween({ minimum: 1, maximum: 1000 })
+  )
+    .annotate({
+      title: "History sync request limit",
+      description:
+        "Maximum Manager Plus history requests in one sync, including event pages, counts and previews. The next sync resumes the saved cursor.",
+    })
+    .pipe(
+      Schema.withDecodingDefaultKey(
+        Effect.succeed(historyDefaults.historyMaxPagesPerSync)
+      )
+    ),
+  historyMaxFileBytes: Schema.Int.check(
+    Schema.isBetween({
+      minimum: 64 * 1024 * 1024,
+      maximum: 16 * 1024 * 1024 * 1024,
+    })
+  )
+    .annotate({
+      title: "History database size limit",
+      description:
+        "Maximum size of the gateway's history database and SQLite sidecar files. When exceeded, the oldest rows are pruned.",
+    })
+    .pipe(
+      Schema.withDecodingDefaultKey(
+        Effect.succeed(historyDefaults.historyMaxFileBytes)
+      )
+    ),
   historyReconcileDays: Schema.Int.check(
     Schema.isBetween({ minimum: 0, maximum: 400 })
   )

@@ -47,8 +47,10 @@ import { capacityStoreLayer } from "../src/capacity-store.ts";
 import { AllowedDestinations } from "../src/destinations.ts";
 import {
   BalanceRules,
+  HistoryCaFile,
   HistoryFile,
   HistoryIdKey,
+  HistoryIdSecretName,
   HistoryPricesUrl,
 } from "../src/environment.ts";
 import {
@@ -160,6 +162,9 @@ export const harness = (
     readonly ruleVendors?: readonly SharesOfVendor[];
     readonly secret?: (ref: string) => string;
     readonly history?: Partial<typeof historyDefaults & { timeZone: string }>;
+    readonly historyCaFile?: string | undefined;
+    readonly historyIdSecretName?: string | undefined;
+    readonly historyIdSecretAllowed?: boolean | undefined;
     readonly historyFile?: string;
     readonly pricesUrl?: string;
     readonly balanceRules?: readonly string[];
@@ -268,7 +273,13 @@ export const harness = (
               management,
               history: {
                 origin: new URL(history.url).origin,
-                secrets: [history.adminKey.slice("secret://".length)],
+                secrets: [
+                  history.adminKey.slice("secret://".length),
+                  ...(options.historyIdSecretName === undefined ||
+                  options.historyIdSecretAllowed === false
+                    ? []
+                    : [options.historyIdSecretName]),
+                ],
               },
             },
           ];
@@ -285,8 +296,16 @@ export const harness = (
     Layer.provide(HistoryStore.layer),
     Layer.provide(SignInCompletion.layer),
     Layer.provide(
-      Layer.succeed(HistoryIdKey)(Redacted.make(Buffer.alloc(32, 1)))
+      Layer.succeed(HistoryIdKey)(
+        options.historyIdSecretName === undefined
+          ? Redacted.make(Buffer.alloc(32, 1))
+          : undefined
+      )
     ),
+    Layer.provide(
+      Layer.succeed(HistoryIdSecretName)(options.historyIdSecretName)
+    ),
+    Layer.provide(Layer.succeed(HistoryCaFile)(options.historyCaFile)),
     Layer.provide(Layer.succeed(AllowedDestinations)(allowed)),
     Layer.provide(
       Layer.succeed(HistoryPricesUrl)(

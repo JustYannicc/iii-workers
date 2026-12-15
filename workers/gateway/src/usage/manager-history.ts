@@ -1,6 +1,13 @@
-import { Effect, Redacted, Schema } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { Buffer } from "node:buffer";
+import { readFile } from "node:fs/promises";
+import { createSecureContext } from "node:tls";
 
+import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
+import { Effect, Redacted, Schema, Stream } from "effect";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import type { HttpClientResponse } from "effect/http";
+
+import { HistoryCaFile } from "../environment.ts";
 import { HistoryReadFailure } from "../history-contract.ts";
 import type { Cursor, HistoryEvent, ImportRun } from "./history-db.ts";
 import type { HistoryKey } from "./history-ids.ts";
@@ -14,7 +21,20 @@ type ManagerPage =
       readonly refused: false;
       readonly events: readonly HistoryEvent[];
       readonly next: Cursor | null;
+      readonly bytes: number;
     };
+
+export interface ManagerRequestBudget {
+  readonly limit: number;
+  pagesRead: number;
+}
+
+export interface ManagerRequestPolicy {
+  readonly ca: string | undefined;
+  readonly maxPageBytes: number;
+  readonly budget: ManagerRequestBudget;
+  readonly timeout: number;
+}
 
 const PAGE_SIZE = 5000;
 const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -27,6 +47,8 @@ const Page = Schema.Struct({
     next_before_id: Schema.Int,
   }),
 });
+const ManagerResponseSchema = Schema.Record(Schema.String, Schema.Unknown);
+type ManagerResponse = typeof ManagerResponseSchema.Type;
 
 export const managerBase = (url: string) =>
   new URL(url).href.replace(/\/+$/u, "").replace(/\/v0\/management$/u, "");
@@ -39,6 +61,71 @@ export const privateHttp = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
     Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" })
   );
+
+/** Read and validate the history-only CA file; failures leave other HTTP clients alone. */
+export const loadHistoryCa = () =>
+  Effect.gen(function* readHistoryCa() {
+    const path = yield* HistoryCaFile;
+    if (path === undefined) {
+      return;
+    }
+    return yield* Effect.tryPromise({
+      try: async () => await readFile(path, "utf-8"),
+      catch: () =>
+        historyFailure(
+          "GATEWAY_HISTORY_CA_FILE could not be read; Manager Plus history is unavailable until the PEM file is readable."
+        ),
+    }).pipe(
+      Effect.flatMap((pem) =>
+        Effect.try({
+          try: () => {
+            if (
+              (pem.match(/-----BEGIN CERTIFICATE-----/gu)?.length ?? 0) !== 1
+            ) {
+              throw new Error("Expected one PEM certificate");
+            }
+            createSecureContext({ ca: pem });
+            return pem;
+          },
+          catch: () =>
+            historyFailure(
+              "GATEWAY_HISTORY_CA_FILE must contain one valid PEM root certificate."
+            ),
+        })
+      )
+    );
+  });
+
+export const managerRequestBudget = (limit: number): ManagerRequestBudget => ({
+  limit,
+  pagesRead: 0,
+});
+
+const consumeRequest = (budget: ManagerRequestBudget) =>
+  Effect.suspend(() => {
+    if (budget.pagesRead >= budget.limit) {
+      return Effect.fail(
+        historyFailure(
+          `The Manager Plus history sync reached historyMaxPagesPerSync (${budget.limit} requests).`
+        )
+      );
+    }
+    budget.pagesRead += 1;
+    return Effect.void;
+  });
+
+const managerHttp = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  ca: string | undefined
+) => {
+  const request = privateHttp(effect);
+  if (ca === undefined) {
+    return request;
+  }
+  return request.pipe(
+    Effect.provide(NodeHttpClient.layerUndiciOptions({ connect: { ca } }))
+  );
+};
 
 const isEarlier = (ms: number, id: number, than: Cursor) =>
   ms < than.ms || (ms === than.ms && id < than.id);
@@ -63,13 +150,54 @@ interface AnalyticsRequest {
       };
 }
 
+const jsonWithinLimit = (
+  response: HttpClientResponse.HttpClientResponse,
+  maxBytes: number
+) =>
+  Effect.gen(function* readJson() {
+    const chunks: Uint8Array[] = [];
+    let bytes = 0;
+    yield* response.stream.pipe(
+      Stream.runForEach((chunk) => {
+        if (bytes + chunk.byteLength > maxBytes) {
+          return Effect.fail(
+            historyFailure(
+              `CPA Manager Plus returned a history response larger than historyMaxPageBytes (${maxBytes} bytes).`
+            )
+          );
+        }
+        bytes += chunk.byteLength;
+        chunks.push(chunk);
+        return Effect.void;
+      })
+    );
+    const json = yield* Effect.try({
+      try: () => {
+        const value: unknown = JSON.parse(
+          Buffer.concat(chunks, bytes).toString("utf-8")
+        );
+        return value;
+      },
+      catch: () => historyFailure("CPA Manager Plus returned invalid JSON."),
+    });
+    const object = yield* Schema.decodeUnknownEffect(ManagerResponseSchema)(
+      json
+    ).pipe(
+      Effect.mapError(() =>
+        historyFailure("CPA Manager Plus returned an invalid JSON object.")
+      )
+    );
+    return { json: object, bytes };
+  });
+
 const analytics = <A>(
   base: string,
   key: Redacted.Redacted,
   body: AnalyticsRequest,
-  timeout: number,
+  policy: ManagerRequestPolicy,
   decode: (
-    json: Effect.Effect<unknown, unknown>
+    json: ManagerResponse,
+    bytes: number
   ) => Effect.Effect<A, HistoryReadFailure>
 ) => {
   const request = HttpClientRequest.post(
@@ -81,35 +209,40 @@ const analytics = <A>(
       filters: { include_failed: true },
     })
   );
-  return privateHttp(
-    HttpClient.execute(request).pipe(
-      Effect.flatMap(
-        (response): Effect.Effect<A | null, HistoryReadFailure> => {
-          if (response.status === 401 || response.status === 403) {
-            return Effect.succeed(null);
-          }
-          if (response.status < 200 || response.status >= 300) {
-            return Effect.fail(
-              historyFailure(
-                `CPA Manager Plus returned HTTP ${response.status}.`
-              )
+  return consumeRequest(policy.budget).pipe(
+    Effect.andThen(
+      managerHttp(
+        HttpClient.execute(request).pipe(
+          Effect.flatMap((response) => {
+            if (response.status === 401 || response.status === 403) {
+              return Effect.succeed(null);
+            }
+            if (response.status < 200 || response.status >= 300) {
+              return Effect.fail(
+                historyFailure(
+                  `CPA Manager Plus returned HTTP ${response.status}.`
+                )
+              );
+            }
+            return jsonWithinLimit(response, policy.maxPageBytes).pipe(
+              Effect.flatMap(({ json, bytes }) => decode(json, bytes))
             );
-          }
-          return decode(response.json);
-        }
-      ),
-      Effect.catchTag("HttpClientError", () =>
-        Effect.fail(
-          historyFailure("The gateway could not reach CPA Manager Plus.")
-        )
-      ),
-      Effect.timeoutOrElse({
-        duration: `${timeout} seconds`,
-        orElse: () =>
-          Effect.fail(
-            historyFailure("CPA Manager Plus did not answer in time.")
+          }),
+          Effect.catchTag("HttpClientError", () =>
+            Effect.fail(
+              historyFailure("The gateway could not reach CPA Manager Plus.")
+            )
           ),
-      })
+          Effect.timeoutOrElse({
+            duration: `${policy.timeout} seconds`,
+            orElse: () =>
+              Effect.fail(
+                historyFailure("CPA Manager Plus did not answer in time.")
+              ),
+          })
+        ),
+        policy.ca
+      )
     )
   );
 };
@@ -118,7 +251,7 @@ export const readManagerPage = (
   base: string,
   key: Redacted.Redacted,
   run: ImportRun,
-  timeout: number,
+  policy: ManagerRequestPolicy,
   idKey: HistoryKey
 ): Effect.Effect<ManagerPage, HistoryReadFailure, HttpClient.HttpClient> => {
   const { cursor } = run;
@@ -137,8 +270,8 @@ export const readManagerPage = (
             : { limit: PAGE_SIZE, before_ms: cursor.ms, before_id: cursor.id },
       },
     },
-    timeout,
-    (json) => decodeEventPage(json, run, to, idKey)
+    policy,
+    (json, bytes) => decodeEventPage(json, bytes, run, to, idKey)
   ).pipe(Effect.map((page) => page ?? { refused: true }));
 };
 
@@ -151,7 +284,7 @@ export const readManagerDayCount = (
   key: Redacted.Redacted,
   from: number,
   to: number,
-  timeout: number
+  policy: ManagerRequestPolicy
 ) =>
   analytics(
     base,
@@ -161,10 +294,9 @@ export const readManagerDayCount = (
       to_ms: to,
       include: { events_page: { limit: 1 } },
     },
-    timeout,
+    policy,
     (json) =>
-      json.pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(DailyCount)),
+      Schema.decodeUnknownEffect(DailyCount)(json).pipe(
         Effect.map(({ events }) => events.total_count),
         Effect.mapError(() =>
           historyFailure("CPA Manager Plus returned an invalid daily count.")
@@ -176,14 +308,14 @@ const invalid = () =>
   historyFailure("CPA Manager Plus returned an invalid event page.");
 
 const decodeEventPage = (
-  json: Effect.Effect<unknown, unknown>,
+  json: ManagerResponse,
+  bytes: number,
   run: ImportRun,
   to: number,
   idKey: HistoryKey
 ) =>
   Effect.gen(function* decodePage() {
-    const body = yield* json.pipe(Effect.mapError(invalid));
-    const { events } = yield* Schema.decodeUnknownEffect(Page)(body).pipe(
+    const { events } = yield* Schema.decodeUnknownEffect(Page)(json).pipe(
       Effect.mapError(invalid)
     );
     const { next_before_ms: ms, next_before_id: id, items } = events;
@@ -211,6 +343,7 @@ const decodeEventPage = (
       refused: false,
       events: items.map((row) => normalizeManagerEvent(idKey, row)),
       next,
+      bytes,
     } as const;
   });
 
@@ -221,7 +354,7 @@ export const latestManagerEvent = (
   key: Redacted.Redacted,
   from: number,
   to: number,
-  timeout: number
+  policy: ManagerRequestPolicy
 ) =>
   analytics(
     base,
@@ -231,14 +364,11 @@ export const latestManagerEvent = (
       to_ms: to,
       include: { drilldown_preview: { from_ms: from, to_ms: to, limit: 1 } },
     },
-    timeout,
+    policy,
     (json) =>
-      json.pipe(
-        Effect.flatMap(
-          Schema.decodeUnknownEffect(
-            Schema.Struct({ drilldown_preview: Page.fields.events })
-          )
-        ),
+      Schema.decodeUnknownEffect(
+        Schema.Struct({ drilldown_preview: Page.fields.events })
+      )(json).pipe(
         Effect.map(
           ({ drilldown_preview }) => drilldown_preview.items[0]?.timestamp_ms
         ),

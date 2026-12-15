@@ -4,7 +4,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { canSeeAccountEmails } from "../account-email-access.ts";
 import { readAccounts } from "../accounts.ts";
 import { findInstance, requireKeyDestination } from "../destinations.ts";
-import { HistoryIdKey, HistoryPricesUrl } from "../environment.ts";
+import { HistoryPricesUrl } from "../environment.ts";
 import {
   historyStatus,
   usageAccounts,
@@ -17,6 +17,7 @@ import { connect } from "../management.ts";
 import { settings } from "../settings.ts";
 import { nameAccounts } from "./history-accounts.ts";
 import { localHistory } from "./history-db.ts";
+import { resolveHistoryIdKeyIfConfigured } from "./history-id-key.ts";
 import { parseRange } from "./history-queries.ts";
 import type { Interval } from "./history-queries.ts";
 import { historyReads } from "./history-read.ts";
@@ -120,12 +121,18 @@ export const usageAccountsLive = implement(usageAccounts, (request) =>
       input.source === ""
         ? historyReads.accounts(null, input, range, request.cursor)
         : yield* store("accounts", input, range, request.cursor);
-    const idKey = yield* HistoryIdKey;
     if (
       instance === undefined ||
-      idKey === undefined ||
+      instance.history === undefined ||
       page.groups.length === 0
     ) {
+      return page;
+    }
+    const idKey = yield* resolveHistoryIdKeyIfConfigured(
+      instance.name,
+      instance.history
+    );
+    if (idKey === undefined) {
       return page;
     }
     const entries = yield* privateHttp(
