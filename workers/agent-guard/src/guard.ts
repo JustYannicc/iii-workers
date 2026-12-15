@@ -85,7 +85,10 @@ export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
         verdict.decision === "continue" && verdict.asks
           ? yield* gateHolds(
               request.function_id,
-              namespace ?? "default",
+              {
+                implicit: request.implicit_namespace ?? undefined,
+                namespace: request.namespace ?? undefined,
+              },
               session_id ?? PAGE_SESSION
             )
           : true;

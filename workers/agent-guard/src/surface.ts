@@ -88,7 +88,7 @@ const rowOf = (
         ...shown,
         gate_holds: yield* gateHolds(
           fn.function_id,
-          fn.namespace,
+          { implicit: undefined, namespace: fn.namespace },
           PAGE_SESSION
         ),
       };
