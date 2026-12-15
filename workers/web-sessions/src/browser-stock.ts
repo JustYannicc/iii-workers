@@ -241,11 +241,11 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
                 Effect.asVoid,
                 provide
               ),
-        setStorage: (area, entries) =>
+        setStorage: (area, entries, origin) =>
           Object.keys(entries).length === 0
-            ? Effect.void
-            : exec(session_id, script.storageWrite(area, entries)).pipe(
-                Effect.asVoid
+            ? Effect.succeed(true)
+            : exec(session_id, script.storageWrite(area, entries, origin)).pipe(
+                Effect.map((wrote) => wrote === true)
               ),
         storage: (area) =>
           exec(session_id, script.storageRead(area)).pipe(

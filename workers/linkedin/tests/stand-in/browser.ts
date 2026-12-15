@@ -398,7 +398,7 @@ const makeTab = (tabId: string): Tab => {
       attempt("set cookies", () => {
         jar = [...jar, ...cookies];
       }),
-    setStorage: () => Effect.void,
+    setStorage: () => Effect.succeed(true),
     storage: () => Effect.succeed({}),
     type: (value) =>
       attempt("type", () => {

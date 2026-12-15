@@ -217,13 +217,20 @@ return out;`
   );
 
 /** Put entries into this origin's localStorage or sessionStorage. */
+/**
+ * Writes the entries into one storage area, only while the page is on `origin`: the check runs
+ * in the same script as the write, so a page that moved on after it loaded gets nothing.
+ * Answers whether it wrote.
+ */
 export const storageWrite = (
   area: Area,
-  entries: Readonly<Record<string, string>>
+  entries: Readonly<Record<string, string>>,
+  origin: string
 ): string =>
   withArgs(
-    { area, entries },
-    `const store = args.area === "session" ? sessionStorage : localStorage;
+    { area, entries, origin },
+    `if (location.origin !== args.origin) return false;
+const store = args.area === "session" ? sessionStorage : localStorage;
 for (const [k, v] of Object.entries(args.entries)) store.setItem(k, v);
 return true;`
   );

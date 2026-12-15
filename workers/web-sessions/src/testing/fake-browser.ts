@@ -588,10 +588,15 @@ export const fakeBrowser = (
         run("set cookies", () => {
           jar = [...jar, ...cookies];
         }),
-      setStorage: (area, entries) =>
+      setStorage: (area, entries, expected) =>
         run("set storage", () => {
+          // As the page script: nothing is written unless the page is still on `expected`.
+          if (origin() !== expected) {
+            return false;
+          }
           const key = `${area} ${origin()}`;
           storage.set(key, { ...storage.get(key), ...entries });
+          return true;
         }),
       storage: (area) =>
         run("storage", () => ({ ...storage.get(`${area} ${origin()}`) })),
