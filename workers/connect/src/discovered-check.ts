@@ -112,6 +112,8 @@ const judgedRecord = (
   nested: number
 ): Unsafe | undefined => {
   for (const [name, inner] of Object.entries(record)) {
+    // A key is text as much as a value is: an address with a token in it can be one.
+    waiting.push({ nested, value: name });
     if (
       name.toLowerCase() === judged.idField &&
       !(isText(inner) && ids.has(inner))
@@ -239,7 +241,11 @@ export const unsafeIn = (
   base64: boolean,
   items: readonly Item[]
 ): Unsafe | undefined => {
-  for (const [name, value] of Object.entries(response.headers)) {
+  const headers = [
+    ...Object.entries(response.headers),
+    ["content-type", response.content_type ?? ""] as const,
+  ];
+  for (const [name, value] of headers) {
     if (
       (isCredential(judged, name) && !blankValue(value)) ||
       assignsCredential(namesOf(judged, false), value)

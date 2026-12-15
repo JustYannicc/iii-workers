@@ -11,10 +11,20 @@ export const WITHHELD = "[withheld]";
  * A value of nothing must be followed by one, or by the end of the text; so must the blanked one.
  * Anything else, an opening bracket included, is more of a value.
  */
-const ENDS_VALUE = /[\s"'\\&,;)\]}>]/u;
+const ENDS_VALUE = /[\s"'&,;)\]}>]/u;
 
-const endsValue = (character: string | undefined) =>
-  character === undefined || ENDS_VALUE.test(character);
+/** Whether the value at `at` ends there: the text's end, or a character that ends a value. */
+const endsValue = (read: string, at: number) => {
+  const character = read[at];
+  if (character === undefined) {
+    return true;
+  }
+  if (character === "\\") {
+    const escaped = read[at + 1];
+    return escaped === '"' || escaped === "'";
+  }
+  return ENDS_VALUE.test(character);
+};
 
 /** Characters that may stand between a name and its value: quotes, their escapes, and space. */
 const isPadding = (character: string | undefined) =>
@@ -28,7 +38,7 @@ const isPadding = (character: string | undefined) =>
 
 /**
  * Whether a text assigns a credential a value that is not blanked, as a URL, a form, a header or
- * a JSON string written into a string does: every credential name followed by = or : (quotes and
+ * a JSON string written into a string does: every credential name followed by =, => or : (quotes and
  * space aside) must be followed by nothing, or by the blanked value and then no more of a value.
  */
 export const assignsCredential = (
@@ -51,13 +61,17 @@ export const assignsCredential = (
       }
       if (read[next] === "=" || read[next] === ":") {
         next += 1;
+        // Ruby's hashes and some dumps write name => value.
+        if (read[next] === ">") {
+          next += 1;
+        }
         while (isPadding(read[next])) {
           next += 1;
         }
         const after = read.startsWith(WITHHELD, next)
-          ? read[next + WITHHELD.length]
-          : read[next];
-        if (!endsValue(after)) {
+          ? next + WITHHELD.length
+          : next;
+        if (!endsValue(read, after)) {
           return true;
         }
       }

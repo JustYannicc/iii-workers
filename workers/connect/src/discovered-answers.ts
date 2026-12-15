@@ -20,7 +20,7 @@ import { Discovery, discoveryKey, readList } from "./discovered.ts";
 
 const isText = Schema.is(Schema.String);
 const parseJson = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Json)
+  Schema.fromJsonString(Schema.Unknown)
 );
 
 /** The tokens of these items, to blank. */

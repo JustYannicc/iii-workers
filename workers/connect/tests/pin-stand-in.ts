@@ -33,7 +33,7 @@ export interface PinStandIn {
   readonly items: StandInItem[];
   /** Servers /api/resources and /api/v2/devices list and the declared list does not. */
   readonly olderOnly: StandInItem[];
-  /** Headers /api/resources and /api/v2/devices answer with, beside their content type. */
+  /** Headers /api/resources and /api/v2/devices answer with, their content type included. */
   readonly olderHeaders: Record<string, string>;
   /** What /api/resources and /api/v2/devices answer instead of their lists, when set. */
   olderBody: string | undefined;
@@ -107,8 +107,8 @@ const servesItems = (
   // The same servers as JSON at another path, as plex.tv's devices list holds them.
   if (url.pathname === "/api/v2/devices") {
     response.writeHead(200, {
-      ...stand.olderHeaders,
       "content-type": "application/json",
+      ...stand.olderHeaders,
     });
     response.end(
       stand.olderBody ??
@@ -127,8 +127,8 @@ const servesItems = (
         `<Device clientIdentifier="${item.id}" ${item.field ?? "accessToken"}="${item.token}"/>`
     );
     response.writeHead(200, {
-      ...stand.olderHeaders,
       "content-type": "application/xml",
+      ...stand.olderHeaders,
     });
     response.end(
       stand.olderBody ?? `<MediaContainer>${devices.join("")}</MediaContainer>`
