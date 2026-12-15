@@ -300,7 +300,7 @@ makes `workers/notes`, package `notes`: a service worker that passes every check
 
 | From `defineService(description)` | For |
 | --- | --- |
-| `service.send({ account, method, path, params?, query?, body? })` | One request as the account; the answer's body, or `ServiceRefused` for a non-2xx status, its `reason` what the status means in connect's words, never the service's own message, which may echo what the request carried. Query values and params left undefined are not sent; numbers and booleans are sent as text. `body` is sent as JSON; `bytes: { base64, content_type }` in its place uploads a file as it is |
+| `service.send({ account, method, path, params?, query?, body? })` | One request as the account; the answer's body, or `ServiceRefused` for a non-2xx status, its `reason` taken from the answer's `error_description`, `message`, `error` or `error.message`. Query values and params left undefined are not sent; numbers and booleans are sent as text. `body` is sent as JSON; `bytes: { base64, content_type }` in its place uploads a file as it is |
 | `service.find(account?)` | The account a call would use, with its labels, without calling the service: for a rule's facts before the call |
 | `service.download({ account, method, path, query? })` | A file or an image as it is: `{ base64, content_type }`. Larger than `most_answer_megabytes`: `AnswerTooLarge`. For an endpoint that answers with the file's bytes, such as Drive's `alt=media`; an API that wraps a file in JSON (Gmail attachments, base64url `data`) is read with `send`. The limit counts that JSON too |
 | `service.as(schema)` | Decode an answer; a mismatch is `UnexpectedAnswer` |
