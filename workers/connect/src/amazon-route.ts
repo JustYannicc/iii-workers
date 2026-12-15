@@ -5,8 +5,9 @@ import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import { publicAccount, signInUrl } from "./accounts.ts";
-import { AmazonSignIns } from "./amazon-sign-in.ts";
+import { AmazonSignIns, codeLink } from "./amazon-sign-in.ts";
 import type { AmazonState } from "./amazon-sign-in.ts";
+import { amazonDomain } from "./contracts.ts";
 import type { AmazonService } from "./contracts.ts";
 import * as pages from "./pages.ts";
 import type { PageResponse } from "./pages.ts";
@@ -63,11 +64,18 @@ export const startAmazonSignIn = Effect.fnUntraced(function* startAmazonSignIn(
   base: string,
   service: AmazonService,
   account: string,
-  query: Readonly<Record<string, string>>
+  query: Readonly<Record<string, string>>,
+  fromThisPage: boolean
 ) {
   const log = yield* EvlogLogger;
   if (query.amazon !== undefined) {
     return yield* stateOf(base, service, account, query.amazon);
+  }
+  // A device is asked for only from connect's own page: a link from anywhere else is shown first,
+  // so a page elsewhere cannot start sign-ins that ask Amazon for codes.
+  if (!fromThisPage) {
+    const where = new URL(codeLink(amazonDomain(service))).origin;
+    return pages.confirmPage(base, service.name, where, query);
   }
   return yield* (yield* AmazonSignIns).begin(service, account).pipe(
     Effect.map((id) => {

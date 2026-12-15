@@ -17,6 +17,7 @@ import {
   saveAccount,
   setDefault,
   signInBinding,
+  suiteOf,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { Amazon, profileOf } from "./amazon.ts";
@@ -44,6 +45,8 @@ export type AmazonState =
 
 interface Attempt {
   readonly expiresAt: number;
+  /** The suite and account it signs in, so one account has one code waiting at a time. */
+  readonly key: string;
   state: AmazonState;
 }
 
@@ -277,6 +280,14 @@ export const amazonSignInsLive: Layer.Layer<
         }
         const at = yield* Clock.currentTimeMillis;
         tidy(at);
+        // One code waits per account: starting again shows the one already waiting, and asks
+        // Amazon for no new device.
+        const key = `${suiteOf(given)}\u0000${account}`;
+        for (const [id, waiting] of attempts) {
+          if (waiting.key === key && waiting.state._tag === "Waiting") {
+            return id;
+          }
+        }
         if (attempts.size >= MOST_ATTEMPTS) {
           return yield* refused(
             "busy",
@@ -304,6 +315,7 @@ export const amazonSignInsLive: Layer.Layer<
         const attempt: Attempt = {
           // Kept a while past the code's time, so a finished one can still be shown.
           expiresAt: at + minutes * 60 * 1000,
+          key,
           state: {
             _tag: "Waiting",
             code: pair.publicCode,

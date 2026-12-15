@@ -370,7 +370,7 @@ const startCodeSignIn = (
   }
   // An Amazon device sign-in: Amazon's code and page, on this page, and nothing typed.
   if (isAmazon(service)) {
-    return startAmazonSignIn(base, service, account, query);
+    return startAmazonSignIn(base, service, account, query, sameOrigin);
   }
   // An Identity Center sign-in is a device sign-in: AWS's code and link, on this page.
   return isCenter(service)

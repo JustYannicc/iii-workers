@@ -232,7 +232,8 @@ export const startAmazonStandIn = async (): Promise<AmazonStandIn> => {
   const server = createServer((request, response) => {
     void answer(request, response);
   });
-  server.listen(0, "127.0.0.1");
+  // Both loopbacks, dual-stack: a store named localhost may resolve to ::1 before 127.0.0.1.
+  server.listen({ host: "::", ipv6Only: false, port: 0 });
   await once(server, "listening");
   const { port } = readPort(server.address());
   return Object.assign(stand, {

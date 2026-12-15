@@ -19,7 +19,7 @@ import {
   suitesOf,
   takesOf,
 } from "./accounts.ts";
-import { safeAddress } from "./addresses.ts";
+import { isNearName, safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
 import { whyNotConnecting } from "./connecting.ts";
 import {
@@ -251,17 +251,13 @@ const whyNotDiscovered = ({ api, auth }: Service): string | undefined => {
   return undefined;
 };
 
-/** Names that only reach this machine, a home network or a tailnet. */
-const NEAR_NAMES =
-  /(?:^|\.)(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/iu;
-
 /** Whether a host is one on the internet: a public address, or a name not kept for near hosts. */
 const publicHost = (hostname: string): boolean => {
   const bare = hostname.replace(/^\[(?<inside>.*)\]$/u, "$<inside>");
   if (isIP(bare) !== 0) {
     return classOf(bare) === "public";
   }
-  return !NEAR_NAMES.test(bare) && bare.includes(".");
+  return !isNearName(bare) && bare.includes(".");
 };
 
 /**

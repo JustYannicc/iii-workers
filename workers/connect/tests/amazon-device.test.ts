@@ -157,6 +157,26 @@ test("the description is taken, and refuses stores, a base and a header it canno
     assert.match(withAuth({ sites: [site] }) ?? "", /auth\.sites/u, site);
   }
   assert.match(withAuth({ sites: [] }) ?? "", /auth\.sites/u);
+  // Beside a good store too: addresses written in hex, which the URL parser reads as this machine
+  // and as one in the shared address space, and names kept for near hosts.
+  for (const near of [
+    "0x7f.0.0.1",
+    "0x64.0x40.0.1",
+    // check-public: allow-next-line a name the test proves is refused
+    "api.example.ts.net",
+    // check-public: allow-next-line a name the test proves is refused
+    "nas.lan",
+    // check-public: allow-next-line a name the test proves is refused
+    "router.home.arpa",
+    // check-public: allow-next-line a name the test proves is refused
+    "api.audible.internal",
+  ]) {
+    assert.match(
+      withAuth({ sites: [...auth.sites, near] }) ?? "",
+      /auth\.sites/u,
+      near
+    );
+  }
   assert.match(
     withAuth({ sites: ["api.audible.com", "api.audible.de"] }) ?? "",
     /api\.base_url is the store/u
@@ -289,11 +309,23 @@ test("a sign-in shows Amazon's code and page, waits, and saves the account Amazo
 test("the start page sends the person to the code and Amazon's page, with nothing to type", async () => {
   const { run, service, stand } = await setUp();
   stand.pending = 1;
+  const fromThisPage = { "sec-fetch-site": "same-origin" };
   const exit = await run(
     Effect.gen(function* page() {
       yield* registerServiceLive.handler(service).pipe(as(OWNER));
+      // A link from another site is shown first, and asks Amazon for nothing.
+      const linked = yield* startPageLive.handler({
+        headers: { "sec-fetch-site": "cross-site" },
+        query_params: { account: "us", service: SERVICE },
+      });
+      const pairsAfterLink = stand.codePairs.length;
       const started = yield* startPageLive.handler({
-        headers: {},
+        headers: fromThisPage,
+        query_params: { account: "us", service: SERVICE },
+      });
+      // Starting again while the code waits shows the same one, and asks for no new device.
+      const again = yield* startPageLive.handler({
+        headers: fromThisPage,
         query_params: { account: "us", service: SERVICE },
       });
       const location = started.headers.location ?? "";
@@ -301,13 +333,19 @@ test("the start page sends the person to the code and Amazon's page, with nothin
         headers: {},
         query_params: Object.fromEntries(new URL(location).searchParams),
       });
-      return { location, started, waiting };
+      return { again, linked, location, pairsAfterLink, started, waiting };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { location, started, waiting } = exit.value;
+  const { again, linked, location, pairsAfterLink, started, waiting } =
+    exit.value;
+  assert.equal(linked.status_code, 200);
+  assert.match(linked.body, /Continue to https:\/\/www\.amazon\.com/u);
+  assert.equal(pairsAfterLink, 0);
   assert.equal(started.status_code, 302);
   assert.match(location, /[?&]amazon=/u);
+  assert.equal(again.headers.location, location);
+  assert.equal(stand.codePairs.length, 1);
   assert.equal(waiting.status_code, 200);
   assert.ok(waiting.body.includes(PUBLIC_CODE));
   assert.ok(waiting.body.includes("https://www.amazon.com/a/code"));
