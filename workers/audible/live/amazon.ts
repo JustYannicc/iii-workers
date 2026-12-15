@@ -14,7 +14,9 @@ export const PRIVATE_CODE = "proof-private-code-0123456789abcdef";
 export const REFRESH_TOKEN = "Atnr|proof-refresh-token-0123456789abcdef";
 export const ADP_TOKEN = "{enc:proof-adp-token-0123456789abcdef}";
 export const PRIVATE_KEY = "proof-device-private-key-0123456789abcdef";
-export const CUSTOMER_ID = "amzn1.account.PROOF0123456789";
+// Shares no eight characters with any token above, or connect takes it for a token echoed back and
+// keeps no identity.
+export const CUSTOMER_ID = "amzn1.account.STANDINCUSTOMER";
 export const CUSTOMER_NAME = "Proof Person";
 
 /**
