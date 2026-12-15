@@ -9,6 +9,9 @@ import { Context } from "effect";
 /** Withings' statuses that mean the token was refused: connect renews it, then asks the person. */
 export const TOKEN_REFUSED = ["100", "101", "102", "200", "401"];
 
+const reason =
+  "Connect cannot make the Withings token request or identify the person from its answer. Registering an app alone cannot enable sign-in.";
+
 export const service = defineService({
   api: {
     // The only origin the account's token is ever sent to.
@@ -21,7 +24,7 @@ export const service = defineService({
       "https://account.withings.com/oauth2_user/authorize2",
     client: { type: "operator" },
     issuer: "https://account.withings.com",
-    // A new refresh token comes with every renewal, and the old one stops working.
+    // The old refresh token expires once the new access token is used.
     rotating_refresh_tokens: true,
     scope_separator: ",",
     scopes: ["user.info", "user.metrics", "user.activity"],
@@ -30,13 +33,7 @@ export const service = defineService({
     token_path: "body",
     type: "oauth2",
   },
-  // Where whoever runs the engine registers the app, for connect's Connections page.
-  connecting: {
-    app_from: {
-      how: "Create an application in the Withings developer dashboard, with the address shown here as its callback; it gives the client ID and secret.",
-      url: "https://developer.withings.com/dashboard/",
-    },
-  },
+  connecting: { not_yet: reason },
   id: "withings",
   name: "Withings",
 });
@@ -52,5 +49,4 @@ export const SignIn = Context.Reference<"refused" | "offered">(
 );
 
 /** Why no Withings account can be connected, for a person to read. */
-export const NOT_OFFERED =
-  "Connect cannot make Withings' token request (an extra action=requesttoken field, client credentials in the form, an answer wrapped in { status, body }, identity from the answer's userid), so connect offers no Withings sign-in and no Withings account can be connected. Nothing was asked of Withings.";
+export const NOT_OFFERED = `${reason} Withings needs action=requesttoken and returns the account as body.userid, so connect offers no Withings sign-in. Nothing was asked of Withings.`;

@@ -25,7 +25,7 @@ import {
   sleepSeries,
 } from "../src/contracts.ts";
 import { readCursor } from "../src/cursor.ts";
-import { SignIn } from "../src/service.ts";
+import { service, SignIn } from "../src/service.ts";
 import { accountNamed, fake, measures, ok, withings } from "./fixtures.ts";
 
 test("drained the way the layer drains it, every record is one the layer keeps, and no answer is over its limit", async () => {
@@ -195,4 +195,6 @@ test("left to its default, the worker offers no Withings sign-in", async () => {
     })
   );
   assert.equal(signIn, "refused");
+  assert.match(service.service.connecting?.not_yet ?? "", /token request/u);
+  assert.equal(service.service.connecting?.app_from, undefined);
 });
