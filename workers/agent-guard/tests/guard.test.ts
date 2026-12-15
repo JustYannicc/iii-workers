@@ -377,6 +377,7 @@ const TAILSCALE_READS = new Set([
   "tailscale::users::get",
   "tailscale::tailnet::settings::get",
   "tailscale::egress::status",
+  "tailscale::egress::routes::list",
   "tailscale::egress::verify",
 ]);
 
