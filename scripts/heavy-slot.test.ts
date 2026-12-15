@@ -11,7 +11,15 @@ import path from "node:path";
 
 import { afterEach, test } from "vitest";
 
-import { ahead, reclaim, slotCount, take } from "./heavy-slot.ts";
+import {
+  ahead,
+  parseArgs,
+  POOLS,
+  poolDir,
+  reclaim,
+  slotCount,
+  take,
+} from "./heavy-slot.ts";
 
 const made: string[] = [];
 const pool = () => {
@@ -70,4 +78,31 @@ test("the pool size comes from III_HEAVY_SLOTS, 3 when unset or not a whole numb
   assert.equal(slotCount(undefined), 3);
   assert.equal(slotCount("0"), 3);
   assert.equal(slotCount("two"), 3);
+});
+
+test("a script takes the heavy pool, and --pool land the land pool's one slot", () => {
+  assert.deepEqual(parseArgs(["check:run"]), {
+    args: [],
+    pool: POOLS.heavy,
+    script: "check:run",
+  });
+  assert.deepEqual(parseArgs(["land:run", "378", "--onto-red", "1"]), {
+    args: ["378", "--onto-red", "1"],
+    pool: POOLS.heavy,
+    script: "land:run",
+  });
+  assert.deepEqual(parseArgs(["--pool", "land", "land:run", "378"]), {
+    args: ["378"],
+    pool: POOLS.land,
+    script: "land:run",
+  });
+  assert.equal(POOLS.land.slots(), 1);
+  assert.equal(parseArgs(["--pool", "nope", "land:run"]), undefined);
+  assert.equal(parseArgs([]), undefined);
+});
+
+test("each pool has a folder and a held variable of its own", () => {
+  const { heavy, land } = POOLS;
+  assert.notEqual(poolDir(heavy, "/h"), poolDir(land, "/h"));
+  assert.notEqual(heavy.held, land.held);
 });
