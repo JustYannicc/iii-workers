@@ -10,9 +10,12 @@ import type { CallFailed, IIIWorker } from "iii-effect";
 import * as Database from "./database.ts";
 import { makeStatements, unsupported } from "./sql-connection.ts";
 import type { Transaction } from "./sql-connection.ts";
+import { postgresCompiler } from "./sql-postgres.ts";
 
-/** Which of the worker's connections to use, and how to bridge where the worker differs from SQLite. */
+/** Which driver and named connection to use on the database worker. */
 export interface Options {
+  /** The driver of the named connection. Defaults to SQLite. */
+  readonly dialect?: "postgres" | "sqlite" | undefined;
   /** The worker's connection name (its `db`); omitted, its sole connection or `primary`. */
   readonly connection?: string | undefined;
   /**
@@ -50,7 +53,7 @@ export interface Options {
 let clients = 0;
 
 /**
- * A `SqlClient` whose statements are calls to the `database` worker, with the SQLite compiler.
+ * A `SqlClient` whose statements are calls to the `database` worker, with the selected SQL compiler.
  * `withTransaction` holds one worker transaction and always ends it: commit on success, rollback
  * on failure and on interruption. A commit that got no answer (a timeout, a lost connection) is
  * followed by a rollback; if that no longer finds the transaction, the commit may have run and
@@ -91,15 +94,18 @@ export const make = (options: Options = {}) =>
 
     // SQLite has one writer. This client's transactions take turns here instead of failing on the
     // worker's busy timeout against each other; other clients still contend with them.
-    const permit = yield* Semaphore.make(1);
+    const postgres = options.dialect === "postgres";
+    const permit = postgres ? undefined : yield* Semaphore.make(1);
     const begin = (
       restore: <A, E, R>(
         effect: Effect.Effect<A, E, R>
       ) => Effect.Effect<A, E, R>
     ) =>
       Effect.gen(function* beginTransaction() {
-        yield* restore(Semaphore.takeScoped(permit, 1));
-        // serializable is BEGIN IMMEDIATE: the write lock up front, not a failed upgrade later.
+        if (permit !== undefined) {
+          yield* restore(Semaphore.takeScoped(permit, 1));
+        }
+        // On SQLite serializable is BEGIN IMMEDIATE: the write lock up front, not a failed upgrade later.
         const { transaction } = yield* onWorker(
           call(Database.beginTransaction, {
             ...db,
@@ -113,16 +119,17 @@ export const make = (options: Options = {}) =>
         const state: Transaction = { doomed: false, id, open: true };
         // Ended whatever happens: an open transaction holds SQLite's write lock until its deadline.
         yield* Effect.addFinalizer(() => Effect.ignore(rollback(state)));
-        const conn = inTransaction(id);
+        const conn = inTransaction(state);
         transactions.set(conn, state);
         return conn;
       });
 
+    const system = postgres ? "postgresql" : "sqlite";
     const spanAttributes: readonly (readonly [string, unknown])[] =
       options.connection === undefined
-        ? [["db.system.name", "sqlite"]]
+        ? [["db.system.name", system]]
         : [
-            ["db.system.name", "sqlite"],
+            ["db.system.name", system],
             ["db.namespace", options.connection],
           ];
 
@@ -156,7 +163,9 @@ export const make = (options: Options = {}) =>
       acquirer: Effect.succeed(connection),
       // A statement is one call: there is nothing to lease, so no scope to open.
       borrower: (use) => use(connection),
-      compiler: Statement.makeCompilerSqlite(options.transformQueryNames),
+      compiler: postgres
+        ? postgresCompiler(options.transformQueryNames)
+        : Statement.makeCompilerSqlite(options.transformQueryNames),
       driver: "iii-database",
       spanAttributes,
       transactionService,
@@ -174,15 +183,15 @@ export const make = (options: Options = {}) =>
  * `layer`; it provides the `Reactivity` that `SqlClient` needs, as Effect's own drivers do.
  *
  * What differs from a local SQLite driver:
- * - SQLite only. The worker also speaks Postgres and MySQL; a dialect needs its compiler
- *   (`$1` placeholders for Postgres), its error codes in place of rusqlite's names, and a choice
- *   by the `driver` that `database::listDatabases` reports.
+ * - Set dialect to "postgres" for a PostgreSQL connection. Its transactions can overlap and use
+ *   SERIALIZABLE. Record helpers bind strings as text, so use explicit casts in tagged SQL
+ *   for UUIDs and other non-text columns. Retry the entire transaction on serialization failure, never a single statement.
  * - No savepoints: a nested transaction cannot roll back part of the work (see `nested`).
  * - No cursor: every select arrives as one message, and `.stream` replays a result already in
- *   memory. Integers above 2^53 lose precision on read: JSON carries them as numbers.
+ *   memory. SQLite integers above 2^53 lose precision on read: JSON carries them as numbers.
  * - Rows arrive as objects: `.values` fails where columns share a name or a write returns more
  *   than one column, since their order is lost. A column declared `JSON` returns objects and
- *   arrays parsed, not as text. Bytes are stored as base64 TEXT, not BLOB (see `toParam`).
+ *   arrays parsed, not as text. On SQLite bytes are stored as base64 TEXT, not BLOB (see `toParam`).
  * - No timeout stops a statement in the worker, neither `call`'s nor the worker's `timeout_ms`
  *   (see `statementTimeout`). On SQLite it goes on running and holds the write lock, so every
  *   writer on that database waits for it.
@@ -195,7 +204,7 @@ export const make = (options: Options = {}) =>
  *   deadline (`transactionTimeout`, 30 seconds unless set), and until then every write on that
  *   database fails with `LockTimeoutError` after the busy timeout. The begin itself fails with
  *   `StatementTimeoutError`, which Effect marks retryable; a retry succeeds once the deadline passed.
- * - Only this client's transactions wait for each other. While this client holds a transaction,
+ * - On SQLite only this client's transactions wait for each other. While this client holds a transaction,
  *   its own plain writes (and every other client's) wait at most SQLite's 5-second busy timeout
  *   for it, then fail with `LockTimeoutError`. `BeginTransaction` is ignored: every transaction is
  *   IMMEDIATE.
