@@ -11,10 +11,15 @@ import { onTestFinished, test } from "vitest";
 import { accountsOf, services } from "../src/accounts.ts";
 import { identityOf } from "../src/api.ts";
 import type { Service } from "../src/contracts.ts";
-import { bindKey, reserveKey } from "../src/key-bindings-store.ts";
-import { savedKeyName, savedKeyUsable } from "../src/key-bindings.ts";
+import { bindings, bindKey, reserveKey } from "../src/key-bindings-store.ts";
+import {
+  destinationsOf,
+  savedKeyName,
+  savedKeyUsable,
+} from "../src/key-bindings.ts";
 import { link, linkNewKeyLive } from "../src/keys.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
+import { atSite } from "../src/sites.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -83,8 +88,13 @@ test("a key kept for one service is sent to no other, nor to an address a caller
       yield* registerServiceLive.handler(notes).pipe(asWorker("notes"));
       yield* registerServiceLive.handler(other).pipe(asWorker("other"));
       yield* services.set(dashboard.id, dashboard);
-      yield* bindKey("NOTES_KEPT", "notes", undefined);
-      yield* bindKey("DASH_KEPT", "dashboard", "dash.example.com");
+      yield* bindKey("NOTES_KEPT", "notes", undefined, destinationsOf(notes));
+      yield* bindKey(
+        "DASH_KEPT",
+        "dashboard",
+        "dash.example.com",
+        destinationsOf(atSite(dashboard, "dash.example.com"))
+      );
       const secret = "secret://NOTES_KEPT";
       return {
         anotherAddress: yield* reasonOf(
@@ -237,4 +247,21 @@ test("a key goes only to the origins approved when it was kept, and a name anoth
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.match(exit.value.moved, /sends it nowhere/u);
   assert.match(exit.value.reserved, /sends it nowhere/u);
+});
+
+test("a binding from before origins were kept goes on only for where the account holding the key is", async () => {
+  provider.keys.set("k-old", { email: "old@example.com", id: "u-old" });
+  const { made, run } = world();
+  made.secrets.set("NOTES_OLD", "k-old");
+  const exit = await run(
+    Effect.gen(function* old() {
+      yield* registerServiceLive.handler(notes).pipe(asWorker("notes"));
+      yield* bindings.set("NOTES_OLD", { service: "notes" });
+      return yield* reasonOf(
+        link({ secret: "secret://NOTES_OLD", service: "notes" })
+      );
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.match(exit.value, /sends it nowhere/u, "no account holds it");
 });

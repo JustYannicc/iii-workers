@@ -40,11 +40,28 @@ const boundForApp = (binding: KeyBinding, { signsInAt, suite }: AppPlace) =>
   binding.service === suite &&
   (binding.origins ?? []).includes(signsInAt);
 
+/** Binds an unbound secret to this app, or finds it bound meanwhile: whether it is this app's now. */
+const bindForApp = Effect.fnUntraced(function* bindForApp(
+  name: string,
+  place: AppPlace
+) {
+  if (yield* bindClientSecret(name, place.suite, place.signsInAt)) {
+    return true;
+  }
+  const bound = yield* bindings.get(name);
+  return Option.isSome(bound) && boundForApp(bound.value, place);
+});
+
+/** Whether a name is a key's: one connect gives keys, or one an account holds as its key. */
+const isKey = Effect.fnUntraced(function* isKey(name: string) {
+  return KEY_NAME.test(name) || (yield* heldAsKey(name));
+});
+
 /**
  * Why connect::clients::set may not take a reference as an app's client secret, or nothing, binding
- * it to the app when it may. A secret bound to anything else, an account's key, and a name connect
- * gives keys are refused. For an app at an address a caller names, an unbound secret is taken only
- * under the name the page's field keeps it, or when the app set there before already used it.
+ * it to the app when it may. A secret bound to anything else and a key are refused, and an unbound
+ * secret is taken only under the name the page's field keeps this suite's client secret, or when
+ * the app set for this same place before already used it.
  */
 export const keepClientSecret = Effect.fnUntraced(function* keepClientSecret(
   name: string,
@@ -57,34 +74,29 @@ export const keepClientSecret = Effect.fnUntraced(function* keepClientSecret(
       ? undefined
       : `secret://${name} was kept for something else; give the client secret again`;
   }
-  if (KEY_NAME.test(name) || (yield* heldAsKey(name))) {
+  if (yield* isKey(name)) {
     return `secret://${name} is a key, not a client secret`;
   }
-  const usedBefore = before.reference === `secret://${name}`;
-  // The app's own secret, set before for one address, never goes to another.
-  const usedElsewhere =
-    usedBefore &&
-    before.signsInAt !== undefined &&
-    before.signsInAt !== place.signsInAt;
-  const unnamed =
-    place.sited && !usedBefore && name !== clientSecretName(place.suite);
-  let refused: string | undefined;
-  if (usedElsewhere) {
-    refused = `secret://${name} is the app's secret for another address; give this address's client secret`;
-  } else if (unnamed) {
-    refused = `give the client secret in its field on the Connections page, which keeps it as ${clientSecretName(place.suite)}`;
+  // The app's own secret goes on only for the place it was set for; one with no place recorded,
+  // only at an address of the service's own.
+  const usedHere =
+    before.reference === `secret://${name}` &&
+    (before.signsInAt === place.signsInAt ||
+      (before.signsInAt === undefined && !place.sited));
+  if (!usedHere && name !== clientSecretName(place.suite)) {
+    return `give the client secret in its field on the Connections page, which keeps it as ${clientSecretName(place.suite)}`;
   }
-  if (refused === undefined) {
-    yield* bindClientSecret(name, place.suite, place.signsInAt);
-  }
-  return refused;
+  return (yield* bindForApp(name, place))
+    ? undefined
+    : `secret://${name} was kept for something else; give the client secret again`;
 });
 
 /**
  * Whether an app's client secret may go to where the app signs in, checked before it is read:
- * bound as this suite's client secret, at this site, for this origin. A client secret set before
- * connect kept them goes on only for an app at an address of the service's own, where it was set
- * for, and when it is no key; it is bound there on that first use.
+ * bound as this suite's client secret for exactly this place. A client secret set before connect
+ * kept them (the app's own record names it, not a caller) goes on only for an app at an address of
+ * the service's own, where it was set for, and when it is no key; it is bound there on that first
+ * use.
  */
 export const clientSecretMayGo = Effect.fnUntraced(function* clientSecretMayGo(
   name: string,
@@ -95,14 +107,8 @@ export const clientSecretMayGo = Effect.fnUntraced(function* clientSecretMayGo(
   if (Option.isSome(bound)) {
     return boundForApp(bound.value, place);
   }
-  if (
-    place.sited ||
-    setFor !== place.signsInAt ||
-    KEY_NAME.test(name) ||
-    (yield* heldAsKey(name))
-  ) {
+  if (place.sited || setFor !== place.signsInAt || (yield* isKey(name))) {
     return false;
   }
-  yield* bindClientSecret(name, place.suite, place.signsInAt);
-  return true;
+  return yield* bindForApp(name, place);
 });

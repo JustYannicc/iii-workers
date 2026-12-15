@@ -53,7 +53,7 @@ test("an app at a caller's address takes no key, no other secret, and its own on
   const exit = await run(
     Effect.gen(function* apps() {
       yield* services.set(forge.id, forge);
-      yield* bindKey("NOTES_KEPT", "notes", undefined);
+      yield* bindKey("NOTES_KEPT", "notes", undefined, []);
       const boundKey = yield* setAt("git.attacker.com", "secret://NOTES_KEPT");
       const legacyKey = yield* setAt(
         "git.attacker.com",

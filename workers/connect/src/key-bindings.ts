@@ -101,13 +101,42 @@ const heldHere = Effect.fnUntraced(function* heldHere(
   return false;
 });
 
-/** Whether a binding lets a key go to this service, at this site and the address it has now. */
+/** Where a key is to go: the service as asked for, at its site, and the services known. */
+interface KeyGoing {
+  readonly at: Service;
+  readonly given: Service;
+  readonly known: readonly Service[];
+  readonly site: string | undefined;
+}
+
+/**
+ * The origins a binding approves: as kept, or, for a binding from before origins were kept, those
+ * the account holding the key uses now. With no account holding it, none.
+ */
+const approvedBy = Effect.fnUntraced(function* approvedBy(
+  binding: KeyBinding,
+  secret: string
+) {
+  if (binding.origins !== undefined) {
+    return binding.origins;
+  }
+  const holder = (yield* accountsOf()).find(
+    (record) => record.secret === secret
+  );
+  if (holder === undefined) {
+    return [];
+  }
+  const origins = Object.values(onOf(holder));
+  return holder.identity_origin === undefined
+    ? origins
+    : [...origins, holder.identity_origin];
+});
+
+/** The origins a binding lets a key go to here, or none when it may not go to this service and site. */
 const boundHere = Effect.fnUntraced(function* boundHere(
   binding: KeyBinding,
-  given: Service,
-  at: Service,
-  site: string | undefined,
-  known: readonly Service[]
+  secret: string,
+  { at, given, known, site }: KeyGoing
 ) {
   const service = known.find((one) => one.id === binding.service);
   if (
@@ -117,42 +146,32 @@ const boundHere = Effect.fnUntraced(function* boundHere(
     binding.site !== site ||
     !(yield* takenTogether(service, given))
   ) {
-    return false;
+    return;
   }
-  // A binding from before origins were kept was approved for where the service was then.
-  const origins = binding.origins ?? destinationsOf(at);
-  return destinationsOf(at).every((origin) => origins.includes(origin));
+  const origins = yield* approvedBy(binding, secret);
+  return destinationsOf(at).every((origin) => origins.includes(origin))
+    ? origins
+    : undefined;
 });
 
 /**
- * The origins a key was approved for, when its binding names them; refuses, before anything is
- * read or sent, a key reference that was not kept for this service
- * at this site and address: one bound to another service, purpose, site or origin, one another
- * call has reserved, and one connect has no record of at all, unless it is the key the page saved
- * for exactly this service before connect kept keys, at an address of the service's own. A key an
- * account already holds for this service and site goes on as it did. `at` is the service at the
- * site, as the key would be sent.
+ * Refuses, before anything is read or sent, a key reference not kept for this service at this
+ * site and address: one bound to another service, purpose, site or origin, one another call has
+ * reserved, and one connect has no record of at all, unless it is the key the page saved for
+ * exactly this service before connect kept keys, at an address of the service's own. A key an
+ * account already holds for this service and site goes on as it did. Answers the origins the key
+ * was approved for, when it is bound. `at` is the service at the site, as the key would be sent.
  */
 export const keyMayGo = Effect.fnUntraced(function* keyMayGo(
   kept: string,
   secret: string,
-  {
-    at,
-    given,
-    known,
-    site,
-  }: {
-    readonly at: Service;
-    readonly given: Service;
-    readonly known: readonly Service[];
-    readonly site: string | undefined;
-  }
+  going: KeyGoing
 ) {
+  const { given, known, site } = going;
   const bound = yield* bindings.get(kept);
   if (Option.isSome(bound)) {
-    return (yield* boundHere(bound.value, given, at, site, known))
-      ? bound.value.origins
-      : yield* nowhere(secret);
+    const origins = yield* boundHere(bound.value, secret, going);
+    return origins ?? (yield* nowhere(secret));
   }
   const holder = (yield* accountsOf()).find(
     (record) => record.secret === secret

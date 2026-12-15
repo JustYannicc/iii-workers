@@ -6,6 +6,9 @@ import { Effect } from "effect";
 
 import type { BodyStream } from "./contracts.ts";
 
+/** A length as a request says it: digits alone. */
+const DIGITS = /^\d{1,6}$/u;
+
 /** The longest form connect reads: its forms carry a handful of short fields. */
 const MOST_FORM = 16_384;
 
@@ -34,7 +37,8 @@ export const formOf = (request: {
     const { query_params: query, request_body: body } = request;
     // Only a POST has a form to read, and only one that says its length, no longer than connect's
     // forms: a body that does not say is never buffered to find out.
-    const announced = Number(request.headers["content-length"] ?? Number.NaN);
+    const length = request.headers["content-length"] ?? "";
+    const announced = DIGITS.test(length) ? Number(length) : Number.NaN;
     if (
       body === undefined ||
       request.method !== "POST" ||

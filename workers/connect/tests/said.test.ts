@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { contentTypeOf } from "../src/api.ts";
+import { contentTypeOf, passedOn } from "../src/api.ts";
 import { codeOf, codeSaid, statusSaid } from "../src/said.ts";
 
 test("a status is said in connect's words", () => {
@@ -36,6 +36,34 @@ test("a Content-Type is passed on as its media type and charset alone", () => {
     contentTypeOf("application/vnd.api+json"),
     "application/vnd.api+json"
   );
+  assert.equal(
+    contentTypeOf("multipart/mixed; boundary=batch_AbC123; note=hi"),
+    "multipart/mixed; boundary=batch_AbC123"
+  );
   assert.equal(contentTypeOf("not a type"), null);
   assert.equal(contentTypeOf(undefined), null);
+});
+
+test("a count header is passed on only while it holds a count, a date or a short policy", () => {
+  const service = {
+    api: { base_url: "https://api.example.com" },
+    auth: { in: "header" as const, name: "x-key", type: "api_key" as const },
+    id: "counted",
+    name: "Counted",
+  };
+  const passed = passedOn(
+    service,
+    {
+      "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT",
+      "x-ratelimit-limit": "5000",
+      "x-ratelimit-note": "Your key sk_live_abcdefghijklmnopqrstuv is limited",
+      "ratelimit-policy": '"default";q=100;w=60',
+    },
+    []
+  );
+  assert.deepEqual(Object.keys(passed).toSorted(), [
+    "ratelimit-policy",
+    "retry-after",
+    "x-ratelimit-limit",
+  ]);
 });

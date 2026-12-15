@@ -67,8 +67,12 @@ const PASSED =
 /** Headers that only ever hold a count, a time or a date: anything else in them is dropped. */
 const COUNTED = /^(?:retry-after|x-ratelimit-.+|ratelimit(?:-.+)?)$/u;
 
-/** What such a header may hold: numbers, a date, and the punctuation between them. */
-const COUNTS = /^[\w ,;=.:/+-]{1,128}$/u;
+/** What such a header may hold: a count or an HTTP date, or a short policy of small words and numbers. */
+const COUNTS =
+  /^(?:\d{1,12}|[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT|[a-z0-9_";=,. :-]{1,128})$/u;
+
+/** A run long enough to be a token, which no count or policy holds. */
+const LONG_RUN = /[a-z0-9]{20,}/u;
 
 /** The answer's headers a caller gets: connect's own and those the service declared. */
 export const passedOn = (
@@ -86,7 +90,8 @@ export const passedOn = (
       )
       .filter(
         ([name, value]) =>
-          !COUNTED.test(name.toLowerCase()) || COUNTS.test(value)
+          !COUNTED.test(name.toLowerCase()) ||
+          (COUNTS.test(value) && !LONG_RUN.test(value))
       )
       .map(([name, value]) => [
         name,
@@ -99,20 +104,44 @@ export const passedOn = (
 
 /** A media type as a caller may rely on it: `type/subtype`, and a charset when one is given. */
 const MEDIA_TYPE =
-  /^(?<media>[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63})(?:\s*;.*?charset="?(?<charset>[a-z0-9_.:-]{1,40})"?)?/u;
+  /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/u;
+
+/** The parameters of a media type that are passed on, each with the values it may hold. */
+const MEDIA_PARAMETERS = new Map<string, RegExp>([
+  ["boundary", /^[0-9A-Za-z'()+_,./:=?-]{1,70}$/u],
+  ["charset", /^[a-z0-9_.:-]{1,40}$/u],
+]);
+
+/** A parameter as `name=value`, its value unquoted. */
+const parameterOf = (part: string) => {
+  const at = part.indexOf("=");
+  const name = part.slice(0, at).trim().toLowerCase();
+  const raw = part
+    .slice(at + 1)
+    .trim()
+    .replaceAll(/^"|"$/gu, "");
+  return { name, value: name === "charset" ? raw.toLowerCase() : raw };
+};
 
 /**
- * An answer's Content-Type as connect passes it on: its media type and charset alone, since its
- * other parameters are the service's words. One that is not a media type is left out.
+ * An answer's Content-Type as connect passes it on: its media type with its charset and multipart
+ * boundary alone, since its other parameters are the service's words. One that is not a media type
+ * is left out.
  */
 export const contentTypeOf = (type: string | undefined): string | null => {
-  const found = MEDIA_TYPE.exec(type?.trim().toLowerCase() ?? "")?.groups;
-  if (found?.media === undefined) {
+  const [media = "", ...rest] = (type ?? "").split(";");
+  const kept = media.trim().toLowerCase();
+  if (!MEDIA_TYPE.test(kept)) {
     return null;
   }
-  return found.charset === undefined
-    ? found.media
-    : `${found.media}; charset=${found.charset}`;
+  const passed = rest
+    .filter((part) => part.includes("="))
+    .map(parameterOf)
+    .filter(
+      ({ name, value }) => MEDIA_PARAMETERS.get(name)?.test(value) === true
+    )
+    .map(({ name, value }) => `; ${name}=${value}`);
+  return `${kept}${passed.join("")}`;
 };
 
 /** The Accept a request goes with: its own, the description's, or JSON. */

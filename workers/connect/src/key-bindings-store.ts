@@ -27,9 +27,6 @@ export type KeyBinding = typeof KeyBindingRecord.Type;
 
 export const bindings = collection("connect.key-bindings", KeyBindingRecord);
 
-const withSite = (binding: KeyBinding, site: string | undefined) =>
-  site === undefined ? binding : { ...binding, site };
-
 /**
  * Reserves a name for a secret this call is about to store, before anything is written: whether
  * it was free. Nobody else's link takes a reserved name.
@@ -41,34 +38,30 @@ export const reserveKey = (name: string, service: string) =>
 export const releaseKey = (name: string) =>
   bindings.takeIf(name, (binding) => binding.pending === true);
 
-/**
- * Binds a key to its service, site and the origins approved now: from now on it goes nowhere
- * else. Without origins, it is approved for wherever the service is when it is next used.
- */
+/** Binds a key to its service, site and the origins approved now: from now on it goes nowhere else. */
 export const bindKey = (
   name: string,
   service: string,
   site: string | undefined,
-  origins?: readonly string[]
+  origins: readonly string[]
 ) =>
   bindings.set(
     name,
-    withSite(
-      origins === undefined ? { service } : { origins: [...origins], service },
-      site
-    )
+    site === undefined
+      ? { origins: [...origins], service }
+      : { origins: [...origins], service, site }
   );
 
 /**
- * Binds an OAuth app's client secret to its suite and exactly where the app signs in (its issuer
- * and token endpoint, with any site filled in).
+ * Binds an unbound OAuth app's client secret to its suite and exactly where the app signs in (its
+ * issuer and token endpoint, with any site filled in), by compare-and-set: whether it was unbound.
  */
 export const bindClientSecret = (
   name: string,
   suite: string,
   signsInAt: string
 ) =>
-  bindings.set(name, {
+  bindings.create(name, {
     origins: [signsInAt],
     purpose: "client",
     service: suite,

@@ -1,7 +1,5 @@
 // Accounts that are API keys. The person picks a key the secret store already holds; connect
 // keeps only its name, reads the key at each use, and is the only one that sends it anywhere.
-import { createHash } from "node:crypto";
-
 import { Effect, Option, Redacted } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -24,6 +22,7 @@ import {
   suiteName,
   suiteOf,
   publicUrl,
+  unnamedId,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
@@ -233,13 +232,6 @@ interface LinkOptions {
   readonly fresh?: string;
 }
 
-/**
- * The id of an account whose key nobody can name: one per key, from a hash of where it is kept,
- * so the account says nothing of the reference and two such keys are two people.
- */
-const unnamedId = (secret: string) =>
-  `key:${createHash("sha256").update(secret).digest("hex").slice(0, 16)}`;
-
 /** A label for an account, from whom the service says it is: an email or a login, as a label is spelled. */
 export const labelFrom = (who: string, taken: readonly string[]): string => {
   const base =
@@ -297,7 +289,9 @@ const namedFor = (
   others: readonly AccountRecord[]
 ) =>
   labelFrom(
-    identity.id === unnamedId(secret) ? service.name : identity.name,
+    identity.id === unnamedId(secret) || identity.id === secret
+      ? service.name
+      : identity.name,
     others.map((record) => record.account)
   );
 
@@ -542,6 +536,7 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
     const written = yield* store
       .write(name, Redacted.make(input.key), Option.none())
       .pipe(
+        Effect.tapError(() => releaseKey(name).pipe(Effect.ignore)),
         Effect.mapError(
           () =>
             new SignInFailed({
@@ -552,6 +547,7 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
         )
       );
     if (!written) {
+      yield* releaseKey(name).pipe(Effect.ignore);
       return yield* new SignInFailed({
         kind: "store",
         reason:

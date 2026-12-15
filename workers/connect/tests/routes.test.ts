@@ -39,6 +39,7 @@ import { deliverAllowPageLive, deliverPageLive } from "../src/deliver-page.ts";
 import { confirmDelivery, deliverAll } from "../src/deliver.ts";
 import { removeAccountLive, requestLive } from "../src/functions.ts";
 import { bindKey } from "../src/key-bindings-store.ts";
+import { destinationsOf } from "../src/key-bindings.ts";
 import { link } from "../src/keys.ts";
 import { operatorClients } from "../src/oauth.ts";
 import { Operator, operatorFromEnv } from "../src/operator.ts";
@@ -371,7 +372,7 @@ test("each name connect must not write is refused with its reason", async () => 
       // A key linked as an account of another service, kept as CHAT_KEY.
       provider.keys.set("k-1", { email: "kay@example.com", id: "u-kay" });
       yield* services.set(keyed.id, keyed);
-      yield* bindKey("CHAT_KEY", "keyed", undefined);
+      yield* bindKey("CHAT_KEY", "keyed", undefined, destinationsOf(keyed));
       yield* link({
         account: "main",
         secret: "secret://CHAT_KEY",

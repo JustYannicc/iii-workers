@@ -489,6 +489,24 @@ export const deleteAccount = Effect.fnUntraced(function* deleteAccount(
   }
 });
 
+/**
+ * The id of an account whose key nobody can name: one per key, from a hash of where it is kept,
+ * so the account says nothing of the reference and two such keys are two people.
+ */
+export const unnamedId = (secret: string) =>
+  `key:${createHash("sha256").update(secret).digest("hex").slice(0, 16)}`;
+
+/** An identity as answers show it: one from before that held its key's reference, by its hash. */
+const shownIdentity = (identity: AccountRecord["identity"]) =>
+  identity.id.startsWith("secret://")
+    ? {
+        id: unnamedId(identity.id),
+        name: identity.name.startsWith("secret://")
+          ? unnamedId(identity.name)
+          : identity.name,
+      }
+    : identity;
+
 const shown = (record: AccountRecord, base: string, isDefault: boolean) => {
   const turnedOn = Object.keys(onOf(record)).toSorted();
   return {
@@ -502,6 +520,7 @@ const shown = (record: AccountRecord, base: string, isDefault: boolean) => {
       "signed_in_at",
     ]),
     default: isDefault,
+    identity: shownIdentity(record.identity),
     labels: record.labels ?? [],
     services: turnedOn,
     // The link signs the account in again for what it has on.
