@@ -43,6 +43,8 @@ export const status = defineFunction({
     deny: Schema.Array(Schema.String),
     /** Globs of functions open to agents only when marked read-only (an MCP server's mark). */
     readOnlyOnly: Schema.Array(Schema.String),
+    /** MCP servers whose own read-only marks are believed for readOnlyOnly. */
+    trustedMcpServers: Schema.Array(Schema.String),
     mode: Mode,
     /** Whether the guard has read the engine's functions; until then mode default_deny denies all. */
     registry_loaded: Schema.Boolean,

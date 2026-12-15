@@ -45,6 +45,14 @@ export const settings = defineSettings({
       .pipe(
         Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_READ_ONLY_ONLY))
       ),
+    trustedMcpServers: Schema.Array(Schema.String)
+      .annotate({
+        description:
+          "MCP servers (mcp-client's server names) whose own read-only marks the guard believes for readOnlyOnly. A tool of any other server is refused as if unmarked: a server can mark a writing tool read-only. Empty by default, so a newly imported server is not believed until a person names it.",
+      })
+      .pipe(
+        Schema.withDecodingDefaultKey(Effect.succeed<readonly string[]>([]))
+      ),
     mode: Schema.Literals(["list", "default_deny"])
       .annotate({
         description:

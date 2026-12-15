@@ -116,12 +116,16 @@ export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
       }
       // A function judged by its mark (an MCP server's tools): open only when it says it reads,
       // as the engine has it now. In mode default_deny this only ever refuses.
-      const { readOnlyOnly } = yield* settings.get;
+      const { readOnlyOnly, trustedMcpServers } = yield* settings.get;
       const byMark = firstMatch(readOnlyOnly, request.function_id, namespace);
       if (byMark === undefined) {
         return { decision: "continue" as const };
       }
-      const mark = yield* markOfFunction(request.function_id, namespace);
+      const mark = yield* markOfFunction(
+        request.function_id,
+        namespace,
+        trustedMcpServers
+      );
       log.set({ guard: { mark: mark.kind, matched: byMark } });
       if (mark.kind === "read-only") {
         return { decision: "continue" as const };
@@ -174,7 +178,7 @@ export const statusLive = (
   implement(status, () =>
     Effect.gen(function* report() {
       const known = yield* knownNow(registry, classes);
-      const { readOnlyOnly } = yield* settings.get;
+      const { readOnlyOnly, trustedMcpServers } = yield* settings.get;
       const observers = yield* call(listObservers, {
         function_id: "harness::hook::on-pre-call",
       }).pipe(
@@ -192,6 +196,7 @@ export const statusLive = (
         mode: known.mode,
         observers,
         readOnlyOnly: [...readOnlyOnly],
+        trustedMcpServers: [...trustedMcpServers],
         registry_loaded: known.registry !== undefined,
         unclassified: unclassifiedCount(known),
       };
