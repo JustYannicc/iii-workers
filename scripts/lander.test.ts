@@ -55,7 +55,7 @@ test("only someone who can write to the repository queues a pull request", () =>
   assert.equal(canWrite("none"), false);
   // A label with no queue comment from a writer is not a queue entry.
   assert.equal(
-    readiness(candidate({ queued: { kind: "none" } })).kind,
+    readiness(candidate({ queued: { kind: "none", recent: false } })).kind,
     "bounce"
   );
 });
@@ -74,6 +74,13 @@ test("a head pushed after it was queued leaves the queue: an approval is for one
   assert.match(
     moved.kind === "bounce" ? moved.reason : "",
     /moved from aaaaaaaa to cccccccc/u
+  );
+});
+
+test("a new label waits a while for its queue comment before it leaves the queue", () => {
+  assert.equal(
+    readiness(candidate({ queued: { kind: "none", recent: true } })).kind,
+    "wait"
   );
 });
 
@@ -136,14 +143,14 @@ test("it merges only when CI passed on the head it proved, onto the main it prov
   assert.deepEqual(afterProof(proof()), { kind: "merge" });
 });
 
-test("a failed proof bounces with the run, a cancelled one stays queued", () => {
+test("a failed, cancelled or timed-out proof bounces with the run, never loops", () => {
   const failed = afterProof(proof({ proved: "failure" }));
   assert.equal(failed.kind, "bounce");
   assert.match(
     failed.kind === "bounce" ? failed.reason : "",
     /actions\/runs\/1/u
   );
-  assert.equal(afterProof(proof({ proved: "cancelled" })).kind, "keep");
+  assert.equal(afterProof(proof({ proved: "cancelled" })).kind, "bounce");
 });
 
 test("a head that moved while it was proved leaves the queue; a main that moved keeps it", () => {

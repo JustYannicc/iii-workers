@@ -66,7 +66,11 @@ export interface Candidate {
    */
   readonly queued:
     | { readonly kind: "by-writer"; readonly head: string; readonly by: string }
-    | { readonly kind: "none" }
+    | {
+        readonly kind: "none";
+        /** The label went on minutes ago: its queue comment may still be on its way. */
+        readonly recent: boolean;
+      }
     | { readonly kind: "stale" }
     | { readonly kind: "unknown" };
 }
@@ -81,6 +85,13 @@ export const readiness = (candidate: Candidate): Readiness => {
     return {
       kind: "wait",
       reason: "GitHub did not say who may write to the repository",
+    };
+  }
+  if (queued.kind === "none" && queued.recent) {
+    return {
+      kind: "wait",
+      reason:
+        "the label is new and no queue comment from someone who can write is there yet",
     };
   }
   if (queued.kind === "none") {
@@ -159,9 +170,10 @@ export const afterProof = (proof: Proof): Verdict => {
     };
   }
   if (proof.proved === "cancelled") {
+    // A job that runs out of time ends cancelled too: proving it again would hold up the queue.
     return {
-      kind: "keep",
-      reason: "its proof was cancelled; it is proved again",
+      kind: "bounce",
+      reason: `its proof was cancelled or ran out of time: ${proof.runUrl}. Queue it again once that is understood`,
     };
   }
   if (proof.proved !== "success") {

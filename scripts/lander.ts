@@ -158,25 +158,62 @@ interface QueueEntry {
 }
 
 /** When the label was last taken off: a queue comment from before that no longer counts. */
-const lastUnlabeled = (number: number): string =>
-  api([
+const LabelEventSchema = Schema.Struct({
+  at: Schema.String,
+  event: Schema.String,
+});
+const decodeLabelEvent = Schema.decodeUnknownSync(
+  Schema.fromJsonString(LabelEventSchema)
+);
+
+/** When the label was last added and last taken off ("" for never). */
+interface LabelTimes {
+  readonly labeled: string;
+  readonly unlabeled: string;
+}
+
+const labelTimes = (number: number): LabelTimes => {
+  const events = api([
     "--paginate",
     `repos/${repo()}/issues/${number}/events?per_page=100`,
     "--jq",
-    `.[] | select(.event == "unlabeled" and .label.name == "${LABEL}") | .created_at`,
+    `.[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "${LABEL}") | {at: .created_at, event: .event}`,
   ])
     .split("\n")
     .filter((line) => line !== "")
-    .toSorted()
-    .at(-1) ?? "";
+    .map((line) => decodeLabelEvent(line));
+  const latest = (event: string): string =>
+    events
+      .filter((each) => each.event === event)
+      .map((each) => each.at)
+      .toSorted()
+      .at(-1) ?? "";
+  return { labeled: latest("labeled"), unlabeled: latest("unlabeled") };
+};
+
+/** How long a label may wait for its queue comment before it leaves the queue. */
+const COMMENT_GRACE_MS = 10 * 60 * 1000;
+
+// One lookup per login per run: anyone can post comments, and each lookup spends the token's
+// hourly allowance.
+const permissions = new Map<string, string | undefined>();
+const cachedPermission = (login: string): string | undefined => {
+  if (!permissions.has(login)) {
+    permissions.set(login, permissionOf(login));
+  }
+  return permissions.get(login);
+};
+
+// Only these can hold write access; anyone else's comment is passed over without a lookup.
+const MAY_WRITE = '["OWNER", "MEMBER", "COLLABORATOR"]';
 
 const queueOf = (number: number): QueueEntry => {
-  const unlabeled = lastUnlabeled(number);
+  const { labeled, unlabeled } = labelTimes(number);
   const comments = api([
     "--paginate",
     `repos/${repo()}/issues/${number}/comments?per_page=100`,
     "--jq",
-    `.[] | select(.body | startswith("Queued to land at ")) | {at: .created_at, body: .body, by: (.user.login // "")}`,
+    `.[] | select((.body | startswith("Queued to land at ")) and (.author_association as $a | ${MAY_WRITE} | index($a))) | {at: .created_at, body: .body, by: (.user.login // "")}`,
   ])
     .split("\n")
     .filter((line) => line !== "")
@@ -184,18 +221,20 @@ const queueOf = (number: number): QueueEntry => {
     .toReversed();
   for (const each of comments) {
     const head = queuedHead(each.body);
-    const permission = head === undefined ? "none" : permissionOf(each.by);
+    const permission = head === undefined ? "none" : cachedPermission(each.by);
     if (permission === undefined) {
       return { at: each.at, queued: { kind: "unknown" } };
     }
     if (head !== undefined && canWrite(permission)) {
       // Taken out of the queue after this comment (bounced, cancelled): a new one queues it again.
-      return each.at < unlabeled
+      return each.at <= unlabeled
         ? { at: each.at, queued: { kind: "stale" } }
         : { at: each.at, queued: { by: each.by, head, kind: "by-writer" } };
     }
   }
-  return { at: "", queued: { kind: "none" } };
+  const recent =
+    labeled !== "" && Date.now() - Date.parse(labeled) < COMMENT_GRACE_MS;
+  return { at: "", queued: { kind: "none", recent } };
 };
 
 type Rebased =
@@ -449,6 +488,13 @@ const merge = (
   }
 };
 
+const startCiOnMain = (): boolean =>
+  attempt("gh", ["workflow", "run", "ci.yml", "--ref", "main"]);
+
+/** Whether a queue entry is a writer's current approval of exactly this head. */
+const approves = (queued: Candidate["queued"], head: string): boolean =>
+  queued.kind === "by-writer" && queued.head === head;
+
 const finish = (): void => {
   const number = Number(given("LAND_NUMBER", /^\d+$/u));
   const head = given("LAND_HEAD", SHA);
@@ -472,7 +518,11 @@ const finish = (): void => {
     mainNow: api([`repos/${repo()}/git/ref/heads/main`, "--jq", ".object.sha"]),
     open: pull.state === "OPEN",
     proved,
-    queued: pull.labels.some((label) => label.name === LABEL),
+    // Still queued by the approval the proof started from: the label alone can be put back by
+    // anyone who may label, so the writer's comment for this head is read again.
+    queued:
+      pull.labels.some((label) => label.name === LABEL) &&
+      approves(entryOf(number).queued, head),
     runUrl,
   });
   attempt("gh", [
@@ -491,39 +541,53 @@ const finish = (): void => {
     output({ landed: "false" });
     return;
   }
-  const merged = merge(number, head);
+  let merged: ReturnType<typeof merge>;
+  try {
+    merged = merge(number, head);
+  } catch {
+    // Neither the merge nor three reads of the pull request answered: it may have landed.
+    startCiOnMain();
+    comment(
+      number,
+      `GitHub did not answer whether this merged; CI runs on main's tip (${runUrl}). If it is still open, queue it again.`
+    );
+    output({ landed: "false" });
+    return;
+  }
   if ("refused" in merged) {
     bounce(number, `GitHub refused the merge: ${quoted(merged.refused)}`);
     output({ landed: "false" });
     return;
   }
   unqueue(number);
-  const landedTree = api([
-    `repos/${repo()}/git/commits/${merged.sha}`,
-    "--jq",
-    ".tree.sha",
-  ]);
+  // From here on it has landed: whatever fails, it is said, CI is started when in doubt, and the
+  // README job still runs.
+  output({ landed: "true" });
+  let landedTree = "";
+  try {
+    landedTree = api([
+      `repos/${repo()}/git/commits/${merged.sha}`,
+      "--jq",
+      ".tree.sha",
+    ]);
+  } catch {
+    landedTree = "";
+  }
   if (landedTree === tree) {
     comment(
       number,
       `Landed as ${merged.sha}: CI passed on it rebased onto main's ${short(base)} (${runUrl}).`
     );
   } else {
-    // Main moved between the last look and the merge, so what landed is not what CI ran on.
-    const started = attempt("gh", [
-      "workflow",
-      "run",
-      "ci.yml",
-      "--ref",
-      "main",
-    ]);
+    // Main moved between the last look and the merge, or its tree could not be read: what landed
+    // may not be what CI ran on.
+    const started = startCiOnMain();
     comment(
       number,
-      `Landed as ${merged.sha}, but main moved while it merged, so its tree differs from the one CI passed (${runUrl}); ${started ? "CI runs on main's tip now" : "starting CI on main's tip failed, so start it by hand: gh workflow run ci.yml --ref main"}.`
+      `Landed as ${merged.sha}, but its tree could not be matched to the one CI passed (${runUrl}): main moved while it merged, or GitHub did not answer; ${started ? "CI runs on main's tip now" : "starting CI on main's tip failed, so start it by hand: gh workflow run ci.yml --ref main"}.`
     );
   }
   console.log(`#${number} landed as ${merged.sha}`);
-  output({ landed: "true" });
 };
 
 /** Starts the lander again while pull requests are queued; one waiting run is all GitHub keeps. */
