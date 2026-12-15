@@ -1,7 +1,7 @@
 # Agent permissions for the mcp-apps worker. First match wins.
 #
-# Agents reach the door through an MCP host, which sends HTTP to the http worker; neither
-# function is for an agent to call directly.
+# Agents reach the door through an MCP host, which sends HTTP to the http worker; no function
+# here is for an agent to call directly.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -12,3 +12,5 @@ rules:
   - "!mcp-apps::mcp"
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!mcp-apps::on-config-change"
+  # The door's observer of approval-gate's resolutions runs it; it releases nothing for anyone else.
+  - "!mcp-apps::approval-resolved"

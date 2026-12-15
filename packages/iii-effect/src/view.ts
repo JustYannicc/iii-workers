@@ -84,10 +84,15 @@ export const viewMetadata = (
     ...(spec.onBehalf === undefined ? {} : { on_behalf: spec.onBehalf }),
     ...(internal === true ? { internal } : {}),
   };
+  // A door reads it: `mcp-apps` never offers a `callers: "app"` function.
+  const called =
+    spec.callers === undefined
+      ? metadata
+      : { ...metadata, callers: spec.callers };
   const marked =
     spec.returnsCredential === undefined
-      ? metadata
-      : { ...metadata, returns_credential: spec.returnsCredential };
+      ? called
+      : { ...called, returns_credential: spec.returnsCredential };
   // A backend's write names the hub function that asks the person for it, so a listing of the
   // engine's functions tells a write asked at its hub from one that skips the person.
   const approved =

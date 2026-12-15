@@ -372,7 +372,7 @@ export const functionProblems = (
     // A private function already refuses every caller but its worker.
     if (fn.appOnly === true && !fn.private && fn.callers === undefined) {
       problems.push(
-        `${fn.id} is marked visibility: ["app"], which hides it from the model and refuses nobody: any worker, an agent's session and iii call still reach it. Fix: callers: "app" on its contract, so serve refuses every caller but the worker, its page and its views; or callers: "any" when another worker calling it is fine`
+        `${fn.id} is marked visibility: ["app"], which hides it from the model and refuses nobody: any worker, an agent's session and iii call still reach it. Fix: callers: "app" on its contract, so serve refuses every caller but the worker and its console page (mcp-apps never offers it to views); or callers: "any" when another worker, or a view through mcp-apps, calls it`
       );
     }
     if (fn.description.trim() === "") {

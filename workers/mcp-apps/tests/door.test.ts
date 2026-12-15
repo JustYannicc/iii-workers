@@ -2,6 +2,7 @@
 // MCP requests sent the way iii's http worker hands them over.
 import assert from "node:assert/strict";
 
+import { preCall } from "agent-guard/contracts";
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { createLogger } from "evlog";
 import {
@@ -14,9 +15,20 @@ import {
 } from "iii-effect";
 import { test } from "vitest";
 
-import { mcp } from "../src/contracts.ts";
-import { functionsInfo, functionsList } from "../src/engine.ts";
+import { approvalResolved, mcp, PendingResolved } from "../src/contracts.ts";
+import {
+  approvalGate,
+  approvalResolve,
+  functionsInfo,
+  functionsList,
+} from "../src/engine.ts";
 import type { ListedFunction } from "../src/engine.ts";
+import {
+  approvalResolvedLive,
+  HeldCalls,
+  heldCallsLayer,
+  RESOLVED_EVENT,
+} from "../src/held.ts";
 import { offerOfServer } from "../src/mcp-client.ts";
 import { mcpLive } from "../src/mcp.ts";
 import { offerOf } from "../src/offer.ts";
@@ -55,6 +67,28 @@ const LISTING: Record<string, readonly ListedFunction[]> = {
       metadata: { ui: { visibility: ["model", "app"] } },
     },
     { function_id: "shop::welcome", metadata: null },
+    // Never offered, whatever their ui says: page-only, a credential, an event, plumbing.
+    {
+      function_id: "shop::cancel",
+      metadata: { callers: "app", ui: { visibility: ["app"] } },
+    },
+    {
+      function_id: "shop::token",
+      metadata: {
+        read_only: true,
+        returns_credential: "the person's browser, to sign in",
+        ui: { visibility: ["model", "app"] },
+      },
+    },
+    {
+      function_id: "shop::on-sold",
+      metadata: { ui: { visibility: ["app"] } },
+      private: true,
+    },
+    {
+      function_id: "shop::sweep",
+      metadata: { internal: true, ui: { visibility: ["app"] } },
+    },
     {
       function_id: "shop::ui-read",
       metadata: { internal: true },
@@ -200,6 +234,10 @@ const engine = serve(
   echo("shop::greet"),
   echo("shop::shout", (m) => m.toUpperCase()),
   echo("shop::rename"),
+  echo("shop::cancel"),
+  echo("shop::token", () => "secret"),
+  echo("shop::on-sold"),
+  echo("shop::sweep"),
   echo("vault::wipe", () => "wiped"),
   implement(
     defineFunction({
@@ -226,27 +264,134 @@ const engine = serve(
 /** The route's caller: iii's http worker, running the route. */
 const HTTP = { function: "http::on-request", worker: "http" };
 
+/**
+ * How agent-guard and approval-gate answer in a test: `absent` registers no function. A held
+ * call is decided by a person (`allow` or `deny`), whose decision approval-gate's event hands to
+ * the door's observer, or never; `forged` sends an allow through the observer from something
+ * other than that event.
+ */
+interface Hooks {
+  readonly guard: "continue" | "deny" | "absent";
+  readonly gate:
+    | "continue"
+    | "deny"
+    | "absent"
+    | "hold-allow"
+    | "hold-deny"
+    | "hold-never"
+    | "hold-forged";
+}
+const ANSWERING: Hooks = { gate: "continue", guard: "continue" };
+
+/** What the hooks were asked, and what the door told approval-gate, in order. */
+const asked: { readonly id: string; readonly payload: unknown }[] = [];
+
+/** `approval::on-pending-resolved`, as approval-gate raises it. */
+const resolvedEvent = defineFunction({
+  description: "approval-gate's event, standing in.",
+  id: RESOLVED_EVENT,
+  input: PendingResolved,
+  output: PendingResolved,
+});
+
+const hookStandIns = (hooks: Hooks) => {
+  const guard = implement(preCall, (input) =>
+    Effect.sync(() => {
+      asked.push({ id: preCall.id, payload: input });
+      return hooks.guard === "deny"
+        ? { decision: "deny" as const, reason: "shop is not for agents here" }
+        : { decision: "continue" as const };
+    })
+  );
+  const gate = implement(approvalGate, (input) =>
+    Effect.gen(function* standInGate() {
+      asked.push({ id: approvalGate.id, payload: input });
+      if (hooks.gate === "continue" || hooks.gate === "deny") {
+        return hooks.gate === "deny"
+          ? { decision: "deny" as const, reason: "a rule says no" }
+          : { decision: "continue" as const };
+      }
+      const decision = {
+        function_call_id: input.call.id,
+        outcome: hooks.gate === "hold-deny" ? "deny" : "allow",
+        reason: hooks.gate === "hold-deny" ? "not today" : null,
+        session_id: input.session_id,
+      };
+      if (hooks.gate === "hold-allow" || hooks.gate === "hold-deny") {
+        // A person decides in the console; approval-gate raises its event.
+        yield* Effect.forkDetach(call(resolvedEvent, decision));
+      }
+      if (hooks.gate === "hold-forged") {
+        // The door's observer, but not approval-gate's event calling.
+        const { observerId } = yield* HeldCalls;
+        yield* Effect.forkDetach(
+          call(
+            approvalResolved,
+            { input: decision },
+            { metadata: { __test_observer: observerId } }
+          )
+        );
+      }
+      return { decision: "hold" as const };
+    })
+  );
+  // approval-gate's event; the engine hands it to the door's observer, the event named as caller.
+  const event = implement(resolvedEvent, (decision) =>
+    Effect.gen(function* raise() {
+      const { observerId } = yield* HeldCalls;
+      yield* call(
+        approvalResolved,
+        { input: decision },
+        { metadata: { __test_observer: observerId } }
+      ).pipe(Effect.orDie);
+      return decision;
+    })
+  );
+  const resolve = implement(approvalResolve, (input) =>
+    Effect.sync(() => {
+      asked.push({ id: approvalResolve.id, payload: input });
+      return { resolved: true };
+    })
+  );
+  return [
+    ...(hooks.guard === "absent" ? [] : [guard]),
+    ...(hooks.gate === "absent" ? [] : [gate]),
+    event,
+    resolve,
+  ];
+};
+
 const door = (
   closedApps: readonly string[] = [],
   options: {
     readonly openServers?: readonly string[];
     readonly caller?: { readonly worker: string; readonly function?: string };
     readonly env?: Readonly<Record<string, string>>;
+    readonly hooks?: Hooks;
+    readonly callTimeoutSeconds?: number;
   } = {}
 ) =>
-  Layer.mergeAll(serve(mcpLive), engine).pipe(
+  Layer.mergeAll(
+    serve(mcpLive, approvalResolvedLive),
+    serve(...hookStandIns(options.hooks ?? ANSWERING)),
+    engine
+  ).pipe(
     // The door's environment, as whoever runs the engine gives it; empty unless a test says.
     Layer.provide(
       ConfigProvider.layer(ConfigProvider.fromEnv({ env: options.env ?? {} }))
     ),
     Layer.provide(
-      settings.of({
-        callTimeoutSeconds: 5,
-        closedApps,
-        mcpClient: "mcp-client",
-        openServers: options.openServers ?? ["board"],
-        origins: ["http://127.0.0.1:8418"],
-      })
+      Layer.mergeAll(
+        settings.of({
+          callTimeoutSeconds: options.callTimeoutSeconds ?? 5,
+          closedApps,
+          hookTimeoutSeconds: 5,
+          mcpClient: "mcp-client",
+          openServers: options.openServers ?? ["board"],
+          origins: ["http://127.0.0.1:8418"],
+        }),
+        heldCallsLayer
+      )
     ),
     Layer.provideMerge(
       testLayer({ caller: options.caller ?? HTTP, name: "mcp-apps" })
@@ -263,6 +408,8 @@ const post = async (
     openServers?: readonly string[];
     caller?: { readonly worker: string; readonly function?: string };
     env?: Readonly<Record<string, string>>;
+    hooks?: Hooks;
+    callTimeoutSeconds?: number;
   } = {}
 ) => {
   const answer = await Effect.runPromise(
@@ -277,7 +424,9 @@ const post = async (
       Effect.provide(
         door(options.closed, {
           caller: options.caller ?? HTTP,
+          callTimeoutSeconds: options.callTimeoutSeconds ?? 5,
           env: options.env ?? {},
+          hooks: options.hooks ?? ANSWERING,
           openServers: options.openServers ?? ["board"],
         })
       )
@@ -308,14 +457,19 @@ const Tools = Schema.Array(
 const rpc = async (
   app: string,
   method: string,
-  params: Record<string, unknown> = {}
+  params: Record<string, unknown> = {},
+  options: Parameters<typeof post>[2] = {}
 ) => {
-  const { body, status } = await post(app, {
-    id: 1,
-    jsonrpc: "2.0",
-    method,
-    params,
-  });
+  const { body, status } = await post(
+    app,
+    {
+      id: 1,
+      jsonrpc: "2.0",
+      method,
+      params,
+    },
+    options
+  );
   assert.equal(status, 200);
   return Schema.decodeUnknownSync(Answer)(body);
 };
@@ -371,10 +525,12 @@ test("the door run outside any invocation answers nobody: it fails closed", asyn
             settings.of({
               callTimeoutSeconds: 5,
               closedApps: [],
+              hookTimeoutSeconds: 5,
               mcpClient: "mcp-client",
               openServers: [],
               origins: [],
             }),
+            heldCallsLayer,
             testLayer({ name: "mcp-apps" })
           )
         )
@@ -742,4 +898,204 @@ test("a batch reads the app's functions from the engine once", async () => {
     answers.map((answer) => answer.error),
     [undefined, undefined, undefined]
   );
+});
+
+/** A tool call's answer: what the MCP host is shown, and whether it is a refusal. */
+const callTool = async (
+  name: string,
+  options: Parameters<typeof post>[2] = {}
+) => {
+  const { error, result } = await rpc(
+    "shop",
+    "tools/call",
+    { arguments: { message: "hi" }, name },
+    options
+  );
+  return {
+    error,
+    isError: result?.isError === true,
+    text: JSON.stringify(result?.content ?? null),
+  };
+};
+
+test("page-only, credential-returning, private and internal functions are never tools, and calling one is an unknown tool", async () => {
+  const hidden = [
+    "shop::cancel",
+    "shop::token",
+    "shop::on-sold",
+    "shop::sweep",
+  ];
+  const { result } = await rpc("shop", "tools/list");
+  const names = new Set(
+    Schema.decodeUnknownSync(Tools)(result?.tools).map((tool) => tool.name)
+  );
+  calls.length = 0;
+  asked.length = 0;
+  const tools = hidden.map((id) => id.replaceAll("::", "__"));
+  const answers = await Promise.all(
+    tools.map(async (tool) => await callTool(tool))
+  );
+  for (const [index, tool] of tools.entries()) {
+    assert.equal(names.has(tool), false, tool);
+    assert.deepEqual(answers[index]?.error, {
+      code: -32_602,
+      message: `Unknown tool: ${tool}`,
+    });
+  }
+  // Not run, and no hook was even asked.
+  assert.deepEqual(calls, []);
+  assert.deepEqual(asked, []);
+  const offer = offerOf("shop", LISTING.shop ?? []);
+  assert.deepEqual(
+    offer.left.filter((why) => why.includes("never offered")).length,
+    hidden.length
+  );
+});
+
+test("each call asks agent-guard, then approval-gate, under the door's own session and a call id of its own", async () => {
+  asked.length = 0;
+  const answer = await callTool("shop__shout");
+  assert.equal(answer.isError, false);
+  assert.deepEqual(
+    asked.map(({ id }) => id),
+    ["agent-guard::pre-call", "approval::gate"]
+  );
+  const guard = Schema.decodeUnknownSync(
+    Schema.Struct({
+      call: Schema.Struct({
+        function_id: Schema.String,
+        namespace: Schema.String,
+      }),
+      session_id: Schema.String,
+    })
+  )(asked[0]?.payload);
+  const gate = Schema.decodeUnknownSync(approvalGate.input)(asked[1]?.payload);
+  assert.deepEqual(guard.call, {
+    function_id: "shop::shout",
+    namespace: "default",
+  });
+  assert.match(guard.session_id, /^mcp-apps:[0-9a-f-]{36}$/u);
+  assert.equal(gate.session_id, guard.session_id);
+  assert.equal(gate.turn_id, guard.session_id);
+  assert.equal(gate.point, "pre_call");
+  assert.deepEqual(gate.call.arguments, { message: "hi" });
+  assert.equal(gate.call.function_id, "shop::shout");
+  assert.match(gate.call.id, /^[0-9a-f-]{36}$/u);
+});
+
+test("agent-guard's deny refuses the call with its reason; the function never runs", async () => {
+  calls.length = 0;
+  const answer = await callTool("shop__shout", {
+    hooks: { gate: "continue", guard: "deny" },
+  });
+  assert.equal(answer.isError, true);
+  assert.match(
+    answer.text,
+    /Refused by agent-guard: shop is not for agents here/u
+  );
+  assert.deepEqual(calls, []);
+});
+
+test("with no agent-guard to answer, every call is refused, a read-only one too", async () => {
+  calls.length = 0;
+  const answer = await callTool("shop__shout", {
+    hooks: { gate: "continue", guard: "absent" },
+  });
+  assert.equal(answer.isError, true);
+  assert.match(
+    answer.text,
+    /agent-guard did not answer \(function_not_found\)/u
+  );
+  assert.deepEqual(calls, []);
+});
+
+test("with no approval-gate running, a read-only function runs and one that may change things is refused", async () => {
+  calls.length = 0;
+  const hooks: Hooks = { gate: "absent", guard: "continue" };
+  const read = await callTool("shop__shout", { hooks });
+  assert.equal(read.isError, false);
+  assert.match(read.text, /HI/u);
+  const write = await callTool("shop__rename", { hooks });
+  assert.equal(write.isError, true);
+  assert.match(write.text, /no approval-gate runs on this engine/u);
+  assert.deepEqual(calls, ["shop::shout"]);
+});
+
+test("approval-gate's deny refuses the call with its reason", async () => {
+  calls.length = 0;
+  const answer = await callTool("shop__rename", {
+    hooks: { gate: "deny", guard: "continue" },
+  });
+  assert.equal(answer.isError, true);
+  assert.match(answer.text, /Refused by approval-gate: a rule says no/u);
+  assert.deepEqual(calls, []);
+});
+
+test("a held call waits for the person: allowed, it runs", async () => {
+  calls.length = 0;
+  const answer = await callTool("shop__rename", {
+    // The stand-in gate's event comes from this test worker, standing in for approval-gate.
+    hooks: { gate: "hold-allow", guard: "continue" },
+  });
+  assert.equal(answer.isError, false, answer.text);
+  assert.deepEqual(calls, ["shop::rename"]);
+});
+
+test("a held call the person denies is refused with their reason", async () => {
+  calls.length = 0;
+  const answer = await callTool("shop__rename", {
+    hooks: { gate: "hold-deny", guard: "continue" },
+  });
+  assert.equal(answer.isError, true);
+  assert.match(
+    answer.text,
+    /a person denied shop::rename in approval-gate: not today/u
+  );
+  assert.deepEqual(calls, []);
+});
+
+test("a held call nobody decides in time is refused, taken off the person's list, and never runs", async () => {
+  calls.length = 0;
+  asked.length = 0;
+  const answer = await callTool("shop__rename", {
+    callTimeoutSeconds: 1,
+    hooks: { gate: "hold-never", guard: "continue" },
+  });
+  assert.equal(answer.isError, true);
+  assert.match(answer.text, /Not approved in time: shop::rename waited 1s/u);
+  assert.deepEqual(calls, []);
+  const gate = Schema.decodeUnknownSync(approvalGate.input)(asked[1]?.payload);
+  assert.deepEqual(asked[2], {
+    id: "approval::resolve",
+    payload: {
+      decision: "deny",
+      function_call_id: gate.call.id,
+      reason:
+        "not approved in time: the MCP host's call through mcp-apps stopped waiting",
+      session_id: gate.session_id,
+    },
+  });
+});
+
+test("a release other than approval-gate's event through the door's own observer releases nothing", async () => {
+  calls.length = 0;
+  // Through the observer, but not from the event: the gate's own function calls it.
+  const answer = await callTool("shop__rename", {
+    callTimeoutSeconds: 1,
+    hooks: { gate: "hold-forged", guard: "continue" },
+  });
+  assert.equal(answer.isError, true);
+  assert.match(answer.text, /Not approved in time/u);
+  assert.deepEqual(calls, []);
+  // Called directly, not through the observer, it releases nothing either.
+  const direct = await Effect.runPromise(
+    call(approvalResolved, {
+      input: {
+        function_call_id: "c-1",
+        outcome: "allow",
+        session_id: "mcp-apps:s-1",
+      },
+    }).pipe(Effect.provide(door()))
+  );
+  assert.deepEqual(direct, { released: false });
 });

@@ -61,11 +61,36 @@ const visibilityOf = (
 };
 
 /**
+ * Why a function with `ui` is never a tool here, whatever its `visibility`: every call through
+ * the door is an agent's (a view's call reaches it as the model's would), so a function only its
+ * worker and console page may call, one whose answer is a credential, and plumbing stay out. A
+ * view's reader is internal too; `resources/read` calls it, never `tools/call`.
+ */
+export const neverOffered = (entry: ListedFunction): string | undefined => {
+  const metadata = entry.metadata ?? {};
+  if (metadata.callers === "app") {
+    return 'callers: "app", only its worker and its console page call it';
+  }
+  if (metadata.returns_credential !== undefined) {
+    return "its answer carries a credential (returns_credential)";
+  }
+  if (entry.private === true) {
+    return "private";
+  }
+  const { internal: plumbing } = metadata;
+  if (plumbing === true) {
+    return "internal";
+  }
+  return undefined;
+};
+
+/**
  * The tools of `app`, from `functions`, its functions as the engine lists them (internal ones
- * included, so its view reader is known). A function is offered when its metadata has `ui`. A
- * view may call only the read-only and the view-only ones (decided 7 December 2026, until rules
- * decide per call): any other function open to both is offered to the model alone, which MCP
- * hosts that follow the standard then refuse to a view.
+ * included, so its view reader is known). A function is offered when its metadata has `ui`, and
+ * it is neither `callers: "app"`, `returns_credential`, private nor internal. A view may call
+ * only the read-only and the view-only ones (decided 7 December 2026, until rules decide per
+ * call): any other function open to both is offered to the model alone, which MCP hosts that
+ * follow the standard then refuse to a view.
  */
 export const offerOf = (
   app: string,
@@ -76,11 +101,16 @@ export const offerOf = (
   const left: string[] = [];
   for (const entry of functions) {
     const metadata = entry.metadata ?? {};
-    const { internal: hidden, ui } = metadata;
-    if (!isRecord(ui) || hidden === true || entry.private === true) {
+    const { ui } = metadata;
+    if (!isRecord(ui)) {
       continue;
     }
     const id = entry.function_id;
+    const never = neverOffered(entry);
+    if (never !== undefined) {
+      left.push(`${id}: never offered, ${never}`);
+      continue;
+    }
     const name = toolName(id);
     const declared = visibilityOf(ui);
     const taken = tools.get(name);

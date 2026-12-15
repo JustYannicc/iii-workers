@@ -13,9 +13,6 @@ import { Denied } from "./wire.ts";
 /** The name iii's console connects a tab under: `browser:` and a random part. */
 export const CONSOLE_PREFIX = "browser:";
 
-/** The worker that relays an MCP host's calls, a view's among them, to an app's functions. */
-export const VIEW_DOOR = "mcp-apps";
-
 /**
  * Whether the engine named a caller that `allowed` accepts. A call the engine names no caller for
  * is refused: the check fails closed. Outside any invocation (a handler run directly, as a test
@@ -33,20 +30,19 @@ export const callerIs = (allowed: (worker: string) => boolean) =>
 
 /**
  * The callers of a function only its app calls: the worker itself (under the name the engine
- * knows it by), its page in iii's console, and its views through `mcp-apps`. A page of another
- * worker connects under a `browser:` name too: the console names no page, so this cannot tell
- * them apart.
+ * knows it by) and its page in iii's console. Never `mcp-apps`: everything that comes through
+ * that door is an agent's call, a view's among them, since an MCP host forwards both alike. A
+ * page of another worker connects under a `browser:` name too: the console names no page, so
+ * this cannot tell them apart.
  */
 export const appCaller =
   (self: string) =>
   (worker: string): boolean =>
-    worker === self ||
-    worker === VIEW_DOOR ||
-    worker.startsWith(CONSOLE_PREFIX);
+    worker === self || worker.startsWith(CONSOLE_PREFIX);
 
 /**
- * `serve`'s check for a contract's `callers: "app"`: a caller other than the worker `self`, its
- * page and its views is refused as `Denied` before the rules are asked, and so is a call the
+ * `serve`'s check for a contract's `callers: "app"`: a caller other than the worker `self` and its
+ * page is refused as `Denied` before the rules are asked, and so is a call the
  * engine names no caller for. In `serve` every call is an invocation; one that somehow arrives
  * without one is refused too. Any other contract passes.
  */
@@ -63,7 +59,7 @@ export const appOnlyGuard = (
     const log = yield* EvlogLogger;
     log.set({ callers: { refused: unnamed ? "unnamed" : named } });
     return yield* new Denied({
-      message: `${spec.id} refused: only ${self} itself, its page and its views call it (callers: "app"), and the engine names ${unnamed ? "no caller" : `the caller ${named}`}`,
+      message: `${spec.id} refused: only ${self} itself and its page in iii's console call it (callers: "app"), and the engine names ${unnamed ? "no caller" : `the caller ${named}`}`,
     });
   });
   return () =>

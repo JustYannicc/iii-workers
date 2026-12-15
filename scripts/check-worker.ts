@@ -53,6 +53,7 @@ import {
   staleAllowed,
 } from "./credentials.ts";
 import type { Allowed } from "./credentials.ts";
+import { doorOfferProblems } from "./door-offer.ts";
 import {
   keyGuardProblems,
   malformedModes,
@@ -728,6 +729,8 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       name,
       permissions: read("iii-permissions.yaml"),
     }),
+    // Every call through the mcp-apps door is an agent's: it never offers a page-only function.
+    ...doorOfferProblems(name, ownContracts(name, specs)),
     ...administersProblems({
       contracts: ownContracts(name, specs),
       deny: DEFAULT_DENY,

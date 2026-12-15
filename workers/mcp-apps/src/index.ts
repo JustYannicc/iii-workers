@@ -6,6 +6,11 @@ import { HttpRequest, routeObserverId } from "iii-effect-adapters/http-api";
 
 import manifest from "../package.json" with { type: "json" };
 import { MCP_PATH, mcp } from "./contracts.ts";
+import {
+  approvalResolvedLive,
+  heldCallsLayer,
+  observeResolutions,
+} from "./held.ts";
 import { mcpLive } from "./mcp.ts";
 import { settings } from "./settings.ts";
 
@@ -40,9 +45,9 @@ const route = Layer.effectDiscard(
 );
 
 runMain(
-  route.pipe(
-    Layer.provideMerge(serve(mcpLive)),
-    Layer.provide(settings.layer),
+  Layer.mergeAll(route, observeResolutions).pipe(
+    Layer.provideMerge(serve(mcpLive, approvalResolvedLive)),
+    Layer.provide(Layer.mergeAll(settings.layer, heldCallsLayer)),
     Layer.provide(worker)
   )
 );
