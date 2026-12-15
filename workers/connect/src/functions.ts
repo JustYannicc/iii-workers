@@ -30,7 +30,7 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import { AmazonSignIns } from "./amazon-sign-in.ts";
 import { storeFor } from "./amazon-sites.ts";
-import { asksForList, sendAs, whyNotList } from "./api.ts";
+import { sendAs, whyNotList } from "./api.ts";
 import { checkAccount as check, checkAll } from "./check.ts";
 import {
   accountChanged,
@@ -52,7 +52,7 @@ import {
 import type { Discovered, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { deliverAll } from "./deliver.ts";
-import { keptTokens, sendToTarget } from "./discovered.ts";
+import { itemTokens, sendToTarget } from "./discovered.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { shownTemplate } from "./path-template.ts";
 import { Roles, sendSigned } from "./signed.ts";
@@ -340,12 +340,13 @@ const routed = (
   if (input.target !== undefined && discovered !== undefined) {
     return sendToTarget(service, discovered, record, input, input.target);
   }
-  if (!asksForList(service, input.path)) {
+  if (discovered === undefined) {
     return sendAs(service, record, input, store);
   }
-  // The list of discovered items holds their tokens: it is read as JSON only, with every item
-  // token connect has kept for the account blanked, whatever form the answer comes in.
-  return Effect.gen(function* list() {
+  // A service that lists discovered items may hand their tokens back anywhere, not only in the
+  // list: every answer of it has each item's token blanked, whatever its path or form, and the
+  // list itself is read as JSON only.
+  return Effect.gen(function* withItems() {
     const refusal = whyNotList(service, input);
     if (refusal !== undefined) {
       return yield* new RequestRefused({ reason: refusal });
@@ -355,7 +356,7 @@ const routed = (
       record,
       input,
       store,
-      yield* keptTokens(service, record)
+      yield* itemTokens(service, discovered, record)
     );
   });
 };

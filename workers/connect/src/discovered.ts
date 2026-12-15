@@ -10,6 +10,7 @@ import {
   Option,
   Redacted,
   Schema,
+  Semaphore,
 } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
@@ -52,6 +53,11 @@ export interface DiscoveryCalls {
   /** The account's items as last read, however long ago. */
   readonly last: (key: string) => Effect.Effect<Read | undefined>;
   readonly keep: (key: string, items: readonly Item[]) => Effect.Effect<Read>;
+  /** `effect`, run while no other read of the same account's items runs. */
+  readonly serial: <A, E, R>(
+    key: string,
+    effect: Effect.Effect<A, E, R>
+  ) => Effect.Effect<A, E, R>;
 }
 
 /** How long a read stands in for a new one, whatever asks: a caller naming targets at random costs one read of the list per this, not one per call. */
@@ -70,7 +76,19 @@ export const discoveryLive: Layer.Layer<Discovery> = Layer.sync(
   Discovery,
   () => {
     const reads = new Map<string, Read>();
+    const locks = new Map<string, Semaphore.Semaphore>();
+    const lockOf = (key: string) => {
+      const known = locks.get(key);
+      if (known !== undefined) {
+        return known;
+      }
+      const made = Semaphore.makeUnsafe(1);
+      locks.set(key, made);
+      return made;
+    };
     return Discovery.of({
+      serial: (key, effect) =>
+        effect.pipe(Semaphore.withPermits(lockOf(key), 1)),
       keep: (key, items) =>
         Clock.currentTimeMillis.pipe(
           Effect.map((at) => {
@@ -92,15 +110,6 @@ export const discoveryLive: Layer.Layer<Discovery> = Layer.sync(
     });
   }
 );
-
-/** The tokens of an account's items as last read: blanked from any answer to the list. */
-export const keptTokens = (service: Service, record: AccountRecord) =>
-  Effect.gen(function* tokens() {
-    const read = yield* (yield* Discovery).last(discoveryKey(service, record));
-    return (read?.items ?? []).flatMap(({ token }) =>
-      token === undefined ? [] : [Redacted.make(token)]
-    );
-  });
 
 /**
  * The account's items, read from `from` with its token: an answer that is not a readable list is
@@ -174,6 +183,70 @@ const readItems = Effect.fnUntraced(function* readItems(
   return items;
 });
 
+/**
+ * The account's items, read from `from` with its token, one read at a time per account: a read
+ * that finished in the last few seconds, while this one waited its turn, stands in for it. A
+ * refused token is renewed once, as for any request.
+ */
+export const readList = Effect.fn("connect.readList")(function* readList(
+  given: Service,
+  discovered: Discovered,
+  record: AccountRecord
+) {
+  // The list is asked for as the account's every request is: with the client id it sends.
+  const service = withClientId(given, record.client_id);
+  const credentials = yield* Credentials;
+  const discovery = yield* Discovery;
+  const key = discoveryKey(service, record);
+  return yield* discovery.serial(
+    key,
+    Effect.gen(function* freshRead() {
+      const now = yield* Clock.currentTimeMillis;
+      const last = yield* discovery.last(key);
+      if (last !== undefined && now - last.at < MOST_READS_EVERY_MS) {
+        return {
+          items: last,
+          token: yield* credentials.token(service, record),
+        };
+      }
+      const token = yield* credentials.token(service, record);
+      const first = yield* readItems(service, discovered, token);
+      if (first !== "refused") {
+        return { items: yield* discovery.keep(key, first), token };
+      }
+      const renewed = yield* credentials.token(service, record, token);
+      const second = yield* readItems(service, discovered, renewed);
+      if (second !== "refused") {
+        return { items: yield* discovery.keep(key, second), token: renewed };
+      }
+      const reason = `${service.name} refused a sign-in that had just been renewed.`;
+      return yield* new SignInRequired({
+        account: record.account,
+        reason,
+        service: record.service,
+        sign_in_url: yield* credentials.broken(service, record, reason),
+      });
+    })
+  );
+});
+
+/**
+ * The tokens of every item the account reaches, blanked from every answer of a service that
+ * declares them, whatever its path or form: as last read, or read now when none was. A list that
+ * cannot be read fails the request, since what to blank is not known.
+ */
+export const itemTokens = Effect.fn("connect.itemTokens")(function* itemTokens(
+  service: Service,
+  discovered: Discovered,
+  record: AccountRecord
+) {
+  const kept = yield* (yield* Discovery).last(discoveryKey(service, record));
+  const read = kept ?? (yield* readList(service, discovered, record)).items;
+  return read.items.flatMap(({ token }) =>
+    token === undefined ? [] : [Redacted.make(token)]
+  );
+});
+
 /** Why no address of a target was used, as counts per bound: never the addresses themselves. */
 const summary = (refused: Readonly<Partial<Record<Refusal, number>>>) => {
   const parts = Object.entries(refused).map(
@@ -226,26 +299,7 @@ export const sendToTarget = Effect.fn("connect.sendToTarget")(
     const discovery = yield* Discovery;
     const key = discoveryKey(service, record);
 
-    // The list as the account's token reads it: a refused token is renewed once, as for any request.
-    const fresh = Effect.gen(function* freshRead() {
-      const token = yield* credentials.token(service, record);
-      const first = yield* readItems(service, discovered, token);
-      if (first !== "refused") {
-        return { items: yield* discovery.keep(key, first), token };
-      }
-      const renewed = yield* credentials.token(service, record, token);
-      const second = yield* readItems(service, discovered, renewed);
-      if (second !== "refused") {
-        return { items: yield* discovery.keep(key, second), token: renewed };
-      }
-      const reason = `${service.name} refused a sign-in that had just been renewed.`;
-      return yield* new SignInRequired({
-        account: record.account,
-        reason,
-        service: record.service,
-        sign_in_url: yield* credentials.broken(service, record, reason),
-      });
-    });
+    const fresh = readList(service, discovered, record);
 
     const attempt = (items: readonly Item[], accountToken: Redacted.Redacted) =>
       Effect.gen(function* attemptTarget() {
@@ -272,7 +326,15 @@ export const sendToTarget = Effect.fn("connect.sendToTarget")(
           };
           // The account's token is handed as a filled secret: blanked in the answer, and with it
           // no redirect is followed, so nothing goes past the address the bounds chose.
-          const sent = yield* send(at, token, request, [accountToken]).pipe(
+          const others = items.flatMap((each) =>
+            each.token === undefined || each === item
+              ? []
+              : [Redacted.make(each.token)]
+          );
+          const sent = yield* send(at, token, request, [
+            accountToken,
+            ...others,
+          ]).pipe(
             Effect.catchTag("ServiceUnavailable", (failure) =>
               Effect.succeed({ unavailable: failure.reason })
             )

@@ -51,6 +51,47 @@ const json = (response: ServerResponse, status: number, body: Body) => {
   response.end(JSON.stringify(body));
 };
 
+/** A server the account reaches, with its own token, as plex.tv lists it. */
+export const ITEM_TOKEN = "stand-in-server-token-0123456789";
+
+/**
+ * The servers the account reaches: as JSON at the declared list, and in XML at Plex's older
+ * /api/resources, each with its own token. Whether it answered.
+ */
+const servesItems = (
+  request: IncomingMessage,
+  url: URL,
+  response: ServerResponse,
+  token: string | undefined,
+  accepted: string | undefined
+): boolean => {
+  if (request.method !== "GET" || token === undefined || token !== accepted) {
+    return false;
+  }
+  if (url.pathname === "/api/v2/resources") {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(
+      JSON.stringify([
+        {
+          accessToken: ITEM_TOKEN,
+          clientIdentifier: "rented",
+          connections: [],
+          owned: false,
+        },
+      ])
+    );
+    return true;
+  }
+  if (url.pathname === "/api/resources") {
+    response.writeHead(200, { "content-type": "application/xml" });
+    response.end(
+      `<MediaContainer><Device clientIdentifier="rented" accessToken="${ITEM_TOKEN}"/></MediaContainer>`
+    );
+    return true;
+  }
+  return false;
+};
+
 /** A poll answered as the test asked instead of with the pin's state: whether it was. */
 const misbehaves = (
   stand: Pick<PinStandIn, "dropPolls" | "pollAs">,
@@ -128,6 +169,9 @@ export const startPinStandIn = async (): Promise<PinStandIn> => {
         code: CODE,
         id: Number(PIN_ID),
       });
+      return;
+    }
+    if (servesItems(request, url, response, token, stand.accepted)) {
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/v2/user") {

@@ -206,6 +206,24 @@ const whyNotCenter = (service: Service): string | undefined => {
   return undefined;
 };
 
+/** Whether a pattern offers alternatives: a `|` that is not escaped and not in a character class. */
+const alternates = (pattern: string): boolean => {
+  let inClass = false;
+  for (let at = 0; at < pattern.length; at += 1) {
+    const char = pattern[at];
+    if (char === "\\") {
+      at += 1;
+    } else if (inClass) {
+      inClass = char !== "]";
+    } else if (char === "[") {
+      inClass = true;
+    } else if (char === "|") {
+      return true;
+    }
+  }
+  return false;
+};
+
 /** What follows a host pattern's last group: a literal domain of two labels or more, then $. */
 const FIXED_DOMAIN = /^(?:\\\.[a-z0-9-]+){2,}\$$/iu;
 
@@ -242,6 +260,9 @@ const whyNotDiscovered = ({ api, auth }: Service): string | undefined => {
   }
   // After the last group only a fixed domain of two labels or more: no pattern can reach any
   // host it likes.
+  if (alternates(host)) {
+    return "api.discovered.bounds.host has no alternation (|) outside a character class: every address matches one fixed shape";
+  }
   if (!FIXED_DOMAIN.test(host.slice(host.lastIndexOf(")") + 1))) {
     return "api.discovered.bounds.host ends in a fixed domain after its last group, such as \\.plex\\.direct$";
   }

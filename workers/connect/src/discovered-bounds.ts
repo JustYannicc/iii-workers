@@ -171,6 +171,19 @@ interface Judged {
   readonly last: boolean;
 }
 
+/** The end of a pattern. */
+const END = /\$$/u;
+
+/**
+ * The fixed domain a host pattern ends in, as text: what follows its last group, unescaped. Every
+ * address must end in it too, whatever the pattern lets through.
+ */
+const domainOf = (pattern: string) =>
+  pattern
+    .slice(pattern.lastIndexOf(")") + 1)
+    .replace(END, "")
+    .replaceAll("\\.", ".");
+
 /** One address judged on its own: where it goes, or which bound refused it. */
 const judge = (
   host: RegExp,
@@ -186,7 +199,10 @@ const judge = (
     return { refused: "not_https" };
   }
   const match = host.exec(url.hostname);
-  if (match?.[0] !== url.hostname) {
+  if (
+    match?.[0] !== url.hostname ||
+    !url.hostname.endsWith(domainOf(bounds.host))
+  ) {
     return { refused: "host" };
   }
   const certificate = match[bounds.same_group];
