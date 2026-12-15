@@ -107,3 +107,18 @@ test("checkIdentity names a working check-only key by its digest and passes on a
   assert.equal(refused?.status, 403);
   assert.equal(refused?.said, "Not allowed");
 });
+
+test("a check-only key of a suite is named for the suite, not the one member it was checked with", async () => {
+  const member: Service = {
+    ...keyed({ check_only: true, path: "/v1/places/x" }),
+    id: "maps-places",
+    name: "Maps Places",
+    suite: { id: "maps", name: "Maps" },
+  };
+  const works = await checkIdentity(
+    member,
+    { key: "k-maps" },
+    { fetch: answering(200, "application/json", '{"id":"x"}') }
+  );
+  assert.equal(works?.identity?.name, "Maps");
+});

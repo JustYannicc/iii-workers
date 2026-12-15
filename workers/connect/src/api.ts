@@ -223,7 +223,7 @@ export const checkPasses = (
  */
 const checkedKey = (service: Service, token: Redacted.Redacted) => ({
   id: `key:${createHash("sha256").update(Redacted.value(token)).digest("hex").slice(0, 16)}`,
-  name: service.name,
+  name: service.suite?.name ?? service.name,
 });
 
 /** Who an answer to the identity request says the credential is: by the answer, or for a check-only key by the key. */

@@ -77,10 +77,16 @@ export const keyCheckRefusal = (
   name: string,
   status: number,
   said: string | undefined
-): string =>
-  status === 401
-    ? `${name} refused the key (HTTP 401${said === undefined ? "" : `, ${said}`}). Check it was copied whole.`
-    : `${name} answered HTTP ${status} when connect asked whose the key is${said === undefined ? "" : `: "${said}"`}. The key is kept; this is the check, not necessarily your key.`;
+): string => {
+  if (status === 401) {
+    return `${name} refused the key (HTTP 401${said === undefined ? "" : `, ${said}`}). Check it was copied whole.`;
+  }
+  // A 200 that is not the service's own answer: a page from somewhere else, not a verdict on the key.
+  if (status === 200) {
+    return `Something answered, but not as ${name} does. Check the address and that the key is a ${name} key; the key is kept.`;
+  }
+  return `${name} answered HTTP ${status} when connect asked whose the key is${said === undefined ? "" : `: "${said}"`}. The key is kept; this is the check, not necessarily your key.`;
+};
 
 /** The user a key sent as basic auth goes with; none for other keys. */
 const userOf = (

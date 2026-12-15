@@ -25,6 +25,13 @@ test("only a 401 says the key was refused; any other answer is passed on as the 
 
 const KEY = "k-1";
 
+test("a 200 that is not the service's own answer points at the address, not the key", () => {
+  const unexpected = keyCheckRefusal("Exa", 200, undefined);
+  assert.match(unexpected, /not as Exa does/u);
+  assert.match(unexpected, /Check the address/u);
+  assert.doesNotMatch(unexpected, /refused/u);
+});
+
 test("a service's own words are passed on only when short and plain", () => {
   assert.equal(
     vendorSaid({ body: { message: "Invalid API key" } }, KEY),
