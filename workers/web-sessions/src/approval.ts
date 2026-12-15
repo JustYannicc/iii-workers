@@ -34,6 +34,8 @@ export interface ApprovedIntent {
 /** What a service worker's spend or send function knows when it builds a write's approval. */
 export interface ApprovedWrite {
   readonly account: string;
+  /** The origin the write runs on, as the run names it; the site's first when left out. */
+  readonly origin?: string | undefined;
   /** The same steps as the preview run. */
   readonly steps: readonly Step[];
   /** The same words as the preview run. */
@@ -244,7 +246,7 @@ export const approvedIntent = (
     yield* approvalHolds(site, onBehalf, approvedFactsOf(approval), input);
     // When the person decided, on the trace of the write it lets go ahead.
     yield* Effect.annotateCurrentSpan({ approvedAt: approval.decidedAt });
-    const wire: WireApproval = {
+    const bare: WireApproval = {
       account: input.account,
       arguments: Option.getOrNull(
         Schema.decodeUnknownOption(Schema.Json)(approval.arguments)
@@ -253,6 +255,9 @@ export const approvedIntent = (
       nonce: freshNonce(),
       shows: input.shows,
     };
+    // The origin it runs on, when the run names one: a run on another is refused.
+    const wire: WireApproval =
+      input.origin === undefined ? bare : { ...bare, origin: input.origin };
     const intent: ApprovedIntent = {
       [Issued]: true,
       approval:
@@ -286,15 +291,18 @@ export type KitIntent =
 
 /**
  * The intent as `web-sessions::run` takes it, or NotAllowed: for an approval the kit did not
- * build, and for one offered with other steps, words or an account than it was built for.
+ * build, and for one offered with other steps, words, an account or an origin than it was built
+ * for. `first` is the site's first origin, where a run that names none goes.
  */
 export const wireIntent = (
   site: string,
   intent: KitIntent,
   run: {
     readonly account?: string | undefined;
+    readonly origin?: string | undefined;
     readonly steps: readonly Step[];
-  }
+  },
+  first?: string
 ) =>
   Effect.gen(function* wire() {
     if (intent === "read") {
@@ -305,6 +313,12 @@ export const wireIntent = (
         return yield* new NotAllowed({
           reason:
             "an approved write runs with the steps it was built for, and no others",
+          site,
+        });
+      }
+      if ((run.origin ?? first) !== (intent.approval.origin ?? first)) {
+        return yield* new NotAllowed({
+          reason: `an approved write runs on the origin it was approved for (${intent.approval.origin ?? first ?? "the site's first"}), and no other; nothing was sent`,
           site,
         });
       }

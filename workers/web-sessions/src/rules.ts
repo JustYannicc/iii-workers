@@ -79,12 +79,16 @@ const resolved = (
 
 /**
  * A page of the site from its own description (its sign-in page, the page that shows it is
- * signed in): on the first origin, or nothing.
+ * signed in): on the first origin, or on `origin` when it is another of the site's, or nothing.
  */
-export const ownPage = (site: Site, pattern: string): string | undefined => {
+export const ownPage = (
+  site: Site,
+  pattern: string,
+  origin: string = site.origins[0] ?? ""
+): string | undefined => {
   const path = pattern.replace(/\/\*\*$/u, "/").replaceAll("*", "");
-  const home = site.origins[0] ?? "";
-  if (!plainPath(path)) {
+  const home = site.origins.includes(origin) ? origin : "";
+  if (!plainPath(path) || home === "") {
     return undefined;
   }
   const url = new URL(path, home);

@@ -72,7 +72,17 @@ const cookiesOf = (s: Saved) =>
  * `before` to `after`) applied. A call that overlapped a renewal keeps the renewal's session and
  * adds its own rotated cookie, instead of writing its old snapshot over it.
  */
-export const rebased = (stored: Saved, before: Saved, after: Saved): Saved => ({
+export const rebased = (stored: Saved, before: Saved, after: Saved): Saved => {
+  const merged = mergedOnto(stored, before, after);
+  // The origins the stored session was signed in on: only a sign-in adds one.
+  const signedInOn = stored.signed_in_on ?? after.signed_in_on;
+  return signedInOn === undefined
+    ? merged
+    : { ...merged, signed_in_on: signedInOn };
+};
+
+/** `rebased` without the origins a session was signed in on. */
+const mergedOnto = (stored: Saved, before: Saved, after: Saved): Saved => ({
   cookies: [
     ...applyChanges(
       cookiesOf(stored),
@@ -113,7 +123,7 @@ export const differs = (a: Saved, b: Saved): boolean =>
 export const empty: Saved = { cookies: [], saved_at: "", storage: {} };
 
 /** Whether a session holds anything a site would recognise. */
-const holdsAnything = (saved: Saved): boolean =>
+export const holdsAnything = (saved: Saved): boolean =>
   saved.cookies.length > 0 ||
   Object.values(saved.storage).some((s) => Object.keys(s).length > 0) ||
   Object.values(saved.session_storage ?? {}).some(

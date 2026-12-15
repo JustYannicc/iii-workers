@@ -12,6 +12,7 @@ import { siteFor } from "./account-of.ts";
 import type { BrowserFailed } from "./browser.ts";
 import type { UnknownSite } from "./contracts.ts";
 import { browserAnswers, tabRoute } from "./gate.ts";
+import { atOrigin } from "./origin.ts";
 import { isManager } from "./owners.ts";
 
 /** The sign-in tabs that wait for their person, by site and account: what Continue presses. */
@@ -35,57 +36,61 @@ export const waitsForPerson = (
       })
   );
 
-export const canSignInLive = implement(canSignIn, ({ account, site: id }) =>
-  Effect.gen(function* ready() {
-    const log = yield* EvlogLogger;
-    log.set({ web: { site: id } });
-    const site = yield* siteFor(id, "account").pipe(
-      Effect.map(Option.some),
-      Effect.catchTag("UnknownSite", (unknown: UnknownSite) =>
-        // Only an account manager learns that a site is unknown: anyone else is refused, as for
-        // every call on a site it does not own.
-        isManager.pipe(
-          Effect.flatMap((manager) =>
-            manager ? Effect.succeed(Option.none()) : Effect.fail(unknown)
+export const canSignInLive = implement(
+  canSignIn,
+  ({ account, origin, site: id }) =>
+    Effect.gen(function* ready() {
+      const log = yield* EvlogLogger;
+      log.set({ web: { site: id } });
+      const site = yield* siteFor(id, "account").pipe(
+        Effect.map(Option.some),
+        Effect.catchTag("UnknownSite", (unknown: UnknownSite) =>
+          // Only an account manager learns that a site is unknown: anyone else is refused, as for
+          // every call on a site it does not own.
+          isManager.pipe(
+            Effect.flatMap((manager) =>
+              manager ? Effect.succeed(Option.none()) : Effect.fail(unknown)
+            )
           )
         )
-      )
-    );
-    if (Option.isNone(site)) {
-      log.set({ web: { ready: "unknown_site" } });
-      return {
-        ready: false,
-        reason: `${id} is not described to web-sessions yet: the worker that serves it has not registered it`,
-        why: "unknown_site" as const,
-      };
-    }
-    // The route as a tab takes it: refused too when the browser here takes no proxy per tab.
-    const routed = yield* tabRoute(site.value, account ?? "").pipe(
-      Effect.as(undefined),
-      Effect.catchTag("RouteUnavailable", (refused) =>
-        Effect.succeed(refused.message)
-      )
-    );
-    if (routed !== undefined) {
-      log.set({ web: { ready: "route_unavailable" } });
-      return {
-        ready: false,
-        reason: routed,
-        why: "route_unavailable" as const,
-      };
-    }
-    if (!(yield* browserAnswers)) {
-      log.set({ web: { ready: "browser_unavailable" } });
-      return {
-        ready: false,
-        reason:
-          "iii's browser does not answer, or has no Chromium to run: the sign-in tab cannot open",
-        why: "browser_unavailable" as const,
-      };
-    }
-    log.set({ web: { ready: "ready" } });
-    return { ready: true };
-  })
+      );
+      if (Option.isNone(site)) {
+        log.set({ web: { ready: "unknown_site" } });
+        return {
+          ready: false,
+          reason: `${id} is not described to web-sessions yet: the worker that serves it has not registered it`,
+          why: "unknown_site" as const,
+        };
+      }
+      // An origin the site does not list is refused, as the sign-in itself would refuse it.
+      yield* atOrigin(site.value, origin);
+      // The route as a tab takes it: refused too when the browser here takes no proxy per tab.
+      const routed = yield* tabRoute(site.value, account ?? "").pipe(
+        Effect.as(undefined),
+        Effect.catchTag("RouteUnavailable", (refused) =>
+          Effect.succeed(refused.message)
+        )
+      );
+      if (routed !== undefined) {
+        log.set({ web: { ready: "route_unavailable" } });
+        return {
+          ready: false,
+          reason: routed,
+          why: "route_unavailable" as const,
+        };
+      }
+      if (!(yield* browserAnswers)) {
+        log.set({ web: { ready: "browser_unavailable" } });
+        return {
+          ready: false,
+          reason:
+            "iii's browser does not answer, or has no Chromium to run: the sign-in tab cannot open",
+          why: "browser_unavailable" as const,
+        };
+      }
+      log.set({ web: { ready: "ready" } });
+      return { ready: true };
+    })
 );
 
 export const continueSignInLive = implement(

@@ -267,6 +267,12 @@ export const Approval = Schema.Struct({
     description:
       "The function the person approved, one of the calling worker's own, and its mark",
   }),
+  origin: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The origin the write was approved for, the site's first when left out: a run on another is refused before anything is sent",
+    })
+  ),
   nonce: Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/u)).annotate({
     description:
       "Spent right before the commit acts: the write runs once, and a run with one already spent is refused with nothing done",

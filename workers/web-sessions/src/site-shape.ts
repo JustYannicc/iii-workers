@@ -143,11 +143,13 @@ export type Api = typeof Api.Type;
  * The version of the site description and of the calls on it. Raised with every change a service
  * worker must follow; web-sessions refuses a description written for another one. 2 added
  * `require_egress`, which is now accepted and ignored: where traffic leaves is the person's setting.
+ * 3 added `sign_in_at`, and `origin` on a run, so a web-sessions that would ignore both refuses
+ * the description instead of running on the wrong origin.
  */
-export const CONTRACT = 2;
+export const CONTRACT = 3;
 
-/** The versions this web-sessions takes: 1 is 2 without `require_egress`. */
-export const CONTRACTS: readonly number[] = [1, CONTRACT];
+/** The versions this web-sessions takes: 1 is 2 without `require_egress`, 2 is 3 without `sign_in_at`. */
+export const CONTRACTS: readonly number[] = [1, 2, CONTRACT];
 
 export const Site = Schema.Struct({
   apis: Schema.optionalKey(
@@ -170,7 +172,7 @@ export const Site = Schema.Struct({
   name: Schema.NonEmptyString,
   origins: Schema.Array(Origin).check(Schema.isMinLength(1)).annotate({
     description:
-      "Where the site lives. The first is where paths go; cookies and storage are saved for each",
+      "Where the site lives. Paths go to the first, or to the one a call names in origin; cookies and storage are saved for each",
   }),
   pace_ms: Schema.optionalKey(
     Schema.Int.check(
@@ -189,6 +191,12 @@ export const Site = Schema.Struct({
   pages: Schema.Array(Glob).annotate({
     description: "The paths a run may go to",
   }),
+  sign_in_at: Schema.optionalKey(
+    Schema.Record(Origin, Origin).annotate({
+      description:
+        "For a site whose origins each sign in on a sign-in provider of their own (one store per country): by origin, the origin that signs it in, both from origins. A call's sign-in page is its origin's provider's, and it runs only on an origin its session was signed in on. Left out, every origin shares one sign-in",
+    })
+  ),
   sign_in: Schema.optionalKey(
     Schema.Struct({
       code: Schema.optionalKey(

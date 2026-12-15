@@ -5,6 +5,7 @@ import { Clock, Effect } from "effect";
 import type { BrowserFailed, Cookie, Tab } from "./browser.ts";
 import { NeedsPerson, NotAllowed } from "./contracts.ts";
 import type { Site, TooFast, Why } from "./contracts.ts";
+import { familyOf } from "./origin.ts";
 import type { Pace } from "./pace.ts";
 import { hostsOf } from "./rules.ts";
 import { cookieKey } from "./saved.ts";
@@ -207,9 +208,12 @@ export const capture = (
     if (everywhere) {
       // A tab reads only the cookies its current page is sent, so each place a session keeps
       // cookies is visited: every origin, and every GET token endpoint, whose path-scoped
-      // cookies (a sign-in provider's refresh cookie) no other page is sent.
+      // cookies (a sign-in provider's refresh cookie) no other page is sent. Only the origins of
+      // this sign-in: another store that signs in on its own (`sign_in_at`) keeps its cookies.
       const places = [
-        ...site.origins.filter((o) => o !== seen.origin).map((o) => `${o}/`),
+        ...familyOf(site)
+          .filter((o) => o !== seen.origin)
+          .map((o) => `${o}/`),
         ...tokenPages(site),
       ];
       for (const place of places) {
@@ -232,7 +236,7 @@ const tokenPages = (site: Site): string[] =>
     (api.auth ?? []).flatMap((auth) =>
       "token" in auth &&
       auth.token.method === "GET" &&
-      site.origins.includes(auth.token.origin ?? api.origin)
+      familyOf(site).includes(auth.token.origin ?? api.origin)
         ? [new URL(auth.token.path, auth.token.origin ?? api.origin).href]
         : []
     )

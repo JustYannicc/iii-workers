@@ -6,6 +6,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import {
   asUnavailable,
   callerOf,
+  GUEST,
   markConnected,
   markNeeds,
   routeOf,
@@ -26,6 +27,7 @@ import {
   RequestHeader,
   run,
 } from "./contracts.ts";
+import { atOrigin, firstOrigin, namedOrigin, signedInThere } from "./origin.ts";
 import { registerAs } from "./owners.ts";
 import { withRenewal } from "./renewal.ts";
 import { hostsOf, pathMatches, plainPath } from "./rules.ts";
@@ -61,24 +63,36 @@ export const runLive = implement(run, (input) =>
         site: input.site,
       });
     }
-    const site = yield* siteFor(input.site, "site");
+    const registered = yield* siteFor(input.site, "site");
+    // The site as this run sees it: the origin it names first, so its pages go there.
+    const site = yield* atOrigin(registered, input.origin);
     yield* checkApproval(site.id, input.intent, input.steps, input.account);
     const rec = yield* callerOf(site, input.account, input.guest);
     log.set({ web: { account: rec.account } });
-    if (
-      input.intent !== "read" &&
-      input.intent.approval !== undefined &&
-      input.intent.approval.account !== rec.account
-    ) {
-      return yield* new NotAllowed({
-        reason:
-          "the approval is for another account than this run's; nothing was sent",
-        site: site.id,
-      });
+    if (input.intent !== "read" && input.intent.approval !== undefined) {
+      if (input.intent.approval.account !== rec.account) {
+        return yield* new NotAllowed({
+          reason:
+            "the approval is for another account than this run's; nothing was sent",
+          site: site.id,
+        });
+      }
+      // A write approved for one origin never goes to another.
+      const approvedAt =
+        (yield* namedOrigin(input.intent.approval.origin)) ?? firstOrigin(site);
+      if (approvedAt !== site.origins[0]) {
+        return yield* new NotAllowed({
+          reason: `the approval is for ${input.intent.approval.origin ?? "the site's first origin"}, not this run's origin; nothing was sent`,
+          site: site.id,
+        });
+      }
     }
     yield* routeOf(site, rec.account, s);
     const turn = turnOf(site, s);
     const saved = yield* sessionOf(site, rec);
+    if (rec.account !== GUEST) {
+      yield* signedInThere(site, rec.account, saved, input.origin);
+    }
     // The tokens the run's json steps sent: withheld from what it returns, as they are.
     const used: string[] = [];
     // Whether every step of a write ran: what fails after that (saving the session the tab ended
@@ -164,13 +178,36 @@ export const runLive = implement(run, (input) =>
   )
 );
 
+/** The least contract a description is written for, by the fields it names. */
+const leastContract = (site: typeof register.input.Type) => {
+  if (site.sign_in_at !== undefined) {
+    return 3;
+  }
+  return site.require_egress === undefined ? undefined : 2;
+};
+
 /** Whether this web-sessions takes a description written for its contract. */
-const speaks = (site: typeof register.input.Type) =>
-  site.require_egress === undefined
+const speaks = (site: typeof register.input.Type) => {
+  const least = leastContract(site);
+  return least === undefined
     ? site.contract === undefined || CONTRACTS.includes(site.contract)
     : site.contract !== undefined &&
-      site.contract >= 2 &&
-      CONTRACTS.includes(site.contract);
+        site.contract >= least &&
+        CONTRACTS.includes(site.contract);
+};
+
+/** What is wrong with a description's `sign_in_at`, empty when nothing: both sides are its origins. */
+const signInAtRefusal = (site: typeof register.input.Type) => {
+  for (const [home, provider] of Object.entries(site.sign_in_at ?? {})) {
+    if (!site.origins.includes(home) || !site.origins.includes(provider)) {
+      return `sign_in_at ${home}: ${provider}: both must be among the site's origins`;
+    }
+    if (home === provider) {
+      return `sign_in_at ${home}: an origin is not its own sign-in provider; leave it out`;
+    }
+  }
+  return "";
+};
 
 export const registerLive = implement(register, (site) =>
   Effect.gen(function* handle() {
@@ -181,6 +218,10 @@ export const registerLive = implement(register, (site) =>
         reason: `the description is written for web-sessions contract ${site.contract}; this one speaks ${CONTRACTS.join(" and ")}`,
         site: site.id,
       });
+    }
+    const signInAt = signInAtRefusal(site);
+    if (signInAt !== "") {
+      return yield* new NotAllowed({ reason: signInAt, site: site.id });
     }
     // Every path the description names, its own sign-in and probe pages included, is a plain
     // path on the site: nothing it names may resolve to another host.

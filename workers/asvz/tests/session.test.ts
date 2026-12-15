@@ -487,6 +487,7 @@ test("the site is registered requiring the route the environment names, and not 
   const [site] = await registering("home");
   assert.equal(site?.id, "asvz");
   assert.equal(site?.require_egress, "home");
-  assert.equal(site?.contract, 2);
+  // Written for a contract that takes require_egress: 2 or later.
+  assert.ok((site?.contract ?? 0) >= 2, String(site?.contract));
   assert.deepEqual(await registering(""), []);
 });
