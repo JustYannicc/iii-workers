@@ -74,6 +74,17 @@ export const listeningOf = (line: string): string | undefined =>
     ?.addr;
 
 /**
+ * The worker's environment without what Anki's server reads as users: a SYNC_USER2 or a
+ * PASSWORDS_HASHED from the host would add a user or change how its password is read.
+ */
+const inherited = () =>
+  Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name]) => !/^(?:SYNC_USER\d+|PASSWORDS_HASHED)$/u.test(name)
+    )
+  );
+
+/**
  * What the sync server is started with, besides the worker's own environment: its data folder,
  * where it listens, and its one user, the account's password as a hash only (sync-user.ts).
  */
@@ -82,7 +93,7 @@ export const serverEnvironment = (
   account: Pick<Account, "password" | "username">,
   at: Pick<Listen, "host" | "port">
 ) =>
-  syncUserEnvironment(account.username, account.password).pipe(
+  syncUserEnvironment(folder, account.username, account.password).pipe(
     Effect.map((user) => ({
       ...user,
       SYNC_BASE: path.join(folder, "server"),
@@ -204,7 +215,7 @@ export const syncServerLive = Layer.effect(
         const own = yield* serverEnvironment(current.folder, account, at);
         const startedAt = Date.now();
         const started = spawn(command, args, {
-          env: { ...process.env, ...own },
+          env: { ...inherited(), ...own },
           stdio: ["ignore", "pipe", "pipe"],
         });
         // Its pid, kept for a worker that starts after this one was killed, before any of its

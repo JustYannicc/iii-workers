@@ -36,7 +36,7 @@ iii call anki::review::next
 # { "card": { "question": "comer", "answer": "comer\nto eat", … }, "buttons": [{ "rating": "again", "next": "<1m" }, …] }
 ```
 
-Then point Anki on the phone and the computer at the same address (Preferences → Syncing → Self-hosted sync server, or AnkiMobile's and AnkiDroid's Advanced settings) and sign in with the same username and password. Read [Moving a collection to the server](#moving-a-collection-to-the-server) before the first sync of a device that already has cards.
+Then point Anki on the phone and the computer at the same address (Preferences → Syncing → Self-hosted sync server, or AnkiMobile's and AnkiDroid's Advanced settings) and sign in with the same username and password. Read [Moving a collection to the server](#moving-a-collection-to-the-server) before the first sync of a device that already has cards. The server gets the account's password as a hash only (`PASSWORDS_HASHED`), with a salt kept in `server/sync-salt` under the folder; a device stays signed in across restarts, and signs in once more after the account changes. A device signed in before this version signs in once more too.
 
 ## Configuration
 
@@ -65,7 +65,7 @@ The worker reads that secret only inside its sync client and its sync server; no
 
 ## What it covers
 
-Everything a person does in Anki, and the function for it. 56 functions and 3 events: 47 rows through Anki's own library, 6 that need Anki on a computer (the function refuses and says so), 1 not possible.
+Everything a person does in Anki, and the function for it. 57 functions and 3 events: 47 rows through Anki's own library, 6 that need Anki on a computer (the function refuses and says so), 1 not possible.
 
 | Through Anki's library (47) | Needs another route (6) | Not possible (1) |
 | --- | --- | --- |
