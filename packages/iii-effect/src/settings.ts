@@ -15,6 +15,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import { EvlogLogger } from "evlog/effect";
+import { logoOf } from "service-logos";
 
 import { call, observe } from "./call.ts";
 import { settingsForm } from "./console-page.ts";
@@ -122,6 +123,8 @@ export const defineSettings = <A>(spec: {
   readonly wait?: Duration.Input;
   /** Installation choices shown as set or unset. Their values stay on the host. */
   readonly operator?: readonly OperatorSetting[];
+  /** Fields a person must fill before use, even though the worker can start with them empty. */
+  readonly requiredForUse?: readonly (keyof A & string)[];
 }): Settings<A> => {
   assertFinite("settings", spec.schema);
   declarations += 1;
@@ -146,7 +149,11 @@ export const defineSettings = <A>(spec: {
       const encodedDefaults = yield* Schema.encodeEffect(codec)(defaults).pipe(
         Effect.orDie
       );
-      const schema = settingsFormat(spec.schema, encodedDefaults);
+      const schema = settingsFormat(
+        spec.schema,
+        encodedDefaults,
+        spec.requiredForUse
+      );
       const overrides = settingsSources(self, schema);
       const ref = yield* SubscriptionRef.make(defaults);
       const lock = yield* Semaphore.make(1);
@@ -245,7 +252,7 @@ export const defineSettings = <A>(spec: {
         id: entry,
         initial_value: encodedDefaults,
         metadata: { ui_form: worker.name },
-        name: worker.name,
+        name: logoOf(worker.name).title,
         schema,
       }).pipe(Effect.mapError((failed) => classify(entry, failed)));
       yield* Effect.forkScoped(

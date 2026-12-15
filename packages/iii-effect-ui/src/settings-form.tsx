@@ -18,6 +18,7 @@ import type {
 import { isNumber, isObject, isString } from "effect/Predicate";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { ServiceLogo } from "service-logos/react";
 
 import {
   choices,
@@ -26,6 +27,8 @@ import {
   initial,
   isReference,
   limits,
+  missingLabels,
+  needsSetup,
   node,
   objectValue,
   pointer,
@@ -259,6 +262,9 @@ const sourceNote = (field: Field) => {
     : "Set by the server definition at startup. Your edits last until the next restart.";
 };
 
+const setupError = (field: Field) =>
+  needsSetup(field.schema, field.value) ? "Required before use" : undefined;
+
 const editor = (field: Field): ReactNode => {
   const { schema, path, errors, label, value } = field;
   const source = sourceNote(field);
@@ -313,7 +319,7 @@ const editor = (field: Field): ReactNode => {
       />
     );
   }
-  const error = errors?.get(pointer(path));
+  const error = errors?.get(pointer(path)) ?? setupError(field);
   if (schema.type === "object" || schema.type === "array") {
     const isList = schema.type === "array";
     const count = Array.isArray(value)
@@ -402,19 +408,35 @@ const useStatus = (host: Host, worker: string, id: string) => {
   };
 };
 
-const Status = ({ state, refresh }: ReturnType<typeof useStatus>) => {
+const Status = ({
+  state,
+  refresh,
+  worker,
+  missingFields,
+}: ReturnType<typeof useStatus> & {
+  readonly worker: string;
+  readonly missingFields: readonly string[];
+}) => {
   const last = state?.lastCall;
   const detail = last
     ? `Last public call · ${last.id} ${last.succeeded ? "succeeded" : "failed"} at ${new Date(last.at).toLocaleString()}`
     : "No public calls recorded since startup.";
+  const incomplete = missingFields.length > 0;
   const missing =
     state === null ? "Worker status unavailable" : "Checking worker…";
+  const headline = state ? summary(state) : missing;
+  const activity = state ? detail : undefined;
   return (
     <>
       <StatusPanel
-        variant={state?.problem ? "warn" : "info"}
-        headline={state ? summary(state) : missing}
-        detail={state ? detail : undefined}
+        icon={<ServiceLogo service={worker} decorative />}
+        variant={incomplete || state?.problem ? "warn" : "info"}
+        headline={
+          incomplete
+            ? `Finish setup · ${missingFields.join(", ")} required`
+            : headline
+        }
+        detail={incomplete ? headline : activity}
         action={
           <Button type="button" size="sm" onClick={refresh}>
             Refresh
@@ -457,7 +479,11 @@ export const registerSettings = (host: Host, worker: string) => {
         title="Worker status"
         description="Saved changes apply without a restart."
       >
-        <Status {...status} />
+        <Status
+          {...status}
+          worker={worker}
+          missingFields={missingLabels(schema, value)}
+        />
         {schema && (value === null || isObject(value)) ? (
           group({
             schema,

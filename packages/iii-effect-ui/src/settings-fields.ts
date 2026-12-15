@@ -110,3 +110,27 @@ const isJson = (value: Document[string]): value is JsonValue => {
 };
 export const defaultValue = (schema: Document) =>
   isJson(schema.default) ? schema.default : undefined;
+
+/** Missing setup can be valid in storage. A disabled switch or a zero limit is still a value. */
+export const needsSetup = (schema: Document, value: JsonValue | undefined) =>
+  schema["x-required-for-use"] === true &&
+  (value === undefined ||
+    value === null ||
+    (isString(value) && value.trim() === "") ||
+    (Array.isArray(value) && value.length === 0) ||
+    (isObject(value) && Object.keys(value).length === 0));
+
+export const missingLabels = (schema: Document | null, value: JsonValue) => {
+  const current = objectValue(value);
+  return Object.entries(node(schema?.properties)).flatMap(
+    ([key, definition]) => {
+      const field = node(definition);
+      const stored = Object.hasOwn(current, key)
+        ? current[key]
+        : defaultValue(field);
+      return needsSetup(field, stored)
+        ? [words(field.title) || displayName(key)]
+        : [];
+    }
+  );
+};

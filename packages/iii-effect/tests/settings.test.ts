@@ -140,6 +140,7 @@ const standIn = (sdkOptions: Parameters<typeof fakeSdk>[0] = {}) => {
         if (away.ensure) {
           throw unavailable("configuration::ensure");
         }
+        assert.equal(payload.name, "Test Worker");
         assert.deepEqual(payload.metadata, { ui_form: "test-worker" });
         const id = String(payload.id);
         if (store.get(id) === undefined) {
@@ -532,4 +533,12 @@ test("fixed settings for tests count as loaded", async () => {
     )
   );
   assert.equal(loaded, true);
+});
+
+test("required setup is marked without rejecting an empty initial value", () => {
+  const schema = Schema.Struct({ vault: Schema.String });
+  const format = settingsFormat(schema, { vault: "" }, ["vault"]);
+  assert.equal(at(format, "properties.vault.x-required-for-use"), true);
+  assert.equal(at(format, "properties.vault.default"), "");
+  assert.equal(at(format, "properties.vault.minLength"), undefined);
 });

@@ -329,6 +329,9 @@ importers:
       iii-sdk:
         specifier: 0.28.0
         version: 0.28.0
+      service-logos:
+        specifier: workspace:*
+        version: link:../service-logos
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -431,6 +434,9 @@ importers:
       scheduler:
         specifier: 0.27.0
         version: 0.27.0
+      service-logos:
+        specifier: workspace:*
+        version: link:../service-logos
     devDependencies:
       '@iii-dev/console-ui':
         specifier: 0.5.0

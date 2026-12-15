@@ -7,6 +7,7 @@ import {
   initial,
   isReference,
   limits,
+  missingLabels,
   pointer,
   without,
 } from "../src/settings-fields.ts";
@@ -37,4 +38,19 @@ test("new list items start with required fields and the first allowed value", ()
     "Minimum 0 · Maximum 60 · Whole numbers"
   );
   assert.equal(isReference({ writeOnly: true }), true);
+});
+
+test("an empty required setting needs attention while false and zero are valid", () => {
+  const field = { "x-required-for-use": true, title: "Vault", default: "" };
+  const schema = {
+    properties: {
+      vault: field,
+      optional: { default: "" },
+      enabled: { ...field, default: false },
+      count: { ...field, default: 0 },
+    },
+  };
+  assert.deepEqual(missingLabels(schema, {}), ["Vault"]);
+  assert.deepEqual(missingLabels(schema, { vault: "  " }), ["Vault"]);
+  assert.deepEqual(missingLabels(schema, { vault: "Example" }), []);
 });

@@ -5,12 +5,13 @@ import { Effect, Schema } from "effect";
 import { defineSettings } from "iii-effect";
 
 export const settings = defineSettings({
-  description:
-    "Where the onepassword worker keeps the secrets worker's values: the 1Password vault new items go to.",
+  description: "Choose the vault this worker can read and write.",
+  requiredForUse: ["vault"],
   schema: Schema.Struct({
     vault: Schema.String.annotate({
+      title: "Vault name or ID",
       description:
-        "Required: the 1Password vault new items go to, by name or id. The service account must be allowed to read and write it. Items already stored stay in the vault they were created in.",
+        "Changing vaults blocks access to existing items until you switch back.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
   }),
 });
