@@ -26,8 +26,10 @@ const configuration = () => {
     POOL_NAME: pool,
     POOL_OWNER_FILE: ownerFile,
   } = process.env;
+  if (file === undefined) {
+    return;
+  }
   if (
-    file === undefined ||
     pool === undefined ||
     ownerFile === undefined ||
     statSync(file).mode % 64 !== 0
@@ -53,8 +55,24 @@ const configuration = () => {
   return { settings, owner, pool };
 };
 
+const readiness = <R>(probe: Effect.Effect<boolean, never, R>) =>
+  serve(
+    implement(status, () =>
+      Effect.gen(function* health() {
+        const log = yield* EvlogLogger;
+        const ready = yield* probe;
+        log.set({ access: { ready } });
+        return { ready };
+      })
+    )
+  );
+
 const startup = Effect.gen(function* start() {
-  const { settings, owner, pool } = yield* Effect.try(configuration);
+  const config = yield* Effect.try(configuration);
+  if (config === undefined) {
+    return readiness(Effect.succeed(false)).pipe(Layer.provide(worker));
+  }
+  const { settings, owner, pool } = config;
   const database = PgClient.layer({
     url: Redacted.make(settings.databaseUrl),
     connectTimeout: "5 seconds",
@@ -73,17 +91,8 @@ const startup = Effect.gen(function* start() {
         Number(process.env.ACCESS_PORT ?? 39_871),
         Number(process.env.ACCESS_SCIM_PORT ?? 39_872)
       );
-      return serve(
-        implement(status, () =>
-          Effect.gen(function* health() {
-            const log = yield* EvlogLogger;
-            const ready = yield* access
-              .transact(() => true)
-              .pipe(Effect.orElseSucceed(() => false));
-            log.set({ access: { ready } });
-            return { ready };
-          })
-        )
+      return readiness(
+        access.transact(() => true).pipe(Effect.orElseSucceed(() => false))
       );
     })
   );
