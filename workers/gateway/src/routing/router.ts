@@ -84,10 +84,17 @@ const authenticate = (verify: Effect.Effect<Principal, unknown>) =>
     })
   );
 
-export const makeRouter = (options: RouterOptions) => {
+export const makeRouter = (options: RouterOptions) =>
+  routerWithStore(options, makeStore(options));
+
+/** Offline comparisons supply a virtual clock and an isolated state store.
+ * The listener always uses makeRouter and its fenced PostgreSQL store. */
+export const routerWithStore = (
+  options: RouterOptions,
+  db: ReturnType<typeof makeStore>
+) => {
   const inactive = new Set(options.inactiveAccounts);
   const queue = fairQueue(options.maxQueue, options.maxWaitMs);
-  const db = makeStore(options);
   const inventory = guarded(options.inventory);
   const validProvider = (
     routes: readonly Route[],
