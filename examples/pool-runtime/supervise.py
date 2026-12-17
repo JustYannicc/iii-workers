@@ -148,6 +148,12 @@ def await_dependencies(engine, stopping, proxy):
     return False
 
 
+def compose_env(env):
+    # Compose inherits its parent's environment and passes it to every worker.
+    keys = ("HOME", "PATH", "III_TELEMETRY_ENABLED", "III_DISABLE_TRACE_PAYLOADS", "POOL_NAME")
+    return {key: env[key] for key in keys if key in env}
+
+
 def supervise(service, state, outbound, project, gateway, stopping):
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", service):
         raise ValueError("invalid service")
@@ -157,7 +163,7 @@ def supervise(service, state, outbound, project, gateway, stopping):
     quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     with subprocess.Popen(
         ["iii", "--no-update-check", "compose", "--up", "--frozen"],
-        cwd=project, env={k: v for k, v in os.environ.items() if k != "III_URL"}, **quiet,
+        cwd=project, env=compose_env(os.environ), **quiet,
     ) as engine:
         try:
             if not await_dependencies(engine, stopping, Path(os.environ["POOL_PROXY_SOCKET"])):

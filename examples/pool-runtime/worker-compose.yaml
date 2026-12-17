@@ -1,0 +1,63 @@
+# The supervisor starts the gateway separately. Only the task name is inherited.
+startup_timeout: 180s
+engine:
+  url: ws://127.0.0.1:39869
+  workers:
+    configuration:
+      adapter:
+        name: fs
+        config:
+          directory: ./config
+containers:
+  state:
+    worker: package://state
+    version: "0.23.5"
+    working_dir: .
+    restart: always
+  secrets:
+    worker: package://secrets
+    version: "0.2.4"
+    working_dir: .
+    restart: always
+  cron:
+    worker: package://cron
+    version: "0.22.4"
+    working_dir: .
+    restart: always
+  tailscale:
+    worker: path://./workers/tailscale
+    scripts:
+      run: ./tailscale --config /private/tailscale.yaml
+    environment:
+      III_TAILSCALE_NODE_GUARD: required
+    restart: always
+  access:
+    worker: path://./workers/access
+    scripts:
+      run: python3 -I wait.py
+    environment:
+      ACCESS_CONFIG_FILE: /private/access.json
+      POOL_OWNER_FILE: /run/pool/state/owner
+    restart: always
+  ledger:
+    worker: path://./workers/ledger
+    start_after: [cron]
+    scripts:
+      run: node dist/index.js
+    environment:
+      POOL_OWNER_FILE: /run/pool/state/owner
+      POOL_DATABASE_URL_FILE: /private/ledger.dsn
+      LEDGER_MAINTENANCE: enabled
+      LEDGER_PRICING: offline
+    restart: always
+  watch:
+    worker: path://./workers/watch
+    start_after: [cron]
+    scripts:
+      run: node dist/index.js
+    environment:
+      POOL_OWNER_FILE: /run/pool/state/owner
+      POOL_DATABASE_URL_FILE: /private/watch.dsn
+      POOL_WATCH_CONFIG_FILE: /private/watch.json
+      POOL_WATCH_HEALTH: /run/pool/state/watch.json
+    restart: always
