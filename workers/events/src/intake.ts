@@ -1,6 +1,8 @@
 // What the recorder does with records, without the engine around it: take one in, write what
 // waits, remove what the limits no longer allow, and count all of it. Plain and synchronous, so
 // taking a record is a push onto a list and nothing here can make the engine wait.
+import type { KeyObject } from "node:crypto";
+
 import { fieldMatcher } from "./facts.ts";
 import { wideEventOf } from "./record.ts";
 import type { Incoming, Writer } from "./writer.ts";
@@ -72,9 +74,11 @@ export const makeIntake = (
   writer: Writer,
   {
     now,
+    adminKey,
     own,
     settings,
   }: {
+    readonly adminKey?: KeyObject | undefined;
     readonly settings: () => RecorderSettings;
     readonly now: () => number;
     readonly own?: string;
@@ -108,7 +112,12 @@ export const makeIntake = (
     return compiled.drop;
   };
 
-  const rules = () => ({ neverStored: neverStored(), now: now(), own });
+  const rules = () => ({
+    adminKey,
+    neverStored: neverStored(),
+    now: now(),
+    own,
+  });
 
   /** Write `events`; a store that refuses them loses them, and says so. */
   const write = (events: readonly Incoming[]): number => {
