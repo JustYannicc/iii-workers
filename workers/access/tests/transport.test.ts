@@ -9,9 +9,11 @@ import { expect, it } from "vitest";
 
 import {
   AccessExchangeError,
+  AccessVerificationError,
   boundAccessClient,
   isAccessOutcomeUnknown,
 } from "../src/client.ts";
+import type { Principal } from "../src/client.ts";
 import { secret } from "../src/keys.ts";
 import { respondReady } from "../src/testing.ts";
 
@@ -32,99 +34,179 @@ const stop = (server: Server) => {
   server.closeAllConnections();
 };
 
-it("sends each POST on its own freshly proven socket and forwards no response headers", async () => {
-  const { signal } = new AbortController();
-  const proven = new Set<Socket>();
-  const posts: string[] = [];
-  const probes: boolean[] = [];
-  const valid: boolean[] = [];
-  const server = createServer((req, res) => {
-    if (req.url === "/internal/ready") {
-      probes.push(
-        req.headers.authorization === undefined &&
-          req.headers["cache-control"] === "no-store" &&
-          req.method === "GET"
-      );
-      proven.add(req.socket);
-      respondReady(req, res, token);
-      return;
-    }
-    valid.push(
-      proven.delete(req.socket) &&
-        req.method === "POST" &&
-        req.headers.authorization ===
-          ((req.url ?? "").includes("/device/")
-            ? undefined
-            : `Bearer ${session}`)
-    );
-    req.resume();
-    posts.push(req.url ?? "");
-    res.writeHead(200, {
-      "content-type": "application/json",
-      "set-cookie": session,
-    });
-    res.end("{}");
-  });
-  const port = await listen(server);
-  try {
-    const client = boundAccessClient(port, token);
-    const paths = [
-      "/access/v1/device/start",
-      "/access/v1/device/poll",
-      "/access/v1/keys/issue",
-      "/access/v1/keys/rotate",
-      "/access/v1/logout",
-    ] as const;
-    await Promise.all(
-      paths.map(async (path) => {
-        const result = await client.exchange(
-          path,
-          body,
-          path.includes("/device/") ? undefined : session,
-          signal
-        );
-        expect(result.headers.has("set-cookie")).toBe(false);
-        expect(await result.text()).toBe("{}");
-      })
-    );
-    expect(posts.toSorted()).toEqual(paths.toSorted());
-    expect(probes).toEqual(paths.map(() => true));
-    expect(valid).toEqual(probes);
-    expect(proven.size).toBe(0);
-  } finally {
-    stop(server);
-  }
-});
+const routes = [
+  { path: "/internal/verify", method: "verify" },
+  { path: "/internal/session", method: "verifySession" },
+  { path: "/internal/tools", method: "verifyTools" },
+  { path: "/internal/tools/consume", method: "consumeTools" },
+  { path: "/access/v1/device/start", key: undefined, payload: "{}" },
+  { path: "/access/v1/device/poll", key: undefined, payload: body.toString() },
+  { path: "/access/v1/keys/issue", key: session, payload: '{"kind":"short"}' },
+  { path: "/access/v1/keys/rotate", key: session, payload: '{"kind":"short"}' },
+  { path: "/access/v1/logout", key: session, payload: "{}" },
+] as const;
+const principal = {
+  caller: "one",
+  credential: "first",
+  team: "team",
+  admin: false,
+  expiresAt: Date.now() + 60_000,
+  maxConcurrent: 1,
+  entitlements: [],
+};
 
-it("never reconnects when the listener is replaced before the proof is returned", async () => {
-  const { signal } = new AbortController();
-  let connections = 0;
-  const replacement = createServer((_, res) => {
-    res.destroy();
-  });
-  replacement.on("connection", () => {
-    connections += 1;
-  });
-  const original = createServer((req, res) => {
-    original.close();
-    replacement.listen(port, "127.0.0.1", () => {
-      res.setHeader("connection", "close");
-      respondReady(req, res, token);
-    });
-  });
-  const port = await listen(original);
+const unavailable = { name: "AccessExchangeError", reason: "unavailable" };
+const uncertain = { name: "AccessExchangeError", reason: "outcome_unknown" };
+const blocked = { name: "AccessVerificationError", reason: "unavailable" };
+const modes = [
+  {
+    mode: "success",
+    verify: [principal],
+    exchange: [principal],
+    received: [true],
+  },
+  { mode: "close", verify: [blocked], exchange: [unavailable], received: [] },
+  // A FIN can arrive just after the local write, before the peer reads it.
+  {
+    mode: "fin",
+    verify: [blocked],
+    exchange: [unavailable, uncertain],
+    received: [],
+  },
+  { mode: "lost", verify: [blocked], exchange: [uncertain], received: [true] },
+] as const;
+
+const outcome = async (call: Promise<Response | Principal>) => {
   try {
-    const client = boundAccessClient(port, token);
-    await expect(
-      client.exchange("/access/v1/keys/issue", body, session, signal)
-    ).rejects.toMatchObject({ reason: "unavailable" });
-    expect(replacement.listening).toBe(true);
-    expect(connections).toBe(0);
-  } finally {
-    stop(original);
-    stop(replacement);
+    const result = await call;
+    if (result instanceof Response) {
+      if (result.headers.has("set-cookie") || result.status !== 200) {
+        throw new Error("Invalid exchange response");
+      }
+      const value: unknown = await result.json();
+      return value;
+    }
+    return result;
+  } catch (error) {
+    if (
+      error instanceof AccessExchangeError ||
+      error instanceof AccessVerificationError
+    ) {
+      return { name: error.name, reason: error.reason };
+    }
+    throw error;
   }
-});
+};
+
+it.each(
+  routes.flatMap((route) =>
+    modes.map(({ mode, verify, exchange, received }) => ({
+      route,
+      mode,
+      path: route.path,
+      received,
+      expected: "method" in route ? verify : exchange,
+    }))
+  )
+)(
+  "binds $path to the original connection on $mode",
+  async ({ route, mode, received, expected }) => {
+    let connections = 0;
+    let verified: Socket | undefined;
+    const probes: boolean[] = [];
+    const posts: boolean[] = [];
+    const replacement = createServer((_, res) => {
+      res.destroy();
+    });
+    replacement.on("connection", () => {
+      connections += 1;
+    });
+    const losesProofSocket = mode === "close" || mode === "fin";
+    const original = createServer((req, res) => {
+      const { socket } = req;
+      if (req.url === "/internal/ready") {
+        probes.push(
+          req.headers.authorization === undefined &&
+            req.headers.cookie === undefined &&
+            req.headers["cache-control"] === "no-store" &&
+            req.method === "GET" &&
+            req.headers["transfer-encoding"] === undefined &&
+            Number(req.headers["content-length"] ?? 0) === 0
+        );
+        res.once("finish", () => {
+          verified = socket;
+          if (mode === "fin") {
+            socket.end();
+          }
+        });
+        if (losesProofSocket) {
+          // Keep the accepted socket until a different server owns the port.
+          original.close();
+          replacement.listen(port, "127.0.0.1", () => {
+            res.setHeader(
+              "connection",
+              mode === "close" ? "close" : "keep-alive"
+            );
+            respondReady(req, res, token);
+          });
+        } else {
+          respondReady(req, res, token);
+        }
+        return;
+      }
+      const key = "method" in route ? session : route.key;
+      const bytes: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => {
+        bytes.push(chunk);
+      });
+      req.once("end", () => {
+        posts.push(
+          verified === socket &&
+            req.method === "POST" &&
+            req.url === route.path &&
+            req.headers.authorization ===
+              (key === undefined ? undefined : `Bearer ${key}`) &&
+            Buffer.concat(bytes).toString() ===
+              ("method" in route ? "" : route.payload)
+        );
+        if (mode === "lost") {
+          original.close();
+          replacement.listen(port, "127.0.0.1", () => {
+            socket.destroy();
+          });
+          return;
+        }
+        res.writeHead(200, {
+          "content-type": "application/json",
+          "set-cookie": session,
+        });
+        res.end(JSON.stringify(principal));
+      });
+    });
+    const port = await listen(original);
+    try {
+      const client = boundAccessClient(port, token);
+      const signal = AbortSignal.timeout(3000);
+      const call =
+        "method" in route
+          ? client[route.method](session, signal)
+          : client.exchange(
+              route.path,
+              Buffer.from(route.payload),
+              route.key,
+              signal
+            );
+      expect(expected).toContainEqual(await outcome(call));
+      expect(probes).toEqual([true]);
+      expect(posts).toEqual(received);
+      expect(replacement.listening).toBe(mode !== "success");
+      expect(connections).toBe(0);
+    } finally {
+      stop(original);
+      stop(replacement);
+    }
+  }
+);
 
 it("rejects stale generation, invalid paths, oversized requests, misplaced or missing bearers and cancellation before writing", async () => {
   const { signal } = new AbortController();
