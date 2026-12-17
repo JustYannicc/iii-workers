@@ -42,9 +42,23 @@ export {
 type Dispatch = (ticket: Ticket) => Hook;
 type Change = Model & { readonly enabled: boolean; readonly revision: number };
 
-const inventoryValid = (routes: readonly Route[]) =>
+const inventoryValid = (
+  routes: readonly Route[],
+  now: number,
+  maxAgeMs: number
+) =>
   consistentBuckets(routes) &&
-  routes.every((r) => r.billing !== "metered" || completeMeter(r)) &&
+  routes.every(
+    (r) =>
+      r.billing !== "metered" ||
+      (completeMeter(r) &&
+        r.windows.every(
+          (w) =>
+            w.resetAt > now &&
+            w.observedAt <= now &&
+            w.observedAt >= now - maxAgeMs
+        ))
+  ) &&
   routes.every(
     (r) =>
       r.inactive !== true ||
@@ -52,9 +66,6 @@ const inventoryValid = (routes: readonly Route[]) =>
   ) &&
   new Set(routes.map((r) => JSON.stringify([r.provider, r.model, r.account])))
     .size === routes.length;
-
-const validProvider = (routes: readonly Route[], provider: string) =>
-  inventoryValid(routes.filter((r) => r.provider === provider));
 
 const authenticate = (verify: Effect.Effect<Principal, unknown>) =>
   verify.pipe(
@@ -78,6 +89,16 @@ export const makeRouter = (options: RouterOptions) => {
   const queue = fairQueue(options.maxQueue, options.maxWaitMs);
   const db = makeStore(options);
   const inventory = guarded(options.inventory);
+  const validProvider = (
+    routes: readonly Route[],
+    provider: string,
+    now: number
+  ) =>
+    inventoryValid(
+      routes.filter((r) => r.provider === provider),
+      now,
+      options.maxAgeMs
+    );
 
   const verifyInventory = (routes: readonly Route[]) =>
     Effect.gen(function* verifyLimits() {
@@ -86,23 +107,7 @@ export const makeRouter = (options: RouterOptions) => {
       const providers = new Set(
         [...state.active, ...state.settled].map((c) => c.provider)
       );
-      if (
-        !inventoryValid(routes) ||
-        !routes.every(
-          (route) =>
-            route.billing !== "metered" ||
-            route.windows.every(
-              (w) =>
-                w.resetAt > now &&
-                w.observedAt <= now &&
-                w.observedAt >= now - options.maxAgeMs &&
-                w.resetAt - w.periodMs <= w.observedAt &&
-                Number.isSafeInteger(w.limit) &&
-                w.limit > 0 &&
-                w.remaining === w.limit
-            )
-        )
-      ) {
+      if (!inventoryValid(routes, now, options.maxAgeMs)) {
         return yield* refusal("unavailable");
       }
       for (const provider of providers) {
@@ -114,24 +119,34 @@ export const makeRouter = (options: RouterOptions) => {
 
   const catalog = (principal: Principal) =>
     Effect.gen(function* readCatalog() {
+      if (!verified(principal, yield* Clock.currentTimeMillis)) {
+        return yield* refusal("forbidden");
+      }
       const routes = yield* inventory;
-      const { exclusions, revision } = yield* db.current;
+      const state = yield* db.current;
+      const { exclusions, revision } = state;
       const now = yield* Clock.currentTimeMillis;
       if (!verified(principal, now)) {
         return yield* refusal("forbidden");
       }
       return {
         revision,
-        models: visible(routes, principal, now, exclusions).filter((m) =>
-          validProvider(routes, m.provider)
+        models: visible(routes, principal, now, exclusions).filter(
+          (m) =>
+            validProvider(routes, m.provider, now) &&
+            compatibleBudget(state, routes, m.provider, now)
         ),
       };
     });
 
   const resolveAuthorized = (principal: Principal, name: string) =>
     Effect.gen(function* resolveLabel() {
+      if (!verified(principal, yield* Clock.currentTimeMillis)) {
+        return yield* refusal("forbidden");
+      }
       const routes = yield* inventory;
-      const { exclusions } = yield* db.current;
+      const state = yield* db.current;
+      const { exclusions } = state;
       const now = yield* Clock.currentTimeMillis;
       if (!verified(principal, now)) {
         return yield* refusal("forbidden");
@@ -139,7 +154,8 @@ export const makeRouter = (options: RouterOptions) => {
       const model = resolve(routes, name);
       if (
         !model ||
-        !validProvider(routes, model.provider) ||
+        !validProvider(routes, model.provider, now) ||
+        !compatibleBudget(state, routes, model.provider, now) ||
         !authorized(routes, principal, now, exclusions, model, name).length
       ) {
         return yield* refusal("model_unavailable");
@@ -152,8 +168,11 @@ export const makeRouter = (options: RouterOptions) => {
     change: Change
   ) =>
     Effect.gen(function* changePolicy() {
-      const routes = yield* inventory;
       const admin = yield* authenticate(verifyAdmin);
+      if (!verified(admin, yield* Clock.currentTimeMillis) || !admin.admin) {
+        return yield* refusal("forbidden");
+      }
+      const routes = yield* inventory;
       return yield* db.update<number>((state, now) =>
         Effect.gen(function* recordChange() {
           const { provider, model, enabled, revision } = change;
@@ -163,7 +182,7 @@ export const makeRouter = (options: RouterOptions) => {
           if (state.revision !== revision) {
             return yield* refusal("conflict");
           }
-          if (!validProvider(routes, provider)) {
+          if (!validProvider(routes, provider, now)) {
             return yield* refusal("unavailable");
           }
           const models = visible(routes, admin, now, state.exclusions);
@@ -192,16 +211,17 @@ export const makeRouter = (options: RouterOptions) => {
     queue(
       request.principal,
       Effect.gen(function* admitTurn() {
-        const routes = yield* inventory;
         const principal = yield* authenticate(request.verify);
         const initial = request.principal;
         if (
+          !verified(principal, yield* Clock.currentTimeMillis) ||
           principal.caller !== initial.caller ||
           principal.credential !== initial.credential ||
           principal.team !== initial.team
         ) {
           return yield* refusal("forbidden");
         }
+        const routes = yield* inventory;
         return yield* db.update<Ticket>((state, now) =>
           Effect.gen(function* reserveTurn() {
             if (!verified(principal, now)) {
@@ -211,7 +231,7 @@ export const makeRouter = (options: RouterOptions) => {
             if (!model || (previous && !sameModel(model, previous))) {
               return yield* refusal("model_unavailable");
             }
-            if (!validProvider(routes, model.provider)) {
+            if (!validProvider(routes, model.provider, now)) {
               return yield* refusal("unavailable");
             }
             const compatible = compatibleBudget(
@@ -311,17 +331,18 @@ export const makeRouter = (options: RouterOptions) => {
     ),
     snapshot: db.current.pipe(Effect.map(snapshot)),
     enabled: (routes: readonly Route[]) =>
-      db.current.pipe(
-        Effect.map(({ exclusions }) =>
-          routes.filter(
-            (route) =>
-              route.inactive !== true &&
-              route.restriction === null &&
-              validProvider(routes, route.provider) &&
-              !exclusions.some((m) => sameModel(m, route))
-          )
-        )
-      ),
+      Effect.gen(function* enabled() {
+        const state = yield* db.current;
+        const now = yield* Clock.currentTimeMillis;
+        return routes.filter(
+          (route) =>
+            route.inactive !== true &&
+            route.restriction === null &&
+            validProvider(routes, route.provider, now) &&
+            compatibleBudget(state, routes, route.provider, now) &&
+            !state.exclusions.some((m) => sameModel(m, route))
+        );
+      }),
     catalog,
     resolveAuthorized,
     discover: (principal: Principal) =>
