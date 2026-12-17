@@ -26,6 +26,7 @@ import {
   boundAccessClient,
   isAccessDenied,
   isAccessKeyMissing,
+  isAccessOutcomeUnknown,
   isAccessRateLimited,
   AccessVerificationError,
 } from "../src/client.ts";
@@ -443,7 +444,7 @@ try {
           if (auditOnly) {
             manage(tx, session);
           } else {
-            tx.state.revision += 1;
+            manage(tx, session, sibling.credential);
           }
         })
       );
@@ -460,6 +461,23 @@ try {
     assert.equal(failure.code, "outcome_unknown");
     assert.equal(passes, 2);
   }
+  await checkSibling();
+  // A failed outbox insert must roll back both the revocation and its private audit.
+  const rejectAudit = async (reject: boolean) => {
+    await Effect.gen(function* inject() {
+      const sql = yield* SqlClient.SqlClient;
+      yield* reject
+        ? sql`ALTER TABLE events_admin_outbox ADD CONSTRAINT reject_change CHECK (false) NOT VALID`
+        : sql`ALTER TABLE events_admin_outbox DROP CONSTRAINT reject_change`;
+    }).pipe(Effect.provide(pg), privateSql, Effect.runPromise);
+  };
+  await rejectAudit(true);
+  try {
+    await assert.rejects(revoke(sibling.credential), isAccessOutcomeUnknown);
+  } finally {
+    await rejectAudit(false);
+  }
+  await checkSibling();
   const revoked = await request(
     "/internal/keys/revoke",
     { credential: principal.credential },
@@ -500,6 +518,21 @@ try {
       [0, 1, 0]
     );
     const records = yield* sql`SELECT actor, action, target FROM access_audit`;
+    const revocations = records.filter((row) => row.action === "revoke");
+    assert.equal(revocations.length, 3);
+    assert.ok(!revocations.some((row) => row.target === sibling.credential));
+    const projections = yield* sql`SELECT * FROM events_admin_outbox`;
+    assert.equal(projections.length, revocations.length);
+    for (const event of projections) {
+      assert.equal(event.operation, "key.revoke");
+      assert.equal(event.outcome, "applied");
+      const data = JSON.stringify(event);
+      for (const { actor, target } of revocations) {
+        assert.ok(
+          !data.includes(String(actor)) && !data.includes(String(target))
+        );
+      }
+    }
     assert.equal(
       records.filter(
         (row) =>
