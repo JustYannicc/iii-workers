@@ -1,7 +1,9 @@
 import { Schema } from "effect";
 import type { Generation } from "iii-effect-adapters/generation";
 
-import { challengeFor, challengeHeader, confirms } from "./ready.ts";
+import { AccessExchangeError, transport } from "./transport.ts";
+
+export { AccessExchangeError, isAccessOutcomeUnknown } from "./transport.ts";
 
 export const ScopeName = Schema.String.check(
   Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/u)
@@ -69,38 +71,11 @@ const decodePrincipal = Schema.decodeUnknownSync(
   Schema.fromJsonString(PrincipalSchema)
 );
 
-const readReply = async (response: Response) => {
-  if (
-    !response.body ||
-    !/^application\/json(?:;|$)/iu.test(
-      response.headers.get("content-type") ?? ""
-    )
-  ) {
-    await response.body?.cancel();
-    throw new AccessVerificationError("unavailable");
-  }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of response.body) {
-    if (!(chunk instanceof Uint8Array)) {
-      throw new AccessVerificationError("unavailable");
-    }
-    size += chunk.byteLength;
-    if (size > 16_384) {
-      throw new AccessVerificationError("unavailable");
-    }
-    chunks.push(chunk);
-  }
-  return new TextDecoder("utf-8", { fatal: true }).decode(
-    Buffer.concat(chunks)
-  );
-};
-
 const checkReply = async (
   response: Response,
   purpose: Purpose
 ): Promise<Principal | Reason> => {
-  const body = await readReply(response);
+  const body = await response.text();
   if (response.status !== 200) {
     const { error } = decodeFailure(body, strict);
     if (response.status === 401 && error === "access_denied") {
@@ -136,57 +111,76 @@ export const accessClient = (port: number) => {
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
     throw new Error("Invalid access port");
   }
-  const ready = async (
-    expected: Generation,
-    signal?: AbortSignal
-  ): Promise<boolean> => {
-    try {
-      const start = performance.now();
-      const deadline = AbortSignal.timeout(1000);
-      const abort = signal ? AbortSignal.any([signal, deadline]) : deadline;
-      const probe = challengeFor(expected, port);
-      if (!probe || abort.aborted) {
+  return {
+    ready: async (
+      expected: Generation,
+      signal?: AbortSignal
+    ): Promise<boolean> => {
+      try {
+        await transport(port, expected, signal);
+        return true;
+      } catch {
         return false;
       }
-      const response = await fetch(`http://127.0.0.1:${port}/internal/ready`, {
-        headers: { [challengeHeader]: probe.challenge },
-        redirect: "error",
-        cache: "no-store",
-        credentials: "omit",
-        signal: abort,
-      });
-      if (
-        response.status !== 200 ||
-        response.headers.get("cache-control") !== "no-store"
-      ) {
-        await response.body?.cancel();
-        return false;
-      }
-      const answer = confirms(await readReply(response), probe.proof);
-      return answer && !abort.aborted && performance.now() - start < 1000;
-    } catch {
-      return false;
+    },
+  };
+};
+
+export const validKey = /^[A-Za-z0-9_-]{43}$/u;
+
+const device = new Set(["/access/v1/device/start", "/access/v1/device/poll"]);
+const authenticated = new Set([
+  "/access/v1/logout",
+  "/access/v1/keys/issue",
+  "/access/v1/keys/rotate",
+]);
+export type AccessPath =
+  | "/access/v1/device/start"
+  | "/access/v1/device/poll"
+  | "/access/v1/logout"
+  | "/access/v1/keys/issue"
+  | "/access/v1/keys/rotate";
+export type AccessExchange = (
+  path: AccessPath,
+  body: Uint8Array,
+  session: string | undefined,
+  signal: AbortSignal
+) => Promise<Response>;
+
+export const boundAccessClient = (port: number, expected: Generation) => {
+  const health = accessClient(port);
+  const token = { ...expected };
+  const exchange: AccessExchange = async (path, body, session, signal) => {
+    if (
+      !(body instanceof Uint8Array) ||
+      body.byteLength > 4096 ||
+      !(device.has(path)
+        ? session === undefined
+        : authenticated.has(path) &&
+          Schema.is(Schema.String)(session) &&
+          validKey.test(session))
+    ) {
+      throw new AccessExchangeError("unavailable");
     }
+    return await transport(port, token, signal, {
+      path,
+      key: session,
+      body: Buffer.from(body),
+    });
   };
   const verifier =
     (route: Purpose | "tools/consume") =>
     async (key: string, signal?: AbortSignal): Promise<Principal> => {
-      if (!validKey.test(key)) {
+      if (!Schema.is(Schema.String)(key) || !validKey.test(key)) {
         throw new AccessVerificationError("denied");
       }
       let result: Principal | Reason;
       try {
-        const deadline = AbortSignal.timeout(5000);
-        const response = await fetch(
-          `http://127.0.0.1:${port}/internal/${route}`,
-          {
-            method: "POST",
-            headers: { authorization: `Bearer ${key}` },
-            redirect: "error",
-            cache: "no-store",
-            signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-          }
-        );
+        const response = await transport(port, token, signal, {
+          path: `/internal/${route}`,
+          key,
+          body: undefined,
+        });
         result = await checkReply(
           response,
           route === "tools/consume" ? "tools" : route
@@ -201,7 +195,8 @@ export const accessClient = (port: number) => {
       return result;
     };
   return {
-    ready,
+    ready: async (signal?: AbortSignal) => await health.ready(token, signal),
+    exchange,
     verify: verifier("verify"),
     // Team console only. A tools-only session may mint tools keys but has no console role.
     verifySession: verifier("session"),
@@ -211,5 +206,3 @@ export const accessClient = (port: number) => {
     consumeTools: verifier("tools/consume"),
   };
 };
-
-export const validKey = /^[A-Za-z0-9_-]{43}$/u;

@@ -6,14 +6,16 @@ import { Schema } from "effect";
 import { expect, it } from "vitest";
 
 import {
-  accessClient,
+  boundAccessClient,
   AccessVerificationError,
   isAccessDenied,
   isAccessForbidden,
   isAccessRateLimited,
 } from "../src/client.ts";
 import { secret } from "../src/keys.ts";
+import { respondReady } from "../src/testing.ts";
 
+const token = { pool: "test", owner: secret(), generation: 1 };
 const endpoint = async (
   status: number,
   body: string,
@@ -21,6 +23,10 @@ const endpoint = async (
 ) => {
   let requests = 0;
   const server = createServer((req, res) => {
+    if (req.url === "/internal/ready") {
+      respondReady(req, res, token);
+      return;
+    }
     requests += 1;
     req.resume();
     res.writeHead(status, { "content-type": type });
@@ -33,7 +39,7 @@ const endpoint = async (
     throw new Error("Missing listener");
   }
   return {
-    client: accessClient(address.port),
+    client: boundAccessClient(address.port, token),
     requests: () => requests,
     close: () => {
       server.close();
@@ -152,6 +158,10 @@ it("keeps transport and cancellation failures distinct from invalid credentials"
 it("never repeats an interrupted claim or falls back to read-only verification", async () => {
   const paths: string[] = [];
   const server = createServer((req, res) => {
+    if (req.url === "/internal/ready") {
+      respondReady(req, res, token);
+      return;
+    }
     paths.push(req.url ?? "");
     req.resume();
     res.destroy();
@@ -164,7 +174,7 @@ it("never repeats an interrupted claim or falls back to read-only verification",
       throw new Error("Missing listener");
     }
     await expect(
-      accessClient(address.port).consumeTools(secret())
+      boundAccessClient(address.port, token).consumeTools(secret())
     ).rejects.toMatchObject({ reason: "unavailable" });
     expect(paths).toEqual(["/internal/tools/consume"]);
   } finally {
