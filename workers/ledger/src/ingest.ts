@@ -1,0 +1,192 @@
+import { Clock, Data, Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { accumulate, empty } from "./aggregate.ts";
+import type { Priced, Summary } from "./aggregate.ts";
+import { bucketTime, Delivery, quarter, Seal } from "./contracts.ts";
+import type { Turn } from "./contracts.ts";
+import { estimate } from "./prices.ts";
+import type { Cost } from "./prices.ts";
+
+export const day = 86_400_000;
+
+export class LedgerError extends Data.TaggedError("LedgerError")<{
+  readonly reason: "invalid" | "expired" | "sealed" | "conflict" | "incomplete";
+}> {}
+
+// Only bounded domain failures can cross the private storage boundary.
+export const restricted = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.withTracerEnabled(false),
+    Effect.mapError((failure) =>
+      failure instanceof LedgerError
+        ? failure
+        : new LedgerError({ reason: "incomplete" })
+    )
+  );
+
+export const initialize = Effect.gen(function* initializeLedger() {
+  const sql = yield* SqlClient.SqlClient;
+  // A restricted writer may start on a provisioned schema without owning its tables.
+  const [schema] = yield* sql<{ ready: boolean }>`SELECT
+    to_regclass('ledger_rates') IS NOT NULL AND
+    to_regclass('ledger_attempts') IS NOT NULL AND
+    to_regclass('ledger_attempt_bucket') IS NOT NULL AND
+    to_regclass('ledger_intervals') IS NOT NULL AS ready`;
+  if (schema?.ready === true) {
+    return;
+  }
+  yield* sql`CREATE TABLE IF NOT EXISTS ledger_rates (
+    retrieved bigint PRIMARY KEY, hash text NOT NULL, rates jsonb NOT NULL)`;
+  yield* sql`CREATE TABLE IF NOT EXISTS ledger_attempts (
+    delivery uuid PRIMARY KEY, bucket bigint NOT NULL, turn jsonb NOT NULL,
+    version bigint, estimate double precision, stale boolean NOT NULL)`;
+  yield* sql`CREATE INDEX IF NOT EXISTS ledger_attempt_bucket ON ledger_attempts(bucket)`;
+  yield* sql`CREATE TABLE IF NOT EXISTS ledger_intervals (
+    bucket bigint PRIMARY KEY, certificate jsonb NOT NULL, cells jsonb NOT NULL)`;
+}).pipe(restricted);
+
+const invalid = () => new LedgerError({ reason: "invalid" });
+const decodeDelivery = Schema.decodeUnknownEffect(Delivery, {
+  onExcessProperty: "error",
+});
+const decodeSeal = Schema.decodeUnknownEffect(Seal, {
+  onExcessProperty: "error",
+});
+
+export const validate = (value: Delivery) =>
+  Effect.gen(function* validateDelivery() {
+    const delivery = yield* decodeDelivery(value).pipe(
+      Effect.mapError(invalid)
+    );
+    const { input, cacheRead, cacheWrite } = delivery.turn;
+    if (input !== null && (cacheRead ?? 0) + (cacheWrite ?? 0) > input) {
+      return yield* invalid();
+    }
+    return delivery;
+  });
+
+// Serialize record and seal for just this quarter. The caller also fences the enclosing transaction.
+const lock = (bucket: number, closing: boolean) =>
+  Effect.gen(function* lockQuarter() {
+    const sql = yield* SqlClient.SqlClient;
+    const now = yield* Clock.currentTimeMillis;
+    if (bucket > bucketTime(now) - (closing ? quarter : 0)) {
+      return yield* invalid();
+    }
+    if (bucket < now - 30 * day) {
+      return yield* new LedgerError({ reason: "expired" });
+    }
+    yield* sql`SELECT pg_advisory_xact_lock(173045, ${bucket / quarter}::integer)`;
+  });
+
+interface Price {
+  readonly version: string;
+  readonly cost: Cost | null;
+}
+
+const price = (turn: Turn) =>
+  Effect.gen(function* priceAttempt() {
+    const sql = yield* SqlClient.SqlClient;
+    const key = JSON.stringify([turn.provider, turn.model]);
+    const [row] =
+      yield* sql<Price>`SELECT retrieved::text AS version, rates -> ${key}::text AS cost
+    FROM ledger_rates WHERE retrieved <= ${turn.bucket} ORDER BY retrieved DESC LIMIT 1`;
+    return {
+      version: row?.version ?? null,
+      estimated: estimate(turn, row?.cost ?? null),
+      stale: row !== undefined && turn.bucket - Number(row.version) > 2 * day,
+    };
+  });
+
+const write = (value: Delivery) =>
+  Effect.gen(function* writeAttempt() {
+    const { deliveryId, turn } = yield* validate(value);
+    yield* lock(turn.bucket, false);
+    const sql = yield* SqlClient.SqlClient;
+    const body = JSON.stringify(turn);
+    const [prior] = yield* sql<{
+      same: boolean;
+    }>`SELECT turn = ${body}::jsonb AS same
+    FROM ledger_attempts WHERE delivery=${deliveryId}`;
+    if (prior) {
+      if (!prior.same) {
+        return yield* new LedgerError({ reason: "conflict" });
+      }
+      return { duplicate: true };
+    }
+    const closed =
+      yield* sql`SELECT 1 FROM ledger_intervals WHERE bucket=${turn.bucket}`;
+    if (closed.length > 0) {
+      return yield* new LedgerError({ reason: "sealed" });
+    }
+    const { version, estimated, stale } = yield* price(turn);
+    const inserted =
+      yield* sql`INSERT INTO ledger_attempts(delivery,bucket,turn,version,estimate,stale)
+    VALUES (${deliveryId},${turn.bucket},${body}::jsonb,${version},${estimated},${stale})
+    ON CONFLICT DO NOTHING RETURNING 1`;
+    if (!inserted.length) {
+      return yield* new LedgerError({ reason: "conflict" });
+    }
+    return { duplicate: false };
+  });
+
+export interface Cell {
+  readonly team: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly summary: Summary;
+}
+
+const compact = (rows: readonly Priced[]) => {
+  const cells = new Map<string, Cell>();
+  for (const row of rows) {
+    const { team, provider, model } = row.turn;
+    const key = JSON.stringify([team, provider, model]);
+    const cell = cells.get(key) ?? { team, provider, model, summary: empty() };
+    accumulate(cell.summary, row);
+    cells.set(key, cell);
+  }
+  return [...cells.values()];
+};
+
+const close = (input: Seal) =>
+  Effect.gen(function* sealInterval() {
+    const decoded = yield* decodeSeal(input).pipe(Effect.mapError(invalid));
+    const { bucket } = decoded;
+    const certificate = JSON.stringify({
+      ...decoded,
+      teams: [...new Set(decoded.teams)].toSorted(),
+      cells: (decoded.cells ?? []).toSorted((a, b) =>
+        JSON.stringify(a).localeCompare(JSON.stringify(b))
+      ),
+      segments: decoded.segments ?? false,
+    });
+    yield* lock(bucket, true);
+    const sql = yield* SqlClient.SqlClient;
+    const [prior] = yield* sql<{
+      same: boolean;
+    }>`SELECT certificate = ${certificate}::jsonb AS same
+    FROM ledger_intervals WHERE bucket=${bucket}`;
+    if (prior) {
+      if (!prior.same) {
+        return yield* new LedgerError({ reason: "conflict" });
+      }
+      return { duplicate: true };
+    }
+    const rows =
+      yield* sql<Priced>`SELECT turn,estimate,stale FROM ledger_attempts WHERE bucket=${bucket}`;
+    const cells = compact(rows);
+    yield* sql`INSERT INTO ledger_intervals(bucket,certificate,cells)
+    VALUES (${bucket},${certificate}::jsonb,${JSON.stringify(cells)}::jsonb)`;
+    return { duplicate: false };
+  });
+
+export const record = (input: Delivery) =>
+  SqlClient.SqlClient.use((sql) => sql.withTransaction(write(input))).pipe(
+    restricted
+  );
+export const seal = (input: Seal) =>
+  SqlClient.SqlClient.use((sql) => sql.withTransaction(close(input))).pipe(
+    restricted
+  );

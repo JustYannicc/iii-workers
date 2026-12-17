@@ -1,0 +1,60 @@
+# ledger
+
+Measure pooled model usage without collecting conversation content or caller identifiers. The trusted gateway records attempts and closes complete intervals in PostgreSQL. The worker removes expired data and refreshes a public price catalog. Reports stay inside the authorized service.
+
+## Install
+
+```sh
+iii call compose::add worker=ledger
+```
+
+Maintenance needs the stock cron worker, an isolated PostgreSQL database per pool and an active writer lease. Start it after the gateway acquires the lease. Provision the tables once with `initialize` from `ledger/ingest` using a schema owner. Once the tables and index exist, startup skips DDL. Grant the gateway insert and select on the usage tables and select on the rates. Grant the maintenance role select and delete on ledger tables, insert on rates and the permissions required to check the lease. Keep these roles and the database off public query surfaces. Use verified TLS for remote connections.
+
+## Quickstart
+
+```sh
+iii call ledger::status
+# { "state": "disabled" }
+```
+
+To test PostgreSQL behavior, set `LEDGER_TEST_PORT` and `LEDGER_TEST_PASSWORD` for an empty disposable local PostgreSQL database and run `pnpm exec node live/postgres.ts` from the worker folder. It uses the postgres role and database, refuses port 5432 and leaves its tables for inspection.
+
+## Configuration
+
+No settings in the console. The operator supplies startup policy and private file paths to the processes that enforce them.
+
+| Variable | Where | Effect |
+| --- | --- | --- |
+| `LEDGER_MAINTENANCE` | Worker | Set to `enabled` to run the retention and pricing job on startup and every quarter hour. |
+| `POOL_DATABASE_URL_FILE` | Worker | Owner-only file containing a PostgreSQL URL. Remote hosts require `sslmode=verify-full`. Other URL options are refused. |
+| `POOL_NAME`, `POOL_OWNER_FILE` | Worker | Lease scope and protected file containing this task's unique owner ID. |
+| `LEDGER_INTERVAL_DAYS` | Worker | Retain interval summaries for 30 to 366 days, default 181 to cover two 90-day periods. |
+| `LEDGER_ZONE` | Report service | IANA business calendar, default UTC. Keep the calendar fixed for the dataset. |
+| `LEDGER_BREAKDOWN` | Report service | Only `enabled` permits independently certified team and model groups. Default pooled only. |
+
+Raw attempts and their delivery receipts expire together after 30 days. Retention runs on the next successful sweep. Monitor downtime and set independent backup expiry. Replays older than the raw retention window are refused.
+
+## Functions
+
+- `ledger::status` returns the maintenance state. Waiting means no run has finished. Ready and unavailable describe the last run.
+- `ledger::maintain` runs only on the scheduled tick when enabled. A failed refresh leaves the previous catalog in place.
+
+## Recording usage
+
+Use `ledger/contracts` in the trusted gateway before writing the outbox. Construct the turn from verified team membership, resolved provider and canonical model, measured numeric counters and fixed status values. Never pass through caller-supplied labels. Use `bucketTime` for the UTC quarter and `latencyBucket` for first token, wait and generation times in milliseconds. Unknown observations are null. Input includes cache reads and writes. Supply the actual metered USD charge only when known.
+
+Run `record({ deliveryId, turn })` from `ledger/ingest` inside the gateway's fenced read-committed transaction. A random UUID per attempt is separate from the report. Reuse it on redelivery. A changed body conflicts. Each retry that reached the provider has its own receipt and contributes to usage. Mark only the terminal attempt as final for request and error counts. Blocked demand includes only reported terminal denials and throttles. Record a known pre-dispatch rejection with zero usage and charge on a verified route.
+
+After all deliveries for a quarter commit, call `seal` in a fenced transaction. Close observed idle intervals too. Leave gaps open after lost coverage. The gateway attests at least three distinct verified contributors in memory for the pool and separately for each listed team. List certified combinations in `cells`. Set `segments` only if every populated team, provider and model combination independently meets the threshold. Never send contributor identities. Sealing freezes the summary and rejects later new attempts.
+
+## Reading usage
+
+Only an authorized service should run `report` from `ledger/queries`. Supply 7, 30 or 90 days and the enrollment reader. Each comparison uses two complete local calendar periods and flags unequal exposure. The `performance` read compares two 24-hour windows ending at local midnight. It withholds both if either would split a local day across a clock change. Person-days integrate all enrolled members over the actual length of each day. Missing enrollment leaves the denominator unknown. Divide the pool total by person-days for a per-person daily average.
+
+An absent interval makes the period missing. Every active day needs a certified quarter for the pool. Every active team needs its own evidence on each day it contributes before any team can be shown. Model totals also require evidence for every underlying combination. The service withholds a whole breakdown if its complement could reveal a small group. These controls reduce disclosure risk and cannot guarantee anonymity. The separate `operations` read is for internal capacity calculations only. Never publish its unsuppressed counters.
+
+Percentiles use merged histograms of observed terminal requests. Throughput uses generated tokens and bucketed generation time and is approximate. Rates use the latest validated [models.dev](https://models.dev/api.json) snapshot available at the start of the quarter, identified by retrieval time and SHA-256. The download is a fixed GET with no usage data. The estimate applies USD per million text tokens to ordinary input, cache reads, cache writes and output at the applicable context tier. Missing usage or required rates leave the estimate unknown. Rates over 48 hours old are flagged. Compare the base API equivalent separately with metered charges and subscription invoices. Provider-specific speed, tools and credits are outside that estimate.
+
+## Permissions
+
+Agents may read maintenance state only. Private intake, interval closure, operational counters and reporting have no engine call surface. Function payload tracing is disabled.

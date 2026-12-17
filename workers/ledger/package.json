@@ -1,0 +1,32 @@
+{
+  "name": "ledger",
+  "version": "0.0.1",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    "./contracts": "./src/contracts.ts",
+    "./ingest": "./src/ingest.ts",
+    "./report": "./src/report.ts",
+    "./queries": "./src/queries.ts"
+  },
+  "scripts": {
+    "dev": "node --import ../../scripts/engine-check.ts --env-file-if-exists=../../.env --watch src/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --config ../../vitest.config.ts"
+  },
+  "dependencies": {
+    "@effect/sql-pg": "4.2.1",
+    "effect": "4.2.1",
+    "evlog": "2.39.0",
+    "iii-effect": "workspace:*",
+    "iii-effect-adapters": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "typescript": "7.0.2"
+  },
+  "connections": {
+    "needs": []
+  }
+}

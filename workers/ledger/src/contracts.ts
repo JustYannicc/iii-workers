@@ -1,0 +1,93 @@
+import * as Schema from "effect/Schema";
+import { defineFunction } from "iii-effect/contract";
+
+export const quarter = 900_000;
+export const bucketTime = (ms: number) => Math.floor(ms / quarter) * quarter;
+
+export const bounds = [
+  0, 10, 25, 50, 100, 200, 350, 500, 750, 1000, 1500, 2000, 3000, 5000, 10_000,
+  15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000,
+  3_600_000,
+] as const;
+export const latencyBucket = (ms: number) =>
+  Number.isFinite(ms) && ms >= 0
+    ? (bounds.find((limit) => ms <= limit) ?? null)
+    : null;
+
+const Time = Schema.NullOr(Schema.Literals(bounds));
+const Count = Schema.NullOr(
+  Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 }))
+);
+const Bucket = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(0),
+  Schema.isMultipleOf(quarter)
+);
+const Label = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u)
+);
+
+const Model = Schema.String.check(
+  Schema.isMaxLength(192),
+  Schema.isPattern(
+    /^(?:@[A-Za-z0-9_-]+\/|~)?[A-Za-z0-9][A-Za-z0-9_.:/-]*(?:@[A-Za-z0-9_-]+)?$/u
+  )
+);
+
+// Only resolved catalog names and verified team labels may enter the outbox.
+const TurnSchema = Schema.Struct({
+  team: Label,
+  provider: Label,
+  model: Model,
+  bucket: Bucket,
+  status: Schema.Literals([
+    "ok",
+    "throttled",
+    "denied",
+    "failed",
+    "interrupted",
+  ]),
+  input: Count,
+  output: Count,
+  cacheRead: Count,
+  cacheWrite: Count,
+  latencyMs: Time,
+  waitMs: Time,
+  generationMs: Time,
+  peakStreams: Count,
+  final: Schema.Boolean,
+  actualUsd: Schema.NullOr(
+    Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 }))
+  ),
+});
+export { TurnSchema as Turn };
+export type Turn = typeof TurnSchema.Type;
+
+const DeliverySchema = Schema.Struct({
+  deliveryId: Schema.String.check(Schema.isUUID(4)),
+  turn: TurnSchema,
+});
+export { DeliverySchema as Delivery };
+export type Delivery = typeof DeliverySchema.Type;
+
+const SealSchema = Schema.Struct({
+  bucket: Bucket,
+  poolSafe: Schema.Boolean,
+  teams: Schema.Array(Label),
+  segments: Schema.optionalKey(Schema.Boolean),
+  cells: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ team: Label, provider: Label, model: Model }))
+  ),
+});
+export { SealSchema as Seal };
+export type Seal = typeof SealSchema.Type;
+
+export const status = defineFunction({
+  id: "ledger::status",
+  description:
+    "Check whether ledger maintenance is running without returning usage or enrollment.",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    state: Schema.Literals(["disabled", "waiting", "ready", "unavailable"]),
+  }),
+  readOnly: true,
+});
