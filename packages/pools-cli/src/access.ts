@@ -77,6 +77,19 @@ const bounded = async (
   );
 };
 
+const credentialWrites = new Set([
+  "/access/v1/device/poll",
+  "/access/v1/keys/issue",
+  "/access/v1/keys/rotate",
+  "/access/v1/logout",
+  "/pool/v1/sign-in/complete",
+]);
+
+const uncertain = (reason: string) =>
+  new NoticeError(
+    `${reason} The credential change may have succeeded. Ask an administrator to check credential metadata and the audit log before retrying.`
+  );
+
 export const exchange = async (
   rt: Runtime,
   origin: string,
@@ -91,8 +104,9 @@ export const exchange = async (
   ) {
     throw new NoticeError("A trusted HTTPS connection is required.");
   }
+  let response: Response;
   try {
-    const response = await rt.request(origin + path, {
+    response = await rt.request(origin + path, {
       ...(body === undefined
         ? { method: "GET" }
         : { method: "POST", body: JSON.stringify(body) }),
@@ -106,19 +120,29 @@ export const exchange = async (
       cache: "no-store",
       signal: AbortSignal.timeout(timeout),
     });
-    if (!response.ok && response.status !== 400) {
-      await response.body?.cancel();
-      return { status: response.status, data: undefined };
+    if (response.ok || response.status === 400) {
+      return {
+        status: response.status,
+        data: await bounded(
+          response,
+          path === "/v1/models" ? 1_048_576 : 65_536
+        ),
+      };
     }
-    return {
-      status: response.status,
-      data: await bounded(response, path === "/v1/models" ? 1_048_576 : 65_536),
-    };
+    await response.body?.cancel();
   } catch {
+    if (credentialWrites.has(path)) {
+      throw uncertain("Gateway unreachable or invalid reply.");
+    }
     throw new NoticeError(
       "Gateway unreachable or invalid reply. Check private DNS, VPN, TLS and gateway availability."
     );
   }
+  const { status } = response;
+  if (status >= 500 && credentialWrites.has(path)) {
+    throw uncertain(`Gateway error (HTTP ${status}).`);
+  }
+  return { status, data: undefined };
 };
 
 export const success = (reply: { status: number; data: unknown }) => {
@@ -247,7 +271,7 @@ export const signIn = async (rt: Runtime, origin: string) => {
       await revoke(rt, identity);
     } catch {
       throw new NoticeError(
-        "Keychain write and session revocation failed. Ask an administrator to revoke access."
+        "Keychain write failed. Session revocation is unconfirmed. Ask an administrator to check the audit log and revoke any remaining session."
       );
     }
     throw new NoticeError(

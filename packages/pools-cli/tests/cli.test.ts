@@ -303,3 +303,56 @@ it("restores a concurrent edit instead of deleting a changed file", () => {
   }).toThrow("changed");
   expect(readFileSync(file, "utf-8")).toBe('{"personal":true}');
 });
+
+it.each([500, 502])(
+  "stops after an uncertain credential write (HTTP %i)",
+  async (status) => {
+    await Promise.all(
+      [key, ["rotate", "--static"], ["logout"]].map(async (args) => {
+        const f = fixture();
+        await f.signed();
+        f.replies.push(
+          Response.json(
+            { error: "outcome_unknown", detail: f.session },
+            { status }
+          ),
+          f.issued()
+        );
+        const attempt = run(f.rt, args);
+        await expect(attempt).rejects.toThrow("audit log before retrying");
+        await expect(attempt).rejects.not.toThrow(f.session);
+        expect(f.requests).toHaveLength(1);
+        expect(f.output).toEqual([]);
+        expect(await f.rt.vault.getPassword()).toContain(f.session);
+      })
+    );
+  }
+);
+
+it("does not poll again if device authorization may have created a session", async () => {
+  const f = fixture();
+  f.replies.push(
+    Response.json(f.start),
+    Response.json({ error: "outcome_unknown" }, { status: 500 }),
+    Response.json(f.grant)
+  );
+  await expect(run(f.rt, login)).rejects.toThrow("audit log before retrying");
+  expect(f.delays).toEqual([2000]);
+  expect(f.requests).toHaveLength(2);
+  expect(await f.rt.vault.getPassword()).toBeNull();
+});
+
+it("does not reissue a key after a lost reply or treat catalog reads as writes", async () => {
+  const f = fixture();
+  await f.signed();
+  await expect(run(f.rt, ["rotate"])).rejects.toThrow(
+    "audit log before retrying"
+  );
+  expect(f.requests).toHaveLength(1);
+  f.replies.push(f.issued(), new Response(null, { status: 500 }));
+  await expect(run(f.rt, ["doctor"])).rejects.toThrow(
+    "Gateway request failed (HTTP 500)"
+  );
+  expect(f.requests).toHaveLength(3);
+  expect(f.output).toEqual([]);
+});
