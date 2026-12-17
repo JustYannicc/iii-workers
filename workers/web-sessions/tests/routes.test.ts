@@ -11,6 +11,10 @@ import type { Socket } from "node:net";
 
 import { Effect, Schema } from "effect";
 import { call, implement, serve } from "iii-effect";
+import {
+  egressStatus,
+  egressVerify,
+} from "iii-effect-adapters/egress-contracts";
 import { afterAll, test } from "vitest";
 
 import {
@@ -21,7 +25,6 @@ import {
   register,
   signIn,
 } from "../src/contracts.ts";
-import { egressStatus, egressVerify } from "../src/egress.ts";
 import type { Settings } from "../src/settings.ts";
 import { harness, until } from "./harness.ts";
 import {
