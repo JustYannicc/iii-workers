@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 import { consistentBuckets } from "pool-routing";
 import type { Route } from "pool-routing";
 
-import { compatibleBudget } from "./budgets.ts";
+import { compatibleBudget, completeMeter } from "./budgets.ts";
 import {
   authorized,
   catalog as visible,
@@ -44,6 +44,12 @@ type Change = Model & { readonly enabled: boolean; readonly revision: number };
 
 const inventoryValid = (routes: readonly Route[]) =>
   consistentBuckets(routes) &&
+  routes.every((r) => r.billing !== "metered" || completeMeter(r)) &&
+  routes.every(
+    (r) =>
+      r.inactive !== true ||
+      (r.billing === "metered" && !r.connected && !r.healthy)
+  ) &&
   new Set(routes.map((r) => JSON.stringify([r.provider, r.model, r.account])))
     .size === routes.length;
 
@@ -57,6 +63,39 @@ export const makeRouter = (options: RouterOptions) => {
   const queue = fairQueue(options.maxQueue, options.maxWaitMs);
   const db = makeStore(options);
   const inventory = guarded(options.inventory);
+
+  const verifyInventory = (routes: readonly Route[]) =>
+    Effect.gen(function* verifyLimits() {
+      const state = yield* db.current;
+      const now = yield* Clock.currentTimeMillis;
+      const providers = new Set(
+        [...state.active, ...state.settled].map((c) => c.provider)
+      );
+      if (
+        !inventoryValid(routes) ||
+        !routes.every(
+          (route) =>
+            route.billing !== "metered" ||
+            route.windows.every(
+              (w) =>
+                w.resetAt > now &&
+                w.observedAt <= now &&
+                w.observedAt >= now - options.maxAgeMs &&
+                w.resetAt - w.periodMs <= w.observedAt &&
+                Number.isSafeInteger(w.limit) &&
+                w.limit > 0 &&
+                w.remaining === w.limit
+            )
+        )
+      ) {
+        return yield* refusal("unavailable");
+      }
+      for (const provider of providers) {
+        if (!compatibleBudget(state, routes, provider, now)) {
+          return yield* refusal("unavailable");
+        }
+      }
+    });
 
   const catalog = (principal: Principal) =>
     Effect.gen(function* readCatalog() {
@@ -246,6 +285,7 @@ export const makeRouter = (options: RouterOptions) => {
 
   return {
     initialize: db.initialize,
+    verifyInventory,
     recover: db.update<undefined>(
       (state, now) =>
         Effect.succeed([
@@ -260,6 +300,7 @@ export const makeRouter = (options: RouterOptions) => {
         Effect.map(({ exclusions }) =>
           routes.filter(
             (route) =>
+              route.inactive !== true &&
               route.restriction === null &&
               validProvider(routes, route.provider) &&
               !exclusions.some((m) => sameModel(m, route))

@@ -96,3 +96,58 @@ export const compatibleBudget = (
     )
   );
 };
+
+// Both scopes use the same four ceilings. Comparing slots to each other alone
+// would miss a limit absent on every key, including the first key.
+const required = [
+  ["rpm", "requests", "rate", "fixed", "UTC"],
+  ["tpm", "tokens", "rate", "fixed", "UTC"],
+  ["rpd", "requests", "rate", "calendar_day", "America/Los_Angeles"],
+  ["usd", "micros", "spend", "calendar_month", "UTC"],
+] as const;
+
+const aligned = (w: Window) => {
+  if (
+    !Number.isSafeInteger(w.limit) ||
+    w.limit <= 0 ||
+    w.remaining !== w.limit
+  ) {
+    return false;
+  }
+  if (w.cadence === "fixed") {
+    return (
+      w.periodMs === 60_000 &&
+      w.resetAt === Math.floor(w.observedAt / 60_000) * 60_000 + 60_000
+    );
+  }
+  const local = DateTime.makeZoned(w.observedAt, { timeZone: w.timeZone });
+  if (Option.isNone(local)) {
+    return false;
+  }
+  const part = w.cadence === "calendar_day" ? "day" : "month";
+  return (
+    w.resetAt ===
+      DateTime.toEpochMillis(DateTime.endOf(local.value, part)) + 1 &&
+    w.resetAt - w.periodMs ===
+      DateTime.toEpochMillis(DateTime.startOf(local.value, part))
+  );
+};
+
+export const completeMeter = (route: Route) =>
+  route.windows.length === required.length * 2 &&
+  validMeter(route) &&
+  [false, true].every((shared) => {
+    const prefix = shared ? "project" : `account:${route.account}`;
+    return required.every(([suffix, unit, kind, cadence, zone]) =>
+      route.windows.some(
+        (w) =>
+          w.shared === shared &&
+          w.bucket === `${prefix}:${suffix}` &&
+          w.kind === kind &&
+          w.unit === unit &&
+          w.cadence === cadence &&
+          w.timeZone === zone &&
+          aligned(w)
+      )
+    );
+  });
