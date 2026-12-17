@@ -25,6 +25,7 @@ import {
   accessClient,
   boundAccessClient,
   isAccessDenied,
+  isAccessKeyMissing,
   isAccessRateLimited,
   AccessVerificationError,
 } from "../src/client.ts";
@@ -166,6 +167,7 @@ const request = async (
   );
   return await json(response);
 };
+const signal = () => AbortSignal.timeout(5000);
 const health = accessClient(apiPort);
 const client = boundAccessClient(apiPort, token);
 const exchange = async (
@@ -276,6 +278,10 @@ try {
   assert.deepEqual(verifiedSession.entitlements, [grant]);
   const issue = async (kind: string) => {
     const response = await exchange("/access/v1/keys/issue", { kind }, session);
+    assert.deepEqual(Object.keys(response.value).toSorted(), [
+      "expiresAt",
+      "key",
+    ]);
     return field(response.value, "key");
   };
   const key = await issue("short");
@@ -303,6 +309,56 @@ try {
         result.status === "fulfilled" || isAccessRateLimited(result.reason)
     )
   );
+  const list = async (offset: number) =>
+    await client.listKeys(session, offset, signal());
+  const revoke = async (credential: string) =>
+    await client.revokeKey(session, credential, signal());
+  await assert.rejects(client.listKeys(key, 0, signal()), isAccessDenied);
+  await assert.rejects(
+    client.revokeKey(key, principal.credential, signal()),
+    isAccessDenied
+  );
+  await assert.rejects(revoke(verifiedSession.credential), isAccessKeyMissing);
+  const referenced = async () => {
+    const issued = await exchange(
+      "/access/v1/keys/issue",
+      { kind: "short", includeCredential: true },
+      session
+    );
+    const bearer = field(issued.value, "key");
+    const credential = field(issued.value, "credential");
+    const checked = await client.verify(bearer);
+    assert.equal(checked.credential, credential);
+    return { bearer, credential };
+  };
+  const selected = await referenced();
+  const sibling = await referenced();
+  const peers = await Promise.all(
+    Array.from({ length: 61 }, async () => await issue("short"))
+  );
+  const full = await list(0);
+  assert.equal(full.keys.length, 64);
+  assert.equal(full.next, 64);
+  assert.ok(Buffer.byteLength(JSON.stringify(full)) <= 16_384);
+  const last = await list(full.next);
+  assert.equal(last.next, null);
+  assert.equal(last.keys.length, 1);
+  const entries = [...full.keys, ...last.keys];
+  const ids = new Set(entries.map((entry) => entry.credential));
+  assert.equal(ids.size, 65);
+  assert.ok(ids.has(selected.credential) && ids.has(sibling.credential));
+  assert.ok(!ids.has(verifiedSession.credential));
+  assert.ok(!JSON.stringify(entries).includes(principal.caller));
+  assert.deepEqual(await revoke(selected.credential), { revoked: true });
+  await assert.rejects(revoke(selected.credential), isAccessKeyMissing);
+  await assert.rejects(client.verify(selected.bearer), isAccessDenied);
+  const checkSibling = async () => {
+    const checked = await client.verify(sibling.bearer);
+    assert.equal(checked.credential, sibling.credential);
+  };
+  await checkSibling();
+  const remaining = await list(0);
+  assert.equal(remaining.next, null);
   const batch = await issue("tools");
   const expired = await issue("tools");
   await Effect.runPromise(
@@ -332,6 +388,8 @@ try {
   await ready();
   assert.ok(await health.ready(token));
   await assert.rejects(client.consumeTools(batch), isAccessDenied);
+  await assert.rejects(client.verify(selected.bearer), isAccessDenied);
+  await checkSibling();
   const verified = await client.verify(key);
   assert.equal(verified.caller, principal.caller);
   assert.match(call(), /"ready":\s*true/u);
@@ -442,6 +500,15 @@ try {
       [0, 1, 0]
     );
     const records = yield* sql`SELECT actor, action, target FROM access_audit`;
+    assert.equal(
+      records.filter(
+        (row) =>
+          row.action === "revoke" &&
+          row.actor === principal.caller &&
+          row.target === selected.credential
+      ).length,
+      1
+    );
     assert.ok(
       records.some(
         (row) => row.action === "revoke" && row.actor === principal.caller
@@ -455,6 +522,9 @@ try {
       session,
       key,
       next,
+      selected.bearer,
+      sibling.bearer,
+      ...peers,
       staticKey,
       deviceCode,
       scim,
@@ -505,6 +575,8 @@ try {
       });
     })
   );
+  await assert.rejects(list(0), { reason: "unavailable" });
+  await assert.rejects(revoke(sibling.credential), { reason: "unavailable" });
   await assert.rejects(exchange("/access/v1/logout", {}, session), {
     name: "AccessExchangeError",
     reason: "unavailable",

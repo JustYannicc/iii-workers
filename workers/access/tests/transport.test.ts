@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
@@ -13,7 +14,7 @@ import {
   boundAccessClient,
   isAccessOutcomeUnknown,
 } from "../src/client.ts";
-import type { Principal } from "../src/client.ts";
+import type { AccessKeyPage, Principal } from "../src/client.ts";
 import { secret } from "../src/keys.ts";
 import { respondReady } from "../src/testing.ts";
 
@@ -34,7 +35,25 @@ const stop = (server: Server) => {
   server.closeAllConnections();
 };
 
+const credential = randomUUID();
+const page = {
+  keys: [{ kind: "static", credential, expiresAt: Date.now() + 60_000 }],
+  next: null,
+};
+const revoked = { revoked: true };
 const routes = [
+  {
+    path: "/internal/keys?offset=64",
+    admin: "list",
+    key: session,
+    payload: "",
+  },
+  {
+    path: "/internal/keys/revoke",
+    admin: "revoke",
+    key: session,
+    payload: JSON.stringify({ credential }),
+  },
   { path: "/internal/verify", method: "verify" },
   { path: "/internal/session", method: "verifySession" },
   { path: "/internal/tools", method: "verifyTools" },
@@ -76,7 +95,11 @@ const modes = [
   { mode: "lost", verify: [blocked], exchange: [uncertain], received: [true] },
 ] as const;
 
-const outcome = async (call: Promise<Response | Principal>) => {
+const outcome = async (
+  call: Promise<
+    Response | Principal | AccessKeyPage | { readonly revoked: true }
+  >
+) => {
   try {
     const result = await call;
     if (result instanceof Response) {
@@ -98,14 +121,51 @@ const outcome = async (call: Promise<Response | Principal>) => {
   }
 };
 
+type Route = (typeof routes)[number];
+const send = async (
+  client: ReturnType<typeof boundAccessClient>,
+  route: Route
+) => {
+  const signal = AbortSignal.timeout(3000);
+  if ("method" in route) {
+    return await client[route.method](session, signal);
+  }
+  if ("admin" in route) {
+    return route.admin === "list"
+      ? await client.listKeys(session, 64, signal)
+      : await client.revokeKey(session, credential, signal);
+  }
+  return await client.exchange(
+    route.path,
+    Buffer.from(route.payload),
+    route.key,
+    signal
+  );
+};
+const answerFor = (route: Route) => {
+  if ("admin" in route) {
+    return route.admin === "list" ? page : revoked;
+  }
+  return principal;
+};
+const expectedFor = (route: Route, scenario: (typeof modes)[number]) => {
+  if (scenario.mode === "success") {
+    return [answerFor(route)];
+  }
+  if ("admin" in route && route.admin === "list") {
+    return [unavailable];
+  }
+  return "method" in route ? scenario.verify : scenario.exchange;
+};
+
 it.each(
   routes.flatMap((route) =>
-    modes.map(({ mode, verify, exchange, received }) => ({
+    modes.map((scenario) => ({
       route,
-      mode,
+      mode: scenario.mode,
       path: route.path,
-      received,
-      expected: "method" in route ? verify : exchange,
+      received: scenario.received,
+      expected: expectedFor(route, scenario),
     }))
   )
 )(
@@ -114,7 +174,8 @@ it.each(
     let connections = 0;
     let verified: Socket | undefined;
     const probes: boolean[] = [];
-    const posts: boolean[] = [];
+    const deliveries: boolean[] = [];
+    const verb = "admin" in route && route.admin === "list" ? "GET" : "POST";
     const replacement = createServer((_, res) => {
       res.destroy();
     });
@@ -160,9 +221,9 @@ it.each(
         bytes.push(chunk);
       });
       req.once("end", () => {
-        posts.push(
+        deliveries.push(
           verified === socket &&
-            req.method === "POST" &&
+            req.method === verb &&
             req.url === route.path &&
             req.headers.authorization ===
               (key === undefined ? undefined : `Bearer ${key}`) &&
@@ -180,25 +241,16 @@ it.each(
           "content-type": "application/json",
           "set-cookie": session,
         });
-        res.end(JSON.stringify(principal));
+        res.end(JSON.stringify(answerFor(route)));
       });
     });
     const port = await listen(original);
     try {
       const client = boundAccessClient(port, token);
-      const signal = AbortSignal.timeout(3000);
-      const call =
-        "method" in route
-          ? client[route.method](session, signal)
-          : client.exchange(
-              route.path,
-              Buffer.from(route.payload),
-              route.key,
-              signal
-            );
+      const call = send(client, route);
       expect(expected).toContainEqual(await outcome(call));
       expect(probes).toEqual([true]);
-      expect(posts).toEqual(received);
+      expect(deliveries).toEqual(received);
       expect(replacement.listening).toBe(mode !== "success");
       expect(connections).toBe(0);
     } finally {
@@ -213,7 +265,7 @@ it("rejects stale generation, invalid paths, oversized requests, misplaced or mi
   let probes = 0;
   let posts = 0;
   const server = createServer((req, res) => {
-    if (req.method === "GET") {
+    if (req.url === "/internal/ready") {
       probes += 1;
       respondReady(req, res, token);
       return;
@@ -247,11 +299,20 @@ it("rejects stale generation, invalid paths, oversized requests, misplaced or mi
           AbortSignal.abort(new AccessExchangeError("outcome_unknown"))
         ),
         stale.exchange("/access/v1/logout", body, session, signal),
+        stale.listKeys(session, 0, signal),
+        stale.revokeKey(session, credential, signal),
+        // @ts-expect-error Private administration cannot use the relay.
+        exchange("/internal/keys/revoke", body, session, signal),
+        // @ts-expect-error The private list path is not public.
+        exchange("/internal/keys?offset=0", body, session, signal),
+        boundAccessClient(port, token).listKeys(session, -1, signal),
+        boundAccessClient(port, token).listKeys(session, 1_000_000_000, signal),
+        boundAccessClient(port, token).revokeKey(session, session, signal),
       ].map(async (call) => {
         await expect(call).rejects.toMatchObject({ reason: "unavailable" });
       })
     );
-    expect(probes).toBe(1);
+    expect(probes).toBe(3);
     expect(posts).toBe(0);
   } finally {
     stop(server);
@@ -306,3 +367,69 @@ it.each(["closed", "oversized", "redirect", "abort"])(
     }
   }
 );
+
+it("rejects excess, duplicate or malformed metadata and ambiguous revoke acknowledgements", async () => {
+  const entry = { credential, kind: "short", expiresAt: Date.now() + 30_000 };
+  const pages = [
+    { keys: [{ ...entry, caller: secret() }], next: null },
+    { keys: [{ ...entry, kind: "session" }], next: null },
+    { keys: [{ ...entry, credential: secret() }], next: null },
+    { keys: [entry, entry], next: null },
+    { keys: [entry], next: 1 },
+    {
+      keys: Array.from({ length: 65 }, () => ({
+        ...entry,
+        credential: randomUUID(),
+      })),
+      next: null,
+    },
+  ];
+  const writes = [
+    { status: 200, value: { revoked: true, detail: secret() } },
+    { status: 200, value: { revoked: false } },
+    { status: 500, value: { error: "outcome_unknown" } },
+    { status: 503, value: { error: "unavailable" } },
+  ];
+  let reads = 0;
+  let posts = 0;
+  const server = createServer((req, res) => {
+    if (req.url === "/internal/ready") {
+      respondReady(req, res, token);
+      return;
+    }
+    req.resume();
+    if (req.method === "GET") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(pages[reads]));
+      reads += 1;
+      return;
+    }
+    const item = writes[posts];
+    posts += 1;
+    res.writeHead(item?.status ?? 500, { "content-type": "application/json" });
+    res.end(JSON.stringify(item?.value));
+  });
+  const port = await listen(server);
+  try {
+    const client = boundAccessClient(port, token);
+    const signal = AbortSignal.timeout(3000);
+    await Promise.all(
+      pages.map(async () => {
+        await expect(client.listKeys(session, 0, signal)).rejects.toMatchObject(
+          unavailable
+        );
+      })
+    );
+    await Promise.all(
+      writes.map(async () => {
+        await expect(
+          client.revokeKey(session, credential, signal)
+        ).rejects.toMatchObject(uncertain);
+      })
+    );
+    expect(reads).toBe(pages.length);
+    expect(posts).toBe(writes.length);
+  } finally {
+    stop(server);
+  }
+});
