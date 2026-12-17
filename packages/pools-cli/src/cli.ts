@@ -21,8 +21,9 @@ const help = [
   "pools login --url <https-origin> [--client codex|claude|t3]",
   "pools configure <codex|claude|t3>",
   "pools undo <codex|claude|t3> [--url <https-origin>]",
-  "pools key --url <https-origin> [--static]  (credential pipe only)",
-  "pools rotate [--static]  (static replacement requires a pipe)",
+  "pools key --url <https-origin> [--static] [--show-reference]  (credential pipe only)",
+  "pools rotate [--static [--show-reference]]  (static replacement requires a pipe)",
+  "  --show-reference displays the new key ID on interactive stderr only",
   "pools tools <preview|upload>  (optional MCP counters)",
   "pools sign-in <account>  (administrator only)",
   "pools doctor  (one small inference request per provider)",
@@ -32,6 +33,7 @@ const help = [
 export interface Terminal extends Runtime, Layout {
   readonly openBrowser: OpenBrowser;
   readonly tty: boolean;
+  readonly stderrTTY: boolean;
   readonly writeKey: (key: string) => void;
 }
 
@@ -54,6 +56,7 @@ const argumentsOf = (args: string[]) => {
         url: { type: "string" },
         client: { type: "string" },
         static: { type: "boolean" },
+        "show-reference": { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
       tokens: true,
@@ -80,6 +83,11 @@ const exclusive = async (rt: Terminal, task: () => Promise<void>) => {
     rmdirSync(lock);
   }
 };
+
+const writesKey = (
+  command: string | undefined,
+  isStatic: boolean | undefined
+) => command === "key" || (command === "rotate" && isStatic === true);
 
 const validateArgs = ({
   values,
@@ -117,13 +125,16 @@ const validateArgs = ({
   if (values.static === true && command !== "key" && command !== "rotate") {
     usage();
   }
+  if (values["show-reference"] === true && !writesKey(command, values.static)) {
+    usage();
+  }
 };
 const keyCommand = async (
   rt: Terminal,
   command: "key" | "rotate",
   values: ReturnType<typeof argumentsOf>["values"]
 ) => {
-  const output = command === "key" || values.static === true;
+  const output = writesKey(command, values.static);
   if (output && rt.tty) {
     throw new NoticeError(
       "Pipe the credential directly to a client. Files and terminals are refused."
@@ -135,14 +146,21 @@ const keyCommand = async (
       "The configured gateway differs from the current login."
     );
   }
-  const key = await issue(
+  const includeCredential = values["show-reference"] === true && rt.stderrTTY;
+  const { key, reference } = await issue(
     rt,
     identity,
     values.static === true ? "static" : "short",
-    command === "rotate"
+    { rotate: command === "rotate", includeCredential }
   );
   if (output) {
     rt.writeKey(key);
+    if (includeCredential) {
+      rt.tell(
+        reference ??
+          "Key issued. Reference unavailable. Do not guess the key ID."
+      );
+    }
   } else {
     rt.tell("Short keys rotated. Restart clients to refresh cached keys.");
   }
@@ -159,7 +177,7 @@ const toolCounters = async (rt: Terminal, target: string | undefined) => {
   const identity = await current(rt);
   // Acquire before draining. A failed grant request leaves counts pending.
   // A submitted batch and its grant are never reused, even after a lost reply.
-  const grant = await issue(rt, identity, "tools");
+  const { key: grant } = await issue(rt, identity, "tools");
   const result = await upload(identity.origin, grant, rt.home);
   if (result === "unavailable") {
     throw new NoticeError(

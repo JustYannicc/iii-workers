@@ -30,6 +30,7 @@ const main = async () => {
       node: process.execPath,
       script: realpathSync(process.argv[1] ?? ""),
       tty: !stream.isFIFO() && !stream.isSocket(),
+      stderrTTY: process.stderr.isTTY,
       writeKey: (key) => {
         process.stdout.write(`${key}\n`);
       },
