@@ -384,3 +384,25 @@ it("returns a key reference only on request and revokes the matching key among p
     "key",
   ]);
 });
+
+it("requires a current administrator for every list and revoke, without recording rejected changes", () => {
+  const tx = fixture();
+  const { session } = login(tx, "subject", 1);
+  const { key } = issue(tx, session, "static", false);
+  const { credential } = verify(tx, key, "verify");
+  const before = structuredClone(tx.audit);
+  const forbidden = () => {
+    expect(() => manage(tx, session)).toThrow(DeniedError);
+    expect(() => manage(tx, session, credential)).toThrow(DeniedError);
+  };
+  const { policy } = tx;
+  tx.policy = { ...policy, admins: [] };
+  forbidden();
+  tx.policy = policy;
+  tx.now += 900_000;
+  forbidden();
+  expect(tx.audit).toEqual(before);
+  expect(verify(tx, key, "verify").credential).toBe(credential);
+  logout(tx, session);
+  expect(tx.audit.at(-1)?.action).toBe("logout");
+});
