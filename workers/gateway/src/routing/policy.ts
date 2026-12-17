@@ -97,7 +97,8 @@ export const authorized = (
   principal: Principal,
   now: number,
   exclusions: readonly Model[],
-  target: Model
+  target: Model,
+  requested = target.model
 ) => {
   if (
     exclusions.some((entry) => sameModel(target, entry)) ||
@@ -105,7 +106,12 @@ export const authorized = (
   ) {
     return [];
   }
-  return routes.filter(
+  const candidates = routes.filter(
     (route) => sameModel(target, route) && entitled(route, principal, now)
   );
+  // A restricted spelling does not authorize an otherwise accessible version.
+  return requested === target.model ||
+    candidates.some((r) => r.aliases.includes(requested))
+    ? candidates
+    : [];
 };
