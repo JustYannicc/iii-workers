@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { test } from "vitest";
+
+import { gatewayMode, teamConfig } from "../src/team/config.ts";
+
+test("personal is the default, team startup cannot silently fall back", () => {
+  assert.equal(gatewayMode({}), "personal");
+  assert.equal(gatewayMode({ POOL_SIZE: "1" }), "personal");
+  assert.throws(() => gatewayMode({ POOL_LISTEN: "" }));
+  assert.throws(() => gatewayMode({ ACCESS_PORT: "39871" }));
+  assert.throws(() =>
+    gatewayMode({ GATEWAY_MODE: "personal", POOL_PROXY_KEY_FILE: "/key" })
+  );
+  assert.equal(gatewayMode({ GATEWAY_MODE: "personal" }), "personal");
+  assert.equal(gatewayMode({ GATEWAY_MODE: "team" }), "team");
+  assert.throws(() => gatewayMode({ GATEWAY_MODE: "teams" }));
+  assert.throws(() => gatewayMode({ POOL_NAME: "group" }));
+  assert.throws(() => teamConfig({ GATEWAY_MODE: "team" }));
+});
+
+test("only explicit service slots can use paid capacity, with separate secrets and an exact HTTPS origin", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "team-config-"));
+  const put = (value: string) => {
+    const file = path.join(dir, randomUUID());
+    writeFileSync(file, value, { mode: 0o600 });
+    return file;
+  };
+  try {
+    const key = randomBytes(32).toString("hex");
+    const db = randomUUID();
+    const env = {
+      GATEWAY_MODE: "team",
+      POOL_NAME: "group",
+      POOL_OWNER_FILE: put(randomUUID()),
+      POOL_CONSOLE_ORIGIN: "https://example.com",
+      POOL_DATABASE_URL_FILE: put(`postgres://role:${db}@127.0.0.1/db`),
+      POOL_PROXY_KEY_FILE: put(key),
+      POOL_ROUTING_KEY_FILE: put(randomBytes(32).toString("hex")),
+      POOL_ACCOUNTS_FILE: put(
+        JSON.stringify([
+          { provider: "codex", account: "one" },
+          { provider: "gemini-api", account: "two", service: true },
+          {
+            provider: "gemini-api",
+            account: "three",
+            service: true,
+            inactive: true,
+          },
+        ])
+      ),
+      POOL_PROXY_SOCKET: path.join(dir, "proxy.sock"),
+      POOL_VAULT_SOCKET: path.join(dir, "vault.sock"),
+      POOL_SOCKS_SOCKET: path.join(dir, "socks.sock"),
+      POOL_EGRESS_FILE: put(
+        JSON.stringify({
+          route: "test",
+          port: 9876,
+          hosts: ["example.com"],
+          exits: { route: ["192.0.2.1"] },
+        })
+      ),
+    };
+    const config = teamConfig(env);
+    for (const database of [
+      "postgres://",
+      "postgres:///db",
+      "postgresql://127.0.0.1/",
+    ]) {
+      assert.throws(() =>
+        teamConfig({ ...env, POOL_DATABASE_URL_FILE: put(database) })
+      );
+    }
+    assert.equal(teamConfig({ ...env, POOL_LISTEN: "[::1]:3344" }).host, "::1");
+    for (const listen of [
+      "[::1:3344",
+      "127.0.0.1:1e3",
+      "127.0.0.1:65536",
+      "localhost:3000",
+    ]) {
+      assert.throws(() => teamConfig({ ...env, POOL_LISTEN: listen }));
+    }
+    for (const file of [put(key), path.join(dir, key)]) {
+      assert.throws(() => teamConfig({ ...env, POOL_ACCOUNTS_FILE: file }), {
+        message: "Invalid team gateway configuration",
+      });
+    }
+    assert.throws(() => teamConfig({ ...env, GATEWAY_MODE: "personal" }));
+    assert.deepEqual(config.serviceAccounts, ["two"]);
+    assert.deepEqual(config.inactiveAccounts, ["three"]);
+    assert.deepEqual(config.accounts, ["one", "two", "three"]);
+    assert.throws(() =>
+      teamConfig({
+        ...env,
+        POOL_ACCOUNTS_FILE: put(
+          JSON.stringify([
+            { account: "one", provider: "codex", inactive: true },
+          ])
+        ),
+      })
+    );
+    assert.equal(config.tools, false);
+    assert.ok(!JSON.stringify(config).includes(key));
+    assert.ok(!JSON.stringify(config).includes(db));
+    assert.throws(() =>
+      teamConfig({ ...env, POOL_CONSOLE_ORIGIN: "https://example.com/path" })
+    );
+    assert.throws(() =>
+      teamConfig({ ...env, POOL_ROUTING_KEY_FILE: env.POOL_PROXY_KEY_FILE })
+    );
+    assert.throws(() =>
+      teamConfig({
+        ...env,
+        POOL_ACCOUNTS_FILE: put(
+          JSON.stringify([{ provider: "gemini-api", account: "two" }])
+        ),
+      })
+    );
+  } finally {
+    rmSync(dir, { force: true, recursive: true });
+  }
+});

@@ -39,6 +39,7 @@ import {
 import { ManagementKeys } from "./management.ts";
 import { poolModeLive } from "./pool-handlers.ts";
 import { settings } from "./settings.ts";
+import { gatewayMode } from "./team/config.ts";
 import { conversation, turnLive } from "./turns.ts";
 import {
   historyStatusLive,
@@ -55,6 +56,9 @@ import {
 } from "./usage/history-sync.ts";
 
 if (isMainThread) {
+  if (gatewayMode(process.env) === "team") {
+    throw new Error("This gateway build only serves personal traffic");
+  }
   // An account's name in a models request holds its email. With payloads off (iii-effect/private,
   // above) the SDK leaves fetch unwrapped, so no span of its records a request's full URL.
   const http = FetchHttpClient.layer;
