@@ -16,15 +16,18 @@ func (testMeter) Supports(model string) bool                                  { 
 func (testMeter) SameProject(other meteredProvider) bool                      { return true }
 func (testMeter) Executor(string, string) (auth.ProviderExecutor, *auth.Auth) { return nil, nil }
 func (testMeter) Validate(*http.Request, string, string, []byte) bool         { return false }
-func (testMeter) Probe(context.Context, string, http.RoundTripper, string, bool) ([]window, error) {
-	now := time.Now().UnixMilli()
+func (m testMeter) Probe(context.Context, string, http.RoundTripper, string, bool) ([]window, error) {
+	return m.Windows("", time.Now()), nil
+}
+func (testMeter) Windows(_ string, at time.Time) []window {
+	now := at.UnixMilli()
 	var windows []window
 	for _, shared := range []bool{false, true} {
 		for kind, unit := range map[string]string{"rate": "requests", "spend": "micros"} {
 			windows = append(windows, window{Kind: kind, Unit: unit, Shared: shared, Limit: 100, Remaining: 100, ObservedAt: now, ResetAt: now + 60000, PeriodMs: 60000})
 		}
 	}
-	return windows, nil
+	return windows
 }
 func TestServiceActivation(t *testing.T) {
 	f := setup(t)
@@ -45,6 +48,17 @@ func TestServiceActivation(t *testing.T) {
 		t.Fatal(err)
 	}
 	a = p.slots["service"]
+	other := a.account
+	other.Account = "second"
+	other.Bucket = "another"
+	split, _ := json.Marshal([]account{a.account, other})
+	if _, e := configure(split, f.key, a.vault, a.transport); e == nil {
+		t.Fatal("multiple budgets for one project")
+	}
+	rows := p.inventory(t.Context())
+	if len(rows) != 1 || rows[0].Healthy || rows[0].Connected || rows[0].QuotaScope != "shared" || len(rows[0].Windows) != 4 {
+		t.Fatal("disconnected ceilings")
+	}
 	setKey := func(k string) { f.store.mu.Lock(); defer f.store.mu.Unlock(); f.store.service = k }
 	ctx := t.Context()
 	if a.enroll(ctx, session) == nil {
@@ -78,5 +92,21 @@ func TestServiceActivation(t *testing.T) {
 	setKey("")
 	if a.probe(ctx).Connected {
 		t.Fatal("revoked grant")
+	}
+}
+
+func TestFinalDestination(t *testing.T) {
+	base := "https://generativelanguage.googleapis.com/v1beta/models/example:"
+	for _, suffix := range []string{"generateContent", "streamGenerateContent?alt=sse", "countTokens", "generateContent?key=forbidden", "other:generateContent", "streamGenerateContent?alt=sse&other=1"} {
+		r, _ := http.NewRequest("POST", base+suffix, nil)
+		r.Header.Set("X-Goog-Api-Key", "synthetic")
+		want := suffix == "generateContent" || suffix == "streamGenerateContent?alt=sse"
+		if paidDestination(r, "example", "synthetic") != want {
+			t.Fatal("unexpected destination")
+		}
+		r.Method = "GET"
+		if paidDestination(r, "example", "synthetic") {
+			t.Fatal("wrong method")
+		}
 	}
 }

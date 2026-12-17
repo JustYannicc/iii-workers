@@ -88,7 +88,7 @@ func configure(data []byte, key string, v *vault, transport http.RoundTripper) (
 		}
 		if meter != nil {
 			for _, prev := range p.slots {
-				if prev.Provider == a.Provider && prev.Bucket == a.Bucket && !meter.SameProject(prev.meter) {
+				if prev.Provider == a.Provider && (prev.Bucket != a.Bucket || !meter.SameProject(prev.meter)) {
 					return nil, unavailable
 				}
 			}
