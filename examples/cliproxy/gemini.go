@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 	_ "time/tzdata"
+	"unicode/utf8"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor"
@@ -51,7 +54,7 @@ func newMetered(provider, account string, raw json.RawMessage) (meteredProvider,
 		Account  geminiLimits `json:"account"`
 		Project  geminiLimits `json:"project"`
 	}
-	if provider != "gemini-api" || !slug.MatchString(account) || strict(raw, &settings) != nil ||
+	if provider != "gemini-api" || !slug.MatchString(account) || !geminiJSON(raw, &settings) ||
 		settings.Currency != "USD" || !settings.PaidTier || !settings.Account.valid() || !settings.Project.valid() {
 		return nil, unavailable
 	}
@@ -125,13 +128,48 @@ type geminiContent struct {
 	} `json:"parts"`
 }
 
-type oneCandidate struct{}
-
-func (*oneCandidate) UnmarshalJSON(raw []byte) error {
-	if string(raw) != "1" {
-		return unavailable
+func geminiJSON(raw []byte, target any) bool {
+	if !utf8.Valid(raw) || strict(raw, target) != nil {
+		return false
 	}
-	return nil
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	return uniqueFields(decoder, 0)
+}
+
+func uniqueFields(decoder *json.Decoder, depth int) bool {
+	token, err := decoder.Token()
+	if err != nil || depth > 96 {
+		return false
+	}
+	delimiter, nested := token.(json.Delim)
+	if !nested {
+		return true
+	}
+	seen := make(map[string]bool)
+	for decoder.More() {
+		if delimiter == '{' {
+			field, err := decoder.Token()
+			name, ok := field.(string)
+			folded := strings.ToLower(name)
+			if err != nil || !ok || seen[folded] {
+				return false
+			}
+			seen[folded] = true
+			if depth < 2 {
+				for _, canonical := range []string{"model", "generationConfig", "tools", "candidateCount", "maxOutputTokens"} {
+					if name != canonical && strings.EqualFold(name, canonical) {
+						return false
+					}
+				}
+			}
+		}
+		if !uniqueFields(decoder, depth+1) {
+			return false
+		}
+	}
+	_, err = decoder.Token()
+	return err == nil
 }
 
 func (api *geminiAPI) Validate(req *http.Request, key, model string, body []byte) bool {
@@ -150,7 +188,7 @@ func (api *geminiAPI) Validate(req *http.Request, key, model string, body []byte
 			Functions []json.RawMessage `json:"functionDeclarations"`
 		} `json:"tools"`
 		Generation struct {
-			Candidates      oneCandidate    `json:"candidateCount"`
+			Candidates      json.RawMessage `json:"candidateCount"`
 			MaxOutputTokens int             `json:"maxOutputTokens"`
 			Temperature     float64         `json:"temperature"`
 			TopP            float64         `json:"topP"`
@@ -161,7 +199,8 @@ func (api *geminiAPI) Validate(req *http.Request, key, model string, body []byte
 			ResponseMIME    string          `json:"responseMimeType"`
 		} `json:"generationConfig"`
 	}
-	if strict(body, &payload) != nil || payload.Model != model || len(payload.Contents) == 0 ||
+	if !geminiJSON(body, &payload) || payload.Model != model || len(payload.Contents) == 0 ||
+		payload.Generation.Candidates != nil && string(payload.Generation.Candidates) != "1" ||
 		payload.Generation.MaxOutputTokens < 0 || payload.Generation.MaxOutputTokens > 65536 {
 		return false
 	}

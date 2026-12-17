@@ -31,6 +31,7 @@ func TestGeminiSlots(t *testing.T) {
 		strings.Replace(geminiSlot, `"shared":true`, `"shared":false`, 1),
 		strings.Replace(geminiSlot, `"paidTier":true`, `"paidTier":false`, 1),
 		strings.Replace(geminiSlot, `"paidTier":true`, `"paidTier":true,"key":"untrusted"`, 1),
+		strings.Replace(geminiSlot, `"paidTier":true`, `"paidTier":false,"paidTier":true`, 1),
 		strings.Replace(geminiSlot, "USD", "EUR", 1),
 		strings.Replace(geminiSlot, "gemini-api", "google-ultra", 1),
 		strings.Replace(geminiSlot, "gemini-api", "antigravity", 1),
@@ -125,7 +126,14 @@ func TestGeminiBoundary(t *testing.T) {
 	if api.Validate(request, key, geminiModel, []byte(strings.Replace(payload, "hello", strings.Repeat("a", geminiMaxInputBytes), 1))) {
 		t.Fatal("oversized input")
 	}
-	for _, extra := range []string{`"generationConfig":{"candidateCount":2}`, `"generationConfig":{"candidateCount":2,"candidateCount":1}`, `"generationConfig":{"responseModalities":["IMAGE"]}`, `"tools":[{"googleSearch":{}}]`, `"tools":[{"codeExecution":{}}]`, `"serviceTier":"priority"`, `"cachedContent":"other"`} {
+	for _, extra := range []string{
+		`"model":"other"`, `"Model":"other"`, `"mo\u0064el":"other"`,
+		`"generationConfig":{"candidateCount":2}`, `"generationConfig":{"candidateCount":2,"candidateCount":1}`,
+		`"generationConfig":{"candidateCount":2},"generationConfig":{"candidateCount":1}`,
+		`"generationConfig":{"CandidateCount":1}`, `"generationConfig":{"responseModalities":["IMAGE"]}`,
+		`"tools":[],"tools":[]`, `"tools":[{"googleSearch":{}}]`, `"tools":[{"codeExecution":{}}]`,
+		`"serviceTier":"priority"`, `"cachedContent":"other"`,
+	} {
 		if api.Validate(request, key, geminiModel, []byte("{"+extra+","+payload[1:])) || len(request.Header) != 0 {
 			t.Fatal("unbudgeted operation", extra)
 		}
