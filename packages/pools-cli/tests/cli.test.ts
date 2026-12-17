@@ -356,3 +356,21 @@ it("does not reissue a key after a lost reply or treat catalog reads as writes",
   expect(f.requests).toHaveLength(3);
   expect(f.output).toEqual([]);
 });
+
+it("lists counter labels offline without login or client edits", async () => {
+  const f = fixture();
+  await run(f.rt, ["tools", "preview"]);
+  expect(f.requests).toEqual([]);
+  expect(f.output).toEqual([]);
+  expect(f.notes.join(" ")).toContain("jira");
+  expect(existsSync(path.join(f.home, ".config"))).toBe(false);
+});
+it("uses a separate tools grant and refuses an unconfigured upload", async () => {
+  const f = fixture();
+  await f.signed();
+  f.replies.push(f.issued());
+  await expect(run(f.rt, ["tools", "upload"])).rejects.toThrow("unavailable");
+  expect(f.requests).toHaveLength(1);
+  expect(await f.requests[0]?.json()).toEqual({ kind: "tools" });
+  expect(f.output).toEqual([]);
+});

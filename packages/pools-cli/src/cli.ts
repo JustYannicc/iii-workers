@@ -23,6 +23,7 @@ const help = [
   "pools undo <codex|claude|t3> [--url <https-origin>]",
   "pools key --url <https-origin> [--static]  (credential pipe only)",
   "pools rotate [--static]  (static replacement requires a pipe)",
+  "pools tools <preview|upload>  (optional MCP counters)",
   "pools sign-in <account>  (administrator only)",
   "pools doctor  (one small inference request per provider)",
   "pools logout  (revoke session and all its keys)",
@@ -91,7 +92,8 @@ const validateArgs = ({
     (target !== undefined &&
       command !== "configure" &&
       command !== "undo" &&
-      command !== "sign-in")
+      command !== "sign-in" &&
+      command !== "tools")
   ) {
     usage();
   }
@@ -145,6 +147,30 @@ const keyCommand = async (
     rt.tell("Short keys rotated. Restart clients to refresh cached keys.");
   }
 };
+const toolCounters = async (rt: Terminal, target: string | undefined) => {
+  const { preview, upload } = await import("@iii-workers/pools-tools/client");
+  if (target === "preview") {
+    rt.tell(JSON.stringify(preview(), null, 2));
+    return;
+  }
+  if (target !== "upload") {
+    return usage();
+  }
+  const identity = await current(rt);
+  const result = await upload(
+    identity.origin,
+    await issue(rt, identity, "tools"),
+    rt.home
+  );
+  if (result === "unavailable") {
+    throw new NoticeError(
+      "Tool counters unavailable. Check opt-in settings and connectivity. Unconfirmed uploads are not retried."
+    );
+  }
+  rt.tell(
+    result === "empty" ? "No pending counters." : "Weekly counters sent."
+  );
+};
 export const run = async (rt: Terminal, args: string[]) => {
   const { values, positionals, tokens } = argumentsOf(args);
   const [command, target] = positionals;
@@ -191,6 +217,10 @@ export const run = async (rt: Terminal, args: string[]) => {
     case "key":
     case "rotate": {
       await keyCommand(rt, command, values);
+      return;
+    }
+    case "tools": {
+      await toolCounters(rt, target);
       return;
     }
     case "sign-in": {
