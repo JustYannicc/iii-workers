@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { DeniedError } from "./error.ts";
 
@@ -44,7 +45,7 @@ export const enrollment = ({ from, to }: { from: number; to: number }) =>
     });
     return { since, intervals: intervals.toReversed() };
   }).pipe(
-    Effect.withTracerEnabled(false),
+    privateSql,
     Effect.mapError((failure) =>
       failure instanceof DeniedError
         ? failure

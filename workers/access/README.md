@@ -66,6 +66,8 @@ Zero or conflicting teams deny inference. Membership changes, deletion and deact
 
 ## Storage and reporting
 
+Access does not retry writes. A lost database acknowledgement can leave an operation committed. On HTTP 500 with `outcome_unknown`, check key metadata and the audit record before repeating a change. For SCIM, read the resource again first.
+
 This worker targets small directories. One locked PostgreSQL row serializes changes and verification. It stores directory data, random key digests and rate counters. The separate `access_audit` table records actor, action, target and time for directory changes, issuance, rotation, key listing, revocation and policy changes. Restrict both tables to trusted operators.
 
 Give reporting roles only SELECT on `access_enrollment`. The `enrollment({from,to})` Effect from `access/queries` returns the tracking start and half-open intervals of headcounts by team. Split intervals at local day boundaries for person-days. Earlier history is unknown.
