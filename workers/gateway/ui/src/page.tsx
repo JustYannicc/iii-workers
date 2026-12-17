@@ -31,6 +31,7 @@ import { SummaryOverview } from "./pool/summary-view.tsx";
 import { AddAccount } from "./sign-in-panel.tsx";
 import { signedInDetail } from "./signed-in.ts";
 import * as State from "./state.ts";
+import { OperatorPage } from "./team/page.tsx";
 import type { AccountList, BalanceExplain, SignInProvider } from "./types.ts";
 
 const readError = <A, E>(result: AsyncResult.AsyncResult<A, E>) =>
@@ -95,7 +96,7 @@ const historyHasRows = (
   rows: number | undefined
 ) => (at !== undefined && at !== null) || (rows !== undefined && rows > 0);
 
-export const GatewayPage = ({ onRequestClose }: PageRenderProps) => {
+const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
   const list = useAtomValue(State.accounts);
   const data = AsyncResult.getOrElse(list, () => null);
   const handleRefresh = useAtomRefresh(State.accounts);
@@ -244,6 +245,41 @@ export const GatewayPage = ({ onRequestClose }: PageRenderProps) => {
         </div>
       </PageMain>
       <LiveRegion announcement={announcement} />
+    </PageShell>
+  );
+};
+
+// The personal page mounts history and account queries immediately. Keep
+// them unmounted until the gateway explicitly selects that page.
+export const GatewayPage = (props: PageRenderProps) => {
+  const mode = useAtomValue(State.mode);
+  const refresh = useAtomRefresh(State.mode);
+  if (AsyncResult.isSuccess(mode) && mode.value.mode === "personal") {
+    return <PersonalPage {...props} />;
+  }
+  return (
+    <PageShell className="gateway-ui-shell">
+      <PageHeader
+        icon={<Boxes />}
+        onClose={props.onRequestClose}
+        title="Models"
+      />
+      <PageMain className="gateway-ui-main">
+        <div className="gateway-ui-content">
+          {AsyncResult.isSuccess(mode) ? (
+            <OperatorPage />
+          ) : (
+            <Freshness
+              failed={AsyncResult.isFailure(mode)}
+              now={0}
+              observedAt={null}
+              error="Couldn’t check the gateway mode."
+              updating={mode.waiting}
+              onRetry={refresh}
+            />
+          )}
+        </div>
+      </PageMain>
     </PageShell>
   );
 };

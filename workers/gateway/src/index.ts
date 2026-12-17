@@ -37,6 +37,7 @@ import {
   usageReadLive,
 } from "./handlers.ts";
 import { ManagementKeys } from "./management.ts";
+import { poolModeLive } from "./pool-handlers.ts";
 import { settings } from "./settings.ts";
 import { conversation, turnLive } from "./turns.ts";
 import {
@@ -73,6 +74,7 @@ if (isMainThread) {
       historyStartupLayer.pipe(
         Layer.provide(
           serve(
+            poolModeLive("personal"),
             statusLive,
             accountsListLive,
             modelsListLive,

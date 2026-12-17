@@ -25,6 +25,7 @@ export {
   usageOverview,
   usageSeries,
 } from "./history-contract.ts";
+export { poolMode } from "./pool-contracts.ts";
 export { Turn, turn } from "./turn-contract.ts";
 export {
   CapacityReadFailure,

@@ -14,7 +14,7 @@ import {
   signInStatus,
 } from "../../src/accounts-contract.ts";
 import { balanceExplain, balanceRun } from "../../src/balance-contract.ts";
-import { accountsList } from "../../src/contracts.ts";
+import { accountsList, poolMode } from "../../src/contracts.ts";
 import {
   historyStatus,
   historySync,
@@ -44,6 +44,7 @@ const historyChanges = [historySync, configChanged];
 const readOptions = { timeout: 150_000 };
 const writeOptions = { timeout: 270_000 };
 
+export const mode = query(poolMode, {});
 export const accounts = query(accountsList, {}, listChanges, readOptions);
 export const balance = query(balanceExplain, {}, balanceChanges, readOptions);
 export const history = query(historyStatus, {}, historyChanges, readOptions);
