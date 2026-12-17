@@ -10,6 +10,7 @@ import {
   adminAuditStatus,
   deliverAdminAudit,
   initializeAdminAudit,
+  initializeAdminAuditInTransaction,
   recordAdminAudit,
 } from "../src/admin.ts";
 import { search } from "../src/contracts.ts";
@@ -35,7 +36,11 @@ export const verifyAdminAudit = Effect.gen(function* verifyAdminAudit() {
     []
   );
   yield* Effect.all(
-    Array.from({ length: 8 }, () => initializeAdminAudit),
+    Array.from({ length: 8 }, (_, i) =>
+      i % 2 === 0
+        ? initializeAdminAudit
+        : sql.withTransaction(initializeAdminAuditInTransaction)
+    ),
     { concurrency: "unbounded" }
   );
   const empty = { pending: false, degraded: false };
