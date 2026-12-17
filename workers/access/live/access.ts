@@ -26,6 +26,7 @@ import {
   isAccessRateLimited,
   AccessVerificationError,
 } from "../src/client.ts";
+import type { AccessPath } from "../src/client.ts";
 import { digest, secret } from "../src/keys.ts";
 import { enrollment } from "../src/queries.ts";
 import { issuer } from "../src/testing.ts";
@@ -131,6 +132,12 @@ const call = () =>
     env: { PATH: process.env.PATH, HOME: process.env.HOME },
     encoding: "utf-8",
   });
+const json = async (response: Response) => {
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const value: unknown = await response.json();
+  assert.ok(Schema.is(Schema.Record(Schema.String, Schema.Json))(value));
+  return { status: response.status, value };
+};
 const request = async (
   route: string,
   body: Schema.JsonObject,
@@ -151,13 +158,23 @@ const request = async (
       body: JSON.stringify(body),
     }
   );
-  assert.equal(response.headers.get("cache-control"), "no-store");
-  const value: unknown = await response.json();
-  assert.ok(Schema.is(Schema.Record(Schema.String, Schema.Json))(value));
-  return { status: response.status, value };
+  return await json(response);
 };
 const health = accessClient(apiPort);
 const client = boundAccessClient(apiPort, token);
+const exchange = async (
+  route: AccessPath,
+  body: Schema.JsonObject,
+  session?: string
+) =>
+  await json(
+    await client.exchange(
+      route,
+      Buffer.from(JSON.stringify(body)),
+      session,
+      AbortSignal.timeout(5000)
+    )
+  );
 const ready = async (deadline = Date.now() + 15_000): Promise<void> => {
   if (Date.now() >= deadline || child.exitCode !== null) {
     throw new Error("Access did not start");
@@ -215,14 +232,14 @@ try {
     members: [{ value: id }],
   });
   assert.equal(group.status, 201);
-  const start = await request("/access/v1/device/start", {});
+  const start = await exchange("/access/v1/device/start", {});
   assert.equal(start.status, 200);
   const deviceCode = field(start.value, "deviceCode");
   idp.approve(field(start.value, "userCode"), subject);
   assert.ok(Schema.is(Schema.Struct({ interval: Schema.Int }))(start.value));
   await delay(start.value.interval * 1000);
   const poll = async () =>
-    await request("/access/v1/device/poll", { deviceCode });
+    await exchange("/access/v1/device/poll", { deviceCode });
   const attempts = await Promise.all([poll(), poll()]);
   assert.deepEqual(
     attempts.map((x) => x.status).toSorted((a, b) => a - b),
@@ -254,7 +271,7 @@ try {
   assert.ok(verifiedSession.admin);
   assert.deepEqual(verifiedSession.entitlements, [grant]);
   const issue = async (kind: string) => {
-    const response = await request("/access/v1/keys/issue", { kind }, session);
+    const response = await exchange("/access/v1/keys/issue", { kind }, session);
     return field(response.value, "key");
   };
   const key = await issue("short");
@@ -400,7 +417,27 @@ try {
   capture();
   await ready();
   assert.equal(await health.ready(token), false);
-  assert.ok(await health.ready(nextToken));
+  const replacement = boundAccessClient(apiPort, nextToken);
+  assert.ok(await replacement.ready());
+  assert.equal(await client.ready(), false);
+  await Promise.all(
+    [
+      client.verify,
+      client.verifySession,
+      client.consumeTools,
+      client.verifyTools,
+    ].map(async (checkOld) => {
+      await assert.rejects(checkOld(next), {
+        name: "AccessVerificationError",
+        reason: "unavailable",
+      });
+    })
+  );
+  await assert.rejects(exchange("/access/v1/logout", {}, session), {
+    name: "AccessExchangeError",
+    reason: "unavailable",
+  });
+  await assert.rejects(replacement.verify(next), isAccessDenied);
   await Effect.runPromise(release(nextToken).pipe(Effect.provide(pg)));
   console.log(
     "Private login, concurrent limits, restart, revocation, enrollment, audit and lease loss passed."
