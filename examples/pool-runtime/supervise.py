@@ -1,0 +1,201 @@
+"""Run a private gateway alongside a locked iii Compose project."""
+
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import uuid
+
+
+def probe(path):
+    conn = http.client.HTTPConnection("127.0.0.1", 39870, timeout=10)
+    try:
+        conn.request("GET", path)
+        return conn.getresponse().status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()
+
+
+def flags(file, now):
+    # Only the booleans leave this process. Reject stale or malformed snapshots.
+    try:
+        with file.open("rb") as source:
+            raw = source.read(1025)
+        if len(raw) > 1024:
+            return False, False
+        data = json.loads(raw)
+        stamp = data["checkedAt"]
+        if (type(stamp) is int and 0 <= now - stamp <= 120_000
+                and type(data["healthy"]) is bool
+                and type(data["deliveryFailed"]) is bool):
+            return data["healthy"], not data["deliveryFailed"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return False, False
+
+
+def metrics(service, ready, watch, now):
+    healthy, delivered = flags(watch, now)
+    values = {"Ready": int(ready), "Capacity": int(healthy), "Delivery": int(delivered)}
+    return {
+        "_aws": {"Timestamp": now, "CloudWatchMetrics": [{
+            "Namespace": "PrivateGateway",
+            "Dimensions": [["Service"]],
+            "Metrics": [{"Name": key, "Unit": "Count"} for key in values],
+        }]},
+        "Service": service, **values,
+    }
+
+
+# This example supports only these explicit provider profiles. Omitting a
+# credential never changes the configured profile or retires a slot.
+HOSTS = {
+    "codex": {"auth.openai.com", "chatgpt.com"},
+    "claude": {"platform.claude.com", "api.anthropic.com"},
+    "gemini-api": {"generativelanguage.googleapis.com"},
+}
+
+
+def unique_fields(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError("duplicate field")
+        obj[key] = value
+    return obj
+
+
+def document(path):
+    with path.open("rb") as source:
+        raw = source.read(1_048_577)
+    if len(raw) > 1_048_576:
+        raise ValueError("oversized configuration")
+    return raw, json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
+
+
+def snapshot(private, state, outbound):
+    inventory, slots = document(private / "accounts.json")
+    route, config = document(private / "egress.json")
+    if not isinstance(slots, list) or not slots:
+        raise ValueError("invalid inventory")
+    destinations = set()
+    labels = set()
+    for slot in slots:
+        label = slot["account"]
+        provider = slot["provider"]
+        service = slot.get("service", False)
+        inactive = slot.get("inactive", False)
+        if (label in labels or provider not in HOSTS or type(inactive) is not bool
+                or service is not (provider == "gemini-api") or (inactive and not service)):
+            raise ValueError("invalid slot")
+        labels.add(label)
+        if not inactive:
+            destinations.update(HOSTS[provider])
+    hosts = config["hosts"]
+    if (not isinstance(hosts, list) or len(hosts) != len(destinations)
+            or not destinations or set(hosts) != destinations):
+        raise ValueError("provider destinations do not match active inventory")
+    # One snapshot for both processes. Publish the task key only afterwards.
+    for path, data in ((outbound / "accounts.json", inventory), (state / "egress.json", route)):
+        with path.open("xb") as file:
+            file.write(data)
+        path.chmod(0o400)
+
+
+def prepare(state, outbound, private):
+    # A restart must get new volumes. Never adopt a previous owner's files.
+    os.umask(0o077)
+    with (state / "owner").open("x", encoding="ascii") as f:
+        f.write(str(uuid.uuid4()))
+    snapshot(private, state, outbound)
+    temporary = outbound / "key.new"
+    with temporary.open("x", encoding="ascii") as f:
+        f.write(secrets.token_hex(32))
+    os.link(temporary, outbound / "proxy.key")
+    temporary.unlink()
+
+
+def stop(process, seconds):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def await_dependencies(engine, stopping, proxy):
+    deadline = time.monotonic() + 90
+    while engine.poll() is None and time.monotonic() < deadline and not stopping.is_set():
+        if proxy.is_socket():
+            try:
+                with socket.create_connection(("127.0.0.1", 39869), timeout=1):
+                    return True
+            except OSError:
+                pass
+        stopping.wait(0.25)
+    return False
+
+
+def supervise(service, state, outbound, project, gateway, stopping):
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", service):
+        raise ValueError("invalid service")
+    prepare(state, outbound, Path("/private"))
+    # Child stdout/stderr may contain diagnostics. Only numeric health records
+    # go to the container log driver.
+    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with subprocess.Popen(
+        ["iii", "--no-update-check", "compose", "--up", "--frozen"],
+        cwd=project, env={k: v for k, v in os.environ.items() if k != "III_URL"}, **quiet,
+    ) as engine:
+        try:
+            if not await_dependencies(engine, stopping, Path(os.environ["POOL_PROXY_SOCKET"])):
+                return 1
+            with subprocess.Popen(gateway, **quiet) as relay:
+                try:
+                    while not stopping.is_set():
+                        if engine.poll() is not None or relay.poll() is not None:
+                            return 1
+                        ready = probe("/readyz")
+                        record = metrics(service, ready, state / "watch.json", time.time_ns() // 1_000_000)
+                        print(json.dumps(record), flush=True)
+                        stopping.wait(10)
+                    return 0
+                finally:
+                    # The gateway's SIGTERM handler drains with its database,
+                    # Tailscale worker, vault and sidecar still available.
+                    stop(relay, 96)
+        finally:
+            stop(engine, 8)
+
+
+def main():
+    if sys.argv[1:] == ["check"]:
+        return 0 if probe("/livez") else 1
+    if sys.argv[1:]:
+        return 2
+    stopping = threading.Event()
+    for event in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(event, lambda *_: stopping.set())
+    return supervise(
+        os.environ["POOL_NAME"], Path("/run/pool/state"), Path("/run/pool/out"),
+        Path("/opt/pool/project"), ["/opt/pool/gateway"], stopping,
+    )
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception:
+        sys.exit(1)

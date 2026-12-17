@@ -1,0 +1,135 @@
+"""Offline contract tests for the supervisor and task. No AWS client."""
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+import uuid
+
+import yaml
+
+from supervise import flags, metrics, prepare, snapshot
+
+
+class Supervisor(unittest.TestCase):
+    def test_ephemeral_material_is_fresh_and_never_replaced(self):
+        original = os.umask(0o077)
+        self.addCleanup(os.umask, original)
+        with tempfile.TemporaryDirectory() as root:
+            private = Path(root)
+            (private / "accounts.json").write_text('[{"provider":"codex","account":"test"}]')
+            (private / "egress.json").write_text('{"hosts":["auth.openai.com","chatgpt.com"]}')
+            owners, keys = set(), set()
+            for name in ("first", "second"):
+                state, outbound = Path(root) / name, Path(root) / (name + "-out")
+                state.mkdir()
+                outbound.mkdir()
+                prepare(state, outbound, private)
+                owner, key = state / "owner", outbound / "proxy.key"
+                owners.add(uuid.UUID(owner.read_text()))
+                keys.add(key.read_bytes())
+                self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(len(key.read_text()), 64)
+                self.assertEqual(owner.stat().st_mode & 0o777, 0o600)
+                with self.assertRaises(FileExistsError):
+                    prepare(state, outbound, private)
+                self.assertIn(key.read_bytes(), keys)
+            self.assertEqual(len(owners), 2)
+            self.assertEqual(len(keys), 2)
+
+    def test_inactive_inventory_is_retained_with_no_extra_destination(self):
+        with tempfile.TemporaryDirectory() as root:
+            private = Path(root)
+            state, outbound = private / "state", private / "out"
+            state.mkdir()
+            outbound.mkdir()
+            accounts = private / "accounts.json"
+            route = private / "egress.json"
+            provider = {"provider": "gemini-api", "account": "retired", "service": True,
+                        "inactive": True, "bucket": "existing"}
+            slots = [{"account": "enabled", "provider": "codex"}, provider]
+            hosts = ["auth.openai.com", "chatgpt.com"]
+            route.write_text(json.dumps({"hosts": hosts}))
+            for changes in ({"inactive": False}, {"inactive": "yes"}, {"service": False},
+                            {"account": "enabled"}, {"provider": "claude", "service": False}):
+                accounts.write_text(json.dumps([slots[0], dict(provider, **changes)]))
+                with self.assertRaises(ValueError):
+                    snapshot(private, state, outbound)
+            accounts.write_text(json.dumps(slots))
+            route.write_text(json.dumps({"hosts": hosts + ["generativelanguage.googleapis.com"]}))
+            with self.assertRaises(ValueError):
+                snapshot(private, state, outbound)
+            route.write_text(json.dumps({"hosts": hosts}))
+            snapshot(private, state, outbound)
+            accounts.write_text("[]")
+            result = outbound / "accounts.json"
+            self.assertEqual(json.loads(result.read_bytes()), slots)
+            self.assertEqual(result.stat().st_mode & 0o777, 0o400)
+
+    def test_alarm_is_independent_and_whitelisted(self):
+        now = 1_000_000
+        with tempfile.TemporaryDirectory() as root:
+            watch = Path(root) / "watch.json"
+            self.assertEqual(flags(watch, now), (False, False))
+            good = {"checkedAt": now, "deliveryFailed": False, "healthy": True}
+            for value in (None, [], {}, dict(good, healthy=1), dict(good, checkedAt=now+1),
+                          dict(good, checkedAt=now-120_001)):
+                watch.write_text(json.dumps(value))
+                self.assertEqual(flags(watch, now), (False, False))
+            watch.write_text("{" + " " * 1200)
+            self.assertEqual(flags(watch, now), (False, False))
+            watch.write_text(json.dumps(dict(good, unexpected="private-marker")))
+            record = metrics("test", False, watch, now)
+            self.assertNotIn("private-marker", json.dumps(record))
+            self.assertEqual((record["Ready"], record["Capacity"], record["Delivery"]), (0, 1, 1))
+            watch.write_text(json.dumps(dict(good, deliveryFailed=True)))
+            self.assertEqual(flags(watch, now), (True, False))
+
+
+class Task(unittest.TestCase):
+    def setUp(self):
+        template = yaml.safe_load(Path(__file__).with_name("task.yaml").read_text())
+        self.resources = template["Resources"]
+        self.service = self.resources["Service"]["Properties"]
+        self.task = self.resources["Task"]["Properties"]
+        self.containers = {c["Name"]: c for c in self.task["ContainerDefinitions"]}
+
+    def test_network_and_mounts(self):
+        self.assertEqual(self.task["NetworkMode"], "awsvpc")
+        self.assertNotIn("PidMode", self.task)
+        self.assertEqual(set(self.containers), {"engine", "proxy"})
+        proxy = self.containers["proxy"]
+        self.assertNotIn("PortMappings", proxy)
+        self.assertEqual(proxy["EntryPoint"][0], "/bin/restrict")
+        self.assertEqual(proxy["HealthCheck"]["Command"][1], "/bin/restrict")
+        self.assertTrue(proxy["ReadonlyRootFilesystem"])
+        mounts = {p["SourceVolume"]: p["ReadOnly"] for p in proxy["MountPoints"]}
+        self.assertEqual(mounts, {"inbound": False, "outbound": True, "proxy-config": True})
+        engine = self.containers["engine"]
+        self.assertEqual(engine["PortMappings"], [{"ContainerPort": 39870, "Protocol": "tcp"}])
+        self.assertEqual(engine["DependsOn"], [{"ContainerName": "proxy", "Condition": "START"}])
+        for container in self.containers.values():
+            self.assertTrue(container["Essential"])
+            self.assertEqual(container["LinuxParameters"]["Capabilities"]["Drop"], ["ALL"])
+            self.assertTrue(container["HealthCheck"]["Command"])
+            self.assertNotIn("Secrets", container)
+        self.assertEqual(self.service["DesiredCount"], 1)
+        deploy = self.service["DeploymentConfiguration"]
+        self.assertEqual((deploy["MaximumPercent"], deploy["MinimumHealthyPercent"]), (100, 0))
+        config = self.service["NetworkConfiguration"]["AwsvpcConfiguration"]
+        self.assertEqual(config["AssignPublicIp"], "DISABLED")
+
+    def test_missing_metric_alarms_match_published_dimensions(self):
+        with tempfile.TemporaryDirectory() as root:
+            event = metrics("test", True, Path(root) / "absent", 1)
+        spec, = event["_aws"]["CloudWatchMetrics"]
+        for metric in spec["Metrics"]:
+            alarm = self.resources[metric["Name"] + "Alarm"]["Properties"]
+            self.assertEqual(alarm["MetricName"], metric["Name"])
+            self.assertEqual(alarm["Namespace"], spec["Namespace"])
+            self.assertEqual(alarm["TreatMissingData"], "breaching")
+            self.assertEqual([d["Name"] for d in alarm["Dimensions"]], spec["Dimensions"][0])
+
+
+if __name__ == "__main__":
+    unittest.main()
