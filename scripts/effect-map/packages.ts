@@ -978,7 +978,7 @@ export const PACKAGES: Readonly<
   },
   "@effect/sql-pg": {
     version: "4.2.1",
-    installed: false,
+    installed: true,
     modules: [
       "@effect/sql-pg/PgAuth",
       "@effect/sql-pg/PgClient",
