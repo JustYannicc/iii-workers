@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import {
   mkdirSync,
   mkdtempSync,
@@ -6,9 +7,11 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { isString } from "effect/Predicate";
 import { test } from "vitest";
 
 import { weekOf } from "../src/catalog.ts";
@@ -137,6 +140,42 @@ test("only reviewed labels reach disk and export, even after renaming or mapping
   assert.equal(await upload(origin, "test", home), "empty");
   writeFileSync(config, JSON.stringify({ enabled: false, origin, bindings }));
   assert.equal(await upload(origin, "test", home), "unavailable");
+});
+
+test("an interrupted upload never resends drained observations with another key", async ({
+  onTestFinished,
+}) => {
+  const home = mkdtempSync(path.join(tmpdir(), "counter-"));
+  let attempts = 0;
+  const peer = createServer((socket) => {
+    attempts += 1;
+    socket.destroy();
+  });
+  onTestFinished(() => {
+    peer.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+  peer.listen(0, "127.0.0.1");
+  await once(peer, "listening");
+  const address = peer.address();
+  assert.ok(address !== null && !isString(address));
+  const origin = `https://127.0.0.1:${address.port}`;
+  const folder = path.join(home, ".config", "pools");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(
+    path.join(folder, "tools.json"),
+    JSON.stringify({ enabled: true, origin, bindings })
+  );
+  const record = () => {
+    observe(home, "claude", JSON.stringify(success), Date.now());
+  };
+  record();
+  assert.equal(await upload(origin, "first", home), "unavailable");
+  assert.equal(await upload(origin, "second", home), "empty");
+  assert.equal(attempts, 1);
+  record();
+  assert.equal(await upload(origin, "third", home), "unavailable");
+  assert.equal(attempts, 2);
 });
 
 test("ambiguous aliases stay unnamed and Claude may omit the interruption flag", () => {
