@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./admin": "./src/admin.ts",
     "./contracts": "./src/contracts.ts"
   },
   "scripts": {

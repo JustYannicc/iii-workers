@@ -28,6 +28,7 @@ import {
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
+import { adminMode } from "./admin-record.ts";
 import { openForWriting } from "./db.ts";
 import { makeIntake, say as sayPlainly } from "./intake.ts";
 import type { Counts, RecorderSettings } from "./intake.ts";
@@ -169,6 +170,7 @@ export const recorder = (
   Layer.effect(
     Recorder,
     Effect.gen(function* recorderLayer() {
+      const adminKey = adminMode(process.env);
       const writer = yield* Effect.acquireRelease(
         Effect.sync(() => makeWriter(openForWriting(options.file))),
         (open) =>
@@ -177,6 +179,7 @@ export const recorder = (
           })
       );
       const intake = makeIntake(writer, {
+        adminKey,
         now: options.now ?? Date.now,
         own: options.own,
         settings: options.settings,

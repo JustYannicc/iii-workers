@@ -1,6 +1,9 @@
 // From a log record the engine stored to a wide event worth keeping. A wide event is recognised
 // by the mark iii-effect puts on every one it sends (the attribute `evlog.wide_event`) and by a
 // body that is a JSON object; every other log record is left alone.
+import type { KeyObject } from "node:crypto";
+
+import { verified } from "./admin-record.ts";
 import { MAX_TIME } from "./db.ts";
 import { isRecord, parseObject, withoutFields } from "./facts.ts";
 import type { Incoming } from "./writer.ts";
@@ -56,9 +59,11 @@ export const wideEventOf = (
   record: unknown,
   {
     neverStored,
+    adminKey,
     now,
     own,
   }: {
+    readonly adminKey?: KeyObject | undefined;
     readonly neverStored: (field: string) => boolean;
     /** Unix milliseconds. */
     readonly now: number;
@@ -74,6 +79,26 @@ export const wideEventOf = (
   const { body } = record;
   if (typeof body !== "string" || body.length > MAX_BODY_CHARS) {
     return "unreadable";
+  }
+  if (adminKey !== undefined) {
+    const proof = record.attributes["admin.proof"];
+    if (typeof proof !== "string") {
+      return "unreadable";
+    }
+    const event = verified(adminKey, body, proof);
+    if (
+      event === undefined ||
+      event.at > MAX_TIME ||
+      event.at > now + MAX_AHEAD_MS
+    ) {
+      return "unreadable";
+    }
+    // Only the signed time and canonical body participate in replay detection.
+    return {
+      event: withoutFields(event, neverStored).event,
+      raw: body,
+      time: event.at,
+    };
   }
   const parsed = parseObject(body);
   if (parsed === undefined) {
