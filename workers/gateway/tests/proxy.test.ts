@@ -102,3 +102,74 @@ test("the private client sends only the admitted route and binds both steps to o
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("readiness compares opaque slot identities and flags before accepting grants", async () => {
+  const dir = mkdtempSync("/tmp/check-");
+  const socket = `${dir}/in`;
+  const key = randomBytes(32).toString("hex");
+  const a = {
+    account: "first",
+    provider: "gemini-api",
+    service: true,
+    inactive: true,
+  };
+  const b = {
+    account: "second",
+    provider: "codex",
+    service: false,
+    inactive: false,
+  };
+  const slots = [a, b];
+  let ready = false;
+  const server = createServer((req, res) => {
+    if (
+      req.headers.authorization !== `Bearer ${key}` ||
+      req.method !== "POST"
+    ) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+    if (req.url === "/accounting") {
+      res.end("[]");
+      return;
+    }
+    if (req.url === "/vault-ready" && !ready) {
+      res.writeHead(503);
+      res.end();
+      return;
+    }
+    res.end(JSON.stringify(slots));
+  });
+  try {
+    server.listen(socket);
+    await once(server, "listening");
+    const client = proxyClient(socket, key, [
+      { account: b.account, provider: b.provider },
+      a,
+    ]);
+    assert.equal(await client.matchesSlots(), true);
+    assert.equal(await client.vaultReady(), false);
+    assert.deepEqual(await client.accounting(), []);
+    ready = true;
+    assert.equal(await client.vaultReady(), true);
+    assert.equal(await proxyClient(socket, key).vaultReady(), false);
+    await Promise.all(
+      [
+        [a],
+        [b, b],
+        [{ ...a, inactive: false }, b],
+        [a, { ...b, service: true }],
+        [a, { ...b, provider: "claude" }],
+      ].map(async (invalid) => {
+        const mismatched = proxyClient(socket, key, invalid);
+        assert.equal(await mismatched.matchesSlots(), false);
+        assert.equal(await mismatched.vaultReady(), false);
+      })
+    );
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
