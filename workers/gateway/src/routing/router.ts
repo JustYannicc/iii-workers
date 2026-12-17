@@ -84,7 +84,7 @@ export const makeRouter = (options: RouterOptions) => {
       const model = resolve(routes, name);
       if (
         !model ||
-        !authorized(routes, principal, now, exclusions, model).length
+        !authorized(routes, principal, now, exclusions, model, name).length
       ) {
         return yield* refusal("model_unavailable");
       }
@@ -157,7 +157,8 @@ export const makeRouter = (options: RouterOptions) => {
               principal,
               now,
               state.exclusions,
-              model
+              model,
+              request.model
             );
             const choices = eligible.filter(
               (r) => r.account !== previous?.account

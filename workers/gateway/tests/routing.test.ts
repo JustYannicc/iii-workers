@@ -1,4 +1,6 @@
-import { Deferred, Effect, Fiber } from "effect";
+import { randomUUID } from "node:crypto";
+
+import { Deferred, Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import type { Route } from "pool-routing";
 import { expect, it } from "vitest";
@@ -11,7 +13,8 @@ import {
 } from "../src/routing/policy.ts";
 import { fairQueue } from "../src/routing/queue.ts";
 import { replay } from "../src/routing/replay.ts";
-import { finish } from "../src/routing/reservations.ts";
+import { finish, reserve, recover } from "../src/routing/reservations.ts";
+import { RoutingError } from "../src/routing/router.ts";
 import type { Principal } from "../src/routing/router.ts";
 import type { Hold, State } from "../src/routing/store.ts";
 
@@ -297,4 +300,104 @@ it("folds debits by bucket, retains estimates on interruption and bounds invalid
     expect(rejected.cooldowns[0]?.retryAt).toBe(now + 60_000);
     expect(rejected.settled).toEqual([]);
   }
+});
+
+it("refuses an alias advertised only by an unauthorized route", () => {
+  const open = { ...route, aliases: [], account: "open" };
+  const routes = [restricted, open];
+  expect(authorized(routes, principal, now, [], model, "latest")).toEqual([]);
+  expect(authorized(routes, principal, now, [], model)).toEqual([open]);
+  expect(
+    authorized(
+      routes,
+      { ...principal, entitlements: [grant] },
+      now,
+      [],
+      model,
+      "latest"
+    )
+  ).toEqual(routes);
+});
+
+it("requires explicit metered dispatch and carries an interrupted charge into the next window", () => {
+  const limit = {
+    limit: 10,
+    remaining: 10,
+    periodMs: 1000,
+    observedAt: now,
+    resetAt: now + 100,
+    cadence: "fixed",
+    timeZone: "UTC",
+    shared: true,
+  } as const;
+  const paid: Route = {
+    ...route,
+    account: "a",
+    billing: "metered",
+    quotaScope: "pool",
+    windows: [
+      { ...limit, bucket: "requests", unit: "requests", kind: "rate" },
+      { ...limit, bucket: "budget", unit: "micros", kind: "spend" },
+    ],
+  };
+  const empty: State = {
+    generation: 1,
+    keyId: "key",
+    revision: 0,
+    exclusions: [],
+    active: [],
+    settled: [],
+    pins: [],
+    cooldowns: [],
+  };
+  const options = {
+    pool: "pool",
+    generation: 1,
+    check: Effect.void,
+    inventory: Effect.succeed([paid]),
+    key: Redacted.make(randomUUID()),
+    maxQueue: 1,
+    maxWaitMs: 10,
+    pinMs: 200,
+    maxAgeMs: 5000,
+  };
+  const request = {
+    ...model,
+    principal,
+    verify: Effect.succeed(principal),
+    estimate: { micros: 9, requests: 1 },
+  };
+  const optIn = { ...request, metered: true };
+  for (const denied of [
+    request,
+    { ...optIn, model: "latest" },
+    { ...optIn, provider: undefined },
+  ]) {
+    expect(reserve(options, empty, now, [paid], denied, 1)).toMatchObject({
+      reason: "model_unavailable",
+    });
+  }
+  expect(reserve(options, empty, now, [paid], optIn, 2)).toMatchObject({
+    reason: "model_unavailable",
+  });
+  const decision = reserve(options, empty, now, [paid], optIn, 1);
+  if (decision instanceof RoutingError) {
+    throw decision;
+  }
+  const restarted = recover(decision.state, now + 101, 2);
+  const after = (time: number) => ({
+    ...paid,
+    account: "b",
+    windows: paid.windows.map((w) => ({
+      ...w,
+      resetAt: time,
+      observedAt: time - 995,
+    })),
+  });
+  expect(
+    reserve(options, restarted, now + 106, [after(now + 1100)], optIn, 1)
+  ).toMatchObject({ reason: "capacity" });
+  expect(
+    reserve(options, restarted, now + 1106, [after(now + 2100)], optIn, 1)
+  ).toMatchObject({ ticket: { account: "b" } });
 });
