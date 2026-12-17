@@ -1,6 +1,10 @@
 import { Effect, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import {
+  initializeAdminAuditInTransaction,
+  recordAdminAudit,
+} from "events/admin";
+import {
   privateSql,
   PrivateSqlError,
   privateTransaction,
@@ -73,6 +77,7 @@ const prepare = (issuer: string) =>
     yield* sql`CREATE TABLE IF NOT EXISTS access_audit (
     sequence bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_ms bigint NOT NULL,
     actor text NOT NULL, action text NOT NULL, target text NOT NULL)`;
+    yield* initializeAdminAuditInTransaction;
     const empty: State = {
       groups: [],
       users: [],
@@ -197,6 +202,12 @@ export const store = (policy: Policy, fence: Fence) => {
           for (const { actor, action, target } of tx.audit) {
             writing = true;
             yield* sql`INSERT INTO access_audit (at_ms,actor,action,target) VALUES (${tx.now}::bigint,${actor},${action},${target})`;
+            if (action === "revoke") {
+              yield* recordAdminAudit({
+                operation: "key.revoke",
+                outcome: "applied",
+              });
+            }
           }
           yield* fence;
           return result;
