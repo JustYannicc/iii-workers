@@ -1,0 +1,173 @@
+// Disposable HTTPS device issuer for integration tests. Trust caFile only in the test process.
+import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { createServer } from "node:https";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { text } from "node:stream/consumers";
+
+import { Schema } from "effect";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import type { JWTPayload } from "jose";
+
+import { secret } from "./keys.ts";
+
+interface Grant {
+  userCode: string;
+  nonce: string;
+  claims?: JWTPayload;
+}
+export const issuer = async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "device-test-"));
+  const caFile = path.join(folder, "ca.pem");
+  const key = path.join(folder, "key.pem");
+  const config = path.join(folder, "openssl.cnf");
+  writeFileSync(
+    config,
+    "[req]\nprompt=no\ndistinguished_name=dn\nx509_extensions=v3\n[dn]\nCN=localhost\n[v3]\nsubjectAltName=IP:127.0.0.1\nbasicConstraints=critical,CA:TRUE\n"
+  );
+  execFileSync(
+    "openssl",
+    [
+      "req",
+      "-x509",
+      "-nodes",
+      "-newkey",
+      "ec",
+      "-pkeyopt",
+      "ec_paramgen_curve:prime256v1",
+      "-days",
+      "1",
+      "-keyout",
+      key,
+      "-out",
+      caFile,
+      "-config",
+      config,
+    ],
+    {
+      stdio: ["pipe", "ignore", "pipe"],
+    }
+  );
+  const pair = await generateKeyPair("ES256");
+  const jwk = await exportJWK(pair.publicKey);
+  const alternate = await generateKeyPair("ES256");
+  const grants = new Map<string, Grant>();
+  const clientId = "device-test";
+  const acr = "mfa";
+  const server = createServer({
+    key: readFileSync(key),
+    cert: readFileSync(caFile),
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (address === null || Schema.is(Schema.String)(address)) {
+    throw new Error("Missing test address");
+  }
+  const origin = `https://127.0.0.1:${address.port}`;
+  const issue = async (grant: Grant) => {
+    const now = Math.floor(Date.now() / 1000);
+    return await new SignJWT({
+      iss: origin,
+      aud: clientId,
+      exp: now + 300,
+      iat: now,
+      auth_time: now,
+      acr,
+      nonce: grant.nonce,
+      ...grant.claims,
+    })
+      .setProtectedHeader({ alg: "ES256", kid: "test" })
+      .sign(pair.privateKey);
+  };
+  let unavailable = false;
+  const respond = async (req: IncomingMessage, res: ServerResponse) => {
+    res.setHeader("content-type", "application/json");
+    if (req.url === "/other") {
+      res.end(
+        JSON.stringify({
+          keys: [
+            {
+              ...(await exportJWK(alternate.publicKey)),
+              kid: "test",
+              alg: "ES256",
+            },
+          ],
+        })
+      );
+      return;
+    }
+    if (req.url === "/keys") {
+      if (unavailable) {
+        res.writeHead(503);
+        res.end();
+        return;
+      }
+      res.end(
+        JSON.stringify({ keys: [{ ...jwk, kid: "test", alg: "ES256" }] })
+      );
+      return;
+    }
+    const fields = new URLSearchParams(await text(req));
+    if (req.url === "/device") {
+      const code = secret();
+      const userCode = secret().slice(0, 10).replaceAll("_", "-");
+      grants.set(code, { userCode, nonce: fields.get("nonce") ?? "" });
+      res.end(
+        JSON.stringify({
+          device_code: code,
+          user_code: userCode,
+          verification_uri: `${origin}/login`,
+          interval: 1,
+          expires_in: 300,
+        })
+      );
+      return;
+    }
+    const code = fields.get("device_code") ?? "";
+    const grant = grants.get(code);
+    if (!grant?.claims) {
+      res.writeHead(400);
+      res.end(JSON.stringify({ error: "authorization_pending" }));
+      return;
+    }
+    grants.delete(code);
+    res.end(JSON.stringify({ id_token: await issue(grant) }));
+  };
+  server.on("request", (req, res) => {
+    respond(req, res).catch(() => res.destroy());
+  });
+  return {
+    oidc: {
+      issuer: origin,
+      clientId,
+      acr,
+      deviceEndpoint: `${origin}/device`,
+      tokenEndpoint: `${origin}/token`,
+      jwksUri: `${origin}/keys`,
+      verificationOrigin: origin,
+    },
+    caFile,
+    setUnavailable: (value: boolean) => {
+      unavailable = value;
+    },
+    otherJwksUri: `${origin}/other`,
+    approve: (userCode: string, subject: string, claims: JWTPayload = {}) => {
+      const grant = [...grants.values()].find(
+        (entry) => entry.userCode === userCode
+      );
+      if (!grant) {
+        throw new Error("Missing grant");
+      }
+      grant.claims = { sub: subject, ...claims };
+    },
+    close: () => {
+      server.close();
+      server.closeAllConnections();
+      rmSync(folder, { recursive: true, force: true });
+    },
+  };
+};

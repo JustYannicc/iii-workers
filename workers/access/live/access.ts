@@ -1,0 +1,303 @@
+// Run with a running worktree scratch engine and a fresh loopback PostgreSQL database.
+import "iii-effect/private";
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+import { PgClient } from "@effect/sql-pg";
+import { Effect, Redacted, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import {
+  acquire,
+  createLeaseTable,
+  release,
+} from "iii-effect-adapters/generation";
+
+import { freePort } from "../../../scripts/engine-process.ts";
+import { accessClient } from "../src/client.ts";
+import { digest, secret } from "../src/keys.ts";
+import { enrollment } from "../src/queries.ts";
+import { issuer } from "../src/testing.ts";
+
+const port = Number(process.env.ACCESS_TEST_PORT);
+const password = process.env.ACCESS_TEST_PASSWORD;
+assert.ok(
+  password !== undefined &&
+    password.length > 0 &&
+    Number.isInteger(port) &&
+    port > 1024 &&
+    port !== 5432 &&
+    port <= 65_535
+);
+const databaseUrl = `postgresql://postgres:${encodeURIComponent(password)}@127.0.0.1:${port}/postgres`;
+const pg = PgClient.layer({ url: Redacted.make(databaseUrl) });
+const owner = randomUUID();
+const pool = randomUUID();
+const initialize = Effect.gen(function* initialize() {
+  const sql = yield* SqlClient.SqlClient;
+  assert.deepEqual(
+    yield* sql`SELECT tablename FROM pg_tables WHERE schemaname='public'`,
+    []
+  );
+  yield* createLeaseTable;
+  return yield* acquire(pool, owner, 180_000);
+});
+const token = await Effect.runPromise(initialize.pipe(Effect.provide(pg)));
+const folder = mkdtempSync(path.join(tmpdir(), "access-test-"));
+const idp = await issuer();
+const scim = secret();
+const apiPort = await freePort([]);
+const scimPort = await freePort([apiPort]);
+const file = path.join(folder, "config");
+const ownerFile = path.join(folder, "owner");
+const subject = randomUUID();
+writeFileSync(ownerFile, owner, { mode: 0o600 });
+writeFileSync(
+  file,
+  JSON.stringify({
+    databaseUrl,
+    scimDigest: digest(scim),
+    policy: {
+      ...idp.oidc,
+      teams: [{ group: "staff", team: "team" }],
+      admins: ["staff"],
+      toolsOnly: [],
+      entitlements: [],
+      maxConcurrent: 3,
+      staticPerMinute: 2,
+    },
+  }),
+  { mode: 0o600 }
+);
+const env = {
+  ACCESS_CONFIG_FILE: file,
+  POOL_OWNER_FILE: ownerFile,
+  POOL_NAME: pool,
+  ACCESS_PORT: String(apiPort),
+  ACCESS_SCIM_PORT: String(scimPort),
+  NODE_EXTRA_CA_CERTS: idp.caFile,
+  PATH: process.env.PATH,
+  HOME: process.env.HOME,
+};
+const launch = () =>
+  spawn(
+    process.execPath,
+    [
+      "--env-file=../../.env",
+      "--import",
+      "../../scripts/engine-check.ts",
+      "src/index.ts",
+    ],
+    { env, stdio: "pipe" }
+  );
+let child = launch();
+const logs: Buffer[] = [];
+const capture = () => {
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.on("data", (chunk: Buffer) => {
+      logs.push(chunk);
+    });
+  }
+};
+capture();
+const call = () =>
+  execFileSync("pnpm", ["call", "access::status"], {
+    cwd: "../..",
+    env: { PATH: process.env.PATH, HOME: process.env.HOME },
+    encoding: "utf-8",
+  });
+const request = async (
+  route: string,
+  body: Schema.JsonObject,
+  auth?: string,
+  method = "POST"
+) => {
+  const directory = route.startsWith("/scim/");
+  const response = await fetch(
+    `http://127.0.0.1:${directory ? scimPort : apiPort}${route}`,
+    {
+      method,
+      headers: {
+        "content-type": directory
+          ? "application/scim+json"
+          : "application/json",
+        authorization: `Bearer ${auth ?? scim}`,
+      },
+      body: JSON.stringify(body),
+    }
+  );
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const value: unknown = await response.json();
+  assert.ok(Schema.is(Schema.Record(Schema.String, Schema.Json))(value));
+  return { status: response.status, value };
+};
+const client = accessClient(apiPort);
+const ready = async (deadline = Date.now() + 15_000): Promise<void> => {
+  if (Date.now() >= deadline || child.exitCode !== null) {
+    throw new Error("Access did not start");
+  }
+  try {
+    const response = await fetch(`http://127.0.0.1:${apiPort}/internal/keys`);
+    assert.equal(response.status, 401);
+  } catch (error) {
+    if (!(error instanceof TypeError)) {
+      throw error;
+    }
+    await delay(100);
+    await ready(deadline);
+  }
+};
+const stop = async () => {
+  if (child.exitCode === null && child.signalCode === null) {
+    child.kill();
+    await once(child, "exit");
+  }
+};
+const field = (value: Schema.JsonObject | undefined, key: string) => {
+  assert.ok(Schema.is(Schema.Record(Schema.String, Schema.Json))(value));
+  const result = value[key];
+  assert.ok(Schema.is(Schema.String)(result));
+  return result;
+};
+try {
+  await ready();
+  const base = "/scim/v2";
+  const schema = "urn:ietf:params:scim:schemas:core:2.0:";
+  const user = {
+    schemas: [`${schema}User`],
+    userName: "one",
+    externalId: subject,
+    active: true,
+  };
+  const noAuth = await request(`${base}/Users`, user, secret());
+  assert.equal(noAuth.status, 401);
+  const created = await request(`${base}/Users`, user);
+  assert.equal(created.status, 201);
+  const id = field(created.value, "id");
+  const group = await request(`${base}/Groups`, {
+    schemas: [`${schema}Group`],
+    displayName: "Work",
+    externalId: "staff",
+    members: [{ value: id }],
+  });
+  assert.equal(group.status, 201);
+  const start = await request("/access/v1/device/start", {});
+  assert.equal(start.status, 200);
+  const deviceCode = field(start.value, "deviceCode");
+  idp.approve(field(start.value, "userCode"), subject);
+  assert.ok(Schema.is(Schema.Struct({ interval: Schema.Int }))(start.value));
+  await delay(start.value.interval * 1000);
+  const poll = async () =>
+    await request("/access/v1/device/poll", { deviceCode });
+  const attempts = await Promise.all([poll(), poll()]);
+  assert.deepEqual(
+    attempts.map((x) => x.status).toSorted((a, b) => a - b),
+    [200, 400]
+  );
+  const session = field(
+    attempts.find((x) => x.status === 200)?.value,
+    "session"
+  );
+  const verifiedSession = await client.verifySession(session);
+  assert.ok(verifiedSession.admin);
+  const issue = async (kind: string) => {
+    const response = await request("/access/v1/keys/issue", { kind }, session);
+    return field(response.value, "key");
+  };
+  const key = await issue("short");
+  const principal = await client.verify(key);
+  assert.equal(principal.team, "team");
+  assert.equal(principal.admin, false);
+  await assert.rejects(client.verifySession(key));
+  const wrongKey = await request(
+    "/internal/keys/revoke",
+    { credential: principal.credential },
+    key
+  );
+  assert.equal(wrongKey.status, 401);
+  const staticKey = await issue("static");
+  const checks = await Promise.allSettled(
+    Array.from({ length: 6 }, async () => await client.verify(staticKey))
+  );
+  assert.equal(
+    checks.filter((result) => result.status === "fulfilled").length,
+    2
+  );
+  await stop();
+  child = launch();
+  capture();
+  await ready();
+  const verified = await client.verify(key);
+  assert.equal(verified.caller, principal.caller);
+  assert.match(call(), /"ready":\s*true/u);
+  const revoked = await request(
+    "/internal/keys/revoke",
+    { credential: principal.credential },
+    session
+  );
+  assert.equal(revoked.status, 200);
+  await assert.rejects(client.verify(key));
+  const next = await issue("short");
+  const patch = async (Operations: Schema.JsonObject[]) =>
+    await request(
+      `${base}/Users/${id}`,
+      {
+        schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+        Operations,
+      },
+      scim,
+      "PATCH"
+    );
+  const deactivate = { op: "replace", path: "active", value: false };
+  const invalid = await patch([
+    deactivate,
+    { op: "add", path: "id", value: "other" },
+  ]);
+  assert.equal(invalid.status, 400);
+  const unchanged = await client.verify(next);
+  assert.equal(unchanged.team, "team");
+  const began = Date.now();
+  const updated = await patch([deactivate]);
+  assert.equal(updated.status, 200);
+  await assert.rejects(client.verify(next));
+  await assert.rejects(client.verifySession(session));
+  assert.ok(Date.now() - began < 60_000);
+  const check = Effect.gen(function* inspect() {
+    const sql = yield* SqlClient.SqlClient;
+    const counts = yield* enrollment({ from: 0, to: Date.now() + 1 });
+    assert.deepEqual(
+      counts.intervals.map((x) => x.enrolled),
+      [0, 1, 0]
+    );
+    const records = yield* sql`SELECT actor, action, target FROM access_audit`;
+    assert.ok(
+      records.some(
+        (row) => row.action === "revoke" && row.actor === principal.caller
+      )
+    );
+    const data = JSON.stringify([
+      records,
+      yield* sql`SELECT * FROM access_directory`,
+    ]);
+    for (const value of [session, key, next, staticKey, deviceCode, scim]) {
+      assert.ok(!data.includes(value) && !Buffer.concat(logs).includes(value));
+    }
+    yield* release(token);
+  });
+  await Effect.runPromise(check.pipe(Effect.provide(pg)));
+  const lost = await request("/access/v1/device/start", {});
+  assert.equal(lost.status, 503);
+  assert.match(call(), /"ready":\s*false/u);
+  console.log(
+    "Private login, concurrent limits, restart, revocation, enrollment, audit and lease loss passed."
+  );
+} finally {
+  await stop();
+  idp.close();
+  rmSync(folder, { recursive: true, force: true });
+}
