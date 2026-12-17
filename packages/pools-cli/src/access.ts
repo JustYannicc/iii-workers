@@ -172,13 +172,7 @@ const authorize = async (rt: Runtime, origin: string) => {
     throw malformed();
   }
   const uri = new URL(device.verificationUri);
-  if (
-    uri.protocol !== "https:" ||
-    uri.username ||
-    uri.password ||
-    uri.hash ||
-    uri.search
-  ) {
+  if (uri.protocol !== "https:" || uri.username || uri.password || uri.hash) {
     throw malformed();
   }
   rt.tell(
