@@ -17,6 +17,7 @@
   "dependencies": {
     "@types/ws": "8.18.2",
     "effect": "4.2.1",
+    "events": "workspace:*",
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
