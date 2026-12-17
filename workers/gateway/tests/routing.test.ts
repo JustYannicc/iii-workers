@@ -592,11 +592,15 @@ it("refuses any missing or misclassified metered ceiling including on inactive k
 });
 
 it("distinguishes confirmed denial from verifier outages on admission and policy writes", async () => {
+  let inventoryCalls = 0;
   const router = makeRouter({
     pool: "pool",
     generation: 1,
     check: Effect.void,
-    inventory: Effect.succeed([route]),
+    inventory: Effect.sync(() => {
+      inventoryCalls += 1;
+      return [route];
+    }),
     key: Redacted.make(randomUUID()),
     maxQueue: 1,
     maxWaitMs: 5000,
@@ -684,6 +688,7 @@ it("distinguishes confirmed denial from verifier outages on admission and policy
           revision: 0,
         });
         expect(yield* Effect.flip(change)).toEqual(expected);
+        expect(inventoryCalls).toBe(0);
       }
     }).pipe(Effect.provide(layer))
   );
