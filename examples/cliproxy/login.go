@@ -71,7 +71,7 @@ var authCode = regexp.MustCompile("^[A-Za-z0-9._~-]{1,1000}$")
 func (a *slot) start(ctx context.Context, session string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !a.supported() || !digest.MatchString(session) {
+	if a.meter != nil || !a.supported() || !digest.MatchString(session) {
 		return "", unavailable
 	}
 	version, _, err := a.read(ctx)

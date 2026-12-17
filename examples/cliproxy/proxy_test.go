@@ -49,11 +49,12 @@ func listener(t *testing.T) net.Listener {
 }
 
 type store struct {
-	mu     sync.Mutex
-	data   map[string]string
-	denied bool
-	failAt int
-	writes int
+	mu      sync.Mutex
+	data    map[string]string
+	denied  bool
+	service string
+	failAt  int
+	writes  int
 }
 
 func (s *store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -62,6 +63,14 @@ func (s *store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var in map[string]string
 	if json.NewDecoder(r.Body).Decode(&in) != nil || s.denied || r.Header.Get("Authorization") != "Bearer "+strings.Repeat("a", 64) {
 		w.WriteHeader(403)
+		return
+	}
+	if in["value"] == "key" && in["expected"] == "" {
+		if s.service == "" {
+			w.WriteHeader(403)
+			return
+		}
+		io.WriteString(w, s.service)
 		return
 	}
 	account := in["account"]
@@ -115,7 +124,7 @@ func (l *socksListener) handshake(c net.Conn) bool {
 		return false
 	}
 	switch string(buf[:n]) {
-	case "auth.openai.com", "chatgpt.com", "platform.claude.com", "api.anthropic.com":
+	case "auth.openai.com", "chatgpt.com", "platform.claude.com", "api.anthropic.com", "generativelanguage.googleapis.com":
 	default:
 		return false
 	}
@@ -136,7 +145,8 @@ type lab struct {
 	credential   atomic.Value
 }
 
-func setup(t *testing.T) *lab {
+func setup(t *testing.T) *lab { return setupWithHandler(t, nil) }
+func setupWithHandler(t *testing.T, handler http.Handler) *lab {
 	t.Helper()
 	s := &store{data: map[string]string{}}
 	local := listener(t)
@@ -152,7 +162,7 @@ func setup(t *testing.T) *lab {
 	if e != nil {
 		t.Fatal(e)
 	}
-	cert := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"chatgpt.com", "auth.openai.com", "platform.claude.com", "api.anthropic.com"}, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour)}
+	cert := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"chatgpt.com", "auth.openai.com", "platform.claude.com", "api.anthropic.com", "generativelanguage.googleapis.com"}, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour)}
 	der, e := x509.CreateCertificate(rand.Reader, cert, cert, sk.Public(), sk)
 	if e != nil {
 		t.Fatal(e)
@@ -173,7 +183,10 @@ func setup(t *testing.T) *lab {
 		t.Fatal(e)
 	}
 	f := &lab{pool: p, store: s, proxy: socks}
-	upstream := &http.Server{Handler: http.HandlerFunc(f.vendor)}
+	if handler == nil {
+		handler = http.HandlerFunc(f.vendor)
+	}
+	upstream := &http.Server{Handler: handler}
 	go upstream.Serve(tls.NewListener(socks, &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: sk}}}))
 	t.Cleanup(func() { upstream.Close() })
 	return f

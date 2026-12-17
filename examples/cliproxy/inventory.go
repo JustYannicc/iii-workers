@@ -26,14 +26,17 @@ type model struct {
 	Restriction json.RawMessage `json:"restriction"`
 }
 type account struct {
-	Account    string  `json:"account"`
-	Provider   string  `json:"provider"`
-	Models     []model `json:"models"`
-	Bucket     string  `json:"bucket"`
-	Shared     bool    `json:"shared"`
-	MaxStreams int     `json:"maxStreams"`
+	Service    bool            `json:"service,omitempty"`
+	Metered    json.RawMessage `json:"metered,omitempty"`
+	Account    string          `json:"account"`
+	Provider   string          `json:"provider"`
+	Models     []model         `json:"models"`
+	Bucket     string          `json:"bucket"`
+	Shared     bool            `json:"shared"`
+	MaxStreams int             `json:"maxStreams"`
 }
 type slot struct {
+	meter meteredProvider
 	account
 	mu        sync.Mutex
 	pending   *login
@@ -42,6 +45,7 @@ type slot struct {
 	reading   reading
 }
 type window struct {
+	TimeZone   string `json:"timeZone,omitempty"`
 	Cadence    string `json:"cadence"`
 	Bucket     string `json:"bucket"`
 	Unit       string `json:"unit"`
@@ -62,6 +66,7 @@ type reading struct {
 	Windows    []window `json:"windows"`
 }
 type route struct {
+	QuotaScope string `json:"quotaScope,omitempty"`
 	model
 	reading
 	Provider   string `json:"provider"`
@@ -79,6 +84,10 @@ func (a *slot) probe(ctx context.Context) reading {
 	version, c, err := a.current(ctx)
 	if err != nil {
 		a.reading = reading{Windows: []window{}}
+		return a.reading
+	}
+	if a.meter != nil {
+		a.reading = a.serviceReading(ctx, version, c)
 		return a.reading
 	}
 	if version == a.reading.version && time.Now().UnixMilli()-a.reading.ObservedAt < 45000 && a.reading.usable() {
@@ -241,7 +250,12 @@ func (p *pool) inventory(ctx context.Context) []route {
 		a := p.slots[got.Account]
 		r := got.reading
 		for _, m := range a.Models {
-			routes = append(routes, route{m, r, a.Provider, a.Account, "quota", a.MaxStreams})
+			row := route{model: m, reading: r, Provider: a.Provider, Account: a.Account, Billing: "quota", MaxStreams: a.MaxStreams}
+			if a.meter != nil {
+				row.QuotaScope = a.Bucket
+				row.Billing = "metered"
+			}
+			routes = append(routes, row)
 		}
 	}
 	slices.SortFunc(routes, func(a, b route) int { return cmp.Compare(a.Account, b.Account) })
@@ -249,7 +263,7 @@ func (p *pool) inventory(ctx context.Context) []route {
 	for i := range routes {
 		r := &routes[i]
 		a := p.slots[r.Account]
-		if !a.Shared || !r.Healthy {
+		if !a.Shared || !r.Healthy || a.meter != nil {
 			continue
 		}
 		r.Windows = slices.Clone(r.Windows)
@@ -278,7 +292,9 @@ func (p *pool) inventory(ctx context.Context) []route {
 	return routes
 }
 
-func (a *slot) supported() bool { return a.Provider == "codex" || a.Provider == "claude" }
+func (a *slot) supported() bool {
+	return a.meter != nil || a.Provider == "codex" || a.Provider == "claude"
+}
 
 type capability struct {
 	Provider string `json:"provider"`
@@ -294,6 +310,9 @@ func (p *pool) capabilities(ctx context.Context) []capability {
 			continue
 		}
 		c := capability{r.Provider, r.Account, "loopback", "connected"}
+		if p.slots[r.Account].meter != nil {
+			c.Method = "service"
+		}
 		switch {
 		case !p.slots[r.Account].supported():
 			c.Method = "unavailable"

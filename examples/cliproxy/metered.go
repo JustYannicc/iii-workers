@@ -1,0 +1,107 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"time"
+
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
+)
+
+// Registration is compile-time only. No registered executor means a metered
+// configuration fails to load, before the command accepts traffic.
+type meteredProvider interface {
+	Supports(model string) bool
+	SameProject(other meteredProvider) bool
+	Probe(ctx context.Context, key string, transport http.RoundTripper, bucket string, shared bool) ([]window, error)
+	Executor(key, account string) (auth.ProviderExecutor, *auth.Auth)
+	Validate(req *http.Request, key, model string, body []byte) bool
+}
+
+var meteredFactory func(provider, account string, raw json.RawMessage) (meteredProvider, error)
+
+func serviceFor(a account) (meteredProvider, error) {
+	if !a.Service && len(a.Metered) == 0 && a.Provider != "gemini-api" {
+		return nil, nil
+	}
+	if !a.Service || len(a.Metered) == 0 || !a.Shared || a.Provider != "gemini-api" || meteredFactory == nil {
+		return nil, unavailable
+	}
+	m, err := meteredFactory(a.Provider, a.Account, a.Metered)
+	if err != nil || m == nil {
+		return nil, unavailable
+	}
+	for _, entry := range a.Models {
+		if len(entry.Aliases) > 0 || !m.Supports(entry.Model) {
+			return nil, unavailable
+		}
+	}
+	return m, nil
+}
+
+// A grant is necessary but insufficient. The operator activates the exact
+// key and configuration. A change to either requires another enrollment.
+func (a *slot) activation(key string) string {
+	config, _ := json.Marshal(a.account)
+	h := sha256.New()
+	h.Write(config)
+	h.Write([]byte{0})
+	h.Write([]byte(key))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (a *slot) enroll(ctx context.Context, session string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.meter == nil || !digest.MatchString(session) {
+		return unavailable
+	}
+	raw, _, err := a.read(ctx)
+	if err != nil {
+		return unavailable
+	}
+	key, err := a.vault.request(ctx, a.Account, "", "key")
+	if err != nil || key == "" {
+		return unavailable
+	}
+	_, err = a.swap(ctx, raw, credential{Subject: a.activation(key)})
+	return err
+}
+
+func (a *slot) serviceKey(ctx context.Context) (string, credential, error) {
+	raw, c, err := a.read(ctx)
+	if err != nil || c.Subject == "" {
+		return "", credential{}, unavailable
+	}
+	key, err := a.vault.request(ctx, a.Account, "", "key")
+	if err != nil || key == "" || a.activation(key) != c.Subject {
+		return "", credential{}, unavailable
+	}
+	return raw, credential{Access: key}, nil
+}
+
+func (a *slot) serviceReading(ctx context.Context, version string, c credential) reading {
+	r := reading{version: version, Connected: true, Windows: []window{}}
+	windows, err := a.meter.Probe(ctx, c.Access, a.transport, a.Bucket, a.Shared)
+	if err != nil {
+		return r
+	}
+	now := time.Now().UnixMilli()
+	spend, rate := map[bool]bool{}, map[bool]bool{}
+	for _, w := range windows {
+		if w.ResetAt <= now || w.ObservedAt <= 0 || w.ObservedAt > now || w.Limit <= 0 || w.Remaining < 0 || w.Remaining > w.Limit || w.PeriodMs <= 0 {
+			return r
+		}
+		spend[w.Shared] = spend[w.Shared] || w.Kind == "spend" && w.Unit == "micros"
+		rate[w.Shared] = rate[w.Shared] || w.Kind == "rate" && (w.Unit == "requests" || w.Unit == "tokens")
+	}
+	if spend[true] && rate[true] && spend[false] && rate[false] {
+		r.Windows = windows
+		r.Healthy = true
+		r.ObservedAt = now
+	}
+	return r
+}

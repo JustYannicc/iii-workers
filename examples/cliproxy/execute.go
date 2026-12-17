@@ -34,15 +34,7 @@ type attempt struct {
 }
 
 func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
-	if !t.used.CompareAndSwap(false, true) || req.Header.Get("Authorization") != "Bearer "+t.credential.Access ||
-		req.Header.Get("X-Api-Key") != "" || req.Header.Get("Content-Encoding") != "" {
-		return nil, unavailable
-	}
-	if t.account.Provider == "codex" {
-		if !exact(req, "POST", "chatgpt.com/backend-api/codex/responses") || req.Header.Get("ChatGPT-Account-ID") != t.credential.Subject {
-			return nil, unavailable
-		}
-	} else if !exact(req, "POST", "api.anthropic.com/v1/messages") {
+	if !t.used.CompareAndSwap(false, true) || req.Header.Get("Content-Encoding") != "" {
 		return nil, unavailable
 	}
 	// Confirm the translated wire model as well as the caller's canonical ID.
@@ -51,11 +43,30 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	body, err := io.ReadAll(req.Body)
 	req.Body.Close()
-	var translated struct {
-		Model string `json:"model"`
-	}
-	if err != nil || json.Unmarshal(body, &translated) != nil || translated.Model != t.model {
+	if err != nil {
 		return nil, unavailable
+	}
+	if t.account.meter != nil {
+		if !t.account.meter.Validate(req, t.credential.Access, t.model, body) {
+			return nil, unavailable
+		}
+	} else {
+		if req.Header.Get("Authorization") != "Bearer "+t.credential.Access || req.Header.Get("X-Api-Key") != "" {
+			return nil, unavailable
+		}
+		if t.account.Provider == "codex" {
+			if !exact(req, "POST", "chatgpt.com/backend-api/codex/responses") || req.Header.Get("ChatGPT-Account-ID") != t.credential.Subject {
+				return nil, unavailable
+			}
+		} else if !exact(req, "POST", "api.anthropic.com/v1/messages") {
+			return nil, unavailable
+		}
+		var translated struct {
+			Model string `json:"model"`
+		}
+		if json.Unmarshal(body, &translated) != nil || translated.Model != t.model {
+			return nil, unavailable
+		}
 	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	res, err := t.account.transport.RoundTrip(req)
@@ -110,17 +121,26 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 	cfg := &config.Config{}
 	cfg.DisableImageGeneration = config.DisableImageGenerationAll
 	var provider auth.ProviderExecutor
-	metadata := map[string]any{"access_token": c.Access, "type": a.Provider}
-	if a.Provider == "codex" {
-		metadata["account_id"] = c.Subject
-		provider = executor.NewCodexExecutor(cfg)
+	var selected *auth.Auth
+	if a.meter != nil {
+		provider, selected = a.meter.Executor(c.Access, a.Account)
+		if provider == nil || selected == nil || selected.ID != a.Account || selected.ProxyURL != "" {
+			w.WriteHeader(503)
+			return
+		}
 	} else {
-		metadata["account_uuid"] = c.Subject
-		metadata["organization_uuid"] = c.Organization
-		provider = executor.NewClaudeExecutor(cfg)
+		metadata := map[string]any{"access_token": c.Access, "type": a.Provider}
+		if a.Provider == "codex" {
+			metadata["account_id"] = c.Subject
+			provider = executor.NewCodexExecutor(cfg)
+		} else {
+			metadata["account_uuid"] = c.Subject
+			metadata["organization_uuid"] = c.Organization
+			provider = executor.NewClaudeExecutor(cfg)
+		}
+		// Supply no refresh grant or configuration override to the executor.
+		selected = &auth.Auth{ID: a.Account, Provider: a.Provider, Metadata: metadata, Status: auth.StatusActive}
 	}
-	// Supply no refresh grant or configuration override to the executor.
-	selected := &auth.Auth{ID: a.Account, Provider: a.Provider, Metadata: metadata, Status: auth.StatusActive}
 	turn := &attempt{account: a, credential: c, model: model}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
