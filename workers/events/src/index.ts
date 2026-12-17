@@ -27,6 +27,7 @@ if (isMainThread) {
   const admin = adminMode(process.env) !== undefined;
   const worker = layer({
     telemetry: !admin,
+    redactLocalEvents: admin,
     connections: manifest.connections,
     description: "Makes the engine's wide events searchable by any field.",
     name: manifest.name,

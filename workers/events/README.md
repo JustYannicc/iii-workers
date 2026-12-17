@@ -50,6 +50,24 @@ Entry `events` in iii's configuration worker. Change it with `configuration::set
 
 `neverStore` applies to events stored from then on; events already stored keep what they had until they age out. The store's place is not a setting but the environment variable `EVENTS_DATA_DIR` (default `data/events` under the working directory, which under Compose is the project directory): the file `events.sqlite` and its two write-ahead companions.
 
+### Index only administrative changes
+
+Set `EVENTS_MODE=admin-only` for a separate, restricted index. In this mode both the live recorder and catch-up accept only signed administrative changes. The general recording, trace, session and search telemetry descriptions below apply to the default mode. The same five reads work in either mode.
+
+```sh
+iii call events::search where='[{"field":"operation","equals":"key.revoke"}]'
+```
+
+Each event has `action: "administration"`, an operation, an outcome (`applied`, `failed` or `uncertain`), a random delivery UUID and the database time `at` in Unix milliseconds. The operations are `key.revoke`, `model.enable`, `model.disable`, `account.enroll`, `account.sign_in` and `account.retire`. Keep actors, targets, private audit details and credentials in the authoritative store. Never include them in a search or an engine call.
+
+- Give Events a fresh, private `EVENTS_DATA_DIR` per instance. It uses `admin-events.sqlite`. Never share this file or its WAL between tasks. Set `EVENTS_ADMIN_KEY_FILE` on Events and its trusted publisher to the same local file containing 32 random bytes encoded as 64 lowercase hex digits, mode 0600 or 0400. Rotate it with the task. Setting `POOL_NAME` or the key path on Events requires explicit administrative mode. Invalid modes, missing directories in the environment and invalid keys fail startup.
+- Keep the worker port, database, key file and every process that can read it trusted. The permissions manifest documents intended access. Enforce access at the network and agent gates. The engine sees the canonical body and an HMAC in a log attribute. A reader can replay that pair, but cannot change its signed time or contents. The index deduplicates retained copies. It never uses the engine's trace, caller, service or other log fields to build a hit. The worker disables invocation telemetry and prints fixed failure notices in this mode. This does not filter the engine's own logs or other workers' telemetry.
+- Import `events/admin` in the trusted service. In a private PostgreSQL transaction use `initializeAdminAuditInTransaction` during startup, or use `initializeAdminAudit` outside a transaction. Provision `events_admin_outbox` in a trusted schema. Producers need only `INSERT(operation,outcome)` on this table. The publisher needs `SELECT`, `UPDATE` and `DELETE` and permission to check ownership. Use a private SQL connection with tracing disabled.
+- After authorization, run `recordAdminAudit({ operation, outcome })` in the same fenced transaction as the restricted audit and committed decision. A rollback removes both. For an external action, persist intent privately first and record the resolved or uncertain outcome with the private reconciliation decision. Never retry the action to fix a missing search result. These helpers expose no engine function.
+- Run `deliverAdminAudit(checkOwnership)` periodically outside any invocation or transaction. Supply a repeatable Effect that fails if the publisher has lost ownership. Each call claims up to one due row and returns the number acknowledged. A later exact match from `events::search` acknowledges delivery. Missing receipts back off for up to five minutes between attempts. Monitor `adminAuditStatus` for pending work and degradation (two attempts or a row older than one minute). Disabling recording, dropping a required field with `neverStore` or expiring a record before confirmation can leave a row pending indefinitely.
+
+Search is a disposable view. A restart can catch up from recent engine logs signed with the same key. After replacement with a fresh key and index, the publisher can recover pending deliveries from PostgreSQL. Already acknowledged entries are gone from search. Keep the restricted audit independently for the history you need.
+
 ## Functions
 
 | Function | Input | Returns | Fails with |

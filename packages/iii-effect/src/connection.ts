@@ -99,6 +99,8 @@ export interface WorkerOptions {
    * where a span or an event per activation would double what the engine keeps. Default `true`.
    */
   readonly telemetry?: boolean;
+  /** With telemetry off, print a fixed notice instead of failure and name-gate details. */
+  readonly redactLocalEvents?: boolean;
   /**
    * What the worker needs to be connected, its package.json `connections` (`{ needs: [...] }`),
    * served as `<worker>::connections` for the Connections overview. Checked at start.
@@ -198,14 +200,24 @@ const connection = (options: WorkerOptions) =>
  * calls go without the worker's name: one JSON line each through `write`, on stderr in `layer`.
  */
 export const untracedLogging = (
-  options: Pick<WorkerOptions, "name" | "version">,
+  options: Pick<WorkerOptions, "name" | "version" | "redactLocalEvents">,
   write: (line: string) => void
 ) =>
   Layer.mergeAll(
     initLoggerLayer({
       drain: ({ event }) => {
         if (event.level === "error" || event.action === NAME_GATE_ACTION) {
-          write(JSON.stringify(event));
+          write(
+            options.redactLocalEvents === true
+              ? JSON.stringify({
+                  service: options.name,
+                  notice:
+                    event.action === NAME_GATE_ACTION
+                      ? "name gate"
+                      : "invocation failed",
+                })
+              : JSON.stringify(event)
+          );
         }
       },
       env: { service: options.name, version: options.version },

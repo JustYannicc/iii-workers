@@ -52,7 +52,11 @@ const SPARE_BYTES = 64 * 1024 * 1024;
 
 /** Say something on the worker's output: the recorder leaves no wide events to say it on. */
 export const say = (message: string): void => {
-  console.error(`[events] ${message}`);
+  console.error(
+    process.env.EVENTS_MODE === "admin-only"
+      ? "[events] administrative recorder warning"
+      : `[events] ${message}`
+  );
 };
 
 const describe = (error: unknown) =>

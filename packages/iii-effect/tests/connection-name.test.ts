@@ -13,6 +13,7 @@ import { test } from "vitest";
 
 import {
   GateNotices,
+  NAME_GATE_ACTION,
   nameGate,
   nameGateEvents,
   reconnectsOf,
@@ -20,6 +21,7 @@ import {
 import type { NameGate, NameGateCode } from "../src/connection-name.ts";
 import { untracedLogging } from "../src/connection.ts";
 import { fromClient } from "../src/sdk-client.ts";
+import { asUnit } from "../src/wide-event.ts";
 import { fakeSdk } from "./fake-sdk.ts";
 
 const PROBE = "probe::who";
@@ -596,4 +598,33 @@ test("a worker without telemetry writes the gate's notice as one line", async ()
   assert.equal(lines.length, 1);
   assert.match(lines[0] ?? "", /"name_gate":"refused"/u);
   assert.match(lines[0] ?? "", /"level":"warn"/u);
+});
+
+test("a private worker can keep failed searches and gate details off stderr", async () => {
+  const lines: string[] = [];
+  const marker = "synthetic-filter-marker";
+  await Effect.runPromise(
+    Effect.gen(function* notices() {
+      yield* Effect.fail(marker).pipe(
+        asUnit("test::search", { where: marker }),
+        Effect.flip
+      );
+      yield* Effect.logWarning(marker).pipe(
+        asUnit(NAME_GATE_ACTION, { iii: { name_gate: marker } })
+      );
+    }).pipe(
+      Effect.provide(
+        untracedLogging(
+          { name: "private", version: "0.0.1", redactLocalEvents: true },
+          (line) => {
+            lines.push(line);
+          }
+        )
+      )
+    )
+  );
+  assert.deepEqual(lines, [
+    '{"service":"private","notice":"invocation failed"}',
+    '{"service":"private","notice":"name gate"}',
+  ]);
 });
