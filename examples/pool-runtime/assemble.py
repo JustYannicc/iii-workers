@@ -8,6 +8,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 
@@ -33,13 +34,61 @@ def copy(source, target, *, executable=False):
     target.chmod(0o555 if executable else 0o444)
 
 
-def stage(workers, tailscale, pool, tailscale_sha256, backend):
+def catalog_providers(path):
+    """Read only the public names to include in the Ledger stanza."""
+    def fields(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError("Repeated price source field")
+        return dict(pairs)
+
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ValueError("Expected a regular price source file")
+        raw = source.read(65537)
+    if len(raw) > 65536:
+        raise ValueError("Price source file is too large")
+    entries = json.loads(raw.decode("utf-8"), object_pairs_hook=fields)
+    if not isinstance(entries, list) or len(entries) > 64:
+        raise ValueError("Expected at most 64 price source mappings")
+    providers = set()
+    catalogs = set()
+    for item in entries:
+        if (not isinstance(item, dict) or set(item) != {"provider", "catalog"}
+                or any(not isinstance(value, str) or not re.fullmatch(
+                    r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", value) for value in item.values())):
+            raise ValueError("Invalid price source mapping")
+        providers.add(item["provider"])
+        catalogs.add(item["catalog"])
+    if len(providers) != len(entries) or providers & catalogs:
+        raise ValueError("Ambiguous price source mapping")
+    return json.dumps(entries, separators=(",", ":"), sort_keys=True)
+
+
+def compose_text(backend, ledger_catalog):
+    template = (HERE / "worker-compose.yaml").read_text().replace("__BACKEND__", backend)
+    start = "  ledger:\n"
+    line = "      LEDGER_PRICING: offline\n"
+    if template.count(start) != 1 or template.count(line) != 1 or "LEDGER_RATE_PROVIDERS" in template:
+        raise ValueError("Unexpected Ledger template")
+    block = template.split(start, 1)[1]
+    if line not in re.split(r"(?m)^  [^ ]", block, maxsplit=1)[0]:
+        raise ValueError("Expected offline pricing under Ledger")
+    if ledger_catalog is None:
+        return template
+    mappings = catalog_providers(ledger_catalog)
+    # Labels cannot include quotes, interpolation expressions or line breaks.
+    return template.replace(line, "      LEDGER_PRICING: online\n"
+                            f"      LEDGER_RATE_PROVIDERS: '{mappings}'\n")
+
+
+def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog=None):
     if (not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", backend)
             or backend in WORKERS or backend in {"cron", "secrets", "state", "tailscale", "configuration", "engine"}):
         raise ValueError("Expected a distinct secrets backend worker name")
     if workers.is_symlink():
         raise ValueError("Expected a worker directory")
     workers = workers.resolve(strict=True)
+    rendered = compose_text(backend, ledger_catalog)
     project = pool / "project"
     for name, keys in {**WORKERS, backend: ()}.items():
         build = workers / name / "build"
@@ -57,6 +106,8 @@ def stage(workers, tailscale, pool, tailscale_sha256, backend):
         entry = target / "dist/index.js"
         copy(build / "dist/index.js", entry)
         code = entry.read_bytes()
+        if name == "ledger" and ledger_catalog is not None:
+            keys = (*keys, b"LEDGER_RATE_PROVIDERS", b"https://models.dev/api.json")
         if any(key not in code for key in keys):
             raise ValueError(f"Missing private runtime settings in {name}")
         if name == "gateway":
@@ -69,7 +120,7 @@ def stage(workers, tailscale, pool, tailscale_sha256, backend):
     copy(HERE / "wait.py", project / "workers/access/wait.py")
     copy(HERE / "worker-compose.lock", project / "worker-compose.lock")
     compose = project / "worker-compose.yaml"
-    compose.write_text((HERE / compose.name).read_text().replace("__BACKEND__", backend))
+    compose.write_text(rendered)
     compose.chmod(0o444)
     launcher = pool / "gateway"
     launcher.write_text(
@@ -83,7 +134,7 @@ def stage(workers, tailscale, pool, tailscale_sha256, backend):
     launcher.chmod(0o555)
 
 
-def assemble(workers, tailscale, iii, output, tailscale_sha256, backend):
+def assemble(workers, tailscale, iii, output, tailscale_sha256, backend, *, ledger_catalog=None):
     releases = json.loads((HERE.parents[1] / "scripts/iii-release.json").read_bytes())
     arch = {"aarch64": "arm64", "x86_64": "x64"}.get(platform.machine(), platform.machine())
     system = platform.system().lower()
@@ -97,7 +148,7 @@ def assemble(workers, tailscale, iii, output, tailscale_sha256, backend):
         copy(iii, binary, executable=True)
         if hashlib.sha256(binary.read_bytes()).hexdigest() != digest:
             raise ValueError("Unexpected iii binary")
-        stage(workers, tailscale, pool, tailscale_sha256, backend)
+        stage(workers, tailscale, pool, tailscale_sha256, backend, ledger_catalog=ledger_catalog)
         copy(HERE / "Base.Dockerfile", context / "Base.Dockerfile")
         home = pool / "home"
         home.mkdir()
@@ -116,5 +167,8 @@ if __name__ == "__main__":
         parser.add_argument(argument, type=Path)
     parser.add_argument("--tailscale-sha256", required=True, help="Expected worker digest from the trusted build")
     parser.add_argument("--secrets-backend", required=True)
+    parser.add_argument("--ledger-catalog", type=Path, metavar="MAPPINGS.json",
+                        help="Enable Ledger price refresh. Supply [] for exact catalog names or a mapping list. Omit for offline retention.")
     args = parser.parse_args()
-    assemble(args.workers, args.tailscale, args.iii, args.output.absolute(), args.tailscale_sha256, args.secrets_backend)
+    assemble(args.workers, args.tailscale, args.iii, args.output.absolute(), args.tailscale_sha256, args.secrets_backend,
+             ledger_catalog=args.ledger_catalog)

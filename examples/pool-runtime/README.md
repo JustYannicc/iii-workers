@@ -36,6 +36,14 @@ Use a fresh output path outside the checkout. The assembler checks the iii binar
 
 The supervisor starts one gateway outside Compose. Its launcher requires team mode and `ws://127.0.0.1:39869`. Set `SecretsBackend` to the same worker name used to assemble the image. The launcher checks it against `POOL_SECRETS_BACKEND`. Compose starts cron, state, secrets, the selected backend, Tailscale, Events, Access, Watch and Ledger. The supervisor waits for the proxy socket and both vault workers to register before launching the gateway. Access waits up to two minutes for `/livez` before checking the task's lease. Keep liveness independent of Access. Readiness and admission must fail when Access is missing or stale. Test both delayed startup and replacement with disposable credentials before use.
 
+### Optional Ledger catalog refresh
+
+The default build runs retention offline. To build a separate price-refresh variant, add `--ledger-catalog MAPPINGS.json` to the assembly command. Supply `[]` for exact catalog provider names or a list such as `[{"provider":"hosted","catalog":"example"}]` for explicit aliases. Use only public labels. The labels appear in the image, the source file stays outside, and the builder accepts no URL or credential field. Mappings add aliases to a full catalog snapshot. They do not filter providers. Omit the option when rebuilding to restore the original offline package.
+
+Ledger checks for a recent snapshot on startup and every quarter hour. When due, it requests `https://models.dev/api.json`. Before using this option provide a separately restricted HTTPS route for the engine-side worker and insert permission on only the retrieved, hash and rates columns of the Ledger rates table for its maintenance role. The builder supplies neither. Leave inference host lists, the exit route and the executor filter unchanged. Without an approved catalog route, keep the offline package.
+
+A failed refresh leaves the preceding snapshot and reports unavailable. A valid snapshot can omit a model or provider. Its missing rates remain unknown. Changes to mappings take effect on a subsequent successful refresh. Going offline stops future downloads and leaves stored snapshots in use. Reverting the package does not reverse database grants.
+
 ### Restore the vault before startup
 
 The project pins secrets 0.2.6. Its worker backend setting applies only to new records. Version 0.2.4 can accept the setting while keeping values locally. A version 2 vault can contain both local and worker-held records. Never use the configured name, a file version or a successful lookup alone as evidence of storage location.

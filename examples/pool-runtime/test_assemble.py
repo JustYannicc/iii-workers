@@ -36,6 +36,60 @@ class Assembly(unittest.TestCase):
         for asset in ("page.js", "styles.css"):
             (ui / asset).write_text("asset")
 
+    def test_catalog_is_an_explicit_ledger_only_build_choice(self):
+        ledger = self.workers / "ledger/build/dist/index.js"
+        mapping = self.root / "sources.json"
+        mapping.write_text("[]")
+        with self.assertRaisesRegex(ValueError, "Missing private runtime settings in ledger"):
+            stage(self.workers, self.binary, self.root / "old", self.digest, "keeper", ledger_catalog=mapping)
+        ledger.write_bytes(ledger.read_bytes() + b" LEDGER_RATE_PROVIDERS https://models.dev/api.json")
+
+        def build(label, choice=None):
+            out = self.root / label
+            stage(self.workers, self.binary, out, self.digest, "keeper", ledger_catalog=choice)
+            return {str(f.relative_to(out)): f.read_bytes() for f in out.rglob("*") if f.is_file()}
+
+        name = "project/worker-compose.yaml"
+        default = build("default")
+        self.assertEqual(default[name], (HERE / "worker-compose.yaml").read_bytes().replace(b"__BACKEND__", b"keeper"))
+        for i, labels in enumerate(([], [{"provider": "hosted", "catalog": "example"}],
+                                    [{"provider": f"alias-{n}", "catalog": "example"} for n in range(64)])):
+            mapping.write_text(json.dumps(labels))
+            selected = build(f"selected-{i}", mapping)
+            self.assertEqual(selected.keys(), default.keys())
+            self.assertEqual([f for f in default if default[f] != selected[f]], [name])
+            expected = yaml.safe_load(default[name])
+            config = yaml.safe_load(selected[name])
+            env = config["containers"]["ledger"]["environment"]
+            self.assertEqual(env["LEDGER_PRICING"], "online")
+            self.assertEqual(json.loads(env.pop("LEDGER_RATE_PROVIDERS")), labels)
+            env["LEDGER_PRICING"] = "offline"
+            self.assertEqual(config, expected)
+        self.assertEqual(build("restored"), default)
+        self.assertEqual(compose_env({"LEDGER_PRICING": "online", "LEDGER_RATE_PROVIDERS": "[]"}), {})
+
+    def test_catalog_rejects_ambiguous_or_unsafe_input(self):
+        mapping = self.root / "sources.json"
+        example = {"provider": "hosted", "catalog": "example"}
+        bad = [None, {}, [1], [{}], [example, example], [dict(example, url="other")],
+               [example, {"provider": "example", "catalog": "third"}],
+               [dict(example, provider="example")],
+               [dict(example, provider=f"alias-{n}") for n in range(65)]]
+        for item in ["", ".", "a" * 129, "a\nb", "a'b", "α", 42, "a:b", "${HOME}", "a\\b", None]:
+            bad.append([dict(example, provider=item)])
+            bad.append([dict(example, catalog=item)])
+        for text in [*(json.dumps(x) for x in bad), "not-json", " " * 65537 + "[]",
+                     '[{"provider":"one","provider":"other","catalog":"example"}]']:
+            mapping.write_text(text)
+            with self.assertRaises(ValueError):
+                stage(self.workers, self.binary, self.pool, self.digest, "keeper", ledger_catalog=mapping)
+            self.assertFalse(self.pool.exists())
+        mapping.unlink()
+        mapping.symlink_to(HERE / "worker-compose.yaml")
+        with self.assertRaises(OSError):
+            stage(self.workers, self.binary, self.pool, self.digest, "keeper", ledger_catalog=mapping)
+        self.assertFalse(self.pool.exists())
+
     def test_only_runtime_files_and_one_gateway(self):
         stage(self.workers, self.binary, self.pool, self.digest, "keeper")
         project = self.pool / "project"
