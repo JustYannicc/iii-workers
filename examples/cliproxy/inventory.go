@@ -26,6 +26,7 @@ type model struct {
 	Restriction json.RawMessage `json:"restriction"`
 }
 type account struct {
+	Inactive   bool            `json:"inactive,omitempty"`
 	Service    bool            `json:"service,omitempty"`
 	Metered    json.RawMessage `json:"metered,omitempty"`
 	Account    string          `json:"account"`
@@ -66,6 +67,7 @@ type reading struct {
 	Windows    []window `json:"windows"`
 }
 type route struct {
+	Inactive   bool   `json:"inactive"`
 	QuotaScope string `json:"quotaScope,omitempty"`
 	model
 	reading
@@ -78,7 +80,7 @@ type route struct {
 func (a *slot) probe(ctx context.Context) reading {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !a.supported() {
+	if a.Inactive || !a.supported() {
 		return reading{Windows: []window{}}
 	}
 	version, c, err := a.current(ctx)
@@ -240,7 +242,7 @@ func (a *slot) windows(data []byte, now int64) []window {
 
 // Accounts sharing a grant must present one identical conservative snapshot.
 func (p *pool) inventory(ctx context.Context) []route {
-	var routes []route
+	routes := make([]route, 0, len(p.slots))
 	results := make(chan route, len(p.slots))
 	for _, a := range p.slots {
 		go func() { results <- route{reading: a.probe(ctx), Account: a.Account} }()
@@ -251,14 +253,7 @@ func (p *pool) inventory(ctx context.Context) []route {
 		a := p.slots[got.Account]
 		r := got.reading
 		for _, m := range a.Models {
-			row := route{model: m, reading: r, Provider: a.Provider, Account: a.Account, Billing: "quota", MaxStreams: a.MaxStreams}
-			if a.meter != nil {
-				// The configured ceilings survive loss of the credential. The
-				// router uses the same boundaries even on disconnected slots.
-				row.Windows = a.meter.Windows(a.Bucket, snapshot)
-				row.QuotaScope = a.Bucket
-				row.Billing = "metered"
-			}
+			row := a.project(m, r, snapshot)
 			routes = append(routes, row)
 		}
 	}
@@ -318,6 +313,9 @@ func (p *pool) capabilities(ctx context.Context) []capability {
 			c.Method = "service"
 		}
 		switch {
+		case r.Inactive:
+			c.Method = "unavailable"
+			c.Status = "inactive"
 		case !p.slots[r.Account].supported():
 			c.Method = "unavailable"
 			c.Status = "unsupported"
@@ -331,4 +329,31 @@ func (p *pool) capabilities(ctx context.Context) []capability {
 		caps = append(caps, c)
 	}
 	return caps
+}
+
+func (a *slot) project(m model, r reading, at time.Time) route {
+	row := route{model: m, reading: r, Inactive: a.Inactive, Provider: a.Provider, Account: a.Account, Billing: "quota", MaxStreams: a.MaxStreams}
+	if a.meter != nil {
+		row.Windows = a.meter.Windows(a.Bucket, at)
+		row.QuotaScope = a.Bucket
+		row.Billing = "metered"
+	}
+	return row
+}
+
+// Recovery needs the configured ceilings even when no key is available.
+// Take one time for the entire inventory so all slots agree across resets.
+func (p *pool) accounting() []route {
+	at := time.Now()
+	rows := []route{}
+	for _, a := range p.slots {
+		if a.meter == nil {
+			continue
+		}
+		for _, m := range a.Models {
+			rows = append(rows, a.project(m, reading{}, at))
+		}
+	}
+	slices.SortFunc(rows, func(a, b route) int { return cmp.Compare(a.Account, b.Account) })
+	return rows
 }

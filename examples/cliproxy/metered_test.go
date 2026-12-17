@@ -12,6 +12,8 @@ import (
 
 type testMeter struct{}
 
+func (testMeter) ValidKey(key string) bool { return key != "" && key != "invalid" }
+
 func (testMeter) Supports(model string) bool                                  { return model == "example" }
 func (testMeter) SameProject(other meteredProvider) bool                      { return true }
 func (testMeter) Executor(string, string) (auth.ProviderExecutor, *auth.Auth) { return nil, nil }

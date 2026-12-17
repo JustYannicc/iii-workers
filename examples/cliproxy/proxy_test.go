@@ -49,12 +49,13 @@ func listener(t *testing.T) net.Listener {
 }
 
 type store struct {
-	mu      sync.Mutex
-	data    map[string]string
-	denied  bool
-	service string
-	failAt  int
-	writes  int
+	mu       sync.Mutex
+	data     map[string]string
+	denied   bool
+	service  string
+	keyReads int
+	failAt   int
+	writes   int
 }
 
 func (s *store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -66,6 +67,7 @@ func (s *store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in["value"] == "key" && in["expected"] == "" {
+		s.keyReads++
 		if s.service == "" {
 			w.WriteHeader(403)
 			return

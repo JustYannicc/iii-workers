@@ -55,7 +55,7 @@ func configure(data []byte, key string, v *vault, transport http.RoundTripper) (
 	p := &pool{key: key, slots: map[string]*slot{}}
 	buckets := map[string]bool{}
 	for _, a := range accounts {
-		if !slug.MatchString(a.Account) || !slug.MatchString(a.Bucket) || p.slots[a.Account] != nil ||
+		if a.Inactive && !a.Service || !slug.MatchString(a.Account) || !slug.MatchString(a.Bucket) || p.slots[a.Account] != nil ||
 			a.Provider != "codex" && a.Provider != "claude" && a.Provider != "google-ultra" && a.Provider != "meta" && a.Provider != "xai" && a.Provider != "gemini-api" || a.MaxStreams <= 0 || len(a.Models) == 0 {
 			return nil, unavailable
 		}
@@ -109,6 +109,20 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
+	switch r.URL.Path {
+	case "/slots", "/vault-ready":
+		if r.URL.Path == "/vault-ready" && !p.vaultReady(r.Context()) {
+			w.WriteHeader(503)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(p.descriptors())
+		return
+	case "/accounting":
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(p.accounting())
+		return
+	}
 	if r.URL.Path == "/capabilities" {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(p.capabilities(r.Context()))
@@ -120,7 +134,7 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := p.slots[r.Header.Get("X-Pool-Account")]
-	if a == nil || !a.supported() {
+	if a == nil || a.Inactive || !a.supported() {
 		w.WriteHeader(403)
 		return
 	}
