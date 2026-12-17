@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -14,9 +14,11 @@ import { Effect, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   acquire,
+  check as checkLease,
   createLeaseTable,
   release,
 } from "iii-effect-adapters/generation";
+import { privateSql, PrivateSqlError } from "iii-effect-adapters/private-sql";
 
 import { freePort } from "../../../scripts/engine-process.ts";
 import {
@@ -27,9 +29,11 @@ import {
   AccessVerificationError,
 } from "../src/client.ts";
 import type { AccessPath } from "../src/client.ts";
-import { digest, secret } from "../src/keys.ts";
+import { digest, manage, secret } from "../src/keys.ts";
 import { enrollment } from "../src/queries.ts";
+import { store } from "../src/store.ts";
 import { issuer } from "../src/testing.ts";
+import { SettingsSchema } from "../src/trust.ts";
 import { toolsClaims } from "./tools.ts";
 
 const port = Number(process.env.ACCESS_TEST_PORT);
@@ -55,7 +59,9 @@ const initialize = Effect.gen(function* initialize() {
   yield* createLeaseTable;
   return yield* acquire(pool, owner, 180_000);
 });
-const token = await Effect.runPromise(initialize.pipe(Effect.provide(pg)));
+const token = await Effect.runPromise(
+  initialize.pipe(Effect.provide(pg), privateSql)
+);
 const folder = mkdtempSync(path.join(tmpdir(), "access-test-"));
 const idp = await issuer();
 const scim = secret();
@@ -264,9 +270,7 @@ try {
     );
     assert.deepEqual(yield* snapshot, before);
   });
-  await Effect.runPromise(
-    readOnly.pipe(Effect.provide(pg), Effect.withTracerEnabled(false))
-  );
+  await Effect.runPromise(readOnly.pipe(Effect.provide(pg), privateSql));
   const verifiedSession = await client.verifySession(session);
   assert.ok(verifiedSession.admin);
   assert.deepEqual(verifiedSession.entitlements, [grant]);
@@ -305,7 +309,7 @@ try {
     toolsClaims(file, token, apiPort, batch, expired).pipe(
       Effect.scoped,
       Effect.provide(pg),
-      Effect.withTracerEnabled(false)
+      privateSql
     )
   );
   const removed = await issue("tools");
@@ -331,6 +335,73 @@ try {
   const verified = await client.verify(key);
   assert.equal(verified.caller, principal.caller);
   assert.match(call(), /"ready":\s*true/u);
+  // A malformed directory must fail closed without exposing stored fields via
+  // the HTTP response, the readiness call or the worker's diagnostics.
+  const marker = randomUUID();
+  const replaceDocument = async (document: string) =>
+    await Effect.gen(function* replace() {
+      const sql = yield* SqlClient.SqlClient;
+      const [row] = yield* sql<{
+        document: string;
+      }>`SELECT document FROM access_directory WHERE singleton`;
+      assert.ok(row);
+      yield* sql`UPDATE access_directory SET document=${document} WHERE singleton`;
+      return row.document;
+    }).pipe(Effect.provide(pg), privateSql, Effect.runPromise);
+  const original = await replaceDocument(
+    JSON.stringify({ unrecognized: marker })
+  );
+  try {
+    const denied = await request("/internal/verify", {}, key);
+    assert.equal(denied.status, 503);
+    assert.ok(!JSON.stringify(denied.value).includes(marker));
+    const status = call();
+    assert.match(status, /"ready":\s*false/u);
+    assert.ok(!status.includes(marker));
+  } finally {
+    await replaceDocument(original);
+  }
+  const recovered = await client.verify(key);
+  assert.equal(recovered.caller, principal.caller);
+  const config: unknown = JSON.parse(readFileSync(file, "utf-8"));
+  assert.ok(Schema.is(SettingsSchema)(config));
+  const { policy } = config;
+  // Inject a loss of certainty after the directory write. The caller cannot
+  // assume rollback, even when this test transaction was actually rolled back.
+  const uncertainty = (auditOnly: boolean) =>
+    Effect.gen(function* uncertainWrite() {
+      let passes = 0;
+      const fence = Effect.gen(function* guard() {
+        yield* checkLease(token);
+        passes += 1;
+        if (passes === 2) {
+          return yield* Effect.fail(
+            new PrivateSqlError({ reason: "unknown", outcome: "uncertain" })
+          );
+        }
+      });
+      const failure = yield* Effect.flip(
+        store(policy, fence).transact((tx) => {
+          if (auditOnly) {
+            manage(tx, session);
+          } else {
+            tx.state.revision += 1;
+          }
+        })
+      );
+      return { passes, failure };
+    });
+  const outcomes = await Effect.runPromise(
+    Effect.all([uncertainty(false), uncertainty(true)]).pipe(
+      Effect.provide(pg),
+      privateSql
+    )
+  );
+  for (const { passes, failure } of outcomes) {
+    assert.equal(failure.status, 500);
+    assert.equal(failure.code, "outcome_unknown");
+    assert.equal(passes, 2);
+  }
   const revoked = await request(
     "/internal/keys/revoke",
     { credential: principal.credential },
@@ -390,12 +461,13 @@ try {
       batch,
       expired,
       removed,
+      marker,
     ]) {
       assert.ok(!data.includes(value) && !Buffer.concat(logs).includes(value));
     }
     yield* release(token);
   });
-  await Effect.runPromise(check.pipe(Effect.provide(pg)));
+  await Effect.runPromise(check.pipe(Effect.provide(pg), privateSql));
   await assert.rejects(
     client.verify(next),
     (failure: Error) =>

@@ -5,6 +5,7 @@ import { PgClient } from "@effect/sql-pg";
 import { Effect, Layer, Redacted, Schema } from "effect";
 import { EvlogLogger, implement, layer, runMain, serve } from "iii-effect";
 import { lookup } from "iii-effect-adapters/generation";
+import { privateSql } from "iii-effect-adapters/private-sql";
 
 import manifest from "../package.json" with { type: "json" };
 import { status } from "./contracts.ts";
@@ -72,7 +73,7 @@ const startup = Effect.gen(function* start() {
     return readiness(Effect.succeed(false)).pipe(Layer.provide(worker));
   }
   const { settings, owner, pool } = config;
-  const database = PgClient.layer({
+  const driver = PgClient.layer({
     url: Redacted.make(settings.databaseUrl),
     connectTimeout: "5 seconds",
     startupParameters: {
@@ -80,9 +81,10 @@ const startup = Effect.gen(function* start() {
       idle_in_transaction_session_timeout: "10000",
     },
   });
+  const database = Layer.effectContext(privateSql(Layer.build(driver)));
   const services = Layer.unwrap(
     Effect.gen(function* bound() {
-      const token = yield* lookup(pool, owner);
+      const token = yield* privateSql(lookup(pool, owner));
       const { ready } = yield* listeners(
         token,
         settings,

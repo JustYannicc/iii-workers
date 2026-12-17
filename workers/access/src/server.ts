@@ -223,6 +223,10 @@ const dispatch = async (
     const body = {
       schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
       status: String(status),
+      detail:
+        code === "outcome_unknown"
+          ? "Check the directory before repeating the change."
+          : undefined,
       scimType: status === 400 || status === 409 ? code : undefined,
     };
     answer(res, directory, {

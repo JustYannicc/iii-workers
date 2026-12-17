@@ -1,5 +1,10 @@
 import { Effect, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
+import {
+  privateSql,
+  PrivateSqlError,
+  privateTransaction,
+} from "iii-effect-adapters/private-sql";
 
 import { DeniedError } from "./error.ts";
 import { counts, digest } from "./keys.ts";
@@ -121,7 +126,7 @@ export const store = (policy: Policy, fence: Fence) => {
     return true;
   }).pipe(
     gate.withPermits(1),
-    Effect.withTracerEnabled(false),
+    privateSql,
     Effect.timeout("750 millis"),
     Effect.catchCause(() => Effect.succeed(false))
   );
@@ -130,7 +135,8 @@ export const store = (policy: Policy, fence: Fence) => {
   const run = <A>(body: (tx: Transaction) => A, initialize: boolean) =>
     Effect.gen(function* transaction() {
       const sql = yield* SqlClient.SqlClient;
-      return yield* sql.withTransaction(
+      let writing = initialize;
+      return yield* privateTransaction(
         Effect.gen(function* locked() {
           yield* fence;
           if (initialize) {
@@ -153,7 +159,10 @@ export const store = (policy: Policy, fence: Fence) => {
           }
           const state: State = yield* Schema.decodeUnknownEffect(
             Schema.fromJsonString(stored)
-          )(row.document);
+          )(row.document).pipe(
+            // A schema failure can contain the entire directory.
+            Effect.mapError(() => new DeniedError(503, "unavailable"))
+          );
           const tx: Transaction = { policy, state, now: clock.now, audit: [] };
           if (row.fingerprint !== fingerprint) {
             if (row.fingerprint !== "") {
@@ -179,27 +188,38 @@ export const store = (policy: Policy, fence: Fence) => {
           });
           const document = JSON.stringify(state);
           if (document !== row.document || row.fingerprint !== fingerprint) {
+            writing = true;
             yield* sql`UPDATE access_directory SET document=${document}, fingerprint=${fingerprint} WHERE singleton`;
           }
           if (initialize || revision !== state.revision) {
             yield* recordCounts(tx);
           }
           for (const { actor, action, target } of tx.audit) {
+            writing = true;
             yield* sql`INSERT INTO access_audit (at_ms,actor,action,target) VALUES (${tx.now}::bigint,${actor},${action},${target})`;
           }
           yield* fence;
           return result;
         })
+      ).pipe(
+        Effect.timeout("8 seconds"),
+        Effect.mapError((failure) => {
+          if (failure instanceof DeniedError) {
+            return failure;
+          }
+          if (
+            writing &&
+            !(
+              failure instanceof PrivateSqlError &&
+              failure.outcome === "rolled_back"
+            )
+          ) {
+            return new DeniedError(500, "outcome_unknown");
+          }
+          return new DeniedError(503, "unavailable");
+        })
       );
-    }).pipe(
-      Effect.withTracerEnabled(false),
-      Effect.timeout("8 seconds"),
-      Effect.mapError((failure) =>
-        failure instanceof DeniedError
-          ? failure
-          : new DeniedError(503, "unavailable")
-      )
-    );
+    });
   return {
     ready,
     initialize: run(() => true, true),
