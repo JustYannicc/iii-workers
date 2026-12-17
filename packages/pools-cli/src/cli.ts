@@ -1,0 +1,197 @@
+import { mkdirSync, rmdirSync } from "node:fs";
+import paths from "node:path";
+import { parseArgs } from "node:util";
+
+import {
+  NoticeError,
+  current,
+  signIn,
+  logout,
+  issue,
+  doctor,
+  originOf,
+} from "./access.ts";
+import type { Runtime } from "./access.ts";
+import { configure, directory } from "./clients.ts";
+import type { Client, Layout } from "./clients.ts";
+
+const help = [
+  "pools login --url <https-origin> [--client codex|claude|t3]",
+  "pools configure <codex|claude|t3>",
+  "pools undo <codex|claude|t3> [--url <https-origin>]",
+  "pools key --url <https-origin> [--static]  (credential pipe only)",
+  "pools rotate [--static]  (static replacement requires a pipe)",
+  "pools doctor  (one small inference request per provider)",
+  "pools logout  (revoke session and all its keys)",
+].join("\n");
+
+export interface Terminal extends Runtime, Layout {
+  readonly tty: boolean;
+  readonly writeKey: (key: string) => void;
+}
+
+const usage = (): never => {
+  throw new NoticeError(help);
+};
+const clientOf = (name?: string): Client => {
+  if (name === "codex" || name === "claude" || name === "t3") {
+    return name;
+  }
+  return usage();
+};
+
+const argumentsOf = (args: string[]) => {
+  try {
+    return parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        url: { type: "string" },
+        client: { type: "string" },
+        static: { type: "boolean" },
+        help: { type: "boolean", short: "h" },
+      },
+      tokens: true,
+    });
+  } catch {
+    return usage();
+  }
+};
+
+const exclusive = async (rt: Terminal, task: () => Promise<void>) => {
+  const folder = paths.join(rt.home, ".config", "pools");
+  directory(folder);
+  const lock = paths.join(folder, "session.lock");
+  try {
+    mkdirSync(lock, { mode: 0o700 });
+  } catch {
+    throw new NoticeError(
+      "Another session change may be running. Check ~/.config/pools/session.lock."
+    );
+  }
+  try {
+    await task();
+  } finally {
+    rmdirSync(lock);
+  }
+};
+
+const validateArgs = ({
+  values,
+  positionals,
+  tokens,
+}: ReturnType<typeof argumentsOf>) => {
+  const [command, target] = positionals;
+  if (
+    positionals.length > 2 ||
+    (target !== undefined && command !== "configure" && command !== "undo")
+  ) {
+    usage();
+  }
+  const names = tokens.flatMap((token) =>
+    token.kind === "option" ? [token.name] : []
+  );
+  if (new Set(names).size !== names.length) {
+    usage();
+  }
+  if (values.client !== undefined && command !== "login") {
+    usage();
+  }
+  if (
+    values.url !== undefined &&
+    command !== "login" &&
+    command !== "key" &&
+    command !== "undo"
+  ) {
+    usage();
+  }
+  if (values.static === true && command !== "key" && command !== "rotate") {
+    usage();
+  }
+};
+const keyCommand = async (
+  rt: Terminal,
+  command: "key" | "rotate",
+  values: ReturnType<typeof argumentsOf>["values"]
+) => {
+  const output = command === "key" || values.static === true;
+  if (output && rt.tty) {
+    throw new NoticeError(
+      "Pipe the credential directly to a client. Files and terminals are refused."
+    );
+  }
+  const identity = await current(rt);
+  if (command === "key" && originOf(values.url) !== identity.origin) {
+    throw new NoticeError(
+      "The configured gateway differs from the current login."
+    );
+  }
+  const key = await issue(
+    rt,
+    identity,
+    values.static === true ? "static" : "short",
+    command === "rotate"
+  );
+  if (output) {
+    rt.writeKey(key);
+  } else {
+    rt.tell("Short keys rotated. Restart clients to refresh cached keys.");
+  }
+};
+export const run = async (rt: Terminal, args: string[]) => {
+  const { values, positionals, tokens } = argumentsOf(args);
+  const [command, target] = positionals;
+  if (values.help === true || args.length === 0) {
+    rt.tell(help);
+    return;
+  }
+  validateArgs({ values, positionals, tokens });
+  if (command === undefined) {
+    return usage();
+  }
+  switch (command) {
+    case "login": {
+      const origin = originOf(values.url);
+      const client =
+        values.client === undefined ? undefined : clientOf(values.client);
+      await exclusive(rt, async () => {
+        await signIn(rt, origin);
+        rt.tell("Signed in. Session saved in the OS keychain.");
+        if (client) {
+          rt.tell(configure(rt, client, origin, false));
+        }
+      });
+      return;
+    }
+    case "logout": {
+      await exclusive(rt, async () => {
+        await logout(rt);
+      });
+      rt.tell("Session and keys revoked.");
+      return;
+    }
+    case "configure":
+    case "undo": {
+      const client = clientOf(target);
+      const stored =
+        values.url === undefined
+          ? await current(rt, command === "undo")
+          : undefined;
+      const origin = stored?.origin ?? originOf(values.url);
+      rt.tell(configure(rt, client, origin, command === "undo"));
+      return;
+    }
+    case "key":
+    case "rotate": {
+      await keyCommand(rt, command, values);
+      return;
+    }
+    case "doctor": {
+      await doctor(rt, await current(rt));
+      return;
+    }
+    default: {
+      usage();
+    }
+  }
+};
