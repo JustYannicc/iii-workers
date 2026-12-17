@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
 import { Deferred, Effect, Fiber, Layer, Redacted } from "effect";
@@ -78,6 +79,117 @@ it("keeps only explicit provider exclusions across refresh and rejects ambiguous
   ).toBeUndefined();
   expect(authorized(refresh, principal, now, [model], model)).toEqual([]);
   expect(authorized(refresh, principal, now, [model], other)).toEqual([other]);
+});
+
+it("keeps an entitled model visible while quarantine blocks a warm account and retries", () => {
+  const first: Route = {
+    ...route,
+    windows: [
+      {
+        bucket: "shared",
+        kind: "quota",
+        unit: "requests",
+        shared: true,
+        limit: 10,
+        remaining: 10,
+        observedAt: now,
+        periodMs: 1000,
+        resetAt: now + 1000,
+      },
+    ],
+  };
+  const neighbor = { ...first, account: "second" };
+  const options = {
+    pool: "pool",
+    generation: 1,
+    check: Effect.void,
+    inventory: Effect.succeed([first, neighbor]),
+    key: Redacted.make(randomUUID()),
+    maxQueue: 1,
+    maxWaitMs: 10,
+    pinMs: 200,
+    maxAgeMs: 5000,
+  };
+  const empty: State = {
+    generation: 1,
+    keyId: "key",
+    revision: 0,
+    exclusions: [],
+    active: [],
+    settled: [],
+    pins: [],
+    cooldowns: [],
+  };
+  const request = {
+    principal,
+    verify: Effect.succeed(principal),
+    sessionId: "session",
+    model: "latest",
+    estimate: { requests: 1 },
+  };
+  const initial = reserve(options, empty, now, [first], request, 1);
+  assert.ok(!(initial instanceof RoutingError));
+  const [hold] = initial.state.active;
+  assert.ok(hold && hold.pin !== null);
+  const warm = finish(
+    initial.state,
+    now,
+    hold,
+    { kind: "completed" },
+    options.pinMs
+  );
+  for (const blocked of [
+    { ...first, healthy: false },
+    { ...first, connected: false },
+  ]) {
+    const routes = [blocked];
+    assert.deepEqual(catalog(routes, principal, now, []), [
+      { ...model, enabled: true },
+    ]);
+    for (const name of [model.model, "latest"]) {
+      const target = resolve(routes, name);
+      assert.deepEqual(target, model);
+      const eligible = authorized(routes, principal, now, [], target, name);
+      assert.deepEqual(eligible, [blocked]);
+      const denied = reserve(
+        options,
+        warm,
+        now,
+        eligible,
+        { ...request, model: name },
+        1
+      );
+      assert.ok(denied instanceof RoutingError);
+      assert.equal(denied.reason, "capacity");
+      assert.equal(denied.retryAfterSeconds, 1);
+    }
+    const choices = authorized(
+      [blocked, neighbor],
+      principal,
+      now,
+      [],
+      model,
+      request.model
+    );
+    const next = reserve(options, warm, now, choices, request, 1);
+    assert.ok(!(next instanceof RoutingError));
+    assert.equal(next.ticket.account, neighbor.account);
+    assert.equal(next.ticket.model, model.model);
+    const [attempt] = next.state.active;
+    assert.ok(attempt);
+    const rejected = finish(
+      next.state,
+      now,
+      attempt,
+      { kind: "rejected", retryAfterSeconds: 1 },
+      options.pinMs
+    );
+    const retry = reserve(options, rejected, now, [blocked], request, 2);
+    assert.ok(retry instanceof RoutingError);
+    assert.equal(retry.reason, "capacity");
+    assert.deepEqual(rejected.active, []);
+    assert.deepEqual(rejected.settled, warm.settled);
+  }
 });
 
 it("requires the entire unexpired restricted scope on both discovery and dispatch", () => {
