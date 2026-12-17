@@ -3,6 +3,7 @@ module github.com/router-for-me/CLIProxyAPI/v8/cmd/iii-pool
 go 1.26.10
 
 require (
+	github.com/gin-contrib/sse v0.1.0
 	github.com/router-for-me/CLIProxyAPI/v8 v8.1.29
 	github.com/sirupsen/logrus v1.9.3
 	golang.org/x/net v0.62.0
@@ -19,7 +20,6 @@ require (
 	github.com/cloudwego/iasm v0.2.0 // indirect
 	github.com/dlclark/regexp2/v2 v2.5.1 // indirect
 	github.com/gabriel-vasile/mimetype v1.4.3 // indirect
-	github.com/gin-contrib/sse v0.1.0 // indirect
 	github.com/gin-gonic/gin v1.10.1 // indirect
 	github.com/go-playground/locales v0.14.1 // indirect
 	github.com/go-playground/universal-translator v0.18.1 // indirect

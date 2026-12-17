@@ -195,6 +195,10 @@ func (f *lab) vendor(w http.ResponseWriter, r *http.Request) {
 	case "/backend-api/codex/responses", "/v1/messages":
 		f.hits.Add(1)
 		f.credential.Store(r.Header.Get("Authorization"))
+		if f.response.Load() == -2 {
+			streamFixture(w, r.URL.Path)
+			return
+		}
 		if f.response.Load() == -1 {
 			w.Header().Set("Content-Type", "text/event-stream")
 			fmt.Fprint(w, "data: "+`{"type":"response.failed","response":{"error":{"type":"usage_limit_reached","message":"usage limit reached","resets_in_seconds":60}}}`+"\n\n")
