@@ -99,8 +99,22 @@ const program = Effect.gen(function* checkBridge() {
     current = false;
     assert.equal(await ask(), "denied");
   });
-  yield* call(set, { consumers: [], name, value: "empty" });
   current = true;
+  const old = yield* Effect.promise(async () => await ask());
+  const retire = (verified: boolean) =>
+    serveVault({
+      accounts: [account],
+      inactiveAccounts: [account],
+      key,
+      socket: `${dir}/inactive`,
+      check: Effect.void,
+      matchesSlots: async () => verified && (await ask()) === old,
+    });
+  assert.equal(yield* Effect.isFailure(retire(false)), true);
+  assert.ok((yield* Effect.promise(async () => await ask())) === old);
+  yield* retire(true);
+  assert.equal(yield* Effect.promise(async () => await ask()), "empty");
+  yield* call(set, { consumers: [], name, value: "empty" });
   assert.equal(yield* Effect.promise(async () => await ask()), "denied");
 }).pipe(
   Effect.ensuring(call(remove, { name }).pipe(Effect.orDie)),
@@ -116,7 +130,9 @@ const program = Effect.gen(function* checkBridge() {
 );
 try {
   await Effect.runPromise(program);
-  console.log("Grant, rotation race, lease loss and revocation passed.");
+  console.log(
+    "Grant, rotation race, lease loss, retirement and revocation passed."
+  );
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
