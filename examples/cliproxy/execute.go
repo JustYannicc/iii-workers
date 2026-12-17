@@ -49,7 +49,11 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, unavailable
 	}
+	original := req
 	if t.account.meter != nil {
+		// Keep the service key off the request owned by the stock executor and
+		// its usage instrumentation. Only the wire copy receives the header.
+		req = original.Clone(original.Context())
 		if !t.account.meter.Validate(req, t.credential.Access, t.model, body) || !paidDestination(req, t.model, t.credential.Access) {
 			return nil, unavailable
 		}
@@ -73,6 +77,9 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	res, err := t.account.transport.RoundTrip(req)
+	if res != nil && req != original {
+		res.Request = original
+	}
 	if err == nil && res.StatusCode == 429 {
 		value := res.Header.Get("Retry-After")
 		wait, e := strconv.ParseInt(value, 10, 32)
@@ -127,7 +134,7 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 	var selected *auth.Auth
 	if a.meter != nil {
 		provider, selected = a.meter.Executor(c.Access, a.Account)
-		if provider == nil || selected == nil || selected.ID != a.Account || selected.ProxyURL != "" {
+		if provider == nil || selected == nil || selected.ID != a.Account || selected.ProxyURL != "" || selected.Attributes != nil || selected.Metadata != nil {
 			w.WriteHeader(503)
 			return
 		}
