@@ -1,14 +1,16 @@
 ---
 name: events
 description: >-
-  Finds wide events on the engine by any field (an order number, an account, a link, a failure) and gives each event's trace id, for going from something known to what happened.
+  Finds recorded wide events by field or time to investigate a failure or check the outcome of an administrative change.
 ---
 
 # events
 
-Every function call on an engine whose workers use `iii-effect` leaves one wide event: everything that call learned, with its outcome and its trace id. The engine keeps only the newest of them for an hour and can list them by trace, time and severity, so the question "what happened to order 1042" has no answer there. This worker stores every wide event as it arrives and answers that question: `events::search` finds events by what is known about them, and each one carries the trace id that `engine::traces::tree` turns into the whole call chain.
+By default, every function call on an engine whose workers use `iii-effect` leaves one wide event: everything that call learned, with its outcome and its trace id. The engine keeps only the newest of them for an hour and can list them by trace, time and severity, so the question "what happened to order 1042" has no answer there. This worker stores every wide event as it arrives and answers that question: `events::search` finds events by what is known about them, and each one carries the trace id that `engine::traces::tree` turns into the whole call chain.
 
 Events are kept in a file the worker owns, for the days and up to the size its settings say. A search looks newest first and stops at a time budget; an answer that stopped early says so and how to continue.
+
+In admin-only mode the index contains only signed administrative changes. Search by operation, outcome or time. There are no caller details, traces or sessions. Keep identities and private details out of search terms. The general search guidance below applies to the default mode.
 
 ## When to Use
 
@@ -21,6 +23,7 @@ Events are kept in a file the worker owns, for the days and up to the size its s
 
 ## Boundaries
 
+- Administrative search can lose acknowledged entries when the index is replaced. An absent event or an uncertain outcome never establishes whether to repeat an action. Consult the authoritative private audit.
 - Only wide events are stored: records marked `evlog.wide_event` with a JSON object as their body. Ordinary log lines stay in `engine::logs::list`, spans in `engine::traces::*`.
 - It finds and counts events; it does not chart them, average a number, or sort by anything but time.
 - An empty answer with `hints` means the question was probably wrong (a field no event has, a value in another case): read the hints before concluding nothing happened.
