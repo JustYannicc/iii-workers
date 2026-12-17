@@ -29,6 +29,7 @@ No settings in the console. The operator supplies startup policy and private fil
 | `POOL_DATABASE_URL_FILE` | Worker | Owner-only file containing a PostgreSQL URL. Remote hosts require `sslmode=verify-full`. Other URL options are refused. |
 | `POOL_NAME`, `POOL_OWNER_FILE` | Worker | Lease scope and protected file containing this task's unique owner ID. |
 | `LEDGER_INTERVAL_DAYS` | Worker | Retain interval summaries for 30 to 366 days, default 181 to cover two 90-day periods. |
+| `LEDGER_RATE_PROVIDERS` | Worker | Optional JSON array of provider mappings such as `[{"provider":"hosted","catalog":"example"}]`. A mapping only copies exact model IDs into the next snapshot. It cannot replace an existing catalog provider. |
 | `LEDGER_ZONE` | Report service | IANA business calendar, default UTC. Keep the calendar fixed for the dataset. |
 | `LEDGER_BREAKDOWN` | Report service | Only `enabled` permits independently certified team and model groups. Default pooled only. |
 

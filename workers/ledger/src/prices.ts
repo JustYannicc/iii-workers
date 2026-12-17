@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { Schema } from "effect";
 
-import type { Turn } from "./contracts.ts";
+import { Turn } from "./contracts.ts";
 
 const Rate = Schema.Finite.check(
   Schema.isBetween({ minimum: 0, maximum: 1_000_000 })
@@ -51,14 +51,35 @@ const parseCost = Schema.decodeUnknownSync(ModelCost, {
 });
 const parseFeed = Schema.decodeUnknownSync(Schema.fromJsonString(Catalog));
 
+const parseSources = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({
+        provider: Turn.fields.provider,
+        catalog: Turn.fields.provider,
+      })
+    ).check(Schema.isMaxLength(64))
+  ),
+  { onExcessProperty: "error" }
+);
+
 /** models.dev quotes USD per million tokens. Reject an incompatible version as a unit. */
-export const snapshot = (body: string) => {
+export const snapshot = (body: string, sources = "[]") => {
   const feed = parseFeed(body);
-  const rates: Record<string, Cost> = {};
+  const mappings = parseSources(sources);
+  const aliases = new Set<string>();
+  for (const { provider } of mappings) {
+    if (aliases.has(provider) || Object.hasOwn(feed, provider)) {
+      throw new Error("Ambiguous price source");
+    }
+    aliases.add(provider);
+  }
+  const rates: Record<string, Cost & { catalog?: string }> = {};
   for (const [provider, entry] of Object.entries(feed)) {
     if (entry.id !== provider) {
       throw new Error("Inconsistent price provider");
     }
+    const mapped = mappings.filter((mapping) => mapping.catalog === provider);
     for (const [model, description] of Object.entries(entry.models)) {
       if (description.id !== model) {
         throw new Error("Inconsistent price model");
@@ -75,6 +96,12 @@ export const snapshot = (body: string) => {
         previous = tier.size;
       }
       rates[JSON.stringify([provider, model])] = cost;
+      for (const mapping of mapped) {
+        rates[JSON.stringify([mapping.provider, model])] = {
+          ...cost,
+          catalog: provider,
+        };
+      }
     }
   }
   if (Object.keys(rates).length === 0) {
