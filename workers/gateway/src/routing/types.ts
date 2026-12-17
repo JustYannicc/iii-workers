@@ -44,7 +44,17 @@ export type Outcome =
       readonly actual?: Readonly<Record<string, number>> | undefined;
     };
 export type Hook = Effect.Effect<void, unknown, SqlClient.SqlClient>;
+export interface Slot {
+  readonly provider: string;
+  readonly account: string;
+}
 export interface RouterOptions {
+  /** Read committed grant exclusions in the admission transaction after locking the pool. */
+  readonly grantExclusions?: Effect.Effect<
+    readonly Slot[],
+    unknown,
+    SqlClient.SqlClient
+  >;
   readonly pool: string;
   readonly generation: number;
   /** Check the task's original generation using the current SQL transaction. */
