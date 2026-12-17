@@ -10,7 +10,7 @@ import type {
   SleepRecord,
   WorkoutRecord,
 } from "health/contracts";
-import { CallFailed, call, memoryState, waitFor } from "iii-effect";
+import { CallFailed, call, eventText, memoryState, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
 import { test } from "vitest";
@@ -81,6 +81,34 @@ const ImportSummary = Schema.Struct({
 /** An import the store holds as failed. */
 const StoredFailed = Schema.Struct({ status: Schema.Literal("failed") });
 
+// The runtime stamps both the event and the session. Either clock can
+// contain a sample value such as 0.96 by chance.
+const importEventText = (event: WideEvent) => {
+  if (!Schema.is(Schema.JsonObject)(event.session)) {
+    return eventText([event]);
+  }
+  const { opened: _opened, ...session } = event.session;
+  return eventText([{ ...event, session }]);
+};
+
+test("the import privacy check distinguishes runtime timestamps from sample values", () => {
+  const timestamp = "2026-12-17T19:32:40.960Z";
+  const event: WideEvent = {
+    timestamp,
+    level: "info",
+    service: "test",
+    environment: "test",
+    session: { opened: timestamp },
+  };
+  assert.ok(!importEventText(event).includes("0.96"));
+  for (const field of [
+    { import: { value: 0.96 } },
+    { session: { opened: timestamp, value: "0.96" } },
+  ]) {
+    assert.ok(importEventText({ ...event, ...field }).includes("0.96"));
+  }
+});
+
 const assertImportEvent = async (
   events: readonly WideEvent[],
   sent: number,
@@ -98,9 +126,7 @@ const assertImportEvent = async (
   assert.equal(summary.ignored_elements, ignored.elements);
   assert.equal(summary.ignored_names, ignored.names);
   for (const event of events) {
-    // evlog's own timing goes: an invocation over 10 s reads like "10.96s", which holds "0.96".
-    const { duration: _timing, ...said } = event;
-    const text = JSON.stringify(said);
+    const text = importEventText(event);
     for (const secret of [
       WATCH_NAME,
       PHONE_NAME,
