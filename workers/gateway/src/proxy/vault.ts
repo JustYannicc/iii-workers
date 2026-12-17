@@ -10,6 +10,7 @@ import { Effect, Redacted, Schedule, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
+import { payloadsOffTraces } from "iii-effect/private";
 
 const replace = defineFunction({
   description: "Replace an existing vault record only if it still matches.",
@@ -96,7 +97,7 @@ const respond = (options: Options, token: Buffer, request: IncomingMessage) =>
       // Neither a request nor an admin can supply a reference.
       if (
         options.serviceAccounts?.includes(account) !== true ||
-        process.env.III_DISABLE_TRACE_PAYLOADS !== "1"
+        !payloadsOffTraces()
       ) {
         return yield* Effect.fail(denied());
       }
