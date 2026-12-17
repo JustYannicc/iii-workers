@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import type { IncomingMessage, Server } from "node:http";
 import pathsNode from "node:path";
 
-import { Effect, Redacted, Schema } from "effect";
+import { Effect, Redacted, Schedule, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
@@ -25,6 +25,8 @@ const replace = defineFunction({
 interface Options {
   readonly accounts: readonly string[];
   readonly serviceAccounts?: readonly string[];
+  readonly inactiveAccounts?: readonly string[];
+  readonly matchesSlots?: (signal: AbortSignal) => Promise<boolean>;
   readonly key: string;
   readonly socket: string;
   readonly check: Effect.Effect<void, unknown>;
@@ -83,6 +85,12 @@ const respond = (options: Options, token: Buffer, request: IncomingMessage) =>
     }
     const name = `pool.${account}`;
     yield* options.check;
+    if (
+      options.inactiveAccounts?.includes(account) === true &&
+      (value !== "" || expected !== "")
+    ) {
+      return yield* Effect.fail(denied());
+    }
     if (value === "key" && expected === "") {
       // Only the preconfigured service slot can resolve its separate grant.
       // Neither a request nor an admin can supply a reference.
@@ -115,6 +123,60 @@ const respond = (options: Options, token: Buffer, request: IncomingMessage) =>
     return "swapped";
   });
 
+// Retiring a service slot invalidates only its encrypted activation, never
+// the granted key. Verify the inventory before touching any record. A lost
+// reply is recoverable by checking for the literal empty marker at restart.
+const retire = (options: Options) =>
+  Effect.gen(function* retireSlots() {
+    const inactive = options.inactiveAccounts ?? [];
+    if (inactive.length === 0) {
+      return;
+    }
+    const matches = options.matchesSlots;
+    if (
+      matches === undefined ||
+      new Set(inactive).size !== inactive.length ||
+      inactive.some(
+        (account) =>
+          !options.accounts.includes(account) ||
+          options.serviceAccounts?.includes(account) === true
+      )
+    ) {
+      return yield* Effect.fail(denied());
+    }
+    const verified = yield* Effect.tryPromise({ try: matches, catch: denied });
+    if (!verified) {
+      return yield* Effect.fail(denied());
+    }
+    const records: { expected: string; name: string }[] = [];
+    for (const account of inactive) {
+      yield* options.check;
+      const name = `pool.${account}`;
+      const secret = yield* resolveSecret(`secret://${name}`).pipe(
+        Effect.retry({ times: 3, schedule: Schedule.spaced("250 millis") })
+      );
+      const expected = Redacted.value(secret);
+      if (expected !== "empty" && !isEnvelope(expected)) {
+        return yield* Effect.fail(denied());
+      }
+      records.push({ expected, name });
+    }
+    for (const { name, expected } of records) {
+      if (expected !== "empty") {
+        yield* options.check;
+        const { swapped } = yield* call(replace, {
+          name,
+          expected,
+          value: "empty",
+        });
+        if (!swapped) {
+          return yield* Effect.fail(denied());
+        }
+        yield* options.check;
+      }
+    }
+  });
+
 export const serveVault = (options: Options) =>
   Effect.gen(function* openVault() {
     if (
@@ -127,6 +189,7 @@ export const serveVault = (options: Options) =>
     ) {
       return yield* Effect.fail(denied());
     }
+    yield* retire(options);
     const token = Buffer.from(`Bearer ${options.key}`);
     const run = Effect.runForkWith(yield* Effect.context<IIIWorker>());
     yield* Effect.acquireRelease(
