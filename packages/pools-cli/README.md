@@ -41,3 +41,28 @@ A server error or a lost response can leave a credential change unconfirmed. Sto
 Use `pools sign-in <account>` with a configured account name from the gateway. This needs a fresh device session with administrative access. The gateway checks the session at both ends of the flow. PKCE and the provider credential exchange stay on the server.
 
 The command opens the system browser on macOS or Linux with Python 3 and PyGObject. It reserves both loopback addresses for the provider's registered localhost port before opening the browser. Codex uses 1455 and Claude uses 54545. Close competing sign-ins first. Complete the login within five minutes and check the terminal for confirmation. If the callback expires before submission, start again. Never copy the redirect address into a command or a support request.
+
+## Optional MCP counters
+
+Use `pools tools preview` to see which connector and action labels can be counted. Signing in installs no hooks. To opt in, create a private `~/.config/pools/tools.json` with the exact gateway origin and map each local alias. For example, the following maps a server named `tickets` in Codex.
+
+```json
+{
+  "enabled": true,
+  "origin": "https://models.example.com",
+  "bindings": [
+    { "client": "codex", "alias": "tickets", "domain": "mcp.atlassian.com" }
+  ]
+}
+```
+
+Use Node 26.15 or newer for the hook. Add a regular user command hook matching `^mcp__` for completed calls. Use an absolute executable path and a trusted Node installation. Keep hook logging off.
+
+| Client      | Command                   | Events                             |
+| ----------- | ------------------------- | ---------------------------------- |
+| Codex       | `pools-tools-hook codex`  | PostToolUse                        |
+| Claude Code | `pools-tools-hook claude` | PostToolUse and PostToolUseFailure |
+
+The launcher gives a separate counter process read access to its bundle and the Pools configuration directory, write access to the counts directory and no network permission. It ignores errors and stops the process after two seconds. Client events can contain full inputs and results. Only weekly aggregate counts go into local storage. Short-lived clients can miss asynchronous hooks. Missing observations and unavailable failure signals limit coverage.
+
+Run `pools tools upload` explicitly to send totals using a separate tools grant. Uploads drain local counts before sending. A failed upload may lose counts. Remove the hooks and mapping to stop recording. Removing the local counts directory erases unsent totals.

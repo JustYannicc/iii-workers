@@ -586,6 +586,9 @@ importers:
         specifier: 3.3.1
         version: 3.3.1
     devDependencies:
+      '@iii-workers/pools-tools':
+        specifier: workspace:*
+        version: link:../pools-tools
       esbuild:
         specifier: ^0.27.0
         version: 0.27.7

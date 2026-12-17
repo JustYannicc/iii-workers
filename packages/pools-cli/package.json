@@ -4,17 +4,21 @@
   "description": "Sign in to a private model gateway and configure coding clients.",
   "license": "Apache-2.0",
   "bin": {
-    "pools": "dist/pools.js"
+    "pools": "dist/pools.js",
+    "pools-tools-hook": "dist/hook.js"
   },
   "files": [
-    "dist/pools.js"
+    "dist/pools.js",
+    "dist/hook.js",
+    "dist/counter.mjs",
+    "dist/effect-LICENSE"
   ],
   "type": "module",
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --format=esm --external:effect --external:jsonc-parser --platform=node --target=node24 --external:@napi-rs/keyring --outfile=dist/pools.js",
+    "build": "node build.ts",
     "prepack": "pnpm build",
     "test": "vitest run --config ../../vitest.config.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
@@ -25,6 +29,7 @@
     "jsonc-parser": "3.3.1"
   },
   "devDependencies": {
+    "@iii-workers/pools-tools": "workspace:*",
     "esbuild": "^0.27.0"
   },
   "engines": {
