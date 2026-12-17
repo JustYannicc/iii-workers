@@ -5,6 +5,7 @@ import { TestClock } from "effect/testing";
 import type { Route } from "pool-routing";
 import { expect, it } from "vitest";
 
+import { binding, compatibleBudget, expires } from "../src/routing/budgets.ts";
 import {
   authorized,
   catalog,
@@ -244,7 +245,7 @@ it("folds debits by bucket, retains estimates on interruption and bounds invalid
       {
         bucket: "b",
         metered: false,
-        projectLimit: null,
+        meter: null,
         amount: 20,
         resetAt: now + 5000,
         unit: "tokens",
@@ -283,7 +284,7 @@ it("folds debits by bucket, retains estimates on interruption and bounds invalid
       bucket: "b",
       unit: "tokens",
       metered: false,
-      projectLimit: null,
+      meter: null,
       provider: model.provider,
       observedAt: now - 100,
       resetAt: now + 5000,
@@ -390,26 +391,64 @@ it("requires explicit metered dispatch and carries an interrupted charge into th
   expect(reserve(options, empty, now, [paid], optIn, 2)).toMatchObject({
     reason: "model_unavailable",
   });
-  const decision = reserve(options, empty, now, [paid], optIn, 1);
+  const slot: Route = {
+    ...paid,
+    windows: [
+      ...paid.windows,
+      {
+        ...limit,
+        bucket: "slot:budget",
+        unit: "micros",
+        kind: "spend",
+        shared: false,
+      },
+    ],
+  };
+  const decision = reserve(options, empty, now, [slot], optIn, 1);
   if (decision instanceof RoutingError) {
     throw decision;
   }
+  const retained = {
+    ...slot,
+    healthy: false,
+    connected: false,
+    model: "hidden",
+    restriction: scope,
+  };
   const smaller = { ...optIn, estimate: { micros: 1, requests: 1 } };
   const renamed = { ...paid, quotaScope: "renamed", account: "replacement" };
+  expect(
+    compatibleBudget(decision.state, [retained, paid], model.provider, now)
+  ).toBe(true);
+  expect(
+    compatibleBudget(
+      decision.state,
+      [{ ...slot, account: "changed" }],
+      model.provider,
+      now
+    )
+  ).toBe(false);
+  expect(compatibleBudget(decision.state, [renamed], model.provider, now)).toBe(
+    false
+  );
+  expect(compatibleBudget(decision.state, [renamed], "unrelated", now)).toBe(
+    true
+  );
+  expect(
+    compatibleBudget(decision.state, [retained, renamed], model.provider, now)
+  ).toBe(true);
   for (const windows of [
     paid.windows.map((w) => ({ ...w, bucket: `new-${w.bucket}` })),
     paid.windows.map((w) => ({ ...w, limit: 20, remaining: 20 })),
   ]) {
     expect(
-      reserve(
-        options,
+      compatibleBudget(
         decision.state,
-        now,
         [{ ...renamed, windows }],
-        smaller,
-        1
+        model.provider,
+        now
       )
-    ).toMatchObject({ reason: "capacity" });
+    ).toBe(false);
   }
   expect(
     reserve(options, decision.state, now, [renamed], smaller, 1)
@@ -427,10 +466,75 @@ it("requires explicit metered dispatch and carries an interrupted charge into th
       observedAt: time - 995,
     })),
   });
+  const rolled = {
+    ...retained,
+    windows: retained.windows.map((w) => ({ ...w, resetAt: now + 1100 })),
+  };
+  expect(
+    compatibleBudget(restarted, [after(now + 1100)], model.provider, now + 106)
+  ).toBe(false);
+  expect(
+    compatibleBudget(
+      restarted,
+      [rolled, after(now + 1100)],
+      model.provider,
+      now + 106
+    )
+  ).toBe(true);
+  expect(
+    compatibleBudget(restarted, [after(now + 2100)], model.provider, now + 1100)
+  ).toBe(true);
   expect(
     reserve(options, restarted, now + 106, [after(now + 1100)], optIn, 1)
   ).toMatchObject({ reason: "capacity" });
   expect(
     reserve(options, restarted, now + 1106, [after(now + 2100)], optIn, 1)
   ).toMatchObject({ ticket: { account: "b" } });
+});
+
+it("expires uncertain spend at the next calendar boundary even across shorter days and months", () => {
+  for (const [cadence, timeZone, start, end] of [
+    [
+      "calendar_day",
+      "America/Los_Angeles",
+      "2026-03-08T08:00:00Z",
+      "2026-03-09T07:00:00Z",
+    ],
+    [
+      "calendar_day",
+      "America/Los_Angeles",
+      "2026-11-01T07:00:00Z",
+      "2026-11-02T08:00:00Z",
+    ],
+    ["calendar_month", "UTC", "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z"],
+  ] as const) {
+    const resetAt = Date.parse(start);
+    const meter = binding("a", {
+      bucket: "b",
+      kind: "spend",
+      unit: "micros",
+      shared: true,
+      limit: 10,
+      remaining: 10,
+      observedAt: resetAt - 1,
+      resetAt,
+      periodMs: 86_400_000,
+      timeZone,
+      cadence,
+    });
+    expect(
+      expires(
+        {
+          resetAt,
+          meter,
+          metered: true,
+          bucket: "b",
+          unit: "micros",
+          observedAt: resetAt - 1,
+          amount: 10,
+        },
+        resetAt + 1
+      )
+    ).toBe(Date.parse(end));
+  }
 });

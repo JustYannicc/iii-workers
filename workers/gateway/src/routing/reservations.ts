@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 
 import { select } from "pool-routing";
-import type { Route, Snapshot, Window } from "pool-routing";
+import type { Route, Snapshot } from "pool-routing";
 
+import { binding, expires, validMeter } from "./budgets.ts";
 import { digest } from "./store.ts";
 import type { State, Hold } from "./store.ts";
 import { refusal } from "./types.ts";
@@ -79,48 +80,6 @@ const delay = (routes: readonly Route[], view: Snapshot, now: number) => {
   return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 1;
 };
 
-// The label of the project and the set of active keys can change. A pending
-// or settled debit still binds the same provider-wide budget until reset.
-const limitIdentity = (w: Window) =>
-  JSON.stringify([
-    w.bucket,
-    w.kind,
-    w.unit,
-    w.limit,
-    w.cadence,
-    w.timeZone,
-    w.cadence === "fixed" ? w.periodMs : null,
-  ]);
-
-const compatibleBudget = (state: State, route: Route, now: number) => {
-  const { provider, windows } = route;
-  const shared = windows.filter((w) => w.shared);
-  if (
-    !(
-      (route.quotaScope?.trim().length ?? 0) > 0 &&
-      shared.some((w) => w.kind === "rate") &&
-      shared.some((w) => w.kind === "spend" && w.unit === "micros") &&
-      windows.every(
-        (w) => w.cadence !== undefined && (w.timeZone?.trim().length ?? 0) > 0
-      )
-    )
-  ) {
-    return false;
-  }
-  const compatible = (charge: Hold["estimates"][number]) =>
-    charge.projectLimit === null ||
-    shared.some(
-      (w) =>
-        limitIdentity(w) === charge.projectLimit &&
-        (charge.resetAt <= now || w.resetAt === charge.resetAt)
-    );
-  return (
-    state.active.every(
-      (h) => h.provider !== provider || h.estimates.every(compatible)
-    ) && state.settled.every((c) => c.provider !== provider || compatible(c))
-  );
-};
-
 export const reserve = (
   options: RouterOptions,
   state: State,
@@ -164,7 +123,7 @@ export const reserve = (
     // Never spend against a reading older than one that already reconciled a debit.
     routes: routes.filter(
       (r) =>
-        (!metered || compatibleBudget(state, r, now)) &&
+        (!metered || validMeter(r)) &&
         r.windows.every(
           (w) =>
             !state.settled.some(
@@ -206,7 +165,7 @@ export const reserve = (
     pin,
     estimates: route.windows.map((w) => ({
       bucket: w.bucket,
-      projectLimit: metered && w.shared ? limitIdentity(w) : null,
+      meter: metered ? binding(account, w) : null,
       observedAt: w.observedAt,
       metered,
       unit: w.unit,
@@ -241,16 +200,8 @@ const chargeKey = ({
   unit,
   metered,
   resetAt,
-  settledAt,
 }: State["settled"][number]) =>
-  JSON.stringify([
-    provider,
-    bucket,
-    unit,
-    metered,
-    metered ? resetAt : null,
-    metered && settledAt >= resetAt,
-  ]);
+  JSON.stringify([provider, bucket, unit, metered, metered ? resetAt : null]);
 
 // One anonymous adjustment per bucket and billing period. Fold overlapping completions together
 // until a provider observation covers the entire adjustment. If a reading
@@ -263,15 +214,9 @@ const settle = (
 ) => {
   const totals = new Map(previous.map((c) => [chargeKey(c), c]));
   for (const { provider, estimates } of holds) {
-    for (const {
-      amount,
-      bucket,
-      projectLimit,
-      resetAt,
-      observedAt,
-      unit,
-      metered,
-    } of estimates) {
+    for (const estimate of estimates) {
+      const { amount, bucket, meter, observedAt, unit, metered } = estimate;
+      const resetAt = expires(estimate, now);
       const actual =
         outcome.kind === "completed" ? outcome.actual?.[unit] : undefined;
       const debit =
@@ -279,7 +224,7 @@ const settle = (
           ? actual
           : amount;
       const key = chargeKey({
-        projectLimit,
+        meter,
         provider,
         bucket,
         unit,
@@ -293,7 +238,7 @@ const settle = (
       const outstanding =
         old && (metered || old.settledAt >= observedAt) ? old.amount : 0;
       totals.set(key, {
-        projectLimit,
+        meter,
         unit,
         metered,
         bucket,
