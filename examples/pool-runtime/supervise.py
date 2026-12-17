@@ -8,6 +8,7 @@ import re
 import secrets
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -44,9 +45,38 @@ def flags(file, now):
     return False, False
 
 
+def audit_healthy(file, now):
+    # Open once so replacement cannot change the file between the checks and read.
+    try:
+        fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600):
+                return False
+            raw = os.read(fd, 257)
+        finally:
+            os.close(fd)
+        if len(raw) > 256:
+            return False
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
+        if not isinstance(data, dict) or data.keys() != {"checkedAt", "healthy"}:
+            return False
+        stamp = data["checkedAt"]
+        return (data["healthy"] is True and type(stamp) is int
+                and stamp > 0 and 0 <= now - stamp <= 90_000)
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def metrics(service, ready, watch, now):
     healthy, delivered = flags(watch, now)
-    values = {"Ready": int(ready), "Capacity": int(healthy), "Delivery": int(delivered)}
+    values = {
+        "Ready": int(ready),
+        "Capacity": int(healthy),
+        "Delivery": int(delivered),
+        "AuditDelivery": int(audit_healthy(watch.with_name("audit.json"), now)),
+    }
     return {
         "_aws": {"Timestamp": now, "CloudWatchMetrics": [{
             "Namespace": "PrivateGateway",
@@ -119,6 +149,8 @@ def prepare(state, outbound, private):
         f.write(str(uuid.uuid4()))
     # The signed projection and its key belong to this task alone. Neither
     # belongs on the volume shared with the proxy.
+    if os.path.lexists(state / "audit.json"):
+        raise FileExistsError("Existing audit health sample")
     (state / "events").mkdir(mode=0o700)
     with (state / "admin.key").open("x", encoding="ascii") as f:
         f.write(secrets.token_hex(32))
@@ -160,13 +192,17 @@ def compose_env(env):
 
 
 def gateway_env(env, state):
-    return {**env, "EVENTS_ADMIN_KEY_FILE": str(state / "admin.key")}
+    return {
+        **env,
+        "EVENTS_ADMIN_KEY_FILE": str(state / "admin.key"),
+        "POOL_AUDIT_HEALTH": str(state / "audit.json"),
+    }
 
 
-def supervise(service, state, outbound, project, gateway, stopping):
+def supervise(service, state, outbound, project, gateway, stopping, private):
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", service):
         raise ValueError("invalid service")
-    prepare(state, outbound, Path("/private"))
+    prepare(state, outbound, private)
     # Child stdout/stderr may contain diagnostics. Only numeric health records
     # go to the container log driver.
     quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -205,7 +241,7 @@ def main():
         signal.signal(event, lambda *_: stopping.set())
     return supervise(
         os.environ["POOL_NAME"], Path("/run/pool/state"), Path("/run/pool/out"),
-        Path("/opt/pool/project"), ["/opt/pool/gateway"], stopping,
+        Path("/opt/pool/project"), ["/opt/pool/gateway"], stopping, Path("/private"),
     )
 
 

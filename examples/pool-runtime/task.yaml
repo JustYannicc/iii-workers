@@ -228,3 +228,16 @@ Resources:
       ComparisonOperator: LessThanThreshold
       TreatMissingData: breaching
       AlarmActions: [{ Ref: AlarmTopic }]
+  AuditDeliveryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: PrivateGateway
+      MetricName: AuditDelivery
+      Dimensions: [{ Name: Service, Value: { Ref: Name } }]
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [{ Ref: AlarmTopic }]
