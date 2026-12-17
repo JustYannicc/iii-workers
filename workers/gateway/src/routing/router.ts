@@ -1,5 +1,6 @@
 import { Clock, Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { recordAdminAudit } from "events/admin";
 import { consistentBuckets } from "pool-routing";
 import type { Route } from "pool-routing";
 
@@ -208,6 +209,10 @@ export const routerWithStore = (
           const sql = yield* SqlClient.SqlClient;
           yield* sql`INSERT INTO gateway_policy_audit(pool,revision,actor,provider,model,enabled)
           VALUES(${options.pool},${revision + 1},${admin.caller},${provider},${model},${enabled})`;
+          yield* recordAdminAudit({
+            operation: enabled ? "model.enable" : "model.disable",
+            outcome: "applied",
+          });
           return [
             { ...state, exclusions, revision: revision + 1 },
             revision + 1,
