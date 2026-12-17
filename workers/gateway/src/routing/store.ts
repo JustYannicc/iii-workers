@@ -86,8 +86,12 @@ export const prune = (state: State, now: number, maxAgeMs: number): State => ({
 });
 
 export const makeStore = (options: RouterOptions) => {
-  const { check, pool, generation } = options;
-  const keyId = digest(options, "key");
+  const { check, pool, generation, admissionCheck, grantExclusions } = options;
+  // Old binaries require the bare digest. Mark only its stored verifier so
+  // they refuse the pool even if the entire grant store later disappears.
+  const original = digest(options, "key");
+  const keyId =
+    grantExclusions === undefined ? original : `grants:v1:${original}`;
   const lock = Semaphore.makeUnsafe(1);
   const transaction = <A>(work: Work<A>) =>
     guarded(
@@ -114,18 +118,25 @@ export const makeStore = (options: RouterOptions) => {
       })
     );
 
-  const read = (write: boolean) =>
+  const read = (mode: "read" | "write" | "initialize") =>
     Effect.gen(function* load() {
       const sql = yield* SqlClient.SqlClient;
       const [row] = yield* sql<{
         body: string;
       }>`SELECT body FROM gateway_route_state
-      WHERE pool = ${pool} ${write ? sql`FOR UPDATE` : sql``}`;
+      WHERE pool = ${pool} ${mode === "read" ? sql`` : sql`FOR UPDATE`}`;
       if (!row) {
         return yield* refusal("unavailable");
       }
       const state = yield* decode(row.body);
-      if (state.keyId !== keyId || state.generation > generation) {
+      const upgrade =
+        mode === "initialize" &&
+        grantExclusions !== undefined &&
+        state.keyId === original;
+      if (
+        (!upgrade && state.keyId !== keyId) ||
+        state.generation > generation
+      ) {
         return yield* refusal("unavailable");
       }
       return state;
@@ -168,7 +179,7 @@ export const makeStore = (options: RouterOptions) => {
         yield* sql`INSERT INTO gateway_route_state(pool,body) VALUES(${pool},${JSON.stringify(empty)})
         ON CONFLICT(pool) DO NOTHING`;
       }
-      const state = yield* read(true);
+      const state = yield* read("initialize");
       const [audit] = yield* sql<{
         revision: string;
       }>`SELECT COALESCE(MAX(revision),0)::text AS revision
@@ -176,38 +187,63 @@ export const makeStore = (options: RouterOptions) => {
       if (Number(audit?.revision) !== state.revision) {
         return yield* refusal("unavailable");
       }
+      if (admissionCheck) {
+        yield* admissionCheck;
+      }
+      if (grantExclusions) {
+        yield* grantExclusions;
+        if (state.keyId !== keyId) {
+          // The preflight, transition and final generation check commit together.
+          const marked = JSON.stringify({ ...state, keyId });
+          const [saved] = yield* sql<{
+            body: string;
+          }>`UPDATE gateway_route_state SET body = ${marked} WHERE pool = ${pool} RETURNING body`;
+          if (saved?.body !== marked) {
+            return yield* refusal("unavailable");
+          }
+        }
+      }
     })
   );
 
+  const locked = <A>(work: (state: State) => Work<A>, recovering = false) =>
+    transaction(
+      Effect.gen(function* underLock() {
+        const state = yield* read("write");
+        if (!recovering && state.generation !== generation) {
+          return yield* refusal("unavailable");
+        }
+        return yield* work(state);
+      })
+    );
+  const inspect = <A>(work: (state: State) => Work<A>) => locked(work);
   const update = <A>(
     change: (state: State, now: number) => Work<readonly [State, A]>,
     recovering = false
   ) =>
-    transaction(
-      Effect.gen(function* write() {
-        const sql = yield* SqlClient.SqlClient;
-        const state = yield* read(true);
-        if (!recovering && state.generation !== generation) {
-          return yield* refusal("unavailable");
-        }
-        const [clock] = yield* sql<{
-          ms: string;
-        }>`SELECT floor(extract(epoch FROM clock_timestamp())*1000)::text AS ms`;
-        const now = Number(clock?.ms);
-        if (!Number.isSafeInteger(now)) {
-          return yield* refusal("unavailable");
-        }
-        const [next, result] = yield* change(
-          prune(state, now, options.maxAgeMs),
-          now
-        );
-        yield* sql`UPDATE gateway_route_state SET body = ${JSON.stringify(next)} WHERE pool = ${pool}`;
-        return result;
-      })
+    locked(
+      (state) =>
+        Effect.gen(function* write() {
+          const sql = yield* SqlClient.SqlClient;
+          const [clock] = yield* sql<{
+            ms: string;
+          }>`SELECT floor(extract(epoch FROM clock_timestamp())*1000)::text AS ms`;
+          const now = Number(clock?.ms);
+          if (!Number.isSafeInteger(now)) {
+            return yield* refusal("unavailable");
+          }
+          const [next, result] = yield* change(
+            prune(state, now, options.maxAgeMs),
+            now
+          );
+          yield* sql`UPDATE gateway_route_state SET body = ${JSON.stringify(next)} WHERE pool = ${pool}`;
+          return result;
+        }),
+      recovering
     );
   const readCurrent = Effect.gen(function* readUnderLease() {
     yield* check;
-    const state = yield* read(false);
+    const state = yield* read("read");
     if (state.generation !== generation) {
       return yield* refusal("unavailable");
     }
@@ -225,5 +261,5 @@ export const makeStore = (options: RouterOptions) => {
         : sql.withTransaction(readCurrent);
     })
   );
-  return { initialize, update, current };
+  return { initialize, update, current, inspect };
 };

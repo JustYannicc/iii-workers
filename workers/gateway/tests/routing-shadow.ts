@@ -119,6 +119,8 @@ const store = (options: RouterOptions) => {
     settled: [],
   };
   const lock = Semaphore.makeUnsafe(1);
+  const inspect: ReturnType<typeof makeStore>["inspect"] = (work) =>
+    guarded(Effect.suspend(() => work(state)).pipe(lock.withPermits(1)));
   const update: ReturnType<typeof makeStore>["update"] = (change) =>
     guarded(
       Effect.gen(function* commit() {
@@ -134,6 +136,7 @@ const store = (options: RouterOptions) => {
   return {
     initialize: Effect.succeed(undefined),
     current: Effect.sync(() => state),
+    inspect,
     update,
   };
 };

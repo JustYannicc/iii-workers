@@ -49,7 +49,9 @@ export interface Slot {
   readonly account: string;
 }
 export interface RouterOptions {
-  /** Read committed grant exclusions in the admission transaction after locking the pool. */
+  /** Check admission prerequisites under the pool lock, without gating settlement. */
+  readonly admissionCheck?: Hook;
+  /** Opt into grant coordination. Verify the store and read exclusions under the pool lock. */
   readonly grantExclusions?: Effect.Effect<
     readonly Slot[],
     unknown,
