@@ -36,6 +36,12 @@ Use a fresh output path outside the checkout. The assembler checks the iii binar
 
 The supervisor starts one gateway outside Compose. Its launcher requires team mode and `ws://127.0.0.1:39869`. Set `SecretsBackend` to the same worker name used to assemble the image. The launcher checks it against `POOL_SECRETS_BACKEND`. Compose starts cron, state, secrets, the selected backend, Tailscale, Events, Access, Watch and Ledger. The supervisor waits for the proxy socket and both vault workers to register before launching the gateway. Access waits up to two minutes for `/livez` before checking the task's lease. Keep liveness independent of Access. Readiness and admission must fail when Access is missing or stale. Test both delayed startup and replacement with disposable credentials before use.
 
+### Private Watch history
+
+For Gateway and Watch builds using authenticated quota history, add `--watch-alias` to the assembly command. This sets `POOL_WATCH_ALIAS_FILE=/private/watch-alias.key` in the Gateway launcher and Watch environment only. Legacy builds without this feature omit the option. The builder checks for matching configuration and history markers in both bundles. These checks cannot establish their provenance or guarantee compatibility.
+
+The operator must supply the existing pool-specific file on the read-only engine mount. It must be a regular file with one link, owned by uid 10001, mode 0400 or 0600, containing exactly 32 independent random bytes in binary form. Keep it separate from the other keys and stable across replacements and restores of the same pool. Never share it between pools. The builder takes no material and neither provisions nor replaces the file. If it is missing or the history scope differs, stop and reconcile the original file with its matching database before recovery.
+
 ### Optional Ledger catalog refresh
 
 The default build runs retention offline. To build a separate price-refresh variant, add `--ledger-catalog MAPPINGS.json` to the assembly command. Supply `[]` for exact catalog provider names or a list such as `[{"provider":"hosted","catalog":"example"}]` for explicit aliases. Use only public labels. The labels appear in the image, the source file stays outside, and the builder accepts no URL or credential field. Mappings add aliases to a full catalog snapshot. They do not filter providers. Omit the option when rebuilding to restore the original offline package.
@@ -56,7 +62,7 @@ Use the Tailscale egress worker at commit `716691d8f7a966fe140aadd8c80de15296ece
 
 ## Bootstrap files
 
-The three encrypted access points must have disjoint roots. For both bootstrap roots use read-only mounts, private files owned by the runtime uid and least-privilege filesystem policies. Restrict task role permissions to what the task requires. The engine root supplies `secrets.key`, `access.json`, `gateway.dsn`, `watch.dsn`, `ledger.dsn`, `watch.json`, `tailscale.yaml`, `routing.key`, `accounts.json` and `egress.json`. The proxy root supplies only `vault.key`. Keep both persistent keys independent and stable across restarts. Each is 64 lowercase hex digits. Credentials belong in the secrets backend, never the inventory.
+The three encrypted access points must have disjoint roots. For both bootstrap roots use read-only mounts, private files owned by the runtime uid and least-privilege filesystem policies. Restrict task role permissions to what the task requires. The engine root supplies `secrets.key`, `access.json`, `gateway.dsn`, `watch.dsn`, `ledger.dsn`, `watch.json`, `tailscale.yaml`, `routing.key`, `accounts.json` and `egress.json`. The proxy root supplies only `vault.key`. Keep both persistent keys independent and stable across restarts. Each is 64 lowercase hex digits. With `--watch-alias`, the engine root also supplies `watch-alias.key` in the separate 32-byte binary format described above. Credentials belong in the secrets backend, never the inventory.
 
 | Active profile | Required destinations, TCP 443 only    |
 | -------------- | -------------------------------------- |

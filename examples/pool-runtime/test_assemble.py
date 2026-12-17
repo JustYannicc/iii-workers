@@ -36,6 +36,37 @@ class Assembly(unittest.TestCase):
         for asset in ("page.js", "styles.css"):
             (ui / asset).write_text("asset")
 
+    def test_watch_alias_is_an_explicit_pair_of_external_paths(self):
+        def build(label, enabled=False):
+            out = self.root / label
+            stage(self.workers, self.binary, out, self.digest, "keeper", watch_alias=enabled)
+            return {str(f.relative_to(out)): f.read_bytes() for f in out.rglob("*") if f.is_file()}
+
+        baseline = build("legacy")
+        markers = b" POOL_WATCH_ALIAS_FILE watch_alias_scope scope-v2 order-v2"
+        for name in ("gateway", "watch"):
+            with self.assertRaisesRegex(ValueError, f"Missing private runtime settings in {name}"):
+                build("incompatible-" + name, True)
+            entry = self.workers / name / "build/dist/index.js"
+            entry.write_bytes(entry.read_bytes() + markers)
+            with self.assertRaisesRegex(ValueError, "requires --watch-alias"):
+                build("missing-" + name)
+            baseline[f"project/workers/{name}/dist/index.js"] += markers
+
+        selected = build("selected", True)
+        compose = "project/worker-compose.yaml"
+        self.assertEqual(selected.keys(), baseline.keys())
+        self.assertEqual({k for k in baseline if baseline[k] != selected[k]}, {"gateway", compose})
+        spec = yaml.safe_load(selected[compose])
+        key = "POOL_WATCH_ALIAS_FILE"
+        mount = "/private/watch-alias.key"
+        self.assertEqual(spec["containers"]["watch"]["environment"].pop(key), mount)
+        self.assertEqual(spec, yaml.safe_load(baseline[compose]))
+        self.assertEqual(compose_env({key: "unused"}), {})
+        line = f"export {key}={mount}\n".encode()
+        self.assertEqual(selected["gateway"].count(line), 1)
+        self.assertEqual(selected["gateway"].replace(line, b""), baseline["gateway"])
+
     def test_catalog_is_an_explicit_ledger_only_build_choice(self):
         ledger = self.workers / "ledger/build/dist/index.js"
         mapping = self.root / "sources.json"
