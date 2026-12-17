@@ -16,6 +16,7 @@ import {
 import {
   authorized,
   catalog,
+  matchesInactive,
   resolve,
   verified,
 } from "../src/routing/policy.ts";
@@ -692,4 +693,32 @@ it("distinguishes confirmed denial from verifier outages on admission and policy
       }
     }).pipe(Effect.provide(layer))
   );
+});
+
+it("requires explicit operator retirement of an offline Gemini service slot", () => {
+  const accounts = new Set(["retired"]);
+  const retired: Route = {
+    ...route,
+    provider: "gemini-api",
+    account: "retired",
+    billing: "metered",
+    inactive: true,
+    connected: false,
+    healthy: false,
+  };
+  expect(matchesInactive([retired], accounts)).toBe(true);
+  expect(matchesInactive([retired], new Set())).toBe(false);
+  expect(matchesInactive([], accounts)).toBe(false);
+  expect(matchesInactive([retired, retired], accounts)).toBe(false);
+  expect(matchesInactive([route], accounts, route.provider)).toBe(true);
+  for (const change of [
+    { provider: "another" },
+    { billing: "quota" as const },
+    { inactive: false },
+    { connected: true },
+    { healthy: true },
+    { account: "different" },
+  ]) {
+    expect(matchesInactive([{ ...retired, ...change }], accounts)).toBe(false);
+  }
 });

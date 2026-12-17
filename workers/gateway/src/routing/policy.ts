@@ -120,3 +120,33 @@ export const authorized = (
     ? candidates
     : [];
 };
+
+/** The gateway validates service=true against its trusted slot descriptors.
+ * A disconnected reading alone must never confer inactive status. */
+export const matchesInactive = (
+  routes: readonly Route[],
+  accounts: ReadonlySet<string>,
+  provider?: string
+) => {
+  const missing = new Set(accounts);
+  for (const route of routes) {
+    if (route.inactive !== true) {
+      if (accounts.has(route.account)) {
+        return false;
+      }
+      continue;
+    }
+    if (
+      route.provider !== "gemini-api" ||
+      route.billing !== "metered" ||
+      route.connected ||
+      route.healthy ||
+      !missing.delete(route.account)
+    ) {
+      return false;
+    }
+  }
+  return (
+    (provider !== undefined && provider !== "gemini-api") || missing.size === 0
+  );
+};
