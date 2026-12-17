@@ -17,7 +17,7 @@ interface Turn {
   readonly routes: readonly Route[];
   readonly throttle?: { account: string; until: number };
 }
-interface Totals {
+export interface Totals {
   served: number;
   denied: number;
   throttled: number;
@@ -31,7 +31,7 @@ interface Attempt {
   readonly end: number;
 }
 
-const summarize = ({ waits, cached, input, ...counts }: Totals) => ({
+export const summarize = ({ waits, cached, input, ...counts }: Totals) => ({
   ...counts,
   cacheShare: input ? cached / input : null,
   p95WaitMs:

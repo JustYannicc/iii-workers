@@ -74,6 +74,17 @@ export const guarded = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(StateSchema));
 type Work<A> = Effect.Effect<A, unknown, SqlClient.SqlClient>;
 
+export const prune = (state: State, now: number, maxAgeMs: number): State => ({
+  ...state,
+  pins: state.pins.filter(
+    (pin) => pin.until > now || state.active.some((h) => h.pin === pin.key)
+  ),
+  cooldowns: state.cooldowns.filter((c) => c.retryAt > now),
+  settled: state.settled.filter((c) =>
+    c.metered ? c.resetAt > now : c.settledAt >= now - maxAgeMs
+  ),
+});
+
 export const makeStore = (options: RouterOptions) => {
   const { check, pool, generation } = options;
   const keyId = digest(options, "key");
@@ -187,19 +198,7 @@ export const makeStore = (options: RouterOptions) => {
           return yield* refusal("unavailable");
         }
         const [next, result] = yield* change(
-          {
-            ...state,
-            pins: state.pins.filter(
-              (pin) =>
-                pin.until > now || state.active.some((h) => h.pin === pin.key)
-            ),
-            cooldowns: state.cooldowns.filter((c) => c.retryAt > now),
-            settled: state.settled.filter((c) =>
-              c.metered
-                ? c.resetAt > now
-                : c.settledAt >= now - options.maxAgeMs
-            ),
-          },
+          prune(state, now, options.maxAgeMs),
           now
         );
         yield* sql`UPDATE gateway_route_state SET body = ${JSON.stringify(next)} WHERE pool = ${pool}`;
