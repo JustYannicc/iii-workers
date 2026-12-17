@@ -20,6 +20,10 @@ Parameters:
     Type: String
     AllowedPattern: '[^\s@]+@sha256:[a-f0-9]{64}'
   BootstrapFileSystem: { Type: String }
+  SecretsBackend:
+    Type: String
+    AllowedPattern: "[a-z][a-z0-9-]{0,47}"
+  VaultAccessPoint: { Type: String }
   EngineAccessPoint: { Type: String }
   ProxyAccessPoint: { Type: String }
   LogGroup: { Type: String }
@@ -32,6 +36,15 @@ Rules:
             - Fn::Equals:
                 [{ Ref: EngineAccessPoint }, { Ref: ProxyAccessPoint }]
         AssertDescription: Each container needs its own private bootstrap root
+      - Assert:
+          Fn::Not:
+            - Fn::Equals:
+                [{ Ref: VaultAccessPoint }, { Ref: EngineAccessPoint }]
+        AssertDescription: Vault metadata needs a separate writable root
+      - Assert:
+          Fn::Not:
+            - Fn::Equals: [{ Ref: VaultAccessPoint }, { Ref: ProxyAccessPoint }]
+        AssertDescription: The proxy must not mount vault metadata
 Resources:
   Task:
     Type: AWS::ECS::TaskDefinition
@@ -48,6 +61,12 @@ Resources:
         - Name: inbound
         - Name: outbound
         - Name: state
+        - Name: vault
+          EFSVolumeConfiguration:
+            FilesystemId: { Ref: BootstrapFileSystem }
+            TransitEncryption: ENABLED
+            AuthorizationConfig:
+              { IAM: ENABLED, AccessPointId: { Ref: VaultAccessPoint } }
         - Name: engine-config
           EFSVolumeConfiguration:
             FilesystemId: { Ref: BootstrapFileSystem }
@@ -132,6 +151,11 @@ Resources:
                 ReadOnly: false,
               }
             - {
+                SourceVolume: vault,
+                ContainerPath: /run/pool/vault,
+                ReadOnly: false,
+              }
+            - {
                 SourceVolume: engine-config,
                 ContainerPath: /private,
                 ReadOnly: true,
@@ -140,6 +164,7 @@ Resources:
             - { Name: III_URL, Value: "ws://127.0.0.1:39869" }
             - { Name: III_DISABLE_TRACE_PAYLOADS, Value: "1" }
             - { Name: GATEWAY_MODE, Value: team }
+            - { Name: POOL_SECRETS_BACKEND, Value: { Ref: SecretsBackend } }
             - { Name: POOL_LISTEN, Value: "0.0.0.0:39870" }
             - {
                 Name: POOL_CONSOLE_ORIGIN,
