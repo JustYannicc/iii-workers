@@ -581,6 +581,25 @@ importers:
         specifier: ^0.27.0
         version: 0.27.7
 
+  packages/pools-tools:
+    dependencies:
+      effect:
+        specifier: 4.2.1
+        version: 4.2.1
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      iii-effect:
+        specifier: workspace:*
+        version: link:../iii-effect
+      iii-effect-adapters:
+        specifier: workspace:*
+        version: link:../iii-effect-adapters
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   packages/service-logos:
     devDependencies:
       '@types/node':
