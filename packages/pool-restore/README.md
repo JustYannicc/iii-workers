@@ -1,0 +1,41 @@
+# pool-restore
+
+Compare an isolated PostgreSQL restore with a signed cutoff retained outside the database. This offline library has no database connection, worker, agent functions, signing key, replay mechanism or activation path.
+
+A restored lease may still be live even after the source has stopped. Waiting for expiry cannot recover a later revocation or prove a grant is unused. A new generation can reuse a number from the lost history. A backup can also restore an already acknowledged delivery or lose a new one.
+
+## Trust boundary
+
+1. Stop admission, writers and delivery. Independently fence the source, including old tasks and delayed writes. Keep the target isolated throughout verification.
+2. Use a trusted coordinator to assign a unique cutoff ID after fencing. Keep the latest ID, scope, authorized public key per domain and age policy in rollback-resistant storage outside the backups. Use a fresh 32-byte random cutoff ID in lowercase hex. For Access, pin the scope with `accessScope(configuredPool)` using the independently configured pool name. Use a separate issuer key for each security boundary. Never reuse an ID for a different state.
+3. Capture a complete source snapshot while the fence holds. Have the authorized issuer sign the exact UTF-8 bytes returned by the domain's message builder with Ed25519. Retain the message and lowercase hex signature separately. The source signing process must validate the fence and capture. The verifier cannot establish either from a database.
+4. On the isolated target, load the latest trusted pins independently. Supply the current time from a trusted clock and a positive maximum age in milliseconds since fencing. If the trusted cutoff, time, fence, source state or complete extraction is unavailable, keep the restore on hold. Never issue a new cutoff from the restored copy.
+
+The issuer public key is the lowercase hex encoding of its Ed25519 SPKI DER. `pool-restore` exports `cutoffMessage` and `openCutoff` for domain readers. The versioned envelope binds the domain, scope, cutoff ID, fence time, capture time and protected payload. Object keys sort by UTF-16 code units, arrays retain order, strings use JSON escaping and numbers must be safe integers. Noncanonical messages, duplicate fields, unknown versions, invalid signatures, future captures and expired cutoffs fail closed. A reader must validate the payload before using it. Do not log messages, extracts, keys, row identifiers or database errors.
+
+## Access
+
+[The extraction example](examples/access.sql) reads one directory and one pool in a repeatable-read, read-only transaction. Use trusted schema names for the psql variables `access_schema`, `lease_schema` and `events_schema`. Point them at the authoritative base tables. Use a recovery role with complete visibility and capture the single JSON result in protected memory. Disable startup files, stop on SQL errors and discard any partial result. Never send this output to a terminal or logs.
+
+Use the same query on both sides. Independent table counts detect partial extraction, and the query refuses row security filtering. The full directory document, policy fingerprint, issuer, audit rows and identity sequence, enrollment history, lease and shared administrative outbox contribute to one SHA-256 commitment. Preserve the directory text byte for byte. The query requires a populated audit and enrollment history. Audit sequence gaps from rolled-back transactions are allowed. Timestamps use epoch milliseconds except fields ending in `Us`, which use microseconds. Use a single trusted extractor and plain JSON values. Reject lossy conversions. Bound the size of inputs before loading them into memory.
+
+```ts
+import { accessMessage, verifyAccess } from "pool-restore/access";
+
+// On the fenced source, pass this protected message to the external signer.
+const message = accessMessage(cutoff, source.snapshot);
+
+// On the isolated restore, compare against the independently retained evidence.
+const result = verifyAccess(
+  trust,
+  evidence,
+  restored.snapshot,
+  restored.databaseTimeMs
+);
+```
+
+`hold` carries only a fixed reason. Check both the trusted clock and the database clock for lease expiry. Any pending delivery, including one with no recorded attempt, requires independent reconciliation. An empty outbox does not prove downstream receipt. A missing tools grant cannot establish from the database alone whether it was consumed or expired.
+
+**`evidence_matches` only describes the compared state.** Keep services stopped. Current consent, revocations since the cutoff, role grants and schema ownership, downstream receipts, fresh task identity and explicit recovery clearance require separate checks. Never automatically retry a delivery, replay a change or enable a restored service from this result.
+
+Run `pnpm --filter pool-restore test` for the signature, completeness, lease and replay cases.
