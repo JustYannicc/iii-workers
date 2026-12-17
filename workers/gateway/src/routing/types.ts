@@ -50,6 +50,8 @@ export interface RouterOptions {
   /** Check the task's original generation using the current SQL transaction. */
   readonly check: Hook;
   readonly inventory: Effect.Effect<readonly Route[], unknown>;
+  /** Only service slots marked inactive by the trusted operator configuration. */
+  readonly inactiveAccounts?: readonly string[];
   readonly key: Redacted.Redacted;
   readonly maxQueue: number;
   readonly maxWaitMs: number;

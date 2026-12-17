@@ -7,6 +7,7 @@ import { compatibleBudget, completeMeter } from "./budgets.ts";
 import {
   authorized,
   catalog as visible,
+  matchesInactive,
   resolve,
   sameModel,
   verified,
@@ -45,7 +46,9 @@ type Change = Model & { readonly enabled: boolean; readonly revision: number };
 const inventoryValid = (
   routes: readonly Route[],
   now: number,
-  maxAgeMs: number
+  maxAgeMs: number,
+  inactive: ReadonlySet<string>,
+  provider?: string
 ) =>
   consistentBuckets(routes) &&
   routes.every(
@@ -59,11 +62,7 @@ const inventoryValid = (
             w.observedAt >= now - maxAgeMs
         ))
   ) &&
-  routes.every(
-    (r) =>
-      r.inactive !== true ||
-      (r.billing === "metered" && !r.connected && !r.healthy)
-  ) &&
+  matchesInactive(routes, inactive, provider) &&
   new Set(routes.map((r) => JSON.stringify([r.provider, r.model, r.account])))
     .size === routes.length;
 
@@ -86,6 +85,7 @@ const authenticate = (verify: Effect.Effect<Principal, unknown>) =>
   );
 
 export const makeRouter = (options: RouterOptions) => {
+  const inactive = new Set(options.inactiveAccounts);
   const queue = fairQueue(options.maxQueue, options.maxWaitMs);
   const db = makeStore(options);
   const inventory = guarded(options.inventory);
@@ -97,7 +97,9 @@ export const makeRouter = (options: RouterOptions) => {
     inventoryValid(
       routes.filter((r) => r.provider === provider),
       now,
-      options.maxAgeMs
+      options.maxAgeMs,
+      inactive,
+      provider
     );
 
   const verifyInventory = (routes: readonly Route[]) =>
@@ -107,7 +109,7 @@ export const makeRouter = (options: RouterOptions) => {
       const providers = new Set(
         [...state.active, ...state.settled].map((c) => c.provider)
       );
-      if (!inventoryValid(routes, now, options.maxAgeMs)) {
+      if (!inventoryValid(routes, now, options.maxAgeMs, inactive)) {
         return yield* refusal("unavailable");
       }
       for (const provider of providers) {
