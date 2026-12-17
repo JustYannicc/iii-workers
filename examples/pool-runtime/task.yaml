@@ -1,0 +1,230 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: A private gateway and an isolated executor on one Linux task
+Parameters:
+  Name:
+    Type: String
+    AllowedPattern: "[a-z][a-z0-9-]{0,47}"
+  ConsoleHost:
+    Type: String
+    AllowedPattern: "[a-z0-9.-]+(:[0-9]+)?"
+  Cluster: { Type: String }
+  PrivateSubnets: { Type: "List<AWS::EC2::Subnet::Id>" }
+  GatewayGroup: { Type: "AWS::EC2::SecurityGroup::Id" }
+  PrivateTargetGroup: { Type: String }
+  ExecutionRole: { Type: String }
+  TaskRole: { Type: String }
+  EngineImage:
+    Type: String
+    AllowedPattern: '[^\s@]+@sha256:[a-f0-9]{64}'
+  ProxyImage:
+    Type: String
+    AllowedPattern: '[^\s@]+@sha256:[a-f0-9]{64}'
+  BootstrapFileSystem: { Type: String }
+  EngineAccessPoint: { Type: String }
+  ProxyAccessPoint: { Type: String }
+  LogGroup: { Type: String }
+  AlarmTopic: { Type: String }
+Rules:
+  DistinctRoots:
+    Assertions:
+      - Assert:
+          Fn::Not:
+            - Fn::Equals:
+                [{ Ref: EngineAccessPoint }, { Ref: ProxyAccessPoint }]
+        AssertDescription: Each container needs its own private bootstrap root
+Resources:
+  Task:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: { Ref: Name }
+      Cpu: "1024"
+      Memory: "4096"
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      RuntimePlatform: { OperatingSystemFamily: LINUX, CpuArchitecture: ARM64 }
+      ExecutionRoleArn: { Ref: ExecutionRole }
+      TaskRoleArn: { Ref: TaskRole }
+      Volumes:
+        - Name: inbound
+        - Name: outbound
+        - Name: state
+        - Name: engine-config
+          EFSVolumeConfiguration:
+            FilesystemId: { Ref: BootstrapFileSystem }
+            TransitEncryption: ENABLED
+            AuthorizationConfig:
+              { IAM: ENABLED, AccessPointId: { Ref: EngineAccessPoint } }
+        - Name: proxy-config
+          EFSVolumeConfiguration:
+            FilesystemId: { Ref: BootstrapFileSystem }
+            TransitEncryption: ENABLED
+            AuthorizationConfig:
+              { IAM: ENABLED, AccessPointId: { Ref: ProxyAccessPoint } }
+      ContainerDefinitions:
+        - Name: proxy
+          Image: { Ref: ProxyImage }
+          Essential: true
+          User: "10001:10001"
+          ReadonlyRootFilesystem: true
+          LinuxParameters:
+            { Capabilities: { Drop: [ALL] }, InitProcessEnabled: true }
+          StopTimeout: 110
+          EntryPoint: [/bin/restrict, /bin/start-proxy.sh]
+          HealthCheck:
+            Command: [CMD, /bin/restrict, /bin/pool-proxy, check]
+            Interval: 15
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 90
+          Environment:
+            - { Name: POOL_PROXY_SOCKET, Value: /run/pool/in/proxy.sock }
+            - { Name: POOL_PROXY_KEY_FILE, Value: /run/pool/out/proxy.key }
+            - { Name: POOL_SOCKS_SOCKET, Value: /run/pool/out/socks.sock }
+            - { Name: POOL_VAULT_SOCKET, Value: /run/pool/out/vault.sock }
+            - { Name: POOL_ACCOUNTS_FILE, Value: /run/pool/out/accounts.json }
+            - { Name: POOL_VAULT_KEY_FILE, Value: /private/vault.key }
+          MountPoints:
+            - {
+                SourceVolume: inbound,
+                ContainerPath: /run/pool/in,
+                ReadOnly: false,
+              }
+            - {
+                SourceVolume: outbound,
+                ContainerPath: /run/pool/out,
+                ReadOnly: true,
+              }
+            - {
+                SourceVolume: proxy-config,
+                ContainerPath: /private,
+                ReadOnly: true,
+              }
+        - Name: engine
+          Image: { Ref: EngineImage }
+          Essential: true
+          User: "10001:10001"
+          LinuxParameters:
+            { Capabilities: { Drop: [ALL] }, InitProcessEnabled: true }
+          DependsOn: [{ ContainerName: proxy, Condition: START }]
+          StopTimeout: 120
+          EntryPoint: [python3, -I, /opt/pool/supervise.py]
+          HealthCheck:
+            Command: [CMD, python3, -I, /opt/pool/supervise.py, check]
+            Interval: 15
+            Timeout: 8
+            Retries: 3
+            StartPeriod: 120
+          PortMappings: [{ ContainerPort: 39870, Protocol: tcp }]
+          MountPoints:
+            - {
+                SourceVolume: inbound,
+                ContainerPath: /run/pool/in,
+                ReadOnly: true,
+              }
+            - {
+                SourceVolume: outbound,
+                ContainerPath: /run/pool/out,
+                ReadOnly: false,
+              }
+            - {
+                SourceVolume: state,
+                ContainerPath: /run/pool/state,
+                ReadOnly: false,
+              }
+            - {
+                SourceVolume: engine-config,
+                ContainerPath: /private,
+                ReadOnly: true,
+              }
+          Environment:
+            - { Name: III_URL, Value: "ws://127.0.0.1:39869" }
+            - { Name: III_DISABLE_TRACE_PAYLOADS, Value: "1" }
+            - { Name: GATEWAY_MODE, Value: team }
+            - { Name: POOL_LISTEN, Value: "0.0.0.0:39870" }
+            - {
+                Name: POOL_CONSOLE_ORIGIN,
+                Value: { "Fn::Sub": "https://${ConsoleHost}" },
+              }
+            - { Name: POOL_NAME, Value: { Ref: Name } }
+            - { Name: POOL_OWNER_FILE, Value: /run/pool/state/owner }
+            - { Name: POOL_WATCH_HEALTH, Value: /run/pool/state/watch.json }
+            - { Name: POOL_LEASE_MS, Value: "30000" }
+            - { Name: POOL_RENEW_MS, Value: "9000" }
+            - { Name: POOL_DRAIN_MS, Value: "90000" }
+            - { Name: POOL_PROXY_SOCKET, Value: /run/pool/in/proxy.sock }
+            - { Name: POOL_PROXY_KEY_FILE, Value: /run/pool/out/proxy.key }
+            - { Name: POOL_SOCKS_SOCKET, Value: /run/pool/out/socks.sock }
+            - { Name: POOL_VAULT_SOCKET, Value: /run/pool/out/vault.sock }
+            - { Name: POOL_ACCOUNTS_FILE, Value: /run/pool/out/accounts.json }
+            - { Name: POOL_DATABASE_URL_FILE, Value: /private/gateway.dsn }
+            - { Name: POOL_EGRESS_FILE, Value: /run/pool/state/egress.json }
+            - { Name: POOL_ROUTING_KEY_FILE, Value: /private/routing.key }
+            - { Name: ACCESS_CONFIG_FILE, Value: /private/access.json }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: { Ref: LogGroup }
+              awslogs-region: { Ref: "AWS::Region" }
+              awslogs-stream-prefix: health
+  Service:
+    Type: AWS::ECS::Service
+    Properties:
+      Cluster: { Ref: Cluster }
+      TaskDefinition: { Ref: Task }
+      DesiredCount: 1
+      LaunchType: FARGATE
+      PlatformVersion: "1.4.0"
+      EnableExecuteCommand: false
+      DeploymentConfiguration:
+        MaximumPercent: 100
+        MinimumHealthyPercent: 0
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+      HealthCheckGracePeriodSeconds: 120
+      LoadBalancers:
+        - ContainerName: engine
+          ContainerPort: 39870
+          TargetGroupArn: { Ref: PrivateTargetGroup }
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          SecurityGroups: [{ Ref: GatewayGroup }]
+          Subnets: { Ref: PrivateSubnets }
+  ReadyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: PrivateGateway
+      MetricName: Ready
+      Dimensions: [{ Name: Service, Value: { Ref: Name } }]
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [{ Ref: AlarmTopic }]
+  CapacityAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: PrivateGateway
+      MetricName: Capacity
+      Dimensions: [{ Name: Service, Value: { Ref: Name } }]
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [{ Ref: AlarmTopic }]
+  DeliveryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: PrivateGateway
+      MetricName: Delivery
+      Dimensions: [{ Name: Service, Value: { Ref: Name } }]
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [{ Ref: AlarmTopic }]
