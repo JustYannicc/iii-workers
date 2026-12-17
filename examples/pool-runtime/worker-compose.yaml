@@ -31,6 +31,15 @@ containers:
     environment:
       III_TAILSCALE_NODE_GUARD: required
     restart: always
+  events:
+    worker: path://./workers/events
+    scripts:
+      run: node dist/index.js
+    environment:
+      EVENTS_MODE: admin-only
+      EVENTS_DATA_DIR: /run/pool/state/events
+      EVENTS_ADMIN_KEY_FILE: /run/pool/state/admin.key
+    restart: always
   access:
     worker: path://./workers/access
     scripts:

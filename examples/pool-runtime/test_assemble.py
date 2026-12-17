@@ -11,7 +11,7 @@ import unittest
 import yaml
 
 from assemble import HERE, WORKERS, assemble, stage
-from supervise import compose_env
+from supervise import compose_env, gateway_env
 
 
 class Assembly(unittest.TestCase):
@@ -28,7 +28,7 @@ class Assembly(unittest.TestCase):
             build = self.workers / name / "build"
             (build / "dist").mkdir(parents=True)
             (build / "package.json").write_text(json.dumps({"name": name, "type": "module"}))
-            (build / "dist/index.js").write_bytes(b" ".join((*keys, b"POOL_NAME", b"POOL_OWNER_FILE")))
+            (build / "dist/index.js").write_bytes(b" ".join(keys))
             (build / ".env").write_text("private")
             (build / "dist/debug.log").write_text("private")
         ui = self.workers / "gateway/build/ui/dist"
@@ -43,7 +43,7 @@ class Assembly(unittest.TestCase):
         lock = yaml.safe_load((project / "worker-compose.lock").read_text())
         self.assertEqual(spec["engine"]["url"], "ws://127.0.0.1:39869")
         workers = spec["containers"]
-        self.assertEqual(set(workers), {"cron", "secrets", "state", "tailscale", "access", "watch", "ledger"})
+        self.assertEqual(set(workers), {"cron", "secrets", "state", "tailscale", "access", "watch", "ledger", "events"})
         self.assertEqual(set(lock["containers"]), {"cron", "secrets", "state"})
         for name, worker in workers.items():
             if name in lock["containers"]:
@@ -91,6 +91,31 @@ class Assembly(unittest.TestCase):
         nested.symlink_to(self.root / "other", target_is_directory=True)
         with self.assertRaisesRegex(ValueError, "Linked build"):
             stage(self.workers, self.binary, self.pool, self.digest)
+
+    def test_only_gateway_and_admin_events_receive_the_key_path(self):
+        workers = yaml.safe_load((HERE / "worker-compose.yaml").read_text())["containers"]
+        key = "EVENTS_ADMIN_KEY_FILE"
+        state = Path("/run/pool/state")
+        env = {key: "/wrong", "POOL_NAME": "test", "EVENTS_MODE": "wrong"}
+        self.assertEqual(compose_env(env), {"POOL_NAME": "test"})
+        self.assertEqual(gateway_env(env, state)[key], str(state / "admin.key"))
+        self.assertEqual(workers["events"]["environment"], {
+            key: str(state / "admin.key"),
+            "EVENTS_MODE": "admin-only",
+            "EVENTS_DATA_DIR": str(state / "events"),
+        })
+        for name, worker in workers.items():
+            if name != "events":
+                self.assertNotIn(key, worker.get("environment", {}))
+
+    def test_general_event_recorder_and_unsigned_gateway_are_refused(self):
+        for name in ("events", "gateway"):
+            entry = self.workers / name / "build/dist/index.js"
+            original = entry.read_bytes()
+            entry.write_bytes(original.replace(b"EVENTS_ADMIN_KEY_FILE", b""))
+            with self.assertRaisesRegex(ValueError, f"Missing private runtime settings in {name}"):
+                stage(self.workers, self.binary, self.root / name, self.digest)
+            entry.write_bytes(original)
 
     def test_worker_paths_do_not_inherit_gateway_credentials(self):
         spec = yaml.safe_load((HERE / "worker-compose.yaml").read_text())["containers"]
