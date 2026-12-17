@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -12,6 +18,16 @@ test("personal is the default, team startup cannot silently fall back", () => {
   assert.equal(gatewayMode({}), "personal");
   assert.equal(gatewayMode({ POOL_SIZE: "1" }), "personal");
   assert.throws(() => gatewayMode({ POOL_LISTEN: "" }));
+  for (const setting of [
+    "POOL_USAGE_HEALTH",
+    "POOL_AUDIT_HEALTH",
+    "POOL_SECRETS_BACKEND",
+  ]) {
+    assert.throws(() => gatewayMode({ [setting]: "" }));
+    assert.throws(() =>
+      gatewayMode({ GATEWAY_MODE: "personal", [setting]: "value" })
+    );
+  }
   assert.throws(() => gatewayMode({ ACCESS_PORT: "39871" }));
   assert.throws(() =>
     gatewayMode({ GATEWAY_MODE: "personal", POOL_PROXY_KEY_FILE: "/key" })
@@ -24,7 +40,9 @@ test("personal is the default, team startup cannot silently fall back", () => {
 });
 
 test("only explicit service slots can use paid capacity, with separate secrets and an exact HTTPS origin", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "team-config-"));
+  const dir = realpathSync.native(
+    mkdtempSync(path.join(tmpdir(), "team-config-"))
+  );
   const put = (value: string) => {
     const file = path.join(dir, randomUUID());
     writeFileSync(file, value, { mode: 0o600 });
@@ -36,6 +54,7 @@ test("only explicit service slots can use paid capacity, with separate secrets a
     const env = {
       GATEWAY_MODE: "team",
       POOL_NAME: "group",
+      POOL_SECRETS_BACKEND: "secrets-store",
       POOL_OWNER_FILE: put(randomUUID()),
       POOL_CONSOLE_ORIGIN: "https://example.com",
       POOL_DATABASE_URL_FILE: put(`postgres://role:${db}@127.0.0.1/db`),
@@ -66,6 +85,59 @@ test("only explicit service slots can use paid capacity, with separate secrets a
       ),
     };
     const config = teamConfig(env);
+    assert.equal(config.expectedBackend, "secrets-store");
+    for (const backend of [
+      undefined,
+      "",
+      " ",
+      "bad/name",
+      "UPPER",
+      "x".repeat(49),
+    ]) {
+      assert.throws(() =>
+        teamConfig({ ...env, POOL_SECRETS_BACKEND: backend })
+      );
+    }
+    assert.equal(config.auditHealth, undefined);
+    assert.equal(config.usageHealth, undefined);
+    const reports = {
+      POOL_AUDIT_HEALTH: path.join(dir, "audit"),
+      POOL_USAGE_HEALTH: path.join(dir, "usage"),
+    };
+    const alias = path.join(dir, "alias");
+    symlinkSync(dir, alias, "dir");
+    const linkedKey = path.join(dir, "linked-key");
+    symlinkSync(env.POOL_ROUTING_KEY_FILE, linkedKey);
+    const adminKey = put("audit");
+    const reported = teamConfig({ ...env, ...reports });
+    assert.equal(reported.auditHealth, reports.POOL_AUDIT_HEALTH);
+    assert.equal(reported.usageHealth, reports.POOL_USAGE_HEALTH);
+    for (const invalid of [
+      { EVENTS_ADMIN_KEY_FILE: adminKey, POOL_USAGE_HEALTH: adminKey },
+      { POOL_AUDIT_HEALTH: "relative" },
+      { POOL_USAGE_HEALTH: "" },
+      { POOL_USAGE_HEALTH: "/" },
+      { POOL_AUDIT_HEALTH: env.POOL_ROUTING_KEY_FILE },
+      { POOL_USAGE_HEALTH: env.POOL_VAULT_SOCKET },
+      { POOL_USAGE_HEALTH: `${dir}/alias/../${path.basename(dir)}/audit` },
+      { POOL_USAGE_HEALTH: path.join(alias, "audit") },
+      { POOL_USAGE_HEALTH: path.join(alias, "vault.sock") },
+      {
+        POOL_USAGE_HEALTH: path.join(
+          alias,
+          path.basename(env.POOL_PROXY_KEY_FILE)
+        ),
+      },
+      {
+        POOL_ROUTING_KEY_FILE: linkedKey,
+        POOL_USAGE_HEALTH: env.POOL_ROUTING_KEY_FILE,
+      },
+      { POOL_ROUTING_KEY_FILE: linkedKey, POOL_USAGE_HEALTH: linkedKey },
+    ]) {
+      assert.throws(() => teamConfig({ ...env, ...reports, ...invalid }), {
+        message: "Invalid team gateway configuration",
+      });
+    }
     for (const database of [
       "postgres://",
       "postgres:///db",

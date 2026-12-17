@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { isIP } from "node:net";
 import pathsNode from "node:path";
 
@@ -11,6 +11,7 @@ const invalid = () => new Error("Invalid team gateway configuration");
 const poolSettings = [
   "ACCESS_PORT",
   "POOL_NAME",
+  "POOL_SECRETS_BACKEND",
   "POOL_LISTEN",
   "POOL_CONSOLE_ORIGIN",
   "POOL_OWNER_FILE",
@@ -18,6 +19,8 @@ const poolSettings = [
   "POOL_PROXY_KEY_FILE",
   "POOL_ROUTING_KEY_FILE",
   "POOL_ACCOUNTS_FILE",
+  "POOL_AUDIT_HEALTH",
+  "POOL_USAGE_HEALTH",
   "POOL_PROXY_SOCKET",
   "POOL_VAULT_SOCKET",
   "POOL_SOCKS_SOCKET",
@@ -88,6 +91,56 @@ const listener = (listen: string) => {
   return { host, port };
 };
 
+// Compare the directory entries rename would replace, even when a
+// parent directory is a symlink. Also protect the targets of input links.
+const entry = (value: string) => {
+  const base = pathsNode.basename(value);
+  if (!base || base === "." || base === ".." || value.endsWith(pathsNode.sep)) {
+    throw invalid();
+  }
+  return pathsNode.join(realpathSync.native(pathsNode.dirname(value)), base);
+};
+
+const healthReports = (
+  env: NodeJS.ProcessEnv,
+  path: (name: Setting) => string
+) => {
+  const reserved = new Set<string>();
+  if (
+    env.POOL_AUDIT_HEALTH !== undefined ||
+    env.POOL_USAGE_HEALTH !== undefined
+  ) {
+    if (env.EVENTS_ADMIN_KEY_FILE !== undefined) {
+      reserved.add(entry(env.EVENTS_ADMIN_KEY_FILE));
+      reserved.add(realpathSync.native(env.EVENTS_ADMIN_KEY_FILE));
+    }
+    for (const setting of poolSettings) {
+      if (setting.endsWith("_FILE") || setting.endsWith("_SOCKET")) {
+        const value = path(setting);
+        reserved.add(entry(value));
+        if (setting.endsWith("_FILE")) {
+          reserved.add(realpathSync.native(value));
+        }
+      }
+    }
+  }
+  const report = (name: "POOL_AUDIT_HEALTH" | "POOL_USAGE_HEALTH") => {
+    if (env[name] === undefined) {
+      return;
+    }
+    const value = entry(path(name));
+    if (reserved.has(value)) {
+      throw invalid();
+    }
+    reserved.add(value);
+    return value;
+  };
+  return {
+    auditHealth: report("POOL_AUDIT_HEALTH"),
+    usageHealth: report("POOL_USAGE_HEALTH"),
+  };
+};
+
 const readConfig = (env: NodeJS.ProcessEnv) => {
   if (gatewayMode(env) !== "team") {
     throw invalid();
@@ -114,6 +167,7 @@ const readConfig = (env: NodeJS.ProcessEnv) => {
     }
     return value;
   };
+  const reports = healthReports(env, path);
   const file = (name: Setting) => readFileSync(path(name), "utf-8").trim();
   const secret = (name: Setting) => {
     const value = file(name);
@@ -133,6 +187,10 @@ const readConfig = (env: NodeJS.ProcessEnv) => {
     !Schema.is(Schema.String.check(Schema.isUUID()))(owner) ||
     !/^[a-zA-Z0-9._-]{1,128}$/u.test(pool)
   ) {
+    throw invalid();
+  }
+  const expectedBackend = required("POOL_SECRETS_BACKEND");
+  if (!/^[a-z][a-z0-9-]{0,47}$/u.test(expectedBackend)) {
     throw invalid();
   }
   const credentials = secret("POOL_PROXY_KEY_FILE");
@@ -172,6 +230,8 @@ const readConfig = (env: NodeJS.ProcessEnv) => {
     pool,
     origin,
     accessPort: amount("ACCESS_PORT", 39_871, 65_535),
+    expectedBackend,
+    ...reports,
     credentials,
     routing,
     database: Redacted.make(database),
