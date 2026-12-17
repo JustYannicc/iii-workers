@@ -41,6 +41,7 @@ export const fixture = () => {
       throw new Error("unexpected browser");
     },
     tty: false,
+    stderrTTY: true,
     vault: {
       getPassword: async () => await Effect.runPromise(Effect.succeed(saved)),
       setPassword: async (value) => {

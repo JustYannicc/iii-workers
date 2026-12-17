@@ -24,6 +24,9 @@ export const originOf = (input: string | undefined) => {
 const secret = Schema.String.check(Schema.isPattern(/^[\w.~+/=-]{16,2048}$/u));
 const Grant = Schema.Struct({ session: secret, expiresAt: Schema.Int });
 const Issued = Schema.Struct({ key: secret, expiresAt: Schema.Int });
+const Reference = Schema.Struct({
+  credential: Schema.String.check(Schema.isUUID(4), Schema.isLowercased()),
+});
 const Device = Schema.Struct({
   deviceCode: secret,
   userCode: Schema.String.check(Schema.isPattern(/^[\w -]{3,64}$/u)),
@@ -299,14 +302,14 @@ export const issue = async (
   rt: Runtime,
   identity: Login,
   kind: "short" | "static" | "tools",
-  rotate = false
+  { rotate = false, includeCredential = false } = {}
 ) => {
   const value = success(
     await exchange(
       rt,
       identity.origin,
       rotate ? "/access/v1/keys/rotate" : "/access/v1/keys/issue",
-      { kind },
+      includeCredential ? { kind, includeCredential: true } : { kind },
       identity.session
     )
   );
@@ -317,9 +320,17 @@ export const issue = async (
     value.expiresAt <= rt.now() ||
     value.expiresAt > rt.now() + ttl + 30_000
   ) {
-    throw malformed();
+    throw uncertain("Unexpected gateway response.");
   }
-  return value.key;
+  // Older issuers can omit the reference even after a successful rotation.
+  const reference =
+    includeCredential &&
+    Schema.is(Reference)(value) &&
+    !value.credential.includes(value.key) &&
+    !value.credential.includes(identity.session)
+      ? value.credential
+      : undefined;
+  return { key: value.key, reference };
 };
 
 const Models = Schema.Struct({
@@ -329,7 +340,7 @@ const Models = Schema.Struct({
 });
 const Answer = Schema.Struct({ choices: Schema.NonEmptyArray(Schema.Unknown) });
 export const doctor = async (rt: Runtime, identity: Login) => {
-  const key = await issue(rt, identity, "short");
+  const { key } = await issue(rt, identity, "short");
   const catalog = success(
     await exchange(rt, identity.origin, "/v1/models", undefined, key)
   );

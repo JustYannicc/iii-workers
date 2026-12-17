@@ -36,6 +36,12 @@ Run `pools undo codex`, `pools undo claude` or `pools undo t3` when removing or 
 
 A server error or a lost response can leave a credential change unconfirmed. Stop any automatic helper invocations and ask an administrator to check credential metadata and the audit log before trying again. If an issued key was lost, have it revoked. The CLI never repeats an unconfirmed write. A confirmed logout followed by a local keychain error is safe to repeat after unlocking the keychain.
 
+### Match a key for revocation
+
+When issuing a key, add `--show-reference` to `pools key --url <origin>` (with or without `--static`) or to `pools rotate --static`. Keep stdout piped directly to the trusted importer. The CLI prints the new key's full UUID on interactive stderr only. Keep that reference if you may need an administrator to revoke this key in Models. Match the entire UUID and key kind. Never share the key or the session.
+
+The CLI requests no reference when stderr is redirected or combined with stdout. It stores no reference and cannot look up a previous key. If an older gateway omits the reference or returns an invalid one, the valid key still goes to the importer and the terminal reports that the reference is unavailable. Do not guess from a partial match or repeat issuance or rotation to recover an ID.
+
 ## Connect an account as an administrator
 
 Use `pools sign-in <account>` with a configured account name from the gateway. This needs a fresh device session with administrative access. The gateway checks the session at both ends of the flow. PKCE and the provider credential exchange stay on the server.
