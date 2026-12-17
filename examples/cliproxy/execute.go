@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/cache"
 	"io"
 	"math"
 	"net/http"
@@ -47,7 +50,7 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, unavailable
 	}
 	if t.account.meter != nil {
-		if !t.account.meter.Validate(req, t.credential.Access, t.model, body) {
+		if !t.account.meter.Validate(req, t.credential.Access, t.model, body) || !paidDestination(req, t.model, t.credential.Access) {
 			return nil, unavailable
 		}
 	} else {
@@ -145,8 +148,13 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	ctx = context.WithValue(ctx, "cliproxy.roundtripper", http.RoundTripper(turn))
-	req := ex.Request{Model: model, Payload: body}
-	opts := ex.Options{Stream: stream, SourceFormat: formats[r.URL.Path], OriginalRequest: body}
+	// A conversation hint or shared subscription is never a replay scope.
+	nonce := make([]byte, 32)
+	rand.Read(nonce)
+	scope := hex.EncodeToString(nonce)
+	ctx = cache.WithSignatureCacheScope(ctx, scope)
+	req := ex.Request{Model: model, Payload: body, Metadata: map[string]any{ex.CallerScopeMetadataKey: scope}}
+	opts := ex.Options{Stream: stream, Metadata: map[string]any{ex.CallerScopeMetadataKey: scope}, SourceFormat: formats[r.URL.Path], OriginalRequest: body}
 	if !stream {
 		res, e := provider.Execute(ctx, selected, req, opts)
 		if e != nil || !turn.used.Load() {

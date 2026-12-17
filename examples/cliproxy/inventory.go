@@ -245,6 +245,7 @@ func (p *pool) inventory(ctx context.Context) []route {
 	for _, a := range p.slots {
 		go func() { results <- route{reading: a.probe(ctx), Account: a.Account} }()
 	}
+	snapshot := time.Now()
 	for range p.slots {
 		got := <-results
 		a := p.slots[got.Account]
@@ -252,6 +253,9 @@ func (p *pool) inventory(ctx context.Context) []route {
 		for _, m := range a.Models {
 			row := route{model: m, reading: r, Provider: a.Provider, Account: a.Account, Billing: "quota", MaxStreams: a.MaxStreams}
 			if a.meter != nil {
+				// The configured ceilings survive loss of the credential. The
+				// router uses the same boundaries even on disconnected slots.
+				row.Windows = a.meter.Windows(a.Bucket, snapshot)
 				row.QuotaScope = a.Bucket
 				row.Billing = "metered"
 			}

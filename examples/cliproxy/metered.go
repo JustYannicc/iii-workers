@@ -15,6 +15,7 @@ import (
 // configuration fails to load, before the command accepts traffic.
 type meteredProvider interface {
 	Supports(model string) bool
+	Windows(bucket string, now time.Time) []window
 	SameProject(other meteredProvider) bool
 	Probe(ctx context.Context, key string, transport http.RoundTripper, bucket string, shared bool) ([]window, error)
 	Executor(key, account string) (auth.ProviderExecutor, *auth.Auth)
@@ -104,4 +105,14 @@ func (a *slot) serviceReading(ctx context.Context, version string, c credential)
 		r.ObservedAt = now
 	}
 	return r
+}
+
+// Keep the last transport boundary narrow even if a provider's translation
+// rules change. Metered requests have no alternate endpoint or paid fallback.
+func paidDestination(r *http.Request, model, key string) bool {
+	if r.URL == nil || r.URL.Opaque != "" || r.RequestURI != "" || r.URL.ForceQuery || r.URL.Fragment != "" || len(r.Header.Values("X-Goog-Api-Key")) != 1 || r.Header.Get("X-Goog-Api-Key") != key || r.Header.Get("Authorization") != "" {
+		return false
+	}
+	base := "generativelanguage.googleapis.com/v1beta/models/" + model + ":"
+	return exact(r, "POST", base+"generateContent") && r.URL.RawQuery == "" || exact(r, "POST", base+"streamGenerateContent") && r.URL.RawQuery == "alt=sse"
 }
