@@ -53,6 +53,8 @@
           "effect/schema/Model",
           // iii-effect-adapters: SqlClient on iii's database.
           "effect/sql",
+          // The generation lease and its PostgreSQL concurrency checks use the pinned driver.
+          "@effect/sql-pg/PgClient#layer",
           // iii-effect-workflow: Effect's own workflow suite, run on iii.
           "effect/testing/TestConsole",
           // iii-effect-workflow, and gmail's scheduled sends and snoozes.

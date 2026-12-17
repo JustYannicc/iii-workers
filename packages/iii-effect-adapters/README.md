@@ -995,3 +995,21 @@ What they create is named `signalbox-live-…` (`signalbox_live_…` for tables 
 | `src/http-payload.ts` | The http worker's payload and reply schemas, `request_format`, web `Request` in and `Response` out |
 | `tests/` | Each adapter against `testLayer()` and stand-ins, no engine needed; `tests/support/` holds shared stand-ins |
 | `live/` | One script per adapter that proves it on a real engine |
+
+## PostgreSQL generation leases
+
+Use `iii-effect-adapters/generation` with one PostgreSQL writer and the same Effect SqlClient throughout a transaction. Give each task a fresh random owner id before starting any workers. The supervisor runs `createLeaseTable` and `acquire(pool, owner, ttlMs)`. A worker can call `lookup(pool, owner)` with **its own** task id. Keep the returned token for that lifetime. These are coordination ids, never credentials. Restrict access to trusted processes.
+
+- `renew(token, ttlMs)` extends a live lease. `release(token)` expires it. Never truncate or delete rows. Each takeover increments the generation.
+- `fenced(token, effect)` checks ownership before and after a short transaction. In an existing transaction use `check(token)` on that transaction's client. The shared row lock excludes replacement through commit. Keep the transaction shorter than the renewal interval. A lock blocks heartbeats too.
+- Also check immediately before each external dispatch. Pause on any error, including an unknown commit result. SQL cannot recall a request already sent or prevent a pause between a check and a send. Use enforcement at the recipient when available, otherwise reconcile uncertain outcomes before trying again. After a database restore, retire old tasks before admitting any calls. Restoring an older generation cannot fence a surviving owner.
+
+`live/generation.ts` exercises concurrent acquisition, stale owners and rollback with a disposable PostgreSQL instance. Give it an empty postgres database on a random loopback port via `LEASE_TEST_PORT` and its disposable password in `LEASE_TEST_PASSWORD`. It leaves the test tables in that instance.
+
+### Admission and drain
+
+Run `startRuntime({pool, owner, ttlMs, renewMs, drainMs, recover, probe})` from `iii-effect-adapters/pool-runtime` in a scope lasting the life of one task, outside any transaction. Choose a renewal interval no longer than one third of the lease. Supply two Effects as callbacks taking the generation.
+
+- `recover` restores the vault references, validates durable state and reconciles pending work. Fail startup if any required step fails. Bind the listener only once startup succeeds. Keep background jobs behind their own check of this task's token.
+- `probe` checks the dependencies and verified egress route on each admission. Return false when uncertain. Serve `ready` for readiness and use `run(effect)` around each admitted operation through stream completion. Use interruptible operations and propagate cancellation to transports.
+- On a planned stop, call `drain` before tearing down transports. It closes admission, waits up to `drainMs` for existing calls and interrupts stragglers. Scope close also drains. A failed heartbeat interrupts work immediately. Exit when `stopped` completes. The next task starts with a fresh owner id. Do not restart a lost instance in place or retry an interrupted stream.
