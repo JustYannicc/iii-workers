@@ -57,7 +57,22 @@ const validProvider = (routes: readonly Route[], provider: string) =>
   inventoryValid(routes.filter((r) => r.provider === provider));
 
 const authenticate = (verify: Effect.Effect<Principal, unknown>) =>
-  verify.pipe(Effect.mapError(() => refusal("forbidden")));
+  verify.pipe(
+    Effect.mapError((failure) => {
+      if (
+        failure instanceof RoutingError &&
+        (failure.reason === "denied" ||
+          failure.reason === "forbidden" ||
+          failure.reason === "rate_limited" ||
+          failure.reason === "unavailable")
+      ) {
+        return failure;
+      }
+      // Only a confirmed denial can invalidate a credential. Do not propagate
+      // verifier diagnostics or treat a transport or decoding failure as denial.
+      return refusal("unavailable");
+    })
+  );
 
 export const makeRouter = (options: RouterOptions) => {
   const queue = fairQueue(options.maxQueue, options.maxWaitMs);
