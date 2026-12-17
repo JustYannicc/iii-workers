@@ -5,6 +5,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { check } from "iii-effect-adapters/generation";
+import type { Generation } from "iii-effect-adapters/generation";
 
 import { validKey } from "./client.ts";
 import { devices } from "./device.ts";
@@ -23,7 +25,8 @@ import {
   verify,
 } from "./keys.ts";
 import type { Transaction } from "./keys.ts";
-import type { Store } from "./store.ts";
+import { challengeHeader, proofFor } from "./ready.ts";
+import { store as createStore } from "./store.ts";
 import type { Settings } from "./trust.ts";
 
 type Transact = <A>(operation: (tx: Transaction) => A) => Promise<A>;
@@ -142,9 +145,16 @@ const authorized = (
 
 const keyList = /^\/internal\/keys(?:\?offset=(?<offset>[0-9]{1,9}))?$/u;
 const privateApi =
-  (transact: Transact, flow: ReturnType<typeof devices>): Listener =>
+  (
+    transact: Transact,
+    flow: ReturnType<typeof devices>,
+    probe: Listener
+  ): Listener =>
   async (req) => {
     const path = req.url ?? "";
+    if (req.method === "GET" && path === "/internal/ready") {
+      return await probe(req);
+    }
     const list = keyList.exec(path);
     if (req.method === "GET" && list) {
       const session = authorization(req);
@@ -242,13 +252,34 @@ const listen = (port: number, directory: boolean, handle: Listener) =>
   );
 
 export const listeners = (
-  store: Store,
+  token: Generation,
   settings: Settings,
   port: number,
   scimPort: number
 ) =>
   Effect.gen(function* servePrivate() {
     const sql = yield* SqlClient.SqlClient;
+    const store = createStore(settings.policy, check(token));
+    const ready = store.ready.pipe(
+      Effect.provideService(SqlClient.SqlClient, sql)
+    );
+    const probe: Listener = async (req) => {
+      const challenges = req.headersDistinct[challengeHeader];
+      const { localPort } = req.socket;
+      if (
+        localPort === undefined ||
+        challenges?.length !== 1 ||
+        req.headers.authorization !== undefined ||
+        req.headers.cookie !== undefined
+      ) {
+        return { status: 503, body: { ready: false } };
+      }
+      const proof = proofFor(token, localPort, challenges[0] ?? "");
+      if (proof === undefined || !(await Effect.runPromise(ready))) {
+        return { status: 503, body: { ready: false } };
+      }
+      return ok({ ready: true, proof });
+    };
     const transact: Transact = async (operation) =>
       await Effect.runPromise(
         store
@@ -257,11 +288,11 @@ export const listeners = (
       );
     yield* store.initialize;
     const flow = devices(settings.policy);
-    const api = yield* listen(port, false, privateApi(transact, flow));
+    const api = yield* listen(port, false, privateApi(transact, flow, probe));
     const directory = yield* listen(
       scimPort,
       true,
       provisioning(transact, settings.scimDigest)
     );
-    return { api, directory };
+    return { api, directory, ready };
   });

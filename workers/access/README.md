@@ -66,6 +66,12 @@ This worker targets small directories. One locked PostgreSQL row serializes chan
 
 Give reporting roles only SELECT on `access_enrollment`. The `enrollment({from,to})` Effect from `access/queries` returns the tracking start and half-open intervals of headcounts by team. Split intervals at local day boundaries for person-days. Earlier history is unknown.
 
+## Private readiness
+
+Before admission, call `accessClient(port).ready(expected, signal?)` with the gateway's own active `{pool, owner, generation}`. The verifier's loopback `GET /internal/ready` binds a fresh random challenge to that tuple and port. The response cannot satisfy a later challenge. No credential or raw lease fields cross the connection. Both sides disable caching.
+
+A probe reads the directory without taking its write lock and checks the startup lease against the writer. A missing listener, invalid response, lost lease or database outage returns false. The client deadline is one second or an earlier caller abort. Keep process liveness independent. Readiness never replaces key or session verification and cannot authenticate a caller.
+
 ## Functions
 
 - `access::status` checks the current lease and directory. It takes no arguments and reports `ready`.

@@ -4,13 +4,12 @@ import { readFileSync, statSync } from "node:fs";
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Layer, Redacted, Schema } from "effect";
 import { EvlogLogger, implement, layer, runMain, serve } from "iii-effect";
-import { check, lookup } from "iii-effect-adapters/generation";
+import { lookup } from "iii-effect-adapters/generation";
 
 import manifest from "../package.json" with { type: "json" };
 import { status } from "./contracts.ts";
 import { DeniedError } from "./error.ts";
 import { listeners } from "./server.ts";
-import { store } from "./store.ts";
 import { SettingsSchema } from "./trust.ts";
 
 const worker = layer({
@@ -84,16 +83,13 @@ const startup = Effect.gen(function* start() {
   const services = Layer.unwrap(
     Effect.gen(function* bound() {
       const token = yield* lookup(pool, owner);
-      const access = store(settings.policy, check(token));
-      yield* listeners(
-        access,
+      const { ready } = yield* listeners(
+        token,
         settings,
         Number(process.env.ACCESS_PORT ?? 39_871),
         Number(process.env.ACCESS_SCIM_PORT ?? 39_872)
       );
-      return readiness(
-        access.transact(() => true).pipe(Effect.orElseSucceed(() => false))
-      );
+      return readiness(ready);
     })
   );
   return services.pipe(Layer.provide(database), Layer.provide(worker));

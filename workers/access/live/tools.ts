@@ -41,7 +41,7 @@ export const toolsClaims = (
     assert.equal(checks, 2);
     assert.equal(failure.status, 503);
     const directory = store(policy, check(token));
-    const { api } = yield* listeners(directory, settings, 0, 0);
+    const { api } = yield* listeners(token, settings, 0, 0);
     const address = api.address();
     assert.ok(address !== null && !Schema.is(Schema.String)(address));
     const first = accessClient(port);

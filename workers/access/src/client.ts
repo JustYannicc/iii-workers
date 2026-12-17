@@ -1,4 +1,7 @@
 import { Schema } from "effect";
+import type { Generation } from "iii-effect-adapters/generation";
+
+import { challengeFor, challengeHeader, confirms } from "./ready.ts";
 
 export const ScopeName = Schema.String.check(
   Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/u)
@@ -133,6 +136,38 @@ export const accessClient = (port: number) => {
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
     throw new Error("Invalid access port");
   }
+  const ready = async (
+    expected: Generation,
+    signal?: AbortSignal
+  ): Promise<boolean> => {
+    try {
+      const start = performance.now();
+      const deadline = AbortSignal.timeout(1000);
+      const abort = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      const probe = challengeFor(expected, port);
+      if (!probe || abort.aborted) {
+        return false;
+      }
+      const response = await fetch(`http://127.0.0.1:${port}/internal/ready`, {
+        headers: { [challengeHeader]: probe.challenge },
+        redirect: "error",
+        cache: "no-store",
+        credentials: "omit",
+        signal: abort,
+      });
+      if (
+        response.status !== 200 ||
+        response.headers.get("cache-control") !== "no-store"
+      ) {
+        await response.body?.cancel();
+        return false;
+      }
+      const answer = confirms(await readReply(response), probe.proof);
+      return answer && !abort.aborted && performance.now() - start < 1000;
+    } catch {
+      return false;
+    }
+  };
   const verifier =
     (route: Purpose | "tools/consume") =>
     async (key: string, signal?: AbortSignal): Promise<Principal> => {
@@ -166,6 +201,7 @@ export const accessClient = (port: number) => {
       return result;
     };
   return {
+    ready,
     verify: verifier("verify"),
     // Team console only. A tools-only session may mint tools keys but has no console role.
     verifySession: verifier("session"),

@@ -185,6 +185,14 @@ const field = (value: Schema.JsonObject | undefined, key: string) => {
 };
 try {
   await ready();
+  assert.ok(await client.ready(token));
+  assert.equal(await client.ready({ ...token, owner: randomUUID() }), false);
+  assert.equal(await client.ready({ ...token, pool: randomUUID() }), false);
+  assert.equal(
+    await client.ready({ ...token, generation: token.generation + 1 }),
+    false
+  );
+  assert.equal(await accessClient(scimPort).ready(token), false);
   const base = "/scim/v2";
   const schema = "urn:ietf:params:scim:schemas:core:2.0:";
   const user = {
@@ -273,6 +281,7 @@ try {
   assert.equal(revokedTools.status, 200);
   await assert.rejects(client.consumeTools(removed), isAccessDenied);
   await stop();
+  assert.equal(await client.ready(token), false);
   await assert.rejects(client.verify(key), {
     name: "AccessVerificationError",
     reason: "unavailable",
@@ -280,6 +289,7 @@ try {
   child = launch();
   capture();
   await ready();
+  assert.ok(await client.ready(token));
   await assert.rejects(client.consumeTools(batch), isAccessDenied);
   const verified = await client.verify(key);
   assert.equal(verified.caller, principal.caller);
@@ -355,9 +365,23 @@ try {
       failure instanceof AccessVerificationError &&
       failure.reason === "unavailable"
   );
+  assert.equal(await client.ready(token), false);
+  const nextToken = await Effect.runPromise(
+    acquire(pool, owner, 180_000).pipe(Effect.provide(pg))
+  );
+  assert.ok(nextToken.generation > token.generation);
+  assert.equal(await client.ready(token), false);
+  assert.equal(await client.ready(nextToken), false);
   const lost = await request("/access/v1/device/start", {});
   assert.equal(lost.status, 503);
   assert.match(call(), /"ready":\s*false/u);
+  await stop();
+  child = launch();
+  capture();
+  await ready();
+  assert.equal(await client.ready(token), false);
+  assert.ok(await client.ready(nextToken));
+  await Effect.runPromise(release(nextToken).pipe(Effect.provide(pg)));
   console.log(
     "Private login, concurrent limits, restart, revocation, enrollment, audit and lease loss passed."
   );
