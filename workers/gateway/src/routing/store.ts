@@ -14,7 +14,14 @@ const Amount = {
   bucket: Schema.String,
   unit: Schema.Literals(["tokens", "requests", "micros", "basis_points"]),
   metered: Schema.Boolean,
-  projectLimit: Schema.NullOr(Schema.String),
+  meter: Schema.NullOr(
+    Schema.Struct({
+      id: Schema.String,
+      periodMs: Schema.Int,
+      timeZone: Schema.String,
+      cadence: Schema.Literals(["fixed", "calendar_day", "calendar_month"]),
+    })
+  ),
   observedAt: Schema.Int,
   amount: Schema.Int,
   resetAt: Schema.Int,
@@ -189,7 +196,7 @@ export const makeStore = (options: RouterOptions) => {
             cooldowns: state.cooldowns.filter((c) => c.retryAt > now),
             settled: state.settled.filter((c) =>
               c.metered
-                ? c.resetAt > now || c.settledAt >= c.resetAt
+                ? c.resetAt > now
                 : c.settledAt >= now - options.maxAgeMs
             ),
           },

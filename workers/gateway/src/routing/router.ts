@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql";
 import { consistentBuckets } from "pool-routing";
 import type { Route } from "pool-routing";
 
+import { compatibleBudget } from "./budgets.ts";
 import {
   authorized,
   catalog as visible,
@@ -46,21 +47,16 @@ const inventoryValid = (routes: readonly Route[]) =>
   new Set(routes.map((r) => JSON.stringify([r.provider, r.model, r.account])))
     .size === routes.length;
 
+const validProvider = (routes: readonly Route[], provider: string) =>
+  inventoryValid(routes.filter((r) => r.provider === provider));
+
 const authenticate = (verify: Effect.Effect<Principal, unknown>) =>
   verify.pipe(Effect.mapError(() => refusal("forbidden")));
 
 export const makeRouter = (options: RouterOptions) => {
   const queue = fairQueue(options.maxQueue, options.maxWaitMs);
   const db = makeStore(options);
-  const inventory = guarded(
-    options.inventory.pipe(
-      Effect.flatMap((routes) =>
-        inventoryValid(routes)
-          ? Effect.succeed(routes)
-          : Effect.fail(refusal("unavailable"))
-      )
-    )
-  );
+  const inventory = guarded(options.inventory);
 
   const catalog = (principal: Principal) =>
     Effect.gen(function* readCatalog() {
@@ -70,7 +66,12 @@ export const makeRouter = (options: RouterOptions) => {
       if (!verified(principal, now)) {
         return yield* refusal("forbidden");
       }
-      return { revision, models: visible(routes, principal, now, exclusions) };
+      return {
+        revision,
+        models: visible(routes, principal, now, exclusions).filter((m) =>
+          validProvider(routes, m.provider)
+        ),
+      };
     });
 
   const resolveAuthorized = (principal: Principal, name: string) =>
@@ -84,6 +85,7 @@ export const makeRouter = (options: RouterOptions) => {
       const model = resolve(routes, name);
       if (
         !model ||
+        !validProvider(routes, model.provider) ||
         !authorized(routes, principal, now, exclusions, model, name).length
       ) {
         return yield* refusal("model_unavailable");
@@ -106,6 +108,9 @@ export const makeRouter = (options: RouterOptions) => {
           }
           if (state.revision !== revision) {
             return yield* refusal("conflict");
+          }
+          if (!validProvider(routes, provider)) {
+            return yield* refusal("unavailable");
           }
           const models = visible(routes, admin, now, state.exclusions);
           const entry = models.find((m) => sameModel(m, change));
@@ -152,6 +157,15 @@ export const makeRouter = (options: RouterOptions) => {
             if (!model || (previous && !sameModel(model, previous))) {
               return yield* refusal("model_unavailable");
             }
+            if (!validProvider(routes, model.provider)) {
+              return yield* refusal("unavailable");
+            }
+            const compatible = compatibleBudget(
+              state,
+              routes,
+              model.provider,
+              now
+            );
             const eligible = authorized(
               routes,
               principal,
@@ -160,10 +174,16 @@ export const makeRouter = (options: RouterOptions) => {
               model,
               request.model
             );
+            if (!eligible.length) {
+              return yield* refusal("model_unavailable");
+            }
+            if (!compatible) {
+              return yield* refusal("capacity");
+            }
             const choices = eligible.filter(
               (r) => r.account !== previous?.account
             );
-            if (eligible.length && !choices.length && previous) {
+            if (!choices.length && previous) {
               const until =
                 state.cooldowns.find(
                   (c) =>
@@ -241,6 +261,7 @@ export const makeRouter = (options: RouterOptions) => {
           routes.filter(
             (route) =>
               route.restriction === null &&
+              validProvider(routes, route.provider) &&
               !exclusions.some((m) => sameModel(m, route))
           )
         )
