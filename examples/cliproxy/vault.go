@@ -102,6 +102,9 @@ func (a *slot) swap(ctx context.Context, expected string, c credential) (string,
 }
 
 func (a *slot) current(ctx context.Context) (string, credential, error) {
+	if a.meter != nil {
+		return a.serviceKey(ctx)
+	}
 	raw, c, err := a.read(ctx)
 	if err != nil || c.Access == "" || c.Refresh == "" {
 		return "", credential{}, unavailable

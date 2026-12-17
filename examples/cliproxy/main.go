@@ -56,7 +56,7 @@ func configure(data []byte, key string, v *vault, transport http.RoundTripper) (
 	buckets := map[string]bool{}
 	for _, a := range accounts {
 		if !slug.MatchString(a.Account) || !slug.MatchString(a.Bucket) || p.slots[a.Account] != nil ||
-			a.Provider != "codex" && a.Provider != "claude" && a.Provider != "google-ultra" && a.Provider != "meta" && a.Provider != "xai" || a.MaxStreams <= 0 || len(a.Models) == 0 {
+			a.Provider != "codex" && a.Provider != "claude" && a.Provider != "google-ultra" && a.Provider != "meta" && a.Provider != "xai" && a.Provider != "gemini-api" || a.MaxStreams <= 0 || len(a.Models) == 0 {
 			return nil, unavailable
 		}
 		group := a.Provider + ":" + a.Bucket
@@ -82,7 +82,18 @@ func configure(data []byte, key string, v *vault, transport http.RoundTripper) (
 				}
 			}
 		}
-		p.slots[a.Account] = &slot{account: a, transport: transport, vault: v}
+		meter, err := serviceFor(a)
+		if err != nil {
+			return nil, err
+		}
+		if meter != nil {
+			for _, prev := range p.slots {
+				if prev.Provider == a.Provider && prev.Bucket == a.Bucket && !meter.SameProject(prev.meter) {
+					return nil, unavailable
+				}
+			}
+		}
+		p.slots[a.Account] = &slot{meter: meter, account: a, transport: transport, vault: v}
 	}
 	return p, nil
 }
@@ -135,6 +146,11 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/enroll":
+		if in.Callback == "" && a.enroll(r.Context(), in.Session) == nil {
+			w.WriteHeader(204)
+			return
+		}
 	case "/start":
 		link, e := a.start(r.Context(), in.Session)
 		if e == nil {
