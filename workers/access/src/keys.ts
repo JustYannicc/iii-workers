@@ -1,0 +1,281 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+
+import { Schema } from "effect";
+
+import type { Principal } from "./client.ts";
+import type { Directory, User } from "./directory.ts";
+import { DeniedError, requireValue } from "./error.ts";
+import type { Policy } from "./trust.ts";
+
+const minute = 60_000;
+const short = 15 * minute;
+const lifetime = 90 * 24 * 60 * minute;
+export const KindSchema = Schema.Literals(["short", "static", "tools"]);
+type Kind = typeof KindSchema.Type;
+interface Credential {
+  id: string;
+  owner: string;
+  parent: string | null;
+  kind: Kind | "session";
+  digest: string;
+  issued: number;
+  expiresAt: number;
+}
+interface Counter {
+  owner: string;
+  minute: number;
+  count: number;
+}
+export interface State extends Directory {
+  credentials: Credential[];
+  counters: Counter[];
+  revision: number;
+}
+export interface Audit {
+  actor: string;
+  action: string;
+  target: string;
+}
+export interface Transaction {
+  state: State;
+  policy: Policy;
+  now: number;
+  audit: Audit[];
+}
+export const digest = (value: string) =>
+  createHash("sha256").update(value).digest("hex");
+export const secret = () => randomBytes(32).toString("base64url");
+
+const membership = (directory: Directory, user: User, policy: Policy) => {
+  const groups = new Set(
+    directory.groups
+      .filter((group) => group.members.includes(user.id))
+      .map((group) => group.externalId)
+  );
+  const teams = new Set(
+    policy.teams
+      .filter((rule) => groups.has(rule.group))
+      .map((rule) => rule.team)
+  );
+  const team = user.active && teams.size === 1 ? [...teams][0] : undefined;
+  const toolsOnly =
+    user.active &&
+    teams.size === 0 &&
+    policy.toolsOnly.some((group) => groups.has(group));
+  return { groups, team, toolsOnly };
+};
+
+export const counts = (directory: Directory, policy: Policy) => {
+  const result = new Map(policy.teams.map(({ team }) => [team, 0]));
+  for (const user of directory.users) {
+    const { team } = membership(directory, user, policy);
+    if (team !== undefined) {
+      result.set(team, (result.get(team) ?? 0) + 1);
+    }
+  }
+  return result;
+};
+
+// Invalidate rather than restoring old credentials if a person is added again.
+export const invalidate = (tx: Transaction, before: Directory) => {
+  const changed = new Set<string>();
+  for (const old of before.users) {
+    const current = tx.state.users.find((user) => user.id === old.id);
+    const previous = membership(before, old, tx.policy).groups;
+    const next = current && membership(tx.state, current, tx.policy).groups;
+    if (
+      !current ||
+      !current.active ||
+      !next ||
+      previous.size !== next.size ||
+      [...previous].some((group) => !next.has(group))
+    ) {
+      changed.add(old.id);
+    }
+  }
+  tx.state.credentials = tx.state.credentials.filter(
+    (key) => !changed.has(key.owner)
+  );
+  tx.state.revision += 1;
+};
+
+const mint = (
+  tx: Transaction,
+  owner: string,
+  kind: Credential["kind"],
+  parent?: Credential
+) => {
+  const key = secret();
+  const id = randomUUID();
+  const expiresAt = Math.min(
+    tx.now + (kind === "static" || kind === "session" ? lifetime : short),
+    parent?.expiresAt ?? Number.MAX_SAFE_INTEGER
+  );
+  if (
+    tx.state.credentials.filter(
+      (entry) => entry.owner === owner && entry.kind === kind
+    ).length >= 128
+  ) {
+    throw new DeniedError(429, "too_many_keys");
+  }
+  tx.state.credentials.push({
+    id,
+    kind,
+    owner,
+    digest: digest(key),
+    parent: parent?.id ?? null,
+    issued: tx.now,
+    expiresAt,
+  });
+  tx.audit.push({ action: `issue.${kind}`, actor: owner, target: id });
+  return { key, expiresAt };
+};
+export const login = (tx: Transaction, subject: string, revision: number) => {
+  const user = requireValue(
+    tx.state.users.find((item) => item.externalId === subject),
+    400,
+    "access_denied"
+  );
+  const { team, toolsOnly } = membership(tx.state, user, tx.policy);
+  if ((team === undefined && !toolsOnly) || revision !== tx.state.revision) {
+    throw new DeniedError(400);
+  }
+  const { key, expiresAt } = mint(tx, user.id, "session");
+  return { session: key, expiresAt };
+};
+
+const find = (tx: Transaction, bearer: string) => {
+  const hash = digest(bearer);
+  return tx.state.credentials.find(
+    (item) => item.digest === hash && item.expiresAt > tx.now
+  );
+};
+const authenticate = (tx: Transaction, bearer: string) => {
+  const key = requireValue(find(tx, bearer), 401, "access_denied");
+  const user = requireValue(
+    tx.state.users.find((item) => item.id === key.owner),
+    401,
+    "access_denied"
+  );
+  const access = membership(tx.state, user, tx.policy);
+  if (access.team === undefined && !access.toolsOnly) {
+    throw new DeniedError();
+  }
+  return { ...access, key };
+};
+const checkLimit = (tx: Transaction, owner: string) => {
+  const bucket = Math.floor(tx.now / minute);
+  tx.state.counters = tx.state.counters.filter(
+    (counter) => counter.minute >= bucket
+  );
+  const entry = tx.state.counters.find((counter) => counter.owner === owner);
+  if (!entry) {
+    tx.state.counters.push({ owner, minute: bucket, count: 1 });
+  } else if (entry.count >= tx.policy.staticPerMinute) {
+    throw new DeniedError(429, "rate_limited");
+  } else {
+    entry.count += 1;
+  }
+};
+export const verify = (
+  tx: Transaction,
+  bearer: string,
+  purpose: "session" | "tools" | "verify"
+): Principal => {
+  const { team, groups, key } = authenticate(tx, bearer);
+  const expected =
+    key.kind === "short" || key.kind === "static" ? "verify" : key.kind;
+  if (purpose !== expected || (team === undefined && purpose !== "tools")) {
+    throw new DeniedError();
+  }
+  if (key.kind === "static") {
+    checkLimit(tx, key.owner);
+  }
+  const admin =
+    purpose === "session" &&
+    tx.now < key.issued + short &&
+    tx.policy.admins.some((group) => groups.has(group));
+  return {
+    admin,
+    caller: key.owner,
+    credential: key.id,
+    team: team ?? "",
+    expiresAt: admin ? key.issued + short : key.expiresAt,
+    maxConcurrent: tx.policy.maxConcurrent,
+    entitlements:
+      purpose === "verify"
+        ? tx.policy.entitlements.filter(
+            (scope) => groups.has(scope.group) && scope.expiresAt > tx.now
+          )
+        : [],
+  };
+};
+export const issue = (
+  tx: Transaction,
+  bearer: string,
+  kind: Kind,
+  rotate: boolean
+) => {
+  const { key, team } = authenticate(tx, bearer);
+  if (key.kind !== "session" || (team === undefined && kind !== "tools")) {
+    throw new DeniedError();
+  }
+  if (rotate) {
+    tx.state.credentials = tx.state.credentials.filter(
+      (other) => other.parent !== key.id || other.kind !== kind
+    );
+    tx.audit.push({
+      action: `rotate.${kind}`,
+      actor: key.owner,
+      target: key.id,
+    });
+  }
+  return mint(tx, key.owner, kind, key);
+};
+const revoke = (tx: Transaction, actor: string, target: string) => {
+  tx.state.credentials = tx.state.credentials.filter(
+    (item) => item.id !== target && item.parent !== target
+  );
+  tx.audit.push({ action: "revoke", actor, target });
+  return { revoked: true };
+};
+export const logout = (tx: Transaction, bearer: string) => {
+  const key = find(tx, bearer);
+  if (!key) {
+    return { revoked: true };
+  }
+  if (key.kind !== "session") {
+    throw new DeniedError();
+  }
+  return revoke(tx, key.owner, key.id);
+};
+export const manage = (
+  tx: Transaction,
+  bearer: string,
+  target?: string,
+  offset = 0
+) => {
+  const actor = verify(tx, bearer, "session");
+  if (!actor.admin) {
+    throw new DeniedError(403);
+  }
+  if (target !== undefined) {
+    const key = requireValue(
+      tx.state.credentials.find((entry) => entry.id === target),
+      404
+    );
+    return revoke(tx, actor.caller, key.id);
+  }
+  tx.audit.push({ actor: actor.caller, action: "list", target: "keys" });
+  return {
+    next: offset + 64 < tx.state.credentials.length ? offset + 64 : null,
+    keys: tx.state.credentials
+      .slice(offset, offset + 64)
+      .map(({ id, owner, expiresAt, kind }) => ({
+        credential: id,
+        caller: owner,
+        expiresAt,
+        kind,
+      })),
+  };
+};

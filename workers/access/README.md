@@ -1,0 +1,73 @@
+# access
+
+Verify a private client's key against a provisioned directory. Access checks one active team on every model request and counts enrolled people even when they make no requests. The engine sees a readiness check. Private listeners handle credentials.
+
+## Install
+
+Build with `pnpm pack-worker access`. Run one instance with its relay inside a trusted network namespace. Use a separate PostgreSQL database per directory and an isolated writer role. Keep untrusted processes out of the namespace. A loopback listener relies on the host for isolation.
+
+When the bundle is available in your registry and the protected files are mounted, add it with
+
+```sh
+iii call compose::add worker=access
+```
+
+## Quickstart
+
+After the task acquires its database lease, start the worker with the protected files below. Check readiness with `iii call access::status`. A ready worker answers `{"ready":true}`. Provision a user and group before signing in.
+
+## Configuration
+
+Trust roots and access grants come from protected startup files. Only the operator may replace these files. Never send their contents through an engine configuration call. Restart after a change. Changing policy invalidates all sessions and keys. An issuer change requires a new directory.
+
+- `POOL_NAME` and `POOL_OWNER_FILE` identify the active task. The latter contains its unique owner ID. Acquisition belongs to the task supervisor. Access checks that same generation before and after every transaction.
+- `ACCESS_PORT` (39871) and `ACCESS_SCIM_PORT` (39872) bind to IPv4 loopback. Terminate TLS at separate trusted ingress points. Disable request, response and header logging. Never expose the internal or provisioning paths on the model listener.
+- `ACCESS_CONFIG_FILE` names an owner-only JSON file with `databaseUrl`, `scimDigest` and `policy`. Mount it from a secret store. The PostgreSQL writer URL requires `sslmode=verify-full` outside local tests. Give the writer a private schema, access to the lease row for locking and permission to create its tables. Never grant general engine SQL callers access to this schema. `scimDigest` is the lowercase SHA-256 hex digest of the provisioning bearer, a 32-byte random value encoded as unpadded base64url.
+
+The policy fields are required. Empty permission lists grant nothing.
+
+| Field | Meaning |
+| --- | --- |
+| `issuer`, `clientId`, `acr` | Exact OpenID issuer, registered public device client and required authentication context |
+| `deviceEndpoint`, `tokenEndpoint`, `jwksUri`, `verificationOrigin` | Trusted HTTPS endpoints and origin of the user verification page |
+| `teams` | Array of `{group,team}` mappings from group external IDs to team slugs |
+| `admins`, `toolsOnly` | Arrays of group external IDs. The first grants administrative access to team members. The second allows tool reporting without a team. |
+| `entitlements` | Array of exact `{provider,organization,workspace,project,product,group,expiresAt}` grants. Time is UTC epoch milliseconds. |
+| `maxConcurrent`, `staticPerMinute` | Positive integers. The relay enforces concurrency. Access counts static key validations per person per UTC minute across rotations. |
+
+## Sign-in and key lifecycle
+
+Only forward the five exact JSON POST paths below. Reject redirects, query strings and duplicate authorization headers. Keep request bodies within 4 KiB. Responses use `Cache-Control: no-store`. All expiry timestamps are epoch milliseconds.
+
+1. `/access/v1/device/start` with an empty object returns `deviceCode`, `userCode`, `verificationUri`, `expiresIn` and `interval`. The last two are seconds. Keep the opaque handle private. The issuer's device code stays in memory.
+2. `/access/v1/device/poll` with `{deviceCode}` returns `{session,expiresAt}`. Respect the RFC 8628 interval, including an extra five seconds on `slow_down`. Repeat on `authorization_pending`. Start again on expiry, denial, restart or a directory change. The issuer must support the nonce, requested authentication context and recent `auth_time`. Access verifies RS256 or ES256, issuer, sole audience, authorized party, issuance, expiry and subject. It never accepts an ID token supplied by the client.
+3. Use the session as a bearer with `/access/v1/keys/issue` or `/access/v1/keys/rotate` and `{kind}`. Both return `{key,expiresAt}`. Rotation revokes all keys of that kind in the session. `short` and `tools` last 15 minutes. `static` lasts up to 90 days. No key outlives its 90-day session. Each person can hold up to 128 active credentials of each kind.
+4. `/access/v1/logout` with the session and an empty object revokes it and its keys. Retrying is safe.
+
+Import `accessClient(port)` from `access/client` in the relay. Use `verify` for inference, `verifyTools` for tool reports and `verifySession` for the team console. A tools-only sign-in can issue tools keys and log out. It cannot open the console. Every verification checks the writer. Fail closed on errors. Recheck before each dispatch, retry and WebSocket message, and at least every 30 seconds during a stream. Terminate on denial or a changed principal. Enforce all entitlement fields and expiry at dispatch. Keep the opaque caller and credential IDs out of logs and analytics.
+
+On the private listener, a team administrator may use the first 15 minutes of a session to list key metadata with `GET /internal/keys` (follow `next` with `?offset=`) or revoke by `POST /internal/keys/revoke` with `{credential}`. A model key grants no console or administrative rights.
+
+## Provisioning
+
+The separate listener supports SCIM 2.0 core `/scim/v2/Users` and `/scim/v2/Groups` with bearer authentication. Use POST, GET, PUT, PATCH and DELETE. Supply the core schema, immutable `externalId` and either `userName` and boolean `active`, or `displayName` and optional `members` containing user `value` IDs. A user's external ID must equal the issuer's subject exactly. Group names and user names never grant access. Use equality filters on IDs or names, `startIndex` and `count` (up to 200). Patch supports core name, active and member operations, including filtered member removal. Nested groups, profile extensions, bulk, sorting and arbitrary filters are outside this profile.
+
+Zero or conflicting teams deny inference. Membership changes, deletion and deactivation permanently revoke existing credentials in the same transaction. Re-enabling a user requires a new login.
+
+## Storage and reporting
+
+This worker targets small directories. One locked PostgreSQL row serializes changes and verification. It stores directory data, random key digests and rate counters. The separate `access_audit` table records actor, action, target and time for directory changes, issuance, rotation, key listing, revocation and policy changes. Restrict both tables to trusted operators.
+
+Give reporting roles only SELECT on `access_enrollment`. The `enrollment({from,to})` Effect from `access/queries` returns the tracking start and half-open intervals of headcounts by team. Split intervals at local day boundaries for person-days. Earlier history is unknown.
+
+## Functions
+
+- `access::status` checks the current lease and directory. It takes no arguments and reports `ready`.
+
+## Permissions
+
+Agents may check readiness. No engine function accepts credentials, makes grants or manages keys.
+
+## Verification
+
+Run `pnpm --filter access test`. For the database and restart test, start a worktree scratch engine with `pnpm engine` and provide an empty disposable PostgreSQL database on a random loopback port. From this worker's folder run `pnpm exec node live/access.ts` with `ACCESS_TEST_PORT` and `ACCESS_TEST_PASSWORD` for the disposable default database and role. The test starts its own HTTPS issuer using OpenSSL and leaves tables in the disposable database.
