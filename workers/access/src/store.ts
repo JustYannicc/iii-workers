@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { DeniedError } from "./error.ts";
@@ -100,6 +100,31 @@ const recordCounts = (tx: Transaction) =>
 export type Fence = Effect.Effect<void, unknown, SqlClient.SqlClient>;
 export const store = (policy: Policy, fence: Fence) => {
   const fingerprint = digest(JSON.stringify(policy));
+  // Keep probes off the credential write lock. Allow one database probe at a
+  // time, including the engine status read, and bound time in the queue too.
+  const gate = Semaphore.makeUnsafe(1);
+  const ready = Effect.gen(function* probe() {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] =
+      yield* sql<Snapshot>`SELECT document,issuer,fingerprint FROM access_directory WHERE singleton`;
+    if (
+      !row ||
+      row.issuer !== policy.issuer ||
+      row.fingerprint !== fingerprint
+    ) {
+      return false;
+    }
+    yield* Schema.decodeUnknownEffect(Schema.fromJsonString(stored))(
+      row.document
+    ).pipe(Effect.mapError(() => new DeniedError(503, "unavailable")));
+    yield* fence;
+    return true;
+  }).pipe(
+    gate.withPermits(1),
+    Effect.withTracerEnabled(false),
+    Effect.timeout("750 millis"),
+    Effect.catchCause(() => Effect.succeed(false))
+  );
   // A single row is the serialization point for a small directory. A membership edit,
   // revocation, count change and audit cannot be observed separately, even across processes.
   const run = <A>(body: (tx: Transaction) => A, initialize: boolean) =>
@@ -176,6 +201,7 @@ export const store = (policy: Policy, fence: Fence) => {
       )
     );
   return {
+    ready,
     initialize: run(() => true, true),
     transact: <A>(body: (tx: Transaction) => A) => run(body, false),
   };
