@@ -29,6 +29,7 @@ export interface Route {
   readonly model: string;
   readonly aliases: readonly string[];
   readonly restriction: Scope | null;
+  readonly inactive?: boolean | undefined;
   readonly quotaScope?: string | undefined;
   readonly billing: "metered" | "quota";
   readonly connected: boolean;
@@ -146,6 +147,7 @@ const complete = ({ billing, windows }: Route) => {
 
 const candidate = (route: Route, input: Selection) => {
   if (
+    route.inactive === true ||
     !route.account ||
     !route.connected ||
     !route.healthy ||

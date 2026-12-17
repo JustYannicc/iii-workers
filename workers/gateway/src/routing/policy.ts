@@ -55,6 +55,7 @@ export const resolve = (
   }
   const matches = routes.filter(
     (r) =>
+      r.inactive !== true &&
       (provider === undefined || r.provider === provider) &&
       (name === r.model || r.aliases.includes(name))
   );
@@ -75,6 +76,7 @@ export const catalog = (
   for (const route of routes) {
     const { provider, model } = route;
     if (
+      route.inactive === true ||
       !named(provider) ||
       !named(model) ||
       !entitled(route, principal, now) ||
@@ -107,7 +109,10 @@ export const authorized = (
     return [];
   }
   const candidates = routes.filter(
-    (route) => sameModel(target, route) && entitled(route, principal, now)
+    (route) =>
+      route.inactive !== true &&
+      sameModel(target, route) &&
+      entitled(route, principal, now)
   );
   // A restricted spelling does not authorize an otherwise accessible version.
   return requested === target.model ||

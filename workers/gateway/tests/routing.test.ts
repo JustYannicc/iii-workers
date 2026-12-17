@@ -5,7 +5,12 @@ import { TestClock } from "effect/testing";
 import type { Route } from "pool-routing";
 import { expect, it } from "vitest";
 
-import { binding, compatibleBudget, expires } from "../src/routing/budgets.ts";
+import {
+  binding,
+  compatibleBudget,
+  expires,
+  completeMeter,
+} from "../src/routing/budgets.ts";
 import {
   authorized,
   catalog,
@@ -18,6 +23,7 @@ import { finish, reserve, recover } from "../src/routing/reservations.ts";
 import { RoutingError } from "../src/routing/router.ts";
 import type { Principal } from "../src/routing/router.ts";
 import type { Hold, State } from "../src/routing/store.ts";
+import { meter as meteredSlot } from "./routing-meter.ts";
 
 const now = 100_000;
 const principal: Principal = {
@@ -410,6 +416,7 @@ it("requires explicit metered dispatch and carries an interrupted charge into th
   }
   const retained = {
     ...slot,
+    inactive: true,
     healthy: false,
     connected: false,
     model: "hidden",
@@ -536,5 +543,48 @@ it("expires uncertain spend at the next calendar boundary even across shorter da
         resetAt + 1
       )
     ).toBe(Date.parse(end));
+  }
+});
+
+it("retains only accounting metadata of inactive slots", () => {
+  const inactive = {
+    ...route,
+    inactive: true,
+    healthy: false,
+    connected: false,
+    aliases: ["private-alias"],
+  };
+  expect(catalog([inactive], principal, now, [])).toEqual([]);
+  expect(resolve([route, inactive], "private-alias")).toBeUndefined();
+  expect(authorized([route, inactive], principal, now, [], model)).toEqual([
+    route,
+  ]);
+});
+
+it("refuses any missing or misclassified metered ceiling including on inactive keys", () => {
+  const paid = meteredSlot(route, "slot", Date.parse("2026-03-08T13:30:00Z"));
+  expect(completeMeter(paid)).toBe(true);
+  for (const window of paid.windows) {
+    expect(
+      completeMeter({
+        ...paid,
+        windows: paid.windows.filter((w) => w !== window),
+      })
+    ).toBe(false);
+    for (const change of [
+      { resetAt: window.resetAt + 1 },
+      { unit: "basis_points" as const },
+      { shared: !window.shared },
+    ]) {
+      expect(
+        completeMeter({
+          ...paid,
+          inactive: true,
+          windows: paid.windows.map((w) =>
+            w === window ? { ...w, ...change } : w
+          ),
+        })
+      ).toBe(false);
+    }
   }
 });
