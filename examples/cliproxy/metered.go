@@ -15,6 +15,7 @@ import (
 // configuration fails to load, before the command accepts traffic.
 type meteredProvider interface {
 	Supports(model string) bool
+	ValidKey(key string) bool
 	Windows(bucket string, now time.Time) []window
 	SameProject(other meteredProvider) bool
 	Probe(ctx context.Context, key string, transport http.RoundTripper, bucket string, shared bool) ([]window, error)
@@ -57,7 +58,7 @@ func (a *slot) activation(key string) string {
 func (a *slot) enroll(ctx context.Context, session string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.meter == nil || !digest.MatchString(session) {
+	if a.Inactive || a.meter == nil || !digest.MatchString(session) {
 		return unavailable
 	}
 	raw, _, err := a.read(ctx)
@@ -65,7 +66,7 @@ func (a *slot) enroll(ctx context.Context, session string) error {
 		return unavailable
 	}
 	key, err := a.vault.request(ctx, a.Account, "", "key")
-	if err != nil || key == "" {
+	if err != nil || !a.meter.ValidKey(key) {
 		return unavailable
 	}
 	_, err = a.swap(ctx, raw, credential{Subject: a.activation(key)})
@@ -73,12 +74,15 @@ func (a *slot) enroll(ctx context.Context, session string) error {
 }
 
 func (a *slot) serviceKey(ctx context.Context) (string, credential, error) {
+	if a.Inactive {
+		return "", credential{}, unavailable
+	}
 	raw, c, err := a.read(ctx)
 	if err != nil || c.Subject == "" {
 		return "", credential{}, unavailable
 	}
 	key, err := a.vault.request(ctx, a.Account, "", "key")
-	if err != nil || key == "" || a.activation(key) != c.Subject {
+	if err != nil || !a.meter.ValidKey(key) || a.activation(key) != c.Subject {
 		return "", credential{}, unavailable
 	}
 	return raw, credential{Access: key}, nil
