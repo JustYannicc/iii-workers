@@ -95,6 +95,7 @@ export const runRecorderThread = (
           "Stores the engine's wide events for the events worker. Runs inside it.",
         name: `${data.name}-recorder`,
         telemetry: false,
+        redactLocalEvents: process.env.EVENTS_MODE === "admin-only",
         version: data.version,
       })
     )

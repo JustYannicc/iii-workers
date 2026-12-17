@@ -534,6 +534,8 @@ This package has one route to the engine. The upstream `evlog/iii` proposal also
 
 ### A connection without telemetry
 
+With `telemetry: false`, use `redactLocalEvents: true` to limit the local JSON line to the service name and a fixed notice. This option covers invocation failures and name gate events. It does not change what other code writes directly to stderr.
+
 `layer({ …, telemetry: false })` connects a worker that leaves no trace of its own: no spans, no wide events and no metrics leave the process, and only a failed invocation, or calls going on without the worker's name (see [Connecting](#connecting)), is printed (one JSON line on stderr). It is for a function the engine calls once per record it stores, such as a target observing `observability::on-log` or `observability::on-span`: with telemetry on, each activation writes an `execute <function>` span holding the whole record into the engine's trace store, and a wide event that becomes another log record. The SDK's telemetry is one per thread, so a worker that needs both kinds of connection runs the quiet one in a `node:worker_threads` thread under a second name; [`workers/events`](../../workers/events) does.
 
 ## Finding a trace
