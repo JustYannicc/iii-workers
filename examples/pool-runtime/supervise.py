@@ -44,7 +44,7 @@ def flags(file, now):
     return False, False
 
 
-def audit_healthy(file, now):
+def current_sample(file, now, field, expected):
     # Open once so replacement cannot change the file between the checks and read.
     try:
         fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -59,13 +59,17 @@ def audit_healthy(file, now):
         if len(raw) > 256:
             return False
         data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
-        if not isinstance(data, dict) or data.keys() != {"checkedAt", "healthy"}:
+        if not isinstance(data, dict) or data.keys() != {"checkedAt", field}:
             return False
         stamp = data["checkedAt"]
-        return (data["healthy"] is True and type(stamp) is int
+        return (data[field] is expected and type(stamp) is int
                 and stamp > 0 and 0 <= now - stamp <= 90_000)
     except (OSError, ValueError, TypeError):
         return False
+
+
+def audit_healthy(file, now):
+    return current_sample(file, now, "healthy", True)
 
 
 def metrics(service, ready, watch, now):
@@ -74,6 +78,7 @@ def metrics(service, ready, watch, now):
         "Ready": int(ready),
         "Capacity": int(healthy),
         "Delivery": int(delivered),
+        "UsageRetention": int(current_sample(watch.with_name("usage.json"), now, "expiredPending", False)),
         "AuditDelivery": int(audit_healthy(watch.with_name("audit.json"), now)),
     }
     return {
@@ -148,8 +153,9 @@ def prepare(state, outbound, private):
         f.write(str(uuid.uuid4()))
     # The signed projection and its key belong to this task alone. Neither
     # belongs on the volume shared with the proxy.
-    if os.path.lexists(state / "audit.json"):
-        raise FileExistsError("Existing audit health sample")
+    for name in ("audit.json", "usage.json"):
+        if os.path.lexists(state / name):
+            raise FileExistsError("Existing health sample")
     (state / "events").mkdir(mode=0o700)
     with (state / "admin.key").open("x", encoding="ascii") as f:
         f.write(secrets.token_hex(32))
@@ -207,6 +213,7 @@ def gateway_env(env, state):
     return {
         **env,
         "EVENTS_ADMIN_KEY_FILE": str(state / "admin.key"),
+        "POOL_USAGE_HEALTH": str(state / "usage.json"),
         "POOL_AUDIT_HEALTH": str(state / "audit.json"),
     }
 

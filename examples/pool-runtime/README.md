@@ -1,6 +1,6 @@
 # Private gateway task
 
-This optional Linux ARM64 example packages an iii gateway and a CLIProxyAPI executor as two essential containers. It requires compatible builds of both programs and a private PostgreSQL writer. The CloudFormation template creates a task definition, a service and four alarms. It assumes an existing private network, target group, execution and task roles, encrypted bootstrap storage, log group and alarm topic. The offline checks need none of those resources.
+This optional Linux ARM64 example packages an iii gateway and a CLIProxyAPI executor as two essential containers. It requires compatible builds of both programs and a private PostgreSQL writer. The CloudFormation template creates a task definition, a service and five alarms. It assumes an existing private network, target group, execution and task roles, encrypted bootstrap storage, log group and alarm topic. The offline checks need none of those resources.
 
 ## What runs
 
@@ -9,7 +9,7 @@ This optional Linux ARM64 example packages an iii gateway and a CLIProxyAPI exec
 - Keep the engine on loopback. The task exposes only the gateway port. Use a private IP target group checking `GET /readyz`, an internal TLS listener and a security group admitting only that listener. Supply private subnets in two zones. Check client authentication independently of the network. The gateway must reject traffic itself even if a load balancer routes to an unhealthy target.
 - Container health uses `/livez` for the gateway and the proxy's `check` command. Health does not establish readiness. The gateway must check its generation, restore durable state, verify the active grants and matching inventory, reconcile interrupted reservations and check the verified exit before admitting work. Missing state closes admission. Never replay a potentially billed request on replacement.
 - Deployment stops the old task first. ECS reverses the startup dependency at shutdown. The gateway has 90 seconds to drain on SIGTERM before the supervisor stops Compose. Longer streams may be interrupted. Configure the target's deregistration delay and idle timeout explicitly. Measure downtime and stream interruption before relying on a recovery time.
-- The supervisor sends only readiness, the two capacity monitor flags and audit delivery health to stdout as CloudWatch embedded metrics. Both monitor metrics fall to zero if the heartbeat is missing, malformed, dated in the future or older than two minutes. Missing metrics alarm independently of the task. Use a unique service name as the dimension. A minimum of zero during startup can also trigger an alarm.
+- The supervisor sends only readiness, the two capacity monitor flags, usage retention and audit delivery health to stdout as CloudWatch embedded metrics. Both monitor metrics fall to zero if the heartbeat is missing, malformed, dated in the future or older than two minutes. Missing metrics alarm independently of the task. Use a unique service name as the dimension. A minimum of zero during startup can also trigger an alarm.
 
 ## Build inputs
 
@@ -65,6 +65,12 @@ Use owner-only files (0400 or 0600). Supply four PostgreSQL logins on the same w
 - Use `tailscale.yaml` to seed the worker's trusted route configuration. Keep its node guard required.
 - Watch reads `/private/watch.json` and `/private/watch.dsn`. It writes the heartbeat to `/run/pool/state/watch.json`. Only `checkedAt` in Unix milliseconds and the booleans `healthy` and `deliveryFailed` inform the alarms. For an offline test use `{"delivery":null,"policy":{"annualLimit":null,"otherMonthlyUsd":0,"prices":[],"weekStartsOn":1,"zone":"UTC"}}`. No delivery worker is included.
 - Ledger uses `/private/ledger.dsn` for maintenance. `LEDGER_PRICING=offline` disables remote price updates. Retention remains enabled. Gateway ingestion and forced recovery use the gateway connection.
+
+### Usage retention
+
+The gateway writes `checkedAt` (Unix milliseconds) and `expiredPending` to `POOL_USAGE_HEALTH` at `/run/pool/state/usage.json` after successful usage flushes. It refreshes this private file every 30 seconds and reports a committed expiration immediately. If undelivered usage ages out, `expiredPending` stays true for that generation. `UsageRetention` is one only for a current, well-formed 0600 sample explicitly reporting false. An unreadable, missing, future or more than 90-second-old sample reports zero. Missing metrics also alarm. Readiness and audit delivery are independent.
+
+Investigate a zero against private delivery receipts and coverage intervals. Keep the incident open across replacement. A fresh generation starts a new observation period and cannot certify prior coverage. An expired entry may represent a billable attempt. Do not replay it to reconstruct usage.
 
 ### Administrative event search
 
