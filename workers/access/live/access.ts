@@ -19,7 +19,12 @@ import {
 } from "iii-effect-adapters/generation";
 
 import { freePort } from "../../../scripts/engine-process.ts";
-import { accessClient } from "../src/client.ts";
+import {
+  accessClient,
+  isAccessDenied,
+  isAccessRateLimited,
+  AccessVerificationError,
+} from "../src/client.ts";
 import { digest, secret } from "../src/keys.ts";
 import { enrollment } from "../src/queries.ts";
 import { issuer } from "../src/testing.ts";
@@ -227,7 +232,7 @@ try {
   const principal = await client.verify(key);
   assert.equal(principal.team, "team");
   assert.equal(principal.admin, false);
-  await assert.rejects(client.verifySession(key));
+  await assert.rejects(client.verifySession(key), isAccessDenied);
   const wrongKey = await request(
     "/internal/keys/revoke",
     { credential: principal.credential },
@@ -242,7 +247,17 @@ try {
     checks.filter((result) => result.status === "fulfilled").length,
     2
   );
+  assert.ok(
+    checks.every(
+      (result) =>
+        result.status === "fulfilled" || isAccessRateLimited(result.reason)
+    )
+  );
   await stop();
+  await assert.rejects(client.verify(key), {
+    name: "AccessVerificationError",
+    reason: "unavailable",
+  });
   child = launch();
   capture();
   await ready();
@@ -255,7 +270,7 @@ try {
     session
   );
   assert.equal(revoked.status, 200);
-  await assert.rejects(client.verify(key));
+  await assert.rejects(client.verify(key), isAccessDenied);
   const next = await issue("short");
   const patch = async (Operations: Schema.JsonObject[]) =>
     await request(
@@ -278,8 +293,8 @@ try {
   const began = Date.now();
   const updated = await patch([deactivate]);
   assert.equal(updated.status, 200);
-  await assert.rejects(client.verify(next));
-  await assert.rejects(client.verifySession(session));
+  await assert.rejects(client.verify(next), isAccessDenied);
+  await assert.rejects(client.verifySession(session), isAccessDenied);
   assert.ok(Date.now() - began < 60_000);
   const check = Effect.gen(function* inspect() {
     const sql = yield* SqlClient.SqlClient;
@@ -304,6 +319,12 @@ try {
     yield* release(token);
   });
   await Effect.runPromise(check.pipe(Effect.provide(pg)));
+  await assert.rejects(
+    client.verify(next),
+    (failure: Error) =>
+      failure instanceof AccessVerificationError &&
+      failure.reason === "unavailable"
+  );
   const lost = await request("/access/v1/device/start", {});
   assert.equal(lost.status, 503);
   assert.match(call(), /"ready":\s*false/u);
