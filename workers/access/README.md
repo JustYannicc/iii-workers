@@ -14,6 +14,8 @@ iii call compose::add worker=access
 
 ## Quickstart
 
+Without `ACCESS_CONFIG_FILE` the worker reports `{"ready":false}` and opens neither a database connection nor a private listener. An explicitly configured but unreadable or invalid file stops startup.
+
 After the task acquires its database lease, start the worker with the protected files below. Check readiness with `iii call access::status`. A ready worker answers `{"ready":true}`. Provision a user and group before signing in.
 
 ## Configuration
