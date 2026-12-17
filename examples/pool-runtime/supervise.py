@@ -10,6 +10,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -24,6 +25,43 @@ def probe(path):
         return False
     finally:
         conn.close()
+
+
+class Availability:
+    """Hand recent probe results to Watch without reading any previous task's state."""
+
+    def __init__(self, state, owner):
+        self.path = state / "availability.json"
+        self.owner = owner
+        self.checked_at = 0
+        self.minutes = {}
+
+    def observe(self, ready, now):
+        # A clock rollback must not reopen a minute already reported as closed.
+        if now <= 0 or now < self.checked_at:
+            return
+        self.checked_at = now
+        minute = now - now % 60_000
+        self.minutes[minute] = self.minutes.get(minute, False) or not ready
+        self.minutes = {at: failed for at, failed in self.minutes.items() if minute - at <= 120_000}
+        report = {
+            "owner": self.owner,
+            "checkedAt": now,
+            "minutes": [{"at": at, "failed": failed} for at, failed in self.minutes.items()],
+        }
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", dir=self.path.parent, delete=False) as file:
+                temporary = Path(file.name)
+                json.dump(report, file)
+            os.replace(temporary, self.path)
+        except OSError:
+            # Keep failures in memory for the next publication. A gap stays unknown.
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
 
 def flags(file, now):
@@ -149,8 +187,9 @@ def snapshot(private, state, outbound):
 def prepare(state, outbound, private):
     # A restart must get new volumes. Never adopt a previous owner's files.
     os.umask(0o077)
+    owner = str(uuid.uuid4())
     with (state / "owner").open("x", encoding="ascii") as f:
-        f.write(str(uuid.uuid4()))
+        f.write(owner)
     # The signed projection and its key belong to this task alone. Neither
     # belongs on the volume shared with the proxy.
     for name in ("audit.json", "usage.json"):
@@ -165,6 +204,7 @@ def prepare(state, outbound, private):
         f.write(secrets.token_hex(32))
     os.link(temporary, outbound / "proxy.key")
     temporary.unlink()
+    return owner
 
 
 def stop(process, seconds):
@@ -221,24 +261,27 @@ def gateway_env(env, state):
 def supervise(service, state, outbound, project, gateway, stopping, private):
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", service):
         raise ValueError("invalid service")
-    prepare(state, outbound, private)
+    owner = prepare(state, outbound, private)
+    availability = Availability(state, owner)
     # Child stdout/stderr may contain diagnostics. Only numeric health records
     # go to the container log driver.
-    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    quiet = subprocess.DEVNULL
     with subprocess.Popen(
         ["iii", "--no-update-check", "compose", "--up", "--frozen"],
-        cwd=project, env=compose_env(os.environ), **quiet,
+        cwd=project, env=compose_env(os.environ), stdin=quiet, stdout=quiet, stderr=quiet,
     ) as engine:
         try:
             if not await_dependencies(engine, stopping, Path(os.environ["POOL_PROXY_SOCKET"]), project):
                 return 1
-            with subprocess.Popen(gateway, env=gateway_env(os.environ, state), **quiet) as relay:
+            with subprocess.Popen(gateway, env=gateway_env(os.environ, state), stdin=quiet, stdout=quiet, stderr=quiet) as relay:
                 try:
                     while not stopping.is_set():
                         if engine.poll() is not None or relay.poll() is not None:
                             return 1
                         ready = probe("/readyz")
-                        record = metrics(service, ready, state / "watch.json", time.time_ns() // 1_000_000)
+                        now = time.time_ns() // 1_000_000
+                        availability.observe(ready, now)
+                        record = metrics(service, ready, state / "watch.json", now)
                         print(json.dumps(record), flush=True)
                         stopping.wait(10)
                     return 0

@@ -146,6 +146,12 @@ class Assembly(unittest.TestCase):
                 stage(self.workers, self.binary, self.root / name, self.digest, "keeper")
             entry.write_bytes(original)
 
+    def test_watch_must_support_the_supervisor_file(self):
+        entry = self.workers / "watch/build/dist/index.js"
+        entry.write_bytes(entry.read_bytes().replace(b"POOL_AVAILABILITY_FILE", b""))
+        with self.assertRaisesRegex(ValueError, "Missing private runtime settings in watch"):
+            stage(self.workers, self.binary, self.pool, self.digest, "keeper")
+
     def test_worker_paths_do_not_inherit_gateway_credentials(self):
         spec = yaml.safe_load((HERE / "worker-compose.yaml").read_text())["containers"]
         task = yaml.safe_load((HERE / "task.yaml").read_text())
@@ -166,6 +172,11 @@ class Assembly(unittest.TestCase):
         watch = spec["watch"]["environment"]
         self.assertEqual(watch["POOL_WATCH_CONFIG_FILE"], "/private/watch.json")
         self.assertEqual(watch["POOL_WATCH_HEALTH"], env["POOL_WATCH_HEALTH"])
+        self.assertEqual(watch["POOL_AVAILABILITY_FILE"], "/run/pool/state/availability.json")
+        for name, worker in spec.items():
+            if name != "watch":
+                self.assertNotIn("POOL_AVAILABILITY_FILE", worker.get("environment", {}))
+        self.assertNotIn("POOL_AVAILABILITY_FILE", env)
         ledger = spec["ledger"]["environment"]
         self.assertEqual(ledger["LEDGER_PRICING"], "offline")
         self.assertEqual(ledger["LEDGER_MAINTENANCE"], "enabled")

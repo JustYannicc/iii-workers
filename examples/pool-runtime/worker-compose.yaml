@@ -81,4 +81,5 @@ containers:
       POOL_DATABASE_URL_FILE: /private/watch.dsn
       POOL_WATCH_CONFIG_FILE: /private/watch.json
       POOL_WATCH_HEALTH: /run/pool/state/watch.json
+      POOL_AVAILABILITY_FILE: /run/pool/state/availability.json
     restart: always
