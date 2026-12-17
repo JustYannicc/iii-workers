@@ -70,6 +70,8 @@ it("counts a shared in-flight charge across accounts even when a reset intervene
     provider: "lab",
     bucket: "total",
     amount: 81,
+    metered: false,
+    unit: "tokens" as const,
     resetAt: now - 10,
     settledAt: null,
   };
@@ -145,6 +147,7 @@ it("requires both metered limits and picks the least busy account without reset 
   const spend: Window = {
     ...window,
     bucket: "budget",
+    shared: false,
     kind: "spend",
     unit: "micros",
   };
@@ -315,4 +318,36 @@ it("requires the same set of project limits on all metered keys", () => {
       ],
     })
   ).toBe(paid);
+});
+
+it("refuses a disconnected slot that disagrees about the shared project", () => {
+  const rate: Window = { ...window, kind: "rate", unit: "requests" };
+  const spend: Window = {
+    ...window,
+    bucket: "project:usd",
+    kind: "spend",
+    unit: "micros",
+  };
+  const paid: Route = {
+    ...route,
+    billing: "metered",
+    quotaScope: "scope",
+    windows: [rate, spend],
+  };
+  const offline = {
+    ...paid,
+    account: "inactive",
+    healthy: false,
+    connected: false,
+  };
+  expect(select({ ...input, routes: [paid, offline] })).toBe(paid);
+  for (const change of [
+    { quotaScope: "another" },
+    { windows: [rate, { ...spend, limit: 150 }] },
+    { windows: [rate, { ...spend, bucket: "alternate" }] },
+  ]) {
+    expect(
+      select({ ...input, routes: [paid, { ...offline, ...change }] })
+    ).toBeUndefined();
+  }
 });

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { select } from "pool-routing";
-import type { Route, Snapshot } from "pool-routing";
+import type { Route, Snapshot, Window } from "pool-routing";
 
 import { digest } from "./store.ts";
 import type { State, Hold } from "./store.ts";
@@ -79,6 +79,48 @@ const delay = (routes: readonly Route[], view: Snapshot, now: number) => {
   return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 1;
 };
 
+// The label of the project and the set of active keys can change. A pending
+// or settled debit still binds the same provider-wide budget until reset.
+const limitIdentity = (w: Window) =>
+  JSON.stringify([
+    w.bucket,
+    w.kind,
+    w.unit,
+    w.limit,
+    w.cadence,
+    w.timeZone,
+    w.cadence === "fixed" ? w.periodMs : null,
+  ]);
+
+const compatibleBudget = (state: State, route: Route, now: number) => {
+  const { provider, windows } = route;
+  const shared = windows.filter((w) => w.shared);
+  if (
+    !(
+      (route.quotaScope?.trim().length ?? 0) > 0 &&
+      shared.some((w) => w.kind === "rate") &&
+      shared.some((w) => w.kind === "spend" && w.unit === "micros") &&
+      windows.every(
+        (w) => w.cadence !== undefined && (w.timeZone?.trim().length ?? 0) > 0
+      )
+    )
+  ) {
+    return false;
+  }
+  const compatible = (charge: Hold["estimates"][number]) =>
+    charge.projectLimit === null ||
+    shared.some(
+      (w) =>
+        limitIdentity(w) === charge.projectLimit &&
+        (charge.resetAt <= now || w.resetAt === charge.resetAt)
+    );
+  return (
+    state.active.every(
+      (h) => h.provider !== provider || h.estimates.every(compatible)
+    ) && state.settled.every((c) => c.provider !== provider || compatible(c))
+  );
+};
+
 export const reserve = (
   options: RouterOptions,
   state: State,
@@ -122,13 +164,7 @@ export const reserve = (
     // Never spend against a reading older than one that already reconciled a debit.
     routes: routes.filter(
       (r) =>
-        (!metered ||
-          (r.windows.every(
-            (w) =>
-              w.cadence !== undefined && (w.timeZone?.trim().length ?? 0) > 0
-          ) &&
-            (!r.windows.some((w) => w.shared) ||
-              (r.quotaScope?.trim().length ?? 0) > 0))) &&
+        (!metered || compatibleBudget(state, r, now)) &&
         r.windows.every(
           (w) =>
             !state.settled.some(
@@ -168,13 +204,14 @@ export const reserve = (
     credential,
     team,
     pin,
-    estimates: route.windows.map(({ bucket, unit, resetAt, observedAt }) => ({
-      bucket,
-      observedAt,
+    estimates: route.windows.map((w) => ({
+      bucket: w.bucket,
+      projectLimit: metered && w.shared ? limitIdentity(w) : null,
+      observedAt: w.observedAt,
       metered,
-      unit,
-      resetAt,
-      amount: estimate[unit] ?? 0,
+      unit: w.unit,
+      resetAt: w.resetAt,
+      amount: estimate[w.unit] ?? 0,
     })),
   };
   const pins =
@@ -229,6 +266,7 @@ const settle = (
     for (const {
       amount,
       bucket,
+      projectLimit,
       resetAt,
       observedAt,
       unit,
@@ -241,6 +279,7 @@ const settle = (
           ? actual
           : amount;
       const key = chargeKey({
+        projectLimit,
         provider,
         bucket,
         unit,
@@ -254,6 +293,7 @@ const settle = (
       const outstanding =
         old && (metered || old.settledAt >= observedAt) ? old.amount : 0;
       totals.set(key, {
+        projectLimit,
         unit,
         metered,
         bucket,
@@ -294,12 +334,12 @@ export const finish = (
   if (outcome.kind === "rejected") {
     const same = (c: State["cooldowns"][number]) =>
       c.provider === provider && c.account === account;
-    // HTTP delay-seconds cannot be fractional or negative. Ignore nonsensical
-    // values beyond the representable range of a signed 32-bit timer in ms.
+    // This is an absolute deadline, not a JavaScript timer. Long valid
+    // provider delays must never become shorter than a malformed hint.
     const seconds = outcome.retryAfterSeconds;
     const until =
-      Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= 2_147_483
-        ? now + Math.max(1, seconds) * 1000
+      Number.isSafeInteger(seconds) && seconds >= 0
+        ? Math.min(Number.MAX_SAFE_INTEGER, now + Math.max(1, seconds) * 1000)
         : now + 60_000;
     const retryAt = Math.max(state.cooldowns.find(same)?.retryAt ?? 0, until);
     return {
