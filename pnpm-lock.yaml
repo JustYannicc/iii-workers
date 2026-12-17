@@ -565,6 +565,15 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  packages/pool-routing:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   packages/pools-cli:
     dependencies:
       '@napi-rs/keyring':
@@ -1080,6 +1089,9 @@ importers:
       iii-effect-adapters:
         specifier: workspace:*
         version: link:../../packages/iii-effect-adapters
+      pool-routing:
+        specifier: workspace:*
+        version: link:../../packages/pool-routing
       ws:
         specifier: 8.23.1
         version: 8.23.1
