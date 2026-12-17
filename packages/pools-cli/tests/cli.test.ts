@@ -374,3 +374,30 @@ it("uses a separate tools grant and refuses an unconfigured upload", async () =>
   expect(await f.requests[0]?.json()).toEqual({ kind: "tools" });
   expect(f.output).toEqual([]);
 });
+
+it("obtains a new grant for each upload command and leaves storage untouched on issue failure", async () => {
+  const f = fixture();
+  await f.signed();
+  const folder = path.join(f.home, ".config", "pools");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(
+    path.join(folder, "tools.json"),
+    JSON.stringify({ enabled: true, origin, bindings: [] })
+  );
+  f.replies.push(
+    Response.json({ error: "unavailable" }, { status: 503 }),
+    f.issued(),
+    f.issued()
+  );
+  const args = ["tools", "upload"];
+  await expect(run(f.rt, args)).rejects.toThrow("HTTP 503");
+  expect(f.requests).toHaveLength(1);
+  expect(existsSync(path.join(folder, "counts"))).toBe(false);
+  await run(f.rt, args);
+  await run(f.rt, args);
+  expect(f.requests.map((request) => new URL(request.url).pathname)).toEqual(
+    Array.from({ length: 3 }, () => "/access/v1/keys/issue")
+  );
+  expect(f.notes).toEqual(["No pending counters.", "No pending counters."]);
+  expect(f.output).toEqual([]);
+});

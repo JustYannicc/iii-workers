@@ -65,4 +65,6 @@ Use Node 26.15 or newer for the hook. Add a regular user command hook matching `
 
 The launcher gives a separate counter process read access to its bundle and the Pools configuration directory, write access to the counts directory and no network permission. It ignores errors and stops the process after two seconds. Client events can contain full inputs and results. Only weekly aggregate counts go into local storage. Short-lived clients can miss asynchronous hooks. Missing observations and unavailable failure signals limit coverage.
 
-Run `pools tools upload` explicitly to send totals using a separate tools grant. Uploads drain local counts before sending. A failed upload may lose counts. Remove the hooks and mapping to stop recording. Removing the local counts directory erases unsent totals.
+Run `pools tools upload` explicitly to send totals. Each invocation requests a fresh tools-only grant before draining local counts. If the grant request fails, pending counts stay on the device. An empty queue sends no batch.
+
+The gateway consumes the grant once before counting a batch. The CLI never reuses the grant or resends drained counts, even after a lost response. An interruption between draining and counting can leave the report short. A failed upload does not tell you whether the batch was counted. Do not recreate or replay it. Remove the hooks and mapping to stop recording. Removing the local counts directory erases unsent totals.
