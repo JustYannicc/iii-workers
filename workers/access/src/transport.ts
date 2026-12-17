@@ -24,6 +24,7 @@ export const isAccessOutcomeUnknown = <E>(
   failure.reason === "outcome_unknown";
 
 interface Operation {
+  readonly method: "GET" | "POST";
   readonly path: string;
   readonly key: string | undefined;
   readonly body: Uint8Array | undefined;
@@ -144,7 +145,7 @@ export const transport = async (
       host,
       port,
       path: operation.path,
-      method: "POST",
+      method: operation.method,
       signal: abort,
     });
     req.once("socket", (socket) => {
@@ -179,7 +180,9 @@ export const transport = async (
       },
     });
   } catch {
-    throw new AccessExchangeError(sent ? "outcome_unknown" : "unavailable");
+    throw new AccessExchangeError(
+      sent && operation?.method === "POST" ? "outcome_unknown" : "unavailable"
+    );
   } finally {
     channel.agent.destroy();
   }

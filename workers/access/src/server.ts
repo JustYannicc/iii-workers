@@ -13,12 +13,12 @@ import { devices } from "./device.ts";
 import { scim } from "./directory.ts";
 import type { Reply } from "./directory.ts";
 import { DeniedError, requireValue } from "./error.ts";
+import { keyId, kind as KindSchema } from "./key-page.ts";
 import {
   consumeTools,
   digest,
   invalidate,
   issue,
-  KindSchema,
   login,
   logout,
   manage,
@@ -132,7 +132,10 @@ const authorized = (
       return verify(tx, key, "session");
     }
     case "/internal/keys/revoke": {
-      if (!Schema.is(Schema.String)(input.credential)) {
+      if (
+        !Schema.is(keyId)(input.credential) ||
+        Object.keys(input).length !== 1
+      ) {
         throw new DeniedError(400);
       }
       return manage(tx, key, input.credential);
