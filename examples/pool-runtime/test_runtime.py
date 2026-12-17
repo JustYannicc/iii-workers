@@ -9,7 +9,65 @@ import uuid
 
 import yaml
 
-from supervise import audit_healthy, flags, metrics, prepare, require_restored_vault, snapshot, vault_workers_registered
+from supervise import Availability, audit_healthy, flags, metrics, prepare, require_restored_vault, snapshot, vault_workers_registered
+
+
+class AvailabilityTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.owner = str(uuid.uuid4())
+        self.writer = Availability(self.root, self.owner)
+        self.path = self.root / "availability.json"
+
+    def test_last_second_failure_survives_success_and_hour_rollover(self):
+        end = 3_600_000
+        self.writer.observe(True, end - 60_000)
+        self.writer.observe(False, end - 999)
+        self.writer.observe(True, end - 1)
+        self.writer.observe(True, end)
+        self.writer.observe(True, end + 119_999)
+        self.assertEqual(json.loads(self.path.read_bytes()), {
+            "owner": self.owner, "checkedAt": end + 119_999,
+            "minutes": [
+                {"at": end - 60_000, "failed": True},
+                {"at": end, "failed": False},
+                {"at": end + 60_000, "failed": False},
+            ],
+        })
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        self.writer.observe(True, end + 120_000)
+        self.assertEqual(json.loads(self.path.read_bytes())["minutes"][0]["at"], end)
+
+    def test_no_backfill_clock_rewind_or_previous_owner(self):
+        self.writer.observe(False, 60_000)
+        self.writer.observe(True, 180_000)
+        previous = self.path.read_bytes()
+        self.writer.observe(False, 120_000)
+        self.assertEqual(self.path.read_bytes(), previous)
+        self.assertEqual([m["at"] for m in json.loads(previous)["minutes"]], [60_000, 180_000])
+        self.writer.observe(False, 360_000)
+        self.assertEqual(json.loads(self.path.read_bytes())["minutes"], [{"at": 360_000, "failed": True}])
+        replacement = str(uuid.uuid4())
+        Availability(self.root, replacement).observe(True, 361_000)
+        self.assertEqual(json.loads(self.path.read_bytes()), {
+            "owner": replacement, "checkedAt": 361_000, "minutes": [{"at": 360_000, "failed": False}],
+        })
+
+    def test_failed_publication_retains_observations_without_leaving_temporary_files(self):
+        self.path.mkdir()
+        self.writer.observe(False, 119_999)
+        self.path.rmdir()
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.writer.observe(True, 120_000)
+        self.assertEqual(json.loads(self.path.read_bytes())["minutes"], [
+            {"at": 60_000, "failed": True}, {"at": 120_000, "failed": False},
+        ])
+        with self.path.open("rb") as old:
+            self.writer.observe(False, 120_001)
+            self.assertFalse(json.load(old)["minutes"][-1]["failed"])
+        self.assertTrue(json.loads(self.path.read_bytes())["minutes"][-1]["failed"])
 
 
 class Supervisor(unittest.TestCase):

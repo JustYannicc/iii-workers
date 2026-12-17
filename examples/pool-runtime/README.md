@@ -66,6 +66,14 @@ Use owner-only files (0400 or 0600). Supply four PostgreSQL logins on the same w
 - Watch reads `/private/watch.json` and `/private/watch.dsn`. It writes the heartbeat to `/run/pool/state/watch.json`. Only `checkedAt` in Unix milliseconds and the booleans `healthy` and `deliveryFailed` inform the alarms. For an offline test use `{"delivery":null,"policy":{"annualLimit":null,"otherMonthlyUsd":0,"prices":[],"weekStartsOn":1,"zone":"UTC"}}`. No delivery worker is included.
 - Ledger uses `/private/ledger.dsn` for maintenance. `LEDGER_PRICING=offline` disables remote price updates. Retention remains enabled. Gateway ingestion and forced recovery use the gateway connection.
 
+### Independent readiness history
+
+The supervisor reuses each completed `/readyz` probe for Watch. It checks locally, waits ten seconds after each result and checks again. Only HTTP 200 succeeds. A timeout or connection failure counts as a failed check. A minute without a completed probe is missing. These observations measure gateway readiness at the time of each check. They cannot establish continuous uptime or provider availability.
+
+`POOL_AVAILABILITY_FILE` points Watch to `/run/pool/state/availability.json`, separate from the other health files. The supervisor atomically replaces this 0600 file with the task owner, the completion time in Unix milliseconds and the observed UTC minutes for the current minute and the preceding two. A failure takes precedence over any successes in the same minute. The supervisor skips clock reversals and never fills gaps. Failed file writes leave the gateway running and the next publication can still include recent observations.
+
+Watch must verify the owner and current lease, reject future samples and samples older than 90 seconds, and merge late failures without storing the owner in history. Expose only `at_ms`, `failed`, `checked_at` and `closed` from Watch's `watch_availability` through a read-only view of the same name for the gateway. A completed UTC hour needs 60 distinct closed minutes for full coverage. Missing or unclosed minutes leave the hour unknown, including when a replacement loses the last sample. Keep observed failures visible even when coverage is incomplete. Current feed freshness is separate from historical coverage.
+
 ### Usage retention
 
 The gateway writes `checkedAt` (Unix milliseconds) and `expiredPending` to `POOL_USAGE_HEALTH` at `/run/pool/state/usage.json` after successful usage flushes. It refreshes this private file every 30 seconds and reports a committed expiration immediately. If undelivered usage ages out, `expiredPending` stays true for that generation. `UsageRetention` is one only for a current, well-formed 0600 sample explicitly reporting false. An unreadable, missing, future or more than 90-second-old sample reports zero. Missing metrics also alarm. Readiness and audit delivery are independent.
