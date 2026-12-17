@@ -158,6 +158,8 @@ const packages = new Map<string, readonly string[] | "anywhere">(
     effect: "anywhere",
     evlog: "anywhere",
     "iii-effect": "anywhere",
+    // Only the two read contracts. The socket adapter stays outside this worker.
+    "iii-effect-adapters/egress-contracts": ["egress.ts"],
     "iii-effect-adapters/schedule": "anywhere",
     "iii-effect-adapters/secrets": "anywhere",
     // A json write's path template, filled as connect::request fills one: a pure function.
@@ -377,6 +379,10 @@ test("the scan catches the ways round it", () => {
     ["x.ts", 'import "undici";'],
     ["x.ts", 'import { request } from "undici";'],
     ["x.ts", 'import { get } from "node:https";'],
+    [
+      "egress.ts",
+      'import { serveEgress } from "iii-effect-adapters/pool-egress";',
+    ],
     ["x.ts", 'import { HttpClient } from "iii-effect-adapters/http";'],
     ["x.ts", "const r = await fetch(url);"],
     ["x.ts", 'const r = globalThis["fetch"](url);'],
