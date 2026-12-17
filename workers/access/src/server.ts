@@ -12,6 +12,7 @@ import { scim } from "./directory.ts";
 import type { Reply } from "./directory.ts";
 import { DeniedError, requireValue } from "./error.ts";
 import {
+  consumeTools,
   digest,
   invalidate,
   issue,
@@ -120,6 +121,9 @@ const authorized = (
     }
     case "/internal/tools": {
       return verify(tx, key, "tools");
+    }
+    case "/internal/tools/consume": {
+      return consumeTools(tx, key);
     }
     case "/internal/session": {
       return verify(tx, key, "session");
