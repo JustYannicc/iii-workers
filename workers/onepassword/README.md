@@ -100,4 +100,4 @@ Agents may call `onepassword::status`. They may not list items. The three backen
 
 ## Observability
 
-Each invocation is one wide event in the engine's logs: the secret's name, the operation (`put`, `get`, `delete`), whether an item was created or deleted, and the failure code, plus the SDK error's class name when it has one. Never a value, and never the SDK's message, which could quote one.
+Each backend call adds its operation (`put`, `get` or `delete`) and outcome to the wide event. A successful call records `created`, `read` or `deleted` as a boolean. A refusal records only a fixed error code alongside the operation, even when the caller is unknown. The worker leaves secret names, values, item references and SDK error messages and class names out of these fields. The usual iii invocation and caller metadata still applies.

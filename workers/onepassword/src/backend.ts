@@ -1,6 +1,6 @@
 // The handlers. The three backend functions answer only the secrets worker, and answer every
 // failure as a reply `{ error: { code, message } }` with a fixed message: never a value, never
-// what the SDK said. The wide event gets the secret's name, the operation and the code.
+// what the SDK said. The wide event gets only the operation and its outcome.
 import { Effect, Option, Redacted } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -136,17 +136,16 @@ export const refusal = (problem: Problem) =>
 
 /**
  * One backend call: admit only the secrets worker, run `body`, and answer a refusal as the
- * reply the secrets worker reads. The name, the operation and the code go on the wide event.
+ * reply the secrets worker reads. Even a refused caller can supply a name, so never log it.
  */
 const answer = <A, R>(
   op: "put" | "get" | "delete",
-  name: string,
   callerId: string | undefined,
   body: Effect.Effect<A, Refused, R>
 ) =>
   Effect.gen(function* backendCall() {
     const log = yield* EvlogLogger;
-    log.set({ secret: { name, op } });
+    log.set({ secret: { op } });
     const callers = yield* Callers;
     const caller = yield* callers
       .nameOf(callerId)
@@ -156,14 +155,11 @@ const answer = <A, R>(
     }
     return yield* body;
   }).pipe(
-    Effect.catchTag("Refused", ({ cause, problem }) =>
+    Effect.catchTag("Refused", ({ problem }) =>
       Effect.gen(function* refuse() {
         const reply = yield* refusal(problem);
         const log = yield* EvlogLogger;
         log.set({ secret: { code: reply.error.code } });
-        if (cause !== undefined) {
-          log.set({ onepassword: { cause } });
-        }
         return reply;
       })
     )
@@ -172,7 +168,6 @@ const answer = <A, R>(
 export const putLive = implement(put, (input) =>
   answer(
     "put",
-    input.name,
     input._caller_worker_id,
     Effect.gen(function* store() {
       const log = yield* EvlogLogger;
@@ -196,7 +191,6 @@ export const putLive = implement(put, (input) =>
 export const getLive = implement(get, (input) =>
   answer(
     "get",
-    input.name,
     input._caller_worker_id,
     Effect.gen(function* read() {
       const at = yield* parseReference(input.reference);
@@ -207,6 +201,8 @@ export const getLive = implement(get, (input) =>
         onNone: () => Effect.fail(new Refused({ problem: "value_missing" })),
         onSome: Effect.succeed,
       });
+      const log = yield* EvlogLogger;
+      log.set({ secret: { read: true } });
       return { value: Redacted.value(value) };
     })
   )
@@ -215,7 +211,6 @@ export const getLive = implement(get, (input) =>
 export const removeLive = implement(remove, (input) =>
   answer(
     "delete",
-    input.name,
     input._caller_worker_id,
     Effect.gen(function* drop() {
       const log = yield* EvlogLogger;
@@ -298,14 +293,9 @@ export const statusLive = implement(status, () =>
         ? (fresh ??
           (yield* vaultNamed(wanted).pipe(
             Effect.as("ok" as const),
-            Effect.catchTag("Refused", ({ cause, problem }) => {
-              if (cause !== undefined) {
-                log.set({ onepassword: { cause } });
-              }
-              return Effect.succeed(
-                isStatusReason(problem) ? problem : "unreachable"
-              );
-            })
+            Effect.catchTag("Refused", ({ problem }) =>
+              Effect.succeed(isStatusReason(problem) ? problem : "unreachable")
+            )
           )))
         : tokenState;
     if (tokenState === "present" && fresh === undefined) {

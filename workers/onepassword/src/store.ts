@@ -25,8 +25,6 @@ export type FailureKind =
 
 export class StoreFailed extends Data.TaggedError("StoreFailed")<{
   readonly kind: FailureKind;
-  /** The SDK error's class name, when it has one of its own. Never its message. */
-  readonly cause?: string;
 }> {}
 
 export interface Vault {
@@ -145,19 +143,16 @@ export const classify = (error: Error): StoreFailed => {
   if (error instanceof StoreFailed) {
     return error;
   }
-  const name =
-    error.constructor.name === "Error" ? undefined : error.constructor.name;
-  const cause = name === undefined ? {} : { cause: name };
-  const byClass = name === undefined ? undefined : BY_CLASS.get(name);
+  const byClass = BY_CLASS.get(error.constructor.name);
   if (byClass !== undefined) {
-    return new StoreFailed({ kind: byClass, ...cause });
+    return new StoreFailed({ kind: byClass });
   }
   const message = error.message.toLowerCase();
   const kind =
     BY_PHRASE.find(([, phrases]) =>
       phrases.some((phrase) => message.includes(phrase))
     )?.[0] ?? "other";
-  return new StoreFailed({ kind, ...cause });
+  return new StoreFailed({ kind });
 };
 
 /** How often a write that meets a conflict is tried, and the pause before the next try grows by. */
