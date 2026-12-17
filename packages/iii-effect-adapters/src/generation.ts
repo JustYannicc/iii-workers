@@ -1,0 +1,118 @@
+// A PostgreSQL writer lease. Only the task supervisor acquires it. Workers
+// receive their own task id out of band and never borrow the winning id.
+import { Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+export interface Generation {
+  readonly pool: string;
+  readonly owner: string;
+  readonly generation: number;
+}
+
+export class LeaseLost extends Schema.TaggedError<LeaseLost>()(
+  "LeaseLost",
+  {}
+) {}
+
+const lost = Effect.fail(new LeaseLost());
+
+export const createLeaseTable = Effect.gen(function* createLeaseTable() {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`CREATE TABLE IF NOT EXISTS pool_leases (
+    pool text PRIMARY KEY CHECK (length(pool) > 0),
+    owner text NOT NULL CHECK (length(owner) > 0),
+    generation bigint NOT NULL CHECK (generation BETWEEN 1 AND 9007199254740991),
+    expires_at timestamptz NOT NULL
+  )`;
+});
+
+const validTtl = (ttl: number) =>
+  Number.isSafeInteger(ttl) && ttl > 0 && ttl <= 2_147_483_647;
+
+interface Row {
+  readonly generation: string;
+}
+
+// Cast to text at the wire boundary. Drivers differ in how they encode int8.
+const tokenFrom = (pool: string, owner: string, rows: readonly Row[]) => {
+  const generation = Number(rows[0]?.generation);
+  return rows.length === 1 && Number.isSafeInteger(generation) && generation > 0
+    ? Effect.succeed(Object.freeze({ generation, owner, pool }))
+    : lost;
+};
+
+export const acquire = (pool: string, owner: string, ttlMs: number) =>
+  Effect.gen(function* takeLease() {
+    if (!(validTtl(ttlMs) && pool.trim() && owner.trim())) {
+      return yield* lost;
+    }
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<Row>`
+      INSERT INTO pool_leases (pool, owner, generation, expires_at)
+      VALUES (${pool}, ${owner}, 1, clock_timestamp() + ${ttlMs}::bigint * interval '1 millisecond')
+      ON CONFLICT (pool) DO UPDATE SET
+        owner = excluded.owner, generation = pool_leases.generation + 1,
+        expires_at = clock_timestamp() + ${ttlMs}::bigint * interval '1 millisecond'
+      WHERE pool_leases.expires_at <= clock_timestamp()
+      RETURNING generation::text`;
+    return yield* tokenFrom(pool, owner, rows);
+  });
+
+// Check time *after* acquiring the lock. A heartbeat blocked behind a
+// transaction must not resurrect an expired lease when that transaction ends.
+const extend = (token: Generation, ttlMs: number) =>
+  Effect.gen(function* updateExpiry() {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<Row>`
+      WITH held AS MATERIALIZED (
+        SELECT pool, expires_at FROM pool_leases
+        WHERE pool = ${token.pool} AND owner = ${token.owner}
+          AND generation = ${token.generation}::bigint FOR UPDATE
+      )
+      UPDATE pool_leases AS lease
+      SET expires_at = clock_timestamp() + ${ttlMs}::bigint * interval '1 millisecond'
+      FROM held WHERE lease.pool = held.pool AND held.expires_at > clock_timestamp()
+      RETURNING lease.generation::text`;
+    if (rows.length !== 1) {
+      return yield* lost;
+    }
+  });
+
+export const renew = (token: Generation, ttlMs: number) =>
+  validTtl(ttlMs) ? extend(token, ttlMs) : lost;
+
+// Never delete a lease. Even an orderly restart needs a new generation.
+export const release = (token: Generation) => extend(token, 0);
+
+export const lookup = (pool: string, owner: string) =>
+  Effect.gen(function* readOwner() {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<Row>`
+      WITH held AS MATERIALIZED (
+        SELECT generation, expires_at FROM pool_leases
+        WHERE pool = ${pool} AND owner = ${owner} FOR SHARE
+      )
+      SELECT generation::text FROM held WHERE expires_at > clock_timestamp()`;
+    return yield* tokenFrom(pool, owner, rows);
+  });
+
+/** Inside a transaction, hold the row against replacement through commit. */
+export const check = (token: Generation) =>
+  Effect.flatMap(lookup(token.pool, token.owner), (current) =>
+    token.generation === current.generation ? Effect.void : lost
+  );
+
+/** A short database-only transaction. Never retry an external act in here. */
+export const fenced = <A, E, R>(
+  token: Generation,
+  effect: Effect.Effect<A, E, R>
+) =>
+  Effect.gen(function* guardTransaction() {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* sql.withTransaction(
+      check(token).pipe(
+        Effect.andThen(effect),
+        Effect.tap(() => check(token))
+      )
+    );
+  });
