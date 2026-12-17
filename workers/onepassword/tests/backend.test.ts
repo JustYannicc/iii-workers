@@ -192,11 +192,17 @@ const success = <A>(result: Result.Result<A, unknown>): A => {
   return result.success;
 };
 
-test("the secrets worker stores, reads, rotates and deletes a value; a rotation is a new item", async () => {
+const names = [
+  "pool.subscriptionCanary",
+  "pool-key.serviceCanary",
+  "ARBITRARY_KEY",
+];
+
+test.each(names)("rotate %s without logging it", async (name) => {
   const { items, port } = standIn();
   const { events, result } = await run(
     Effect.gen(function* roundTrip() {
-      const ask = { _caller_worker_id: SECRETS, name: "OPENAI_API_KEY" };
+      const ask = { _caller_worker_id: SECRETS, name };
       const created = yield* call(put, { ...ask, value: VALUE });
       assert.ok("reference" in created);
       const read = yield* call(get, { ...ask, reference: created.reference });
@@ -204,7 +210,10 @@ test("the secrets worker stores, reads, rotates and deletes a value; a rotation 
       const rotated = yield* call(put, { ...ask, value: "rotated" });
       assert.ok("reference" in rotated);
       const old = yield* call(get, { ...ask, reference: created.reference });
-      const reread = yield* call(get, { ...ask, reference: rotated.reference });
+      const reread = yield* call(get, {
+        ...ask,
+        reference: rotated.reference,
+      });
       const dropped = yield* call(remove, {
         ...ask,
         reference: created.reference,
@@ -231,14 +240,114 @@ test("the secrets worker stores, reads, rotates and deletes a value; a rotation 
   assert.deepEqual(answers.deleted, { deleted: true });
   assert.deepEqual(answers.again, { deleted: false });
   assert.equal(items.size, 0);
-  // The name is the business key on each event; no value is on any of them.
-  assert.deepEqual(events[0]?.secret, {
-    created: true,
-    name: "OPENAI_API_KEY",
-    op: "put",
+  assert.deepEqual(
+    events.map((event) => event.secret),
+    [
+      { created: true, op: "put" },
+      { op: "get", read: true },
+      { created: true, op: "put" },
+      { op: "get", read: true },
+      { op: "get", read: true },
+      { deleted: true, op: "delete" },
+      { deleted: true, op: "delete" },
+      { deleted: false, op: "delete" },
+    ]
+  );
+  const logged = JSON.stringify(events);
+  for (const text of [
+    name,
+    "subscriptionCanary",
+    "serviceCanary",
+    VALUE,
+    "rotated",
+    SECRETS,
+    "v1/i1",
+    "v1/i2",
+  ]) {
+    assert.ok(!logged.includes(text));
+  }
+});
+
+const attempts = (name: string, caller: string) =>
+  Effect.gen(function* tryEach() {
+    const ask = { _caller_worker_id: caller, name };
+    const at = { ...ask, reference: "vaultCanary/itemCanary" };
+    return [
+      yield* call(put, { ...ask, value: VALUE }),
+      yield* call(get, at),
+      yield* call(remove, at),
+    ];
   });
-  assert.equal(JSON.stringify(events).includes(VALUE), false);
-  assert.equal(JSON.stringify(events).includes("rotated"), false);
+
+const refusedEvents = (events: WideEvent[], code: string) => {
+  assert.deepEqual(
+    events.map((event) => event.secret),
+    ["put", "get", "delete"].map((op) => ({ code, op }))
+  );
+  for (const event of events) {
+    assert.equal(event.onepassword, undefined);
+  }
+  const logged = JSON.stringify(events);
+  for (const text of [
+    ...names,
+    "subscriptionCanary",
+    "serviceCanary",
+    "vaultCanary",
+    "itemCanary",
+    VALUE,
+    SECRETS,
+    OTHER,
+  ]) {
+    assert.ok(!logged.includes(text));
+  }
+};
+
+test.each(names)(
+  "refusals keep %s and the caller id out of every backend event",
+  async (name) => {
+    const { port, state } = standIn();
+    const forbidden = await run(attempts(name, OTHER), { port });
+    success(forbidden.result);
+    refusedEvents(forbidden.events, "SECRET_FORBIDDEN");
+    const unknown = await run(attempts(name, SECRETS), {
+      listing: Effect.fail(
+        new CallFailed({
+          code: "TIMEOUT",
+          functionId: "engine::workers::list",
+          message: name,
+        })
+      ),
+      port,
+    });
+    success(unknown.result);
+    refusedEvents(unknown.events, "CALLER_LOOKUP_FAILED");
+    assert.equal(state.calls, 0);
+  }
+);
+
+test("SDK class names and messages stay out of backend and status events", async () => {
+  class PrivateVendorError extends Error {
+    override name = "PrivateVendorError";
+  }
+  const { port, state } = standIn([{ id: "vaultCanary", title: "Secrets" }]);
+  const name = "pool-key.serviceCanary";
+  state.fail = new PrivateVendorError(`${name} ${VALUE}`);
+  const failed = await run(attempts(name, SECRETS), { port });
+  refusedEvents(failed.events, "ONEPASSWORD_UNAVAILABLE");
+  const checked = await run(call(status, {}), { port });
+  assert.equal(success(checked.result).reason, "unreachable");
+  assert.deepEqual(checked.events[0]?.vault, {
+    cached: false,
+    reason: "unreachable",
+  });
+  const recorded = JSON.stringify([
+    failed.events,
+    success(failed.result),
+    checked.events,
+  ]);
+  for (const text of ["PrivateVendorError", name, VALUE]) {
+    assert.ok(!recorded.includes(text));
+  }
 });
 
 test("a new item goes to the vault the setting names, by name or by id, titled and tagged", async () => {
@@ -413,7 +522,8 @@ test("1Password's failures become fixed codes, and its message goes nowhere", as
     assert.equal(answer.error.code, code);
     assert.equal(JSON.stringify(answer).includes(VALUE), false);
     assert.equal(JSON.stringify(events).includes(VALUE), false);
-    assert.deepEqual(events[0]?.secret, { code, name: "A", op: "get" });
+    assert.deepEqual(events[0]?.secret, { code, op: "get" });
+    assert.equal(events[0]?.onepassword, undefined);
   }
 });
 

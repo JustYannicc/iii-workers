@@ -77,8 +77,6 @@ export type Problem = keyof typeof PROBLEMS;
 
 export class Refused extends Data.TaggedError("Refused")<{
   readonly problem: Problem;
-  /** The SDK error's class name, when it has one of its own. */
-  readonly cause?: string | undefined;
 }> {}
 
 const BY_KIND: Readonly<Record<FailureKind, Problem>> = {
@@ -97,6 +95,5 @@ export const refusedBy =
   (notFound: Problem) =>
   (failure: StoreFailed): Refused =>
     new Refused({
-      cause: failure.cause,
       problem: failure.kind === "not_found" ? notFound : BY_KIND[failure.kind],
     });
