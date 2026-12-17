@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import { Deferred, Effect, Fiber, Redacted } from "effect";
+import { Deferred, Effect, Fiber, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
+import { testLayer } from "iii-effect";
+import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
 import type { Route } from "pool-routing";
 import { expect, it } from "vitest";
 
@@ -20,7 +22,7 @@ import {
 import { fairQueue } from "../src/routing/queue.ts";
 import { replay } from "../src/routing/replay.ts";
 import { finish, reserve, recover } from "../src/routing/reservations.ts";
-import { RoutingError } from "../src/routing/router.ts";
+import { RoutingError, makeRouter } from "../src/routing/router.ts";
 import type { Principal } from "../src/routing/router.ts";
 import type { Hold, State } from "../src/routing/store.ts";
 import { meter as meteredSlot } from "./routing-meter.ts";
@@ -587,4 +589,102 @@ it("refuses any missing or misclassified metered ceiling including on inactive k
       ).toBe(false);
     }
   }
+});
+
+it("distinguishes confirmed denial from verifier outages on admission and policy writes", async () => {
+  const router = makeRouter({
+    pool: "pool",
+    generation: 1,
+    check: Effect.void,
+    inventory: Effect.succeed([route]),
+    key: Redacted.make(randomUUID()),
+    maxQueue: 1,
+    maxWaitMs: 5000,
+    pinMs: 200,
+    maxAgeMs: 5000,
+  });
+  const layer = sqlLayer({ dialect: "postgres" }).pipe(
+    Layer.provide(testLayer())
+  );
+  const denied = new RoutingError({ reason: "denied", retryAfterSeconds: 1 });
+  const limited = new RoutingError({
+    reason: "rate_limited",
+    retryAfterSeconds: 29,
+  });
+  const forbidden = new RoutingError({
+    reason: "forbidden",
+    retryAfterSeconds: 1,
+  });
+  const unavailable = new RoutingError({
+    reason: "unavailable",
+    retryAfterSeconds: 17,
+  });
+
+  const unknown = new RoutingError({
+    reason: "unavailable",
+    retryAfterSeconds: 1,
+  });
+  await Effect.runPromise(
+    Effect.gen(function* checkVerification() {
+      for (const [failure, expected] of [
+        [denied, denied],
+        [forbidden, forbidden],
+        [limited, limited],
+        [unavailable, unavailable],
+        ["private diagnostic", unknown],
+      ] as const) {
+        const gate = yield* Deferred.make<undefined>();
+        const first = yield* Effect.forkChild(
+          Effect.flip(
+            router.admit(
+              {
+                ...model,
+                principal,
+                estimate: { requests: 1 },
+                verify: Deferred.await(gate).pipe(
+                  Effect.andThen(Effect.fail(denied))
+                ),
+              },
+              () => Effect.void
+            )
+          ),
+          { startImmediately: true }
+        );
+        let dispatched = 0;
+        let verifiedAtExit = false;
+        const verify = Effect.suspend(() => {
+          verifiedAtExit = true;
+          return Effect.fail(failure);
+        });
+        const admit = router.admit(
+          { ...model, principal, estimate: { requests: 1 }, verify },
+          () => Effect.void
+        );
+        const queued = yield* Effect.forkChild(
+          Effect.flip(
+            admit.pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  dispatched += 1;
+                })
+              )
+            )
+          ),
+          { startImmediately: true }
+        );
+        expect(verifiedAtExit).toBe(false);
+        yield* Deferred.succeed(gate, undefined);
+        yield* Fiber.join(first);
+        expect(yield* Fiber.join(queued)).toEqual(expected);
+        expect(verifiedAtExit).toBe(true);
+        expect(dispatched).toBe(0);
+        const change = router.setEnabled(verify, {
+          ...model,
+          enabled: false,
+          revision: 0,
+        });
+        expect(yield* Effect.flip(change)).toEqual(expected);
+      }
+    }).pipe(Effect.provide(layer))
+  );
 });
