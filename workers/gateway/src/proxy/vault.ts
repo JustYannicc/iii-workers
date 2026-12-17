@@ -32,7 +32,12 @@ interface Options {
 
 const isEnvelope = (text: string) =>
   text.length >= 40 && text.length <= 65_536 && /^[A-Za-z0-9_-]+$/u.test(text);
-const denied = () => new Error("The private vault request was refused.");
+class VaultRefused extends Schema.TaggedError<VaultRefused>()(
+  "VaultRefused",
+  {}
+) {}
+// Do not attach the parse failure. Its message can contain the input.
+const denied = () => new VaultRefused();
 const input = Schema.Struct({
   account: Schema.String,
   expected: Schema.String,
@@ -125,7 +130,7 @@ export const serveVault = (options: Options) =>
     const token = Buffer.from(`Bearer ${options.key}`);
     const run = Effect.runForkWith(yield* Effect.context<IIIWorker>());
     yield* Effect.acquireRelease(
-      Effect.callback<Server, Error>((resume) => {
+      Effect.callback<Server, VaultRefused>((resume) => {
         const server = createServer(
           { requestTimeout: 15_000, headersTimeout: 5000 },
           (req, res) => {
