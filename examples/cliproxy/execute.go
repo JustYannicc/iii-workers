@@ -144,6 +144,8 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	sent := false
+	finished := false
+	chat := r.URL.Path == "/v1/chat/completions"
 	for chunk := range result.Chunks {
 		if chunk.Err != nil {
 			if !sent {
@@ -155,7 +157,28 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 		if len(chunk.Payload) == 0 {
 			continue
 		}
-		if _, err = w.Write(chunk.Payload); err != nil {
+		// The pinned translators return JSON for Chat Completions, a single
+		// data line for Codex Responses, and framed SSE for the other pairs.
+		payload := chunk.Payload
+		switch {
+		case chat:
+			var ok bool
+			payload, ok = chatFrame(payload, &finished)
+			if !ok {
+				if !sent {
+					turn.failure(w, unavailable)
+					return
+				}
+				panic(http.ErrAbortHandler)
+			}
+		case a.Provider == "codex" && r.URL.Path == "/v1/responses":
+			line := bytes.TrimRight(payload, "\r\n")
+			payload = append(bytes.Clone(line), '\n')
+			if bytes.HasPrefix(line, []byte("data:")) {
+				payload = append(payload, '\n')
+			}
+		}
+		if _, err = w.Write(payload); err != nil {
 			return
 		}
 		sent = true
@@ -165,8 +188,33 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 	}
 	if !sent {
 		turn.failure(w, e)
+	} else if chat && finished {
+		io.WriteString(w, "data: [DONE]\n\n")
 	}
 }
+
+// Closing a truncated stream must not manufacture a successful terminal
+// event. The last usage chunk may follow the choice with a finish reason.
+func chatFrame(payload []byte, finished *bool) ([]byte, bool) {
+	var chunk struct {
+		Choices []struct {
+			Finish string `json:"finish_reason"`
+		}
+	}
+	var frame bytes.Buffer
+	frame.WriteString("data: ")
+	if json.Unmarshal(payload, &chunk) != nil || json.Compact(&frame, payload) != nil {
+		return nil, false
+	}
+	for _, choice := range chunk.Choices {
+		if choice.Finish != "" {
+			*finished = true
+		}
+	}
+	frame.WriteString("\n\n")
+	return frame.Bytes(), true
+}
+
 func (t *attempt) failure(w http.ResponseWriter, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	var status ex.StatusError
