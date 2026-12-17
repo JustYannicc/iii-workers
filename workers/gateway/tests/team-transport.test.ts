@@ -26,7 +26,9 @@ const listen = async (expireAfterAuth = false) => {
     await once(res, "finish");
   };
   const recheck = async () => {
-    await Effect.runPromise(valid ? Effect.void : Effect.fail(new Error(key)));
+    await Effect.runPromise(
+      valid ? Effect.void : Effect.fail({ _tag: "Revoked" })
+    );
   };
   const door = teamDoor({
     access: route,
