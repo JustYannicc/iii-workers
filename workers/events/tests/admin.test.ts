@@ -68,6 +68,13 @@ test("live and catch-up authenticate the same exact record and never write unrel
   const forged = [
     unrelated,
     logRecord(event, NOON),
+    {
+      ...authentic,
+      attributes: {
+        ...authentic.attributes,
+        "admin.proof": [authentic.attributes["admin.proof"]],
+      },
+    },
     { ...authentic, body: JSON.stringify({ ...event, outcome: "failed" }) },
     {
       ...authentic,
