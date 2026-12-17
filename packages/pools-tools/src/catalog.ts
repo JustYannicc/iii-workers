@@ -51,7 +51,7 @@ export const lookup = (connector: string, action: string) =>
     (item) => item.connector === connector && item.action === action
   );
 
-// These entry points belong exclusively to the resolved service callback.
+// Only these dispatcher entry points can supply a resolved service callback.
 export const dispatchers = new Set(["iii_call", "call"]);
 
 export const unnamed = { connector: "unknown", action: "unknown" };

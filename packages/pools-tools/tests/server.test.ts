@@ -227,12 +227,14 @@ test("service contributes the resolved action, lost ownership refuses intake and
       yield* TestClock.setTime(sealed);
       assert.equal(yield* Effect.flip(usage.report()), "lost");
       active = true;
-      assert.deepEqual((yield* usage.report()).weeks.at(-1)?.actions, [
+      const released = (yield* usage.report()).weeks.at(-1);
+      assert.equal(released?.failures, 0);
+      assert.deepEqual(released?.actions, [
         {
           connector: "gitlab",
           action: "search_merge_requests",
           count: 3,
-          failures: null,
+          failures: 0,
         },
       ]);
     })

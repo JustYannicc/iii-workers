@@ -111,8 +111,7 @@ export const aggregate = (week: string) => {
           connector: row.connector,
           action: row.action,
           count: row.count,
-          failures:
-            outcomes && row.complete && row.failures > 0 ? row.failures : null,
+          failures: outcomes && row.complete ? row.failures : null,
         }))
         .toSorted(
           (a, b) =>
@@ -122,10 +121,7 @@ export const aggregate = (week: string) => {
       return {
         week,
         count: totals.count,
-        failures:
-          outcomes && totals.complete && totals.failures > 0
-            ? totals.failures
-            : null,
+        failures: outcomes && totals.complete ? totals.failures : null,
         recognized: actions.reduce((sum, row) => sum + row.count, 0),
         actions,
       };

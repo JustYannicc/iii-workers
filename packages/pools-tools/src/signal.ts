@@ -61,6 +61,20 @@ const connectorFor = (binding: typeof Binding.Type) => {
   return binding.connector;
 };
 
+// An unbound alias might be an iii dispatcher. A direct server using an
+// overlapping name needs an explicit client binding before we can count it.
+const ambiguous = new Set([
+  ...dispatchers,
+  "skills",
+  "search",
+  "describe",
+  "iii_observe",
+  "iii_search",
+  "iii_describe",
+  "iii_list",
+  "iii_skills",
+]);
+
 // The person can map an unfamiliar name to a reviewed label. The name stays local.
 const resolve = (
   bindings: readonly (typeof Binding.Type)[],
@@ -75,6 +89,12 @@ const resolve = (
     return;
   }
   const [binding] = matches;
+  if (
+    ambiguous.has(name) &&
+    (matches.length !== 1 || binding?.source !== "client")
+  ) {
+    return;
+  }
   if (matches.length !== 1 || !binding) {
     return unnamed;
   }
@@ -125,14 +145,6 @@ const outcome = (
 };
 
 const mcpName = /^mcp__(?<alias>[a-zA-Z0-9_.-]+?)__(?<name>[a-zA-Z0-9_.-]+)$/u;
-const dispatcher = new Set([
-  ...dispatchers,
-  "iii_observe",
-  "iii_search",
-  "iii_describe",
-  "iii_list",
-]);
-
 export const derive = (
   client: Client,
   bindings: readonly (typeof Binding.Type)[],
@@ -145,12 +157,7 @@ export const derive = (
   }
   const event = parsed.value;
   const { alias, name } = mcpName.exec(event.tool_name)?.groups ?? {};
-  if (
-    alias === undefined ||
-    name === undefined ||
-    name.includes("__") ||
-    dispatcher.has(name)
-  ) {
+  if (alias === undefined || name === undefined || name.includes("__")) {
     return;
   }
   if (client === "claude" && event.mcp_server?.name !== alias) {

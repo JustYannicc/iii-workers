@@ -147,3 +147,28 @@ test("ambiguous aliases stay unnamed and Claude may omit the interruption flag",
     "unknown"
   );
 });
+
+test("dispatcher discovery stays out, even with an unknown alias, and direct servers may share names", () => {
+  for (const name of ["call", "skills", "search", "describe", "iii_call"]) {
+    for (const alias of ["internal", "unbound"]) {
+      assert.equal(
+        derive("codex", bindings, JSON.stringify(signal(alias, name)), 0),
+        undefined
+      );
+    }
+  }
+  const direct = [
+    {
+      client: "codex",
+      source: "client",
+      alias: "direct",
+      connector: "gitlab",
+      actions: { call: "get_issue" },
+    },
+  ] as const;
+  assert.equal(
+    derive("codex", direct, JSON.stringify(signal("direct", "call")), 0)
+      ?.action,
+    "get_issue"
+  );
+});
