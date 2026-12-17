@@ -108,6 +108,29 @@ export const authorizationDigest = (
   );
 };
 
+// An older balance may predate usage already folded into a newer reading.
+// Compare every participant in a shared bucket before excluding this ticket
+// from the spendable calculation. An active sibling may have seen a lower balance.
+const currentReadings = (route: Route, state: State) => {
+  const metered = route.billing === "metered";
+  if (metered && !validMeter(route)) {
+    return false;
+  }
+  return route.windows.every((window) => {
+    const newer = (charge: Hold["estimates"][number]) =>
+      charge.bucket === window.bucket &&
+      (charge.metered !== metered || charge.observedAt > window.observedAt);
+    return (
+      !state.settled.some(
+        (charge) => charge.provider === route.provider && newer(charge)
+      ) &&
+      !state.active.some(
+        (hold) => hold.provider === route.provider && hold.estimates.some(newer)
+      )
+    );
+  });
+};
+
 export const reserve = (
   options: RouterOptions,
   state: State,
@@ -148,20 +171,7 @@ export const reserve = (
       : null;
   const view = snapshot(state);
   const route = select({
-    // Never spend against a reading older than one that already reconciled a debit.
-    routes: routes.filter(
-      (r) =>
-        (!metered || validMeter(r)) &&
-        r.windows.every(
-          (w) =>
-            !state.settled.some(
-              (c) =>
-                c.provider === provider &&
-                c.bucket === w.bucket &&
-                (c.metered !== metered || c.observedAt > w.observedAt)
-            )
-        )
-    ),
+    routes: routes.filter((candidate) => currentReadings(candidate, state)),
     now,
     maxAgeMs: options.maxAgeMs,
     estimate,
@@ -234,6 +244,7 @@ export const reservationValid = (
   now: number,
   maxAgeMs: number
 ) =>
+  currentReadings(route, state) &&
   route.windows.length === hold.estimates.length &&
   route.windows.every((w) =>
     hold.estimates.some(
