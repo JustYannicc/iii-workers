@@ -34,36 +34,36 @@ containers:
           url: https://api.workers.iii.dev/download/cron/0.22.4/x86_64-unknown-linux-musl
   secrets:
     worker: package://secrets
-    requested: 0.2.4
+    requested: 0.2.6
     resolved:
       name: secrets
-      version: 0.2.4
+      version: 0.2.6
       type: binary
       artifacts:
         aarch64-apple-darwin:
-          sha256: 299aad52f34b59821077dfbe699e603f7ad6c8b4e8da1a07465a840e7151cd33
-          url: https://api.workers.iii.dev/download/secrets/0.2.4/aarch64-apple-darwin
+          sha256: 4f9c30098851e63758457489c372d3dff2a1c8ab6a04c8f114306798e75bf7e1
+          url: https://api.workers.iii.dev/download/secrets/0.2.6/aarch64-apple-darwin
         aarch64-pc-windows-msvc:
-          sha256: 56e5b0e7c213de4fd628c0fcd6f18889e986a2c7443ec5972e1ea4e4bdf2e894
-          url: https://api.workers.iii.dev/download/secrets/0.2.4/aarch64-pc-windows-msvc
+          sha256: 1b2b0e995a1b9335c4613de23a35ea78307574b1095fd63dc1832b06285e9559
+          url: https://api.workers.iii.dev/download/secrets/0.2.6/aarch64-pc-windows-msvc
         aarch64-unknown-linux-gnu:
-          sha256: ead047be631d71a39b55cf7e628d79db8055f1bcda4744d4535449d53c28e6a2
-          url: https://api.workers.iii.dev/download/secrets/0.2.4/aarch64-unknown-linux-gnu
+          sha256: 9070aa744de045fe4303bb67ca442afb483c475a20c5dfdbaba0fda4b95bd6da
+          url: https://api.workers.iii.dev/download/secrets/0.2.6/aarch64-unknown-linux-gnu
         armv7-unknown-linux-gnueabihf:
-          sha256: 0601a962906a34569df66a4a2d6f3d10044acb0d39d5a3e6391d4efbc6fe5589
-          url: https://api.workers.iii.dev/download/secrets/0.2.4/armv7-unknown-linux-gnueabihf
+          sha256: ea1c29f681fe94959a9a877c1160904299276d56ef0c3ec99937b4f9433741dd
+          url: https://api.workers.iii.dev/download/secrets/0.2.6/armv7-unknown-linux-gnueabihf
         x86_64-apple-darwin:
-          sha256: f2d343b7acd0d1d0a612feef0dfce07f376b194201023f8611e65ada18877a8c
-          url: https://api.workers.iii.dev/download/secrets/0.2.4/x86_64-apple-darwin
+          sha256: 00722e318c98ff900dfc62c8bd8350db5205f1faaa4eee76a10066314e1175ae
+          url: https://api.workers.iii.dev/download/secrets/0.2.6/x86_64-apple-darwin
         x86_64-pc-windows-msvc:
-          sha256: dbbc9b066f53301df388291e6f95f67596a681c2cc2b36565f01a90b0fdc9b08
-          url: https://api.workers.iii.dev/download/secrets/0.2.4/x86_64-pc-windows-msvc
+          sha256: b2379d354dd959442e7b8839c8cbf6d654d23f26b3465d8391f5a3b43b332198
+          url: https://api.workers.iii.dev/download/secrets/0.2.6/x86_64-pc-windows-msvc
         x86_64-unknown-linux-gnu:
-          sha256: 458795e68f9b195a729938ae91ce2fcd9080705bae070f11dde97828003deada
-          url: https://api.workers.iii.dev/download/secrets/0.2.4/x86_64-unknown-linux-gnu
+          sha256: 8858e3f104a447d776a44f762cdd9f3998bbcaba30e7087b49d2dc1737925b21
+          url: https://api.workers.iii.dev/download/secrets/0.2.6/x86_64-unknown-linux-gnu
         x86_64-unknown-linux-musl:
-          sha256: 9ab20f3f272865b0d47e09cade5c2aff4b18f6db27d3dea821db14474db5ba0e
-          url: https://api.workers.iii.dev/download/secrets/0.2.4/x86_64-unknown-linux-musl
+          sha256: 6b314dadba25d526384898c3484dde10492fed8276a752cd9bfdd0336bbbf778
+          url: https://api.workers.iii.dev/download/secrets/0.2.6/x86_64-unknown-linux-musl
       default_config:
         data_dir: data/secrets
         env_file: .env

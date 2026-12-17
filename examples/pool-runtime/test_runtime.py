@@ -4,14 +4,55 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import uuid
 
 import yaml
 
-from supervise import audit_healthy, flags, metrics, prepare, snapshot
+from supervise import audit_healthy, flags, metrics, prepare, require_restored_vault, snapshot, vault_workers_registered
 
 
 class Supervisor(unittest.TestCase):
+    @patch("supervise.subprocess.run")
+    def test_registration_waits_for_both_vault_workers(self, run):
+        for names, expected in (([], False), (["secrets"], False), (["keeper"], False),
+                                (["other", "secrets"], False), (["keeper", "secrets"], True)):
+            run.return_value.stdout = json.dumps({"workers": [{"name": n} for n in names]})
+            self.assertEqual(vault_workers_registered("keeper", Path(".")), expected)
+        run.return_value.stdout = b"malformed"
+        self.assertFalse(vault_workers_registered("keeper", Path(".")))
+        run.side_effect = OSError()
+        self.assertFalse(vault_workers_registered("keeper", Path(".")))
+
+    def test_require_existing_private_vault_and_separate_key(self):
+        with tempfile.TemporaryDirectory() as root:
+            vault = Path(root) / "vault"
+            vault.mkdir(mode=0o700)
+            key = Path(root) / "key"
+            metadata = vault / "vault.json"
+            for path in (key, metadata):
+                with self.assertRaises(FileNotFoundError):
+                    require_restored_vault(vault, key)
+                path.touch(mode=0o600)
+                with self.assertRaises((ValueError, FileNotFoundError)):
+                    require_restored_vault(vault, key)
+                path.write_bytes(b"fixture")
+            key.chmod(0o400)
+            require_restored_vault(vault, key)
+            for path in (key, metadata, vault):
+                mode = path.stat().st_mode & 0o777
+                path.chmod(mode | 0o040)
+                with self.assertRaises(ValueError):
+                    require_restored_vault(vault, key)
+                path.chmod(mode)
+                other = path.with_name("other")
+                path.rename(other)
+                path.symlink_to(other)
+                with self.assertRaises(ValueError):
+                    require_restored_vault(vault, key)
+                path.unlink()
+                other.rename(path)
+
     def test_ephemeral_material_is_fresh_and_never_replaced(self):
         original = os.umask(0o077)
         self.addCleanup(os.umask, original)
@@ -162,6 +203,13 @@ class Task(unittest.TestCase):
         mounts = {p["SourceVolume"]: p["ReadOnly"] for p in proxy["MountPoints"]}
         self.assertEqual(mounts, {"inbound": False, "outbound": True, "proxy-config": True})
         engine = self.containers["engine"]
+        mounts = {p["SourceVolume"]: p for p in engine["MountPoints"]}
+        self.assertEqual(mounts["vault"]["ContainerPath"], "/run/pool/vault")
+        self.assertFalse(mounts["vault"]["ReadOnly"])
+        self.assertTrue(mounts["engine-config"]["ReadOnly"])
+        vault = next(v for v in self.task["Volumes"] if v["Name"] == "vault")["EFSVolumeConfiguration"]
+        self.assertEqual(vault["TransitEncryption"], "ENABLED")
+        self.assertEqual(vault["AuthorizationConfig"], {"IAM": "ENABLED", "AccessPointId": {"Ref": "VaultAccessPoint"}})
         self.assertEqual(engine["PortMappings"], [{"ContainerPort": 39870, "Protocol": "tcp"}])
         self.assertEqual(engine["DependsOn"], [{"ContainerName": "proxy", "Condition": "START"}])
         for container in self.containers.values():

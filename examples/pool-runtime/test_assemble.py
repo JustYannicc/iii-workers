@@ -24,7 +24,7 @@ class Assembly(unittest.TestCase):
         self.binary = self.root / "tailscale"
         self.binary.write_bytes(b"fixture")
         self.digest = hashlib.sha256(b"fixture").hexdigest()
-        for name, keys in WORKERS.items():
+        for name, keys in {**WORKERS, "keeper": (b"backend",)}.items():
             build = self.workers / name / "build"
             (build / "dist").mkdir(parents=True)
             (build / "package.json").write_text(json.dumps({"name": name, "type": "module"}))
@@ -37,14 +37,23 @@ class Assembly(unittest.TestCase):
             (ui / asset).write_text("asset")
 
     def test_only_runtime_files_and_one_gateway(self):
-        stage(self.workers, self.binary, self.pool, self.digest)
+        stage(self.workers, self.binary, self.pool, self.digest, "keeper")
         project = self.pool / "project"
         spec = yaml.safe_load((project / "worker-compose.yaml").read_text())
         lock = yaml.safe_load((project / "worker-compose.lock").read_text())
         self.assertEqual(spec["engine"]["url"], "ws://127.0.0.1:39869")
         workers = spec["containers"]
-        self.assertEqual(set(workers), {"cron", "secrets", "state", "tailscale", "access", "watch", "ledger", "events"})
+        self.assertEqual(set(workers), {"cron", "secrets", "state", "tailscale", "access", "watch", "ledger", "events", "keeper"})
         self.assertEqual(set(lock["containers"]), {"cron", "secrets", "state"})
+        self.assertEqual(workers["secrets"]["version"], "0.2.6")
+        self.assertEqual(lock["containers"]["secrets"]["requested"], "0.2.6")
+        self.assertNotIn("start_after", workers["secrets"])
+        self.assertEqual(workers["secrets"]["config_override"], {
+            "data_dir": "/run/pool/vault",
+            "key_file": "/private/secrets.key",
+            "backend": {"provider": "worker", "worker": "keeper"},
+        })
+        self.assertNotIn("__BACKEND__", (project / "worker-compose.yaml").read_text())
         for name, worker in workers.items():
             if name in lock["containers"]:
                 pin = lock["containers"][name]
@@ -64,6 +73,23 @@ class Assembly(unittest.TestCase):
             result = subprocess.run([launcher], env={"GATEWAY_MODE": mode, "III_URL": url}, check=False)
             self.assertEqual(result.returncode, 1)
 
+    def test_backend_must_match_the_trusted_build_and_task(self):
+        for name in ("", "../other", "keeper\n", "bad name", "a" * 49, "secrets", "gateway", "configuration"):
+            with self.assertRaisesRegex(ValueError, "distinct secrets backend"):
+                stage(self.workers, self.binary, self.pool, self.digest, name)
+        stage(self.workers, self.binary, self.pool, self.digest, "keeper")
+        stub = self.root / "node"
+        stub.write_text("#!/bin/sh\nexit 42\n")
+        stub.chmod(0o700)
+        env = {"GATEWAY_MODE": "team", "III_URL": "ws://127.0.0.1:39869",
+               "PATH": str(self.root) + os.pathsep + os.defpath}
+        for backend, expected in (("", 1), ("wrong", 1), ("keeper", 42)):
+            result = subprocess.run([self.pool / "gateway"], env=dict(env, POOL_SECRETS_BACKEND=backend))
+            self.assertEqual(result.returncode, expected)
+        (self.workers / "keeper/build/package.json").write_text('{"name":"other","type":"module"}')
+        with self.assertRaisesRegex(ValueError, "Wrong bundle"):
+            stage(self.workers, self.binary, self.root / "mismatch", self.digest, "keeper")
+
     def test_wrong_worker_incomplete_bundle_and_link_are_refused(self):
         build = self.workers / "gateway/build"
         for index, (source, contents) in enumerate((("package.json", '{"name":"other","type":"module"}'),
@@ -76,21 +102,21 @@ class Assembly(unittest.TestCase):
             else:
                 path.write_text(contents)
             with self.assertRaises(ValueError):
-                stage(self.workers, self.binary, self.root / f"output-{index}", self.digest)
+                stage(self.workers, self.binary, self.root / f"output-{index}", self.digest, "keeper")
             path.unlink()
             path.write_bytes(original)
         with self.assertRaises(ValueError):
-            assemble(self.workers, self.binary, self.binary, self.pool, self.digest)
+            assemble(self.workers, self.binary, self.binary, self.pool, self.digest, "keeper")
         self.assertFalse(self.pool.exists())
 
     def test_wrong_digest_and_linked_build_parents_are_refused(self):
         with self.assertRaisesRegex(ValueError, "Unexpected Tailscale"):
-            stage(self.workers, self.binary, self.root / "wrong-worker", "0" * 64)
+            stage(self.workers, self.binary, self.root / "wrong-worker", "0" * 64, "keeper")
         nested = self.workers / "gateway/build/ui"
         nested.rename(self.root / "other")
         nested.symlink_to(self.root / "other", target_is_directory=True)
         with self.assertRaisesRegex(ValueError, "Linked build"):
-            stage(self.workers, self.binary, self.pool, self.digest)
+            stage(self.workers, self.binary, self.pool, self.digest, "keeper")
 
     def test_only_gateway_and_admin_events_receive_the_key_path(self):
         workers = yaml.safe_load((HERE / "worker-compose.yaml").read_text())["containers"]
@@ -116,7 +142,7 @@ class Assembly(unittest.TestCase):
             original = entry.read_bytes()
             entry.write_bytes(original.replace(b"EVENTS_ADMIN_KEY_FILE", b""))
             with self.assertRaisesRegex(ValueError, f"Missing private runtime settings in {name}"):
-                stage(self.workers, self.binary, self.root / name, self.digest)
+                stage(self.workers, self.binary, self.root / name, self.digest, "keeper")
             entry.write_bytes(original)
 
     def test_worker_paths_do_not_inherit_gateway_credentials(self):
@@ -127,6 +153,7 @@ class Assembly(unittest.TestCase):
         env = {entry["Name"]: entry["Value"] for entry in engine["Environment"]}
         inherited = compose_env(env)
         self.assertEqual(set(inherited), {"POOL_NAME", "III_DISABLE_TRACE_PAYLOADS"})
+        self.assertEqual(env["POOL_SECRETS_BACKEND"], {"Ref": "SecretsBackend"})
         self.assertEqual(env["POOL_DATABASE_URL_FILE"], "/private/gateway.dsn")
         for name in ("ledger", "watch", "access"):
             worker = spec[name]["environment"]

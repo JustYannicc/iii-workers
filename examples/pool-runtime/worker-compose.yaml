@@ -14,9 +14,21 @@ containers:
     version: "0.23.5"
     working_dir: .
     restart: always
+  # assemble.py binds the same trusted worker name in the project.
+  "__BACKEND__":
+    worker: path://./workers/__BACKEND__
+    scripts:
+      run: node dist/index.js
+    restart: always
   secrets:
     worker: package://secrets
-    version: "0.2.4"
+    version: "0.2.6"
+    config_override:
+      data_dir: /run/pool/vault
+      key_file: /private/secrets.key
+      backend:
+        provider: worker
+        worker: "__BACKEND__"
     working_dir: .
     restart: always
   cron:

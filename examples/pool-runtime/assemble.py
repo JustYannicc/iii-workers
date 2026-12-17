@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
@@ -16,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 TASK = (b"POOL_NAME", b"POOL_OWNER_FILE")
 WORKERS = {
     "gateway": (*TASK, b"GATEWAY_MODE", b"POOL_PROXY_KEY_FILE", b"POOL_DATABASE_URL_FILE",
-                b"EVENTS_ADMIN_KEY_FILE", b"POOL_AUDIT_HEALTH"),
+                b"EVENTS_ADMIN_KEY_FILE", b"POOL_AUDIT_HEALTH", b"POOL_SECRETS_BACKEND"),
     "events": (b"EVENTS_MODE", b"admin-only", b"EVENTS_DATA_DIR", b"EVENTS_ADMIN_KEY_FILE"),
     "access": (*TASK, b"ACCESS_CONFIG_FILE"),
     "ledger": (*TASK, b"LEDGER_PRICING", b"LEDGER_MAINTENANCE", b"POOL_DATABASE_URL_FILE"),
@@ -32,12 +33,15 @@ def copy(source, target, *, executable=False):
     target.chmod(0o555 if executable else 0o444)
 
 
-def stage(workers, tailscale, pool, tailscale_sha256):
+def stage(workers, tailscale, pool, tailscale_sha256, backend):
+    if (not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", backend)
+            or backend in WORKERS or backend in {"cron", "secrets", "state", "tailscale", "configuration", "engine"}):
+        raise ValueError("Expected a distinct secrets backend worker name")
     if workers.is_symlink():
         raise ValueError("Expected a worker directory")
     workers = workers.resolve(strict=True)
     project = pool / "project"
-    for name, keys in WORKERS.items():
+    for name, keys in {**WORKERS, backend: ()}.items():
         build = workers / name / "build"
         directories = [build, build / "dist"]
         if name == "gateway":
@@ -63,20 +67,23 @@ def stage(workers, tailscale, pool, tailscale_sha256):
     if hashlib.sha256(worker.read_bytes()).hexdigest() != tailscale_sha256:
         raise ValueError("Unexpected Tailscale worker binary")
     copy(HERE / "wait.py", project / "workers/access/wait.py")
-    for file in ("worker-compose.yaml", "worker-compose.lock"):
-        copy(HERE / file, project / file)
+    copy(HERE / "worker-compose.lock", project / "worker-compose.lock")
+    compose = project / "worker-compose.yaml"
+    compose.write_text((HERE / compose.name).read_text().replace("__BACKEND__", backend))
+    compose.chmod(0o444)
     launcher = pool / "gateway"
     launcher.write_text(
         '#!/bin/sh\nset -eu\n'
         'test "${GATEWAY_MODE:-}" = team\n'
         'test "${III_URL:-}" = ws://127.0.0.1:39869\n'
+        f'test "${{POOL_SECRETS_BACKEND:-}}" = "{backend}"\n'
         'cd "$(dirname "$0")/project/workers/gateway"\n'
         'exec node dist/index.js\n'
     )
     launcher.chmod(0o555)
 
 
-def assemble(workers, tailscale, iii, output, tailscale_sha256):
+def assemble(workers, tailscale, iii, output, tailscale_sha256, backend):
     releases = json.loads((HERE.parents[1] / "scripts/iii-release.json").read_bytes())
     arch = {"aarch64": "arm64", "x86_64": "x64"}.get(platform.machine(), platform.machine())
     system = platform.system().lower()
@@ -90,7 +97,7 @@ def assemble(workers, tailscale, iii, output, tailscale_sha256):
         copy(iii, binary, executable=True)
         if hashlib.sha256(binary.read_bytes()).hexdigest() != digest:
             raise ValueError("Unexpected iii binary")
-        stage(workers, tailscale, pool, tailscale_sha256)
+        stage(workers, tailscale, pool, tailscale_sha256, backend)
         copy(HERE / "Base.Dockerfile", context / "Base.Dockerfile")
         home = pool / "home"
         home.mkdir()
@@ -108,5 +115,6 @@ if __name__ == "__main__":
     for argument in ("workers", "tailscale", "iii", "output"):
         parser.add_argument(argument, type=Path)
     parser.add_argument("--tailscale-sha256", required=True, help="Expected worker digest from the trusted build")
+    parser.add_argument("--secrets-backend", required=True)
     args = parser.parse_args()
-    assemble(args.workers, args.tailscale, args.iii, args.output.absolute(), args.tailscale_sha256)
+    assemble(args.workers, args.tailscale, args.iii, args.output.absolute(), args.tailscale_sha256, args.secrets_backend)

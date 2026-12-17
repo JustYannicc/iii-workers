@@ -7,7 +7,6 @@ from pathlib import Path
 import re
 import secrets
 import signal
-import socket
 import stat
 import subprocess
 import sys
@@ -172,15 +171,28 @@ def stop(process, seconds):
             process.wait()
 
 
-def await_dependencies(engine, stopping, proxy):
+def vault_workers_registered(backend, project):
+    # Registration only orders startup. The gateway checks each record and grant.
+    try:
+        reply = subprocess.run(
+            ["iii", "--no-update-check", "call", "engine::workers::list",
+             "--engine", "ws://127.0.0.1:39869", "--no-follow"],
+            cwd=project, env=compose_env(os.environ), timeout=3, check=True,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+        workers = json.loads(reply.stdout)["workers"]
+        names = {worker.get("name") for worker in workers}
+        return {"secrets", backend} <= names
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError, KeyError):
+        return False
+
+
+def await_dependencies(engine, stopping, proxy, project):
+    backend = os.environ["POOL_SECRETS_BACKEND"]
     deadline = time.monotonic() + 90
     while engine.poll() is None and time.monotonic() < deadline and not stopping.is_set():
-        if proxy.is_socket():
-            try:
-                with socket.create_connection(("127.0.0.1", 39869), timeout=1):
-                    return True
-            except OSError:
-                pass
+        if proxy.is_socket() and vault_workers_registered(backend, project):
+            return not stopping.is_set() and engine.poll() is None
         stopping.wait(0.25)
     return False
 
@@ -211,7 +223,7 @@ def supervise(service, state, outbound, project, gateway, stopping, private):
         cwd=project, env=compose_env(os.environ), **quiet,
     ) as engine:
         try:
-            if not await_dependencies(engine, stopping, Path(os.environ["POOL_PROXY_SOCKET"])):
+            if not await_dependencies(engine, stopping, Path(os.environ["POOL_PROXY_SOCKET"]), project):
                 return 1
             with subprocess.Popen(gateway, env=gateway_env(os.environ, state), **quiet) as relay:
                 try:
@@ -231,11 +243,25 @@ def supervise(service, state, outbound, project, gateway, stopping, private):
             stop(engine, 8)
 
 
+def require_restored_vault(vault, key):
+    # Secrets can initialize an empty store. A replacement must never do that.
+    directory = vault.lstat()
+    if (not stat.S_ISDIR(directory.st_mode) or directory.st_uid != os.geteuid()
+            or stat.S_IMODE(directory.st_mode) != 0o700):
+        raise ValueError("Invalid vault directory")
+    for path, modes in ((key, (0o400, 0o600)), (vault / "vault.json", (0o600,))):
+        info = path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or stat.S_IMODE(info.st_mode) not in modes or not info.st_size):
+            raise ValueError("Invalid vault input")
+
+
 def main():
     if sys.argv[1:] == ["check"]:
         return 0 if probe("/livez") else 1
     if sys.argv[1:]:
         return 2
+    require_restored_vault(Path("/run/pool/vault"), Path("/private/secrets.key"))
     stopping = threading.Event()
     for event in (signal.SIGINT, signal.SIGTERM):
         signal.signal(event, lambda *_: stopping.set())

@@ -13,4 +13,4 @@ RUN --network=none test "$(node --version)" = v26.15.0 && \
     test -n "$cli" && test "${cli%%[[:space:]]*}" = "${daemon%%[[:space:]]*}" && \
     ./workers/tailscale/tailscale --help >/dev/null && \
     iii --no-update-check compose build --frozen && \
-    for worker in gateway access ledger watch events; do node --check "workers/$worker/dist/index.js" || exit 1; done
+    for worker in ./workers/*/dist/index.js; do node --check "$worker" || exit 1; done
