@@ -1,6 +1,6 @@
 # gateway
 
-This build serves personal traffic. Leave `GATEWAY_MODE` unset or set it to `personal`. The worker refuses to start with team gateway settings such as `ACCESS_PORT`, `POOL_NAME`, `POOL_LISTEN` or `POOL_ACCOUNTS_FILE`, even if the mode is omitted. This prevents shared model traffic from entering personal usage history.
+This build serves personal traffic. Leave `GATEWAY_MODE` unset or set it to `personal`. The worker refuses to start with team gateway settings such as `ACCESS_PORT`, `POOL_NAME`, `POOL_LISTEN`, `POOL_ACCOUNTS_FILE`, `POOL_SECRETS_BACKEND`, `POOL_AUDIT_HEALTH` or `POOL_USAGE_HEALTH`, even if the mode is omitted. This prevents shared model traffic from entering personal usage history.
 
 **Where it sits.** iii's `llm-router` and `provider-*` workers are the model layer; this worker does not replace them. The front door is the address their requests go to: a provider's `api_url`. So any worker that calls `router::*`, one pulled from the registry included, gets the subscriptions behind CLIProxyAPI without being changed.
 
