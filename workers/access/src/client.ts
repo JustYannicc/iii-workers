@@ -134,7 +134,7 @@ export const accessClient = (port: number) => {
     throw new Error("Invalid access port");
   }
   const verifier =
-    (purpose: Purpose) =>
+    (route: Purpose | "tools/consume") =>
     async (key: string, signal?: AbortSignal): Promise<Principal> => {
       if (!validKey.test(key)) {
         throw new AccessVerificationError("denied");
@@ -143,7 +143,7 @@ export const accessClient = (port: number) => {
       try {
         const deadline = AbortSignal.timeout(5000);
         const response = await fetch(
-          `http://127.0.0.1:${port}/internal/${purpose}`,
+          `http://127.0.0.1:${port}/internal/${route}`,
           {
             method: "POST",
             headers: { authorization: `Bearer ${key}` },
@@ -152,7 +152,10 @@ export const accessClient = (port: number) => {
             signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
           }
         );
-        result = await checkReply(response, purpose);
+        result = await checkReply(
+          response,
+          route === "tools/consume" ? "tools" : route
+        );
       } catch {
         // Aborts can carry arbitrary caller-supplied reasons, including typed errors.
         throw new AccessVerificationError("unavailable");
@@ -166,7 +169,10 @@ export const accessClient = (port: number) => {
     verify: verifier("verify"),
     // Team console only. A tools-only session may mint tools keys but has no console role.
     verifySession: verifier("session"),
+    // Verification alone does not authorize accepting a batch.
     verifyTools: verifier("tools"),
+    // Never retry or fall back to verifyTools, including after an interrupted reply.
+    consumeTools: verifier("tools/consume"),
   };
 };
 

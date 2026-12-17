@@ -210,6 +210,16 @@ export const verify = (
         : [],
   };
 };
+// Verify and remove under the same directory row lock. Only the committed
+// transaction returns a principal. No consumption record or replay log is needed.
+export const consumeTools = (tx: Transaction, bearer: string): Principal => {
+  const principal = verify(tx, bearer, "tools");
+  tx.state.credentials = tx.state.credentials.filter(
+    (key) => key.id !== principal.credential
+  );
+  return principal;
+};
+
 export const issue = (
   tx: Transaction,
   bearer: string,

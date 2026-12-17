@@ -8,6 +8,7 @@ import { scim } from "../src/directory.ts";
 import type { Directory } from "../src/directory.ts";
 import { DeniedError } from "../src/error.ts";
 import {
+  consumeTools,
   counts,
   invalidate,
   issue,
@@ -157,6 +158,34 @@ it("denies inference, console and administrative access to a tools-only user", (
   expect(() => verify(tx, key, "verify")).toThrow(DeniedError);
   expect(() => verify(tx, session, "session")).toThrow(DeniedError);
   expect(() => manage(tx, session)).toThrow(DeniedError);
+});
+
+it("consumes only the selected tools grant and refuses reuse, expiry and revocation", () => {
+  const tx = fixture();
+  const { session } = login(tx, "subject", 1);
+  const first = issue(tx, session, "tools", false);
+  const later = issue(tx, session, "tools", false);
+  const model = issue(tx, session, "short", false);
+  const principal = verify(tx, first.key, "tools");
+  expect(() => consumeTools(tx, session)).toThrow(DeniedError);
+  expect(() => consumeTools(tx, model.key)).toThrow(DeniedError);
+  expect(verify(tx, model.key, "verify").caller).toBe(principal.caller);
+  const before = structuredClone(tx.audit);
+  expect(consumeTools(tx, first.key)).toEqual(principal);
+  expect(tx.audit).toEqual(before);
+  expect(() => consumeTools(tx, first.key)).toThrow(DeniedError);
+  expect(() => verify(tx, first.key, "tools")).toThrow(DeniedError);
+  expect(verify(tx, later.key, "tools").caller).toBe(principal.caller);
+  const revoked = issue(tx, session, "tools", false);
+  manage(tx, session, verify(tx, revoked.key, "tools").credential);
+  expect(() => consumeTools(tx, revoked.key)).toThrow(DeniedError);
+  tx.now = later.expiresAt;
+  expect(() => consumeTools(tx, later.key)).toThrow(DeniedError);
+  const rotated = issue(tx, session, "tools", false);
+  const fresh = issue(tx, session, "tools", true);
+  expect(() => consumeTools(tx, rotated.key)).toThrow(DeniedError);
+  logout(tx, session);
+  expect(() => consumeTools(tx, fresh.key)).toThrow(DeniedError);
 });
 
 it("deduplicates team membership and revokes permanently when assignments conflict", () => {
