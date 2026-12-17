@@ -1,0 +1,68 @@
+import { Clock, Effect, Stream } from "effect";
+import { FetchHttpClient, HttpClient } from "effect/http";
+import { SqlClient } from "effect/sql";
+
+import { day, LedgerError } from "./ingest.ts";
+import { snapshot } from "./prices.ts";
+
+export const sweep = (now: number, intervalDays: number) =>
+  Effect.gen(function* removeExpired() {
+    if (
+      !Number.isInteger(intervalDays) ||
+      intervalDays < 30 ||
+      intervalDays > 366
+    ) {
+      return yield* new LedgerError({ reason: "invalid" });
+    }
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`DELETE FROM ledger_attempts WHERE bucket < ${now - 30 * day}`;
+    yield* sql`DELETE FROM ledger_intervals WHERE bucket < ${now - intervalDays * day}`;
+    // Preserve the preceding version for late attempts, even during a prolonged outage.
+    yield* sql`DELETE FROM ledger_rates WHERE retrieved < (
+    SELECT MAX(retrieved) FROM ledger_rates WHERE retrieved < ${now - intervalDays * day})`;
+    const recent =
+      yield* sql`SELECT 1 FROM ledger_rates WHERE retrieved > ${now - day} LIMIT 1`;
+    return recent.length === 0;
+  });
+
+const unavailable = () => new LedgerError({ reason: "incomplete" });
+
+export const fetchPrices = Effect.gen(function* retrievePublicPrices() {
+  const response = yield* HttpClient.get("https://models.dev/api.json");
+  if (response.status !== 200) {
+    return yield* unavailable();
+  }
+  let bytes = 0;
+  const body = yield* response.stream.pipe(
+    Stream.tap((chunk) => {
+      bytes += chunk.byteLength;
+      return bytes > 16 * 1024 * 1024
+        ? Effect.fail(unavailable())
+        : Effect.void;
+    }),
+    Stream.decodeText(),
+    Stream.mkString
+  );
+  const retrieved = yield* Clock.currentTimeMillis;
+  const prices = yield* Effect.try({
+    try: () => snapshot(body),
+    catch: unavailable,
+  });
+  return { retrieved, ...prices };
+}).pipe(
+  Effect.provideService(FetchHttpClient.RequestInit, {
+    redirect: "error",
+    credentials: "omit",
+  }),
+  Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+  Effect.timeout("30 seconds"),
+  Effect.mapError(unavailable)
+);
+
+export const savePrices = (prices: Effect.Success<typeof fetchPrices>) =>
+  Effect.gen(function* storeVersion() {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO ledger_rates(retrieved,hash,rates)
+    VALUES (${prices.retrieved},${prices.hash},${JSON.stringify(prices.rates)}::jsonb)
+    ON CONFLICT DO NOTHING`;
+  });

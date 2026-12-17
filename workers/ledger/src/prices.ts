@@ -1,0 +1,126 @@
+import { createHash } from "node:crypto";
+
+import { Schema } from "effect";
+
+import type { Turn } from "./contracts.ts";
+
+const Rate = Schema.Finite.check(
+  Schema.isBetween({ minimum: 0, maximum: 1_000_000 })
+);
+const base = {
+  input: Rate,
+  output: Rate,
+  cache_read: Schema.optionalKey(Rate),
+  cache_write: Schema.optionalKey(Rate),
+  reasoning: Schema.optionalKey(Rate),
+};
+const BasePrices = Schema.Struct(base);
+type Prices = typeof BasePrices.Type;
+const Tier = Schema.Struct({
+  ...base,
+  tier: Schema.Struct({
+    type: Schema.Literal("context"),
+    size: Schema.Int.check(Schema.isGreaterThan(0)),
+  }),
+});
+const ModelCost = Schema.Struct({
+  ...base,
+  input_audio: Schema.optionalKey(Rate),
+  output_audio: Schema.optionalKey(Rate),
+  tiers: Schema.optionalKey(Schema.Array(Tier)),
+  context_over_200k: Schema.optionalKey(BasePrices),
+});
+export type Cost = typeof ModelCost.Type;
+
+const Catalog = Schema.Record(
+  Schema.String,
+  Schema.Struct({
+    id: Schema.NonEmptyString,
+    models: Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        id: Schema.NonEmptyString,
+        cost: Schema.optionalKey(Schema.Unknown),
+      })
+    ),
+  })
+);
+
+const parseCost = Schema.decodeUnknownSync(ModelCost, {
+  onExcessProperty: "error",
+});
+const parseFeed = Schema.decodeUnknownSync(Schema.fromJsonString(Catalog));
+
+/** models.dev quotes USD per million tokens. Reject an incompatible version as a unit. */
+export const snapshot = (body: string) => {
+  const feed = parseFeed(body);
+  const rates: Record<string, Cost> = {};
+  for (const [provider, entry] of Object.entries(feed)) {
+    if (entry.id !== provider) {
+      throw new Error("Inconsistent price provider");
+    }
+    for (const [model, description] of Object.entries(entry.models)) {
+      if (description.id !== model) {
+        throw new Error("Inconsistent price model");
+      }
+      if (description.cost === undefined) {
+        continue;
+      }
+      const cost = parseCost(description.cost);
+      let previous = 0;
+      for (const { tier } of cost.tiers ?? []) {
+        if (tier.size <= previous) {
+          throw new Error("Unordered price tiers");
+        }
+        previous = tier.size;
+      }
+      rates[JSON.stringify([provider, model])] = cost;
+    }
+  }
+  if (Object.keys(rates).length === 0) {
+    throw new Error("Empty price catalog");
+  }
+  return { hash: createHash("sha256").update(body).digest("hex"), rates };
+};
+
+const tierFor = (cost: Cost, input: number): Prices => {
+  // The legacy field also occurs on models with a different explicit boundary.
+  if (cost.tiers && cost.tiers.length > 0) {
+    return cost.tiers.findLast(({ tier }) => input > tier.size) ?? cost;
+  }
+  return input > 200_000 ? (cost.context_over_200k ?? cost) : cost;
+};
+
+export const estimate = (turn: Turn, cost: Cost | null): number | null => {
+  const { input, output, cacheRead, cacheWrite } = turn;
+  if (
+    cost === null ||
+    input === null ||
+    output === null ||
+    cacheRead === null ||
+    cacheWrite === null
+  ) {
+    return null;
+  }
+  const prices = tierFor(cost, input);
+  if (
+    (cacheRead > 0 && prices.cache_read === undefined) ||
+    (cacheWrite > 0 && prices.cache_write === undefined) ||
+    (prices.reasoning !== undefined &&
+      prices.reasoning !== prices.output &&
+      output > 0)
+  ) {
+    return null;
+  }
+  const ordinary = input - cacheRead - cacheWrite;
+  if (ordinary < 0) {
+    return null;
+  }
+  return (
+    (ordinary * prices.input +
+      output * prices.output +
+      cacheRead * (prices.cache_read ?? 0) +
+      cacheWrite * (prices.cache_write ?? 0)) /
+    1_000_000
+  );
+};
