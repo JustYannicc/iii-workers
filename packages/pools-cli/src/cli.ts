@@ -157,14 +157,13 @@ const toolCounters = async (rt: Terminal, target: string | undefined) => {
     return usage();
   }
   const identity = await current(rt);
-  const result = await upload(
-    identity.origin,
-    await issue(rt, identity, "tools"),
-    rt.home
-  );
+  // Acquire before draining. A failed grant request leaves counts pending.
+  // A submitted batch and its grant are never reused, even after a lost reply.
+  const grant = await issue(rt, identity, "tools");
+  const result = await upload(identity.origin, grant, rt.home);
   if (result === "unavailable") {
     throw new NoticeError(
-      "Tool counters unavailable. Check opt-in settings and connectivity. Unconfirmed uploads are not retried."
+      "Tool counters unavailable. Check opt-in settings and connectivity. Counts may be missing. Do not replay an unconfirmed batch."
     );
   }
   rt.tell(
