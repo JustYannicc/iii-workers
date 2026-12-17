@@ -110,3 +110,30 @@ func TestFinalDestination(t *testing.T) {
 		}
 	}
 }
+
+type wireMeter struct{ testMeter }
+
+func (wireMeter) Validate(r *http.Request, key, _ string, _ []byte) bool {
+	r.Header.Set("X-Goog-Api-Key", key)
+	return true
+}
+
+func TestCredentialOnlyOnWire(t *testing.T) {
+	const key = "synthetic"
+	target := "https://generativelanguage.googleapis.com/v1beta/models/example:generateContent"
+	original, err := http.NewRequest("POST", target, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := transportFunc(func(wire *http.Request) (*http.Response, error) {
+		if wire == original || wire.Header.Get("X-Goog-Api-Key") != key {
+			t.Fatal("incorrect wire credential")
+		}
+		return &http.Response{StatusCode: 200, Request: wire, Body: http.NoBody}, nil
+	})
+	turn := &attempt{account: &slot{meter: wireMeter{}, transport: transport}, model: "example", credential: credential{Access: key}}
+	response, err := turn.RoundTrip(original)
+	if err != nil || response.Request != original || original.Header.Get("X-Goog-Api-Key") != "" {
+		t.Fatal("key visible to executor")
+	}
+}
