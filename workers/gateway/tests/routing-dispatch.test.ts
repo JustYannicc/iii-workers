@@ -98,6 +98,8 @@ const fixture = (routes: readonly Route[]) => {
       ] as const)
     );
   return {
+    db,
+    options,
     router,
     disable,
     inventory: (next: readonly Route[]) => {
@@ -113,6 +115,98 @@ const environment = Layer.merge(
   TestClock.layer(),
   sqlLayer().pipe(Layer.provide(testLayer()))
 );
+
+test("legacy holds can be recovered but cannot authorize a new send", async () => {
+  const { db, options, router } = fixture([first]);
+  await Effect.runPromise(
+    Effect.gen(function* replace() {
+      yield* TestClock.setTime(now);
+      const ticket = yield* router.admit(request, open);
+      yield* db.update((state) =>
+        Effect.succeed([
+          {
+            ...state,
+            active: state.active.map(
+              ({ authorization: _binding, qualified: _qualified, ...hold }) =>
+                hold
+            ),
+            pins: state.pins.map(({ key, account, until }) => ({
+              key,
+              account,
+              until,
+            })),
+          },
+          undefined,
+        ] as const)
+      );
+      const legacy = yield* db.current;
+      assert.equal(
+        (yield* Effect.flip(router.checkDispatch(ticket, who, request.model)))
+          .reason,
+        "model_unavailable"
+      );
+      const next = routerWithStore({ ...options, generation: 2 }, db);
+      yield* next.recover;
+      yield* next.recover;
+      const recovered = yield* db.current;
+      assert.deepEqual(recovered.active, []);
+      assert.deepEqual(recovered.pins, legacy.pins);
+      assert.deepEqual(
+        recovered.settled.map((c) => c.amount),
+        [1]
+      );
+    }).pipe(Effect.provide(environment))
+  );
+});
+
+test("grant intent excludes only the idle slot and settlement survives a failed check", async () => {
+  const { db, options, router: plain } = fixture([first, second]);
+  let unavailable = false;
+  const blocked: Route[] = [];
+  const router = routerWithStore(
+    {
+      ...options,
+      grantExclusions: Effect.suspend(() =>
+        unavailable ? Effect.fail("offline") : Effect.succeed(blocked)
+      ),
+    },
+    db
+  );
+  await Effect.runPromise(
+    Effect.gen(function* coordinate() {
+      yield* TestClock.setTime(now);
+      const prepare = Effect.sync(() => blocked.push(first));
+      assert.equal(
+        (yield* Effect.flip(plain.withIdleAccount(first, prepare))).reason,
+        "unavailable"
+      );
+      const ticket = yield* router.admit(request, open);
+      assert.equal(ticket.account, first.account);
+      assert.equal(
+        (yield* Effect.flip(router.withIdleAccount(first, prepare))).reason,
+        "capacity"
+      );
+      assert.equal(blocked.length, 0);
+      yield* router.finish(ticket, { kind: "completed" });
+      yield* router.withIdleAccount(first, prepare);
+      const next = yield* router.admit(request, open);
+      assert.equal(next.account, second.account);
+      yield* router.checkDispatch(next, who, request.model);
+      blocked.push(second);
+      const check = router.checkDispatch(next, who, request.model);
+      assert.equal((yield* Effect.flip(check)).reason, "capacity");
+      unavailable = true;
+      assert.equal((yield* Effect.flip(check)).reason, "unavailable");
+      yield* router.finish(next, unsent);
+      const view = yield* router.snapshot;
+      assert.deepEqual(view.streams, []);
+      assert.deepEqual(
+        view.charges.map((c) => c.amount),
+        [1]
+      );
+    }).pipe(Effect.provide(environment))
+  );
+});
 
 test("a disable blocks a reserved pin but allows the already authorized stream to settle", async () => {
   const { router, disable } = fixture([first, second]);

@@ -16,7 +16,15 @@ Model discovery describes authorization. `catalog` includes the enabled flag for
 
 A model may remain listed while every slot is temporarily unavailable. Mark quarantined routes unhealthy or disconnected in each inventory reading. Admission checks eligibility again for direct names, aliases, session pins and retries. Only a healthy eligible account for that same provider and model may serve the turn. When every eligible account is blocked, return a capacity refusal with a retry hint before dispatch or spend. Keep verification failures closed.
 
-Use only transaction-local SQL in dispatch and finish hooks. A serialization failure can rerun the whole transaction. A lost commit response is uncertain. Do not replay it. Use the ticket ID to reconcile the metering outbox on recovery.
+### Replacing a router
+
+Holds written before dispatch checks lack the authorization binding. A replacement can recover their estimates and session pins but cannot use those tickets to send. Keep the pool key unchanged and advance the generation on replacement.
+
+Grant coordination is optional. Supply `grantExclusions` only with a verified store. Initialization runs the check under the pool lock and marks the stored key verifier in the same fenced transaction. This upgrade is one way. Older routers and routers without the callback will refuse the marked pool even if the grant tables disappear. Keep the callback configured across replacements. A failed preflight rolls back the change.
+
+Use `withIdleAccount` to record a durable intent only while the account has no holds. Make that intent visible to `grantExclusions` before releasing the lock. The router checks exclusions during admission and again before sending. An optional `admissionCheck` can enforce other prerequisites, including absence of a grant store when coordination is off. A failed check blocks new sends while allowing existing holds to settle.
+
+Use only transaction-local SQL in these callbacks and in dispatch and finish hooks. A serialization failure can rerun the whole transaction. A lost commit response is uncertain. Do not replay it. Use the ticket ID to reconcile the metering outbox on recovery.
 
 A pool row locked for each change keeps cross-account quotas, limits and policy consistent. No network request runs under the lock. This trades write throughput for a single decision order. Use the same maximum observation age across writers and refresh all accounts sharing a bucket together. The router folds settled charges into one adjustment per bucket. A reading between two completions can temporarily overestimate usage until a reading covers both.
 
