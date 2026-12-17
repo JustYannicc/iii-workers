@@ -30,6 +30,7 @@ import type {
   Rejection,
   Request,
   RouterOptions,
+  Slot,
   Ticket,
 } from "./types.ts";
 
@@ -268,9 +269,22 @@ export const routerWithStore = (
             if (!compatible) {
               return yield* refusal("capacity");
             }
+            // Inventory was read before acquiring the pool lock. A grant may
+            // have started since then, even on a pinned or retry account.
+            const blocked = options.grantExclusions
+              ? yield* options.grantExclusions
+              : [];
             const choices = eligible.filter(
-              (r) => r.account !== previous?.account
+              (r) =>
+                r.account !== previous?.account &&
+                !blocked.some(
+                  (slot) =>
+                    slot.provider === r.provider && slot.account === r.account
+                )
             );
+            if (!choices.length && !previous) {
+              return yield* refusal("capacity");
+            }
             if (!choices.length && previous) {
               const until =
                 state.cooldowns.find(
@@ -334,6 +348,33 @@ export const routerWithStore = (
 
   return {
     initialize: db.initialize,
+    // Only the durable intent write belongs here. The provider call must run
+    // after commit, when new admissions see the exclusion.
+    withIdleAccount: <A>(
+      slot: Slot,
+      write: Effect.Effect<A, unknown, SqlClient.SqlClient>
+    ) =>
+      db.update<A>((state) =>
+        Effect.gen(function* prepareGrant() {
+          if (
+            !options.grantExclusions ||
+            !slot.provider.trim() ||
+            !slot.account.trim()
+          ) {
+            return yield* refusal("unavailable");
+          }
+          if (
+            state.active.some(
+              (hold) =>
+                hold.provider === slot.provider && hold.account === slot.account
+            )
+          ) {
+            return yield* refusal("capacity");
+          }
+          const result = yield* write;
+          return [state, result] as const;
+        })
+      ),
     verifyInventory,
     recover: db.update<undefined>(
       (state, now) =>
