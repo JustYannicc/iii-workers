@@ -1,0 +1,76 @@
+import { Schema } from "effect";
+import type { Effect, Redacted } from "effect";
+import type { SqlClient } from "effect/sql";
+import type { Route, Scope } from "pool-routing";
+
+/** The fields used from the private verifier. Never deserialize these from relay requests. */
+export interface Principal {
+  readonly caller: string;
+  readonly credential: string;
+  readonly team: string;
+  readonly maxConcurrent: number;
+  readonly admin: boolean;
+  readonly expiresAt: number;
+  readonly entitlements: readonly (Scope & { readonly provider: string })[];
+}
+export interface Model {
+  readonly provider: string;
+  readonly model: string;
+}
+export interface Request {
+  readonly metered?: boolean;
+  readonly provider?: string | undefined;
+  readonly model: string;
+  readonly sessionId?: string | undefined;
+  readonly estimate: Readonly<Record<string, number>>;
+  readonly principal: Principal;
+  readonly verify: Effect.Effect<Principal, unknown>;
+}
+export interface Ticket extends Model {
+  readonly id: string;
+  readonly account: string;
+  readonly attempt: 1 | 2;
+  readonly peakStreams: number;
+}
+export interface Rejection {
+  readonly kind: "rejected";
+  readonly retryAfterSeconds: number;
+}
+export type Outcome =
+  | Rejection
+  | { readonly kind: "interrupted" }
+  | {
+      readonly kind: "completed";
+      readonly actual?: Readonly<Record<string, number>> | undefined;
+    };
+export type Hook = Effect.Effect<void, unknown, SqlClient.SqlClient>;
+export interface RouterOptions {
+  readonly pool: string;
+  readonly generation: number;
+  /** Check the task's original generation using the current SQL transaction. */
+  readonly check: Hook;
+  readonly inventory: Effect.Effect<readonly Route[], unknown>;
+  readonly key: Redacted.Redacted;
+  readonly maxQueue: number;
+  readonly maxWaitMs: number;
+  readonly pinMs: number;
+  readonly maxAgeMs: number;
+}
+export class RoutingError extends Schema.TaggedError<RoutingError>()(
+  "RoutingError",
+  {
+    reason: Schema.Literals([
+      "model_unavailable",
+      "capacity",
+      "queue_full",
+      "forbidden",
+      "conflict",
+      "unavailable",
+    ]),
+    retryAfterSeconds: Schema.Int,
+  }
+) {}
+export const refusal = (
+  reason: RoutingError["reason"],
+  retryAfterSeconds = 1
+) => new RoutingError({ reason, retryAfterSeconds });

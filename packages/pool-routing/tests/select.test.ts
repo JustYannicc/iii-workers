@@ -202,3 +202,117 @@ it("refuses inconsistent shared readings and cross-account reuse of private buck
     })
   ).toBe(privateRoute);
 });
+
+it("refuses a shared bucket described with different reset cadences", () => {
+  const first: Route = { ...route, windows: [{ ...window, cadence: "fixed" }] };
+  const second: Route = {
+    ...other,
+    windows: [{ ...window, cadence: "calendar_month" }],
+  };
+  expect(select({ ...input, routes: [first, second] })).toBeUndefined();
+});
+
+it("never uses a paid account as a fallback for depleted subscription quota", () => {
+  const rate: Window = {
+    ...window,
+    bucket: "rate",
+    kind: "rate",
+    unit: "requests",
+  };
+  const spend: Window = {
+    ...window,
+    bucket: "spend",
+    kind: "spend",
+    unit: "micros",
+  };
+  const paid: Route = { ...other, billing: "metered", windows: [rate, spend] };
+  expect(select({ ...input, routes: [paid] })).toBe(paid);
+  expect(
+    select({
+      ...input,
+      routes: [{ ...route, healthy: false }, paid],
+      pin: paid.account,
+    })
+  ).toBeUndefined();
+});
+
+it("retains local spending across refresh, rejects unit drift, and accounts across real period boundaries", () => {
+  const spend: Window = {
+    ...window,
+    kind: "spend",
+    unit: "micros",
+    remaining: 100,
+    cadence: "calendar_day",
+    periodMs: 23 * 3_600_000,
+    timeZone: "America/Los_Angeles",
+  };
+  const start = spend.resetAt - spend.periodMs;
+  const debit = {
+    provider: "lab",
+    unit: "micros" as const,
+    metered: true,
+    bucket: spend.bucket,
+    resetAt: start,
+    amount: 40,
+    settledAt: start,
+  };
+  const current = { ...input.snapshot, charges: [debit] };
+  expect(spendable("lab", spend, current)).toBe(60);
+  expect(spendable("lab", { ...spend, unit: "tokens" }, current)).toBe(0);
+  expect(
+    spendable("lab", spend, {
+      ...current,
+      charges: [{ ...debit, settledAt: start - 1 }],
+    })
+  ).toBe(100);
+  expect(
+    spendable("lab", spend, {
+      ...current,
+      charges: [{ ...debit, settledAt: null }],
+    })
+  ).toBe(60);
+});
+
+it("requires the same set of project limits on all metered keys", () => {
+  const rate: Window = {
+    ...window,
+    bucket: "rpm",
+    kind: "rate",
+    unit: "requests",
+  };
+  const spend: Window = {
+    ...window,
+    bucket: "cost",
+    kind: "spend",
+    unit: "micros",
+  };
+  const paid: Route = {
+    ...route,
+    quotaScope: "project",
+    billing: "metered",
+    windows: [rate, spend],
+  };
+  const extra = { ...rate, bucket: "daily" };
+  expect(
+    select({
+      ...input,
+      routes: [
+        paid,
+        { ...paid, account: "two", windows: [rate, spend, extra] },
+      ],
+    })
+  ).toBeUndefined();
+  expect(
+    select({
+      ...input,
+      routes: [
+        paid,
+        {
+          ...paid,
+          account: "two",
+          windows: [rate, spend, { ...extra, shared: false }],
+        },
+      ],
+    })
+  ).toBe(paid);
+});

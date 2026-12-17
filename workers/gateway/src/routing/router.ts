@@ -1,0 +1,281 @@
+import { Clock, Effect } from "effect";
+import { SqlClient } from "effect/sql";
+import { consistentBuckets } from "pool-routing";
+import type { Route } from "pool-routing";
+
+import {
+  authorized,
+  catalog as visible,
+  resolve,
+  sameModel,
+  verified,
+} from "./policy.ts";
+import { fairQueue } from "./queue.ts";
+import {
+  finish as release,
+  recover,
+  reserve,
+  snapshot,
+} from "./reservations.ts";
+import { digest, guarded, makeStore } from "./store.ts";
+import { RoutingError, refusal } from "./types.ts";
+import type {
+  Hook,
+  Model,
+  Outcome,
+  Principal,
+  Rejection,
+  Request,
+  RouterOptions,
+  Ticket,
+} from "./types.ts";
+
+export {
+  RoutingError,
+  type Ticket,
+  type RouterOptions,
+  type Principal,
+  type Outcome,
+  type Request,
+} from "./types.ts";
+type Dispatch = (ticket: Ticket) => Hook;
+type Change = Model & { readonly enabled: boolean; readonly revision: number };
+
+const inventoryValid = (routes: readonly Route[]) =>
+  consistentBuckets(routes) &&
+  new Set(routes.map((r) => JSON.stringify([r.provider, r.model, r.account])))
+    .size === routes.length;
+
+const authenticate = (verify: Effect.Effect<Principal, unknown>) =>
+  verify.pipe(Effect.mapError(() => refusal("forbidden")));
+
+export const makeRouter = (options: RouterOptions) => {
+  const queue = fairQueue(options.maxQueue, options.maxWaitMs);
+  const db = makeStore(options);
+  const inventory = guarded(
+    options.inventory.pipe(
+      Effect.flatMap((routes) =>
+        inventoryValid(routes)
+          ? Effect.succeed(routes)
+          : Effect.fail(refusal("unavailable"))
+      )
+    )
+  );
+
+  const catalog = (principal: Principal) =>
+    Effect.gen(function* readCatalog() {
+      const routes = yield* inventory;
+      const { exclusions, revision } = yield* db.current;
+      const now = yield* Clock.currentTimeMillis;
+      if (!verified(principal, now)) {
+        return yield* refusal("forbidden");
+      }
+      return { revision, models: visible(routes, principal, now, exclusions) };
+    });
+
+  const resolveAuthorized = (principal: Principal, name: string) =>
+    Effect.gen(function* resolveLabel() {
+      const routes = yield* inventory;
+      const { exclusions } = yield* db.current;
+      const now = yield* Clock.currentTimeMillis;
+      if (!verified(principal, now)) {
+        return yield* refusal("forbidden");
+      }
+      const model = resolve(routes, name);
+      if (
+        !model ||
+        !authorized(routes, principal, now, exclusions, model).length
+      ) {
+        return yield* refusal("model_unavailable");
+      }
+      return model;
+    });
+
+  const setEnabled = (
+    verifyAdmin: Effect.Effect<Principal, unknown>,
+    change: Change
+  ) =>
+    Effect.gen(function* changePolicy() {
+      const routes = yield* inventory;
+      const admin = yield* authenticate(verifyAdmin);
+      return yield* db.update<number>((state, now) =>
+        Effect.gen(function* recordChange() {
+          const { provider, model, enabled, revision } = change;
+          if (!verified(admin, now) || !admin.admin) {
+            return yield* refusal("forbidden");
+          }
+          if (state.revision !== revision) {
+            return yield* refusal("conflict");
+          }
+          const models = visible(routes, admin, now, state.exclusions);
+          const entry = models.find((m) => sameModel(m, change));
+          if (!entry) {
+            return yield* refusal("model_unavailable");
+          }
+          if (entry.enabled === enabled) {
+            return [state, revision] as const;
+          }
+          const exclusions = enabled
+            ? state.exclusions.filter((m) => !sameModel(m, change))
+            : [...state.exclusions, { provider, model }];
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO gateway_policy_audit(pool,revision,actor,provider,model,enabled)
+          VALUES(${options.pool},${revision + 1},${admin.caller},${provider},${model},${enabled})`;
+          return [
+            { ...state, exclusions, revision: revision + 1 },
+            revision + 1,
+          ] as const;
+        })
+      );
+    });
+
+  const admit = (request: Request, onDispatch: Dispatch, previous?: Ticket) =>
+    queue(
+      request.principal,
+      Effect.gen(function* admitTurn() {
+        const routes = yield* inventory;
+        const principal = yield* authenticate(request.verify);
+        const initial = request.principal;
+        if (
+          principal.caller !== initial.caller ||
+          principal.credential !== initial.credential ||
+          principal.team !== initial.team
+        ) {
+          return yield* refusal("forbidden");
+        }
+        return yield* db.update<Ticket>((state, now) =>
+          Effect.gen(function* reserveTurn() {
+            if (!verified(principal, now)) {
+              return yield* refusal("forbidden");
+            }
+            const model = resolve(routes, request.model, request.provider);
+            if (!model || (previous && !sameModel(model, previous))) {
+              return yield* refusal("model_unavailable");
+            }
+            const eligible = authorized(
+              routes,
+              principal,
+              now,
+              state.exclusions,
+              model
+            );
+            const choices = eligible.filter(
+              (r) => r.account !== previous?.account
+            );
+            if (eligible.length && !choices.length && previous) {
+              const until =
+                state.cooldowns.find(
+                  (c) =>
+                    c.account === previous.account &&
+                    c.provider === previous.provider
+                )?.retryAt ?? now;
+              return yield* refusal(
+                "capacity",
+                Math.max(1, Math.ceil((until - now) / 1000))
+              );
+            }
+            const decision = reserve(
+              options,
+              state,
+              now,
+              choices,
+              { ...request, principal },
+              previous ? 2 : 1
+            );
+            if (decision instanceof RoutingError) {
+              return yield* decision;
+            }
+            yield* onDispatch(decision.ticket);
+            return [decision.state, decision.ticket] as const;
+          })
+        );
+      })
+    );
+
+  const finish = (
+    ticket: Ticket,
+    outcome: Outcome,
+    onFinish: Hook = Effect.void,
+    retryAs?: Principal
+  ) =>
+    db.update<undefined>((state, now) =>
+      Effect.gen(function* settleTurn() {
+        const hold = state.active.find((h) => h.id === ticket.id);
+        if (
+          !hold ||
+          hold.account !== ticket.account ||
+          hold.attempt !== ticket.attempt ||
+          !sameModel(hold, ticket) ||
+          (retryAs &&
+            (hold.estimates.some((w) => w.metered) ||
+              hold.caller !== digest(options, "caller", retryAs.caller) ||
+              hold.credential !==
+                digest(options, "credential", retryAs.credential) ||
+              hold.team !== digest(options, "team", retryAs.team)))
+        ) {
+          return yield* refusal("conflict");
+        }
+        yield* onFinish;
+        return [
+          release(state, now, hold, outcome, options.pinMs),
+          undefined,
+        ] as const;
+      })
+    );
+
+  return {
+    initialize: db.initialize,
+    recover: db.update<undefined>(
+      (state, now) =>
+        Effect.succeed([
+          recover(state, now, options.generation),
+          undefined,
+        ] as const),
+      true
+    ),
+    snapshot: db.current.pipe(Effect.map(snapshot)),
+    enabled: (routes: readonly Route[]) =>
+      db.current.pipe(
+        Effect.map(({ exclusions }) =>
+          routes.filter(
+            (route) =>
+              route.restriction === null &&
+              !exclusions.some((m) => sameModel(m, route))
+          )
+        )
+      ),
+    catalog,
+    resolveAuthorized,
+    discover: (principal: Principal) =>
+      Effect.map(catalog(principal), ({ models }) =>
+        models
+          .filter((m) => m.enabled)
+          .map(({ model, provider }) => ({ model, provider }))
+      ),
+    setEnabled,
+    admit: (request: Request, onDispatch: Dispatch) =>
+      admit(request, onDispatch),
+    finish: (ticket: Ticket, outcome: Outcome, onFinish?: Hook) =>
+      finish(ticket, outcome, onFinish),
+    retry: (
+      ticket: Ticket,
+      rejection: Rejection,
+      request: Request,
+      onDispatch: Dispatch,
+      onFinish: Hook
+    ) =>
+      Effect.gen(function* reselect() {
+        if (
+          request.metered === true ||
+          ticket.attempt !== 1 ||
+          rejection.kind !== "rejected"
+        ) {
+          return yield* refusal("conflict");
+        }
+        yield* finish(ticket, rejection, onFinish, request.principal);
+        return yield* admit(request, onDispatch, ticket);
+      }),
+  };
+};
+
+export type Router = ReturnType<typeof makeRouter>;
