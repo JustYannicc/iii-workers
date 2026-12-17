@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 
 HERE = Path(__file__).resolve().parent
+WATCH_ALIAS = "/private/watch-alias.key"
 # Catch stale bundles (in particular a personal-only gateway) before staging.
 # This checks the expected configuration surface, not the bundle's provenance.
 TASK = (b"POOL_NAME", b"POOL_OWNER_FILE")
@@ -81,7 +82,7 @@ def compose_text(backend, ledger_catalog):
                             f"      LEDGER_RATE_PROVIDERS: '{mappings}'\n")
 
 
-def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog=None):
+def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog=None, watch_alias=False):
     if (not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", backend)
             or backend in WORKERS or backend in {"cron", "secrets", "state", "tailscale", "configuration", "engine"}):
         raise ValueError("Expected a distinct secrets backend worker name")
@@ -89,6 +90,12 @@ def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog
         raise ValueError("Expected a worker directory")
     workers = workers.resolve(strict=True)
     rendered = compose_text(backend, ledger_catalog)
+    if watch_alias:
+        anchor = "      POOL_WATCH_CONFIG_FILE: /private/watch.json\n"
+        if (rendered.count(anchor) != 1 or "POOL_WATCH_ALIAS_FILE" in rendered
+                or anchor not in re.split(r"(?m)^  [^ ]", rendered.partition("  watch:\n")[2], maxsplit=1)[0]):
+            raise ValueError("Expected a single Watch configuration")
+        rendered = rendered.replace(anchor, anchor + f"      POOL_WATCH_ALIAS_FILE: {WATCH_ALIAS}\n")
     project = pool / "project"
     for name, keys in {**WORKERS, backend: ()}.items():
         build = workers / name / "build"
@@ -106,6 +113,12 @@ def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog
         entry = target / "dist/index.js"
         copy(build / "dist/index.js", entry)
         code = entry.read_bytes()
+        if name in {"gateway", "watch"}:
+            required = (b"POOL_WATCH_ALIAS_FILE", b"watch_alias_scope", b"scope-v2", b"order-v2")
+            if watch_alias:
+                keys = (*keys, *required)
+            elif all(key in code for key in required):
+                raise ValueError("This history bundle requires --watch-alias")
         if name == "ledger" and ledger_catalog is not None:
             keys = (*keys, b"LEDGER_RATE_PROVIDERS", b"https://models.dev/api.json")
         if any(key not in code for key in keys):
@@ -123,18 +136,20 @@ def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog
     compose.write_text(rendered)
     compose.chmod(0o444)
     launcher = pool / "gateway"
+    history = f"export POOL_WATCH_ALIAS_FILE={WATCH_ALIAS}\n" if watch_alias else ""
     launcher.write_text(
         '#!/bin/sh\nset -eu\n'
         'test "${GATEWAY_MODE:-}" = team\n'
         'test "${III_URL:-}" = ws://127.0.0.1:39869\n'
         f'test "${{POOL_SECRETS_BACKEND:-}}" = "{backend}"\n'
+        f'{history}'
         'cd "$(dirname "$0")/project/workers/gateway"\n'
         'exec node dist/index.js\n'
     )
     launcher.chmod(0o555)
 
 
-def assemble(workers, tailscale, iii, output, tailscale_sha256, backend, *, ledger_catalog=None):
+def assemble(workers, tailscale, iii, output, tailscale_sha256, backend, *, ledger_catalog=None, watch_alias=False):
     releases = json.loads((HERE.parents[1] / "scripts/iii-release.json").read_bytes())
     arch = {"aarch64": "arm64", "x86_64": "x64"}.get(platform.machine(), platform.machine())
     system = platform.system().lower()
@@ -148,7 +163,7 @@ def assemble(workers, tailscale, iii, output, tailscale_sha256, backend, *, ledg
         copy(iii, binary, executable=True)
         if hashlib.sha256(binary.read_bytes()).hexdigest() != digest:
             raise ValueError("Unexpected iii binary")
-        stage(workers, tailscale, pool, tailscale_sha256, backend, ledger_catalog=ledger_catalog)
+        stage(workers, tailscale, pool, tailscale_sha256, backend, ledger_catalog=ledger_catalog, watch_alias=watch_alias)
         copy(HERE / "Base.Dockerfile", context / "Base.Dockerfile")
         home = pool / "home"
         home.mkdir()
@@ -169,6 +184,8 @@ if __name__ == "__main__":
     parser.add_argument("--secrets-backend", required=True)
     parser.add_argument("--ledger-catalog", type=Path, metavar="MAPPINGS.json",
                         help="Enable Ledger price refresh. Supply [] for exact catalog names or a mapping list. Omit for offline retention.")
+    parser.add_argument("--watch-alias", action="store_true",
+                        help=f"Use the externally mounted {WATCH_ALIAS} with compatible Gateway and Watch bundles.")
     args = parser.parse_args()
     assemble(args.workers, args.tailscale, args.iii, args.output.absolute(), args.tailscale_sha256, args.secrets_backend,
-             ledger_catalog=args.ledger_catalog)
+             ledger_catalog=args.ledger_catalog, watch_alias=args.watch_alias)
