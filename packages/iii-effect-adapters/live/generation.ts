@@ -4,8 +4,7 @@ import "iii-effect/private";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { PgClient } from "@effect/sql-pg";
-import { Deferred, Fiber, Effect, Redacted, Result } from "effect";
+import { Deferred, Fiber, Effect, Result } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -18,20 +17,7 @@ import {
   renew,
 } from "../src/generation.ts";
 import { startRuntime } from "../src/pool-runtime.ts";
-
-const port = Number(process.env.LEASE_TEST_PORT);
-assert.ok(
-  Number.isInteger(port) && port > 1024 && port <= 65_535 && port !== 5432
-);
-const password = process.env.LEASE_TEST_PASSWORD;
-assert.ok(password !== undefined && password.length > 0);
-const pg = PgClient.layer({
-  database: "postgres",
-  host: "127.0.0.1",
-  password: Redacted.make(password),
-  port,
-  username: "postgres",
-});
+import { pg } from "./scratch-pg.ts";
 
 const verify = Effect.gen(function* verify() {
   const sql = yield* SqlClient.SqlClient;
