@@ -23,29 +23,33 @@ const bounded = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     )
   );
 
-export const initializeAdminAudit = Effect.gen(function* prepareOutbox() {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql.withTransaction(
-    Effect.gen(function* create() {
-      // Bootstrap can race in two workers. Check after acquiring the shared DDL lock.
-      yield* sql`SELECT pg_advisory_xact_lock(173047,1)`;
-      const [table] = yield* sql<{
-        ready: boolean;
-      }>`SELECT to_regclass('events_admin_outbox') IS NOT NULL AS ready`;
-      if (table?.ready === true) {
-        return;
-      }
-      yield* sql`CREATE TABLE IF NOT EXISTS events_admin_outbox (
+/** Run inside a caller-owned transaction. The DDL lock must span both the check and creation. */
+export const initializeAdminAuditInTransaction = Effect.gen(
+  function* prepareOutbox() {
+    const sql = yield* SqlClient.SqlClient;
+
+    // Bootstrap can race in two workers. Check after acquiring the shared DDL lock.
+    yield* sql`SELECT pg_advisory_xact_lock(173047,1)`;
+    const [table] = yield* sql<{
+      ready: boolean;
+    }>`SELECT to_regclass('events_admin_outbox') IS NOT NULL AS ready`;
+    if (table?.ready === true) {
+      return;
+    }
+    yield* sql`CREATE TABLE IF NOT EXISTS events_admin_outbox (
     delivery uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     operation text NOT NULL CHECK(operation IN ('key.revoke','model.enable','model.disable','account.enroll','account.sign_in','account.retire')),
     outcome text NOT NULL CHECK(outcome IN ('applied','failed','uncertain')),
     attempts integer NOT NULL DEFAULT 0,
     retry_at timestamptz)`;
-      yield* sql`CREATE INDEX IF NOT EXISTS events_admin_due ON events_admin_outbox (coalesce(retry_at,occurred_at),delivery)`;
-    })
-  );
-}).pipe(bounded);
+    yield* sql`CREATE INDEX IF NOT EXISTS events_admin_due ON events_admin_outbox (coalesce(retry_at,occurred_at),delivery)`;
+  }
+).pipe(bounded);
+
+export const initializeAdminAudit = SqlClient.SqlClient.use((sql) =>
+  sql.withTransaction(initializeAdminAuditInTransaction)
+).pipe(bounded);
 
 /** Safe to surface without actor, operation counts or per-change timing. */
 export const adminAuditStatus = Effect.gen(function* backlog() {
