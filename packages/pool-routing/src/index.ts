@@ -5,7 +5,10 @@ export interface Window {
   readonly kind: "rate" | "spend" | "quota";
   readonly limit: number;
   readonly observedAt: number;
+  /** Exact duration of the observed period. Only an explicit cadence supports forecasting. */
   readonly periodMs: number;
+  readonly cadence?: "fixed" | "calendar_month" | "calendar_day" | undefined;
+  readonly timeZone?: string | undefined;
   readonly remaining: number;
   readonly resetAt: number;
   readonly shared: boolean;
@@ -26,6 +29,7 @@ export interface Route {
   readonly model: string;
   readonly aliases: readonly string[];
   readonly restriction: Scope | null;
+  readonly quotaScope?: string | undefined;
   readonly billing: "metered" | "quota";
   readonly connected: boolean;
   readonly healthy: boolean;
@@ -35,6 +39,8 @@ export interface Route {
 }
 
 export interface Charge {
+  readonly metered?: boolean;
+  readonly unit?: Window["unit"];
   readonly provider: string;
   readonly bucket: string;
   readonly amount: number;
@@ -78,11 +84,19 @@ export const spendable = (
 ) => {
   let { remaining } = window;
   for (const charge of snapshot.charges) {
-    if (
-      charge.provider === provider &&
-      charge.bucket === window.bucket &&
-      (charge.settledAt === null || charge.settledAt >= window.observedAt)
-    ) {
+    if (charge.provider !== provider || charge.bucket !== window.bucket) {
+      continue;
+    }
+    if (charge.unit !== undefined && charge.unit !== window.unit) {
+      return 0;
+    }
+    // Local hard ceilings are not fresh provider balances. A poll cannot
+    // replenish them. The period starts at the previous real reset boundary.
+    const cutoff =
+      charge.metered === true
+        ? window.resetAt - window.periodMs
+        : window.observedAt;
+    if (charge.settledAt === null || charge.settledAt >= cutoff) {
       remaining -= charge.amount;
     }
   }
@@ -159,19 +173,41 @@ const candidate = (route: Route, input: Selection) => {
  * Reject an inconsistent inventory before filtering by model or entitlement. */
 export const consistentBuckets = (routes: readonly Route[]) => {
   const observed = new Map<string, string>();
+  const scopes = new Map<string, string>();
   for (const route of routes) {
+    if (
+      route.billing === "metered" &&
+      route.healthy &&
+      route.quotaScope !== undefined
+    ) {
+      const scope = JSON.stringify([route.provider, route.quotaScope]);
+      const shared = JSON.stringify(
+        route.windows
+          .filter((w) => w.shared)
+          .map((w) => w.bucket)
+          .toSorted()
+      );
+      if (scopes.has(scope) && scopes.get(scope) !== shared) {
+        return false;
+      }
+      scopes.set(scope, shared);
+    }
     for (const w of route.windows) {
       const key = JSON.stringify([route.provider, w.bucket]);
       const reading = JSON.stringify([
+        route.billing,
+        route.quotaScope,
+        w.timeZone,
         w.shared,
         w.shared ? null : route.account,
         w.kind,
         w.unit,
         w.limit,
         w.periodMs,
+        w.cadence,
         w.remaining,
         w.resetAt,
-        w.observedAt,
+        route.billing === "quota" ? w.observedAt : null,
       ]);
       const previous = observed.get(key);
       if (previous !== undefined && previous !== reading) {
@@ -183,9 +219,12 @@ export const consistentBuckets = (routes: readonly Route[]) => {
   return true;
 };
 
-/** A warm account wins while eligible. Cold turns prefer replenishing quota to metered spend. */
+/** A warm account wins within a single billing mode. Never fall back to paid traffic. */
 export const select = (input: Selection): Route | undefined => {
-  if (!consistentBuckets(input.routes)) {
+  if (
+    !consistentBuckets(input.routes) ||
+    new Set(input.routes.map((r) => r.billing)).size > 1
+  ) {
     return;
   }
   const choices = input.routes
@@ -196,9 +235,6 @@ export const select = (input: Selection): Route | undefined => {
     return warm.route;
   }
   return choices.toSorted((a, b) => {
-    if (a.route.billing !== b.route.billing) {
-      return a.route.billing === "quota" ? -1 : 1;
-    }
     if (a.route.billing === "quota" && a.score !== b.score) {
       return b.score - a.score;
     }
