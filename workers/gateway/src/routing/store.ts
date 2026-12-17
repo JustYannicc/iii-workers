@@ -52,6 +52,7 @@ const StateSchema = Schema.Struct({
       key: Schema.String,
       account: Schema.String,
       until: Schema.Int,
+      pending: Schema.optionalKey(Schema.String),
     })
   ),
 });
@@ -77,7 +78,10 @@ type Work<A> = Effect.Effect<A, unknown, SqlClient.SqlClient>;
 export const prune = (state: State, now: number, maxAgeMs: number): State => ({
   ...state,
   pins: state.pins.filter(
-    (pin) => pin.until > now || state.active.some((h) => h.pin === pin.key)
+    (pin) =>
+      pin.until > now ||
+      (pin.pending !== undefined &&
+        state.active.some((h) => h.id === pin.pending))
   ),
   cooldowns: state.cooldowns.filter((c) => c.retryAt > now),
   settled: state.settled.filter((c) =>
