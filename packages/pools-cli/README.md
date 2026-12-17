@@ -32,10 +32,12 @@ Run `pools undo codex`, `pools undo claude` or `pools undo t3` when removing or 
 - `pools doctor` discovers models and sends one small chat completion per provider. This uses quota. It reports provider results and exits unsuccessfully if any check fails. Check private DNS, network access and certificate trust for connection failures.
 - The helper `pools key --url <origin>` supplies a short inference key to a pipe. The client refresh interval is five minutes. `pools rotate` invalidates previous short keys for this session. Restart clients to clear cached credentials.
 - Only for clients without a helper, pipe `pools key --static --url <origin>` directly into a trusted secret importer. The key lasts at most 90 days. Pipe `pools rotate --static` the same way to revoke and replace all static keys for this session. Keep pipes out of command tracing, logs and files.
-- `pools logout` revokes the session and its keys before clearing the keychain. Retry after a connection or keychain failure. Logout leaves the profiles available for a later login to the same origin.
+- `pools logout` revokes the session and its keys before clearing the keychain. Logout leaves the profiles available for a later login to the same origin.
+
+A server error or a lost response can leave a credential change unconfirmed. Stop any automatic helper invocations and ask an administrator to check credential metadata and the audit log before trying again. If an issued key was lost, have it revoked. The CLI never repeats an unconfirmed write. A confirmed logout followed by a local keychain error is safe to repeat after unlocking the keychain.
 
 ## Connect an account as an administrator
 
 Use `pools sign-in <account>` with a configured account name from the gateway. This needs a fresh device session with administrative access. The gateway checks the session at both ends of the flow. PKCE and the provider credential exchange stay on the server.
 
-The command opens the system browser on macOS or Linux with Python 3 and PyGObject. It reserves both loopback addresses for the provider's registered localhost port before opening the browser. Codex uses 1455 and Claude uses 54545. Close competing sign-ins first. Complete the login within five minutes and check the terminal for confirmation. If the command fails, start again. Never copy the redirect address into a command or a support request.
+The command opens the system browser on macOS or Linux with Python 3 and PyGObject. It reserves both loopback addresses for the provider's registered localhost port before opening the browser. Codex uses 1455 and Claude uses 54545. Close competing sign-ins first. Complete the login within five minutes and check the terminal for confirmation. If the callback expires before submission, start again. Never copy the redirect address into a command or a support request.

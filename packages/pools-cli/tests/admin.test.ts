@@ -219,3 +219,26 @@ it("does not retry a denied exchange with a different account", async () => {
   expect(f.notes).toEqual([]);
   expect(f.output).toEqual([]);
 });
+
+it("never resubmits an unconfirmed provider callback", async () => {
+  const f = fixture();
+  const pending = attempt();
+  await f.signed();
+  f.replies.push(
+    Response.json({ url: pending.url }),
+    Response.json(
+      { error: "outcome_unknown", detail: pending.code },
+      { status: 500 }
+    ),
+    Response.json({ connected: true })
+  );
+  const openBrowser = async () => {
+    await send(pending.callback);
+  };
+  const result = run({ ...f.rt, openBrowser }, login);
+  await expect(result).rejects.toThrow("audit log before retrying");
+  await expect(result).rejects.not.toThrow(pending.code);
+  expect(f.requests).toHaveLength(2);
+  expect(f.notes).toEqual([]);
+  expect(f.output).toEqual([]);
+});
