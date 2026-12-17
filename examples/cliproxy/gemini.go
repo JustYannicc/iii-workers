@@ -67,13 +67,15 @@ func newMetered(provider, account string, raw json.RawMessage) (meteredProvider,
 
 func (*geminiAPI) Supports(model string) bool { return model == geminiModel }
 
+func (*geminiAPI) ValidKey(key string) bool { return geminiKey.MatchString(key) }
+
 func (api *geminiAPI) SameProject(other meteredProvider) bool {
 	peer, ok := other.(*geminiAPI)
 	return ok && api.project == peer.project
 }
 
 func (api *geminiAPI) Probe(ctx context.Context, key string, _ http.RoundTripper, bucket string, shared bool) ([]window, error) {
-	if ctx.Err() != nil || !geminiKey.MatchString(key) || !slug.MatchString(bucket) || !shared {
+	if ctx.Err() != nil || !api.ValidKey(key) || !slug.MatchString(bucket) || !shared {
 		return nil, unavailable
 	}
 	return api.Windows(bucket, time.Now()), nil
@@ -105,7 +107,7 @@ func (api *geminiAPI) Windows(_ string, now time.Time) []window {
 }
 
 func (api *geminiAPI) Executor(key, account string) (auth.ProviderExecutor, *auth.Auth) {
-	if account != api.account || !geminiKey.MatchString(key) {
+	if account != api.account || !api.ValidKey(key) {
 		return nil, nil
 	}
 	settings := &config.Config{}
@@ -173,7 +175,7 @@ func uniqueFields(decoder *json.Decoder, depth int) bool {
 }
 
 func (api *geminiAPI) Validate(req *http.Request, key, model string, body []byte) bool {
-	if len(body) > geminiMaxInputBytes || !api.Supports(model) || !geminiKey.MatchString(key) || req.Method != http.MethodPost || req.URL == nil ||
+	if len(body) > geminiMaxInputBytes || !api.Supports(model) || !api.ValidKey(key) || req.Method != http.MethodPost || req.URL == nil ||
 		req.URL.Scheme != "https" || req.URL.Host != "generativelanguage.googleapis.com" || req.URL.User != nil ||
 		req.Host != "" && req.Host != req.URL.Host || req.URL.Opaque != "" || req.RequestURI != "" ||
 		req.URL.String() != geminiEndpoint+"generateContent" && req.URL.String() != geminiEndpoint+"streamGenerateContent?alt=sse" {
