@@ -147,3 +147,21 @@ test("merge histograms and token sums across retries, keeping billed and estimat
   assert.equal(result.estimatedUsd, 5.5);
   assert.equal(result.stalePrices, true);
 });
+
+test("a provider mapping is explicit and stays in the retrieved version", () => {
+  const sources = JSON.stringify([{ provider: "hosted", catalog: "example" }]);
+  const mapped = snapshot(feed(rates), sources);
+  const key = JSON.stringify(["hosted", "small"]);
+  assert.deepEqual(mapped.rates[key], { ...rates, catalog: "example" });
+  assert.equal(snapshot(feed(rates)).rates[key], undefined);
+  assert.equal(
+    mapped.rates[JSON.stringify(["hosted", "small-latest"])],
+    undefined
+  );
+  assert.throws(() =>
+    snapshot(
+      feed(rates),
+      JSON.stringify([{ provider: "example", catalog: "other" }])
+    )
+  );
+});

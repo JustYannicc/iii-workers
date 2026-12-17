@@ -45,7 +45,7 @@ export const fetchPrices = Effect.gen(function* retrievePublicPrices() {
   );
   const retrieved = yield* Clock.currentTimeMillis;
   const prices = yield* Effect.try({
-    try: () => snapshot(body),
+    try: () => snapshot(body, process.env.LEDGER_RATE_PROVIDERS),
     catch: unavailable,
   });
   return { retrieved, ...prices };
