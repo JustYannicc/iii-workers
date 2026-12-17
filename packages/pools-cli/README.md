@@ -48,6 +48,8 @@ Use `pools sign-in <account>` with a configured account name from the gateway. T
 
 The command opens the system browser on macOS or Linux with Python 3 and PyGObject. It reserves both loopback addresses for the provider's registered localhost port before opening the browser. Codex uses 1455 and Claude uses 54545. Close competing sign-ins first. Complete the login within five minutes and check the terminal for confirmation. If the callback expires before submission, start again. Never copy the redirect address into a command or a support request.
 
+If sign-in is blocked (HTTP 409), refresh Models and check the account slot before starting a new sign-in. If the connection is unconfirmed after submission, the provider may already be connected. Compare the slot with the private audit log and resolve any discrepancy before retrying. Never resubmit a callback.
+
 ## Optional MCP counters
 
 Use `pools tools preview` to see which connector and action labels can be counted. Signing in installs no hooks. To opt in, create a private `~/.config/pools/tools.json` with the exact gateway origin and map each local alias. For example, the following maps a server named `tickets` in Codex.

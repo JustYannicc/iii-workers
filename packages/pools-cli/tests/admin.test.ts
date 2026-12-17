@@ -242,3 +242,83 @@ it("never resubmits an unconfirmed provider callback", async () => {
   expect(f.notes).toEqual([]);
   expect(f.output).toEqual([]);
 });
+
+it.each([
+  { phase: "start", status: 400, message: "HTTP 400", opens: 0, requests: 1 },
+  {
+    phase: "start",
+    status: 409,
+    message: "Refresh Models",
+    opens: 0,
+    requests: 1,
+  },
+  {
+    phase: "complete",
+    status: 400,
+    message: "HTTP 400",
+    opens: 1,
+    requests: 2,
+  },
+  {
+    phase: "complete",
+    status: 409,
+    message: "Refresh Models",
+    opens: 1,
+    requests: 2,
+  },
+])(
+  "stops on HTTP $status at $phase without replaying sign-in",
+  async ({ phase, status, message, opens, requests }) => {
+    const f = fixture();
+    const pending = attempt();
+    await f.signed();
+    if (phase === "complete") {
+      f.replies.push(Response.json({ url: pending.url }));
+    }
+    f.replies.push(Response.json({ detail: pending.code }, { status }));
+    let opened = 0;
+    const openBrowser = async () => {
+      opened += 1;
+      await send(pending.callback);
+    };
+    const result = run({ ...f.rt, openBrowser }, login);
+    await expect(result).rejects.toThrow(message);
+    await expect(result).rejects.not.toThrow("unconfirmed");
+    await expect(result).rejects.not.toThrow(pending.code);
+    expect(opened).toBe(opens);
+    expect(f.requests).toHaveLength(requests);
+    expect(f.notes).toEqual([]);
+    expect(f.output).toEqual([]);
+  }
+);
+
+it.each([
+  { outcome: "unavailable", status: 200, connected: false },
+  { outcome: "malformed", status: 200, connected: "invalid" },
+  { outcome: "accepted", status: 202, connected: true },
+  { outcome: "lost", status: undefined, connected: undefined },
+])(
+  "requires an audit check after a submitted callback with $outcome confirmation",
+  async ({ status, connected }) => {
+    const f = fixture();
+    const pending = attempt();
+    await f.signed();
+    f.replies.push(Response.json({ url: pending.url }));
+    if (status !== undefined) {
+      f.replies.push(
+        Response.json({ connected, detail: pending.code }, { status })
+      );
+    }
+    const openBrowser = async () => {
+      await send(pending.callback);
+    };
+    const result = run({ ...f.rt, openBrowser }, login);
+    await expect(result).rejects.toThrow("account slot in Models");
+    await expect(result).rejects.toThrow("private audit log before retrying");
+    await expect(result).rejects.not.toThrow(pending.code);
+    await expect(result).rejects.not.toThrow(f.session);
+    expect(f.requests).toHaveLength(2);
+    expect(f.notes).toEqual([]);
+    expect(f.output).toEqual([]);
+  }
+);

@@ -88,10 +88,19 @@ const credentialWrites = new Set([
   "/pool/v1/sign-in/complete",
 ]);
 
-const uncertain = (reason: string) =>
+export const accountUnconfirmed = (
+  reason = "Account connection unconfirmed."
+) =>
   new NoticeError(
-    `${reason} The credential change may have succeeded. Ask an administrator to check credential metadata and the audit log before retrying.`
+    `${reason} Compare the account slot in Models with the private audit log before retrying. Never resubmit the callback.`
   );
+
+const uncertain = (reason: string, path?: string) =>
+  path === "/pool/v1/sign-in/complete"
+    ? accountUnconfirmed(`${reason} Account connection unconfirmed.`)
+    : new NoticeError(
+        `${reason} The credential change may have succeeded. Ask an administrator to check credential metadata and the audit log before retrying.`
+      );
 
 export const exchange = async (
   rt: Runtime,
@@ -135,7 +144,7 @@ export const exchange = async (
     await response.body?.cancel();
   } catch {
     if (credentialWrites.has(path)) {
-      throw uncertain("Gateway unreachable or invalid reply.");
+      throw uncertain("Gateway unreachable or invalid reply.", path);
     }
     throw new NoticeError(
       "Gateway unreachable or invalid reply. Check private DNS, VPN, TLS and gateway availability."
@@ -143,7 +152,7 @@ export const exchange = async (
   }
   const { status } = response;
   if (status >= 500 && credentialWrites.has(path)) {
-    throw uncertain(`Gateway error (HTTP ${status}).`);
+    throw uncertain(`Gateway error (HTTP ${status}).`, path);
   }
   return { status, data: undefined };
 };

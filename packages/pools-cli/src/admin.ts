@@ -6,6 +6,7 @@ import { Schema } from "effect";
 
 import {
   NoticeError,
+  accountUnconfirmed,
   current,
   exchange,
   malformed,
@@ -171,6 +172,15 @@ const receive = async (
   }
 };
 
+const signInReply = (reply: Awaited<ReturnType<typeof exchange>>) => {
+  if (reply.status === 409) {
+    throw new NoticeError(
+      "Sign-in blocked (HTTP 409). Refresh Models and check the account slot before starting a new sign-in."
+    );
+  }
+  return success(reply);
+};
+
 export const connectAccount = async (
   rt: Runtime,
   account: string | undefined,
@@ -185,7 +195,7 @@ export const connectAccount = async (
   const { origin, session } = identity;
   const deadline = Math.min(identity.expiresAt, rt.now() + 300_000);
   const pending = authorization(
-    success(
+    signInReply(
       await exchange(
         rt,
         origin,
@@ -205,20 +215,22 @@ export const connectAccount = async (
   ) {
     throw new NoticeError("Session changed or sign-in expired. Start again.");
   }
-  const result = success(
-    await exchange(
-      rt,
-      origin,
-      "/pool/v1/sign-in/complete",
-      { account, callback },
-      session,
-      30_000
-    )
+  const reply = await exchange(
+    rt,
+    origin,
+    "/pool/v1/sign-in/complete",
+    { account, callback },
+    session,
+    30_000
   );
-  if (!Schema.is(Schema.Struct({ connected: Schema.Literal(true) }))(result)) {
-    throw new NoticeError(
-      "Account connection unconfirmed. Check provider inventory."
+  if (reply.status > 200 && reply.status < 300) {
+    throw accountUnconfirmed(
+      `Account connection unconfirmed (HTTP ${reply.status}).`
     );
+  }
+  const result = signInReply(reply);
+  if (!Schema.is(Schema.Struct({ connected: Schema.Literal(true) }))(result)) {
+    throw accountUnconfirmed();
   }
   rt.tell("Account connected.");
 };
