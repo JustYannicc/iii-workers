@@ -1,0 +1,35 @@
+# pools
+
+Use an existing private model gateway from Codex, Claude Code or T3 Code. The gateway must expose the access device and key endpoints on the same trusted HTTPS origin as its model API.
+
+## Install and sign in
+
+Use Node 24.22.1 or later in the 24 line, or Node 26.12.1 or newer. From this package directory, run `pnpm pack`, then install the resulting archive with `pnpm add --global ./justyannicc-pools-0.1.0.tgz`. Keep the installation in place while using a profile.
+
+```sh
+pools login --url https://models.example.com --client codex
+codex --profile pools
+```
+
+Supply the origin your operator gave you without `/v1`. Check the sign-in site before entering the displayed device code. The access service handles the OIDC exchange. The CLI keeps one session and its origin together in the OS keychain. Linux needs an unlocked Secret Service. There is no file fallback. Omit `--client` to sign in without changing client files.
+
+## Clients
+
+Close the client before configuring or removing its profile. Configure each client separately.
+
+| Command | How to use it | What changes |
+| --- | --- | --- |
+| `pools configure codex` | `codex --profile pools` | A separate `pools.config.toml` under `CODEX_HOME` or `~/.codex` adds a Responses provider and command authentication. Requires a Codex version with named profile files, such as 0.178.0. |
+| `pools configure claude` | `claude --settings "$HOME/.config/pools/claude.json"` | An extra settings file selects the gateway and `apiKeyHelper` for that invocation. Requires a POSIX shell. Use Claude models with the Messages API. |
+| `pools configure t3` | Restart T3 Code and select Pools. | Adds a Codex instance under `providerInstances` in `userdata/settings.json` under `T3CODE_HOME` or `~/.t3`. Start T3 Code once first. Requires an installed Codex CLI and support for instance launch arguments. |
+
+Use a trusted project and shell free of provider credentials, custom headers, conflicting endpoints and launch overrides. Check active settings before sending a prompt. Managed policies and client settings can override local choices. Personal MCP servers remain under your control. No hooks are installed.
+
+Run `pools undo codex`, `pools undo claude` or `pools undo t3` when removing or upgrading the installation. A nonsecret record of the original helper paths under `~/.config/pools` keeps undo available after a runtime or CLI upgrade. Configure again to use the new installation. After logout add `--url` with the original origin. Undo checks the generated values before removing them and keeps other settings, including later MCP edits. If an edit interrupts a file change, inspect any sibling file with a `.pools-recovery-` suffix before proceeding. Resolve a stale session lock only after confirming no login or logout is running.
+
+## Credentials and checks
+
+- `pools doctor` discovers models and sends one small chat completion per provider. This uses quota. It reports provider results and exits unsuccessfully if any check fails. Check private DNS, network access and certificate trust for connection failures.
+- The helper `pools key --url <origin>` supplies a short inference key to a pipe. The client refresh interval is five minutes. `pools rotate` invalidates previous short keys for this session. Restart clients to clear cached credentials.
+- Only for clients without a helper, pipe `pools key --static --url <origin>` directly into a trusted secret importer. The key lasts at most 90 days. Pipe `pools rotate --static` the same way to revoke and replace all static keys for this session. Keep pipes out of command tracing, logs and files.
+- `pools logout` revokes the session and its keys before clearing the keychain. Retry after a connection or keychain failure. Logout leaves the profiles available for a later login to the same origin.
