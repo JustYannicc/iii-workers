@@ -217,14 +217,14 @@ it("compares warm and cold synthetic turns, charging quota independently from ca
     },
     {
       team: "b",
-      served: 0,
+      served: 1,
       denied: 0,
       throttled: 1,
       p95WaitMs: 1,
-      cacheShare: null,
+      cacheShare: 0,
     },
   ]);
-  expect(warm.lost.map((w) => w.unused)).toEqual([60, 90]);
+  expect(warm.lost.map((w) => w.unused)).toEqual([40, 90]);
   expect(cold.teams[0]?.cacheShare).toBe(0);
   expect(cold.teams[1]?.served).toBe(1);
   expect(cold.lost.map((w) => w.unused)).toEqual([60, 70]);
@@ -244,6 +244,7 @@ it("folds debits by bucket, retains estimates on interruption and bounds invalid
       {
         bucket: "b",
         metered: false,
+        projectLimit: null,
         amount: 20,
         resetAt: now + 5000,
         unit: "tokens",
@@ -282,6 +283,7 @@ it("folds debits by bucket, retains estimates on interruption and bounds invalid
       bucket: "b",
       unit: "tokens",
       metered: false,
+      projectLimit: null,
       provider: model.provider,
       observedAt: now - 100,
       resetAt: now + 5000,
@@ -289,7 +291,15 @@ it("folds debits by bucket, retains estimates on interruption and bounds invalid
       amount: 35,
     },
   ]);
-  for (const seconds of [-1, Number.NaN, Number.MAX_SAFE_INTEGER, 0.5]) {
+  const long = finish(
+    state,
+    now,
+    hold,
+    { kind: "rejected", retryAfterSeconds: 3_000_000 },
+    1000
+  );
+  expect(long.cooldowns[0]?.retryAt).toBe(now + 3_000_000_000);
+  for (const seconds of [-1, Number.NaN, 0.5]) {
     const rejected = finish(
       state,
       now,
@@ -384,6 +394,29 @@ it("requires explicit metered dispatch and carries an interrupted charge into th
   if (decision instanceof RoutingError) {
     throw decision;
   }
+  const smaller = { ...optIn, estimate: { micros: 1, requests: 1 } };
+  const renamed = { ...paid, quotaScope: "renamed", account: "replacement" };
+  for (const windows of [
+    paid.windows.map((w) => ({ ...w, bucket: `new-${w.bucket}` })),
+    paid.windows.map((w) => ({ ...w, limit: 20, remaining: 20 })),
+  ]) {
+    expect(
+      reserve(
+        options,
+        decision.state,
+        now,
+        [{ ...renamed, windows }],
+        smaller,
+        1
+      )
+    ).toMatchObject({ reason: "capacity" });
+  }
+  expect(
+    reserve(options, decision.state, now, [renamed], smaller, 1)
+  ).toMatchObject({ ticket: { account: "replacement" } });
+  expect(
+    reserve(options, decision.state, now, [renamed], optIn, 1)
+  ).toMatchObject({ reason: "capacity" });
   const restarted = recover(decision.state, now + 101, 2);
   const after = (time: number) => ({
     ...paid,

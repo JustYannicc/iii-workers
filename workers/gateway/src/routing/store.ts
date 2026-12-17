@@ -14,6 +14,7 @@ const Amount = {
   bucket: Schema.String,
   unit: Schema.Literals(["tokens", "requests", "micros", "basis_points"]),
   metered: Schema.Boolean,
+  projectLimit: Schema.NullOr(Schema.String),
   observedAt: Schema.Int,
   amount: Schema.Int,
   resetAt: Schema.Int,

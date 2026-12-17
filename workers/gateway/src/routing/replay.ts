@@ -2,7 +2,7 @@
 // reading, measured queue delay and expected cache reuse on the same account.
 // No prompts, keys, provider calls or database access.
 import { select, spendable } from "pool-routing";
-import type { Charge, Route, Window } from "pool-routing";
+import type { Charge, Route, Window, Selection } from "pool-routing";
 
 interface Turn {
   readonly at: number;
@@ -49,6 +49,26 @@ const chargesFor = ({ route, turn, end }: Attempt, at: number): Charge[] =>
     amount:
       (end > at ? undefined : turn.actual[unit]) ?? turn.estimate[unit] ?? 0,
   }));
+
+const choose = (
+  selection: Selection,
+  turn: Turn,
+  team: Totals,
+  cooldowns: Map<string, number>
+) => {
+  const first = select(selection);
+  if (!first || turn.throttle?.account !== first.account) {
+    return first;
+  }
+  team.throttled += 1;
+  cooldowns.set(first.account, turn.throttle.until);
+  return first.billing === "metered"
+    ? undefined
+    : select({
+        ...selection,
+        routes: turn.routes.filter((r) => r.account !== first.account),
+      });
+};
 
 /** Times are synthetic milliseconds. Reset loss stays per bucket, since different
  * windows may measure the same work. Use the same observations for both runs. */
@@ -112,7 +132,7 @@ export const replay = (
         };
       }
     );
-    const selected = select({
+    const selection = {
       routes: turn.routes,
       now: turn.at,
       maxAgeMs,
@@ -122,14 +142,10 @@ export const replay = (
         charges: attempts.flatMap((a) => chargesFor(a, turn.at)),
       },
       pin: preferWarm ? warm?.account : undefined,
-    });
+    };
+    const selected = choose(selection, turn, team, cooldowns);
     if (!selected) {
       team.denied += 1;
-      continue;
-    }
-    if (turn.throttle?.account === selected.account) {
-      team.throttled += 1;
-      cooldowns.set(selected.account, turn.throttle.until);
       continue;
     }
     team.served += 1;

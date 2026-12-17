@@ -39,8 +39,8 @@ export interface Route {
 }
 
 export interface Charge {
-  readonly metered?: boolean;
-  readonly unit?: Window["unit"];
+  readonly metered: boolean;
+  readonly unit: Window["unit"];
   readonly provider: string;
   readonly bucket: string;
   readonly amount: number;
@@ -87,15 +87,14 @@ export const spendable = (
     if (charge.provider !== provider || charge.bucket !== window.bucket) {
       continue;
     }
-    if (charge.unit !== undefined && charge.unit !== window.unit) {
+    if (charge.unit !== window.unit) {
       return 0;
     }
     // Local hard ceilings are not fresh provider balances. A poll cannot
     // replenish them. The period starts at the previous real reset boundary.
-    const cutoff =
-      charge.metered === true
-        ? window.resetAt - window.periodMs
-        : window.observedAt;
+    const cutoff = charge.metered
+      ? window.resetAt - window.periodMs
+      : window.observedAt;
     if (charge.settledAt === null || charge.settledAt >= cutoff) {
       remaining -= charge.amount;
     }
@@ -175,22 +174,18 @@ export const consistentBuckets = (routes: readonly Route[]) => {
   const observed = new Map<string, string>();
   const scopes = new Map<string, string>();
   for (const route of routes) {
-    if (
-      route.billing === "metered" &&
-      route.healthy &&
-      route.quotaScope !== undefined
-    ) {
-      const scope = JSON.stringify([route.provider, route.quotaScope]);
-      const shared = JSON.stringify(
-        route.windows
-          .filter((w) => w.shared)
-          .map((w) => w.bucket)
-          .toSorted()
-      );
-      if (scopes.has(scope) && scopes.get(scope) !== shared) {
+    if (route.billing === "metered") {
+      // Even a disconnected key belongs to the same dedicated project.
+      const shared = route.windows
+        .filter((w) => w.shared)
+        .map((w) => w.bucket)
+        .toSorted();
+      const signature = JSON.stringify([route.quotaScope, shared]);
+      const previous = scopes.get(route.provider);
+      if (previous !== undefined && previous !== signature) {
         return false;
       }
-      scopes.set(scope, shared);
+      scopes.set(route.provider, signature);
     }
     for (const w of route.windows) {
       const key = JSON.stringify([route.provider, w.bucket]);
