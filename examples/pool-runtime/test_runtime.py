@@ -8,7 +8,7 @@ import uuid
 
 import yaml
 
-from supervise import flags, metrics, prepare, snapshot
+from supervise import audit_healthy, flags, metrics, prepare, snapshot
 
 
 class Supervisor(unittest.TestCase):
@@ -47,7 +47,7 @@ class Supervisor(unittest.TestCase):
     def test_never_adopts_an_existing_index_or_signing_key(self):
         original = os.umask(0o077)
         self.addCleanup(os.umask, original)
-        for name in ("events", "admin.key"):
+        for name in ("events", "admin.key", "audit.json"):
             with tempfile.TemporaryDirectory() as root:
                 state = Path(root)
                 outbound = state / "out"
@@ -86,6 +86,41 @@ class Supervisor(unittest.TestCase):
             result = outbound / "accounts.json"
             self.assertEqual(json.loads(result.read_bytes()), slots)
             self.assertEqual(result.stat().st_mode & 0o777, 0o400)
+
+    def test_audit_health_requires_a_private_current_sample(self):
+        now = 1_000_000
+        with tempfile.TemporaryDirectory() as root:
+            file = Path(root) / "audit.json"
+            watch = Path(root) / "watch.json"
+            watch.write_text(json.dumps({"checkedAt": now, "healthy": True, "deliveryFailed": False}))
+            good = {"checkedAt": now, "healthy": True}
+            self.assertFalse(audit_healthy(file, now))
+            for value in (None, [], {}, dict(good, healthy=1), dict(good, healthy=False),
+                          dict(good, checkedAt=True), dict(good, checkedAt=now+1),
+                          dict(good, checkedAt=now-90_001), dict(good, operation="private-marker")):
+                file.write_text(json.dumps(value))
+                file.chmod(0o600)
+                event = metrics("test", True, watch, now)
+                self.assertEqual(event["AuditDelivery"], 0)
+                self.assertEqual((event["Ready"], event["Capacity"], event["Delivery"]), (1, 1, 1))
+                self.assertNotIn("private-marker", json.dumps(event))
+            for raw in (b"bad", b"\xff", b" " * 257, b'{"checkedAt":1000000,"healthy":false,"healthy":true}'):
+                file.write_bytes(raw)
+                self.assertFalse(audit_healthy(file, now))
+            file.write_text(json.dumps(good))
+            self.assertTrue(audit_healthy(file, now + 90_000))
+            self.assertEqual(metrics("test", False, watch, now)["AuditDelivery"], 1)
+            for mode in (0o644, 0o000):
+                file.chmod(mode)
+                self.assertFalse(audit_healthy(file, now))
+            file.chmod(0o600)
+            link = Path(root) / "link"
+            link.symlink_to(file)
+            self.assertFalse(audit_healthy(link, now))
+            self.assertFalse(audit_healthy(Path(root), now))
+            fifo = Path(root) / "fifo"
+            os.mkfifo(fifo, 0o600)
+            self.assertFalse(audit_healthy(fifo, now))
 
     def test_alarm_is_independent_and_whitelisted(self):
         now = 1_000_000

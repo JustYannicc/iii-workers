@@ -1,6 +1,6 @@
 # Private gateway task
 
-This optional Linux ARM64 example packages an iii gateway and a CLIProxyAPI executor as two essential containers. It requires compatible builds of both programs and a private PostgreSQL writer. The CloudFormation template creates a task definition, a service and three alarms. It assumes an existing private network, target group, execution and task roles, encrypted bootstrap storage, log group and alarm topic. The offline checks need none of those resources.
+This optional Linux ARM64 example packages an iii gateway and a CLIProxyAPI executor as two essential containers. It requires compatible builds of both programs and a private PostgreSQL writer. The CloudFormation template creates a task definition, a service and four alarms. It assumes an existing private network, target group, execution and task roles, encrypted bootstrap storage, log group and alarm topic. The offline checks need none of those resources.
 
 ## What runs
 
@@ -9,7 +9,7 @@ This optional Linux ARM64 example packages an iii gateway and a CLIProxyAPI exec
 - Keep the engine on loopback. The task exposes only the gateway port. Use a private IP target group checking `GET /readyz`, an internal TLS listener and a security group admitting only that listener. Supply private subnets in two zones. Check client authentication independently of the network. The gateway must reject traffic itself even if a load balancer routes to an unhealthy target.
 - Container health uses `/livez` for the gateway and the proxy's `check` command. Health does not establish readiness. The gateway must check its generation, restore durable state, verify the active grants and matching inventory, reconcile interrupted reservations and check the verified exit before admitting work. Missing state closes admission. Never replay a potentially billed request on replacement.
 - Deployment stops the old task first. ECS reverses the startup dependency at shutdown. The gateway has 90 seconds to drain on SIGTERM before the supervisor stops Compose. Longer streams may be interrupted. Configure the target's deregistration delay and idle timeout explicitly. Measure downtime and stream interruption before relying on a recovery time.
-- The supervisor sends only readiness and the two capacity monitor flags to stdout as CloudWatch embedded metrics. Both monitor metrics fall to zero if the heartbeat is missing, malformed, dated in the future or older than two minutes. Missing metrics alarm independently of the task. Use a unique service name as the dimension. A minimum of zero during startup can also trigger an alarm.
+- The supervisor sends only readiness, the two capacity monitor flags and audit delivery health to stdout as CloudWatch embedded metrics. Both monitor metrics fall to zero if the heartbeat is missing, malformed, dated in the future or older than two minutes. Missing metrics alarm independently of the task. Use a unique service name as the dimension. A minimum of zero during startup can also trigger an alarm.
 
 ## Build inputs
 
@@ -63,6 +63,8 @@ Use owner-only files (0400 or 0600). Supply four PostgreSQL logins on the same w
 ### Administrative event search
 
 Compose runs Events with `EVENTS_MODE=admin-only`. Keep this mode enabled. The general recorder stores wide events from unrelated calls. The supervisor prepares a fresh directory at `/run/pool/state/events` and an independent 32-byte random key at `/run/pool/state/admin.key` before starting either process. Only the gateway and Events receive `EVENTS_ADMIN_KEY_FILE`. The proxy cannot mount the key or the index. The shared engine uid makes every engine worker part of the trust boundary.
+
+The gateway writes only `checkedAt` (Unix milliseconds) and `healthy` to `POOL_AUDIT_HEALTH` at `/run/pool/state/audit.json` every 30 seconds. The supervisor reads this atomic, owner-only (0600) file separately from Watch. It reports `AuditDelivery` as zero for an unhealthy, missing, unreadable, malformed, future or more than 90-second-old sample. Missing metrics also alarm. An overdue projection does not change gateway readiness. Raw child logs stay suppressed.
 
 A producer records the operation and outcome in the same PostgreSQL transaction as the authoritative change and its private audit. The gateway delivers signed records in the background. Search exposes the operation, outcome, delivery identifier and time under the action `administration`. Keep the engine and the index private. Anyone who can reach the worker port can call `events::search`.
 
