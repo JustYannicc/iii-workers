@@ -177,8 +177,10 @@ export const reserve = (
     pin === null
       ? state.pins
       : [
-          ...state.pins.filter((p) => p.key !== pin),
-          { key: pin, account, until: now + options.pinMs },
+          // Newest first. Keep the prior binding until this attempt is known
+          // to have reached dispatch, including overlapping turns on one pin.
+          { key: pin, account, until: now + options.pinMs, pending: id },
+          ...state.pins,
         ];
   const settled = state.settled.filter(
     (c) =>
@@ -253,6 +255,19 @@ const settle = (
   return [...totals.values()];
 };
 
+// After a crash any admitted turn might have reached the provider. Keep
+// the latest binding for each session without retaining a ticket identifier.
+const recoveredPins = (pins: State["pins"]) => {
+  const seen = new Set<string>();
+  return pins.flatMap(({ key, account, until }) => {
+    if (seen.has(key)) {
+      return [];
+    }
+    seen.add(key);
+    return [{ key, account, until }];
+  });
+};
+
 /** Replacement accounts for uncertain work, without keeping a caller or credential
  * attached to it. Only a newer provider observation clears the estimate. */
 export const recover = (state: State, now: number, generation: number): State =>
@@ -262,6 +277,7 @@ export const recover = (state: State, now: number, generation: number): State =>
         ...state,
         generation,
         active: [],
+        pins: recoveredPins(state.pins),
         settled: settle(state.settled, state.active, now, {
           kind: "interrupted",
         }),
@@ -276,6 +292,14 @@ export const finish = (
 ): State => {
   const { provider, account, pin } = hold;
   const active = state.active.filter((h) => h.id !== hold.id);
+  if (outcome.kind === "never_dispatched") {
+    return {
+      ...state,
+      active,
+      pins: state.pins.filter((p) => p.pending !== hold.id),
+    };
+  }
+  const index = state.pins.findIndex((p) => p.pending === hold.id);
   if (outcome.kind === "rejected") {
     const same = (c: State["cooldowns"][number]) =>
       c.provider === provider && c.account === account;
@@ -290,16 +314,24 @@ export const finish = (
     return {
       ...state,
       active,
-      pins: state.pins.filter((p) => p.key !== pin || p.account !== account),
+      pins: state.pins.filter(
+        (p, i) =>
+          index === -1 || i < index || p.key !== pin || p.account !== account
+      ),
       cooldowns: [
         ...state.cooldowns.filter((c) => !same(c)),
         { account, provider, retryAt },
       ],
     };
   }
-  const pins = state.pins.map((p) =>
-    p.key === pin && p.account === account ? { ...p, until: now + pinMs } : p
-  );
+  // A newer completion already superseded this hold if its pin is gone.
+  // Preserve newer provisional bindings, discard only older fallbacks.
+  const pins = state.pins.flatMap((p, i) => {
+    if (index === -1 || i < index || p.key !== pin) {
+      return [p];
+    }
+    return i === index ? [{ key: p.key, account, until: now + pinMs }] : [];
+  });
   return {
     ...state,
     active,

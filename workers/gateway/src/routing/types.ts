@@ -38,6 +38,8 @@ export interface Rejection {
 }
 export type Outcome =
   | Rejection
+  /** The relay positively established that this attempt never reached dispatch. */
+  | { readonly kind: "never_dispatched" }
   | { readonly kind: "interrupted" }
   | {
       readonly kind: "completed";
