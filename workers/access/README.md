@@ -48,7 +48,7 @@ Only forward the five exact JSON POST paths below. Reject redirects, query strin
 
 Import `accessClient(port)` from `access/client` in the relay. Use `verify` for inference, `verifyTools` for tool reports and `verifySession` for the team console. A tools-only sign-in can issue tools keys and log out. It cannot open the console. Every verification checks the writer. Fail closed on errors. Recheck before each dispatch, retry and WebSocket message, and at least every 30 seconds during a stream. Terminate on denial or a changed principal. Enforce all entitlement fields and expiry at dispatch. Keep the opaque caller and credential IDs out of logs and analytics.
 
-On the private listener, a team administrator may use the first 15 minutes of a session to list key metadata with `GET /internal/keys` (follow `next` with `?offset=`) or revoke by `POST /internal/keys/revoke` with `{credential}`. A model key grants no console or administrative rights.
+On the private listener, a team administrator may use the first 15 minutes of a session to list key metadata with `GET /internal/keys` (follow `next` with `?offset=`) or revoke by `POST /internal/keys/revoke` with `{credential}`. A model key grants no console or administrative rights. Only a fresh administrator session receives current grants for restricted model controls. Match every scope field and recheck expiry on each change. The administrator role alone grants no restricted access.
 
 ## Provisioning
 

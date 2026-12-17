@@ -56,6 +56,15 @@ const scimPort = await freePort([apiPort]);
 const file = path.join(folder, "config");
 const ownerFile = path.join(folder, "owner");
 const subject = randomUUID();
+const grant = {
+  provider: "lab",
+  organization: "org",
+  workspace: "workspace",
+  project: "project",
+  product: "product",
+  group: "staff",
+  expiresAt: Date.now() + 180_000,
+};
 writeFileSync(ownerFile, owner, { mode: 0o600 });
 writeFileSync(
   file,
@@ -67,7 +76,11 @@ writeFileSync(
       teams: [{ group: "staff", team: "team" }],
       admins: ["staff"],
       toolsOnly: [],
-      entitlements: [],
+      entitlements: [
+        grant,
+        { ...grant, group: "other" },
+        { ...grant, expiresAt: 0 },
+      ],
       maxConcurrent: 3,
       staticPerMinute: 2,
     },
@@ -205,6 +218,7 @@ try {
   );
   const verifiedSession = await client.verifySession(session);
   assert.ok(verifiedSession.admin);
+  assert.deepEqual(verifiedSession.entitlements, [grant]);
   const issue = async (kind: string) => {
     const response = await request("/access/v1/keys/issue", { kind }, session);
     return field(response.value, "key");

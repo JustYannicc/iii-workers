@@ -203,7 +203,7 @@ export const verify = (
     expiresAt: admin ? key.issued + short : key.expiresAt,
     maxConcurrent: tx.policy.maxConcurrent,
     entitlements:
-      purpose === "verify"
+      purpose === "verify" || admin
         ? tx.policy.entitlements.filter(
             (scope) => groups.has(scope.group) && scope.expiresAt > tx.now
           )

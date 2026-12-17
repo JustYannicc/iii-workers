@@ -78,16 +78,45 @@ it("rechecks membership, role, scopes, session age and expiry independently", ()
     admin: false,
     entitlements: [scope],
   });
-  expect(verify(tx, session, "session").admin).toBe(true);
+  expect(verify(tx, session, "session")).toMatchObject({
+    admin: true,
+    entitlements: [scope],
+  });
   expect(() => verify(tx, session, "verify")).toThrow(DeniedError);
   expect(() => manage(tx, key, principal.credential)).toThrow(DeniedError);
   tx.now = scope.expiresAt;
   expect(verify(tx, key, "verify").entitlements).toEqual([]);
+  expect(verify(tx, session, "session")).toMatchObject({
+    admin: true,
+    entitlements: [],
+  });
   tx.now = expiresAt;
   expect(() => verify(tx, key, "verify")).toThrow(DeniedError);
   expect(() => manage(tx, session)).toThrow(DeniedError);
   expect(JSON.stringify(tx)).not.toContain(session);
   expect(JSON.stringify(tx)).not.toContain(key);
+});
+
+it("limits restricted model administration to fresh administrators with a matching grant", () => {
+  const tx = fixture();
+  const grant = { ...scope, expiresAt: tx.now + 3_600_000 };
+  tx.policy = { ...tx.policy, entitlements: [grant] };
+  const { session } = login(tx, "subject", 1);
+  const inspect = () => verify(tx, session, "session");
+  const tools = issue(tx, session, "tools", false);
+  expect(verify(tx, tools.key, "tools").entitlements).toEqual([]);
+  expect(inspect()).toMatchObject({ admin: true, entitlements: [grant] });
+  tx.policy = { ...tx.policy, admins: [] };
+  expect(inspect()).toMatchObject({ admin: false, entitlements: [] });
+  tx.policy = {
+    ...tx.policy,
+    admins: ["staff"],
+    entitlements: [{ ...grant, group: "other" }],
+  };
+  expect(inspect()).toMatchObject({ admin: true, entitlements: [] });
+  tx.policy = { ...tx.policy, entitlements: [grant] };
+  tx.now += 900_000;
+  expect(inspect()).toMatchObject({ admin: false, entitlements: [] });
 });
 
 it("rotation and logout revoke descendants without resetting the owner's static rate limit", () => {
