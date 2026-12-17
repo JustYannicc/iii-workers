@@ -28,6 +28,7 @@ import {
 import { digest, secret } from "../src/keys.ts";
 import { enrollment } from "../src/queries.ts";
 import { issuer } from "../src/testing.ts";
+import { toolsClaims } from "./tools.ts";
 
 const port = Number(process.env.ACCESS_TEST_PORT);
 const password = process.env.ACCESS_TEST_PASSWORD;
@@ -253,6 +254,24 @@ try {
         result.status === "fulfilled" || isAccessRateLimited(result.reason)
     )
   );
+  const batch = await issue("tools");
+  const expired = await issue("tools");
+  await Effect.runPromise(
+    toolsClaims(file, token, apiPort, batch, expired).pipe(
+      Effect.scoped,
+      Effect.provide(pg),
+      Effect.withTracerEnabled(false)
+    )
+  );
+  const removed = await issue("tools");
+  const reference = await client.verifyTools(removed);
+  const revokedTools = await request(
+    "/internal/keys/revoke",
+    { credential: reference.credential },
+    session
+  );
+  assert.equal(revokedTools.status, 200);
+  await assert.rejects(client.consumeTools(removed), isAccessDenied);
   await stop();
   await assert.rejects(client.verify(key), {
     name: "AccessVerificationError",
@@ -261,6 +280,7 @@ try {
   child = launch();
   capture();
   await ready();
+  await assert.rejects(client.consumeTools(batch), isAccessDenied);
   const verified = await client.verify(key);
   assert.equal(verified.caller, principal.caller);
   assert.match(call(), /"ready":\s*true/u);
@@ -313,7 +333,17 @@ try {
       records,
       yield* sql`SELECT * FROM access_directory`,
     ]);
-    for (const value of [session, key, next, staticKey, deviceCode, scim]) {
+    for (const value of [
+      session,
+      key,
+      next,
+      staticKey,
+      deviceCode,
+      scim,
+      batch,
+      expired,
+      removed,
+    ]) {
       assert.ok(!data.includes(value) && !Buffer.concat(logs).includes(value));
     }
     yield* release(token);

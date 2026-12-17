@@ -59,6 +59,7 @@ it.each([
   [429, "access_denied", "unavailable"],
   [503, "access_denied", "unavailable"],
   [500, "outcome_unknown", "unavailable"],
+  [404, "access_denied", "unavailable"],
 ] as const)("maps HTTP %i with %s to %s", async (status, error, reason) => {
   const listener = await endpoint(status, JSON.stringify({ error }));
   try {
@@ -67,9 +68,10 @@ it.each([
       listener.client.verify(key),
       listener.client.verifySession(key),
       listener.client.verifyTools(key),
+      listener.client.consumeTools(key),
     ];
     const failures = await Promise.allSettled(calls);
-    expect(listener.requests()).toBe(3);
+    expect(listener.requests()).toBe(4);
     for (const failure of failures) {
       if (failure.status !== "rejected") {
         throw new Error("Unexpected verification");
@@ -145,4 +147,28 @@ it("keeps transport and cancellation failures distinct from invalid credentials"
   }
   await expect(verify(key)).rejects.toMatchObject({ reason: "unavailable" });
   expect(isAccessDenied({ reason: "denied" })).toBe(false);
+});
+
+it("never repeats an interrupted claim or falls back to read-only verification", async () => {
+  const paths: string[] = [];
+  const server = createServer((req, res) => {
+    paths.push(req.url ?? "");
+    req.resume();
+    res.destroy();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    if (address === null || Schema.is(Schema.String)(address)) {
+      throw new Error("Missing listener");
+    }
+    await expect(
+      accessClient(address.port).consumeTools(secret())
+    ).rejects.toMatchObject({ reason: "unavailable" });
+    expect(paths).toEqual(["/internal/tools/consume"]);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
 });
