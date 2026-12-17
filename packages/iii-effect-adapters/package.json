@@ -18,6 +18,7 @@
     "./metrics": "./src/metrics.ts",
     "./pool-egress": "./src/pool-egress.ts",
     "./pool-runtime": "./src/pool-runtime.ts",
+    "./private-sql": "./src/private-sql.ts",
     "./queue": "./src/queue.ts",
     "./rate-limiter-store": "./src/rate-limiter-store.ts",
     "./schedule": "./src/schedule.ts",
