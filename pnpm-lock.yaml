@@ -1030,6 +1030,9 @@ importers:
 
   workers/gateway:
     dependencies:
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
       effect:
         specifier: 4.2.1
         version: 4.2.1
@@ -1042,6 +1045,9 @@ importers:
       iii-effect-adapters:
         specifier: workspace:*
         version: link:../../packages/iii-effect-adapters
+      ws:
+        specifier: 8.23.1
+        version: 8.23.1
     devDependencies:
       '@iii-dev/console-ui':
         specifier: 0.5.0

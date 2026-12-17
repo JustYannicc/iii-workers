@@ -1,0 +1,443 @@
+import * as Schema from "effect/Schema";
+
+/**
+ * Reads bounded response bytes for team metering. It retains only token counts and timing
+ * flags. When `emit` is supplied, each complete JSON SSE data event is forwarded as text to
+ * the current caller and is then discarded.
+ */
+
+export interface AnswerUsage {
+  readonly input: number | null;
+  readonly output: number | null;
+  readonly cacheRead: number | null;
+  readonly cacheWrite: number | null;
+  readonly firstTokenMs: number | null;
+  readonly generationMs: number | null;
+  readonly failed: boolean;
+}
+
+interface UsageValues {
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+}
+
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
+const MAX_LINE_BYTES = 256 * 1024;
+const MAX_EVENT_BYTES = 256 * 1024;
+const encoder = new TextEncoder();
+const JsonArray = Schema.Array(Schema.Json);
+
+type JsonObject = typeof Schema.JsonObject.Type;
+type JsonValue = Schema.Json;
+
+const isJsonObject = Schema.is(Schema.JsonObject);
+
+const objectAt = (
+  value: JsonObject | JsonValue | undefined,
+  key: string
+): JsonObject | undefined => {
+  if (!isJsonObject(value)) {
+    return undefined;
+  }
+  const nested = value[key];
+  return isJsonObject(nested) ? nested : undefined;
+};
+
+const countAt = (record: JsonObject, key: string) => {
+  const value = record[key];
+  if (
+    !Schema.is(Schema.Int)(value) ||
+    value < 0 ||
+    !Number.isSafeInteger(value)
+  ) {
+    return;
+  }
+  return value;
+};
+
+const isNonEmptyString = (value: JsonValue | undefined) =>
+  Schema.is(Schema.String)(value) && value.length > 0;
+
+const atPath = (value: JsonValue | undefined, keys: readonly string[]) => {
+  let current = value;
+  for (const key of keys) {
+    if (!isJsonObject(current)) {
+      return;
+    }
+    current = current[key];
+  }
+  return current;
+};
+
+const typeOf = (json: JsonObject, eventName: string) => {
+  const { type } = json;
+  return Schema.is(Schema.String)(type) ? type : eventName;
+};
+
+const containsOutput = (json: JsonObject, eventType: string) => {
+  if (
+    eventType === "response.output_text.delta" ||
+    eventType === "response.refusal.delta" ||
+    eventType === "response.reasoning_text.delta" ||
+    eventType === "response.reasoning_summary_text.delta" ||
+    eventType === "response.function_call_arguments.delta"
+  ) {
+    return isNonEmptyString(json.delta);
+  }
+
+  if (eventType === "content_block_delta") {
+    const delta = objectAt(json, "delta");
+    return (
+      isNonEmptyString(delta?.text) ||
+      isNonEmptyString(delta?.partial_json) ||
+      isNonEmptyString(delta?.thinking) ||
+      isNonEmptyString(delta?.signature)
+    );
+  }
+
+  const { choices } = json;
+  if (!Schema.is(JsonArray)(choices)) {
+    return false;
+  }
+  return choices.some((choice) => {
+    const delta = objectAt(choice, "delta");
+    if (
+      isNonEmptyString(delta?.content) ||
+      isNonEmptyString(delta?.refusal) ||
+      isNonEmptyString(delta?.reasoning_content)
+    ) {
+      return true;
+    }
+    const calls = delta?.tool_calls;
+    return (
+      Schema.is(JsonArray)(calls) &&
+      calls.some((call) =>
+        isNonEmptyString(atPath(call, ["function", "arguments"]))
+      )
+    );
+  });
+};
+
+const isFailureEvent = (json: JsonObject, eventType: string) => {
+  if (
+    eventType === "error" ||
+    eventType === "response.failed" ||
+    eventType === "response.incomplete" ||
+    eventType === "message_error" ||
+    eventType.endsWith(".error") ||
+    eventType.endsWith(".failed")
+  ) {
+    return true;
+  }
+  if (json.error !== undefined && json.error !== null) {
+    return true;
+  }
+  const status = objectAt(json, "response")?.status ?? json.status;
+  return (
+    status === "failed" ||
+    status === "incomplete" ||
+    status === "cancelled" ||
+    status === "canceled"
+  );
+};
+
+const isTerminalEvent = (json: JsonObject, eventType: string) => {
+  if (
+    eventType === "response.completed" ||
+    eventType === "response.failed" ||
+    eventType === "response.incomplete" ||
+    eventType === "message_stop"
+  ) {
+    return true;
+  }
+  const { choices } = json;
+  return (
+    Schema.is(JsonArray)(choices) &&
+    choices.some((choice) => {
+      if (!isJsonObject(choice)) {
+        return false;
+      }
+      const finishReason = choice.finish_reason;
+      return finishReason !== null && finishReason !== undefined;
+    })
+  );
+};
+
+/** Extract only the supported usage counters from one whole answer or one event. */
+const readUsage = (into: UsageValues, json: JsonObject, anthropic: boolean) => {
+  const answer =
+    objectAt(json, "message") ?? objectAt(json, "response") ?? json;
+  const usage = objectAt(answer, "usage") ?? objectAt(json, "usage");
+  if (usage === undefined) {
+    return;
+  }
+
+  const input =
+    countAt(usage, "input_tokens") ?? countAt(usage, "prompt_tokens");
+  const output =
+    countAt(usage, "output_tokens") ?? countAt(usage, "completion_tokens");
+  const cacheRead =
+    countAt(usage, "cache_read_input_tokens") ??
+    countAt(objectAt(usage, "input_tokens_details") ?? {}, "cached_tokens") ??
+    countAt(objectAt(usage, "prompt_tokens_details") ?? {}, "cached_tokens");
+  const cacheWrite = countAt(usage, "cache_creation_input_tokens");
+
+  if (input !== undefined) {
+    into.input =
+      anthropic && (cacheRead !== undefined || cacheWrite !== undefined)
+        ? input + (cacheRead ?? 0) + (cacheWrite ?? 0)
+        : input;
+  }
+  if (output !== undefined) {
+    into.output = output;
+  }
+  if (cacheRead !== undefined) {
+    into.cacheRead = cacheRead;
+  }
+  if (cacheWrite !== undefined) {
+    into.cacheWrite = cacheWrite;
+  }
+};
+
+/**
+ * Observe a response without retaining its body or output text. `path` selects Anthropic's
+ * cache-inclusive input accounting. Feed each network chunk once, with its arrival time.
+ */
+export const observeAnswer = (
+  path: string,
+  streamed: boolean,
+  startedMs: number,
+  emit?: (json: string) => void
+) => {
+  const anthropic = /(?:^|\/)messages(?:\/|$)/u.test(
+    path.split("?", 1)[0] ?? ""
+  );
+  const usage: UsageValues = {};
+  const decoder = new TextDecoder();
+  let bodyBuffer = new Uint8Array(0);
+  let bodyBytes = 0;
+  let bodyOverflow = false;
+  let lineBuffer = new Uint8Array(0);
+  let lineBytes = 0;
+
+  let eventData = "";
+  let eventBytes = 0;
+  let eventDataSeen = false;
+  let eventName = "";
+
+  let firstTokenAt: number | undefined;
+  let terminalAt: number | undefined;
+  let failed = false;
+  let terminal = false;
+  let finished = false;
+  let result: AnswerUsage | undefined;
+
+  const consume = (json: JsonObject, data: string, nowMs: number) => {
+    const eventType = typeOf(json, eventName);
+    readUsage(usage, json, anthropic);
+    if (containsOutput(json, eventType) && firstTokenAt === undefined) {
+      firstTokenAt = nowMs;
+    }
+    if (isFailureEvent(json, eventType)) {
+      failed = true;
+    }
+    if (isTerminalEvent(json, eventType)) {
+      terminal = true;
+      terminalAt ??= nowMs;
+    }
+    if (streamed) {
+      emit?.(data);
+    }
+  };
+
+  const invalidStream = (): never => {
+    failed = true;
+    finished = true;
+    throw new Error("Invalid provider event");
+  };
+
+  const finishEvent = (nowMs: number) => {
+    if (!eventDataSeen) {
+      eventName = "";
+      return;
+    }
+    const data = eventData.trim();
+    if (data === "[DONE]") {
+      terminal = true;
+      terminalAt ??= nowMs;
+    } else {
+      try {
+        consume(
+          Schema.decodeUnknownSync(Schema.JsonObject)(JSON.parse(data)),
+          data,
+          nowMs
+        );
+      } catch {
+        invalidStream();
+      }
+    }
+    eventData = "";
+    eventBytes = 0;
+    eventDataSeen = false;
+    eventName = "";
+  };
+
+  const processLine = (nowMs: number) => {
+    const line = decoder
+      .decode(lineBuffer.subarray(0, lineBytes))
+      .replace(/\r$/u, "");
+    lineBytes = 0;
+    if (line === "") {
+      finishEvent(nowMs);
+      return;
+    }
+    if (line.startsWith(":")) {
+      return;
+    }
+    const separator = line.indexOf(":");
+    const field = separator === -1 ? line : line.slice(0, separator);
+    let value = separator === -1 ? "" : line.slice(separator + 1);
+    if (value.startsWith(" ")) {
+      value = value.slice(1);
+    }
+    if (field === "event") {
+      eventName = value;
+    } else if (field === "data") {
+      const appendedBytes = encoder.encode(value).byteLength;
+      const nextBytes = eventBytes + appendedBytes + (eventDataSeen ? 1 : 0);
+      if (nextBytes > MAX_EVENT_BYTES) {
+        invalidStream();
+      }
+      eventData += `${eventDataSeen ? "\n" : ""}${value}`;
+      eventBytes = nextBytes;
+      eventDataSeen = true;
+    }
+  };
+
+  const feedStream = (chunk: Uint8Array, nowMs: number) => {
+    let from = 0;
+    while (from < chunk.length) {
+      const newline = chunk.indexOf(0x0a, from);
+      const end = newline === -1 ? chunk.length : newline;
+      const part = chunk.subarray(from, end);
+      if (lineBytes + part.length > MAX_LINE_BYTES) {
+        invalidStream();
+      }
+      if (part.length > 0) {
+        const required = lineBytes + part.length;
+        if (required > lineBuffer.byteLength) {
+          const capacity = Math.min(
+            MAX_LINE_BYTES,
+            Math.max(required, lineBuffer.byteLength * 2, 1024)
+          );
+          const next = new Uint8Array(capacity);
+          next.set(lineBuffer.subarray(0, lineBytes));
+          lineBuffer = next;
+        }
+        lineBuffer.set(part, lineBytes);
+        lineBytes += part.length;
+      }
+      if (newline === -1) {
+        return;
+      }
+      processLine(nowMs);
+      from = newline + 1;
+    }
+  };
+
+  const feedBody = (chunk: Uint8Array) => {
+    if (bodyOverflow) {
+      return;
+    }
+    if (bodyBytes + chunk.byteLength > MAX_BODY_BYTES) {
+      bodyBuffer = new Uint8Array(0);
+      bodyBytes = 0;
+      bodyOverflow = true;
+      failed = true;
+      return;
+    }
+    if (chunk.byteLength > 0) {
+      const required = bodyBytes + chunk.byteLength;
+      if (required > bodyBuffer.byteLength) {
+        const capacity = Math.min(
+          MAX_BODY_BYTES,
+          Math.max(required, bodyBuffer.byteLength * 2, 4096)
+        );
+        const next = new Uint8Array(capacity);
+        next.set(bodyBuffer.subarray(0, bodyBytes));
+        bodyBuffer = next;
+      }
+      bodyBuffer.set(chunk, bodyBytes);
+      bodyBytes += chunk.byteLength;
+    }
+  };
+
+  const feed = (chunk: Uint8Array, nowMs: number) => {
+    if (finished) {
+      return;
+    }
+    if (streamed) {
+      feedStream(chunk, nowMs);
+    } else {
+      feedBody(chunk);
+    }
+  };
+
+  const done = (nowMs: number): AnswerUsage => {
+    if (result !== undefined) {
+      return result;
+    }
+    finished = true;
+    if (streamed) {
+      // A final line may have no LF; process it before ending the last SSE event.
+      if (lineBytes > 0 && !failed) {
+        processLine(nowMs);
+      }
+      if (!failed) {
+        finishEvent(nowMs);
+      }
+      if (!terminal) {
+        failed = true;
+      }
+    } else if (!bodyOverflow) {
+      const text = decoder.decode(bodyBuffer.subarray(0, bodyBytes)).trim();
+      if (text === "") {
+        failed = true;
+      } else {
+        try {
+          const json = Schema.decodeUnknownSync(Schema.JsonObject)(
+            JSON.parse(text)
+          );
+          consume(json, text, nowMs);
+          terminal = true;
+          terminalAt ??= nowMs;
+        } catch {
+          failed = true;
+        }
+      }
+    }
+    bodyBuffer = new Uint8Array(0);
+    lineBuffer = new Uint8Array(0);
+    eventData = "";
+    result = {
+      cacheRead: usage.cacheRead ?? null,
+      cacheWrite: usage.cacheWrite ?? null,
+      failed,
+      firstTokenMs:
+        firstTokenAt === undefined
+          ? null
+          : Math.max(0, firstTokenAt - startedMs),
+      generationMs:
+        firstTokenAt === undefined || terminalAt === undefined
+          ? null
+          : Math.max(0, terminalAt - firstTokenAt),
+      input: usage.input ?? null,
+      output: usage.output ?? null,
+    };
+    return result;
+  };
+
+  return { done, feed };
+};

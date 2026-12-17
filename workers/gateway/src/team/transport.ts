@@ -1,0 +1,386 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Duplex } from "node:stream";
+
+import { WebSocketServer } from "ws";
+import type { WebSocket } from "ws";
+
+import { DOOR_LIMITS, refuseSocket } from "../model-routes.ts";
+import { isWebSocketHandshake } from "../relay-upgrade.ts";
+import { framingOf } from "../upstream-request.ts";
+import { inferenceKey } from "./identity.ts";
+import { bodyLimit, operation, parseInference, readBody } from "./request.ts";
+import type { Inference } from "./request.ts";
+
+export interface Refusal {
+  readonly status: 400 | 401 | 403 | 404 | 429 | 502 | 503;
+  readonly code:
+    | "invalid_request"
+    | "unauthorized"
+    | "model_unavailable"
+    | "capacity"
+    | "unavailable"
+    | "not_found"
+    | "upstream_failed";
+  readonly retryAfterSeconds?: number;
+}
+
+const unauthorized: Refusal = { status: 401, code: "unauthorized" };
+const invalid: Refusal = { status: 400, code: "invalid_request" };
+const unavailable: Refusal = { status: 503, code: "unavailable" };
+
+export type Output = { readonly signal: AbortSignal } & (
+  | { readonly sendEvent: (json: string) => void; readonly write?: never }
+  | {
+      readonly sendEvent?: never;
+      readonly write: (bytes: Uint8Array, stream: boolean) => Promise<void>;
+    }
+);
+
+interface Authorized {
+  readonly recheck: (signal: AbortSignal) => Promise<void>;
+  readonly discover: (
+    signal: AbortSignal
+  ) => Promise<readonly { model: string; provider: string }[]>;
+  readonly dispatch: (
+    request: Inference,
+    output: Output
+  ) => Promise<Refusal | undefined>;
+}
+
+type Route = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+
+export interface DoorOptions {
+  readonly authorize: (key: string, signal: AbortSignal) => Promise<Authorized>;
+  readonly access: Route;
+  readonly console: Route;
+  readonly health: (probe: "/livez" | "/readyz") => Promise<boolean>;
+  readonly totalMs: number;
+}
+
+const refusalBody = ({ code }: Refusal) =>
+  JSON.stringify({ error: { code, message: code } });
+
+const reject = (res: ServerResponse, failure: Refusal) => {
+  if (res.headersSent || res.destroyed) {
+    res.destroy();
+    return;
+  }
+  if (failure.retryAfterSeconds !== undefined) {
+    res.setHeader("retry-after", failure.retryAfterSeconds);
+  }
+  res.writeHead(failure.status, {
+    connection: "close",
+    "content-type": "application/json",
+  });
+  res.end(refusalBody(failure));
+};
+
+const authenticate = async (
+  options: DoorOptions,
+  req: IncomingMessage,
+  signal: AbortSignal
+): Promise<Authorized | undefined> => {
+  const key = inferenceKey(req);
+  if (key === undefined) {
+    return undefined;
+  }
+  try {
+    return await options.authorize(
+      key,
+      AbortSignal.any([signal, AbortSignal.timeout(5000)])
+    );
+  } catch {
+    return undefined;
+  }
+};
+
+const monitor = (auth: Authorized, stop: AbortController) => {
+  const interval = setInterval(() => {
+    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(5000)]);
+    auth.recheck(signal).catch(() => {
+      stop.abort();
+    });
+  }, 25_000);
+  stop.signal.addEventListener(
+    "abort",
+    () => {
+      clearInterval(interval);
+    },
+    { once: true }
+  );
+};
+
+const httpOutput = (res: ServerResponse, signal: AbortSignal): Output => ({
+  signal,
+  write: async (bytes, stream) => {
+    signal.throwIfAborted();
+    if (!res.headersSent) {
+      res.writeHead(200, {
+        "content-type": stream ? "text/event-stream" : "application/json",
+      });
+    }
+    if (!res.write(bytes)) {
+      await once(res, "drain", { signal });
+    }
+  },
+});
+
+const inference = async (
+  options: DoorOptions,
+  req: IncomingMessage,
+  res: ServerResponse
+) => {
+  const path = operation(req.url);
+  const discovery = req.method === "GET" && req.url === "/v1/models";
+  if (!discovery && (path === undefined || req.method !== "POST")) {
+    reject(res, { code: "not_found", status: 404 });
+    return;
+  }
+  const stop = new AbortController();
+  const { signal } = stop;
+  res.once("close", () => {
+    stop.abort();
+  });
+  signal.addEventListener(
+    "abort",
+    () => {
+      if (!res.writableFinished) {
+        res.destroy();
+      }
+    },
+    { once: true }
+  );
+  const lifetime = setTimeout(() => {
+    stop.abort();
+  }, options.totalMs);
+  res.once("close", () => {
+    clearTimeout(lifetime);
+  });
+  const auth = await authenticate(options, req, signal);
+  if (!auth || signal.aborted) {
+    reject(res, unauthorized);
+    return;
+  }
+  if (path === undefined) {
+    const models = await auth.discover(signal);
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
+        object: "list",
+        data: models.map(({ model, provider }) => ({
+          id: model,
+          object: "model",
+          owned_by: provider,
+        })),
+      })
+    );
+    return;
+  }
+  monitor(auth, stop);
+  const body = await readBody(req);
+  const request = body && parseInference(path, body, false);
+  if (!request || signal.aborted) {
+    reject(res, invalid);
+    return;
+  }
+  try {
+    await auth.recheck(signal);
+    signal.throwIfAborted();
+  } catch {
+    reject(res, unauthorized);
+    return;
+  }
+  const failure = await auth.dispatch(request, httpOutput(res, signal));
+  if (failure) {
+    reject(res, failure);
+    return;
+  }
+  res.end();
+};
+
+const handle = async (
+  options: DoorOptions,
+  req: IncomingMessage,
+  res: ServerResponse
+) => {
+  res.setHeader("cache-control", "no-store");
+  res.setHeader("x-content-type-options", "nosniff");
+  if (req.rawHeaders.length > 256 || "refused" in framingOf(req)) {
+    reject(res, invalid);
+    return;
+  }
+  if (req.method === "GET" && (req.url === "/readyz" || req.url === "/livez")) {
+    res.writeHead((await options.health(req.url)) ? 200 : 503);
+    res.end();
+    return;
+  }
+  if (req.url?.startsWith("/access/v1/") === true) {
+    await options.access(req, res);
+    return;
+  }
+  if (req.url?.startsWith("/pool/v1/") === true) {
+    await options.console(req, res);
+    return;
+  }
+  await inference(options, req, res);
+};
+
+const websocket = (
+  ws: WebSocket,
+  auth: Authorized,
+  stop: AbortController,
+  totalMs: number
+) => {
+  const { signal } = stop;
+  const lifetime = setTimeout(() => {
+    stop.abort();
+  }, totalMs);
+  const close = () => {
+    stop.abort();
+  };
+  ws.once("close", close);
+  ws.on("error", close);
+  signal.addEventListener(
+    "abort",
+    () => {
+      clearTimeout(lifetime);
+      ws.terminate();
+    },
+    { once: true }
+  );
+  monitor(auth, stop);
+  let busy = false;
+  const sendEvent = (data: string) => {
+    signal.throwIfAborted();
+    if (ws.bufferedAmount > bodyLimit || ws.readyState !== ws.OPEN) {
+      stop.abort();
+      signal.throwIfAborted();
+    }
+    ws.send(data);
+  };
+  const turn = async (data: Buffer) => {
+    const request = parseInference("/v1/responses", data, true);
+    if (!request) {
+      sendEvent(refusalBody(invalid));
+      return;
+    }
+    await auth.recheck(signal);
+    signal.throwIfAborted();
+    const failure = await auth.dispatch(request, {
+      sendEvent,
+      signal,
+    });
+    if (failure) {
+      sendEvent(
+        JSON.stringify({
+          type: "error",
+          status: failure.status,
+          error: { code: failure.code, message: failure.code },
+        })
+      );
+    }
+  };
+  ws.on("message", (data, binary) => {
+    if (binary || !Buffer.isBuffer(data) || busy) {
+      close();
+      return;
+    }
+    busy = true;
+    turn(data)
+      .finally(() => {
+        busy = false;
+      })
+      .catch(close);
+  });
+};
+
+const upgrade = async (
+  options: DoorOptions,
+  server: WebSocketServer,
+  req: IncomingMessage,
+  socket: Duplex,
+  head: Buffer
+) => {
+  socket.pause();
+  const stop = new AbortController();
+  socket.once("close", () => {
+    stop.abort();
+  });
+  socket.on("error", () => {
+    socket.destroy();
+  });
+  if (
+    req.rawHeaders.length > 256 ||
+    req.url !== "/v1/responses" ||
+    !isWebSocketHandshake(req) ||
+    req.headers["sec-websocket-version"] !== "13" ||
+    req.headers["sec-websocket-protocol"] !== undefined ||
+    req.headers.origin !== undefined
+  ) {
+    refuseSocket(socket, "400 Bad Request", refusalBody(invalid));
+    return;
+  }
+  const auth = await authenticate(options, req, stop.signal);
+  if (socket.destroyed || stop.signal.aborted) {
+    return;
+  }
+  if (!auth) {
+    refuseSocket(socket, "401 Unauthorized", refusalBody(unauthorized));
+    return;
+  }
+  server.handleUpgrade(req, socket, head, (ws) => {
+    websocket(ws, auth, stop, options.totalMs);
+    socket.resume();
+  });
+};
+
+/** A separate listener so no team path can fall through to the personal relay. */
+export const teamDoor = (options: DoorOptions) => {
+  const upgrades = new WebSocketServer({
+    noServer: true,
+    perMessageDeflate: false,
+    maxPayload: bodyLimit,
+  });
+  const server = createServer(
+    {
+      headersTimeout: DOOR_LIMITS.headersMs,
+      requestTimeout: DOOR_LIMITS.requestMs,
+      connectionsCheckingInterval: DOOR_LIMITS.checkEveryMs,
+    },
+    (req, res) => {
+      res.on("error", () => {
+        if (!res.writableFinished) {
+          res.destroy();
+        }
+      });
+      handle(options, req, res).catch(() => {
+        reject(res, unavailable);
+      });
+    }
+  );
+  server.maxConnections = DOOR_LIMITS.maxConnections;
+  // Node truncates headers over its count limit. Keep one extra pair so
+  // excessive headers are refused instead of hiding a duplicate credential.
+  server.maxHeadersCount = 129;
+  server.on("upgrade", (req, socket, head) => {
+    upgrade(options, upgrades, req, socket, head).catch(() => {
+      socket.destroy();
+    });
+  });
+  server.on("connect", (_req, socket) => {
+    socket.destroy();
+  });
+  return {
+    server,
+    close: () => {
+      server.close();
+      server.closeAllConnections();
+      for (const ws of upgrades.clients) {
+        ws.terminate();
+      }
+      upgrades.close();
+    },
+  };
+};
