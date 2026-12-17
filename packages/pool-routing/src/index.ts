@@ -1,0 +1,207 @@
+// Provider observations and reservation arithmetic shared by dispatch and capacity replay.
+export interface Window {
+  readonly bucket: string;
+  readonly unit: "basis_points" | "tokens" | "requests" | "micros";
+  readonly kind: "rate" | "spend" | "quota";
+  readonly limit: number;
+  readonly observedAt: number;
+  readonly periodMs: number;
+  readonly remaining: number;
+  readonly resetAt: number;
+  readonly shared: boolean;
+}
+
+export interface Scope {
+  readonly organization: string;
+  readonly workspace: string;
+  readonly project: string;
+  readonly product: string;
+  readonly group: string;
+  readonly expiresAt: number;
+}
+
+export interface Route {
+  readonly provider: string;
+  readonly account: string;
+  readonly model: string;
+  readonly aliases: readonly string[];
+  readonly restriction: Scope | null;
+  readonly billing: "metered" | "quota";
+  readonly connected: boolean;
+  readonly healthy: boolean;
+  readonly maxStreams: number;
+  readonly observedAt: number;
+  readonly windows: readonly Window[];
+}
+
+export interface Charge {
+  readonly provider: string;
+  readonly bucket: string;
+  readonly amount: number;
+  readonly settledAt: number | null;
+  readonly resetAt: number;
+}
+
+interface Streams {
+  readonly provider: string;
+  readonly account: string;
+  readonly count: number;
+  readonly retryAt: number;
+}
+
+export interface Snapshot {
+  readonly charges: readonly Charge[];
+  readonly streams: readonly Streams[];
+}
+
+export interface Selection {
+  /** Already authorized for the same provider and canonical model. */
+  readonly routes: readonly Route[];
+  readonly now: number;
+  readonly maxAgeMs: number;
+  readonly estimate: Readonly<Record<string, number>>;
+  readonly snapshot: Snapshot;
+  readonly pin?: string | undefined;
+}
+
+const positive = (n: number | undefined): n is number =>
+  n !== undefined && Number.isSafeInteger(n) && n > 0;
+
+const fresh = (at: number, { now, maxAgeMs }: Selection) =>
+  positive(at) && at <= now && now - at <= maxAgeMs;
+
+/** An outstanding turn may cross a reset. A later provider reading reconciles settled usage. */
+export const spendable = (
+  provider: string,
+  window: Window,
+  snapshot: Snapshot
+) => {
+  let { remaining } = window;
+  for (const charge of snapshot.charges) {
+    if (
+      charge.provider === provider &&
+      charge.bucket === window.bucket &&
+      (charge.settledAt === null || charge.settledAt >= window.observedAt)
+    ) {
+      remaining -= charge.amount;
+    }
+  }
+  return Math.max(0, remaining);
+};
+
+const rate = (provider: string, window: Window, input: Selection) => {
+  const { estimate, now, snapshot } = input;
+  const units = estimate[window.unit];
+  if (
+    !(
+      window.bucket &&
+      positive(units) &&
+      positive(window.limit) &&
+      positive(window.remaining) &&
+      window.remaining <= window.limit &&
+      fresh(window.observedAt, input) &&
+      positive(window.periodMs) &&
+      positive(window.resetAt) &&
+      window.resetAt > now &&
+      window.resetAt - window.observedAt <= window.periodMs
+    )
+  ) {
+    return 0;
+  }
+  const available = spendable(provider, window, snapshot);
+  // Compare different units in estimated turns per minute.
+  return available < units
+    ? 0
+    : available / units / Math.max(1, (window.resetAt - now) / 60_000);
+};
+
+const complete = ({ billing, windows }: Route) => {
+  if (
+    !windows.length ||
+    new Set(windows.map((w) => w.bucket)).size !== windows.length
+  ) {
+    return false;
+  }
+  if (billing === "metered") {
+    return (
+      windows.some((w) => w.kind === "rate") &&
+      windows.some((w) => w.kind === "spend" && w.unit === "micros")
+    );
+  }
+  return billing === "quota" && windows.some((w) => w.kind === "quota");
+};
+
+const candidate = (route: Route, input: Selection) => {
+  if (
+    !route.account ||
+    !route.connected ||
+    !route.healthy ||
+    !fresh(route.observedAt, input) ||
+    !positive(route.maxStreams) ||
+    !complete(route)
+  ) {
+    return;
+  }
+  const streams = input.snapshot.streams.find(
+    (s) => s.provider === route.provider && s.account === route.account
+  );
+  const count = streams?.count ?? 0;
+  if (count >= route.maxStreams || (streams?.retryAt ?? 0) > input.now) {
+    return;
+  }
+  const score = Math.min(
+    ...route.windows.map((w) => rate(route.provider, w, input))
+  );
+  return score > 0 ? { route, score, count } : undefined;
+};
+
+/** Bucket IDs must be stable even when the provider exposes multiple keys.
+ * Reject an inconsistent inventory before filtering by model or entitlement. */
+export const consistentBuckets = (routes: readonly Route[]) => {
+  const observed = new Map<string, string>();
+  for (const route of routes) {
+    for (const w of route.windows) {
+      const key = JSON.stringify([route.provider, w.bucket]);
+      const reading = JSON.stringify([
+        w.shared,
+        w.shared ? null : route.account,
+        w.kind,
+        w.unit,
+        w.limit,
+        w.periodMs,
+        w.remaining,
+        w.resetAt,
+        w.observedAt,
+      ]);
+      const previous = observed.get(key);
+      if (previous !== undefined && previous !== reading) {
+        return false;
+      }
+      observed.set(key, reading);
+    }
+  }
+  return true;
+};
+
+/** A warm account wins while eligible. Cold turns prefer replenishing quota to metered spend. */
+export const select = (input: Selection): Route | undefined => {
+  if (!consistentBuckets(input.routes)) {
+    return;
+  }
+  const choices = input.routes
+    .map((route) => candidate(route, input))
+    .filter((c) => c !== undefined);
+  const warm = choices.find((c) => c.route.account === input.pin);
+  if (warm) {
+    return warm.route;
+  }
+  return choices.toSorted((a, b) => {
+    if (a.route.billing !== b.route.billing) {
+      return a.route.billing === "quota" ? -1 : 1;
+    }
+    if (a.route.billing === "quota" && a.score !== b.score) {
+      return b.score - a.score;
+    }
+    return a.count - b.count || a.route.account.localeCompare(b.route.account);
+  })[0]?.route;
+};
