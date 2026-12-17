@@ -80,6 +80,34 @@ const delay = (routes: readonly Route[], view: Snapshot, now: number) => {
   return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 1;
 };
 
+/** Bind the requested spelling and exact restriction to this hold. A newly
+ * unrestricted slot must not silently substitute for a restricted one. */
+export const authorizationDigest = (
+  options: RouterOptions,
+  route: Route,
+  requested: string
+) => {
+  const scope = route.restriction;
+  return digest(
+    options,
+    "dispatch",
+    requested,
+    route.billing,
+    JSON.stringify(
+      scope === null
+        ? null
+        : [
+            scope.organization,
+            scope.workspace,
+            scope.project,
+            scope.product,
+            scope.group,
+            scope.expiresAt,
+          ]
+    )
+  );
+};
+
 export const reserve = (
   options: RouterOptions,
   state: State,
@@ -163,6 +191,8 @@ export const reserve = (
     credential,
     team,
     pin,
+    authorization: authorizationDigest(options, route, request.model),
+    qualified: request.provider !== undefined,
     estimates: route.windows.map((w) => ({
       bucket: w.bucket,
       meter: metered ? binding(account, w) : null,
@@ -195,6 +225,34 @@ export const reserve = (
     state: { ...state, pins, settled, active: [...state.active, hold] },
   };
 };
+
+/** Revalidate just this account without counting the ticket twice. */
+export const reservationValid = (
+  route: Route,
+  hold: Hold,
+  state: State,
+  now: number,
+  maxAgeMs: number
+) =>
+  route.windows.length === hold.estimates.length &&
+  route.windows.every((w) =>
+    hold.estimates.some(
+      (e) =>
+        e.bucket === w.bucket &&
+        e.unit === w.unit &&
+        e.observedAt <= w.observedAt
+    )
+  ) &&
+  select({
+    routes: [route],
+    now,
+    maxAgeMs,
+    estimate: Object.fromEntries(hold.estimates.map((e) => [e.unit, e.amount])),
+    snapshot: snapshot({
+      ...state,
+      active: state.active.filter((h) => h.id !== hold.id),
+    }),
+  }) !== undefined;
 
 const chargeKey = ({
   provider,
