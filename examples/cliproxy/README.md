@@ -1,0 +1,57 @@
+# A private CLIProxyAPI executor for gateway
+
+This optional command embeds the Codex and Claude executors and OAuth clients from [CLIProxyAPI v8.1.29](https://github.com/router-for-me/CLIProxyAPI/tree/v8.1.29). It uses the release unchanged. The Go module path places this command under CLIProxyAPI because the executor constructors are internal. The build is local to this directory. The path does not identify a published module. Include the [license](CLIProxyAPI-LICENSE) and applicable dependency notices with a binary.
+
+The caller must authenticate requests, enforce model and account policy, hold a current lease, and obtain a reservation for each dispatch. Use only subscriptions and integrations explicitly authorized by the provider for this use. A working login establishes no such permission. No consumer subscription has been tested here.
+
+## Build and test
+
+Run these commands in this directory with Go 1.26.10 or newer on Linux or macOS.
+
+```sh
+go mod verify
+go test -race ./...
+go build -o /tmp/pool-proxy .
+```
+
+Tests terminate SOCKS5 and TLS locally with a temporary trust root. They exercise real provider executors, simulated token exchanges, quota reads, streaming, failures and interrupted refresh. They use a stand-in for the private vault socket. A gateway WebSocket turn arrives here as one HTTP request for an event stream. The command never accepts an upgrade.
+
+## Private sockets
+
+Run one process per task with fresh directories, owned by the service user. Supply absolute paths through these environment variables.
+
+| Variable | Purpose |
+| --- | --- |
+| `POOL_PROXY_SOCKET` | HTTP listener on a private Unix socket, mode 0600. Only gateway should reach it. |
+| `POOL_PROXY_KEY_FILE` | Fresh shared task key, 64 lowercase hex characters without a newline. |
+| `POOL_VAULT_SOCKET` | Gateway's lease-checked Unix socket for pre-granted iii secrets. |
+| `POOL_VAULT_KEY_FILE` | Independent persistent encryption key in the same format, readable only by this command. Keep it across restarts. |
+| `POOL_SOCKS_SOCKET` | Unix socket for SOCKS5 CONNECT with remote DNS. |
+| `POOL_ACCOUNTS_FILE` | Operator-controlled JSON array of authorized routes without credentials. |
+
+The process only needs Unix sockets. Deny IP sockets, alternate network paths and writes outside the listener directory at the runtime boundary. Give it read-only mounts for its inputs. Require the SOCKS worker to check the current lease and route before each connection. Restrict TLS destinations to port 443 on `auth.openai.com` and `chatgpt.com` for Codex or `platform.claude.com` and `api.anthropic.com` for Claude. The command uses the system TLS roots and supplies its own transport to the stock clients. It sends no local DNS queries and accepts no proxy overrides. The `check` argument probes process health only. Admission still needs fresh inventory and an active lease.
+
+An example of a slot for an operator-approved model follows.
+
+```json
+[
+  {
+    "account": "slot-a",
+    "provider": "codex",
+    "bucket": "quota-a",
+    "shared": false,
+    "maxStreams": 2,
+    "models": [{ "model": "gpt-5", "aliases": [], "restriction": null }]
+  }
+]
+```
+
+Use opaque account and bucket names starting with a lowercase letter and containing up to 48 lowercase letters, digits or hyphens. Keys under the same provider quota need the same bucket and `shared: true`. Give each model an explicit restriction. Use `null` only for unrestricted access. Otherwise supply `organization`, `workspace`, `project`, `product`, `group` and `expiresAt` in epoch milliseconds. Only canonical models are accepted for dispatch. The operator supplies the entitled model list. Quota and health come from the providers. The executor rejects incomplete windows and unsupported limits. A limit of 10,000 represents a full subscription window in basis points. Fractional Claude utilization through 1 is treated as a ratio, larger numbers as percentages.
+
+## Credential lifecycle
+
+Provision one existing `secret://pool.<account>` vault record per slot with the literal value `empty` and gateway as its only consumer. Never put a provider token in this file or in a request to an iii function. The private bridge resolves the record and conditionally updates it through stock secrets. It cannot create records or issue grants. The backing store must preserve compare-and-set across restarts and prevent rollback to a consumed grant.
+
+The admin initiates sign-in through the gateway. The authorization link contains a PKCE challenge and a five-minute state bound to the slot and authenticated admin session. Only the corresponding localhost callback can finish the exchange. No callback is fetched. An existing slot remains bound to its provider account. Envelopes use AES-256-GCM with the slot and provider as authenticated data. Before rotating a grant the executor conditionally replaces it with a fresh encrypted claim. A failed exchange or lost write leaves the slot unavailable until a fresh read confirms a completed rotation or an administrator signs in again. Never restore an old token to retry a rotation.
+
+The command does not start the stock management server, background scheduler, file watcher or access logs. It passes a single credential without a refresh grant to the selected executor and checks the final model, authorization and destination before allowing one provider request. Only an explicit rejection before output can return 429 to the gateway. A broken stream ends without replay.

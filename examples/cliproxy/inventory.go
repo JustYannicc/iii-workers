@@ -1,0 +1,311 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"io"
+	"math"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+)
+
+type restriction struct {
+	Organization string `json:"organization"`
+	Workspace    string `json:"workspace"`
+	Project      string `json:"project"`
+	Product      string `json:"product"`
+	Group        string `json:"group"`
+	ExpiresAt    int64  `json:"expiresAt"`
+}
+type model struct {
+	Model       string          `json:"model"`
+	Aliases     []string        `json:"aliases"`
+	Restriction json.RawMessage `json:"restriction"`
+}
+type account struct {
+	Account    string  `json:"account"`
+	Provider   string  `json:"provider"`
+	Models     []model `json:"models"`
+	Bucket     string  `json:"bucket"`
+	Shared     bool    `json:"shared"`
+	MaxStreams int     `json:"maxStreams"`
+}
+type slot struct {
+	account
+	mu        sync.Mutex
+	pending   *login
+	vault     *vault
+	transport http.RoundTripper
+	reading   reading
+}
+type window struct {
+	Cadence    string `json:"cadence"`
+	Bucket     string `json:"bucket"`
+	Unit       string `json:"unit"`
+	Kind       string `json:"kind"`
+	Limit      int    `json:"limit"`
+	Remaining  int    `json:"remaining"`
+	ObservedAt int64  `json:"observedAt"`
+	ResetAt    int64  `json:"resetAt"`
+	PeriodMs   int64  `json:"periodMs"`
+	Shared     bool   `json:"shared"`
+}
+type reading struct {
+	version    string
+	denied     bool
+	Connected  bool     `json:"connected"`
+	Healthy    bool     `json:"healthy"`
+	ObservedAt int64    `json:"observedAt"`
+	Windows    []window `json:"windows"`
+}
+type route struct {
+	model
+	reading
+	Provider   string `json:"provider"`
+	Account    string `json:"account"`
+	Billing    string `json:"billing"`
+	MaxStreams int    `json:"maxStreams"`
+}
+
+func (a *slot) probe(ctx context.Context) reading {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.supported() {
+		return reading{Windows: []window{}}
+	}
+	version, c, err := a.current(ctx)
+	if err != nil {
+		a.reading = reading{Windows: []window{}}
+		return a.reading
+	}
+	if version == a.reading.version && time.Now().UnixMilli()-a.reading.ObservedAt < 45000 && a.reading.usable() {
+		return a.reading
+	}
+	a.reading = reading{version: version, Connected: true, Windows: []window{}}
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	endpoint := "https://chatgpt.com/backend-api/wham/usage"
+	if a.Provider == "claude" {
+		endpoint = "https://api.anthropic.com/api/oauth/usage"
+	}
+	req, _ := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+	req.Header.Set("Authorization", "Bearer "+c.Access)
+	req.Header.Set("Cache-Control", "no-cache")
+	if a.Provider == "codex" {
+		req.Header.Set("ChatGPT-Account-Id", c.Subject)
+	} else {
+		req.Header.Set("Anthropic-Beta", "oauth-2025-04-20")
+	}
+	res, err := a.transport.RoundTrip(req)
+	if err != nil {
+		return a.reading
+	}
+	defer res.Body.Close()
+	a.reading.denied = res.StatusCode == 403
+	if res.StatusCode == 401 || res.StatusCode == 403 {
+		a.reading.Connected = false
+	}
+	if res.StatusCode != 200 || res.Header.Get("Age") != "" && res.Header.Get("Age") != "0" {
+		return a.reading
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if err != nil {
+		return a.reading
+	}
+	now := time.Now().UnixMilli()
+	if date := res.Header.Get("Date"); date != "" {
+		at, err := http.ParseTime(date)
+		if err != nil || now-at.UnixMilli() > 15000 || at.UnixMilli() > now+5000 {
+			return a.reading
+		}
+	}
+	windows := a.windows(data, now)
+	if len(windows) > 0 {
+		a.reading.Windows = windows
+		a.reading.ObservedAt = now
+		a.reading.Healthy = true
+	}
+	return a.reading
+}
+
+func (r reading) usable() bool {
+	now := time.Now().UnixMilli()
+	if !r.Healthy || !r.Connected || len(r.Windows) == 0 || now-r.ObservedAt > 60000 || now < r.ObservedAt {
+		return false
+	}
+	for _, w := range r.Windows {
+		if w.ResetAt <= now || w.Remaining <= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *slot) windows(data []byte, now int64) []window {
+	var result []window
+	add := func(name string, percent *float64, period, reset int64) bool {
+		if percent == nil || *percent < 0 || *percent > 100 || period <= 0 || period > 31*86400000 || reset <= now || reset-now > period+60000 {
+			return false
+		}
+		result = append(result, window{Cadence: "fixed", Bucket: a.Bucket + "-" + name, Unit: "basis_points", Kind: "quota", Limit: 10000, Remaining: 10000 - int(math.Ceil(*percent*100)), PeriodMs: period, ResetAt: reset, ObservedAt: now, Shared: a.Shared})
+		return true
+	}
+	switch a.Provider {
+	case "codex":
+		type limit struct {
+			Used    *float64 `json:"used_percent"`
+			Seconds int64    `json:"limit_window_seconds"`
+			Reset   int64    `json:"reset_at"`
+		}
+		var body struct {
+			Rate struct {
+				Primary   limit `json:"primary_window"`
+				Secondary limit `json:"secondary_window"`
+				Reached   bool  `json:"limit_reached"`
+				Allowed   *bool `json:"allowed"`
+			} `json:"rate_limit"`
+			Extra []json.RawMessage `json:"additional_rate_limits"`
+		}
+		if json.Unmarshal(data, &body) != nil || len(body.Extra) > 0 {
+			return nil
+		}
+		for i, w := range []limit{body.Rate.Primary, body.Rate.Secondary} {
+			if w.Seconds < 1 || w.Seconds > 31*86400 || w.Reset < 1 || w.Reset > 1e11 || !add([]string{"primary", "secondary"}[i], w.Used, w.Seconds*1000, w.Reset*1000) {
+				return nil
+			}
+			if body.Rate.Reached || body.Rate.Allowed != nil && !*body.Rate.Allowed {
+				result[i].Remaining = 0
+			}
+		}
+	case "claude":
+		var body map[string]json.RawMessage
+		if json.Unmarshal(data, &body) != nil {
+			return nil
+		}
+		for k, v := range body {
+			if string(v) == "null" {
+				continue
+			}
+			var duration time.Duration
+			switch k {
+			case "five_hour":
+				duration = 5 * time.Hour
+			case "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_oauth_apps", "seven_day_cowork":
+				duration = 7 * 24 * time.Hour
+			case "extra_usage":
+				var extra struct {
+					Enabled bool `json:"is_enabled"`
+				}
+				if json.Unmarshal(v, &extra) != nil || extra.Enabled {
+					return nil
+				}
+				continue
+			default:
+				return nil
+			}
+			var w struct {
+				Used  *float64  `json:"utilization"`
+				Reset time.Time `json:"resets_at"`
+			}
+			if json.Unmarshal(v, &w) != nil || w.Used == nil {
+				return nil
+			}
+			// Match upstream's conservative handling of fraction and percent readings.
+			if *w.Used <= 1 {
+				*w.Used *= 100
+			}
+			if !add(k, w.Used, duration.Milliseconds(), w.Reset.UnixMilli()) {
+				return nil
+			}
+		}
+		if !slices.ContainsFunc(result, func(w window) bool { return w.PeriodMs == 18000000 }) || !slices.ContainsFunc(result, func(w window) bool { return w.Bucket == a.Bucket+"-seven_day" }) {
+			return nil
+		}
+		slices.SortFunc(result, func(a, b window) int { return cmp.Compare(a.Bucket, b.Bucket) })
+	}
+	return result
+}
+
+// Accounts sharing a grant must present one identical conservative snapshot.
+func (p *pool) inventory(ctx context.Context) []route {
+	var routes []route
+	results := make(chan route, len(p.slots))
+	for _, a := range p.slots {
+		go func() { results <- route{reading: a.probe(ctx), Account: a.Account} }()
+	}
+	for range p.slots {
+		got := <-results
+		a := p.slots[got.Account]
+		r := got.reading
+		for _, m := range a.Models {
+			routes = append(routes, route{m, r, a.Provider, a.Account, "quota", a.MaxStreams})
+		}
+	}
+	slices.SortFunc(routes, func(a, b route) int { return cmp.Compare(a.Account, b.Account) })
+	original := slices.Clone(routes)
+	for i := range routes {
+		r := &routes[i]
+		a := p.slots[r.Account]
+		if !a.Shared || !r.Healthy {
+			continue
+		}
+		r.Windows = slices.Clone(r.Windows)
+		for _, other := range original {
+			if other.Provider != a.Provider || p.slots[other.Account].Bucket != a.Bucket {
+				continue
+			}
+			if !other.Healthy || len(r.Windows) != len(other.Windows) {
+				r.Healthy = false
+				break
+			}
+			for j, w := range other.Windows {
+				own := &r.Windows[j]
+				if own.Bucket != w.Bucket || own.Cadence != w.Cadence || own.PeriodMs != w.PeriodMs || own.ResetAt != w.ResetAt {
+					r.Healthy = false
+					break
+				}
+				own.Remaining = min(own.Remaining, w.Remaining)
+				own.ObservedAt = min(own.ObservedAt, w.ObservedAt)
+			}
+		}
+		if !r.Healthy {
+			r.Windows = []window{}
+		}
+	}
+	return routes
+}
+
+func (a *slot) supported() bool { return a.Provider == "codex" || a.Provider == "claude" }
+
+type capability struct {
+	Provider string `json:"provider"`
+	Account  string `json:"account"`
+	Method   string `json:"method"`
+	Status   string `json:"status"`
+}
+
+func (p *pool) capabilities(ctx context.Context) []capability {
+	var caps []capability
+	for _, r := range p.inventory(ctx) {
+		if len(caps) > 0 && caps[len(caps)-1].Account == r.Account {
+			continue
+		}
+		c := capability{r.Provider, r.Account, "loopback", "connected"}
+		switch {
+		case !p.slots[r.Account].supported():
+			c.Method = "unavailable"
+			c.Status = "unsupported"
+		case r.denied:
+			c.Status = "missing_permission"
+		case !r.Connected:
+			c.Status = "disconnected"
+		case !r.Healthy:
+			c.Status = "unknown_quota"
+		}
+		caps = append(caps, c)
+	}
+	return caps
+}

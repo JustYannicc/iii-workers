@@ -1,0 +1,187 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"math"
+	"net/http"
+	"strconv"
+	"sync/atomic"
+	"time"
+
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor"
+	_ "github.com/router-for-me/CLIProxyAPI/v8/internal/translator"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
+	ex "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
+)
+
+var formats = map[string]translator.Format{"/v1/responses": translator.FormatOpenAIResponse, "/v1/chat/completions": translator.FormatOpenAI, "/v1/messages": translator.FormatClaude}
+
+// A request gets exactly one RoundTrip, even if the executor follows a
+// redirect or tries an uncompressed fallback. Only an actual upstream HTTP
+// rejection can authorize the gateway to admit another attempt.
+type attempt struct {
+	used       atomic.Bool
+	account    *slot
+	credential credential
+	model      string
+	retry      atomic.Int64
+}
+
+func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
+	if !t.used.CompareAndSwap(false, true) || req.Header.Get("Authorization") != "Bearer "+t.credential.Access ||
+		req.Header.Get("X-Api-Key") != "" || req.Header.Get("Content-Encoding") != "" {
+		return nil, unavailable
+	}
+	if t.account.Provider == "codex" {
+		if !exact(req, "POST", "chatgpt.com/backend-api/codex/responses") || req.Header.Get("ChatGPT-Account-ID") != t.credential.Subject {
+			return nil, unavailable
+		}
+	} else if !exact(req, "POST", "api.anthropic.com/v1/messages") {
+		return nil, unavailable
+	}
+	// Confirm the translated wire model as well as the caller's canonical ID.
+	if req.Body == nil {
+		return nil, unavailable
+	}
+	body, err := io.ReadAll(req.Body)
+	req.Body.Close()
+	var translated struct {
+		Model string `json:"model"`
+	}
+	if err != nil || json.Unmarshal(body, &translated) != nil || translated.Model != t.model {
+		return nil, unavailable
+	}
+	req.Body = io.NopCloser(bytes.NewReader(body))
+	res, err := t.account.transport.RoundTrip(req)
+	if err == nil && res.StatusCode == 429 {
+		value := res.Header.Get("Retry-After")
+		wait, e := strconv.ParseInt(value, 10, 32)
+		if e != nil {
+			wait = 60
+			if date, e := http.ParseTime(value); e == nil {
+				wait = int64(time.Until(date)/time.Second) + 1
+			}
+		}
+		t.retry.Store(max(1, wait))
+	}
+	return res, err
+}
+
+func (a *slot) authorize(ctx context.Context) (credential, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	version, c, err := a.current(ctx)
+	if err != nil || version != a.reading.version || !a.reading.usable() {
+		return credential{}, unavailable
+	}
+	return c, nil
+}
+
+func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
+	model := r.Header.Get("X-Pool-Model")
+	var fields map[string]json.RawMessage
+	var incoming string
+	var stream bool
+	if json.Unmarshal(body, &fields) != nil || json.Unmarshal(fields["model"], &incoming) != nil || incoming != model ||
+		r.Header.Get("X-Pool-Provider") != a.Provider || !a.offers(model) ||
+		fields["stream"] != nil && json.Unmarshal(fields["stream"], &stream) != nil {
+		w.WriteHeader(400)
+		return
+	}
+	for _, key := range []string{"previous_response_id", "conversation", "proxy_url", "proxy-url", "user", "metadata", "prompt_cache_key", "safety_identifier", "service_tier"} {
+		if fields[key] != nil {
+			w.WriteHeader(400)
+			return
+		}
+	}
+	// Marshal once to remove duplicate keys before passing data to other parsers.
+	body, _ = json.Marshal(fields)
+	c, err := a.authorize(r.Context())
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	cfg := &config.Config{}
+	cfg.DisableImageGeneration = config.DisableImageGenerationAll
+	var provider auth.ProviderExecutor
+	metadata := map[string]any{"access_token": c.Access, "type": a.Provider}
+	if a.Provider == "codex" {
+		metadata["account_id"] = c.Subject
+		provider = executor.NewCodexExecutor(cfg)
+	} else {
+		metadata["account_uuid"] = c.Subject
+		metadata["organization_uuid"] = c.Organization
+		provider = executor.NewClaudeExecutor(cfg)
+	}
+	// Supply no refresh grant or configuration override to the executor.
+	selected := &auth.Auth{ID: a.Account, Provider: a.Provider, Metadata: metadata, Status: auth.StatusActive}
+	turn := &attempt{account: a, credential: c, model: model}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	ctx = context.WithValue(ctx, "cliproxy.roundtripper", http.RoundTripper(turn))
+	req := ex.Request{Model: model, Payload: body}
+	opts := ex.Options{Stream: stream, SourceFormat: formats[r.URL.Path], OriginalRequest: body}
+	if !stream {
+		res, e := provider.Execute(ctx, selected, req, opts)
+		if e != nil || !turn.used.Load() {
+			turn.failure(w, e)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(res.Payload)
+		return
+	}
+	result, e := provider.ExecuteStream(ctx, selected, req, opts)
+	if e != nil || result == nil || !turn.used.Load() {
+		turn.failure(w, e)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	sent := false
+	for chunk := range result.Chunks {
+		if chunk.Err != nil {
+			if !sent {
+				turn.failure(w, chunk.Err)
+				return
+			}
+			panic(http.ErrAbortHandler)
+		}
+		if len(chunk.Payload) == 0 {
+			continue
+		}
+		if _, err = w.Write(chunk.Payload); err != nil {
+			return
+		}
+		sent = true
+		if http.NewResponseController(w).Flush() != nil {
+			return
+		}
+	}
+	if !sent {
+		turn.failure(w, e)
+	}
+}
+func (t *attempt) failure(w http.ResponseWriter, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	var status ex.StatusError
+	if t.retry.Load() == 0 && errors.As(err, &status) && status.StatusCode() == 429 {
+		var retry interface{ RetryAfter() *time.Duration }
+		if errors.As(err, &retry) && retry.RetryAfter() != nil {
+			t.retry.Store(max(1, int64(math.Ceil(retry.RetryAfter().Seconds()))))
+		}
+	}
+	if wait := t.retry.Load(); wait > 0 {
+		w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
+		w.WriteHeader(429)
+		io.WriteString(w, `{"error":"rate_limited"}`)
+		return
+	}
+	w.WriteHeader(502)
+	io.WriteString(w, `{"error":"unavailable"}`)
+}
