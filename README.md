@@ -153,6 +153,7 @@ Shared code the workers are built on; each is bundled into the workers that use 
 | [iii-effect-workflow](packages/iii-effect-workflow) | Effect workflows (`effect/workflow`) that outlive the worker running them. |
 | [person-approval](packages/person-approval) | "A person approved exactly this". |
 | [@justyannicc/pools](packages/pools-cli) | Use an existing private model gateway from Codex, Claude Code or T3 Code. |
+| [@iii-workers/pools-tools](packages/pools-tools) | Optional counters for completed MCP calls. |
 | [service-logos](packages/service-logos) | The logo of each service a worker of this repository offers, by its service id (`todoist`, `google-drive`, `zoho-people`), for any page that shows services. |
 | [ui-sdk-effect](packages/ui-sdk-effect) | ui-sdk's components rendered by Effect UI (`effect/ui`, Effect's renderer in `effect` 4.2), through `@ui-sdk/effect`, for pages of ours that are not in iii's console. |
 | [zoho-suite](packages/zoho-suite) | What every Zoho service worker shares beyond connect's kit. |
