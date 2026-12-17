@@ -230,6 +230,24 @@ try {
     attempts.find((x) => x.status === 200)?.value,
     "session"
   );
+  const readOnly = Effect.gen(function* unchangedDirectory() {
+    const sql = yield* SqlClient.SqlClient;
+    const snapshot = sql`SELECT xmin::text AS revision, (SELECT count(*)::text FROM access_audit) AS audits FROM access_directory`;
+    const before = yield* snapshot;
+    yield* sql.withTransaction(
+      Effect.gen(function* held() {
+        yield* sql`SELECT singleton FROM access_directory FOR UPDATE`;
+        const current = yield* Effect.promise(
+          async () => await client.ready(token)
+        );
+        assert.ok(current);
+      })
+    );
+    assert.deepEqual(yield* snapshot, before);
+  });
+  await Effect.runPromise(
+    readOnly.pipe(Effect.provide(pg), Effect.withTracerEnabled(false))
+  );
   const verifiedSession = await client.verifySession(session);
   assert.ok(verifiedSession.admin);
   assert.deepEqual(verifiedSession.entitlements, [grant]);
