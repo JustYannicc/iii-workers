@@ -266,3 +266,16 @@ Resources:
       ComparisonOperator: LessThanThreshold
       TreatMissingData: breaching
       AlarmActions: [{ Ref: AlarmTopic }]
+  UsageRetentionAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: PrivateGateway
+      MetricName: UsageRetention
+      Dimensions: [{ Name: Service, Value: { Ref: Name } }]
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [{ Ref: AlarmTopic }]

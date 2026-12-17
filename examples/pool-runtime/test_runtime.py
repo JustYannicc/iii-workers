@@ -88,7 +88,7 @@ class Supervisor(unittest.TestCase):
     def test_never_adopts_an_existing_index_or_signing_key(self):
         original = os.umask(0o077)
         self.addCleanup(os.umask, original)
-        for name in ("events", "admin.key", "audit.json"):
+        for name in ("events", "admin.key", "audit.json", "usage.json"):
             with tempfile.TemporaryDirectory() as root:
                 state = Path(root)
                 outbound = state / "out"
@@ -162,6 +162,29 @@ class Supervisor(unittest.TestCase):
             fifo = Path(root) / "fifo"
             os.mkfifo(fifo, 0o600)
             self.assertFalse(audit_healthy(fifo, now))
+
+    def test_usage_requires_an_explicit_fresh_negative(self):
+        now = 1_000_000
+        with tempfile.TemporaryDirectory() as root:
+            watch = Path(root) / "watch.json"
+            audit = Path(root) / "audit.json"
+            audit.write_text(json.dumps({"checkedAt": now, "healthy": True}))
+            audit.chmod(0o600)
+            usage = Path(root) / "usage.json"
+            self.assertEqual(metrics("test", True, watch, now)["UsageRetention"], 0)
+            good = {"checkedAt": now, "expiredPending": False}
+            for sample in (dict(good, expiredPending=True), dict(good, expiredPending=0),
+                           dict(good, checkedAt=now+1), dict(good, checkedAt=now-90_001),
+                           {"checkedAt": now, "healthy": True}, dict(good, private="test-marker")):
+                usage.write_text(json.dumps(sample))
+                usage.chmod(0o600)
+                event = metrics("test", True, watch, now)
+                self.assertEqual((event["UsageRetention"], event["AuditDelivery"], event["Ready"]), (0, 1, 1))
+                self.assertNotIn("test-marker", json.dumps(event))
+            usage.write_text(json.dumps(good))
+            self.assertEqual(metrics("test", False, watch, now+90_000)["UsageRetention"], 1)
+            usage.chmod(0o644)
+            self.assertEqual(metrics("test", True, watch, now)["UsageRetention"], 0)
 
     def test_alarm_is_independent_and_whitelisted(self):
         now = 1_000_000

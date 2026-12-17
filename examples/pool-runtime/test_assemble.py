@@ -126,6 +126,7 @@ class Assembly(unittest.TestCase):
         self.assertEqual(compose_env(env), {"POOL_NAME": "test"})
         gateway = gateway_env(env, state)
         self.assertEqual(gateway[key], str(state / "admin.key"))
+        self.assertEqual(gateway["POOL_USAGE_HEALTH"], str(state / "usage.json"))
         self.assertEqual(gateway["POOL_AUDIT_HEALTH"], str(state / "audit.json"))
         self.assertEqual(workers["events"]["environment"], {
             key: str(state / "admin.key"),
