@@ -107,7 +107,7 @@ const inventory = (now: number): Route[] => {
   });
 };
 
-const store = (options: RouterOptions) => {
+export const replayStore = (options: RouterOptions) => {
   let state: State = {
     generation: 1,
     revision: 1,
@@ -207,7 +207,7 @@ const run = (trace: readonly Arrival[], affinity: boolean) =>
         Effect.delay(5)
       ),
     };
-    const db = store(options);
+    const db = replayStore(options);
     const router = routerWithStore(options, db);
     const cache = new Map<string, number>();
     const teams = new Map<string, Totals>();
