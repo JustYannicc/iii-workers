@@ -110,6 +110,20 @@ func TestGeminiSlots(t *testing.T) {
 func TestGeminiBoundary(t *testing.T) {
 	api := &geminiAPI{account: "slot-a"}
 	key := strings.Repeat("k", 32)
+	if !api.ValidKey(key) {
+		t.Fatal("synthetic key rejected")
+	}
+	for _, invalid := range []string{"", "empty", strings.Repeat("k", 19), strings.Repeat("k", 513), key + "\r\n", "Bearer " + key, "secret://" + key} {
+		if api.ValidKey(invalid) {
+			t.Fatal("invalid service key accepted")
+		}
+		if _, err := api.Probe(t.Context(), invalid, nil, "project-a", true); err == nil {
+			t.Fatal("invalid grant produced usable limits")
+		}
+		if provider, selected := api.Executor(invalid, "slot-a"); provider != nil || selected != nil {
+			t.Fatal("invalid grant produced an executor")
+		}
+	}
 	_, selected := api.Executor(key, "slot-a")
 	if selected == nil || selected.Attributes != nil || selected.Metadata != nil || selected.ProxyURL != "" {
 		t.Fatal("credential or override in stock auth")
