@@ -1,17 +1,16 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import { Schema } from "effect";
-
 import type { Principal } from "./client.ts";
 import type { Directory, User } from "./directory.ts";
 import { DeniedError, requireValue } from "./error.ts";
+import type { AccessKey } from "./key-page.ts";
+import { pageSize } from "./key-page.ts";
 import type { Policy } from "./trust.ts";
 
 const minute = 60_000;
 const short = 15 * minute;
 const lifetime = 90 * 24 * 60 * minute;
-export const KindSchema = Schema.Literals(["short", "static", "tools"]);
-type Kind = typeof KindSchema.Type;
+type Kind = AccessKey["kind"];
 interface Credential {
   id: string;
   owner: string;
@@ -242,11 +241,16 @@ export const issue = (
   }
   return mint(tx, key.owner, kind, key);
 };
-const revoke = (tx: Transaction, actor: string, target: string) => {
+const revoke = (
+  tx: Transaction,
+  actor: string,
+  target: string,
+  action: "logout" | "revoke"
+) => {
   tx.state.credentials = tx.state.credentials.filter(
     (item) => item.id !== target && item.parent !== target
   );
-  tx.audit.push({ action: "revoke", actor, target });
+  tx.audit.push({ action, actor, target });
   return { revoked: true };
 };
 export const logout = (tx: Transaction, bearer: string) => {
@@ -257,7 +261,7 @@ export const logout = (tx: Transaction, bearer: string) => {
   if (key.kind !== "session") {
     throw new DeniedError();
   }
-  return revoke(tx, key.owner, key.id);
+  return revoke(tx, key.owner, key.id, "logout");
 };
 export const manage = (
   tx: Transaction,
@@ -269,23 +273,25 @@ export const manage = (
   if (!actor.admin) {
     throw new DeniedError(403);
   }
+  const active = tx.state.credentials.filter(
+    (entry) => entry.kind !== "session" && entry.expiresAt > tx.now
+  );
   if (target !== undefined) {
     const key = requireValue(
-      tx.state.credentials.find((entry) => entry.id === target),
-      404
+      active.find((entry) => entry.id === target),
+      404,
+      "key_missing"
     );
-    return revoke(tx, actor.caller, key.id);
+    return revoke(tx, actor.caller, key.id, "revoke");
   }
   tx.audit.push({ actor: actor.caller, action: "list", target: "keys" });
+  const end = offset + pageSize;
   return {
-    next: offset + 64 < tx.state.credentials.length ? offset + 64 : null,
-    keys: tx.state.credentials
-      .slice(offset, offset + 64)
-      .map(({ id, owner, expiresAt, kind }) => ({
-        credential: id,
-        caller: owner,
-        expiresAt,
-        kind,
-      })),
+    next: end < active.length ? end : null,
+    keys: active.slice(offset, end).map(({ id, expiresAt, kind }) => ({
+      credential: id,
+      expiresAt,
+      kind,
+    })),
   };
 };
