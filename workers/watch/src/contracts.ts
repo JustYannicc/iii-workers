@@ -1,0 +1,60 @@
+import * as Schema from "effect/Schema";
+import { defineFunction } from "iii-effect/contract";
+
+import { ProviderStatus } from "./report.ts";
+
+const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const positive = Schema.Int.check(Schema.isGreaterThan(0));
+const label = Schema.NonEmptyString.check(Schema.isMaxLength(128));
+
+const window = Schema.Struct({
+  bucket: label,
+  cadence: Schema.optionalKey(
+    Schema.Literals(["fixed", "calendar_month", "calendar_day"])
+  ),
+  timeZone: Schema.optionalKey(label),
+  kind: Schema.Literals(["quota", "rate", "spend"]),
+  limit: Schema.NullOr(positive),
+  observedAt: count,
+  periodMs: Schema.NullOr(positive),
+  remaining: count,
+  reserved: count,
+  resetAt: Schema.NullOr(count),
+  shared: Schema.Boolean,
+  unit: label,
+});
+
+const route = Schema.Struct({
+  account: label,
+  billing: Schema.Literals(["metered", "quota"]),
+  connected: Schema.Boolean,
+  healthy: Schema.Boolean,
+  maxStreams: positive,
+  model: label,
+  observedAt: count,
+  provider: label,
+  streams: count,
+  windows: Schema.Array(window).check(Schema.isMaxLength(12)),
+});
+export const RecordedMinute = Schema.Struct({
+  at: count,
+  routes: Schema.Array(route),
+});
+const minute = Schema.Struct({
+  at: count,
+  routes: Schema.Array(route).check(Schema.isMaxLength(64)),
+});
+
+export const runway = defineFunction({
+  description:
+    "Replay anonymous minute readings for one provider. Times are UTC milliseconds. This simulation cannot change an account or raise an alert.",
+  error: Schema.Never,
+  id: "watch::runway",
+  input: Schema.Struct({
+    history: Schema.Array(minute).check(Schema.isMaxLength(121)),
+    now: count,
+    provider: label,
+  }),
+  output: ProviderStatus,
+  readOnly: true,
+});

@@ -1,0 +1,477 @@
+import { nextBoundary } from "./calendar.ts";
+import { consistentScopes } from "./readings.ts";
+import type { Reading, RouteReading, WindowReading } from "./readings.ts";
+import type { ProviderStatus } from "./report.ts";
+
+const minute = 60_000;
+const hour = 60 * minute;
+const horizon = 48 * hour;
+const epsilon = 1e-9;
+
+interface Known extends WindowReading {
+  readonly limit: number;
+  readonly resetAt: number;
+  readonly periodMs: number;
+  readonly cadence: "fixed" | "calendar_month" | "calendar_day";
+}
+
+const verified = (w: WindowReading): w is Known =>
+  w.limit !== null &&
+  w.limit > 0 &&
+  w.remaining >= 0 &&
+  w.remaining <= w.limit &&
+  w.periodMs !== null &&
+  w.periodMs > 0 &&
+  w.resetAt !== null &&
+  w.resetAt > w.observedAt &&
+  w.cadence !== undefined &&
+  (w.cadence === "fixed" ||
+    nextBoundary(w.resetAt, w.cadence, w.timeZone) !== null);
+
+const advance = (w: Known, reset: number, at: number) => {
+  if (w.cadence !== "fixed") {
+    return nextBoundary(reset, w.cadence, w.timeZone);
+  }
+  const elapsed = Math.floor((at - reset) / w.periodMs) + 1;
+  const next = reset + elapsed * w.periodMs;
+  return Number.isSafeInteger(next) ? next : null;
+};
+
+interface Meter {
+  readonly window: Known;
+  readonly account: string;
+  readonly model: string;
+}
+
+const meters = (routes: readonly RouteReading[]) => {
+  if (!consistentScopes(routes)) {
+    return;
+  }
+  const samples = new Map<string, Meter>();
+  for (const route of routes) {
+    if (
+      !route.windows.length ||
+      new Set(route.windows.map((w) => w.bucket)).size !== route.windows.length
+    ) {
+      return;
+    }
+    for (const window of route.windows) {
+      if (!verified(window)) {
+        return;
+      }
+      const prior = samples.get(window.bucket);
+      // A balance shared across models has no trustworthy workload split.
+      if (
+        prior &&
+        (prior.model !== route.model ||
+          (!window.shared && prior.account !== route.account) ||
+          JSON.stringify(prior.window) !== JSON.stringify(window))
+      ) {
+        return;
+      }
+      samples.set(window.bucket, {
+        window,
+        account: route.account,
+        model: route.model,
+      });
+    }
+  }
+  return samples;
+};
+
+interface Usage {
+  readonly meter: Meter;
+  recent: number;
+  total: number;
+  duration: number;
+  recentDuration: number;
+}
+
+const consumed = (before: Known, after: Known) => {
+  if (
+    before.limit !== after.limit ||
+    before.unit !== after.unit ||
+    before.shared !== after.shared ||
+    before.kind !== after.kind ||
+    before.cadence !== after.cadence ||
+    before.timeZone !== after.timeZone ||
+    after.observedAt < before.observedAt
+  ) {
+    return;
+  }
+  if (before.resetAt === after.resetAt) {
+    return before.remaining - after.remaining;
+  }
+  if (
+    before.resetAt > after.observedAt ||
+    advance(before, before.resetAt, before.resetAt) !== after.resetAt
+  ) {
+    return;
+  }
+  // Unused quota expires. The new balance measures only work after the refill.
+  return after.limit - after.remaining;
+};
+
+const measure = (
+  provider: string,
+  history: readonly Reading[],
+  end: number
+) => {
+  let prior: Map<string, Meter> | undefined;
+  let previousAt = 0;
+  const usage = new Map<string, Usage>();
+  for (const row of history) {
+    const { at } = row;
+    const current = meters(
+      row.routes.filter((route) => route.provider === provider)
+    );
+    if (!current || current.size === 0) {
+      return;
+    }
+    if (
+      prior &&
+      (current.size !== prior.size ||
+        at <= previousAt ||
+        at - previousAt >= 2 * minute)
+    ) {
+      return;
+    }
+    for (const [key, meter] of current) {
+      if (!prior) {
+        usage.set(key, {
+          meter,
+          recent: 0,
+          total: 0,
+          duration: 0,
+          recentDuration: 0,
+        });
+        continue;
+      }
+      const last = prior.get(key);
+      const sample = usage.get(key);
+      if (
+        !last ||
+        !sample ||
+        last.model !== meter.model ||
+        (!meter.window.shared && last.account !== meter.account)
+      ) {
+        return;
+      }
+      const change = consumed(last.window, meter.window);
+      if (change === undefined || change < 0) {
+        return;
+      }
+      const start =
+        last.window.resetAt === meter.window.resetAt
+          ? previousAt
+          : last.window.resetAt;
+      const elapsed = at - start;
+      if (elapsed <= 0) {
+        continue;
+      }
+      const recent = Math.max(0, at - Math.max(start, end - 15 * minute));
+      const total = Math.max(0, at - Math.max(start, end - hour));
+      sample.total += (change * total) / elapsed;
+      sample.duration += total;
+      sample.recent += (change * recent) / elapsed;
+      sample.recentDuration += recent;
+    }
+    prior = current;
+    previousAt = at;
+  }
+  return [...usage.values()];
+};
+
+interface Rate {
+  readonly last15Minutes: number;
+  readonly lastHour: number;
+  readonly perMinute: number;
+}
+const rate = (short: number, long: number): Rate => ({
+  last15Minutes: short,
+  lastHour: long,
+  perMinute: Math.max(short, long),
+});
+
+// For one account, two overlapping counters can measure the same work.
+// Compare their rates instead of adding them. A pool-wide meter is another
+// observation of the aggregate and also contributes at most once.
+const aggregate = (samples: readonly Usage[], recent: boolean) => {
+  const individual = new Map<string, number>();
+  let shared = 0;
+  for (const s of samples) {
+    const perMinute = recent
+      ? (s.recent * minute) / s.recentDuration
+      : (s.total * minute) / s.duration;
+    const { account, window } = s.meter;
+    if (window.shared) {
+      shared = Math.max(shared, perMinute);
+    } else {
+      individual.set(
+        account,
+        Math.max(individual.get(account) ?? 0, perMinute)
+      );
+    }
+  }
+  let sum = 0;
+  for (const value of individual.values()) {
+    sum += value;
+  }
+  return Math.max(shared, sum);
+};
+
+const forProvider = (provider: string, history: readonly Reading[]) =>
+  history
+    .filter((row) => row.routes.some((r) => r.provider === provider))
+    .toSorted((a, b) => a.at - b.at);
+
+export const estimateBurn = (
+  provider: string,
+  history: readonly Reading[],
+  now: number
+) => {
+  const ordered = forProvider(provider, history);
+  const end = ordered.at(-1)?.at ?? now;
+  const start = ordered.findLastIndex((row) => row.at <= end - hour);
+  const samples = measure(provider, ordered.slice(Math.max(0, start)), end);
+  const demands = new Map<string, Map<string, Rate>>();
+  const totals = new Map<string, Rate>();
+  for (const [model, group] of Map.groupBy(
+    samples ?? [],
+    (sample) => sample.meter.model
+  )) {
+    const rates = new Map<string, Rate>();
+    for (const [unit, values] of Map.groupBy(
+      group,
+      (s) => s.meter.window.unit
+    )) {
+      if (values.some((s) => !s.duration || !s.recentDuration)) {
+        continue;
+      }
+      const short = aggregate(values, true);
+      const long = aggregate(values, false);
+      rates.set(unit, rate(short, long));
+      const prior = totals.get(unit);
+      totals.set(
+        unit,
+        rate(short + (prior?.last15Minutes ?? 0), long + (prior?.lastHour ?? 0))
+      );
+    }
+    demands.set(model, rates);
+  }
+  const learning =
+    samples === undefined ||
+    !samples.length ||
+    end > now ||
+    start === -1 ||
+    samples.some(
+      (s) => s.duration < hour - minute || s.recentDuration < 14 * minute
+    );
+  return {
+    learning,
+    demands,
+    byUnit: Object.fromEntries(totals),
+    byModel: Object.fromEntries(
+      [...demands].map(([model, rates]) => [model, Object.fromEntries(rates)])
+    ),
+  };
+};
+
+interface Balance {
+  readonly window: Known;
+  left: number;
+  reset: number;
+}
+interface Limit {
+  readonly balance: Balance;
+  readonly cost: number;
+}
+const reserve = (
+  routes: readonly RouteReading[],
+  demands: ReadonlyMap<string, ReadonlyMap<string, Rate>>
+) => {
+  const balances = new Map<string, Balance>();
+  const groups = new Map<string, Limit[][]>();
+  for (const route of routes) {
+    const rates = demands.get(route.model);
+    if (!rates) {
+      return;
+    }
+    const limits: Limit[] = [];
+    for (const w of route.windows) {
+      const cost = rates.get(w.unit)?.perMinute;
+      if (!verified(w) || cost === undefined) {
+        return;
+      }
+      const balance = balances.get(w.bucket) ?? {
+        window: w,
+        left: Math.max(0, w.remaining - w.reserved),
+        reset: w.resetAt,
+      };
+      balances.set(w.bucket, balance);
+      if (cost > 0) {
+        limits.push({ balance, cost });
+      }
+    }
+    if (!limits.length) {
+      continue;
+    }
+    const alternatives = groups.get(route.model) ?? [];
+    if (
+      route.connected &&
+      route.healthy &&
+      route.streams < route.maxStreams &&
+      [...rates].every(
+        ([unit, r]) =>
+          r.perMinute === 0 ||
+          limits.some((l) => l.balance.window.unit === unit)
+      )
+    ) {
+      alternatives.push(limits);
+    }
+    groups.set(route.model, alternatives);
+  }
+  return { balances, groups };
+};
+
+// The same share of a minute's work must fit every limit on one route.
+const allocate = (routes: readonly Limit[][]) => {
+  let pending = 1;
+  let binding: Limit | undefined;
+  for (const limits of routes) {
+    let share = pending;
+    for (const limit of limits) {
+      const available = limit.balance.left / limit.cost;
+      if (available < share) {
+        share = available;
+        binding = limit;
+      }
+    }
+    for (const { balance, cost } of limits) {
+      balance.left = Math.max(0, balance.left - share * cost);
+    }
+    pending -= share;
+    if (pending <= epsilon) {
+      return;
+    }
+  }
+  return {
+    unit: binding?.balance.window.unit ?? null,
+    deficit: binding ? pending * binding.cost : null,
+    nextResetAt: binding?.balance.reset ?? null,
+  };
+};
+
+const simulate = (
+  routes: readonly RouteReading[],
+  burn: ReturnType<typeof estimateBurn>,
+  now: number
+) => {
+  const inventory = reserve(routes, burn.demands);
+  if (!inventory || burn.learning) {
+    return;
+  }
+  const { balances, groups } = inventory;
+  const nextResetAt = Math.min(...[...balances.values()].map((b) => b.reset));
+  for (let offset = minute; offset <= horizon; offset += minute) {
+    const at = now + offset;
+    for (const b of balances.values()) {
+      if (b.reset > at) {
+        continue;
+      }
+      const reset = advance(b.window, b.reset, at);
+      if (reset === null || reset <= at) {
+        return;
+      }
+      b.reset = reset;
+      b.left = b.window.limit;
+    }
+    for (const alternatives of groups.values()) {
+      const gap = allocate(alternatives);
+      if (gap) {
+        return { ...gap, exhaustionAt: at };
+      }
+    }
+  }
+  return { exhaustionAt: null, nextResetAt, deficit: null, unit: null };
+};
+
+const statusOf = (routes: readonly RouteReading[], at: number, now: number) => {
+  const times = routes.flatMap((route) => [
+    route.observedAt,
+    ...route.windows.map((w) => w.observedAt),
+  ]);
+  if (
+    at > now ||
+    times.some((t) => t > now) ||
+    now > Number.MAX_SAFE_INTEGER - horizon
+  ) {
+    return "learning";
+  }
+  if (now - at >= 2 * minute || times.some((t) => now - t >= 2 * minute)) {
+    return "stale";
+  }
+  if (routes.every((r) => !r.connected)) {
+    return "disconnected";
+  }
+  if (
+    routes.every((r) => !r.connected || !r.healthy || r.streams >= r.maxStreams)
+  ) {
+    return "exhausted";
+  }
+  if (
+    routes.some((r) =>
+      r.windows.some((w) => w.resetAt !== null && w.resetAt <= now)
+    )
+  ) {
+    return "learning";
+  }
+  return null;
+};
+
+export const forecast = (
+  provider: string,
+  history: readonly Reading[],
+  now: number
+): typeof ProviderStatus.Type => {
+  const last = forProvider(provider, history).at(-1);
+  const routes =
+    last?.routes.filter((route) => route.provider === provider) ?? [];
+  const paid = new Set(routes.map((r) => r.account)).size;
+  const healthy = new Set(
+    routes.flatMap((r) => (r.connected && r.healthy ? [r.account] : []))
+  ).size;
+  const status = {
+    provider,
+    paid,
+    healthy,
+    exhaustionAt: null,
+    nextResetAt: null,
+    deficit: null,
+    unit: null,
+  };
+  const state = last ? statusOf(routes, last.at, now) : "stale";
+  if (state !== null) {
+    return {
+      ...status,
+      state,
+      exhaustionAt: state === "exhausted" ? now : null,
+    };
+  }
+  const simulation = simulate(
+    routes,
+    estimateBurn(provider, history, now),
+    now
+  );
+  if (!simulation) {
+    return { ...status, state: "learning" };
+  }
+  if (simulation.exhaustionAt === null) {
+    return { ...status, ...simulation, state: "healthy" };
+  }
+  return {
+    ...status,
+    ...simulation,
+    state: simulation.exhaustionAt <= now + minute ? "exhausted" : "low",
+  };
+};

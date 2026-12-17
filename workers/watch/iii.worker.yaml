@@ -1,0 +1,13 @@
+iii: v1
+name: watch
+language: javascript
+description: Track shared model capacity, forecast shortfalls and report incidents.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - watch
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.29.0"

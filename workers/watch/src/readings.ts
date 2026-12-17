@@ -1,0 +1,105 @@
+/** A single quota or spend limit as observed by the proxy. Times are UTC epoch milliseconds. */
+export interface WindowReading {
+  /** Stable provider-side quota group. Shared groups use the same bucket on every route. */
+  readonly bucket: string;
+  readonly unit: string;
+  readonly remaining: number;
+  readonly limit: number | null;
+  readonly periodMs: number | null;
+  readonly resetAt: number | null;
+  /** Reset schedule. Unknown schedules cannot produce a confident runway. */
+  readonly cadence?: "fixed" | "calendar_day" | "calendar_month" | undefined;
+  readonly timeZone?: string;
+  readonly observedAt: number;
+  /** Capacity already held for in-flight work. */
+  readonly reserved: number;
+  /** True when this balance applies to more than one account or route. */
+  readonly shared: boolean;
+  readonly kind?: "quota" | "rate" | "spend";
+}
+
+/** Independent route health and account inventory from the provider integration. */
+export interface RouteReading {
+  readonly provider: string;
+  readonly account: string;
+  readonly model: string;
+  readonly connected: boolean;
+  readonly healthy: boolean;
+  readonly observedAt: number;
+  readonly maxStreams: number;
+  readonly streams: number;
+  readonly billing: "quota" | "metered";
+  readonly windows: readonly WindowReading[];
+}
+
+/** One minute's complete provider reading. A missing reading is represented by a gap in history. */
+export interface Reading {
+  readonly at: number;
+  readonly routes: readonly RouteReading[];
+}
+
+// Only one shared project per metered provider. Even a disconnected slot
+// must name the same shared windows, so adding a key cannot add capacity.
+// Subscription scopes can differ by model. Distinct shared buckets on
+// alternative routes do not establish how much demand belongs to each.
+export const consistentScopes = (routes: readonly RouteReading[]) => {
+  const scopes = new Map<string, string>();
+  const billing = new Set(routes.map((route) => route.billing));
+  if (billing.size > 1) {
+    return false;
+  }
+  for (const route of routes) {
+    const metered = route.billing === "metered";
+    // Separate shared subscription balances in the same denomination
+    // cannot be attributed. A single metered project explicitly enforces
+    // its minute and calendar rate limits on the same requests.
+    const dimensions = route.windows.flatMap((w) =>
+      w.shared
+        ? [
+            metered
+              ? JSON.stringify([w.unit, w.kind, w.cadence, w.periodMs])
+              : w.unit,
+          ]
+        : []
+    );
+    if (new Set(dimensions).size !== dimensions.length) {
+      return false;
+    }
+    const scope = metered ? route.provider : route.model;
+    const windows = route.windows
+      .flatMap((w) =>
+        w.shared
+          ? [
+              JSON.stringify([
+                w.bucket,
+                w.kind,
+                w.unit,
+                w.cadence,
+                w.timeZone,
+                w.periodMs,
+                w.limit,
+                w.resetAt,
+                w.remaining,
+                w.reserved,
+              ]),
+            ]
+          : []
+      )
+      .toSorted();
+    if (
+      metered &&
+      !route.windows.some(
+        (w) => w.shared && w.kind === "spend" && w.unit === "micros"
+      )
+    ) {
+      return false;
+    }
+    const signature = JSON.stringify(windows);
+    const previous = scopes.get(scope);
+    if (previous !== undefined && previous !== signature) {
+      return false;
+    }
+    scopes.set(scope, signature);
+  }
+  return true;
+};
