@@ -1,7 +1,9 @@
 import { ConsolePage, useAtom } from "iii-effect-ui/react";
+import { fakeConsole } from "iii-effect-ui/testing";
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 
+import { poolMode } from "../../src/pool-contracts.ts";
 import { GatewayPage } from "../src/page.tsx";
 import { clock } from "../src/state.ts";
 import { fixtureConsole } from "./client.ts";
@@ -15,11 +17,19 @@ if (target === null) {
   throw new Error("Missing fixture mount");
 }
 const root = createRoot(target);
-const host = fixtureConsole({
-  empty: query.get("state") === "empty",
-  fail: query.get("state") === "failed",
-  delay: query.get("state") === "loading" ? 1200 : 0,
-});
+const host =
+  query.get("state") === "team"
+    ? fakeConsole((id) => {
+        if (id !== poolMode.id) {
+          throw new Error("Unexpected personal read");
+        }
+        return { mode: "team" };
+      })
+    : fixtureConsole({
+        empty: query.get("state") === "empty",
+        fail: query.get("state") === "failed",
+        delay: query.get("state") === "loading" ? 1200 : 0,
+      });
 
 const FixturePage = () => {
   const [{ read }, setClock] = useAtom(clock);

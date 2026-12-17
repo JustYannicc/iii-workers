@@ -3,7 +3,7 @@ import { fakeConsole } from "iii-effect-ui/testing";
 
 import { removeAccount, setEnabled } from "../../src/accounts-contract.ts";
 import { balanceExplain } from "../../src/balance-contract.ts";
-import { accountsList } from "../../src/contracts.ts";
+import { accountsList, poolMode } from "../../src/contracts.ts";
 import {
   historyStatus,
   usageAccounts,
@@ -115,6 +115,9 @@ export const fixtureConsole = (options?: FixtureOptions) => {
   const fixture = fixtureApi(options);
   return fakeConsole(async (id, payload) => {
     switch (id) {
+      case poolMode.id: {
+        return { mode: "personal" };
+      }
       case accountsList.id: {
         return await fixture.list();
       }
