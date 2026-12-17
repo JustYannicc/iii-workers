@@ -15,6 +15,7 @@ const capability = Schema.Struct({
   provider: Schema.String,
   method: Schema.Literals(["loopback", "service", "unavailable"]),
   status: Schema.Literals([
+    "inactive",
     "connected",
     "disconnected",
     "unknown_quota",
@@ -31,6 +32,7 @@ const routes = Schema.Array(
     billing: Schema.Literals(["quota", "metered"]),
     connected: Schema.Boolean,
     healthy: Schema.Boolean,
+    inactive: Schema.optionalKey(Schema.Boolean),
     maxStreams: Schema.Int,
     model: Schema.String,
     observedAt: Schema.Int,
@@ -94,7 +96,52 @@ const paths = new Set([
   "/v1/messages",
 ]);
 
-export const proxyClient = (socket: string, key: string) => {
+export interface ExpectedSlot {
+  readonly account: string;
+  readonly provider: string;
+  readonly service?: boolean | undefined;
+  readonly inactive?: boolean | undefined;
+}
+const descriptors = Schema.Array(
+  Schema.Struct({
+    account: Schema.String,
+    provider: Schema.String,
+    service: Schema.Boolean,
+    inactive: Schema.Boolean,
+  })
+);
+const sameSlots = (
+  expected: readonly ExpectedSlot[],
+  actual: typeof descriptors.Type
+) => {
+  const slots = new Map(expected.map((slot) => [slot.account, slot]));
+  if (
+    !slots.size ||
+    slots.size !== expected.length ||
+    slots.size !== actual.length
+  ) {
+    return false;
+  }
+  for (const slot of actual) {
+    const want = slots.get(slot.account);
+    if (
+      want === undefined ||
+      slot.provider !== want.provider ||
+      slot.service !== (want.service ?? false) ||
+      slot.inactive !== (want.inactive ?? false)
+    ) {
+      return false;
+    }
+    slots.delete(slot.account);
+  }
+  return slots.size === 0;
+};
+
+export const proxyClient = (
+  socket: string,
+  key: string,
+  expected: readonly ExpectedSlot[] = []
+) => {
   if (!pathsNode.isAbsolute(socket) || !/^[a-f0-9]{64}$/u.test(key)) {
     throw unavailable();
   }
@@ -164,7 +211,24 @@ export const proxyClient = (socket: string, key: string) => {
     req.end(body);
     return await promise;
   };
+  const check = async (
+    path: "/slots" | "/vault-ready",
+    signal?: AbortSignal
+  ) => {
+    try {
+      const actual = await json(await send(path, {}, "", signal), descriptors);
+      return sameSlots(expected, actual);
+    } catch {
+      return false;
+    }
+  };
   return {
+    matchesSlots: async (signal?: AbortSignal) => await check("/slots", signal),
+    vaultReady: async (signal?: AbortSignal) =>
+      await check("/vault-ready", signal),
+    async accounting(signal?: AbortSignal): Promise<readonly Route[]> {
+      return await json(await send("/accounting", {}, "", signal), routes);
+    },
     async capabilities(signal?: AbortSignal): Promise<readonly Capability[]> {
       return await json(
         await send("/capabilities", {}, "", signal),
