@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { Effect } from "effect";
 
 import { NoticeError, clock } from "./access.ts";
+import { openBrowser } from "./browser.ts";
 import { run } from "./cli.ts";
 
 const tell = (message: string) => {
@@ -22,6 +23,7 @@ const main = async () => {
       ...clock,
       vault,
       request: fetch,
+      openBrowser,
       tell,
       home: homedir(),
       env: process.env,

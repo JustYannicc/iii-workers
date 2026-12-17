@@ -12,6 +12,8 @@ import {
   originOf,
 } from "./access.ts";
 import type { Runtime } from "./access.ts";
+import { connectAccount } from "./admin.ts";
+import type { OpenBrowser } from "./admin.ts";
 import { configure, directory } from "./clients.ts";
 import type { Client, Layout } from "./clients.ts";
 
@@ -21,11 +23,13 @@ const help = [
   "pools undo <codex|claude|t3> [--url <https-origin>]",
   "pools key --url <https-origin> [--static]  (credential pipe only)",
   "pools rotate [--static]  (static replacement requires a pipe)",
+  "pools sign-in <account>  (administrator only)",
   "pools doctor  (one small inference request per provider)",
   "pools logout  (revoke session and all its keys)",
 ].join("\n");
 
 export interface Terminal extends Runtime, Layout {
+  readonly openBrowser: OpenBrowser;
   readonly tty: boolean;
   readonly writeKey: (key: string) => void;
 }
@@ -84,7 +88,10 @@ const validateArgs = ({
   const [command, target] = positionals;
   if (
     positionals.length > 2 ||
-    (target !== undefined && command !== "configure" && command !== "undo")
+    (target !== undefined &&
+      command !== "configure" &&
+      command !== "undo" &&
+      command !== "sign-in")
   ) {
     usage();
   }
@@ -184,6 +191,10 @@ export const run = async (rt: Terminal, args: string[]) => {
     case "key":
     case "rotate": {
       await keyCommand(rt, command, values);
+      return;
+    }
+    case "sign-in": {
+      await connectAccount(rt, target, rt.openBrowser);
       return;
     }
     case "doctor": {

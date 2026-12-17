@@ -1,0 +1,224 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { IncomingMessage, RequestListener } from "node:http";
+
+import { Schema } from "effect";
+
+import {
+  NoticeError,
+  current,
+  exchange,
+  malformed,
+  success,
+} from "./access.ts";
+import type { Runtime } from "./access.ts";
+
+export type OpenBrowser = (address: string) => Promise<void> | void;
+
+// CLIProxyAPI's public OAuth registrations. A gateway cannot substitute
+// a different browser destination, app or local return address.
+const providers = [
+  {
+    endpoint: "https://auth.openai.com/oauth/authorize",
+    client: "app_EMoamEEZ73f0CkXaXp7hrann",
+    redirect: "http://localhost:1455/auth/callback",
+    fixed: {
+      scope: "openid email profile offline_access",
+      prompt: "login",
+      id_token_add_organizations: "true",
+      codex_cli_simplified_flow: "true",
+    },
+  },
+  {
+    endpoint: "https://claude.ai/oauth/authorize",
+    client: "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
+    redirect: "http://localhost:54545/callback",
+    fixed: {
+      scope:
+        "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload",
+      code: "true",
+    },
+  },
+];
+
+const unique = (query: URLSearchParams) =>
+  new Set(query.keys()).size === query.size;
+
+export const authorization = (value: ReturnType<typeof success>) => {
+  if (
+    !Schema.is(Schema.Struct({ url: Schema.String }))(value) ||
+    !URL.canParse(value.url)
+  ) {
+    throw malformed();
+  }
+  const provider = providers.find((candidate) =>
+    value.url.startsWith(`${candidate.endpoint}?`)
+  );
+  const url = new URL(value.url);
+  const params = url.searchParams;
+  const state = params.get("state") ?? "";
+  if (
+    !provider ||
+    url.href !== value.url ||
+    value.url.includes("#") ||
+    !unique(params) ||
+    params.size !== 6 + Object.keys(provider.fixed).length ||
+    Object.entries(provider.fixed).some(
+      ([key, expected]) => params.get(key) !== expected
+    ) ||
+    params.get("client_id") !== provider.client ||
+    params.get("response_type") !== "code" ||
+    params.get("redirect_uri") !== provider.redirect ||
+    !/^[a-f0-9]{64}$/u.test(state) ||
+    params.get("code_challenge_method") !== "S256" ||
+    !/^[\w-]{43}$/u.test(params.get("code_challenge") ?? "")
+  ) {
+    throw malformed();
+  }
+  return { url: value.url, redirect: new URL(provider.redirect), state };
+};
+type Pending = ReturnType<typeof authorization>;
+
+const callbackOf = (req: IncomingMessage, { redirect, state }: Pending) => {
+  const target = req.url ?? "";
+  if (
+    req.method !== "GET" ||
+    req.headersDistinct.host?.length !== 1 ||
+    req.headers.host !== redirect.host ||
+    !target.startsWith(`${redirect.pathname}?`) ||
+    target.includes("#") ||
+    target.length > 4096 ||
+    req.headers["transfer-encoding"] !== undefined ||
+    (req.headers["content-length"] ?? "0") !== "0"
+  ) {
+    return;
+  }
+  const params = new URLSearchParams(
+    target.slice(redirect.pathname.length + 1)
+  );
+  const code = params.get("code") ?? "";
+  // In particular, never pass a second state embedded in a decoded code.
+  if (
+    !unique(params) ||
+    params.has("error") ||
+    params.get("state") !== state ||
+    !/^[\w.~-]{1,1000}$/u.test(code)
+  ) {
+    return;
+  }
+  return `${redirect.href}?${new URLSearchParams({ code, state }).toString()}`;
+};
+
+const expire = async (signal: AbortSignal): Promise<never> => {
+  if (!signal.aborted) {
+    await once(signal, "abort");
+  }
+  throw new NoticeError("Sign-in expired. Start again.");
+};
+const receive = async (
+  open: OpenBrowser,
+  pending: Pending,
+  timeout: number
+) => {
+  if (timeout <= 0) {
+    throw new NoticeError("Sign-in expired. Start again.");
+  }
+  const ready = Promise.withResolvers<string>();
+  let consumed = false;
+  const handle: RequestListener = (req, res) => {
+    const callback = consumed ? undefined : callbackOf(req, pending);
+    res.writeHead(callback === undefined ? 400 : 200, {
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+      "content-type": "text/plain",
+      "content-security-policy": "default-src 'none'",
+      connection: "close",
+    });
+    if (callback === undefined) {
+      res.end("Invalid sign-in response.");
+      return;
+    }
+    consumed = true;
+    res.end("Response received. Return to the terminal.", () => {
+      ready.resolve(callback);
+    });
+  };
+  const v4 = createServer(handle);
+  const v6 = createServer(handle);
+  const port = Number(pending.redirect.port);
+  const deadline = AbortSignal.timeout(timeout);
+  try {
+    try {
+      v4.listen({ port, host: "127.0.0.1", exclusive: true });
+      await once(v4, "listening");
+      v6.listen({ port, host: "::1", ipv6Only: true, exclusive: true });
+      await once(v6, "listening");
+    } catch {
+      throw new NoticeError(
+        "Cannot reserve both loopback addresses for sign-in. Close competing logins and try again."
+      );
+    }
+    const [, callback] = await Promise.race([
+      Promise.all([open(pending.url), ready.promise]),
+      expire(deadline),
+    ]);
+    return callback;
+  } finally {
+    for (const server of [v4, v6]) {
+      server.close();
+      server.closeAllConnections();
+    }
+  }
+};
+
+export const connectAccount = async (
+  rt: Runtime,
+  account: string | undefined,
+  open: OpenBrowser
+) => {
+  if (account === undefined || !/^[a-z][a-z0-9-]{0,47}$/u.test(account)) {
+    throw new NoticeError(
+      "Use pools sign-in <account> with a configured account name."
+    );
+  }
+  const identity = await current(rt);
+  const { origin, session } = identity;
+  const deadline = Math.min(identity.expiresAt, rt.now() + 300_000);
+  const pending = authorization(
+    success(
+      await exchange(
+        rt,
+        origin,
+        "/pool/v1/sign-in/start",
+        { account },
+        session,
+        30_000
+      )
+    )
+  );
+  const callback = await receive(open, pending, deadline - rt.now());
+  const still = await current(rt);
+  if (
+    still.origin !== origin ||
+    still.session !== session ||
+    rt.now() >= deadline
+  ) {
+    throw new NoticeError("Session changed or sign-in expired. Start again.");
+  }
+  const result = success(
+    await exchange(
+      rt,
+      origin,
+      "/pool/v1/sign-in/complete",
+      { account, callback },
+      session,
+      30_000
+    )
+  );
+  if (!Schema.is(Schema.Struct({ connected: Schema.Literal(true) }))(result)) {
+    throw new NoticeError(
+      "Account connection unconfirmed. Check provider inventory."
+    );
+  }
+  rt.tell("Account connected.");
+};

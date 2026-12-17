@@ -1,0 +1,221 @@
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { createServer, request, IncomingMessage } from "node:http";
+import { text } from "node:stream/consumers";
+
+import { expect, it } from "vitest";
+
+import { authorization } from "../src/admin.ts";
+import { run } from "../src/cli.ts";
+import { fixture } from "./fixture.ts";
+
+const claude = {
+  endpoint: "https://claude.ai/oauth/authorize",
+  client: "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
+  redirect: "http://localhost:54545/callback",
+  fixed: {
+    scope:
+      "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload",
+    code: "true",
+  },
+};
+const codex = {
+  endpoint: "https://auth.openai.com/oauth/authorize",
+  client: "app_EMoamEEZ73f0CkXaXp7hrann",
+  redirect: "http://localhost:1455/auth/callback",
+  fixed: {
+    scope: "openid email profile offline_access",
+    prompt: "login",
+    id_token_add_organizations: "true",
+    codex_cli_simplified_flow: "true",
+  },
+};
+const attempt = (provider: typeof claude | typeof codex = claude) => {
+  const state = randomBytes(32).toString("hex");
+  const code = randomBytes(32).toString("base64url");
+  const params = new URLSearchParams({
+    ...provider.fixed,
+    state,
+    redirect_uri: provider.redirect,
+    client_id: provider.client,
+    response_type: "code",
+    code_challenge_method: "S256",
+    code_challenge: randomBytes(32).toString("base64url"),
+  });
+  const url = `${provider.endpoint}?${params.toString()}`;
+  const callback = `${provider.redirect}?${new URLSearchParams({ code, state }).toString()}`;
+  return { state, code, url, callback };
+};
+const send = async (address: string, host?: string) => {
+  const url = new URL(address);
+  const req = request({
+    host: "127.0.0.1",
+    port: url.port,
+    path: url.pathname + url.search,
+    headers: { host: host ?? url.host },
+  });
+  const response: Promise<unknown[]> = once(req, "response");
+  req.end();
+  const [result]: unknown[] = await response;
+  if (!(result instanceof IncomingMessage)) {
+    throw new TypeError("Missing response");
+  }
+  const body = await text(result);
+  return { status: result.statusCode, body };
+};
+const login = ["sign-in", "slot-a"];
+
+it.each([codex, claude])(
+  "binds a single callback to the starting session at $endpoint",
+  async (provider) => {
+    const f = fixture();
+    await f.signed();
+    const pending = attempt(provider);
+    f.replies.push(
+      Response.json({ url: pending.url }),
+      Response.json({ connected: true })
+    );
+    const openBrowser = async (address: string) => {
+      expect(address).toBe(pending.url);
+      const { callback, code, state } = pending;
+      const invalid = await Promise.all([
+        send(callback, "other.test"),
+        send(callback.replace("/callback", "/different")),
+        send(callback.replace(state, "wrong")),
+        send(`${callback}&state=${state}`),
+        send(`${callback}&code=${code}`),
+        send(callback.replace(code, `${code}%23${state}`)),
+        send(callback.replace(code, `${code}%23other`)),
+        send(`${callback}&error=denied`),
+      ]);
+      expect(
+        invalid.every(
+          (reply) => reply.status === 400 && !reply.body.includes(code)
+        )
+      ).toBe(true);
+      const first = await send(`${callback}&scope=ignored`);
+      expect(first.status).toBe(200);
+      expect(first.body).not.toContain(code);
+      const repeated = await send(callback);
+      expect(repeated.status).toBe(400);
+    };
+    await run({ ...f.rt, openBrowser }, login);
+    expect(f.requests.map((r) => new URL(r.url).pathname)).toEqual([
+      "/pool/v1/sign-in/start",
+      "/pool/v1/sign-in/complete",
+    ]);
+    expect(
+      f.requests.every(
+        (r) =>
+          r.headers.get("authorization") === `Bearer ${f.session}` &&
+          !r.headers.has("cookie") &&
+          !r.headers.has("origin") &&
+          r.redirect === "error"
+      )
+    ).toBe(true);
+    expect(await f.requests[0]?.json()).toEqual({ account: "slot-a" });
+    expect(await f.requests[1]?.json()).toEqual({
+      account: "slot-a",
+      callback: pending.callback,
+    });
+    expect(f.output).toEqual([]);
+    expect(f.notes).toEqual(["Account connected."]);
+  }
+);
+
+it("refuses untrusted registrations and ambiguous parameters before listening", () => {
+  const { url, state } = attempt();
+  for (const value of [
+    url.replace("claude.ai", "example.com"),
+    url.replace(claude.client, "other"),
+    url.replace("54545", "54546"),
+    url.replace("S256", "plain"),
+    url.replace("user%3Aprofile", "user%3Aadmin"),
+    `${url}&request_uri=unexpected`,
+    url.replace(state, "abc"),
+    `${url}&state=${state}`,
+    `${url}#fragment`,
+  ]) {
+    expect(() => authorization({ url: value })).toThrow("Unexpected");
+  }
+});
+
+it("refuses stale credentials and invalid account names before browser launch", async () => {
+  const f = fixture();
+  await f.signed();
+  await expect(run(f.rt, ["sign-in", "../other"])).rejects.toThrow(
+    "configured account"
+  );
+  f.replies.push(Response.json({}, { status: 403 }));
+  await expect(run(f.rt, login)).rejects.toThrow("denied");
+  expect(f.requests).toHaveLength(1);
+});
+
+it("never forwards the callback after the keychain session changes", async () => {
+  const f = fixture();
+  const pending = attempt();
+  await f.signed();
+  f.replies.push(Response.json({ url: pending.url }));
+  const openBrowser = async () => {
+    await f.rt.vault.setPassword(
+      JSON.stringify({
+        origin: "https://example.com",
+        session: randomBytes(32).toString("hex"),
+        expiresAt: 999_999,
+      })
+    );
+    await send(pending.callback);
+  };
+  await expect(run({ ...f.rt, openBrowser }, login)).rejects.toThrow(
+    "Session changed"
+  );
+  expect(f.requests).toHaveLength(1);
+});
+
+it("fails closed on an occupied callback port", async () => {
+  const f = fixture();
+  await f.signed();
+  f.replies.push(Response.json({ url: attempt().url }));
+  const server = createServer();
+  server.listen(54_545, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    await expect(run(f.rt, login)).rejects.toThrow("loopback");
+  } finally {
+    server.close();
+  }
+  expect(f.requests).toHaveLength(1);
+});
+
+it("refuses an expired return and never sends an exchange after the deadline", async () => {
+  const f = fixture();
+  const pending = attempt();
+  await f.signed();
+  f.replies.push(Response.json({ url: pending.url }));
+  const openBrowser = async () => {
+    await f.rt.pause(300_001);
+    await send(pending.callback);
+  };
+  await expect(run({ ...f.rt, openBrowser }, login)).rejects.toThrow("expired");
+  expect(f.requests).toHaveLength(1);
+});
+it("does not retry a denied exchange with a different account", async () => {
+  const f = fixture();
+  const pending = attempt();
+  await f.signed();
+  f.replies.push(
+    Response.json({ url: pending.url }),
+    Response.json({ error: pending.code }, { status: 403 })
+  );
+  const openBrowser = async () => {
+    await send(pending.callback);
+  };
+  await expect(run({ ...f.rt, openBrowser }, login)).rejects.toThrow("denied");
+  expect(await f.requests[1]?.json()).toEqual({
+    account: "slot-a",
+    callback: pending.callback,
+  });
+  expect(f.requests).toHaveLength(2);
+  expect(f.notes).toEqual([]);
+  expect(f.output).toEqual([]);
+});
