@@ -39,6 +39,18 @@ func TestReadiness(t *testing.T) {
 	if err := s.enroll(ctx, session); err != nil {
 		t.Fatal(err)
 	}
+	setKey("new-service-marker")
+	if f.vaultReady(ctx) {
+		t.Fatal("changed grant accepted without re-enrollment")
+	}
+	if err := s.enroll(ctx, session); err != nil || !f.vaultReady(ctx) {
+		t.Fatal("new enrollment not honored")
+	}
+	s.MaxStreams++
+	if f.vaultReady(ctx) {
+		t.Fatal("old activation accepted after configuration change")
+	}
+	s.MaxStreams--
 	a := f.slots["one"]
 	if _, err := a.swap(ctx, "empty", credential{Access: "expired", Refresh: "grant", Expires: time.Now().Add(-time.Hour)}); err != nil {
 		t.Fatal(err)

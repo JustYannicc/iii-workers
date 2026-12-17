@@ -28,7 +28,7 @@ func (a *slot) readable(ctx context.Context) bool {
 	if !a.supported() {
 		return true
 	}
-	raw, _, err := a.read(ctx)
+	raw, activation, err := a.read(ctx)
 	if err != nil {
 		return false
 	}
@@ -39,7 +39,7 @@ func (a *slot) readable(ctx context.Context) bool {
 		return true
 	}
 	key, err := a.vault.request(ctx, a.Account, "", "key")
-	return err == nil && a.meter.ValidKey(key)
+	return err == nil && a.meter.ValidKey(key) && (raw == "empty" || activation.Subject == a.activation(key))
 }
 
 func (p *pool) vaultReady(ctx context.Context) bool {
