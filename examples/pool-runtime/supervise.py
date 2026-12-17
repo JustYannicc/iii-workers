@@ -117,6 +117,11 @@ def prepare(state, outbound, private):
     os.umask(0o077)
     with (state / "owner").open("x", encoding="ascii") as f:
         f.write(str(uuid.uuid4()))
+    # The signed projection and its key belong to this task alone. Neither
+    # belongs on the volume shared with the proxy.
+    (state / "events").mkdir(mode=0o700)
+    with (state / "admin.key").open("x", encoding="ascii") as f:
+        f.write(secrets.token_hex(32))
     snapshot(private, state, outbound)
     temporary = outbound / "key.new"
     with temporary.open("x", encoding="ascii") as f:
@@ -154,6 +159,10 @@ def compose_env(env):
     return {key: env[key] for key in keys if key in env}
 
 
+def gateway_env(env, state):
+    return {**env, "EVENTS_ADMIN_KEY_FILE": str(state / "admin.key")}
+
+
 def supervise(service, state, outbound, project, gateway, stopping):
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", service):
         raise ValueError("invalid service")
@@ -168,7 +177,7 @@ def supervise(service, state, outbound, project, gateway, stopping):
         try:
             if not await_dependencies(engine, stopping, Path(os.environ["POOL_PROXY_SOCKET"])):
                 return 1
-            with subprocess.Popen(gateway, **quiet) as relay:
+            with subprocess.Popen(gateway, env=gateway_env(os.environ, state), **quiet) as relay:
                 try:
                     while not stopping.is_set():
                         if engine.poll() is not None or relay.poll() is not None:

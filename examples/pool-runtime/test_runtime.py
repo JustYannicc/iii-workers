@@ -28,6 +28,13 @@ class Supervisor(unittest.TestCase):
                 owner, key = state / "owner", outbound / "proxy.key"
                 owners.add(uuid.UUID(owner.read_text()))
                 keys.add(key.read_bytes())
+                audit = state / "admin.key"
+                self.assertEqual(audit.stat().st_mode & 0o777, 0o600)
+                self.assertRegex(audit.read_text(), r"^[0-9a-f]{64}\Z")
+                keys.add(audit.read_bytes())
+                self.assertEqual((state / "events").stat().st_mode & 0o777, 0o700)
+                self.assertEqual(list((state / "events").iterdir()), [])
+                self.assertEqual({p.name for p in outbound.iterdir()}, {"proxy.key", "accounts.json"})
                 self.assertEqual(key.stat().st_mode & 0o777, 0o600)
                 self.assertEqual(len(key.read_text()), 64)
                 self.assertEqual(owner.stat().st_mode & 0o777, 0o600)
@@ -35,7 +42,21 @@ class Supervisor(unittest.TestCase):
                     prepare(state, outbound, private)
                 self.assertIn(key.read_bytes(), keys)
             self.assertEqual(len(owners), 2)
-            self.assertEqual(len(keys), 2)
+            self.assertEqual(len(keys), 4)
+
+    def test_never_adopts_an_existing_index_or_signing_key(self):
+        original = os.umask(0o077)
+        self.addCleanup(os.umask, original)
+        for name in ("events", "admin.key"):
+            with tempfile.TemporaryDirectory() as root:
+                state = Path(root)
+                outbound = state / "out"
+                outbound.mkdir()
+                (state / name).write_text("old")
+                with self.assertRaises(FileExistsError):
+                    prepare(state, outbound, state)
+                self.assertEqual((state / name).read_text(), "old")
+                self.assertEqual(list(outbound.iterdir()), [])
 
     def test_inactive_inventory_is_retained_with_no_extra_destination(self):
         with tempfile.TemporaryDirectory() as root:

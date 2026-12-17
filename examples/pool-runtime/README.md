@@ -17,11 +17,11 @@ Build the proxy in a clean directory with the executor's license and applicable 
 
 ### Assemble the engine image locally
 
-Use a clean Linux ARM64 checkout with compatible team builds of all four workers. The gateway must support private team mode and verify Access on its exact listener. Watch and Ledger must wait for their own generation and tables before starting scheduled work. Ledger must honor offline pricing. Use a trusted build of the Tailscale worker described below. Set `III` to the iii 0.28.0 executable and `TAILSCALE_WORKER` to the worker executable. Set `TAILSCALE_SHA256` to the lowercase SHA-256 from a trusted build of the pinned worker commit for the target platform. Set `RUNTIME` to a digest-pinned Linux ARM64 image with a shell, Node 26.15.0, Python 3, CA certificates, the Tailscale CLI and tailscaled. From the repository root run
+Use a clean Linux ARM64 checkout with compatible team builds of all five workers. Events must support signed administrative records in both live ingestion and catch-up. The gateway must sign deliveries and check that the index accepted them. The gateway must support private team mode and verify Access on its exact listener. Watch and Ledger must wait for their own generation and tables before starting scheduled work. Ledger must honor offline pricing. Use a trusted build of the Tailscale worker described below. Set `III` to the iii 0.28.0 executable and `TAILSCALE_WORKER` to the worker executable. Set `TAILSCALE_SHA256` to the lowercase SHA-256 from a trusted build of the pinned worker commit for the target platform. Set `RUNTIME` to a digest-pinned Linux ARM64 image with a shell, Node 26.15.0, Python 3, CA certificates, the Tailscale CLI and tailscaled. From the repository root run
 
 ```sh
 set -eu
-for name in gateway access ledger watch; do
+for name in gateway access ledger watch events; do
   pnpm pack-worker "$name"
 done
 dir=$(mktemp -d)
@@ -34,7 +34,7 @@ docker build -f "$dir/engine/Engine.Dockerfile" --build-arg BASE=pool-base:local
 
 Use a fresh output path outside the checkout. The assembler checks the iii binary against the repository pin and the worker against the supplied digest, stages only named bundle files and checks for the expected configuration names. Those checks catch stale builds but cannot authenticate a worker or prove its behavior. Verify the inputs separately. Compose downloads the locked stock binaries into an empty home under the output. The image build repeats the frozen check without networking as uid 10001. A cache built on macOS works for a local check only. Supply images by digest when running the task.
 
-The supervisor starts one gateway outside Compose. Its launcher requires team mode and `ws://127.0.0.1:39869`. Compose starts cron, state, secrets, Tailscale, Access, Watch and Ledger. Access waits up to two minutes for `/livez` before checking the task's lease. Keep liveness independent of Access. Readiness and admission must fail when Access is missing or stale. Test both delayed startup and replacement with disposable credentials before use.
+The supervisor starts one gateway outside Compose. Its launcher requires team mode and `ws://127.0.0.1:39869`. Compose starts cron, state, secrets, Tailscale, Events, Access, Watch and Ledger. Access waits up to two minutes for `/livez` before checking the task's lease. Keep liveness independent of Access. Readiness and admission must fail when Access is missing or stale. Test both delayed startup and replacement with disposable credentials before use.
 
 Restore the secrets worker's encrypted metadata, master key and backend access separately from the task volumes. Neither image contains a key. Keep database and Compose diagnostics private.
 
@@ -54,17 +54,27 @@ Enable only explicitly authorized profiles. The paid service profile requires a 
 
 ## Worker configuration
 
-Use owner-only files (0400 or 0600). Supply four PostgreSQL logins on the same writer. Each DSN file contains a connection URL. Access reads its own URL from `access.json`. Require verified TLS outside a loopback test. Compose receives the pool name and the three workers use the same task owner file as the gateway. All engine workers share a uid and can read the same mounts. Separate database roles limit the queries each connection can run. They cannot isolate compromised workers from one another.
+Use owner-only files (0400 or 0600). Supply four PostgreSQL logins on the same writer. Each DSN file contains a connection URL. Access reads its own URL from `access.json`. Require verified TLS outside a loopback test. Compose receives the pool name. Access, Watch and Ledger use the same task owner file as the gateway. All engine workers share a uid and can read the same mounts. Separate database roles limit the queries each connection can run. They cannot isolate compromised workers from one another.
 
 - Use `tailscale.yaml` to seed the worker's trusted route configuration. Keep its node guard required.
 - Watch reads `/private/watch.json` and `/private/watch.dsn`. It writes the heartbeat to `/run/pool/state/watch.json`. Only `checkedAt` in Unix milliseconds and the booleans `healthy` and `deliveryFailed` inform the alarms. For an offline test use `{"delivery":null,"policy":{"annualLimit":null,"otherMonthlyUsd":0,"prices":[],"weekStartsOn":1,"zone":"UTC"}}`. No delivery worker is included.
 - Ledger uses `/private/ledger.dsn` for maintenance. `LEDGER_PRICING=offline` disables remote price updates. Retention remains enabled. Gateway ingestion and forced recovery use the gateway connection.
+
+### Administrative event search
+
+Compose runs Events with `EVENTS_MODE=admin-only`. Keep this mode enabled. The general recorder stores wide events from unrelated calls. The supervisor prepares a fresh directory at `/run/pool/state/events` and an independent 32-byte random key at `/run/pool/state/admin.key` before starting either process. Only the gateway and Events receive `EVENTS_ADMIN_KEY_FILE`. The proxy cannot mount the key or the index. The shared engine uid makes every engine worker part of the trust boundary.
+
+A producer records the operation and outcome in the same PostgreSQL transaction as the authoritative change and its private audit. The gateway delivers signed records in the background. Search exposes the operation, outcome, delivery identifier and time under the action `administration`. Keep the engine and the index private. Anyone who can reach the worker port can call `events::search`.
+
+The SQLite file `admin-events.sqlite` and its write-ahead log stay on this task's local state volume. Never share them between tasks. A worker restart within the same task can reuse the index. A replacement task starts empty with a new signing key. Pending PostgreSQL deliveries can populate that index. Already acknowledged records can disappear from search on replacement or as the index ages out. Consult the private PostgreSQL audit for history. An absent search result says nothing about whether a change took effect.
 
 ### PostgreSQL ownership
 
 Prepare and test the schema separately. Keep database and schema ownership with a trusted administrator. Revoke public schema creation and temporary table creation. Gateway, Access and Watch run startup DDL even with existing tables. Give each creation rights only in its own first schema. Keep other workers' writable schemas out of its search path. Ledger maintenance needs no creation rights.
 
 Place an administrator-owned `pool_leases` relation first on each path before granting creation rights. Use the table for Gateway and simple views of that table for the other roles. PostgreSQL requires an update privilege for `FOR SHARE`. One option is a constant generated column on the table, with update permission on just that column of each view. Deny changes to the pool, owner, generation and expiry, and deny insertion and deletion through these views. Verify relation identity, ownership and row locks on every connection after a restart.
+
+Preprovision one administrator-owned `events_admin_outbox` for the pool. Before granting schema creation rights, install a simple administrator-owned view of this table named `events_admin_outbox` in the first schema of both Access and Gateway. Without those views, the two workers can create separate outboxes. Grant producers insert rights on just `operation` and `outcome`. The gateway also needs to select rows, update only the retry fields (`attempts` and `retry_at`) and delete confirmed deliveries. Deny updates to the delivery identifier, timestamp, operation and outcome. Verify the outbox schema and its due-time index against the producer version before startup. Events needs no database login.
 
 Expose only the reporting columns of enrollment, intervals, policy and incidents to their readers. Watch needs to read and expire gateway readings. Ledger maintenance needs to delete expired rows and read their time columns. Keep directory contents, detailed incidents and unaggregated attempts private. Verify report reads and denied writes under each login. This example installs no roles, views, grants or database migrations.
 

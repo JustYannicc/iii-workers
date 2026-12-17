@@ -13,11 +13,14 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 # Catch stale bundles (in particular a personal-only gateway) before staging.
 # This checks the expected configuration surface, not the bundle's provenance.
+TASK = (b"POOL_NAME", b"POOL_OWNER_FILE")
 WORKERS = {
-    "gateway": (b"GATEWAY_MODE", b"POOL_PROXY_KEY_FILE", b"POOL_DATABASE_URL_FILE"),
-    "access": (b"ACCESS_CONFIG_FILE",),
-    "ledger": (b"LEDGER_PRICING", b"LEDGER_MAINTENANCE", b"POOL_DATABASE_URL_FILE"),
-    "watch": (b"POOL_WATCH_CONFIG_FILE", b"POOL_WATCH_HEALTH", b"POOL_DATABASE_URL_FILE"),
+    "gateway": (*TASK, b"GATEWAY_MODE", b"POOL_PROXY_KEY_FILE", b"POOL_DATABASE_URL_FILE",
+                b"EVENTS_ADMIN_KEY_FILE"),
+    "events": (b"EVENTS_MODE", b"admin-only", b"EVENTS_DATA_DIR", b"EVENTS_ADMIN_KEY_FILE"),
+    "access": (*TASK, b"ACCESS_CONFIG_FILE"),
+    "ledger": (*TASK, b"LEDGER_PRICING", b"LEDGER_MAINTENANCE", b"POOL_DATABASE_URL_FILE"),
+    "watch": (*TASK, b"POOL_WATCH_CONFIG_FILE", b"POOL_WATCH_HEALTH", b"POOL_DATABASE_URL_FILE"),
 }
 
 
@@ -50,7 +53,7 @@ def stage(workers, tailscale, pool, tailscale_sha256):
         entry = target / "dist/index.js"
         copy(build / "dist/index.js", entry)
         code = entry.read_bytes()
-        if any(key not in code for key in (*keys, b"POOL_NAME", b"POOL_OWNER_FILE")):
+        if any(key not in code for key in keys):
             raise ValueError(f"Missing private runtime settings in {name}")
         if name == "gateway":
             for asset in ("page.js", "styles.css"):
