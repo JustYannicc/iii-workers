@@ -3,6 +3,8 @@
 // body that is a JSON object; every other log record is left alone.
 import type { KeyObject } from "node:crypto";
 
+import { Schema } from "effect";
+
 import { verified } from "./admin-record.ts";
 import { MAX_TIME } from "./db.ts";
 import { isRecord, parseObject, withoutFields } from "./facts.ts";
@@ -82,7 +84,7 @@ export const wideEventOf = (
   }
   if (adminKey !== undefined) {
     const proof = record.attributes["admin.proof"];
-    if (typeof proof !== "string") {
+    if (!Schema.is(Schema.String)(proof)) {
       return "unreadable";
     }
     const event = verified(adminKey, body, proof);
