@@ -58,6 +58,8 @@ The command does not start the stock management server, background scheduler, fi
 
 ## Metered service accounts
 
+The [Gemini Developer API](GEMINI.md) is an optional, separately billed service. It does not use a subscription.
+
 The command has a separate, compile-time provider interface for metered calls. Without a registered provider it rejects service configurations at startup. A service slot requires `service: true`, `shared: true`, provider-specific limits in `metered`, an explicit project bucket, and canonical models with no aliases. Each metered provider has one project budget per pool. The project bucket and limits must match across every slot, including disconnected ones. The shared charge identifiers stay fixed across renames, key rotation and restarts. The provider must expose both rate and spend ceilings at account and project scope. They are static ceilings. The gateway must subtract durable charges and reservations until each reset.
 
 The gateway must separately allowlist the slot for service grants and disable trace payloads. Provision the service credential through stock secrets as `secret://pool-key.<account>`. Grant only the gateway access. A verified administrator enrolls the slot by its opaque name. The activation record binds the digest of the granted key and configuration inside the encrypted vault record. No key or reference enters the enrollment request. The command resolves the grant again before dispatch. Rotation or a changed configuration requires a new enrollment. Removing the grant prevents further dispatch. The provider must check the exact destination and translated model before attaching the key. A subscription can never fall back to a metered service.
