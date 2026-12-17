@@ -15,15 +15,34 @@ This optional Linux ARM64 example packages an iii gateway and a CLIProxyAPI exec
 
 Build the proxy in a clean directory with the executor's license and applicable dependency notices. On a Linux ARM64 builder, compile the executor in its pinned Go module with `CGO_ENABLED=0 go build -mod=readonly -tags timetzdata -trimpath -o /tmp/pool-proxy .`. The embedded timezone database covers daily windows through daylight saving changes. Copy that binary, `CLIProxyAPI-LICENSE`, `start-proxy.sh`, `Proxy.Dockerfile` and the static launcher built with `cc -O2 -static -o restrict restrict.c` into the clean context. Build with `docker build -f Proxy.Dockerfile .`.
 
-For `Engine.Dockerfile`, supply a digest-pinned `BASE` image with Python 3, iii 0.28.0, the private team gateway executable at `/opt/pool/gateway` and a writable project at `/opt/pool/project` with `worker-compose.yaml`, `worker-compose.lock` and the dependencies cached for uid 10001. Build the lock using `iii compose build` and verify it with `iii compose build --frozen`. Use a clean build context containing `supervise.py` and the Dockerfile. Supply both resulting images by digest.
+### Assemble the engine image locally
 
-The project owns its engine on `ws://127.0.0.1:39869`. It must not start a second gateway. Include only trusted workers. Provide access, ledger, capacity monitoring and their dependencies with per-worker database roles. Start generation-dependent jobs only after this task owns the lease. Configure the monitor to write `POOL_WATCH_HEALTH` atomically with `checkedAt` in Unix milliseconds and the booleans `healthy` and `deliveryFailed`. Restore the secrets worker's encrypted metadata, master key and backend access separately from the task volumes. Neither image contains a key. Keep database and Compose diagnostics private.
+Use a clean Linux ARM64 checkout with compatible team builds of all four workers. The gateway must support private team mode and verify Access on its exact listener. Watch and Ledger must wait for their own generation and tables before starting scheduled work. Ledger must honor offline pricing. Use a trusted build of the Tailscale worker described below. Set `III` to the iii 0.28.0 executable and `TAILSCALE_WORKER` to the worker executable. Set `TAILSCALE_SHA256` to the lowercase SHA-256 from a trusted build of the pinned worker commit for the target platform. Set `RUNTIME` to a digest-pinned Linux ARM64 image with a shell, Node 26.15.0, Python 3, CA certificates, the Tailscale CLI and tailscaled. From the repository root run
+
+```sh
+set -eu
+for name in gateway access ledger watch; do
+  pnpm pack-worker "$name"
+done
+dir=$(mktemp -d)
+python3 -B examples/pool-runtime/assemble.py workers "$TAILSCALE_WORKER" "$III" "$dir/base" --tailscale-sha256 "$TAILSCALE_SHA256"
+docker build -f "$dir/base/Base.Dockerfile" --build-arg RUNTIME="$RUNTIME" -t pool-base:local "$dir/base"
+mkdir "$dir/engine"
+cp examples/pool-runtime/Engine.Dockerfile examples/pool-runtime/supervise.py "$dir/engine/"
+docker build -f "$dir/engine/Engine.Dockerfile" --build-arg BASE=pool-base:local -t pool-engine:local "$dir/engine"
+```
+
+Use a fresh output path outside the checkout. The assembler checks the iii binary against the repository pin and the worker against the supplied digest, stages only named bundle files and checks for the expected configuration names. Those checks catch stale builds but cannot authenticate a worker or prove its behavior. Verify the inputs separately. Compose downloads the locked stock binaries into an empty home under the output. The image build repeats the frozen check without networking as uid 10001. A cache built on macOS works for a local check only. Supply images by digest when running the task.
+
+The supervisor starts one gateway outside Compose. Its launcher requires team mode and `ws://127.0.0.1:39869`. Compose starts cron, state, secrets, Tailscale, Access, Watch and Ledger. Access waits up to two minutes for `/livez` before checking the task's lease. Keep liveness independent of Access. Readiness and admission must fail when Access is missing or stale. Test both delayed startup and replacement with disposable credentials before use.
+
+Restore the secrets worker's encrypted metadata, master key and backend access separately from the task volumes. Neither image contains a key. Keep database and Compose diagnostics private.
 
 Use the Tailscale egress worker at commit `716691d8f7a966fe140aadd8c80de15296ece3be` with its matching CLI and userspace daemon. Configure a named route with ordered exit nodes, failover, active probes, delayed return to the primary, explicit expected addresses and a loopback SOCKS gate. Never configure direct fallback. Supply a private `egress.json` with `route`, `port`, an `exits` map from exit name to allowed addresses and exact `hosts`. The bridge preserves the hostname for the worker. Confirm how the exit resolves names. An exit without DNS can cause the daemon to use the host resolver.
 
 ## Bootstrap files
 
-The two encrypted access points must have disjoint roots. Use read-only mounts, private files owned by the runtime uid and least-privilege filesystem policies. Restrict task role permissions to what the task requires. The engine root supplies `access.json`, `gateway.dsn`, `routing.key`, `accounts.json` and `egress.json`. The proxy root supplies only `vault.key`. Keep both persistent keys independent and stable across restarts. Each is 64 lowercase hex digits. Credentials belong in the secrets backend, never the inventory.
+The two encrypted access points must have disjoint roots. Use read-only mounts, private files owned by the runtime uid and least-privilege filesystem policies. Restrict task role permissions to what the task requires. The engine root supplies `access.json`, `gateway.dsn`, `watch.dsn`, `ledger.dsn`, `watch.json`, `tailscale.yaml`, `routing.key`, `accounts.json` and `egress.json`. The proxy root supplies only `vault.key`. Keep both persistent keys independent and stable across restarts. Each is 64 lowercase hex digits. Credentials belong in the secrets backend, never the inventory.
 
 | Active profile | Required destinations, TCP 443 only    |
 | -------------- | -------------------------------------- |
@@ -33,8 +52,24 @@ The two encrypted access points must have disjoint roots. Use read-only mounts, 
 
 Enable only explicitly authorized profiles. The paid service profile requires a separate grant and administrator enrollment. Never use it as a fallback. The optional `inactive` field defaults to false. Only an operator may set `inactive: true` on a `service: true` Gemini API slot. Keep its full accounting metadata, stable slot and project labels and limits in the inventory. For example, when retiring the only such slot next to an active Codex slot, retain both records and list only the two Codex hosts. Retain the opaque activation record for invalidation. No service key grant, capacity, provider traffic or sign-in belongs to that inactive slot. Keep outstanding and settled charges until their windows close. Reactivation needs the grant and fresh approval. Missing active grants must never cause implicit retirement. This example requires at least one active profile.
 
+## Worker configuration
+
+Use owner-only files (0400 or 0600). Supply four PostgreSQL logins on the same writer. Each DSN file contains a connection URL. Access reads its own URL from `access.json`. Require verified TLS outside a loopback test. Compose receives the pool name and the three workers use the same task owner file as the gateway. All engine workers share a uid and can read the same mounts. Separate database roles limit the queries each connection can run. They cannot isolate compromised workers from one another.
+
+- Use `tailscale.yaml` to seed the worker's trusted route configuration. Keep its node guard required.
+- Watch reads `/private/watch.json` and `/private/watch.dsn`. It writes the heartbeat to `/run/pool/state/watch.json`. Only `checkedAt` in Unix milliseconds and the booleans `healthy` and `deliveryFailed` inform the alarms. For an offline test use `{"delivery":null,"policy":{"annualLimit":null,"otherMonthlyUsd":0,"prices":[],"weekStartsOn":1,"zone":"UTC"}}`. No delivery worker is included.
+- Ledger uses `/private/ledger.dsn` for maintenance. `LEDGER_PRICING=offline` disables remote price updates. Retention remains enabled. Gateway ingestion and forced recovery use the gateway connection.
+
+### PostgreSQL ownership
+
+Prepare and test the schema separately. Keep database and schema ownership with a trusted administrator. Revoke public schema creation and temporary table creation. Gateway, Access and Watch run startup DDL even with existing tables. Give each creation rights only in its own first schema. Keep other workers' writable schemas out of its search path. Ledger maintenance needs no creation rights.
+
+Place an administrator-owned `pool_leases` relation first on each path before granting creation rights. Use the table for Gateway and simple views of that table for the other roles. PostgreSQL requires an update privilege for `FOR SHARE`. One option is a constant generated column on the table, with update permission on just that column of each view. Deny changes to the pool, owner, generation and expiry, and deny insertion and deletion through these views. Verify relation identity, ownership and row locks on every connection after a restart.
+
+Expose only the reporting columns of enrollment, intervals, policy and incidents to their readers. Watch needs to read and expire gateway readings. Ledger maintenance needs to delete expired rows and read their time columns. Keep directory contents, detailed incidents and unaggregated attempts private. Verify report reads and denied writes under each login. This example installs no roles, views, grants or database migrations.
+
 ## Local checks and limits
 
-Run `python3 -B test_runtime.py` with PyYAML and `cfn-lint task.yaml`. Run `PROXY=/tmp/pool-proxy ./check-isolation.sh` with Docker and a static C toolchain. To exercise the executor tests under the same filter, also set `PROXY_TEST_BINARY` to the Linux binary produced in the executor module by `CGO_ENABLED=0 go test -tags timetzdata -mod=readonly -trimpath -c -o /tmp/executor.test .`. The control must open IP sockets before the filter. The same test must then fail to open TCP or UDP sockets on both IP families, retain Unix streams and pass the executor's private health check.
+Run `python3 -B -m unittest` with PyYAML and `cfn-lint task.yaml`. Run `PROXY=/tmp/pool-proxy ./check-isolation.sh` with Docker and a static C toolchain. To exercise the executor tests under the same filter, also set `PROXY_TEST_BINARY` to the Linux binary produced in the executor module by `CGO_ENABLED=0 go test -tags timetzdata -mod=readonly -trimpath -c -o /tmp/executor.test .`. The control must open IP sockets before the filter. The same test must then fail to open TCP or UDP sockets on both IP families, retain Unix streams and pass the executor's private health check.
 
 The filter must run at process entry and on every health check. It refuses unsupported architectures, inherited network descriptors, IP sockets, descriptor imports and io_uring. Keep ECS Exec disabled and never add privileged siblings or untrusted Unix listeners. A task security group cannot distinguish the two containers. Local tests cannot prove Fargate kernel support, mount ownership, resolver behavior, real exit addresses, availability during a zone failure, or alarm delivery. Exercise these separately in a disposable environment before trusting this boundary.
