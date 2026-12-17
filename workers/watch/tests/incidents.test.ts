@@ -1,0 +1,229 @@
+import assert from "node:assert/strict";
+
+import { Effect, Layer, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import { testLayer } from "iii-effect";
+import { layer as sqlClient } from "iii-effect-adapters/sql-client";
+import { databaseInMemory } from "iii-effect-adapters/testing/database";
+import { test } from "vitest";
+
+import { evaluate, initialize, openIncidents } from "../src/incidents.ts";
+import {
+  acknowledge,
+  claim,
+  enqueueDigest,
+  inspectFailed,
+} from "../src/outbox.ts";
+
+const at = 1_797_000_000_000;
+const warning = {
+  details: "Capacity is projected to run short before the next reset.",
+  kind: "capacity",
+  provider: "alpha",
+  severity: "warning" as const,
+};
+const observedProviders = ["alpha"];
+
+const inTransaction = <A, E>(
+  effect: Effect.Effect<A, E, SqlClient.SqlClient>
+) =>
+  Effect.gen(function* withTransaction() {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* sql.withTransaction(effect);
+  });
+
+const harness = () => {
+  const db = databaseInMemory();
+  const live = sqlClient().pipe(
+    Layer.provide(
+      db.layer.pipe(Layer.provideMerge(testLayer({ name: "watch" })))
+    )
+  );
+  const run = async <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+    await Effect.runPromise(effect.pipe(Effect.provide(live)));
+  return { run };
+};
+
+test("warning incidents need two samples, pause on unknown data, and recover after three healthy samples", async () => {
+  const { run } = harness();
+  const result = await run(
+    Effect.gen(function* flow() {
+      yield* initialize;
+      yield* inTransaction(
+        evaluate({ at, observedProviders, signals: [warning] })
+      );
+      assert.deepEqual(yield* openIncidents, []);
+      yield* inTransaction(
+        evaluate({ at: at + 60_000, observedProviders, signals: [warning] })
+      );
+      const opened = yield* openIncidents;
+      assert.equal(opened.length, 1);
+      assert.equal(opened[0]?.openedAt, at + 60_000);
+      const opening = yield* inTransaction(
+        claim({ owner: "sender-a", now: at + 60_000, leaseMs: 30_000 })
+      );
+      assert.ok(opening);
+      assert.equal(opening.kind, "incident");
+      const delivered = yield* inTransaction(
+        acknowledge({
+          eventId: opening.eventId,
+          owner: "sender-a",
+          now: at + 60_001,
+          result: { kind: "sent", threadTs: "1710000000.000100" },
+        })
+      );
+      assert.equal(delivered, true);
+
+      yield* inTransaction(
+        evaluate({
+          at: at + 120_000,
+          observedProviders,
+          signals: [{ ...warning, state: "unknown" }],
+        })
+      );
+      yield* inTransaction(
+        evaluate({ at: at + 180_000, observedProviders: [], signals: [] })
+      );
+      assert.equal((yield* openIncidents).length, 1);
+
+      yield* inTransaction(
+        evaluate({ at: at + 240_000, observedProviders, signals: [] })
+      );
+      assert.equal((yield* openIncidents).length, 1);
+      yield* inTransaction(
+        evaluate({ at: at + 300_000, observedProviders, signals: [] })
+      );
+      assert.equal((yield* openIncidents).length, 1);
+      yield* inTransaction(
+        evaluate({ at: at + 360_000, observedProviders, signals: [] })
+      );
+      assert.deepEqual(yield* openIncidents, []);
+      return yield* inTransaction(
+        claim({ owner: "sender-a", now: at + 360_000, leaseMs: 30_000 })
+      );
+    })
+  );
+  assert.ok(result);
+  assert.equal(result.kind, "recovery");
+  assert.equal(result.threadTs, "1710000000.000100");
+  const payload = Schema.decodeUnknownSync(
+    Schema.fromJsonString(
+      Schema.Struct({ action: Schema.String, eventId: Schema.String })
+    )
+  )(result.payload);
+  assert.equal(payload.action, "recovered");
+  assert.equal(payload.eventId, result.eventId);
+});
+
+test("a lost delivery lease is reclaimed with the same id and rejects a stale acknowledgement", async () => {
+  const { run } = harness();
+  const result = await run(
+    Effect.gen(function* replay() {
+      yield* initialize;
+      const first = yield* inTransaction(
+        enqueueDigest({ key: "week-1", at, text: "Synthetic digest" })
+      );
+      const duplicate = yield* inTransaction(
+        enqueueDigest({ key: "week-1", at, text: "Synthetic digest" })
+      );
+      assert.equal(duplicate.duplicate, true);
+      assert.equal(duplicate.eventId, first.eventId);
+
+      const claimed = yield* inTransaction(
+        claim({ owner: "sender-a", now: at, leaseMs: 30_000 })
+      );
+      assert.ok(claimed);
+      const recovered = yield* inTransaction(
+        claim({ owner: "sender-b", now: at + 30_001, leaseMs: 30_000 })
+      );
+      assert.ok(recovered);
+      assert.equal(recovered.eventId, claimed.eventId);
+      assert.equal(recovered.attempt, 2);
+      const staleAck = yield* inTransaction(
+        acknowledge({
+          eventId: claimed.eventId,
+          owner: "sender-a",
+          now: at + 30_002,
+          result: { kind: "sent" },
+        })
+      );
+      assert.equal(staleAck, false);
+      const retry = yield* inTransaction(
+        acknowledge({
+          eventId: recovered.eventId,
+          owner: "sender-b",
+          now: at + 30_002,
+          result: { failure: "transient", kind: "failed" },
+        })
+      );
+      assert.equal(retry, true);
+      assert.equal(
+        yield* inTransaction(
+          claim({ owner: "sender-c", now: at + 90_000, leaseMs: 30_000 })
+        ),
+        undefined
+      );
+      const third = yield* inTransaction(
+        claim({ owner: "sender-c", now: at + 90_002, leaseMs: 30_000 })
+      );
+      assert.ok(third);
+      assert.equal(third.eventId, first.eventId);
+      const sent = yield* inTransaction(
+        acknowledge({
+          eventId: third.eventId,
+          owner: "sender-c",
+          now: at + 90_003,
+          result: { kind: "sent" },
+        })
+      );
+      assert.equal(sent, true);
+      return first.eventId;
+    })
+  );
+  assert.match(result, /^[0-9a-f-]{36}$/iu);
+});
+
+test("a dead opening delivery blocks recovery updates and appears in failure inspection", async () => {
+  const { run } = harness();
+  const result = await run(
+    Effect.gen(function* deadLetter() {
+      yield* initialize;
+      yield* inTransaction(
+        evaluate({
+          at,
+          observedProviders,
+          signals: [{ ...warning, severity: "critical" }],
+        })
+      );
+      const opened = yield* inTransaction(
+        claim({ owner: "sender", now: at, leaseMs: 30_000 })
+      );
+      assert.ok(opened);
+      yield* inTransaction(
+        acknowledge({
+          eventId: opened.eventId,
+          owner: "sender",
+          now: at + 1,
+          result: { failure: "permanent", kind: "failed" },
+        })
+      );
+      for (let healthy = 1; healthy <= 3; healthy += 1) {
+        yield* inTransaction(
+          evaluate({
+            at: at + healthy * 60_000,
+            observedProviders,
+            signals: [],
+          })
+        );
+      }
+      const recovery = yield* inTransaction(
+        claim({ owner: "sender-2", now: at + 200_000, leaseMs: 30_000 })
+      );
+      const failed = yield* inTransaction(inspectFailed());
+      return { failed, recovery };
+    })
+  );
+  assert.equal(result.recovery, undefined);
+  assert.equal(result.failed.length, 1);
+  assert.equal(result.failed[0]?.failure, "permanent");
+});
