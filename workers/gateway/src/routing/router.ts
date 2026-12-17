@@ -15,13 +15,15 @@ import {
 } from "./policy.ts";
 import { fairQueue } from "./queue.ts";
 import {
+  authorizationDigest,
   finish as release,
   recover,
+  reservationValid,
   reserve,
   snapshot,
 } from "./reservations.ts";
 import { digest, guarded, makeStore } from "./store.ts";
-import type { State } from "./store.ts";
+import type { Hold, State } from "./store.ts";
 import { RoutingError, refusal } from "./types.ts";
 import type {
   Hook,
@@ -95,6 +97,18 @@ const activeTicket = (state: State, ticket: Ticket) =>
       hold.attempt === ticket.attempt &&
       sameModel(hold, ticket)
   );
+
+const samePrincipal = (
+  options: RouterOptions,
+  hold: Hold,
+  principal: Principal
+) =>
+  hold.caller === digest(options, "caller", principal.caller) &&
+  hold.credential === digest(options, "credential", principal.credential) &&
+  hold.team === digest(options, "team", principal.team);
+
+const advertises = (route: Route, name: string) =>
+  route.model === name || route.aliases.includes(name);
 
 export const makeRouter = (options: RouterOptions) =>
   routerWithStore(options, makeStore(options));
@@ -279,7 +293,7 @@ export const routerWithStore = (
               state.exclusions,
               model,
               request.model
-            );
+            ).filter((route) => advertises(route, request.model));
             if (!eligible.length) {
               return yield* refusal("model_unavailable");
             }
@@ -343,10 +357,7 @@ export const routerWithStore = (
           !hold ||
           (retryAs &&
             (hold.estimates.some((w) => w.metered) ||
-              hold.caller !== digest(options, "caller", retryAs.caller) ||
-              hold.credential !==
-                digest(options, "credential", retryAs.credential) ||
-              hold.team !== digest(options, "team", retryAs.team)))
+              !samePrincipal(options, hold, retryAs)))
         ) {
           return yield* refusal("conflict");
         }
@@ -360,25 +371,77 @@ export const routerWithStore = (
 
   return {
     initialize: db.initialize,
-    // Recheck after any readiness wait. The transaction ends before the send.
-    checkDispatch: (ticket: Ticket) =>
-      db.inspect((state) =>
-        Effect.gen(function* checkDispatch() {
-          if (!activeTicket(state, ticket)) {
-            return yield* refusal("conflict");
-          }
-          const blocked = yield* blockedSlots;
-          if (
-            blocked.some(
-              (slot) =>
-                slot.provider === ticket.provider &&
-                slot.account === ticket.account
-            )
-          ) {
-            return yield* refusal("capacity");
-          }
-        })
-      ),
+    // Access is refreshed by the relay. Fetch inventory outside the transaction.
+    // Only this ticket can pass, even when a sibling still offers the model.
+    checkDispatch: (
+      ticket: Ticket,
+      principal: Principal,
+      requestedModel: string
+    ) =>
+      Effect.gen(function* beforeSend() {
+        if (!verified(principal, yield* Clock.currentTimeMillis)) {
+          return yield* refusal("forbidden");
+        }
+        const routes = yield* inventory;
+        return yield* db.inspect((state) =>
+          Effect.gen(function* checkDispatch() {
+            const hold = activeTicket(state, ticket);
+            if (!hold) {
+              return yield* refusal("conflict");
+            }
+            const blocked = yield* blockedSlots;
+            const now = yield* Clock.currentTimeMillis;
+            if (
+              !verified(principal, now) ||
+              !samePrincipal(options, hold, principal)
+            ) {
+              return yield* refusal("forbidden");
+            }
+            const target = resolve(
+              routes,
+              requestedModel,
+              hold.qualified === true ? ticket.provider : undefined
+            );
+            if (!target || !sameModel(target, ticket)) {
+              return yield* refusal("model_unavailable");
+            }
+            if (!validProvider(routes, ticket.provider, now)) {
+              return yield* refusal("unavailable");
+            }
+            const route = authorized(
+              routes,
+              principal,
+              now,
+              state.exclusions,
+              target,
+              requestedModel
+            ).find(
+              (r) =>
+                r.account === ticket.account && advertises(r, requestedModel)
+            );
+            if (
+              !route ||
+              hold.authorization !==
+                authorizationDigest(options, route, requestedModel)
+            ) {
+              return yield* refusal("model_unavailable");
+            }
+            if (
+              blocked.some(
+                (slot) =>
+                  slot.provider === ticket.provider &&
+                  slot.account === ticket.account
+              ) ||
+              !compatibleBudget(state, routes, ticket.provider, now)
+            ) {
+              return yield* refusal("capacity");
+            }
+            if (!reservationValid(route, hold, state, now, options.maxAgeMs)) {
+              return yield* refusal("capacity");
+            }
+          })
+        );
+      }),
     // Only the durable intent write belongs here. The provider call must run
     // after commit, when new admissions see the exclusion.
     withIdleAccount: <A>(

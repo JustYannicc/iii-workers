@@ -35,6 +35,9 @@ const HoldSchema = Schema.Struct({
   credential: Schema.String,
   team: Schema.String,
   pin: Schema.NullOr(Schema.String),
+  // Earlier holds remain recoverable, but cannot authorize another dispatch.
+  authorization: Schema.optionalKey(Schema.String),
+  qualified: Schema.optionalKey(Schema.Boolean),
   estimates: Schema.Array(Schema.Struct(Amount)),
 });
 const StateSchema = Schema.Struct({
