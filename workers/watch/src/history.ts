@@ -1,0 +1,1543 @@
+import type {
+  ProjectionPeak,
+  ProjectionProvider,
+  ProjectionWeek,
+} from "./projection.ts";
+import { consistentScopes } from "./readings.ts";
+import type { Reading, RouteReading, WindowReading } from "./readings.ts";
+
+const MINUTE_MS = 60_000;
+const QUARTER_MS = 15 * MINUTE_MS;
+const WEEK_PERIOD_MIN = 6 * 24 * 60 * MINUTE_MS;
+const WEEK_PERIOD_MAX = 8 * 24 * 60 * MINUTE_MS;
+const DEFAULT_MAX_SAMPLE_GAP_MS = 2 * MINUTE_MS;
+const DEFAULT_PRICE_MAX_AGE_MS = 36 * 60 * MINUTE_MS;
+
+export interface EnrollmentInterval {
+  readonly team: string;
+  readonly from: number;
+  /** A null end means the interval remains in force. */
+  readonly to: number | null;
+  readonly enrolled: number;
+}
+
+export interface EnrollmentTimeline {
+  /** Earliest instant for which the roster is complete. */
+  readonly since: number;
+  readonly intervals: readonly EnrollmentInterval[];
+}
+
+/** Sealed operational totals from ledger/queries. A provider-empty row seals an idle bucket. */
+export interface OperationalBucket {
+  readonly bucket: number;
+  readonly provider: string;
+  readonly requests: number;
+  readonly failures: number;
+  readonly blocked: number;
+  readonly throttles: number;
+}
+
+export interface ProviderTerms {
+  readonly provider: string;
+  readonly monthlyUsdPerAccount: number | null;
+  readonly fixedMonthlyUsd: number | null;
+  readonly priceAsOf: number | null;
+  readonly weeklyCapacityPerAccount?: number | null;
+  readonly sharedCapacity?: boolean;
+  /** Quota units used for both weekly burn and weekly capacity. */
+  readonly unit?: string;
+}
+
+export interface AggregateHistoryOptions {
+  readonly now: number;
+  readonly readings: readonly Reading[];
+  readonly enrollment: EnrollmentTimeline;
+  readonly operations: readonly OperationalBucket[];
+  readonly providers: readonly ProviderTerms[];
+  readonly timezone?: string;
+  /** JavaScript weekday numbering, with Sunday as zero. Defaults to Monday. */
+  readonly weekStartsOn?: number;
+  /** Number of completed week boundaries to include, oldest first. Defaults to six. */
+  readonly periodCount?: number;
+  readonly maxSampleGapMs?: number;
+  readonly priceMaxAgeMs?: number;
+  readonly otherMonthlyUsd?: number | null;
+}
+
+export interface EpochRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+export interface ProviderPeriod extends ProjectionWeek, EpochRange {
+  readonly paid: number;
+  readonly healthy: number;
+  readonly resetsAmbiguous: boolean;
+  readonly unknownLimit: boolean;
+  readonly blockedWorkUnquantified: boolean;
+  readonly readings: readonly Reading[];
+  readonly operations: readonly OperationalBucket[];
+}
+
+export interface HistoricalPeriod extends EpochRange {
+  readonly complete: boolean;
+  readonly enrolled: number | null;
+  readonly personDays: number | null;
+  readonly personWeeks: number | null;
+  readonly providers: Readonly<Record<string, ProviderPeriod>>;
+}
+
+export interface HistoryAggregate {
+  readonly asOf: number;
+  readonly timezone: string;
+  readonly weekStartsOn: number;
+  readonly currentEnrolled: number | null;
+  readonly currentWeek: EpochRange;
+  readonly periods: readonly HistoricalPeriod[];
+  readonly providers: readonly ProjectionProvider[];
+  readonly otherMonthlyUsd: number | null;
+}
+
+interface LocalParts {
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
+  readonly hour: number;
+  readonly minute: number;
+  readonly second: number;
+}
+
+interface FormatterParts extends LocalParts {
+  readonly weekday: number;
+  readonly offset: string;
+}
+
+interface WindowSample {
+  readonly key: string;
+  readonly provider: string;
+  readonly account: string;
+  readonly bucket: string;
+  readonly unit: string;
+  readonly kind: "quota" | "rate" | "spend";
+  readonly shared: boolean;
+  readonly remaining: number;
+  readonly limit: number | null;
+  readonly periodMs: number | null;
+  readonly resetAt: number | null;
+  readonly observedAt: number;
+  readonly models: readonly string[];
+}
+
+interface WindowDelta {
+  readonly provider: string;
+  readonly key: string;
+  readonly bucket: string;
+  readonly unit: string;
+  readonly account: string;
+  readonly shared: boolean;
+  readonly from: number;
+  readonly to: number;
+  readonly cycleEnd: number | null;
+  readonly periodMs: number | null;
+  readonly used: number;
+  readonly limit: number | null;
+}
+
+interface ProviderWindowFacts {
+  readonly unit: string | null;
+  readonly weeklyKeys: ReadonlySet<string>;
+  readonly sharedWeekly: boolean;
+  readonly weeklyCapacity: number | null;
+  readonly unknownLimit: boolean;
+  readonly ambiguous: boolean;
+}
+
+interface WeeklyMetrics {
+  readonly burn: number;
+  readonly peaks: readonly ProjectionPeak[];
+}
+
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+const formatterFor = (timezone: string, withOffset = false) => {
+  const key = `${timezone}\u0000${withOffset}`;
+  const cached = formatterCache.get(key);
+  if (cached) {
+    return cached;
+  }
+  const options: Intl.DateTimeFormatOptions = {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  };
+  if (withOffset) {
+    options.timeZoneName = "longOffset";
+  }
+  const formatter = new Intl.DateTimeFormat("en-CA", options);
+  formatterCache.set(key, formatter);
+  return formatter;
+};
+
+const weekdayFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const weekdayFor = (timezone: string) => {
+  const cached = weekdayFormatterCache.get(timezone);
+  if (cached) {
+    return cached;
+  }
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    weekday: "short",
+  });
+  weekdayFormatterCache.set(timezone, formatter);
+  return formatter;
+};
+
+const partMap = (parts: readonly Intl.DateTimeFormatPart[]) =>
+  Object.fromEntries(parts.map((part) => [part.type, part.value]));
+
+const zonedParts = (epochMs: number, timezone: string): FormatterParts => {
+  const parts = partMap(formatterFor(timezone, true).formatToParts(epochMs));
+  const { weekday } = partMap(weekdayFor(timezone).formatToParts(epochMs));
+  const weekdayNumber = new Map([
+    ["Sun", 0],
+    ["Mon", 1],
+    ["Tue", 2],
+    ["Wed", 3],
+    ["Thu", 4],
+    ["Fri", 5],
+    ["Sat", 6],
+  ]);
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+    second: Number(parts.second),
+    weekday: weekdayNumber.get(weekday ?? "") ?? 0,
+    offset: (parts.timeZoneName ?? "GMT").replace("GMT", "") || "+00:00",
+  };
+};
+
+const localDate = (epochMs: number, timezone: string): LocalParts => {
+  const parts = partMap(formatterFor(timezone).formatToParts(epochMs));
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+    second: Number(parts.second),
+  };
+};
+
+const utcDateFromParts = (parts: LocalParts): number =>
+  Date.UTC(
+    parts.year,
+    parts.month - 1,
+    parts.day,
+    parts.hour,
+    parts.minute,
+    parts.second
+  );
+
+/** Convert an unambiguous local calendar midnight to its UTC epoch timestamp. */
+export const localMidnight = (
+  year: number,
+  month: number,
+  day: number,
+  timezone: string
+): number => {
+  const target = Date.UTC(year, month - 1, day);
+  let guess = target;
+  for (let iteration = 0; iteration < 5; iteration += 1) {
+    const observed = localDate(guess, timezone);
+    const correction = target - utcDateFromParts(observed);
+    if (correction === 0) {
+      return guess;
+    }
+    guess += correction;
+  }
+  const observed = localDate(guess, timezone);
+  if (utcDateFromParts(observed) !== target) {
+    throw new RangeError(`Local midnight does not resolve in ${timezone}`);
+  }
+  return guess;
+};
+
+const shiftDate = (parts: LocalParts, dayDelta: number): LocalParts => {
+  const date = new Date(
+    Date.UTC(parts.year, parts.month - 1, parts.day + dayDelta)
+  );
+  return {
+    year: date.getUTCFullYear(),
+    month: date.getUTCMonth() + 1,
+    day: date.getUTCDate(),
+    hour: 0,
+    minute: 0,
+    second: 0,
+  };
+};
+
+/** The start of the week containing an instant in a supplied timezone. */
+export const weekStart = (
+  epochMs: number,
+  timezone = "UTC",
+  weekStartsOn = 1
+): number => {
+  if (!Number.isInteger(weekStartsOn) || weekStartsOn < 0 || weekStartsOn > 6) {
+    throw new RangeError(
+      "weekStartsOn must be a JavaScript weekday from 0 through 6"
+    );
+  }
+  const parts = localDate(epochMs, timezone);
+  const localDateAsUtc = Date.UTC(parts.year, parts.month - 1, parts.day);
+  const weekday = new Date(localDateAsUtc).getUTCDay();
+  const delta = (weekday - weekStartsOn + 7) % 7;
+  const start = shiftDate(parts, -delta);
+  return localMidnight(start.year, start.month, start.day, timezone);
+};
+
+/** Add whole local days without assuming every day has 24 hours. */
+export const addLocalDays = (
+  epochMs: number,
+  days: number,
+  timezone = "UTC"
+): number => {
+  const parts = localDate(epochMs, timezone);
+  const shifted = shiftDate(parts, days);
+  return localMidnight(shifted.year, shifted.month, shifted.day, timezone);
+};
+
+interface WeekRanges {
+  readonly current: EpochRange;
+  readonly completed: readonly EpochRange[];
+}
+
+const weekRanges = (
+  now: number,
+  count: number,
+  timezone: string,
+  weekStartsOn: number
+): WeekRanges => {
+  const currentStart = weekStart(now, timezone, weekStartsOn);
+  const currentEnd = addLocalDays(currentStart, 7, timezone);
+  const completed: EpochRange[] = [];
+  for (let index = count; index >= 1; index -= 1) {
+    const from = addLocalDays(currentStart, -7 * index, timezone);
+    const to = addLocalDays(from, 7, timezone);
+    completed.push({ from, to });
+  }
+  return { current: { from: currentStart, to: currentEnd }, completed };
+};
+
+const finiteInteger = (value: number): boolean => Number.isSafeInteger(value);
+
+const intervalsForTeam = (
+  intervals: readonly EnrollmentInterval[],
+  team: string
+): readonly EnrollmentInterval[] =>
+  intervals
+    .filter((interval) => interval.team === team)
+    .toSorted((left, right) => left.from - right.from);
+
+const teamIntervalsCover = (
+  intervals: readonly EnrollmentInterval[],
+  from: number,
+  to: number
+): boolean => {
+  const teams = new Set(intervals.map((interval) => interval.team));
+  if (teams.size === 0) {
+    return false;
+  }
+  for (const team of teams) {
+    let cursor = from;
+    for (const interval of intervalsForTeam(intervals, team)) {
+      const intervalEnd = interval.to ?? Number.POSITIVE_INFINITY;
+      if (intervalEnd <= cursor || interval.from >= to) {
+        continue;
+      }
+      if (interval.from > cursor) {
+        return false;
+      }
+      cursor = Math.max(cursor, intervalEnd);
+      if (cursor >= to) {
+        break;
+      }
+    }
+    if (cursor < to) {
+      return false;
+    }
+  }
+  return true;
+};
+
+interface EnrollmentExposure {
+  readonly covered: boolean;
+  readonly personDays: number | null;
+  readonly enrolled: number | null;
+}
+
+const enrollmentIsValid = (
+  timeline: EnrollmentTimeline,
+  from: number,
+  to: number
+): boolean => {
+  const { intervals } = timeline;
+  const validRows = intervals.every(
+    (interval) =>
+      interval.team.trim().length > 0 &&
+      finiteInteger(interval.from) &&
+      (interval.to === null || finiteInteger(interval.to)) &&
+      Number.isSafeInteger(interval.enrolled) &&
+      interval.enrolled >= 0 &&
+      (interval.to === null || interval.from < interval.to)
+  );
+  if (!validRows || !finiteInteger(timeline.since) || timeline.since > from) {
+    return false;
+  }
+  const teams = new Set(intervals.map((interval) => interval.team));
+  for (const team of teams) {
+    const teamIntervals = intervalsForTeam(intervals, team);
+    let priorEnd = Number.NEGATIVE_INFINITY;
+    for (const interval of teamIntervals) {
+      if (interval.from < priorEnd) {
+        return false;
+      }
+      priorEnd = interval.to ?? Number.POSITIVE_INFINITY;
+    }
+  }
+  return teamIntervalsCover(intervals, from, to);
+};
+
+const enrollmentBoundaries = (
+  intervals: readonly EnrollmentInterval[],
+  from: number,
+  to: number,
+  timezone: string
+): readonly number[] => {
+  const boundaries = new Set<number>([from, to]);
+  for (const interval of intervals) {
+    if (interval.from > from && interval.from < to) {
+      boundaries.add(interval.from);
+    }
+    if (interval.to !== null && interval.to > from && interval.to < to) {
+      boundaries.add(interval.to);
+    }
+  }
+  const date = localDate(from, timezone);
+  let midnight = localMidnight(date.year, date.month, date.day, timezone);
+  if (midnight < from) {
+    midnight = addLocalDays(midnight, 1, timezone);
+  }
+  while (midnight < to) {
+    boundaries.add(midnight);
+    midnight = addLocalDays(midnight, 1, timezone);
+  }
+  return [...boundaries].toSorted((left, right) => left - right);
+};
+
+const headcountAt = (
+  intervals: readonly EnrollmentInterval[],
+  at: number
+): number =>
+  intervals
+    .filter(
+      (interval) =>
+        interval.from <= at && (interval.to === null || interval.to > at)
+    )
+    .reduce((total, interval) => total + interval.enrolled, 0);
+
+const personDaysFor = (
+  intervals: readonly EnrollmentInterval[],
+  boundaries: readonly number[],
+  timezone: string
+): number => {
+  let personDays = 0;
+  for (let index = 1; index < boundaries.length; index += 1) {
+    const start = boundaries[index - 1];
+    const end = boundaries[index];
+    if (start === undefined || end === undefined || end <= start) {
+      continue;
+    }
+    const date = localDate(start, timezone);
+    const dayStart = localMidnight(date.year, date.month, date.day, timezone);
+    const dayEnd = addLocalDays(dayStart, 1, timezone);
+    personDays +=
+      (headcountAt(intervals, start) * (end - start)) / (dayEnd - dayStart);
+  }
+  return personDays;
+};
+
+/** Integrate effective enrollment over local calendar days, including partial days and DST. */
+export const enrollmentExposure = (
+  timeline: EnrollmentTimeline,
+  from: number,
+  to: number,
+  timezone = "UTC"
+): EnrollmentExposure => {
+  const { intervals } = timeline;
+  const covered =
+    finiteInteger(from) &&
+    finiteInteger(to) &&
+    from < to &&
+    enrollmentIsValid(timeline, from, to);
+  if (!covered) {
+    return { covered: false, personDays: null, enrolled: null };
+  }
+  const boundaries = enrollmentBoundaries(intervals, from, to, timezone);
+  return {
+    covered: true,
+    personDays: personDaysFor(intervals, boundaries, timezone),
+    enrolled: headcountAt(intervals, to - 1),
+  };
+};
+
+const routeWindowKind = (route: RouteReading, window: WindowReading) =>
+  window.kind ?? (route.billing === "quota" ? "quota" : "spend");
+
+const logicalWindowKey = (route: RouteReading, window: WindowReading): string =>
+  [
+    route.provider,
+    window.shared ? "shared" : route.account,
+    window.bucket,
+    window.unit,
+    routeWindowKind(route, window),
+  ].join("\u0000");
+
+const validWindow = (window: WindowReading): boolean =>
+  window.bucket.trim().length > 0 &&
+  window.unit.trim().length > 0 &&
+  Number.isFinite(window.remaining) &&
+  window.remaining >= 0 &&
+  Number.isFinite(window.observedAt) &&
+  (window.limit === null ||
+    (Number.isFinite(window.limit) && window.limit >= 0)) &&
+  (window.periodMs === null ||
+    (Number.isSafeInteger(window.periodMs) && window.periodMs > 0)) &&
+  (window.resetAt === null || Number.isFinite(window.resetAt));
+
+const windowsInReading = (reading: Reading, provider: string) => {
+  const windows = new Map<string, WindowSample>();
+  let ambiguous = false;
+  for (const route of reading.routes) {
+    if (route.provider !== provider) {
+      continue;
+    }
+    for (const window of route.windows) {
+      if (!validWindow(window)) {
+        ambiguous = true;
+        continue;
+      }
+      const key = logicalWindowKey(route, window);
+      const prior = windows.get(key);
+      const sample: WindowSample = {
+        key,
+        provider,
+        account: window.shared ? "shared" : route.account,
+        bucket: window.bucket,
+        unit: window.unit,
+        kind: routeWindowKind(route, window),
+        shared: window.shared,
+        remaining: window.remaining,
+        limit: window.limit,
+        periodMs: window.periodMs,
+        resetAt: window.resetAt,
+        observedAt: window.observedAt,
+        models: [route.model],
+      };
+      if (prior === undefined) {
+        windows.set(key, sample);
+        continue;
+      }
+      const models = [...new Set([...prior.models, route.model])];
+      if (
+        prior.remaining !== sample.remaining ||
+        prior.limit !== sample.limit ||
+        prior.resetAt !== sample.resetAt ||
+        prior.periodMs !== sample.periodMs
+      ) {
+        ambiguous = true;
+      }
+      windows.set(key, {
+        ...prior,
+        remaining: Math.min(prior.remaining, sample.remaining),
+        observedAt: Math.max(prior.observedAt, sample.observedAt),
+        models,
+      });
+    }
+  }
+  return { windows, ambiguous };
+};
+
+const collectWindowSamples = (
+  readings: readonly Reading[],
+  providers: readonly string[]
+) => {
+  const byProvider = new Map<
+    string,
+    {
+      snapshots: Map<number, Map<string, WindowSample>>;
+      ambiguousAt: Set<number>;
+      models: Map<string, Set<string>>;
+    }
+  >();
+  for (const provider of providers) {
+    const snapshots = new Map<number, Map<string, WindowSample>>();
+    const ambiguousAt = new Set<number>();
+    const models = new Map<string, Set<string>>();
+    for (const reading of readings) {
+      const collection = windowsInReading(reading, provider);
+      snapshots.set(reading.at, collection.windows);
+      if (collection.ambiguous) {
+        ambiguousAt.add(reading.at);
+      }
+      for (const [key, sample] of collection.windows) {
+        const modelSet = models.get(key) ?? new Set<string>();
+        for (const model of sample.models) {
+          modelSet.add(model);
+        }
+        models.set(key, modelSet);
+      }
+    }
+    byProvider.set(provider, { snapshots, ambiguousAt, models });
+  }
+  return byProvider;
+};
+
+interface TransitionUsage {
+  readonly delta: WindowDelta | null;
+  readonly ambiguous: boolean;
+}
+
+const transitionUsage = (
+  provider: string,
+  key: string,
+  previous: WindowSample,
+  current: WindowSample,
+  beforeAt: number,
+  afterAt: number
+): TransitionUsage => {
+  if (
+    current.kind !== "quota" &&
+    !(current.shared && current.kind === "spend")
+  ) {
+    return { delta: null, ambiguous: false };
+  }
+  let from = beforeAt;
+  let used = 0;
+  let ambiguous = false;
+  if (previous.resetAt === current.resetAt) {
+    if (current.remaining <= previous.remaining) {
+      used = previous.remaining - current.remaining;
+    } else {
+      ambiguous = true;
+    }
+  } else if (
+    previous.resetAt !== null &&
+    current.resetAt !== null &&
+    previous.periodMs !== null &&
+    current.periodMs !== null &&
+    current.limit !== null &&
+    previous.resetAt <= afterAt &&
+    current.resetAt > previous.resetAt &&
+    Math.abs(current.resetAt - previous.resetAt - current.periodMs) <= MINUTE_MS
+  ) {
+    // Do not subtract a refill from usage. Count only the new cycle's observed use.
+    from = Math.max(beforeAt, previous.resetAt);
+    used = Math.max(0, current.limit - current.remaining);
+  } else {
+    ambiguous = true;
+  }
+  if (used <= 0 || afterAt <= from) {
+    return { delta: null, ambiguous };
+  }
+  return {
+    ambiguous,
+    delta: {
+      provider,
+      key,
+      bucket: current.bucket,
+      unit: current.unit,
+      account: current.account,
+      shared: current.shared,
+      from,
+      to: afterAt,
+      cycleEnd: current.resetAt,
+      periodMs: current.periodMs,
+      used,
+      limit: current.limit,
+    },
+  };
+};
+
+const collectDeltas = (
+  readings: readonly Reading[],
+  providers: readonly string[],
+  maxSampleGapMs: number
+) => {
+  const samples = collectWindowSamples(readings, providers);
+  const deltasByProvider = new Map<string, WindowDelta[]>();
+  const ambiguousAt = new Map<string, Set<number>>();
+  for (const provider of providers) {
+    const data = samples.get(provider);
+    if (!data) {
+      continue;
+    }
+    const deltas: WindowDelta[] = [];
+    const ambiguous = new Set(data.ambiguousAt);
+    for (let index = 1; index < readings.length; index += 1) {
+      const before = readings[index - 1];
+      const after = readings[index];
+      if (!before || !after || after.at <= before.at) {
+        continue;
+      }
+      const previous =
+        data.snapshots.get(before.at) ?? new Map<string, WindowSample>();
+      const current =
+        data.snapshots.get(after.at) ?? new Map<string, WindowSample>();
+      if (after.at - before.at > maxSampleGapMs) {
+        ambiguous.add(after.at);
+      }
+      for (const [key, now] of current) {
+        const prior = previous.get(key);
+        if (!prior) {
+          continue;
+        }
+        const usage = transitionUsage(
+          provider,
+          key,
+          prior,
+          now,
+          before.at,
+          after.at
+        );
+        if (usage.ambiguous) {
+          ambiguous.add(after.at);
+        }
+        if (usage.delta) {
+          deltas.push(usage.delta);
+        }
+      }
+    }
+    deltasByProvider.set(provider, deltas);
+    ambiguousAt.set(provider, ambiguous);
+  }
+  return { deltasByProvider, ambiguousAt, samples };
+};
+
+const selectSharedWeeklyKeys = (
+  candidates: readonly WindowSample[],
+  models: ReadonlyMap<string, ReadonlySet<string>>
+): ReadonlySet<string> | null => {
+  const shared = candidates.filter((sample) => sample.shared);
+  if (shared.length === 0) {
+    return null;
+  }
+  const common = shared.filter(
+    (sample) => (models.get(sample.key)?.size ?? 0) > 1
+  );
+  const selection = common.length > 0 ? common : shared;
+  const longest = Math.max(...selection.map((sample) => sample.periodMs ?? 0));
+  return new Set(
+    selection
+      .filter((sample) => sample.periodMs === longest)
+      .map((sample) => sample.key)
+  );
+};
+
+const selectAccountWeeklyKeys = (
+  candidates: readonly WindowSample[],
+  models: ReadonlyMap<string, ReadonlySet<string>>
+): ReadonlySet<string> => {
+  const keysByAccount = new Map<string, WindowSample[]>();
+  for (const sample of candidates) {
+    const values = keysByAccount.get(sample.account) ?? [];
+    values.push(sample);
+    keysByAccount.set(sample.account, values);
+  }
+  const selected = new Set<string>();
+  for (const values of keysByAccount.values()) {
+    const common = values.filter(
+      (sample) => (models.get(sample.key)?.size ?? 0) > 1
+    );
+    const selection = common.length > 0 ? common : values;
+    const longest =
+      common.length > 0
+        ? Math.max(...selection.map((sample) => sample.periodMs ?? 0))
+        : null;
+    for (const sample of selection) {
+      if (longest === null || sample.periodMs === longest) {
+        selected.add(sample.key);
+      }
+    }
+  }
+  return selected;
+};
+
+const weeklyWindowKeys = (
+  provider: string,
+  windowSamples: ReturnType<typeof collectWindowSamples>,
+  readings: readonly Reading[],
+  unit: string | null
+): ReadonlySet<string> => {
+  const providerData = windowSamples.get(provider);
+  if (!providerData) {
+    return new Set();
+  }
+  const candidates = new Map<string, WindowSample>();
+  for (const reading of readings) {
+    const byKey = providerData.snapshots.get(reading.at);
+    if (!byKey) {
+      continue;
+    }
+    for (const sample of byKey.values()) {
+      if (
+        sample.kind === "quota" &&
+        sample.periodMs !== null &&
+        sample.periodMs >= WEEK_PERIOD_MIN &&
+        sample.periodMs <= WEEK_PERIOD_MAX &&
+        (unit === null || sample.unit === unit)
+      ) {
+        candidates.set(sample.key, sample);
+      }
+    }
+  }
+  const values = [...candidates.values()];
+  return (
+    selectSharedWeeklyKeys(values, providerData.models) ??
+    selectAccountWeeklyKeys(values, providerData.models)
+  );
+};
+
+const latestRoutes = (
+  readings: readonly Reading[],
+  provider: string,
+  now: number
+) => {
+  const latest = readings.findLast((reading) => reading.at <= now);
+  if (!latest) {
+    return [];
+  }
+  const byAccount = new Map<string, RouteReading[]>();
+  for (const route of latest.routes) {
+    if (route.provider !== provider) {
+      continue;
+    }
+    const routes = byAccount.get(route.account) ?? [];
+    routes.push(route);
+    byAccount.set(route.account, routes);
+  }
+  return [...byAccount.values()].map((routes) => ({
+    account: routes[0]?.account ?? "",
+    connected: routes.every((route) => route.connected),
+    healthy: routes.every((route) => route.connected && route.healthy),
+    routes,
+  }));
+};
+
+const weeklyWindowSamples = (
+  provider: string,
+  samples: ReturnType<typeof collectWindowSamples>,
+  readings: readonly Reading[]
+): readonly WindowSample[] => {
+  const providerSamples = samples.get(provider);
+  if (!providerSamples) {
+    return [];
+  }
+  const windows = new Map<string, WindowSample>();
+  for (const reading of readings) {
+    const atReading = providerSamples.snapshots.get(reading.at);
+    if (!atReading) {
+      continue;
+    }
+    for (const sample of atReading.values()) {
+      if (
+        sample.kind === "quota" &&
+        sample.periodMs !== null &&
+        sample.periodMs >= WEEK_PERIOD_MIN &&
+        sample.periodMs <= WEEK_PERIOD_MAX
+      ) {
+        windows.set(sample.key, sample);
+      }
+    }
+  }
+  return [...windows.values()];
+};
+
+const observedWindowSamples = (
+  provider: string,
+  samples: ReturnType<typeof collectWindowSamples>
+): readonly WindowSample[] => {
+  const providerSamples = samples.get(provider);
+  if (!providerSamples) {
+    return [];
+  }
+  const windows = new Map<string, WindowSample>();
+  for (const snapshot of providerSamples.snapshots.values()) {
+    for (const [key, sample] of snapshot) {
+      windows.set(key, sample);
+    }
+  }
+  return [...windows.values()];
+};
+
+const latestWindowSamples = (
+  provider: string,
+  keys: ReadonlySet<string>,
+  samples: ReturnType<typeof collectWindowSamples>,
+  readings: readonly Reading[],
+  now: number
+): readonly WindowSample[] => {
+  // A capture replaces the inventory. Older buckets still explain usage
+  // but a retired key or replaced plan cannot supply future capacity.
+  const last = readings.findLast((reading) => reading.at <= now);
+  if (!last) {
+    return [];
+  }
+  const current = samples.get(provider)?.snapshots.get(last.at);
+  return current
+    ? [...current.values()].filter((sample) => keys.has(sample.key))
+    : [];
+};
+
+const median = (values: readonly number[]): number | null => {
+  if (values.length === 0) {
+    return null;
+  }
+  const ordered = [...values].toSorted((left, right) => left - right);
+  const middle = Math.floor(ordered.length / 2);
+  if (ordered.length % 2 === 1) {
+    return ordered[middle] ?? null;
+  }
+  const lower = ordered[middle - 1];
+  const upper = ordered[middle];
+  return lower === undefined || upper === undefined
+    ? null
+    : (lower + upper) / 2;
+};
+
+const inferredWeeklyCapacity = (
+  samples: readonly WindowSample[],
+  shared: boolean
+): number | null => {
+  if (samples.length === 0 || samples.some((sample) => sample.limit === null)) {
+    return null;
+  }
+  if (shared) {
+    return samples.reduce((total, sample) => total + (sample.limit ?? 0), 0);
+  }
+  const perAccount = new Map<string, number>();
+  for (const sample of samples) {
+    perAccount.set(
+      sample.account,
+      (perAccount.get(sample.account) ?? 0) + (sample.limit ?? 0)
+    );
+  }
+  return median([...perAccount.values()]);
+};
+
+const providerFacts = (
+  provider: string,
+  terms: ProviderTerms | undefined,
+  samples: ReturnType<typeof collectWindowSamples>,
+  readings: readonly Reading[],
+  now: number
+): ProviderWindowFacts => {
+  const weekly = weeklyWindowSamples(provider, samples, readings);
+  const observed = observedWindowSamples(provider, samples);
+  const spend = observed.filter(
+    (sample) =>
+      sample.shared && sample.kind === "spend" && sample.unit === "micros"
+  );
+  if (spend.length > 0) {
+    // The same project appears on every key. Count its debits once and
+    // never turn a calendar cap into a weekly per-key allowance.
+    const uncertain = observed.some(
+      (sample) =>
+        sample.limit === null ||
+        sample.limit <= 0 ||
+        sample.periodMs === null ||
+        sample.resetAt === null ||
+        sample.kind === "quota"
+    );
+    return {
+      unit: "micros",
+      weeklyKeys: new Set(spend.map((sample) => sample.key)),
+      sharedWeekly: true,
+      weeklyCapacity: null,
+      unknownLimit: uncertain || spend.length !== 1,
+      ambiguous: uncertain || spend.length !== 1,
+    };
+  }
+  const units = [...new Set(weekly.map((sample) => sample.unit))];
+  let unit = terms?.unit ?? null;
+  if (unit === null && units.length === 1) {
+    unit = units[0] ?? null;
+  }
+  const chosen = weeklyWindowKeys(provider, samples, readings, unit);
+  const relevant = weekly.filter((sample) => chosen.has(sample.key));
+  const sharedWeekly =
+    terms?.sharedCapacity === true || relevant.some((sample) => sample.shared);
+  const latest = latestWindowSamples(provider, chosen, samples, readings, now);
+  const derivedCapacity = inferredWeeklyCapacity(latest, sharedWeekly);
+  const weeklyCapacity =
+    terms?.weeklyCapacityPerAccount === undefined
+      ? derivedCapacity
+      : terms.weeklyCapacityPerAccount;
+  const ambiguous =
+    relevant.some(
+      (sample) =>
+        sample.resetAt === null ||
+        sample.periodMs === null ||
+        sample.limit === null
+    ) ||
+    observed.some(
+      (sample) => sample.resetAt === null || sample.periodMs === null
+    );
+  return {
+    unit,
+    weeklyKeys: chosen,
+    sharedWeekly,
+    weeklyCapacity,
+    unknownLimit:
+      unit === null ||
+      units.length > 1 ||
+      observed.some(
+        (sample) => sample.kind === "quota" && sample.unit !== unit
+      ) ||
+      observed.some((sample) => sample.limit === null) ||
+      weeklyCapacity === null ||
+      !Number.isFinite(weeklyCapacity) ||
+      weeklyCapacity < 0,
+    ambiguous,
+  };
+};
+
+const expectedBuckets = (from: number, to: number): readonly number[] => {
+  const first = Math.floor(from / QUARTER_MS) * QUARTER_MS;
+  const buckets: number[] = [];
+  for (let bucket = first; bucket < to; bucket += QUARTER_MS) {
+    buckets.push(bucket);
+  }
+  return buckets;
+};
+
+const operationsForPeriod = (
+  operations: readonly OperationalBucket[],
+  from: number,
+  to: number
+) =>
+  operations.filter(
+    (operation) => operation.bucket >= from && operation.bucket < to
+  );
+
+const operationsComplete = (
+  operations: readonly OperationalBucket[],
+  from: number,
+  to: number
+): boolean => {
+  const observed = new Set(operations.map((operation) => operation.bucket));
+  return expectedBuckets(from, to).every((bucket) => observed.has(bucket));
+};
+
+const sampleFresh = (
+  reading: Reading,
+  provider: string,
+  referenceAt: number,
+  maxSampleGapMs: number
+): boolean => {
+  if (reading.at > referenceAt || referenceAt - reading.at >= maxSampleGapMs) {
+    return false;
+  }
+  const routes = reading.routes.filter((route) => route.provider === provider);
+  if (routes.length === 0 || !consistentScopes(routes)) {
+    return false;
+  }
+  return routes.every(
+    (route) =>
+      route.observedAt <= reading.at &&
+      route.observedAt <= referenceAt &&
+      reading.at - route.observedAt < maxSampleGapMs &&
+      referenceAt - route.observedAt < maxSampleGapMs &&
+      route.windows.every(
+        (window) =>
+          window.observedAt <= reading.at &&
+          window.observedAt <= referenceAt &&
+          reading.at - window.observedAt < maxSampleGapMs &&
+          referenceAt - window.observedAt < maxSampleGapMs
+      )
+  );
+};
+
+const routeCoverage = (
+  readings: readonly Reading[],
+  provider: string,
+  from: number,
+  to: number,
+  maxSampleGapMs: number
+): boolean => {
+  const samples = readings.filter(
+    (reading) =>
+      reading.at >= from &&
+      reading.at < to &&
+      reading.routes.some((route) => route.provider === provider)
+  );
+  if (samples.length < 2) {
+    return false;
+  }
+  const [first] = samples;
+  const last = samples.at(-1);
+  if (!first || !last) {
+    return false;
+  }
+  if (first.at - from > maxSampleGapMs || to - last.at > maxSampleGapMs) {
+    return false;
+  }
+  for (let index = 1; index < samples.length; index += 1) {
+    const previous = samples[index - 1];
+    const current = samples[index];
+    if (!previous || !current || current.at - previous.at > maxSampleGapMs) {
+      return false;
+    }
+  }
+  return samples.every((reading) =>
+    sampleFresh(reading, provider, reading.at, maxSampleGapMs)
+  );
+};
+
+const overlapFraction = (
+  delta: WindowDelta,
+  from: number,
+  to: number
+): number => {
+  const overlap = Math.max(
+    0,
+    Math.min(delta.to, to) - Math.max(delta.from, from)
+  );
+  return delta.to > delta.from ? overlap / (delta.to - delta.from) : 0;
+};
+
+const localHourKey = (epochMs: number, timezone: string): string => {
+  const parts = zonedParts(epochMs, timezone);
+  const hour = String(parts.hour).padStart(2, "0");
+  return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}T${hour}:00${parts.offset}`;
+};
+
+interface CycleUsage {
+  readonly window: string;
+  readonly cycleEnd: number;
+  readonly periodMs: number;
+  readonly demand: number;
+  readonly capacity: number;
+}
+
+const collectCycleUsage = (
+  range: EpochRange,
+  deltas: readonly WindowDelta[],
+  unit: string | null
+): ReadonlyMap<string, CycleUsage> => {
+  const usage = new Map<string, CycleUsage>();
+  for (const delta of deltas) {
+    if (
+      delta.unit !== unit ||
+      delta.cycleEnd === null ||
+      delta.periodMs === null ||
+      delta.limit === null
+    ) {
+      continue;
+    }
+    const fraction = overlapFraction(delta, range.from, range.to);
+    if (fraction <= 0) {
+      continue;
+    }
+    const key = `${delta.bucket}\u0000${delta.cycleEnd}`;
+    const previous = usage.get(key);
+    usage.set(key, {
+      window: delta.bucket,
+      cycleEnd: delta.cycleEnd,
+      periodMs: delta.periodMs,
+      demand: (previous?.demand ?? 0) + delta.used * fraction,
+      capacity: Math.min(previous?.capacity ?? delta.limit, delta.limit),
+    });
+  }
+  return usage;
+};
+
+const peaksFromCycles = (
+  cycles: ReadonlyMap<string, CycleUsage>,
+  enrollment: EnrollmentTimeline,
+  timezone: string
+): Map<string, ProjectionPeak> => {
+  const peaks = new Map<string, ProjectionPeak>();
+  for (const cycle of cycles.values()) {
+    const at = cycle.cycleEnd - cycle.periodMs;
+    const peak: ProjectionPeak = {
+      window: cycle.window,
+      interval: `reset:${localHourKey(at, timezone)}:${cycle.periodMs}`,
+      at,
+      enrolled: headcountAt(enrollment.intervals, at),
+      demand: cycle.demand,
+      capacityPerAccount: cycle.capacity,
+    };
+    const prior = peaks.get(cycle.window);
+    if (prior === undefined || peak.demand > prior.demand) {
+      peaks.set(cycle.window, peak);
+    }
+  }
+  return peaks;
+};
+
+const appendZeroUsagePeaks = (
+  provider: string,
+  range: EpochRange,
+  readings: readonly Reading[],
+  unit: string | null,
+  enrollment: EnrollmentTimeline,
+  timezone: string,
+  cycleUsage: ReadonlyMap<string, CycleUsage>,
+  peaks: Map<string, ProjectionPeak>
+): void => {
+  const latest = readings.findLast((reading) => reading.at < range.to);
+  if (!latest) {
+    return;
+  }
+  for (const route of latest.routes) {
+    if (route.provider !== provider) {
+      continue;
+    }
+    for (const window of route.windows) {
+      if (
+        routeWindowKind(route, window) !== "quota" ||
+        window.unit !== unit ||
+        window.limit === null ||
+        window.resetAt === null ||
+        window.periodMs === null
+      ) {
+        continue;
+      }
+      const key = `${window.bucket}\u0000${window.resetAt}`;
+      if (cycleUsage.has(key) || peaks.has(window.bucket)) {
+        continue;
+      }
+      const at = window.resetAt - window.periodMs;
+      peaks.set(window.bucket, {
+        window: window.bucket,
+        interval: `reset:${localHourKey(at, timezone)}:${window.periodMs}`,
+        at,
+        enrolled: headcountAt(enrollment.intervals, at),
+        demand: 0,
+        capacityPerAccount: window.limit,
+      });
+    }
+  }
+};
+
+const weeklyMetrics = (
+  provider: string,
+  range: EpochRange,
+  readings: readonly Reading[],
+  deltas: readonly WindowDelta[],
+  facts: ProviderWindowFacts,
+  enrollment: EnrollmentTimeline,
+  timezone: string
+): WeeklyMetrics => {
+  let weeklyBurn = 0;
+  for (const delta of deltas) {
+    if (facts.weeklyKeys.has(delta.key) && delta.unit === facts.unit) {
+      weeklyBurn += delta.used * overlapFraction(delta, range.from, range.to);
+    }
+  }
+  const cycleUsage = collectCycleUsage(range, deltas, facts.unit);
+  const peaks = peaksFromCycles(cycleUsage, enrollment, timezone);
+  appendZeroUsagePeaks(
+    provider,
+    range,
+    readings,
+    facts.unit,
+    enrollment,
+    timezone,
+    cycleUsage,
+    peaks
+  );
+  return { burn: weeklyBurn, peaks: [...peaks.values()] };
+};
+
+const currentInventory = (
+  readings: readonly Reading[],
+  provider: string,
+  now: number
+) => {
+  const accounts = latestRoutes(readings, provider, now);
+  return {
+    paid: accounts.length,
+    healthy: accounts.filter((account) => account.healthy).length,
+  };
+};
+
+const operationHasBlocked = (
+  operations: readonly OperationalBucket[],
+  provider: string
+): boolean =>
+  operations.some(
+    (operation) => operation.provider === provider && operation.blocked > 0
+  );
+
+/**
+ * Builds week-level projection inputs from private minute readings, enrollment intervals and
+ * sealed operational buckets. Time boundaries follow a supplied local calendar and zone.
+ */
+export const aggregateHistory = (
+  input: AggregateHistoryOptions
+): HistoryAggregate => {
+  const timezone = input.timezone ?? "UTC";
+  const weekStartsOn = input.weekStartsOn ?? 1;
+  const periodCount = input.periodCount ?? 6;
+  const maxSampleGapMs = input.maxSampleGapMs ?? DEFAULT_MAX_SAMPLE_GAP_MS;
+  const priceMaxAgeMs = input.priceMaxAgeMs ?? DEFAULT_PRICE_MAX_AGE_MS;
+  if (!Number.isSafeInteger(input.now)) {
+    throw new RangeError("now must be an epoch-millisecond integer");
+  }
+  if (!Number.isInteger(periodCount) || periodCount < 1 || periodCount > 104) {
+    throw new RangeError("periodCount must be between one and 104");
+  }
+  if (!Number.isSafeInteger(maxSampleGapMs) || maxSampleGapMs < MINUTE_MS) {
+    throw new RangeError("maxSampleGapMs must be at least one minute");
+  }
+  if (!Number.isSafeInteger(priceMaxAgeMs) || priceMaxAgeMs <= 0) {
+    throw new RangeError("priceMaxAgeMs must be a positive integer");
+  }
+
+  const readings = [...input.readings].toSorted(
+    (left, right) => left.at - right.at
+  );
+  const providers = [
+    ...new Set([
+      ...input.providers.map((provider) => provider.provider),
+      ...readings.flatMap((reading) =>
+        reading.routes.map((route) => route.provider)
+      ),
+    ]),
+  ].toSorted();
+  const termsByProvider = new Map(
+    input.providers.map((terms) => [terms.provider, terms])
+  );
+  const ranges = weekRanges(input.now, periodCount, timezone, weekStartsOn);
+  const deltas = collectDeltas(readings, providers, maxSampleGapMs);
+  const providerSamples = deltas.samples;
+  const factsByProvider = new Map(
+    providers.map((provider) => [
+      provider,
+      providerFacts(
+        provider,
+        termsByProvider.get(provider),
+        providerSamples,
+        readings,
+        input.now
+      ),
+    ])
+  );
+  const periodRows: HistoricalPeriod[] = ranges.completed.map((range) => {
+    const enrollment = enrollmentExposure(
+      input.enrollment,
+      range.from,
+      range.to,
+      timezone
+    );
+    const operationRows = operationsForPeriod(
+      input.operations,
+      range.from,
+      range.to
+    );
+    const opsComplete = operationsComplete(
+      input.operations,
+      range.from,
+      range.to
+    );
+    const providerRows: Record<string, ProviderPeriod> = {};
+    let allProvidersCovered = true;
+    for (const provider of providers) {
+      const providerReadings = readings.filter(
+        (reading) =>
+          reading.at >= range.from &&
+          reading.at < range.to &&
+          reading.routes.some((route) => route.provider === provider)
+      );
+      const covered = routeCoverage(
+        readings,
+        provider,
+        range.from,
+        range.to,
+        maxSampleGapMs
+      );
+      allProvidersCovered &&= covered;
+      const relevantOps = operationRows.filter(
+        (operation) =>
+          operation.provider === provider || operation.provider === ""
+      );
+      const facts = factsByProvider.get(provider);
+      if (facts === undefined) {
+        throw new Error(`No quota facts for provider ${provider}`);
+      }
+      const metrics = weeklyMetrics(
+        provider,
+        range,
+        readings,
+        deltas.deltasByProvider.get(provider) ?? [],
+        facts,
+        input.enrollment,
+        timezone
+      );
+      const ambiguityTimes =
+        deltas.ambiguousAt.get(provider) ?? new Set<number>();
+      const resetsAmbiguous =
+        facts.ambiguous ||
+        [...ambiguityTimes].some((at) => at >= range.from && at < range.to);
+      const complete =
+        range.to <= input.now && covered && enrollment.covered && opsComplete;
+      const inventory = currentInventory(
+        readings.filter((reading) => reading.at < range.to),
+        provider,
+        range.to - 1
+      );
+      providerRows[provider] = {
+        ...metrics,
+        from: range.from,
+        to: range.to,
+        complete,
+        enrolled: enrollment.enrolled ?? 0,
+        personWeeks:
+          enrollment.personDays === null ? 0 : enrollment.personDays / 7,
+        paid: inventory.paid,
+        healthy: inventory.healthy,
+        resetsAmbiguous,
+        unknownLimit: facts.unknownLimit,
+        blockedWorkUnquantified:
+          !opsComplete || operationHasBlocked(relevantOps, provider),
+        readings: providerReadings,
+        operations: relevantOps,
+      };
+    }
+    const complete =
+      range.to <= input.now &&
+      enrollment.covered &&
+      opsComplete &&
+      allProvidersCovered;
+    return {
+      ...range,
+      complete,
+      enrolled: enrollment.enrolled,
+      personDays: enrollment.personDays,
+      personWeeks:
+        enrollment.personDays === null ? null : enrollment.personDays / 7,
+      providers: providerRows,
+    };
+  });
+
+  const currentEnrollment = enrollmentExposure(
+    input.enrollment,
+    Math.max(input.enrollment.since, ranges.current.from),
+    input.now + 1,
+    timezone
+  );
+  const projectionProviders: ProjectionProvider[] = providers.map(
+    (provider) => {
+      const facts = factsByProvider.get(provider);
+      if (facts === undefined) {
+        throw new Error(`No quota facts for provider ${provider}`);
+      }
+      const terms = termsByProvider.get(provider);
+      const inventory = currentInventory(readings, provider, input.now);
+      const latest = readings.at(-1);
+      const stale =
+        latest === undefined ||
+        !sampleFresh(latest, provider, input.now, maxSampleGapMs);
+      const monthlyUsdPerAccount =
+        terms?.priceAsOf !== null &&
+        terms?.priceAsOf !== undefined &&
+        terms.priceAsOf <= input.now &&
+        input.now - terms.priceAsOf <= priceMaxAgeMs
+          ? terms.monthlyUsdPerAccount
+          : null;
+      const fixedMonthlyUsd =
+        terms?.priceAsOf !== null &&
+        terms?.priceAsOf !== undefined &&
+        terms.priceAsOf <= input.now &&
+        input.now - terms.priceAsOf <= priceMaxAgeMs
+          ? terms.fixedMonthlyUsd
+          : null;
+      const firstProviderSample = readings.find((reading) =>
+        reading.routes.some((route) => route.provider === provider)
+      )?.at;
+      const eligiblePeriods = periodRows.filter(
+        (period) =>
+          period.from >=
+          Math.max(input.enrollment.since, firstProviderSample ?? input.now)
+      );
+      const providerPeriods = eligiblePeriods.map((period) => {
+        const record = period.providers[provider];
+        return {
+          complete: record?.complete ?? false,
+          enrolled: record?.enrolled ?? 0,
+          personWeeks: record?.personWeeks ?? 0,
+          burn: record?.burn ?? 0,
+          peaks: record?.peaks ?? [],
+        } satisfies ProjectionWeek;
+      });
+      const resetsAmbiguous = eligiblePeriods.some(
+        (period) => period.providers[provider]?.resetsAmbiguous ?? false
+      );
+      const blockedWorkUnquantified = eligiblePeriods.some(
+        (period) => period.providers[provider]?.blockedWorkUnquantified ?? true
+      );
+      return {
+        provider,
+        paid: inventory.paid,
+        healthy: inventory.healthy,
+        monthlyUsdPerAccount,
+        fixedMonthlyUsd,
+        sharedCapacity: facts.sharedWeekly,
+        metered:
+          facts.sharedWeekly &&
+          facts.unit === "micros" &&
+          facts.weeklyCapacity === null,
+        weeklyCapacityPerAccount: facts.weeklyCapacity,
+        periods: providerPeriods,
+        stale,
+        resetsAmbiguous,
+        unknownLimit: facts.unknownLimit,
+        blockedWorkUnquantified,
+      };
+    }
+  );
+
+  return {
+    asOf: input.now,
+    timezone,
+    weekStartsOn,
+    currentEnrolled: currentEnrollment.covered
+      ? currentEnrollment.enrolled
+      : null,
+    currentWeek: ranges.current,
+    periods: periodRows,
+    providers: projectionProviders,
+    otherMonthlyUsd: input.otherMonthlyUsd ?? null,
+  };
+};
+
+/** Convert a weekly calendar exposure to person-weeks without rounding fractional enrollment. */
+export const personWeeks = (personDays: number): number => {
+  if (!Number.isFinite(personDays) || personDays < 0) {
+    throw new RangeError("personDays must be finite and non-negative");
+  }
+  return personDays / 7;
+};
+
+/** Stable local hour labels distinguish repeated clock hours during the autumn DST change. */
+export const localHour = (epochMs: number, timezone: string): string =>
+  localHourKey(epochMs, timezone);

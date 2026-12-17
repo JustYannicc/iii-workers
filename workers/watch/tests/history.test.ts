@@ -1,0 +1,381 @@
+import assert from "node:assert/strict";
+
+import { test } from "vitest";
+
+import {
+  addLocalDays,
+  aggregateHistory,
+  enrollmentExposure,
+  localHour,
+  localMidnight,
+  weekStart,
+} from "../src/history.ts";
+import type {
+  EnrollmentTimeline,
+  OperationalBucket,
+  ProviderTerms,
+} from "../src/history.ts";
+import type { Reading, RouteReading } from "../src/readings.ts";
+
+const MINUTE = 60_000;
+const WEEK = 7 * 24 * 60 * MINUTE;
+
+const historyRoute = (
+  at: number,
+  from: number,
+  resetAt: number
+): RouteReading => {
+  const elapsed = at - from;
+  const sessionPeriod = 5 * 60 * MINUTE;
+  const sessionElapsed = elapsed % sessionPeriod;
+  return {
+    provider: "synthetic-provider",
+    account: "opaque-account",
+    model: "synthetic-model",
+    connected: true,
+    healthy: true,
+    observedAt: at,
+    maxStreams: 3,
+    streams: 0,
+    billing: "quota",
+    windows: [
+      {
+        bucket: "weekly",
+        unit: "tokens",
+        kind: "quota",
+        limit: 20_000,
+        remaining: 20_000 - Math.floor(elapsed / MINUTE),
+        periodMs: WEEK,
+        resetAt,
+        observedAt: at,
+        reserved: 0,
+        shared: false,
+      },
+      {
+        bucket: "session",
+        unit: "tokens",
+        kind: "quota",
+        limit: 5000,
+        remaining: 5000 - Math.floor(sessionElapsed / MINUTE) * 10,
+        periodMs: sessionPeriod,
+        resetAt: at - sessionElapsed + sessionPeriod,
+        observedAt: at,
+        reserved: 0,
+        shared: false,
+      },
+    ],
+  };
+};
+
+const makeHistoryFixture = () => {
+  const now = Date.parse("2026-04-07T12:00:00.000Z");
+  const to = weekStart(now, "UTC", 1);
+  const from = to - WEEK;
+  const readings: Reading[] = [];
+  for (let at = from; at < to; at += MINUTE) {
+    readings.push({ at, routes: [historyRoute(at, from, to)] });
+  }
+  const operations: OperationalBucket[] = [];
+  for (let bucket = from; bucket < to; bucket += 15 * MINUTE) {
+    operations.push({
+      bucket,
+      provider: "",
+      requests: 0,
+      failures: 0,
+      blocked: 0,
+      throttles: 0,
+    });
+  }
+  const enrollment: EnrollmentTimeline = {
+    since: from,
+    intervals: [
+      { team: "alpha", from, to, enrolled: 2 },
+      { team: "alpha", from: to, to: null, enrolled: 3 },
+    ],
+  };
+  const provider: ProviderTerms = {
+    provider: "synthetic-provider",
+    monthlyUsdPerAccount: 25,
+    fixedMonthlyUsd: 0,
+    priceAsOf: now,
+    unit: "tokens",
+    weeklyCapacityPerAccount: 20_000,
+  };
+  const input = {
+    now,
+    readings,
+    enrollment,
+    operations,
+    providers: [provider],
+    periodCount: 1,
+  };
+  return { from, to, input, operations, provider, readings };
+};
+
+const withStaleHistoricalWindow = (
+  readings: readonly Reading[]
+): readonly Reading[] =>
+  readings.map((reading, index) => {
+    if (index !== 100) {
+      return reading;
+    }
+    const [route] = reading.routes;
+    if (!route) {
+      return reading;
+    }
+    return {
+      ...reading,
+      routes: [
+        {
+          ...route,
+          windows: route.windows.map((window) => ({
+            ...window,
+            observedAt: reading.at - 3 * MINUTE,
+          })),
+        },
+      ],
+    };
+  });
+
+test("local weeks follow calendar midnights through European daylight changes", () => {
+  const springSunday = localMidnight(2026, 3, 29, "Europe/Berlin");
+  const springMonday = localMidnight(2026, 3, 30, "Europe/Berlin");
+  assert.equal(
+    new Date(springSunday).toISOString(),
+    "2026-03-28T23:00:00.000Z"
+  );
+  assert.equal(springMonday - springSunday, 23 * 60 * MINUTE);
+
+  const springWeek = weekStart(
+    Date.parse("2026-03-26T12:00:00.000Z"),
+    "Europe/Berlin"
+  );
+  assert.equal(
+    addLocalDays(springWeek, 7, "Europe/Berlin") - springWeek,
+    167 * 60 * MINUTE
+  );
+
+  const autumnWeek = weekStart(
+    Date.parse("2026-10-22T12:00:00.000Z"),
+    "Europe/Berlin"
+  );
+  assert.equal(
+    addLocalDays(autumnWeek, 7, "Europe/Berlin") - autumnWeek,
+    169 * 60 * MINUTE
+  );
+  const firstTwoThirty = localHour(
+    Date.parse("2026-10-25T00:30:00.000Z"),
+    "Europe/Berlin"
+  );
+  const secondTwoThirty = localHour(
+    Date.parse("2026-10-25T01:30:00.000Z"),
+    "Europe/Berlin"
+  );
+  assert.match(firstTwoThirty, /T02:00\+02:00$/u);
+  assert.match(secondTwoThirty, /T02:00\+01:00$/u);
+  assert.notEqual(firstTwoThirty, secondTwoThirty);
+});
+
+test("enrollment exposure counts people by local day across DST and roster changes", () => {
+  const from = localMidnight(2026, 3, 23, "Europe/Berlin");
+  const change = localMidnight(2026, 3, 27, "Europe/Berlin");
+  const to = addLocalDays(from, 7, "Europe/Berlin");
+  const timeline: EnrollmentTimeline = {
+    since: from,
+    intervals: [
+      { team: "alpha", from, to: change, enrolled: 2 },
+      { team: "alpha", from: change, to, enrolled: 4 },
+    ],
+  };
+
+  const exposure = enrollmentExposure(timeline, from, to, "Europe/Berlin");
+  assert.equal(exposure.covered, true);
+  assert.equal(exposure.personDays, 20);
+  assert.equal(exposure.enrolled, 4);
+});
+
+test("history uses quota decreases, reset windows and sealed buckets", () => {
+  const { input, provider } = makeHistoryFixture();
+  const result = aggregateHistory(input);
+  const [period] = result.periods;
+  const providerPeriod = period?.providers[provider.provider];
+  assert.equal(result.currentEnrolled, 3);
+  assert.equal(period?.complete, true);
+  assert.equal(period?.personDays, 14);
+  assert.equal(period?.personWeeks, 2);
+  assert.equal(providerPeriod?.complete, true);
+  assert.equal(providerPeriod?.enrolled, 2);
+  assert.ok(providerPeriod !== undefined && providerPeriod.burn > 10_000);
+  assert.ok(providerPeriod?.peaks.some((peak) => peak.window === "session"));
+  assert.equal(providerPeriod?.blockedWorkUnquantified, false);
+  assert.equal(providerPeriod?.unknownLimit, false);
+  const [providerProjection] = result.providers;
+  const [projectionPeriod] = providerProjection?.periods ?? [];
+  assert.equal(providerProjection?.periods.length, 1);
+  assert.equal(projectionPeriod?.complete, true);
+  assert.equal(projectionPeriod?.personWeeks, 2);
+});
+
+test("leading periods before enrollment start are omitted", () => {
+  const { input, from } = makeHistoryFixture();
+  const lateRoster = aggregateHistory({
+    ...input,
+    enrollment: {
+      since: from + MINUTE,
+      intervals: [
+        { team: "alpha", from: from + MINUTE, to: null, enrolled: 3 },
+      ],
+    },
+  });
+  const [lateProvider] = lateRoster.providers;
+  assert.equal(lateProvider?.periods.length, 0);
+});
+
+test("missing seals keep a completed week in learning", () => {
+  const { input, operations, provider } = makeHistoryFixture();
+  const missingSeal = aggregateHistory({
+    ...input,
+    operations: operations.slice(1),
+  });
+  const [missingPeriod] = missingSeal.periods;
+  assert.equal(missingPeriod?.complete, false);
+  assert.equal(
+    missingPeriod?.providers[provider.provider]?.blockedWorkUnquantified,
+    true
+  );
+});
+
+test("a stale historical quota window invalidates the period", () => {
+  const { input, readings } = makeHistoryFixture();
+  const staleWindow = aggregateHistory({
+    ...input,
+    readings: withStaleHistoricalWindow(readings),
+  });
+  assert.equal(staleWindow.periods[0]?.complete, false);
+});
+
+test("future window observations and prices are withheld", () => {
+  const now = Date.parse("2026-04-07T12:00:00.000Z");
+  const route: RouteReading = {
+    provider: "synthetic-provider",
+    account: "opaque-account",
+    model: "synthetic-model",
+    connected: true,
+    healthy: true,
+    observedAt: now,
+    maxStreams: 2,
+    streams: 0,
+    billing: "quota",
+    windows: [
+      {
+        bucket: "weekly",
+        unit: "tokens",
+        kind: "quota",
+        limit: 1000,
+        remaining: 900,
+        periodMs: WEEK,
+        resetAt: now + WEEK,
+        observedAt: now + 1,
+        reserved: 0,
+        shared: false,
+      },
+    ],
+  };
+  const result = aggregateHistory({
+    now,
+    readings: [{ at: now, routes: [route] }],
+    enrollment: {
+      since: now,
+      intervals: [{ team: "alpha", from: now, to: null, enrolled: 1 }],
+    },
+    operations: [],
+    providers: [
+      {
+        provider: route.provider,
+        monthlyUsdPerAccount: 10,
+        fixedMonthlyUsd: 0,
+        priceAsOf: now + 1,
+        unit: "tokens",
+        weeklyCapacityPerAccount: 1000,
+      },
+    ],
+    periodCount: 1,
+  });
+  assert.equal(result.providers[0]?.stale, true);
+  assert.equal(result.providers[0]?.monthlyUsdPerAccount, null);
+  assert.equal(result.providers[0]?.fixedMonthlyUsd, null);
+});
+
+test("a retired slot disappears from current inventory on the next sample", () => {
+  const { input, readings } = makeHistoryFixture();
+  const result = aggregateHistory({
+    ...input,
+    readings: [...readings, { at: input.now, routes: [] }],
+  });
+  assert.equal(result.providers[0]?.paid, 0);
+  assert.equal(result.providers[0]?.stale, true);
+});
+
+test("a shared project contributes one spend series across keys, with no weekly quota", () => {
+  const { input, from, to } = makeHistoryFixture();
+  const readings = input.readings.map(({ at }) => ({
+    at,
+    routes: ["one", "two"].map((account): RouteReading => ({
+      ...historyRoute(at, from, to),
+      billing: "metered",
+      account,
+      windows: [
+        {
+          kind: "spend",
+          shared: true,
+          unit: "micros",
+          bucket: "project",
+          limit: 100_000,
+          remaining: 100_000 - (at - from) / MINUTE,
+          observedAt: at,
+          periodMs: 4 * WEEK,
+          resetAt: from + 4 * WEEK,
+          reserved: 0,
+          cadence: "fixed",
+        },
+      ],
+    })),
+  }));
+  const [row] = aggregateHistory({ ...input, readings }).providers;
+  assert.equal(row?.metered, true);
+  assert.equal(row?.sharedCapacity, true);
+  assert.equal(row?.weeklyCapacityPerAccount, null);
+  assert.equal(row?.periods[0]?.burn, 10_079);
+  assert.equal(row?.unknownLimit, false);
+});
+
+test("a replaced weekly bucket no longer supplies capacity", () => {
+  const { input, from, to } = makeHistoryFixture();
+  for (const shared of [true, false]) {
+    const readings = [from, from + MINUTE].map((at) => {
+      const route = historyRoute(at, from, to);
+      const [window] = route.windows;
+      assert.ok(window);
+      const current = at !== from;
+      const bucket = current ? "current" : "retired";
+      const limit = current ? 100 : 1000;
+      return {
+        at,
+        routes: [
+          {
+            ...route,
+            account: bucket,
+            windows: [{ ...window, bucket, shared, limit, remaining: limit }],
+          },
+        ],
+      };
+    });
+    const [row] = aggregateHistory({
+      ...input,
+      readings,
+      providers: [],
+    }).providers;
+    assert.equal(row?.paid, 1);
+    assert.equal(row?.weeklyCapacityPerAccount, 100);
+  }
+});
