@@ -9,10 +9,41 @@ import path from "node:path";
 import { text } from "node:stream/consumers";
 
 import { Schema } from "effect";
+import type { Generation } from "iii-effect-adapters/generation";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { JWTPayload } from "jose";
 
 import { secret } from "./keys.ts";
+import { challengeHeader, proofFor } from "./ready.ts";
+
+export { challengeHeader, proofFor } from "./ready.ts";
+
+export const respondReady = (
+  request: IncomingMessage,
+  response: ServerResponse,
+  expected: Generation
+) => {
+  const challenges = request.headersDistinct[challengeHeader];
+  const port = request.socket.localPort;
+  const proof =
+    request.method === "GET" &&
+    request.url === "/internal/ready" &&
+    port !== undefined &&
+    challenges?.length === 1 &&
+    request.headers.authorization === undefined &&
+    request.headers.cookie === undefined
+      ? proofFor(expected, port, challenges[0] ?? "")
+      : undefined;
+  response.writeHead(proof === undefined ? 503 : 200, {
+    "cache-control": "no-store",
+    "content-type": "application/json",
+  });
+  response.end(
+    JSON.stringify(
+      proof === undefined ? { ready: false } : { ready: true, proof }
+    )
+  );
+};
 
 interface Grant {
   userCode: string;

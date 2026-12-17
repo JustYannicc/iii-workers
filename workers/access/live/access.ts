@@ -21,6 +21,7 @@ import {
 import { freePort } from "../../../scripts/engine-process.ts";
 import {
   accessClient,
+  boundAccessClient,
   isAccessDenied,
   isAccessRateLimited,
   AccessVerificationError,
@@ -155,7 +156,8 @@ const request = async (
   assert.ok(Schema.is(Schema.Record(Schema.String, Schema.Json))(value));
   return { status: response.status, value };
 };
-const client = accessClient(apiPort);
+const health = accessClient(apiPort);
+const client = boundAccessClient(apiPort, token);
 const ready = async (deadline = Date.now() + 15_000): Promise<void> => {
   if (Date.now() >= deadline || child.exitCode !== null) {
     throw new Error("Access did not start");
@@ -185,11 +187,11 @@ const field = (value: Schema.JsonObject | undefined, key: string) => {
 };
 try {
   await ready();
-  assert.ok(await client.ready(token));
-  assert.equal(await client.ready({ ...token, owner: randomUUID() }), false);
-  assert.equal(await client.ready({ ...token, pool: randomUUID() }), false);
+  assert.ok(await client.ready());
+  assert.equal(await health.ready({ ...token, owner: randomUUID() }), false);
+  assert.equal(await health.ready({ ...token, pool: randomUUID() }), false);
   assert.equal(
-    await client.ready({ ...token, generation: token.generation + 1 }),
+    await health.ready({ ...token, generation: token.generation + 1 }),
     false
   );
   assert.equal(await accessClient(scimPort).ready(token), false);
@@ -238,7 +240,7 @@ try {
       Effect.gen(function* held() {
         yield* sql`SELECT singleton FROM access_directory FOR UPDATE`;
         const current = yield* Effect.promise(
-          async () => await client.ready(token)
+          async () => await health.ready(token)
         );
         assert.ok(current);
       })
@@ -299,7 +301,7 @@ try {
   assert.equal(revokedTools.status, 200);
   await assert.rejects(client.consumeTools(removed), isAccessDenied);
   await stop();
-  assert.equal(await client.ready(token), false);
+  assert.equal(await health.ready(token), false);
   await assert.rejects(client.verify(key), {
     name: "AccessVerificationError",
     reason: "unavailable",
@@ -307,7 +309,7 @@ try {
   child = launch();
   capture();
   await ready();
-  assert.ok(await client.ready(token));
+  assert.ok(await health.ready(token));
   await assert.rejects(client.consumeTools(batch), isAccessDenied);
   const verified = await client.verify(key);
   assert.equal(verified.caller, principal.caller);
@@ -383,13 +385,13 @@ try {
       failure instanceof AccessVerificationError &&
       failure.reason === "unavailable"
   );
-  assert.equal(await client.ready(token), false);
+  assert.equal(await health.ready(token), false);
   const nextToken = await Effect.runPromise(
     acquire(pool, owner, 180_000).pipe(Effect.provide(pg))
   );
   assert.ok(nextToken.generation > token.generation);
-  assert.equal(await client.ready(token), false);
-  assert.equal(await client.ready(nextToken), false);
+  assert.equal(await health.ready(token), false);
+  assert.equal(await health.ready(nextToken), false);
   const lost = await request("/access/v1/device/start", {});
   assert.equal(lost.status, 503);
   assert.match(call(), /"ready":\s*false/u);
@@ -397,8 +399,8 @@ try {
   child = launch();
   capture();
   await ready();
-  assert.equal(await client.ready(token), false);
-  assert.ok(await client.ready(nextToken));
+  assert.equal(await health.ready(token), false);
+  assert.ok(await health.ready(nextToken));
   await Effect.runPromise(release(nextToken).pipe(Effect.provide(pg)));
   console.log(
     "Private login, concurrent limits, restart, revocation, enrollment, audit and lease loss passed."

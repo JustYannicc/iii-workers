@@ -5,7 +5,7 @@ import { Effect, Schema } from "effect";
 import { check } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 
-import { accessClient, isAccessDenied } from "../src/client.ts";
+import { boundAccessClient, isAccessDenied } from "../src/client.ts";
 import { DeniedError } from "../src/error.ts";
 import { consumeTools } from "../src/keys.ts";
 import { listeners } from "../src/server.ts";
@@ -44,8 +44,8 @@ export const toolsClaims = (
     const { api } = yield* listeners(token, settings, 0, 0);
     const address = api.address();
     assert.ok(address !== null && !Schema.is(Schema.String)(address));
-    const first = accessClient(port);
-    const second = accessClient(address.port);
+    const first = boundAccessClient(port, token);
+    const second = boundAccessClient(address.port, token);
     const prior = yield* Effect.promise(
       async () => await first.verifyTools(key)
     );
