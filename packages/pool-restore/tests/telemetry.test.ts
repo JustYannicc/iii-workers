@@ -123,6 +123,37 @@ test("a complete isolated snapshot matches only the pinned cutoff", () => {
   );
 });
 
+test("signed retention must match the independently configured interval days", () => {
+  // Both durations cover all the same quarters. Only the signed policy differs.
+  const source = {
+    ...telemetry,
+    deliveries: [{ ...entry, state: "recorded" as const }],
+  };
+  for (const intervalDays of [181, 182]) {
+    const message = telemetryMessage(
+      cutoff,
+      { ...coverage, intervalDays },
+      source
+    );
+    const evidence = {
+      message,
+      signature: sign(null, Buffer.from(message), issuer.privateKey).toString(
+        "hex"
+      ),
+    };
+    for (const requiredDays of [181, 182]) {
+      const required = { ...coverage, intervalDays: requiredDays };
+      assert.deepEqual(
+        verifyTelemetry(trust, evidence, required, restored),
+        intervalDays === requiredDays
+          ? { status: "evidence_matches" }
+          : { status: "hold", reasons: ["untrusted_cutoff"] },
+        `signed ${intervalDays} days, required ${requiredDays} days`
+      );
+    }
+  }
+});
+
 test("malformed, duplicate, unordered and incomplete evidence holds even when signed", () => {
   for (const data of [
     { ...telemetry, deliveries: [entry, entry] },
