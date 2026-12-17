@@ -21,6 +21,7 @@ import {
   snapshot,
 } from "./reservations.ts";
 import { digest, guarded, makeStore } from "./store.ts";
+import type { State } from "./store.ts";
 import { RoutingError, refusal } from "./types.ts";
 import type {
   Hook,
@@ -86,6 +87,15 @@ const authenticate = (verify: Effect.Effect<Principal, unknown>) =>
     })
   );
 
+const activeTicket = (state: State, ticket: Ticket) =>
+  state.active.find(
+    (hold) =>
+      hold.id === ticket.id &&
+      hold.account === ticket.account &&
+      hold.attempt === ticket.attempt &&
+      sameModel(hold, ticket)
+  );
+
 export const makeRouter = (options: RouterOptions) =>
   routerWithStore(options, makeStore(options));
 
@@ -95,6 +105,13 @@ export const routerWithStore = (
   options: RouterOptions,
   db: ReturnType<typeof makeStore>
 ) => {
+  const { grantExclusions, admissionCheck } = options;
+  const blockedSlots = Effect.gen(function* checkAdmission() {
+    if (admissionCheck) {
+      yield* admissionCheck;
+    }
+    return grantExclusions ? yield* grantExclusions : [];
+  });
   const inactive = new Set(options.inactiveAccounts);
   const queue = fairQueue(options.maxQueue, options.maxWaitMs);
   const inventory = guarded(options.inventory);
@@ -271,9 +288,7 @@ export const routerWithStore = (
             }
             // Inventory was read before acquiring the pool lock. A grant may
             // have started since then, even on a pinned or retry account.
-            const blocked = options.grantExclusions
-              ? yield* options.grantExclusions
-              : [];
+            const blocked = yield* blockedSlots;
             const choices = eligible.filter(
               (r) =>
                 r.account !== previous?.account &&
@@ -323,12 +338,9 @@ export const routerWithStore = (
   ) =>
     db.update<undefined>((state, now) =>
       Effect.gen(function* settleTurn() {
-        const hold = state.active.find((h) => h.id === ticket.id);
+        const hold = activeTicket(state, ticket);
         if (
           !hold ||
-          hold.account !== ticket.account ||
-          hold.attempt !== ticket.attempt ||
-          !sameModel(hold, ticket) ||
           (retryAs &&
             (hold.estimates.some((w) => w.metered) ||
               hold.caller !== digest(options, "caller", retryAs.caller) ||
@@ -348,6 +360,25 @@ export const routerWithStore = (
 
   return {
     initialize: db.initialize,
+    // Recheck after any readiness wait. The transaction ends before the send.
+    checkDispatch: (ticket: Ticket) =>
+      db.inspect((state) =>
+        Effect.gen(function* checkDispatch() {
+          if (!activeTicket(state, ticket)) {
+            return yield* refusal("conflict");
+          }
+          const blocked = yield* blockedSlots;
+          if (
+            blocked.some(
+              (slot) =>
+                slot.provider === ticket.provider &&
+                slot.account === ticket.account
+            )
+          ) {
+            return yield* refusal("capacity");
+          }
+        })
+      ),
     // Only the durable intent write belongs here. The provider call must run
     // after commit, when new admissions see the exclusion.
     withIdleAccount: <A>(
@@ -357,7 +388,7 @@ export const routerWithStore = (
       db.update<A>((state) =>
         Effect.gen(function* prepareGrant() {
           if (
-            !options.grantExclusions ||
+            !grantExclusions ||
             !slot.provider.trim() ||
             !slot.account.trim()
           ) {
