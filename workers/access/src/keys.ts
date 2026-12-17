@@ -127,7 +127,7 @@ const mint = (
     expiresAt,
   });
   tx.audit.push({ action: `issue.${kind}`, actor: owner, target: id });
-  return { key, expiresAt };
+  return { key, expiresAt, credential: id };
 };
 export const login = (tx: Transaction, subject: string, revision: number) => {
   const user = requireValue(
@@ -223,7 +223,8 @@ export const issue = (
   tx: Transaction,
   bearer: string,
   kind: Kind,
-  rotate: boolean
+  rotate: boolean,
+  includeCredential = false
 ) => {
   const { key, team } = authenticate(tx, bearer);
   if (key.kind !== "session" || (team === undefined && kind !== "tools")) {
@@ -239,7 +240,10 @@ export const issue = (
       target: key.id,
     });
   }
-  return mint(tx, key.owner, kind, key);
+  const issued = mint(tx, key.owner, kind, key);
+  return includeCredential
+    ? issued
+    : { key: issued.key, expiresAt: issued.expiresAt };
 };
 const revoke = (
   tx: Transaction,

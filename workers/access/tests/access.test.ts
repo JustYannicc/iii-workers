@@ -352,3 +352,35 @@ it("accepts only a fresh signed device grant for this issuer, client, nonce and 
     idp.close();
   }
 });
+
+it("returns a key reference only on request and revokes the matching key among peers", () => {
+  const tx = fixture();
+  const { session } = login(tx, "subject", 1);
+  const legacy = issue(tx, session, "short", false);
+  const first = issue(tx, session, "short", false, true);
+  const second = issue(tx, session, "short", false, true);
+  expect(Object.keys(legacy).toSorted()).toEqual(["expiresAt", "key"]);
+  const a = verify(tx, first.key, "verify");
+  const b = verify(tx, second.key, "verify");
+  expect(first).toMatchObject({
+    credential: a.credential,
+    expiresAt: second.expiresAt,
+  });
+  expect(second).toMatchObject({ credential: b.credential });
+  expect(a.credential).not.toBe(b.credential);
+  expect(manage(tx, session, a.credential)).toEqual({ revoked: true });
+  expect(() => verify(tx, first.key, "verify")).toThrow(DeniedError);
+  expect(verify(tx, second.key, "verify")).toEqual(b);
+  expect(() =>
+    manage(tx, session, verify(tx, session, "session").credential)
+  ).toThrow(DeniedError);
+  const rotated = issue(tx, session, "short", true, true);
+  expect(rotated).toMatchObject({
+    credential: verify(tx, rotated.key, "verify").credential,
+  });
+  expect(() => verify(tx, second.key, "verify")).toThrow(DeniedError);
+  expect(Object.keys(issue(tx, session, "short", true)).toSorted()).toEqual([
+    "expiresAt",
+    "key",
+  ]);
+});

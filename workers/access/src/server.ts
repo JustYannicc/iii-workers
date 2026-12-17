@@ -117,7 +117,13 @@ const authorized = (
       if (!Schema.is(KindSchema)(input.kind)) {
         throw new DeniedError(400, "invalid_request");
       }
-      return issue(tx, key, input.kind, path.endsWith("/rotate"));
+      return issue(
+        tx,
+        key,
+        input.kind,
+        path.endsWith("/rotate"),
+        input.includeCredential === true
+      );
     }
     case "/internal/verify": {
       return verify(tx, key, "verify");
