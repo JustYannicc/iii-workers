@@ -5,13 +5,18 @@ import { PgClient } from "@effect/sql-pg";
 import { Effect, Layer, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { EvlogLogger, implement, layer, runMain, serve } from "iii-effect";
-import { fenced, lookup } from "iii-effect-adapters/generation";
+import { fenced } from "iii-effect-adapters/generation";
 import { schedule } from "iii-effect-adapters/schedule";
 
 import manifest from "../package.json" with { type: "json" };
 import { status } from "./contracts.ts";
 import { restricted } from "./ingest.ts";
-import { fetchPrices, savePrices, sweep } from "./maintenance.ts";
+import {
+  pricesWhenDue,
+  savePrices,
+  startupGeneration,
+  sweep,
+} from "./maintenance.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -65,12 +70,13 @@ const configuration = () => {
     task,
     url: Redacted.make(address),
     days: Number(process.env.LEDGER_INTERVAL_DAYS ?? 181),
+    pricing: process.env.LEDGER_PRICING ?? "online",
   };
 };
 
 const scheduled = Layer.unwrap(
   Effect.gen(function* bindTask() {
-    const { pool, task, url, days } = yield* Effect.try(configuration);
+    const { pool, task, url, days, pricing } = yield* Effect.try(configuration);
     const database = PgClient.layer({
       url,
       maxConnections: 1,
@@ -80,14 +86,14 @@ const scheduled = Layer.unwrap(
         idle_in_transaction_session_timeout: "20000",
       },
     });
-    const token = yield* lookup(pool, task).pipe(
+    const token = yield* startupGeneration(pool, task).pipe(
       Effect.provide(database),
       restricted
     );
     const maintenance = Effect.gen(function* maintain() {
       const due = yield* fenced(token, sweep(days));
-      if (due) {
-        const prices = yield* fetchPrices;
+      const prices = yield* pricesWhenDue(due, pricing);
+      if (prices !== null) {
         yield* fenced(token, savePrices(prices));
       }
     }).pipe(

@@ -1,9 +1,27 @@
-import { Clock, Effect, Stream } from "effect";
+import { Clock, Effect, Schedule, Stream } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
+import { LeaseLost, lookup } from "iii-effect-adapters/generation";
 
-import { day, LedgerError, retentionTime } from "./ingest.ts";
+import { day, LedgerError, retentionTime, tables } from "./ingest.ts";
 import { snapshot } from "./prices.ts";
+
+// Compose may start this process before the gateway. Only the initial
+// read can wait. Once bound, a different generation cannot take its place.
+export const startupGeneration = (pool: string, task: string) =>
+  Effect.gen(function* bindOwner() {
+    const schema = yield* tables;
+    if (schema?.ready !== true || !schema.leases) {
+      return yield* new LeaseLost();
+    }
+    return yield* lookup(pool, task);
+  }).pipe(
+    Effect.retry({
+      schedule: Schedule.spaced("1 second"),
+      while: (failure) => failure._tag === "LeaseLost",
+    }),
+    Effect.timeout("2 minutes")
+  );
 
 const prune = (intervalDays: number) =>
   Effect.gen(function* removeExpired() {
@@ -64,6 +82,15 @@ export const fetchPrices = Effect.gen(function* retrievePublicPrices() {
   Effect.timeout("30 seconds"),
   Effect.mapError(unavailable)
 );
+
+export const pricesWhenDue = (due: boolean, pricing: string) => {
+  if (pricing === "offline" || !due) {
+    return Effect.succeed(null);
+  }
+  return pricing === "online"
+    ? fetchPrices
+    : Effect.fail(new LedgerError({ reason: "invalid" }));
+};
 
 export const savePrices = (prices: Effect.Success<typeof fetchPrices>) =>
   Effect.gen(function* storeVersion() {

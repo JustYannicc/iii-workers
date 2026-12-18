@@ -8,7 +8,7 @@ Measure pooled model usage without collecting conversation content or caller ide
 iii call compose::add worker=ledger
 ```
 
-Maintenance needs the stock cron worker, an isolated PostgreSQL database per pool and an active writer lease. Start it after the gateway acquires the lease. Provision the tables once with `initialize` from `ledger/ingest` using a schema owner. Once the tables and index exist, startup skips DDL. Grant the gateway insert and select on the usage tables and select on the rates. Grant the maintenance role select and delete on ledger tables, insert on rates and the permissions required to check the lease. Keep these roles and the database off public query surfaces. Use verified TLS for remote connections.
+Maintenance needs the stock cron worker, an isolated PostgreSQL database per pool and an active writer lease. At startup Ledger waits up to two minutes for its tables and a valid lease belonging to this task. It checks once a second without writing. Once bound, it never adopts a replacement generation. Provision the tables once with `initialize` from `ledger/ingest` using a schema owner. Once the tables and index exist, startup skips DDL. Grant the gateway insert and select on the usage tables and select on the rates. Grant the maintenance role select and delete on ledger tables, insert on rates and the permissions required to check the lease. Keep these roles and the database off public query surfaces. Use verified TLS for remote connections.
 
 ## Quickstart
 
@@ -26,6 +26,7 @@ No settings in the console. The operator supplies startup policy and private fil
 | Variable | Where | Effect |
 | --- | --- | --- |
 | `LEDGER_MAINTENANCE` | Worker | Set to `enabled` to run the retention and pricing job on startup and every quarter hour. |
+| `LEDGER_PRICING` | Worker | Set to `offline` to run retention without downloading prices, even with an empty catalog. Existing prices still apply and missing estimates remain unknown. Defaults to `online` when maintenance is enabled. |
 | `POOL_DATABASE_URL_FILE` | Worker | Owner-only file containing a PostgreSQL URL. Remote hosts require `sslmode=verify-full`. Other URL options are refused. |
 | `POOL_NAME`, `POOL_OWNER_FILE` | Worker | Lease scope and protected file containing this task's unique owner ID. |
 | `LEDGER_INTERVAL_DAYS` | Worker | Retain interval summaries for 30 to 366 elapsed days. The default of 181 covers two 90-day periods in UTC. A longer local day can leave the previous period incomplete. |

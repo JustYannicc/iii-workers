@@ -4,7 +4,7 @@ import { Effect, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { test } from "vitest";
 
-import { fetchPrices } from "../src/maintenance.ts";
+import { fetchPrices, pricesWhenDue } from "../src/maintenance.ts";
 
 const request = async (body: string, status: number) =>
   await fetchPrices.pipe(
@@ -37,4 +37,27 @@ test("price refresh sends no usage, credentials or trace and fails closed on bad
   assert.equal(accepted.success.hash.length, 64);
   assert.ok(Result.isFailure(await request("bad", 200)));
   assert.ok(Result.isFailure(await request(feed, 503)));
+});
+
+test("offline retention never contacts the catalog, including on an empty database", async () => {
+  let calls = 0;
+  const outcomes = await Effect.runPromise(
+    Effect.all([
+      Effect.result(pricesWhenDue(true, "offline")),
+      Effect.result(pricesWhenDue(false, "online")),
+      Effect.result(pricesWhenDue(true, "invalid")),
+    ]).pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.provideService(FetchHttpClient.Fetch, () => {
+        calls += 1;
+        throw new Error("Unexpected network request");
+      })
+    )
+  );
+  assert.equal(calls, 0);
+  assert.deepEqual(outcomes.slice(0, 2), [
+    Result.succeed(null),
+    Result.succeed(null),
+  ]);
+  assert.equal(outcomes[2]._tag, "Failure");
 });
