@@ -2,8 +2,6 @@
 // Every call goes through connect's own contracts (src/contracts.ts), typed failures included;
 // the pure modules (suites.ts, waiting.ts, sign-in-tab.ts) say what is shown and what a click does.
 import type { LiveAnnouncement } from "@iii-dev/console-ui";
-import { errorMessage } from "@iii-dev/console-ui/format";
-import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -42,6 +40,8 @@ import {
   webContinueFn,
   webSignInFn,
 } from "../../src/contracts.ts";
+import { causeWords, GENERIC, SaidHere, wordsFor } from "./failure-words.ts";
+import type { Failure } from "./failure-words.ts";
 import { openSignIn, openWebSignIn, webSignInOf } from "./sign-in-tab.ts";
 import type {
   Opener,
@@ -127,13 +127,21 @@ export const createMcpClient = action(mcpClientsCreate);
 /** Takes a client of the MCP door back. */
 export const revokeMcpClient = action(mcpClientsRevoke);
 
-/** Why a read failed, in words. */
-const failureText = <A, E>(
+/** Why a read failed, in connect's words or the page's own (failure-words.ts). */
+const failureText = <A, E extends Failure>(
   result: AsyncResult.AsyncResult<A, E>
 ): string | null =>
-  AsyncResult.isFailure(result)
-    ? errorMessage(Cause.squash(result.cause))
-    : null;
+  AsyncResult.isFailure(result) ? causeWords(result.cause) : null;
+
+/**
+ * A call's failure as the page may show it: connect's own words, the page's own, or the generic
+ * sentence, never the text it arrived with. A defect is said the same way; an interruption stays one.
+ */
+const inWords = <A, E extends Failure, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.mapError((failure) => new SaidHere({ message: wordsFor(failure) })),
+    Effect.catchDefect(() => Effect.fail(new SaidHere({ message: GENERIC })))
+  );
 
 /** What the page shows: both lists once read (the last good read while one fails), and why the last read failed. */
 export interface Shown {
@@ -256,11 +264,12 @@ const signInInPanel = (
     const api: WebSignIns = {
       signIn: async (given) =>
         await Effect.runPromiseWith(engine)(
-          call(webSignInFn, given, { timeout: SIGN_IN_TIMEOUT })
+          inWords(call(webSignInFn, given, { timeout: SIGN_IN_TIMEOUT }))
         ),
     };
     yield* Effect.tryPromise({
-      catch: errorMessage,
+      // connect's refusal comes in words already (inWords); anything else is the generic one.
+      catch: (error) => (error instanceof SaidHere ? error.message : GENERIC),
       try: async () => await openWebSignIn(input, api, panels),
     }).pipe(
       Effect.match({
@@ -338,11 +347,16 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
       const links: SignInLinks = {
         signIn: async (input) =>
           await Effect.runPromiseWith(engine)(
-            call(signIn, input, { timeout: SIGN_IN_TIMEOUT })
+            inWords(call(signIn, input, { timeout: SIGN_IN_TIMEOUT }))
           ),
       };
       yield* Effect.tryPromise({
-        catch: errorMessage,
+        // connect's refusal comes in words already (inWords); anything else is the flow's own
+        // sentence (sign-in-tab.ts) or the generic one.
+        catch: (error) =>
+          error instanceof SaidHere || error instanceof Error
+            ? error.message
+            : GENERIC,
         try: async () => {
           if (browser === undefined) {
             throw new Error(NO_TAB);
@@ -416,7 +430,7 @@ const WRITE_TIMEOUT = "20 seconds";
  * Runs one of the page's writes for a suite: its earlier problem cleared, why it failed kept for
  * the suite, and what it did said out loud. The page reads again when it lands (CHANGES).
  */
-const forSuite = <A, E, R>(
+const forSuite = <A, E extends Failure, R>(
   suite: SuiteRow,
   write: Effect.Effect<A, E, R>,
   done: string
@@ -432,7 +446,7 @@ const forSuite = <A, E, R>(
         onFailure: (failure) => {
           registry.set(problems, {
             ...registry.get(problems),
-            [suite.id]: errorMessage(failure),
+            [suite.id]: wordsFor(failure),
           });
         },
         onSuccess: () => {
@@ -479,7 +493,9 @@ export const continueSignIn = consoleRuntime.fn<ContinueAt>()(
                 }).pipe(
                   Effect.andThen(
                     Effect.fail(
-                      `No sign-in of ${account} was waiting any more. Connect it again.`
+                      new SaidHere({
+                        message: `No sign-in of ${account} was waiting any more. Connect it again.`,
+                      })
                     )
                   )
                 )
@@ -546,7 +562,11 @@ export const saveApp = consoleRuntime.fn<AppGiven>()(
     }
     const value = takeOnce(secret);
     if (value === undefined) {
-      return forSuite(suite, Effect.fail(PASTE_AGAIN), "");
+      return forSuite(
+        suite,
+        Effect.fail(new SaidHere({ message: PASTE_AGAIN })),
+        ""
+      );
     }
     return forSuite(
       suite,
@@ -592,7 +612,11 @@ export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
     if (key !== undefined) {
       const value = takeOnce(key);
       if (value === undefined) {
-        return forSuite(suite, Effect.fail(PASTE_KEY_AGAIN), "");
+        return forSuite(
+          suite,
+          Effect.fail(new SaidHere({ message: PASTE_KEY_AGAIN })),
+          ""
+        );
       }
       input.key = value;
     }
@@ -634,13 +658,21 @@ export const giveInput = consoleRuntime.fn<InputGiven>()(
     if (fileBase64 !== undefined) {
       const bytes = takeOnce(fileBase64);
       if (bytes === undefined) {
-        return forSuite(suite, Effect.fail(`Choose ${label} again.`), "");
+        return forSuite(
+          suite,
+          Effect.fail(new SaidHere({ message: `Choose ${label} again.` })),
+          ""
+        );
       }
       value = { ...base, file_base64: bytes };
     } else if (secret !== undefined) {
       const reference = takeOnce(secret);
       if (reference === undefined) {
-        return forSuite(suite, Effect.fail(`Give ${label} again.`), "");
+        return forSuite(
+          suite,
+          Effect.fail(new SaidHere({ message: `Give ${label} again.` })),
+          ""
+        );
       }
       value = { ...base, secret: reference };
     }
@@ -794,7 +826,7 @@ const IMPORT_TIMEOUT = "60 seconds";
  * renewed or sent. Its result is the atom's value, for the form to show.
  */
 export const checkImportHere = consoleRuntime.fn<ImportGiven>()((given) =>
-  call(checkImport, importInput(given), READ)
+  inWords(call(checkImport, importInput(given), READ))
 );
 
 /**
@@ -805,12 +837,14 @@ export const importHere = consoleRuntime.fn<ImportGiven>()(
   (given) =>
     Effect.gen(function* imported() {
       const registry = yield* AtomRegistry;
-      const account = yield* call(
-        importAccount,
-        given.labels === undefined
-          ? importInput(given)
-          : { ...importInput(given), labels: given.labels },
-        { timeout: IMPORT_TIMEOUT }
+      const account = yield* inWords(
+        call(
+          importAccount,
+          given.labels === undefined
+            ? importInput(given)
+            : { ...importInput(given), labels: given.labels },
+          { timeout: IMPORT_TIMEOUT }
+        )
       );
       registry.set(
         announcement,
