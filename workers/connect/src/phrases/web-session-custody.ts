@@ -7,4 +7,8 @@ export const webSessionCustodyPhrases = {
   "web-session-custody.store-silent": "the secret store did not answer",
   "web-session-custody.not-a-keeper":
     "only the workers this engine names as keepers keep web sessions",
+  "web-session-custody.removed-meanwhile":
+    "it was removed while it was being made. Try again.",
+  "web-session-custody.leftover-not-deleted":
+    "a session left under its name could not be deleted (the secret store did not answer). Try again.",
 } as const satisfies Phrases<"web-session-custody">;

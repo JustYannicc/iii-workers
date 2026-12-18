@@ -82,7 +82,7 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
     const suite = suiteOf(service);
     const kept = yield* storedAccount({ account, service: suite });
     if (Option.isSome(kept)) {
-      return { created: false, kept, why: "" };
+      return { created: false, kept, why: say("said.nothing") };
     }
     const members = webMembers(yield* services.list, site);
     const at = yield* now;
@@ -103,7 +103,7 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
       return {
         created: false,
         kept: yield* storedAccount({ account, service: suite }),
-        why: "it was removed while it was being made. Try again.",
+        why: say("web-session-custody.removed-meanwhile"),
       };
     }
     // A session left under the name (its account removed while the store was away) goes before
@@ -122,7 +122,7 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
         created: false,
         kept: Option.none<AccountRecord>(),
         // The store's own message is iii's secrets worker's text, so only the fact is said.
-        why: `a session left under ${account} could not be deleted (the secret store did not answer). Try again.`,
+        why: say("web-session-custody.leftover-not-deleted"),
       };
     }
     // A keeper told of the leftover meanwhile (a second request's sign-in) placed nothing.
@@ -131,7 +131,11 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
       ({ web_session_at: placed, ...current }) =>
         placed === undefined ? Option.none() : Option.some(current)
     );
-    return { created: true, kept: Option.some(record), why: "" };
+    return {
+      created: true,
+      kept: Option.some(record),
+      why: say("said.nothing"),
+    };
   }
 );
 

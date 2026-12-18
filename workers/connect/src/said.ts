@@ -50,6 +50,7 @@ import { testingPhrases } from "./phrases/testing.ts";
 import { tokenStorePhrases } from "./phrases/token-store.ts";
 import { webAccountsPhrases } from "./phrases/web-accounts.ts";
 import { webSessionCustodyPhrases } from "./phrases/web-session-custody.ts";
+import { webSignInPhrases } from "./phrases/web-sign-in.ts";
 import { NAME_PATTERN } from "./said-spec.ts";
 import type { Phrases, SaidArg, Saying } from "./said-spec.ts";
 
@@ -168,6 +169,7 @@ const PHRASES = {
   ...sitesPhrases,
   ...webAccountsPhrases,
   ...webSessionCustodyPhrases,
+  ...webSignInPhrases,
   ...tokenStorePhrases,
   ...testingPhrases,
 } as const;

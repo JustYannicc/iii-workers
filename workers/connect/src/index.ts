@@ -100,6 +100,11 @@ import {
   webAccountChangedLive,
 } from "./web-reconcile.ts";
 import { webSessionLive } from "./web-session-custody.ts";
+import {
+  webCanSignInLive,
+  webContinueLive,
+  webSignInLive,
+} from "./web-sign-in.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -202,6 +207,9 @@ const functions = serve(
   uiContentLive,
   webAccountChangedLive,
   webSessionLive,
+  webCanSignInLive,
+  webSignInLive,
+  webContinueLive,
   authGetTokenLive,
   mcpCallbackPageLive,
   pickPageLive,

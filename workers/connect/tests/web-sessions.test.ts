@@ -974,7 +974,7 @@ test("an account made again gets no old session, and a reader another worker add
   assert.ok(Exit.isSuccess(exit.value.planted));
   assert.deepEqual(exit.value.readers, ["web-sessions"]);
   assert.ok(Option.isNone(exit.value.away.kept));
-  assert.match(exit.value.away.why, /could not be deleted/u);
+  assert.match(exit.value.away.why.text, /could not be deleted/u);
   assert.deepEqual(
     exit.value.listed.accounts.map(({ account }) => account),
     ["home"]
