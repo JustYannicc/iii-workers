@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { Clock, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { recordAdminAudit } from "events/admin";
@@ -215,11 +217,22 @@ export const routerWithStore = (
     change: Change
   ) =>
     Effect.gen(function* changePolicy() {
-      const admin = yield* authenticate(verifyAdmin);
+      const admin = structuredClone(yield* authenticate(verifyAdmin));
       if (!verified(admin, yield* Clock.currentTimeMillis) || !admin.admin) {
         return yield* refusal("forbidden");
       }
       const routes = yield* inventory;
+      // Inventory may have waited through a revocation. Repeat the private
+      // lookup outside the transaction and keep the verified snapshot stable
+      // across the lock wait and any database-only serialization retries.
+      const fresh = yield* authenticate(verifyAdmin);
+      if (
+        !fresh.admin ||
+        !verified(fresh, yield* Clock.currentTimeMillis) ||
+        !isDeepStrictEqual(admin, fresh)
+      ) {
+        return yield* refusal("forbidden");
+      }
       return yield* db.update<number>((state, now) =>
         Effect.gen(function* recordChange() {
           const { provider, model, enabled, revision } = change;
