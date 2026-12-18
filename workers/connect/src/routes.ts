@@ -1,7 +1,7 @@
 // The pages, served through iii's http worker: the list, the start of a sign-in, the address the
 // service sends the browser back to, and the link of a key.
 import { Effect, Option, Result, Schema } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { call, EvlogLogger, implement, raise } from "iii-effect";
 
 import {
   accountsOf,
@@ -36,6 +36,7 @@ import {
   mcpCallbackPage,
   pickPage,
   SecretReference,
+  signInEnded,
   startPage,
   isAmazon,
   isCenter,
@@ -513,10 +514,25 @@ export const callbackPageLive = implement(
         .finish(query_params)
         .pipe(Effect.result);
       // A sign-in started in iii's browser ends here either way: its tab closes once this page shows.
-      yield* (yield* SignInTabs).release(query_params.state);
+      const ended = yield* (yield* SignInTabs).release(query_params.state);
       if (finished._tag === "Failure") {
         // The reason is written for the person and may name them; the log gets the kind only.
         log.set({ connect: { refused: finished.failure.kind } });
+        // The page waiting for a sign-in in iii's browser hears that it ended, and how, in a word.
+        if (Option.isSome(ended)) {
+          yield* raise(signInEnded, {
+            account: ended.value.account,
+            outcome:
+              finished.failure.kind === "declined" ? "declined" : "failed",
+            service: ended.value.suite,
+          }).pipe(
+            Effect.tapError(() =>
+              Effect.logWarning("the page was not told the sign-in ended")
+            ),
+            // Swallowed on purpose: the page's wait still ends at the sign-in's expiry.
+            Effect.ignore
+          );
+        }
         return pages.failedPage(base, 400, finished.failure.reason);
       }
       // The same address again (a reload): it already finished, and nothing is done twice.

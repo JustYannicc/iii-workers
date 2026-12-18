@@ -45,6 +45,7 @@ import { deviceSignInsLive } from "./device-sign-in.ts";
 import { discoveryLive } from "./discovered.ts";
 import {
   accountChangedLive,
+  signInEndedLive,
   checkAccountLive,
   checkAccountsLive,
   getAccountLive,
@@ -205,6 +206,7 @@ const functions = serve(
   keepClientSecretLive,
   setClientLive,
   accountChangedLive,
+  signInEndedLive,
   requestLive,
   requestSecretLive,
   homePageLive,

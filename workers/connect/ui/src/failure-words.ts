@@ -402,6 +402,15 @@ export const hereNoteWords = (
 ): string | undefined =>
   why !== undefined && NOTED.has(why) ? notHereWords(why) : undefined;
 
+/** A sign-in in iii's browser that ended without connecting, in the page's words for how. */
+export const signInEndedWords = (
+  name: string,
+  outcome: "declined" | "failed"
+) =>
+  outcome === "declined"
+    ? `The ${name} sign-in was declined. Nothing was changed.`
+    : `The ${name} sign-in did not finish. Nothing was changed.`;
+
 /** A sign-in in iii's browser that ran out before the person finished it (connect forgot it). */
 export const signInExpired = (name: string) =>
   `The ${name} sign-in expired before it was finished. Start it again.`;

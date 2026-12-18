@@ -2031,6 +2031,31 @@ export const signInHereFn = defineFunction({
   visibility: ["app"],
 });
 
+/**
+ * `connect::accounts::on-sign-in-ended`: a sign-in started in iii's browser that ended at its
+ * callback without connecting. It says which suite and account and how, in a word: never the
+ * service's reason, never anything the callback carried.
+ */
+export const SignInEnded = Schema.Struct({
+  account: AccountLabel,
+  outcome: Schema.Literals(["declined", "failed"]).annotate({
+    description:
+      "declined: the person said no at the service; failed: the service or connect did not complete it.",
+  }),
+  service: ServiceId.annotate({
+    description: "The suite the sign-in was for.",
+  }),
+});
+
+export const signInEnded = defineFunction({
+  description:
+    "Called by connect when a sign-in started in iii's browser ends at its callback without connecting: the person declined, or it did not complete. Its tab is closed. Only connect calls it; the Connections page observes it to stop waiting.",
+  id: "connect::accounts::on-sign-in-ended",
+  input: SignInEnded,
+  output: SignInEnded,
+  private: true,
+});
+
 export const accountChanged = defineFunction({
   description:
     "Called by connect when an account is connected, needs a person, or is removed. Observe it and filter on input.status to react, for example needs_sign_in. Only connect calls it.",
