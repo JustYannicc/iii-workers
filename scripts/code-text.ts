@@ -78,17 +78,19 @@ const templatesKept = (code: string): string => {
   return kept;
 };
 
+/** `source` without its comments, its strings as they are. */
+export const commentsOut = (source: string) =>
+  source
+    .replaceAll(/\/\*[\s\S]*?\*\//gu, "")
+    .replaceAll(/(?<![:"'`\w])\/\/[^\n]*/gu, "");
+
 /**
  * `source` without its comments and with every string emptied, so a comment or a string naming a
  * call is not the call; a template keeps the code of its `${…}`, so a call inside one is seen.
  * Comments go first, so an apostrophe in one opens no string.
  */
 export const codeOnly = (source: string) =>
-  templatesKept(
-    source
-      .replaceAll(/\/\*[\s\S]*?\*\//gu, "")
-      .replaceAll(/(?<![:"'`\w])\/\/[^\n]*/gu, "")
-  )
+  templatesKept(commentsOut(source))
     .replaceAll(/"(?:[^"\\\n]|\\.)*"/gu, '""')
     .replaceAll(/'(?:[^'\\\n]|\\.)*'/gu, "''");
 

@@ -10,6 +10,7 @@
 import { Effect, Layer, Option, Schema } from "effect";
 import { CurrentInvocation, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
+import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import { storeOrigin } from "./amazon-sites.ts";
 import {
@@ -26,7 +27,7 @@ import { namedInputs, whyNotPlaced } from "./inputs.ts";
 import { fillPath, hasSideBySide } from "./path-template.ts";
 import { knowService, nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
-import { wrongDoor } from "./secret-answers.ts";
+import { PAYLOADS_ON, wrongDoor } from "./secret-answers.ts";
 import type { ServiceRefused } from "./service-contract.ts";
 import { whyNot } from "./services.ts";
 import { originFor } from "./signed.ts";
@@ -248,9 +249,14 @@ export const withConnect = (
             : statusOf(at, reply.body, reply.status),
       };
     });
-  // Key material goes only to the service's own worker, refused before anything is recorded.
+  // Key material goes only to the service's own worker, refused before anything is recorded, and
+  // only while the test runs with payloads off, as the worker does (iii-effect/private): the kit
+  // holds the same, and a worker that asks some other way dies here as it would there.
   const ownersOnly = (input: typeof request.input.Type) =>
     Effect.gen(function* ownerAsks() {
+      if (!payloadsOffTraces()) {
+        return yield* Effect.die(new Error(PAYLOADS_ON));
+      }
       const caller = (yield* CurrentInvocation)?.caller?.worker;
       if (caller !== owner) {
         return yield* notOwner(input.service);

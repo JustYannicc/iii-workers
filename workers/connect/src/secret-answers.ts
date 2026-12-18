@@ -16,6 +16,14 @@ import { decoded, fillPath } from "./path-template.ts";
 import { nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
 
+/**
+ * Why a worker may not ask connect::request-secret: its own SDK copies every function's answer into
+ * the engine's traces while payloads are on. A fixed sentence, the defect the kit and
+ * connect/testing die with before anything is sent.
+ */
+export const PAYLOADS_ON =
+  'connect::request-secret refused before sending: this worker keeps function payloads in traces, which would copy the key material into them. Make import "iii-effect/private"; the first line of its src/index.ts.';
+
 /** A placeholder base for reading a path, never fetched. */
 // check-public: allow-next-line a placeholder base, never fetched
 const BASE = "http://path.invalid";
