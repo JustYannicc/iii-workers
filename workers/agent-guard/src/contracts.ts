@@ -50,6 +50,8 @@ export const status = defineFunction({
     readOnlyOnly: Schema.Array(Schema.String),
     /** MCP servers whose own read-only marks are believed for readOnlyOnly. */
     trustedMcpServers: Schema.Array(Schema.String),
+    /** Session reads the guard keeps to the chat they are called from (ownSessionReads), as it runs now. */
+    ownSessionReads: Schema.Array(Schema.String),
     mode: Mode,
     /** Whether the guard has read the engine's functions; until then mode default_deny denies all. */
     registry_loaded: Schema.Boolean,

@@ -266,7 +266,8 @@ export const statusLive = (
   implement(status, () =>
     Effect.gen(function* report() {
       const known = yield* knownNow(registry, classes);
-      const { readOnlyOnly, trustedMcpServers } = yield* settings.get;
+      const { ownSessionReads, readOnlyOnly, trustedMcpServers } =
+        yield* settings.get;
       const observers = yield* call(listObservers, {
         function_id: "harness::hook::on-pre-call",
       }).pipe(
@@ -285,6 +286,7 @@ export const statusLive = (
         observers,
         readOnlyOnly: [...readOnlyOnly],
         trustedMcpServers: [...trustedMcpServers],
+        ownSessionReads: [...ownSessionReads],
         registry_loaded: known.registry !== undefined,
         unclassified: unclassifiedCount(known),
       };

@@ -7,9 +7,9 @@ import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { store } from "../src/classes.ts";
-import { preCall } from "../src/contracts.ts";
+import { preCall, status } from "../src/contracts.ts";
 import type { Choice, Registry } from "../src/decide.ts";
-import { preCallLive } from "../src/guard.ts";
+import { preCallLive, statusLive } from "../src/guard.ts";
 import { OWN_SESSION_READS, scopeOf } from "../src/own-session.ts";
 import type { CallArguments, OwnSessionRead } from "../src/own-session.ts";
 import { settings } from "../src/settings.ts";
@@ -214,4 +214,35 @@ test("scopeOf: own only when the named session is the caller's; no caller is nev
     }),
     { file: "a-1", kind: "file", session: "s-1" }
   );
+});
+
+test("status reports the ownSessionReads the guard runs with, so verify compares what it enforces", async () => {
+  const registry = Ref.makeUnsafe<Registry | undefined>(undefined);
+  const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
+  const worker = serve(
+    statusLive(Ref.makeUnsafe(false), registry, classes)
+  ).pipe(
+    Layer.provide(
+      settings.of({
+        asks: [],
+        deny: [],
+        mode: "default_deny",
+        ownSessionReads: ["session::messages", "session::read-attachment"],
+        rateLimits: [],
+        readOnlyOnly: [],
+        reads: [],
+        reviewedWorkers: [],
+        trustedMcpServers: [],
+      })
+    ),
+    Layer.provide(store),
+    Layer.provideMerge(testLayer({ name: manifest.name }))
+  );
+  const answer = await Effect.runPromise(
+    call(status, {}).pipe(Effect.provide(worker))
+  );
+  assert.deepEqual(answer.ownSessionReads, [
+    "session::messages",
+    "session::read-attachment",
+  ]);
 });
