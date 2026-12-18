@@ -84,7 +84,10 @@ export const workersList = defineFunction({
 export const functionsList = defineFunction({
   description: "Lists the functions registered with the engine.",
   id: "engine::functions::list",
-  input: Schema.Struct({}),
+  input: Schema.Struct({
+    // Lists internal functions too, which the engine leaves out unless asked.
+    include_internal: Schema.optionalKey(Schema.Boolean),
+  }),
   output: Schema.Struct({
     functions: Schema.Array(
       Schema.Struct({
