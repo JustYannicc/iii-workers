@@ -3,25 +3,40 @@
 import type { AppInput } from "./app-needed.tsx";
 import type { InputValue, SecretField } from "./give.tsx";
 import type { KeyInput } from "./key-form.tsx";
-import type { Action, InputRow, SuiteRow } from "./suites.ts";
+import { sendKey } from "./one-send.ts";
+import type { AccountRow, Action, InputRow, SuiteRow } from "./suites.ts";
 
 export type Start = (suite: SuiteRow, action: Action) => void;
+
+/** What a key's send is keyed by in the page's guard: the service a new account is linked at. */
+export const keySend = (suite: SuiteRow): string =>
+  sendKey("key", suite.keyHere?.service ?? suite.id);
+
+/** What an OAuth app's send is keyed by: the suite it is for. */
+export const appSend = (suite: SuiteRow): string => sendKey("app", suite.id);
+
+/** What an account's input's send is keyed by: the service, the account and the input. */
+export const inputSend = (account: string, input: InputRow): string =>
+  sendKey("input", input.service, account, input.name);
 
 /** What the page does with what a suite still needs, given on the page. */
 export interface Give {
   readonly field: SecretField;
+  /** Whether a send keyed so (keySend, appSend, inputSend) is in flight on the page. */
+  readonly pending: (key: string) => boolean;
   /** Each send settles when connect has answered, so the form that sent it can wait for it. */
   readonly saveApp: (suite: SuiteRow, app: AppInput) => Promise<void>;
   readonly linkKey: (suite: SuiteRow, key: KeyInput) => Promise<void>;
+  /** For an account's row: connect's name for it is sent, its identity named. */
   readonly giveInput: (
     suite: SuiteRow,
-    account: string,
+    row: AccountRow,
     input: InputRow,
     value: InputValue
   ) => Promise<void>;
   readonly forgetInput: (
     suite: SuiteRow,
-    account: string,
+    row: AccountRow,
     input: InputRow
   ) => void;
 }

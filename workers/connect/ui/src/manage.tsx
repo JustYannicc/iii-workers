@@ -19,6 +19,7 @@ import { Ellipsis, ExternalLink } from "lucide-react";
 import { useId, useState } from "react";
 
 import type { checkImport } from "../../src/contracts.ts";
+import { renameStart } from "./look.ts";
 import type { ImportGiven } from "./state.ts";
 import { labelsOf, tidyName } from "./suites.ts";
 import type { AccountRow, SuiteRow } from "./suites.ts";
@@ -27,15 +28,16 @@ import type { AccountRow, SuiteRow } from "./suites.ts";
 export type ImportChecked = typeof checkImport.output.Type;
 
 /** What the page does with an account, and with an account brought in. */
+/** Each takes the account's row: connect's name for it is sent, its identity named. */
 export interface Manage {
-  readonly makeDefault: (suite: SuiteRow, account: string) => void;
-  readonly rename: (suite: SuiteRow, account: string, to: string) => void;
+  readonly makeDefault: (suite: SuiteRow, row: AccountRow) => void;
+  readonly rename: (suite: SuiteRow, row: AccountRow, to: string) => void;
   readonly label: (
     suite: SuiteRow,
-    account: string,
+    row: AccountRow,
     labels: readonly string[]
   ) => void;
-  readonly remove: (suite: SuiteRow, account: string) => void;
+  readonly remove: (suite: SuiteRow, row: AccountRow) => void;
   readonly checkImport: (given: ImportGiven) => Promise<ImportChecked>;
   readonly bringIn: (given: ImportGiven) => Promise<void>;
 }
@@ -46,7 +48,7 @@ const whyNotRename = (suite: SuiteRow, from: string, to: string) => {
     return "Give it a name, such as work or personal.";
   }
   if (to === from) {
-    return `It is called ${from} already.`;
+    return "It has that name already.";
   }
   return suite.accounts.some((row) => row.account === to)
     ? `${suite.name} has an account called ${to} already.`
@@ -190,7 +192,7 @@ export const AccountMenu = ({
           {!row.isDefault && (
             <DropdownMenuItem
               onClick={() => {
-                manage.makeDefault(suite, row.account);
+                manage.makeDefault(suite, row);
               }}
             >
               Make default
@@ -224,14 +226,14 @@ export const AccountMenu = ({
       <OneLine
         check={(typed) => whyNotRename(suite, row.account, tidyName(typed))}
         description="Workers that name this account have to use the new name. The sign-in stays as it is."
-        initial={row.account}
+        initial={renameStart(row).initial}
         label="New name"
         onOpenChange={closeOr("rename")}
         onSubmit={(typed) => {
-          manage.rename(suite, row.account, tidyName(typed));
+          manage.rename(suite, row, tidyName(typed));
         }}
         open={asking === "rename"}
-        placeholder="work"
+        placeholder={renameStart(row).placeholder}
         submit="Rename"
         title={`Rename ${named}`}
       />
@@ -242,7 +244,7 @@ export const AccountMenu = ({
         label="Labels, with commas between"
         onOpenChange={closeOr("labels")}
         onSubmit={(typed) => {
-          manage.label(suite, row.account, labelsOf(typed));
+          manage.label(suite, row, labelsOf(typed));
         }}
         open={asking === "labels"}
         placeholder="personal, work"
@@ -253,7 +255,7 @@ export const AccountMenu = ({
         confirmLabel="Remove"
         description={`Connect forgets the account and deletes its saved sign-in. ${suite.name} still lists the app as allowed until you remove it there. Connecting the account again brings it back.`}
         onConfirm={() => {
-          manage.remove(suite, row.account);
+          manage.remove(suite, row);
         }}
         onOpenChange={closeOr("remove")}
         open={asking === "remove"}

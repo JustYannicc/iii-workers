@@ -87,6 +87,7 @@ test("closing the app sheet blanks the secret, and reopening it at once shows an
         assert.fail("nothing is saved");
       },
       open,
+      pending: false,
       problem: null,
       suite: zendesk,
     })
@@ -119,7 +120,7 @@ test("a key sheet closes, and its key is blanked, when the page's pane is hidden
     vi.useRealTimers();
   });
   let paneShown = true;
-  const pane = { shown: () => paneShown };
+  const pane = { canTell: true, shown: () => paneShown };
   const changes: boolean[] = [];
   mount(() =>
     createElement(
@@ -133,6 +134,7 @@ test("a key sheet closes, and its key is blanked, when the page's pane is hidden
           changes.push(next);
         },
         open: true,
+        pending: false,
         problem: null,
         suite: suite("notes"),
       })

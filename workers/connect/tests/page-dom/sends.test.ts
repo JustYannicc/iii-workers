@@ -4,6 +4,7 @@
 // paste once; and a file is taken from its field, which is empty from the moment it is sent.
 import assert from "node:assert/strict";
 
+import * as Predicate from "effect/Predicate";
 import { act, createElement } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -16,6 +17,7 @@ import { InputForm } from "../../ui/src/give.tsx";
 import type { InputValue } from "../../ui/src/give.tsx";
 import { KeyForm } from "../../ui/src/key-form.tsx";
 import type { KeyInput } from "../../ui/src/key-form.tsx";
+import { PANE_CHECK_MS, PaneContext } from "../../ui/src/pane-visible.ts";
 import { KIT_CONTROLS } from "../../ui/src/sheets.tsx";
 import { suitesOf } from "../../ui/src/suites.ts";
 import type { InputRow, SuiteRow } from "../../ui/src/suites.ts";
@@ -75,7 +77,12 @@ const mount = (element: ReactNode) => {
       button.click();
     });
   };
-  return { button, click, container };
+  const unmount = () => {
+    act(() => {
+      root.render(null);
+    });
+  };
+  return { button, click, container, unmount };
 };
 
 const masked = (container: HTMLElement) => {
@@ -185,4 +192,192 @@ test("a file is taken from its field, which is empty from the moment it is sent"
   click();
   assert.equal(given.length, 1, "one read, one send");
   assert.ok(given[0]?.fileBase64 !== undefined, "the file's bytes went on");
+});
+
+/** Whether anything React keeps for the container's root, walked fiber by fiber, holds `needle`. */
+const fibersReach = (container: HTMLElement, needle: string) => {
+  const root = Object.entries(container).find(([key]) =>
+    key.startsWith("__reactContainer$")
+  );
+  assert.ok(root !== undefined, "the container carries its root fiber");
+  const left: unknown[] = [root[1]];
+  const seen = new Set<object>();
+  for (let value = left.pop(); left.length > 0 || value !== undefined;) {
+    if (Predicate.isString(value) && value.includes(needle)) {
+      return true;
+    }
+    if (
+      Predicate.isObjectKeyword(value) &&
+      !(value instanceof Node) &&
+      !seen.has(value)
+    ) {
+      seen.add(value);
+      for (const part of Object.values(value)) {
+        left.push(part);
+      }
+    }
+    value = left.pop();
+  }
+  return false;
+};
+
+const fileInput: InputRow = {
+  given: false,
+  kind: "file",
+  label: "the client certificate",
+  name: "certificate",
+  once: false,
+  service: "notes",
+  serviceName: "Notes",
+};
+
+/** A file whose bytes take as long as the test says. */
+class SlowFile extends File {
+  readonly arrived = Promise.withResolvers<ArrayBuffer>();
+
+  override async arrayBuffer(): Promise<ArrayBuffer> {
+    return await this.arrived.promise;
+  }
+}
+
+const choose = (picker: HTMLInputElement, file: File) => {
+  const chosen = new DataTransfer();
+  chosen.items.add(file);
+  picker.files = chosen.files;
+  act(() => {
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+};
+
+const picker = (container: HTMLElement) => {
+  const found = container.querySelector("input[type=file]");
+  assert.ok(found instanceof HTMLInputElement, "the form has a file field");
+  return found;
+};
+
+test("a key form drawn again while the page's send of that key is pending sends nothing", () => {
+  const linked: KeyInput[] = [];
+  const { button, click, container } = mount(
+    createElement(KeyForm, {
+      controls: KIT_CONTROLS,
+      onLink: async (given: KeyInput) => {
+        linked.push(given);
+        await unanswered();
+      },
+      pending: true,
+      suite: suite("notes"),
+    })
+  );
+  const key = masked(container);
+  act(() => {
+    type(key, MARKER);
+  });
+
+  click();
+
+  assert.deepEqual(linked, []);
+  assert.equal(button.disabled, true, "inert while the page's send is pending");
+});
+
+test("a file read that ends after the form went hands nothing on", async () => {
+  const given: InputValue[] = [];
+  const { click, container, unmount } = mount(
+    createElement(InputForm, {
+      account: "main",
+      field: undefined,
+      input: fileInput,
+      onGive: async (value: InputValue) => {
+        given.push(value);
+        await unanswered();
+      },
+    })
+  );
+  const slow = new SlowFile(["cert-bytes"], "cert.pem");
+  const field = picker(container);
+  choose(field, slow);
+
+  click();
+  assert.equal(
+    field.disabled,
+    true,
+    "no other file is picked while one is read"
+  );
+  unmount();
+  slow.arrived.resolve(new TextEncoder().encode("cert-bytes").buffer);
+  await act(async () => {
+    await slow.arrived.promise;
+  });
+
+  assert.deepEqual(
+    given,
+    [],
+    "the read ended after the form went: nothing is given"
+  );
+});
+
+test("a chosen file is let go when the page's pane is hidden", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  let paneShown = true;
+  const pane = { canTell: true, shown: () => paneShown };
+  const { container } = mount(
+    createElement(
+      PaneContext,
+      { value: pane },
+      createElement(InputForm, {
+        account: "main",
+        field: undefined,
+        input: fileInput,
+        onGive: async () => {
+          await unanswered();
+        },
+      })
+    )
+  );
+  const field = picker(container);
+  choose(field, new File(["cert-bytes"], "cert.pem"));
+  assert.equal(field.files?.length, 1, "the file is chosen");
+
+  paneShown = false;
+  act(() => {
+    vi.advanceTimersByTime(PANE_CHECK_MS);
+  });
+
+  assert.equal(field.value, "");
+  assert.equal(field.files?.length ?? 0, 0, "the field holds no file");
+});
+
+test("a reference typed where the console has no secrets field is taken from its field, never React's", () => {
+  const given: InputValue[] = [];
+  const { click, container } = mount(
+    createElement(InputForm, {
+      account: "main",
+      field: undefined,
+      input: { ...fileInput, kind: "text", label: "the token" },
+      onGive: async (value: InputValue) => {
+        given.push(value);
+        await unanswered();
+      },
+    })
+  );
+  const field = masked(container);
+
+  // The secret itself pasted where a reference goes: refused, blanked, never sent.
+  act(() => {
+    type(field, MARKER);
+  });
+  assert.equal(fibersReach(container, MARKER), false, "React holds the paste");
+  click();
+  assert.equal(field.value, "");
+  assert.deepEqual(given, []);
+  assert.equal(fibersReach(container, MARKER), false, "React holds the paste");
+
+  act(() => {
+    type(field, "secret://INPUT_NOTES_TOKEN");
+  });
+  click();
+  assert.equal(field.value, "");
+  assert.deepEqual(given, [{ secret: "secret://INPUT_NOTES_TOKEN" }]);
 });

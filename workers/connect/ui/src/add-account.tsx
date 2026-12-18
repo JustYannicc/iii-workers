@@ -9,6 +9,7 @@ import { Plus } from "lucide-react";
 import { useId, useState } from "react";
 
 import { NewTab } from "./account-row.tsx";
+import { keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { ImportAccount } from "./import-account.tsx";
 import type { Manage } from "./manage.tsx";
@@ -195,6 +196,7 @@ export const KeyAdder = ({
           setOpenAt(next ? suite.accounts.length : null);
         }}
         open={openAt !== null}
+        pending={give.pending(keySend(suite))}
         problem={problem}
         suite={suite}
       />

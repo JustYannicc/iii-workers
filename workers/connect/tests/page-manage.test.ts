@@ -66,28 +66,37 @@ test("an account's actions call connect's own functions with exactly what was as
   );
   const registry = console.registry();
   const suite = google();
-  registry.set(makeDefault, { account: "work", suite });
+  // What is sent is connect's name for the account; what is said is who the row shows it is.
+  const who = "ada.work@example.com";
+  registry.set(makeDefault, { account: "work", suite, who });
   await settled(registry, makeDefault);
   assert.equal(
     registry.get(announcement)?.text,
-    "work is Google's default now."
+    "ada.work@example.com is Google's default now."
   );
-  registry.set(renameHere, { account: "work", suite, to: "office" });
+  registry.set(renameHere, { account: "work", suite, to: "office", who });
   await settled(registry, renameHere);
-  assert.equal(registry.get(announcement)?.text, "work is called office now.");
+  assert.equal(
+    registry.get(announcement)?.text,
+    "ada.work@example.com is renamed."
+  );
   registry.set(labelHere, {
     account: "work",
     labels: ["work", "team"],
     suite,
+    who,
   });
   await settled(registry, labelHere);
   assert.equal(
     registry.get(announcement)?.text,
-    "work is labelled work, team."
+    "ada.work@example.com is labelled work, team."
   );
-  registry.set(removeHere, { account: "work", suite });
+  registry.set(removeHere, { account: "work", suite, who });
   await settled(registry, removeHere);
-  assert.equal(registry.get(announcement)?.text, "Google (work) is removed.");
+  assert.equal(
+    registry.get(announcement)?.text,
+    "Google (ada.work@example.com) is removed."
+  );
   assert.deepEqual(asked, [
     {
       functionId: "connect::accounts::set-default",
@@ -109,6 +118,16 @@ test("an account's actions call connect's own functions with exactly what was as
   assert.deepEqual(registry.get(problems), {});
 });
 
+test("an account with no identity is named by its suite, never by connect's name for it", async () => {
+  const { console } = connect(() => ({ account: "main", service: "google" }));
+  const registry = console.registry();
+  registry.set(makeDefault, { account: "main", suite: google(), who: " " });
+  await settled(registry, makeDefault);
+  const said = registry.get(announcement)?.text ?? "";
+  assert.equal(said, "the Google account is Google's default now.");
+  assert.ok(!said.includes("main"), "connect's own name is not said");
+});
+
 test("an action connect refuses keeps the page's sentence for it, never the failure's text", async () => {
   const refusal = new AccountNotFound({
     account: "gone",
@@ -126,7 +145,11 @@ test("an action connect refuses keeps the page's sentence for it, never the fail
     });
   });
   const registry = console.registry();
-  registry.set(removeHere, { account: "gone", suite: google() });
+  registry.set(removeHere, {
+    account: "gone",
+    suite: google(),
+    who: "gone@example.com",
+  });
   await settled(registry, removeHere);
   // AccountNotFound carries no phrase of connect's: the page says its own sentence for it.
   assert.deepEqual(registry.get(problems), {

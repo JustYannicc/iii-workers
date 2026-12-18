@@ -19,7 +19,13 @@ import { AppNeeded } from "./app-needed.tsx";
 import type { AppControls, AppInput } from "./app-needed.tsx";
 import { KeyForm } from "./key-form.tsx";
 import type { KeyInput } from "./key-form.tsx";
-import { PANE_CHECK_MS, PaneContext } from "./pane-visible.ts";
+import {
+  PANE_CHECK_MS,
+  PaneContext,
+  UNSEEN_PANE_IDLE_MS,
+} from "./pane-visible.ts";
+import type { Pane } from "./pane-visible.ts";
+import { IDLE_BLANK_MS } from "./secret-field.ts";
 import type { SuiteRow } from "./suites.ts";
 
 /** The kit's controls the forms are drawn with. */
@@ -87,6 +93,10 @@ export const FormFrame = ({
   );
 };
 
+/** How long a pasted secret may sit unsent: shorter where the page cannot tell its pane is shown. */
+const idleFor = (pane: Pane): number =>
+  pane.canTell ? IDLE_BLANK_MS : UNSEEN_PANE_IDLE_MS;
+
 /** What connect said of the suite's last try, under the form's fields. */
 const Said = ({ problem }: { problem: string | null }) =>
   problem === null ? null : <FieldError>{problem}</FieldError>;
@@ -98,26 +108,34 @@ export const AppSheet = ({
   onOpenChange,
   problem,
   onSave,
+  pending,
 }: {
   suite: SuiteRow;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   problem: string | null;
   onSave: (app: AppInput) => Promise<void>;
-}) => (
-  <FormFrame
-    onOpenChange={onOpenChange}
-    open={open}
-    title={`Set up the ${suite.name} app`}
-  >
-    <AppNeeded
-      controls={KIT_CONTROLS}
-      footer={<Said problem={problem} />}
-      onSave={onSave}
-      suite={suite}
-    />
-  </FormFrame>
-);
+  /** Whether the page has a save of this app in flight already. */
+  pending: boolean;
+}) => {
+  const pane = useContext(PaneContext);
+  return (
+    <FormFrame
+      onOpenChange={onOpenChange}
+      open={open}
+      title={`Set up the ${suite.name} app`}
+    >
+      <AppNeeded
+        controls={KIT_CONTROLS}
+        idleMs={idleFor(pane)}
+        footer={<Said problem={problem} />}
+        onSave={onSave}
+        pending={pending}
+        suite={suite}
+      />
+    </FormFrame>
+  );
+};
 
 /** A key's form in a sheet; the caller closes it once the account is connected. */
 export const KeySheet = ({
@@ -126,27 +144,35 @@ export const KeySheet = ({
   onOpenChange,
   problem,
   onLink,
+  pending,
 }: {
   suite: SuiteRow;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   problem: string | null;
   onLink: (key: KeyInput) => Promise<void>;
-}) => (
-  <FormFrame
-    onOpenChange={onOpenChange}
-    open={open}
-    title={`Connect ${suite.name}`}
-  >
-    <KeyForm
-      controls={KIT_CONTROLS}
-      footer={
-        problem === null ? null : (
-          <FieldError>{problem} Paste the key again.</FieldError>
-        )
-      }
-      onLink={onLink}
-      suite={suite}
-    />
-  </FormFrame>
-);
+  /** Whether the page has a send of this key in flight already. */
+  pending: boolean;
+}) => {
+  const pane = useContext(PaneContext);
+  return (
+    <FormFrame
+      onOpenChange={onOpenChange}
+      open={open}
+      title={`Connect ${suite.name}`}
+    >
+      <KeyForm
+        controls={KIT_CONTROLS}
+        idleMs={idleFor(pane)}
+        footer={
+          problem === null ? null : (
+            <FieldError>{problem} Paste the key again.</FieldError>
+          )
+        }
+        onLink={onLink}
+        pending={pending}
+        suite={suite}
+      />
+    </FormFrame>
+  );
+};

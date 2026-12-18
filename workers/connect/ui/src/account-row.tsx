@@ -9,6 +9,7 @@ import { Button } from "console-blocks/ui/button";
 import { ExternalLink } from "lucide-react";
 import { ServiceLogo } from "service-logos/react";
 
+import { inputSend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { InputForm } from "./give.tsx";
 import { QUIET, accountLook, accountTags, servicesOn } from "./look.ts";
@@ -51,7 +52,7 @@ const Inputs = ({
       tone: "danger",
     });
     if (sure) {
-      give.forgetInput(suite, row.account, input);
+      give.forgetInput(suite, row, input);
     }
   };
   return (
@@ -99,8 +100,9 @@ const Inputs = ({
               field={give.field}
               input={input}
               onGive={async (value) => {
-                await give.giveInput(suite, row.account, input, value);
+                await give.giveInput(suite, row, input, value);
               }}
+              pending={give.pending(inputSend(row.account, input))}
             />
           </li>
         ))}

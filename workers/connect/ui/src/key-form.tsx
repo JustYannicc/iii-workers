@@ -53,6 +53,7 @@ export const KeyForm = ({
   idleMs = IDLE_BLANK_MS,
   onLink,
   footer,
+  pending = false,
 }: {
   suite: SuiteRow;
   controls: AppControls;
@@ -61,6 +62,8 @@ export const KeyForm = ({
   onLink: (given: KeyInput) => Promise<void>;
   /** Drawn under the fields, such as what connect said of the last try. */
   footer?: ReactNode;
+  /** Whether the page has a send of this key in flight already. */
+  pending?: boolean;
 }) => {
   const [site, setSite] = useState("");
   const asked = suite.keyHere?.fields ?? [];
@@ -75,8 +78,9 @@ export const KeyForm = ({
   const { busy, inFlight, send } = useOneSend();
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    // A send in flight is answered first: nothing is read or sent again meanwhile.
-    if (inFlight()) {
+    // A send in flight, this form's or the page's, is answered first: nothing is read or sent
+    // again meanwhile.
+    if (inFlight() || pending) {
       return;
     }
     // Taken, as the app's secret is: the field is blank from here on, whatever happens next.
@@ -170,7 +174,7 @@ export const KeyForm = ({
         {footer}
       </div>
       <div className="mt-auto flex flex-col gap-2 p-4 sm:flex-row-reverse sm:justify-start">
-        <SendButton disabled={busy} type="submit">
+        <SendButton disabled={busy || pending} type="submit">
           Connect {suite.name}
         </SendButton>
       </div>

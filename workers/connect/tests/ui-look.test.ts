@@ -10,6 +10,7 @@ import {
   accountLook,
   accountTags,
   needsAttention,
+  renameStart,
   suiteLook,
   suitesUnder,
   workerName,
@@ -105,6 +106,18 @@ test("connect's name for an account shows only once the person chose it", () => 
   const google = suite("google");
   assert.equal(accountTags(google, { ...work, named: false }).name, undefined);
   assert.equal(accountTags(google, { ...work, named: true }).name, "work");
+});
+
+test("Rename starts empty, the identity as its hint, until the person chose a name", () => {
+  const main = googleAccount("main");
+  assert.deepEqual(renameStart({ ...main, named: false }), {
+    initial: "",
+    placeholder: main.who,
+  });
+  assert.deepEqual(renameStart({ ...main, named: true }), {
+    initial: "main",
+    placeholder: "work",
+  });
 });
 
 test("Default shows only beside another account", () => {

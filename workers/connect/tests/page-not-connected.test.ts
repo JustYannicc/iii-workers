@@ -146,6 +146,7 @@ const PASTED: readonly Pasted[] = [
         label: "the token",
         service: "notes",
         suite: suite("notes"),
+        who: "ada@example.com",
       });
       await settled(registry, giveInput);
     },
@@ -162,6 +163,7 @@ const PASTED: readonly Pasted[] = [
         secret,
         service: "notes",
         suite: suite("notes"),
+        who: "ada@example.com",
       });
       await settled(registry, giveInput);
     },
