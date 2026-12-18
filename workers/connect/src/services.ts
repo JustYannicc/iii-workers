@@ -42,6 +42,7 @@ import { bindClientSecret } from "./key-bindings-store.ts";
 import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
 import { Operator } from "./operator.ts";
+import { registering } from "./registering.ts";
 import { whyNotHeaderLists } from "./request-headers.ts";
 import { NAME_PATTERN } from "./said-spec.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
@@ -56,7 +57,11 @@ import {
 } from "./service-owners.ts";
 import { whyNotSigned } from "./signed.ts";
 import { atSite, isSite, sampleRegion, whyNotSite, placeOf } from "./sites.ts";
-import { replacedOwnMembers, signInOf } from "./suite-replaced.ts";
+import {
+  replaceableMembers,
+  replaceMembers,
+  signInOf,
+} from "./suite-replaced.ts";
 import { keyName, TokenStore } from "./token-store.ts";
 import { isWebSession } from "./web-accounts.ts";
 
@@ -534,10 +539,14 @@ const whyNotSignIn = (
 
 /** Why a service cannot join its suite as it is, if it cannot. */
 const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(
-  service: Service
+  service: Service,
+  /** Members this registration replaces, judged as already gone. */
+  replaced: ReadonlySet<string>
 ) {
   const suite = suiteOf(service);
-  const members = yield* membersOf(suite);
+  const members = (yield* membersOf(suite)).filter(
+    (member) => !replaced.has(member.id)
+  );
   const others = members.filter((member) => member.id !== service.id);
   // A suite is all web_session or none, its own earlier description included: web-sessions' list
   // would otherwise mark the other kind's accounts as needing a sign-in and stop their renewal.
@@ -556,6 +565,7 @@ const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(
   if (
     other !== undefined &&
     other.id !== service.id &&
+    !replaced.has(other.id) &&
     suiteOf(other) !== suite
   ) {
     return say("services.suite-is-service", { suite: suiteNameOf(service) });
@@ -634,21 +644,34 @@ export const registerServiceLive = implement(registerService, (service) =>
         return yield* serviceRejected(why);
       }
     }
-    // A worker registering a new shape of its own services over the old (or the old over the new,
-    // after a rollback) replaces the members of the suite it owns that sign in differently.
-    yield* replacedOwnMembers(service);
-    const suiteReason = yield* whyNotInSuite(service);
+    return yield* stored(service);
+  })
+);
+
+/**
+ * Judge a service against what is stored and store it, one registration at a time. A worker
+ * registering a new shape of its own services over the old (or the old over the new, after a
+ * rollback) replaces the members of the suite it owns that sign in differently: every refusal is
+ * decided with them judged as gone, and they are replaced only after the description is written.
+ */
+const stored = (service: Service) =>
+  Effect.gen(function* storedService() {
+    const replaced = yield* replaceableMembers(service);
+    const suiteReason = yield* whyNotInSuite(
+      service,
+      new Set(replaced.map(({ id }) => id))
+    );
     if (suiteReason !== undefined) {
       return yield* serviceRejected(suiteReason);
     }
     yield* claim(service.id, nameOf(service));
     yield* services.set(service.id, service);
+    yield* replaceMembers(service, replaced);
     return {
       service: service.id,
       sign_in_url: signInUrl(yield* publicUrl, service.id),
     };
-  })
-);
+  }).pipe(registering);
 
 /** A key saved on the page for a service and never connected: offered, or said to be unusable. */
 interface SavedShown {

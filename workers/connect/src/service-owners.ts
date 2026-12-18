@@ -28,6 +28,7 @@ import type { Service } from "./contracts.ts";
 import { takeBackService } from "./deliver.ts";
 import { serviceKept, serviceRejected } from "./failures.ts";
 import { collection } from "./records.ts";
+import { registering } from "./registering.ts";
 import { nameOf, say } from "./said.ts";
 import type { RegisteredName } from "./said.ts";
 
@@ -97,6 +98,10 @@ export const ownerOf = Effect.fn("connect.ownerOf")(function* ownerOf(
     ? (yield* owners.get(id)).pipe(Option.map((owner) => owner.worker))
     : Option.some(pinned);
 });
+
+/** The worker stored as an id's owner, a pin aside: none for an id only pinned, or owned by nobody. */
+export const recordedOwnerOf = (id: string) =>
+  owners.get(id).pipe(Effect.map(Option.map((owner) => owner.worker)));
 
 // What engine::workers::list says of a worker that runs: a connected one, or one of the
 // engine's own modules, which run in its process.
@@ -310,5 +315,5 @@ export const removeServiceLive = implement(removeService, ({ service }) =>
     );
     yield* services.remove(service);
     return { service };
-  })
+  }).pipe(registering)
 );

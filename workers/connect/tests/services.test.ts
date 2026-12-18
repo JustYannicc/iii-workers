@@ -12,6 +12,7 @@ import type { OAuthService } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { homePageLive, startPageLive } from "../src/routes.ts";
 import {
+  claim,
   namedFor,
   parsePinnedOwners,
   PinnedOwners,
@@ -606,8 +607,9 @@ test("a pin over a stored owner, once taken away, leaves the id to the worker na
 });
 
 test("of two workers taking a new id at once, one owns it and the other is refused", async () => {
-  // A busy engine: every call lets the other registration run first, and no owner is written
-  // until both registrations have reached the owners (read, or tried to write), or one has
+  // Registrations run one at a time, so two meet only in claim itself, which keeps its own
+  // compare-and-set. A busy engine: every call lets the other claim run first, and no owner is
+  // written until both claims have reached the owners (read, or tried to write), or one has
   // finished, so whatever claim does, neither waits forever.
   const OWNERS = "connect.service-owners";
   const seen: string[] = [];
@@ -634,9 +636,9 @@ test("of two workers taking a new id at once, one owns it and the other is refus
   const exit = await run(
     Effect.all(
       ["chat-a", "chat-b"].map((worker) =>
-        Effect.exit(
-          registerServiceLive.handler(chat).pipe(asWorker(worker))
-        ).pipe(Effect.ensuring(Deferred.succeed(oneDone, true)))
+        Effect.exit(claim(chat.id).pipe(asWorker(worker))).pipe(
+          Effect.ensuring(Deferred.succeed(oneDone, true))
+        )
       ),
       { concurrency: "unbounded" }
     )
