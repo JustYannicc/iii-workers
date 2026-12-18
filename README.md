@@ -41,7 +41,6 @@ Layers and tools beside iii's own workers.
 | [agent-guard](workers/agent-guard) | Keeps every agent session away from the functions on its list, through the agent harness's pre-call hook. |
 | [anki](workers/anki) | Anki flashcards kept by the engine, with decks, notes, cards, reviews, media, stats and sync with your own Anki sync server. |
 | [apple-health](workers/apple-health) | Imports an Apple Health export into the health worker and reads what it has no kind for from the export. |
-| [audiobook-feed](workers/audiobook-feed) | Your audiobooks as private podcast feeds, one per book and one for the whole library, served from the engine and kept up to date. |
 | [chat-history](workers/chat-history) | Searches and reads your past conversations with AI assistants, starting with ChatGPT. |
 | [chat-history-chatgpt](workers/chat-history-chatgpt) | Brings your ChatGPT conversations into chat-history from ChatGPT's data export. |
 | [connect](workers/connect) | Connects accounts of outside services by sign-in, keeps them renewed, and sends requests as them. |
@@ -102,6 +101,7 @@ One outside product each, reached as the accounts a person connected through `co
 | --- | --- |
 | [asvz](workers/asvz) | ASVZ, the university sports association, as functions - the timetable, a member's enrolments, enrolling and withdrawing at a person's pace, and events for followed lessons. |
 | [audible](workers/audible) | A person's Audible library, listening progress, catalogue, wishlist, membership and purchases, playable copies of their books in storage, and events for new books and wishlist sales. |
+| [audiobook-feed](workers/audiobook-feed) | Your audiobooks as private podcast feeds, one per book and one for the whole library, served from the engine and kept up to date. |
 | [aws](workers/aws) | AWS accounts through IAM Identity Center, with the account and role picker, production marks and AWS's managed MCP server, for a sign-in connected through Connect. |
 | [exa](workers/exa) | Exa's web search, answers with citations and page contents as functions, for any Exa key connected through connect. |
 | [firecrawl](workers/firecrawl) | Searches the web, maps and crawls whole sites, and pulls structured data out of pages, through Firecrawl, for any Firecrawl key connected through connect. |
