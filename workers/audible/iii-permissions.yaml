@@ -3,8 +3,7 @@
 # Reading changes nothing, so an agent may read the library, positions, orders, collections,
 # listening statistics, the catalogue, a title, the wishlist, the membership and the credit
 # balance without approval. audible::returns::preview reads a purchase off Audible's page and
-# clicks nothing. audible::book::download only puts a copy of a book the person owns into storage
-# and changes nothing at Audible, so it is allowed.
+# clicks nothing.
 #
 # audible::book::buy spends a credit or money and audible::book::return gives a book back for
 # one: both are left out, so they need approval, and the deployment puts both in approval-gate's
@@ -41,6 +40,7 @@ rules:
   - audible::account::get
   - audible::credits::get
   - audible::returns::preview
-  - audible::book::download
+  # audible::book::download is left out on purpose: an agent's copy of a book waits for the
+  # person's yes at the gate. Workers (audiobook-feed's sync) call it directly, not through the gate.
   - audible::book::buy::describe
   - audible::book::return::describe

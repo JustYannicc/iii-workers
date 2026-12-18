@@ -84,6 +84,9 @@ export const downloadBook = defineFunction({
     "Puts a playable copy of a book the person owns into iii's storage: Audible's download decrypted for their account, the same audio, with its chapters, as an M4B, and its cover. Takes minutes for a long book: it answers status working after wait_seconds, and the same call again joins the copy under way. A copy already in storage comes back at once, and a failed one is answered again for ten minutes (fresh: true tries at once). Fails with DownloadFailed: not_owned, not_licensed (Audible refused the download), no_device (connect cannot give the account's device registration), unreadable, unavailable (storage missing), too_large or failed.",
   error: Schema.Union([Failure, DownloadFailed]),
   id: "audible::book::download",
+  // A copy of the person's own book into their own storage: it costs nothing and reaches nobody.
+  // An agent's copy still waits for the person where the gate puts it in always_ask (README).
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account,
     asin: Asin,
