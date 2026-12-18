@@ -102,11 +102,16 @@ const browserAs = (seen: Browser): Layer.Layer<never, never, IIIWorker> => {
   ];
   const tabsOpen = new Set<string>();
   return serve(
-    implement(functionsList, () =>
+    // As the engine lists them: an internal function (can-start) only when asked for.
+    implement(functionsList, (input) =>
       Effect.succeed({
         functions:
           seen.running === true
-            ? offered.map((id) => ({ function_id: id, worker_name: "browser" }))
+            ? offered.flatMap((id) =>
+                id !== browserCanStart.id || input.include_internal === true
+                  ? [{ function_id: id, worker_name: "browser" }]
+                  : []
+              )
             : [],
       })
     ),

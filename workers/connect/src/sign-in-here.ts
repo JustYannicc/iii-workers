@@ -130,7 +130,8 @@ const whyNotHere = Effect.fnUntraced(function* whyNotHere(
     return Option.some<Why>("no_browser");
   }
   // A browser that cannot answer this has no sign-in tabs connect can close.
-  if (Option.isNone(yield* servedBy(browserCanStart.id))) {
+  // An internal function of the browser's, so the engine lists it only when asked.
+  if (Option.isNone(yield* servedBy(browserCanStart.id, true))) {
     return Option.some<Why>("unsupported");
   }
   const asked = yield* call(browserCanStart, {
