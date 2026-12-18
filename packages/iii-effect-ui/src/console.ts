@@ -9,7 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { IIIWorker, isRecord } from "iii-effect/client";
-import type { Handler } from "iii-effect/client";
+import type { Handler, Request } from "iii-effect/client";
 import { CallFailed, ObserveFailed } from "iii-effect/contract";
 
 /** A failure the console's client rejected with, as the CallFailed `call` expects. */
@@ -21,34 +21,57 @@ const callFailed = (functionId: string, error: unknown) =>
   });
 
 /**
+ * Waits for the console's answer to a call it was handed. Defined apart from `send`, so the
+ * closure that waits holds the answer and the function's id, and nothing of what was sent.
+ */
+const answerOf = (functionId: string, answer: Promise<unknown>) =>
+  Effect.tryPromise({
+    catch: (error) => callFailed(functionId, error),
+    try: async () => await answer,
+  });
+
+/**
+ * Hands a call to the console's client now, synchronously, and keeps nothing of its payload while
+ * the answer is outstanding: the client may hold a call for as long as its connection is down,
+ * long after the page that made it is gone, and a payload can carry a pasted key.
+ */
+const send = (
+  iii: ExtensionIii,
+  { functionId, namespace, payload, timeout }: Request
+): Effect.Effect<unknown, CallFailed> => {
+  if (!(payload === undefined || isRecord(payload))) {
+    return Effect.fail(
+      new CallFailed({
+        code: "invalid_input",
+        functionId,
+        message: `${functionId} takes an object; the console sends only objects`,
+      })
+    );
+  }
+  try {
+    return answerOf(
+      functionId,
+      iii.call(functionId, payload, {
+        ...(namespace === undefined ? {} : { namespace }),
+        ...(timeout === undefined
+          ? {}
+          : { timeoutMs: Duration.toMillis(timeout) }),
+      })
+    );
+  } catch (error) {
+    return Effect.fail(callFailed(functionId, error));
+  }
+};
+
+/**
  * The console tab's client as an IIIWorker. Functions a page registers are the tab's own
  * (`<id>::<browserId>`, gone with the tab), and an observer whose target is one of them is pointed
  * at that full id, so `register` and `observe` pair up as they do in a worker.
  */
 export const consoleWorker = (iii: ExtensionIii): Layer.Layer<IIIWorker> =>
   Layer.succeed(IIIWorker, {
-    invoke: (request) => {
-      const { functionId, namespace, payload, timeout } = request;
-      if (!(payload === undefined || isRecord(payload))) {
-        return Effect.fail(
-          new CallFailed({
-            code: "invalid_input",
-            functionId,
-            message: `${functionId} takes an object; the console sends only objects`,
-          })
-        );
-      }
-      return Effect.tryPromise({
-        catch: (error) => callFailed(functionId, error),
-        try: async () =>
-          await iii.call(functionId, payload, {
-            ...(namespace === undefined ? {} : { namespace }),
-            ...(timeout === undefined
-              ? {}
-              : { timeoutMs: Duration.toMillis(timeout) }),
-          }),
-      });
-    },
+    // Sent when the call runs, by `send` alone: nothing here closes over the request.
+    invoke: (request) => Effect.suspend(() => send(iii, request)),
     // A page offers no events of its own, and the console client does not say who observes.
     isObserved: () => false,
     name: `console-${iii.browserId}`,

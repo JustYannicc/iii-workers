@@ -22,30 +22,56 @@ export interface CallOptions {
   readonly dispatch?: "auto" | "remote";
 }
 
-/** Call a function by its contract: input encoded, result decoded, its typed failures kept. */
+/** A failed invoke as the call surfaces it, by the callee's contract. */
+const failureOf =
+  <I, O, E>(spec: FunctionSpec<I, O, E>) =>
+  (error: CallFailed) =>
+    callFailure(spec, error);
+
+/**
+ * Encodes `input` and builds the worker's invoke of it, which `call` runs at once. This frame ends
+ * there, so what waits for the answer holds nothing of the input or the payload.
+ */
+const handOver = <I, O, E>(
+  spec: FunctionSpec<I, O, E>,
+  input: I,
+  options: CallOptions
+) =>
+  Effect.gen(function* encodeAndHandOver() {
+    const worker = yield* IIIWorker;
+    const payload = yield* encodeInput(spec, input);
+    return worker.invoke({
+      dispatch: options.dispatch,
+      functionId: spec.id,
+      metadata: options.metadata,
+      namespace: options.namespace,
+      payload,
+      timeout:
+        options.timeout === undefined
+          ? undefined
+          : Duration.fromInputUnsafe(options.timeout),
+    });
+  });
+
+/**
+ * Call a function by its contract: input encoded, result decoded, its typed failures kept. While
+ * the answer is outstanding nothing of the call holds the input or the payload it sent (a client
+ * may hold a call while its connection is down, and a payload can carry a secret); only the
+ * Effect itself does, for as long as its caller keeps it.
+ */
 export const call = <I, O, E>(
   spec: FunctionSpec<I, O, E>,
   input: I,
   options: CallOptions = {}
 ): Effect.Effect<O, E | CallFailed, IIIWorker> =>
-  Effect.gen(function* callFunction() {
-    const worker = yield* IIIWorker;
-    const payload = yield* encodeInput(spec, input);
-    const result = yield* worker
-      .invoke({
-        dispatch: options.dispatch,
-        functionId: spec.id,
-        metadata: options.metadata,
-        namespace: options.namespace,
-        payload,
-        timeout:
-          options.timeout === undefined
-            ? undefined
-            : Duration.fromInputUnsafe(options.timeout),
-      })
-      .pipe(Effect.catch((error) => callFailure(spec, error)));
-    return yield* decodeOutput(spec, result);
-  }).pipe(Effect.withSpan(`call ${spec.id}`));
+  handOver(spec, input, options).pipe(
+    // The handler wraps the step that runs the invoke, not the invoke itself: a wrapper the fiber
+    // keeps while it waits would keep the invoke, and with it the request.
+    Effect.flatten,
+    Effect.catch(failureOf(spec)),
+    Effect.flatMap((result) => decodeOutput(spec, result)),
+    Effect.withSpan(`call ${spec.id}`)
+  );
 
 type FunctionRef = string | AnySpec;
 
