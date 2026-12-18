@@ -493,9 +493,10 @@ export const continueSignIn = consoleRuntime.fn<ContinueAt>()(
 );
 
 /**
- * A client secret as pasted into the page's masked field, handed over once: taking it leaves
- * nothing behind. An atom function keeps the last argument it was called with, so the value
- * travels in one of these, which the call empties, and never as a plain field of that argument.
+ * A secret as the page was given it (a client secret, a key, a file's bytes), handed over once:
+ * taking it leaves nothing behind. An atom function keeps the last argument it was called with, so
+ * the value travels in one of these, which the call empties, and never as a plain field of that
+ * argument.
  */
 export interface PastedOnce {
   value: string | undefined;
@@ -567,17 +568,19 @@ export const saveApp = consoleRuntime.fn<AppGiven>()(
   { concurrent: true }
 );
 
-/** A key service's key, given on the page: as a reference the console's secrets field made. */
+/** A key service's key, given on the page, pasted into a masked field. */
 export interface KeyGiven {
   readonly suite: SuiteRow;
   readonly service: string;
-  /** The key as pasted; left out, the one saved on the page before and never connected. */
-  readonly key?: string;
+  /** The key as pasted, in a holder the call empties; left out, the one saved on the page before and never connected. */
+  readonly key?: PastedOnce;
   /** For a service whose address is each account's own: where this one is. */
   readonly site?: string;
   /** The plain fields beside the key, by name. */
   readonly fields?: Readonly<Record<string, string>>;
 }
+
+const PASTE_KEY_AGAIN = "Paste the key again.";
 
 /**
  * Connects an account of a key service in one step (connect::accounts::link-new-key): connect keeps
@@ -587,7 +590,11 @@ export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
   ({ fields, key, service, site, suite }) => {
     const input: Mutable<typeof linkNewKey.input.Type> = { service };
     if (key !== undefined) {
-      input.key = key;
+      const value = takeOnce(key);
+      if (value === undefined) {
+        return forSuite(suite, Effect.fail(PASTE_KEY_AGAIN), "");
+      }
+      input.key = value;
     }
     if (site !== undefined) {
       input.site = site;
@@ -604,15 +611,19 @@ export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
   { concurrent: true }
 );
 
-/** One of an account's inputs, given on the page: a text by the reference the secrets field made, or a file's bytes. */
+/**
+ * One of an account's inputs, given on the page: a text by the reference the secrets field made,
+ * or a file's bytes. Either travels in a holder the call empties: the bytes are the secret itself,
+ * and the reference says where it is kept.
+ */
 export interface InputGiven {
   readonly suite: SuiteRow;
   readonly service: string;
   readonly account: string;
   readonly input: string;
   readonly label: string;
-  readonly secret?: string;
-  readonly fileBase64?: string;
+  readonly secret?: PastedOnce;
+  readonly fileBase64?: PastedOnce;
 }
 
 /** Keeps one input of an account, or replaces it (connect::inputs::set). */
@@ -621,9 +632,17 @@ export const giveInput = consoleRuntime.fn<InputGiven>()(
     const base = { account, input, service };
     let value: typeof setInput.input.Type = base;
     if (fileBase64 !== undefined) {
-      value = { ...base, file_base64: fileBase64 };
+      const bytes = takeOnce(fileBase64);
+      if (bytes === undefined) {
+        return forSuite(suite, Effect.fail(`Choose ${label} again.`), "");
+      }
+      value = { ...base, file_base64: bytes };
     } else if (secret !== undefined) {
-      value = { ...base, secret };
+      const reference = takeOnce(secret);
+      if (reference === undefined) {
+        return forSuite(suite, Effect.fail(`Give ${label} again.`), "");
+      }
+      value = { ...base, secret: reference };
     }
     return forSuite(
       suite,

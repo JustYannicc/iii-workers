@@ -55,10 +55,11 @@ import {
   startSignIn,
   waitState,
 } from "./state.ts";
+import type { InputGiven } from "./state.ts";
 import { SuiteView } from "./suite-view.tsx";
 import type { Give, Start } from "./suite-view.tsx";
 import { suitesOf } from "./suites.ts";
-import type { Snapshot, SuiteRow } from "./suites.ts";
+import type { Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import type { Waiting } from "./waiting.ts";
 
 /**
@@ -220,18 +221,31 @@ export const AccountsPage = ({
   const give = useMemo<Give>(
     () => ({
       field: secretField,
-      linkKey: (suite, key) => {
-        link({ ...key, service: suite.keyHere?.service ?? suite.id, suite });
+      // A pasted key, an input's reference or a file's bytes go in a holder the call empties, as
+      // an app's secret does, so the atom keeps nothing of them.
+      linkKey: (suite, { key, ...given }) => {
+        const service = suite.keyHere?.service ?? suite.id;
+        link(
+          key === undefined
+            ? { ...given, service, suite }
+            : { ...given, key: pastedOnce(key), service, suite }
+        );
       },
-      giveInput: (suite, account, input, value) => {
-        giveOne({
-          ...value,
+      giveInput: (suite, account, input, { fileBase64, secret }) => {
+        const given: Mutable<InputGiven> = {
           account,
           input: input.name,
           label: input.label,
           service: input.service,
           suite,
-        });
+        };
+        if (fileBase64 !== undefined) {
+          given.fileBase64 = pastedOnce(fileBase64);
+        }
+        if (secret !== undefined) {
+          given.secret = pastedOnce(secret);
+        }
+        giveOne(given);
       },
       forgetInput: (suite, account, input) => {
         forgetOne({
