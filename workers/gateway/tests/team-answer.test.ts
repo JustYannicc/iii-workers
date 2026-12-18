@@ -214,3 +214,96 @@ test("whole JSON answers extract usage without retaining or forwarding content",
   });
   assert.deepEqual(forwarded, []);
 });
+
+// A WebSocket client sees only the JSON each event carries, so a Responses
+// answer it is forwarded ends only on a Responses ending, as the door decides.
+const forwardedAnswer = (path = "/v1/responses") =>
+  observeAnswer(path, true, 0, () => {
+    // What is forwarded is covered above; these tests read the ending.
+  });
+
+test("a forwarded Responses answer ends only on a Responses ending its client can see", () => {
+  const usage = '"usage":{"input_tokens":2,"output_tokens":3}';
+  const endings = {
+    untypedCompleted: `event: response.completed\ndata: {"response":{${usage}}}\n\n`,
+    doneOnly: `data: {"type":"response.output_text.delta","delta":"one"}\n\ndata: {"type":"response.in_progress","response":{${usage}}}\n\ndata: [DONE]\n\n`,
+    messageStop: `data: {"type":"message_stop",${usage}}\n\n`,
+    finishReason: `data: {"choices":[{"finish_reason":"stop"}],${usage}}\n\n`,
+  };
+  for (const frame of Object.values(endings)) {
+    const forwarded = forwardedAnswer();
+    feedAt(forwarded, frame, 5);
+    const result = forwarded.done(8);
+    assert.equal(result.failed, true);
+    assert.equal(result.input, 2);
+    assert.equal(result.output, 3);
+    // Over HTTP the client reads the same SSE, so these still end its answer.
+    const plain = observeAnswer("/v1/responses", true, 0);
+    feedAt(plain, frame, 5);
+    assert.equal(plain.done(8).failed, false);
+  }
+});
+
+test("a forwarded Responses answer ends on each Responses ending however its type is spelled", () => {
+  const delta = 'data: {"type":"response.output_text.delta","delta":"one"}\n\n';
+  const completed = forwardedAnswer();
+  feedAt(completed, delta, 5);
+  feedAt(
+    completed,
+    'data: {"type":"response.\\u0063ompleted","response":{"usage":{"input_tokens":1,"output_tokens":1}}}\n\n',
+    9
+  );
+  assert.deepEqual(
+    [completed.done(20).failed, completed.done(20).generationMs],
+    [false, 4]
+  );
+  for (const ending of ["response.failed", "response.incomplete", "error"]) {
+    const failed = forwardedAnswer();
+    feedAt(failed, delta, 5);
+    feedAt(failed, `data: {"type":"${ending}"}\n\n`, 9);
+    // The ending was recognized when it arrived, and it is a failure.
+    const result = failed.done(20);
+    assert.equal(result.failed, true);
+    assert.equal(result.generationMs, 4);
+  }
+});
+
+test("a forwarded Responses answer still reads output and failures from SSE names", () => {
+  const completedAt9 =
+    'data: {"type":"response.completed","response":{"usage":{"input_tokens":1,"output_tokens":1}}}\n\n';
+  const named = forwardedAnswer();
+  feedAt(
+    named,
+    'event: response.output_text.delta\ndata: {"delta":"hello"}\n\n',
+    5
+  );
+  feedAt(named, completedAt9, 9);
+  const result = named.done(20);
+  assert.equal(result.failed, false);
+  assert.equal(result.firstTokenMs, 5);
+  assert.equal(result.generationMs, 4);
+
+  const failure = forwardedAnswer();
+  feedAt(failure, 'event: error\ndata: {"message":"busy"}\n\n', 5);
+  feedAt(failure, completedAt9, 9);
+  assert.equal(failure.done(20).failed, true);
+});
+
+test("forwarded answers on other routes keep their own endings", () => {
+  const messages = forwardedAnswer("/v1/messages");
+  feedAt(messages, 'event: message_stop\ndata: {"type":"message_stop"}\n\n', 5);
+  assert.equal(messages.done(8).failed, false);
+  for (const ending of [
+    'data: {"choices":[{"finish_reason":"stop"}]}\n\n',
+    'data: {"choices":[{"delta":{"content":"one"}}]}\n\ndata: [DONE]\n\n',
+  ]) {
+    for (const path of [
+      "/v1/chat/completions",
+      "/responses/v1/chat/completions",
+    ]) {
+      const chat = forwardedAnswer(path);
+      feedAt(chat, ending, 5);
+      assert.equal(chat.done(8).failed, false);
+    }
+  }
+});

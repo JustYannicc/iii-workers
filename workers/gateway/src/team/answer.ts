@@ -34,6 +34,16 @@ type JsonValue = Schema.Json;
 
 const isJsonObject = Schema.is(Schema.JsonObject);
 
+// The events that end a Responses turn for a client that reads only each
+// event's JSON. The WebSocket door holds exactly these until the turn settles.
+export const responsesEndings = [
+  "response.completed",
+  "response.failed",
+  "response.incomplete",
+  "error",
+] as const;
+const isResponsesEnding = Schema.is(Schema.Literals(responsesEndings));
+
 const objectAt = (
   value: JsonObject | JsonValue | undefined,
   key: string
@@ -211,9 +221,8 @@ export const observeAnswer = (
   startedMs: number,
   emit?: (json: string) => void
 ) => {
-  const anthropic = /(?:^|\/)messages(?:\/|$)/u.test(
-    path.split("?", 1)[0] ?? ""
-  );
+  const route = path.split("?", 1)[0] ?? "";
+  const anthropic = /(?:^|\/)messages(?:\/|$)/u.test(route);
   const usage: UsageValues = {};
   const decoder = new TextDecoder();
   let bodyBuffer = new Uint8Array(0);
@@ -234,6 +243,11 @@ export const observeAnswer = (
   let finished = false;
   let result: AnswerUsage | undefined;
 
+  // A forwarded Responses client sees only each event's JSON, never its SSE
+  // name or the [DONE] marker, so its answer ends only on a Responses ending.
+  // The SSE name still counts toward output and failure.
+  const forwardedResponses =
+    emit !== undefined && /(?:^|\/)responses$/u.test(route);
   const consume = (json: JsonObject, data: string, nowMs: number) => {
     const eventType = typeOf(json, eventName);
     readUsage(usage, json, anthropic);
@@ -243,7 +257,11 @@ export const observeAnswer = (
     if (isFailureEvent(json, eventType)) {
       failed = true;
     }
-    if (isTerminalEvent(json, eventType)) {
+    if (
+      forwardedResponses
+        ? isResponsesEnding(json.type)
+        : isTerminalEvent(json, eventType)
+    ) {
       terminal = true;
       terminalAt ??= nowMs;
     }
@@ -265,8 +283,10 @@ export const observeAnswer = (
     }
     const data = eventData.trim();
     if (data === "[DONE]") {
-      terminal = true;
-      terminalAt ??= nowMs;
+      if (!forwardedResponses) {
+        terminal = true;
+        terminalAt ??= nowMs;
+      }
     } else {
       try {
         consume(
