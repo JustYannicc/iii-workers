@@ -3,26 +3,33 @@
 // /auth/token; a device removed elsewhere asking the person once; removal at Amazon, this device
 // only; requests only to the listed stores; and the device facts for the service's own worker.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
 import { Effect, Exit, Option, Redacted } from "effect";
 import { createLogger } from "evlog";
-import { CurrentInvocation, EvlogLogger } from "iii-effect";
+import { CurrentInvocation, EvlogLogger, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { accountDeviceLive } from "../src/account-device.ts";
-import { storedAccount } from "../src/accounts.ts";
+import { storedAccount, updateAccount } from "../src/accounts.ts";
 import { AmazonSignIns } from "../src/amazon-sign-in.ts";
 import type { AmazonState } from "../src/amazon-sign-in.ts";
 import type { Service } from "../src/contracts.ts";
 import {
   checkAccountLive,
   getAccountLive,
+  labelAccountLive,
   listAccountsLive,
   removeAccountLive,
   requestLive,
 } from "../src/functions.ts";
-import { startPageLive } from "../src/routes.ts";
-import { registerServiceLive, whyNot as whyNotSaid } from "../src/services.ts";
+import { defineService } from "../src/kit.ts";
+import { homePageLive, startPageLive } from "../src/routes.ts";
+import {
+  listServicesLive,
+  registerServiceLive,
+  whyNot as whyNotSaid,
+} from "../src/services.ts";
 import { tokenName, TokenStore } from "../src/token-store.ts";
 import {
   ADP_TOKEN,
@@ -626,6 +633,70 @@ test("a site is refused for a service that does not sign in as an Amazon device"
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.match(failure(exit.value).message, /takes no site/u);
+});
+
+test("Amazon's customer id leaves connect only through the owner's device read: every other answer has its opaque id", async () => {
+  const { run, service, world } = await setUp();
+  const opaque = createHash("sha256")
+    .update(`connect/account-identity/v1\u0000${CUSTOMER_ID}`)
+    .digest("hex");
+  const exit = await run(
+    Effect.gen(function* answers() {
+      yield* signIn(service);
+      /** Everything an account leaves connect in: its functions, the kit, the page's data. */
+      const everyAnswer = Effect.gen(function* everyAnswer() {
+        return {
+          checked: yield* checkAccountLive.handler({ service: SERVICE }),
+          got: yield* getAccountLive.handler({ service: SERVICE }),
+          home: yield* homePageLive.handler({ headers: {}, query_params: {} }),
+          kit: yield* defineService(service)
+            .find()
+            .pipe(Effect.provide(serve(getAccountLive))),
+          labelled: yield* labelAccountLive.handler({
+            account: "us",
+            labels: ["books"],
+            service: SERVICE,
+          }),
+          listed: yield* listAccountsLive.handler({}),
+          services: yield* listServicesLive.handler({}),
+        };
+      });
+      const named = yield* everyAnswer;
+      // Amazon gave no name of its own: the name connect keeps is the customer id itself.
+      const record = yield* storedAccount({ account: "us", service: SERVICE });
+      if (Option.isSome(record)) {
+        yield* updateAccount(record.value, (current) => ({
+          ...current,
+          identity: { id: CUSTOMER_ID, name: CUSTOMER_ID },
+        }));
+      }
+      const unnamed = yield* everyAnswer;
+      const device = yield* accountDeviceLive
+        .handler({ service: SERVICE })
+        .pipe(as(OWNER));
+      const kept = yield* storedAccount({ account: "us", service: SERVICE });
+      return { device, kept, named, unnamed };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { device, kept, named, unnamed } = exit.value;
+  for (const answers of [named, unnamed]) {
+    const said = JSON.stringify([answers, world.events]);
+    assert.ok(!said.includes(CUSTOMER_ID), "the customer id left connect");
+    assert.equal(answers.got.identity.id, opaque);
+    assert.equal(answers.kit.identity.id, opaque);
+    assert.ok(
+      answers.listed.accounts.every((one) => one.identity.id === opaque)
+    );
+  }
+  // A name Amazon gave stays; with none, the name is the opaque id too.
+  assert.equal(named.got.identity.name, CUSTOMER_NAME);
+  assert.equal(unnamed.got.identity.name, opaque);
+  // What is stored is what Amazon said, for an older connect to read; the owner's device read
+  // still answers it.
+  assert.ok(Option.isSome(kept));
+  assert.equal(kept.value.identity.id, CUSTOMER_ID);
+  assert.equal(device.customer_id, CUSTOMER_ID);
 });
 
 test("connect::accounts::device answers the service's own worker the device facts, and refuses anyone else", async () => {
