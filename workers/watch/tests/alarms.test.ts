@@ -131,3 +131,18 @@ test("elapsed time can raise stale readings without replaying other warnings", (
     ]
   );
 });
+
+test("inventory and capacity alerts omit sample times and usage estimates", () => {
+  const signals = alerts({
+    status,
+    breaches: new Set(),
+    annualLimit: null,
+    failures: null,
+    missing: true,
+    projection: { asOf: null, enrolled: null, stages: [] },
+  });
+  assert.deepEqual(
+    signals.map((row) => row.details),
+    ["No recent provider inventory.", "Capacity needs attention."]
+  );
+});
