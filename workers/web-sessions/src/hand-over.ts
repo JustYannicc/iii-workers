@@ -31,7 +31,7 @@ import { openTab, sendToBridge } from "./gate.ts";
 import { NextStep } from "./hand-over-contracts.ts";
 import type { HandOverEvent, HandOverNext } from "./hand-over-contracts.ts";
 import { loginAllowed, vaultName } from "./logins.ts";
-import { callerName, Operator } from "./owners.ts";
+import { callerName, isHandOverOrigin, Operator } from "./owners.ts";
 import { pathMatches, plainPath } from "./rules.ts";
 import { settings } from "./settings.ts";
 import type { Site } from "./site-shape.ts";
@@ -45,6 +45,7 @@ interface ValidatedCookieField {
 }
 
 interface HandOverEventData {
+  errcode?: string;
   id: string;
   next?: HandOverNext;
   reason?: string;
@@ -61,6 +62,7 @@ interface SafeHandOverNext {
 interface HandOverRecord {
   readonly cancelled: Deferred.Deferred<true>;
   readonly caller: string;
+  errcode?: string;
   expiresAt: number;
   readonly id: string;
   readonly site: string;
@@ -105,23 +107,6 @@ interface Pattern {
   readonly origin: string;
   readonly path: string;
 }
-
-const exactOrigin = (value: string): URL | undefined => {
-  try {
-    const url = new URL(value);
-    return (url.protocol === "http:" || url.protocol === "https:") &&
-      url.origin === value &&
-      url.pathname === "/" &&
-      url.search === "" &&
-      url.hash === "" &&
-      url.username === "" &&
-      url.password === ""
-      ? url
-      : undefined;
-  } catch {
-    return undefined;
-  }
-};
 
 const siteUrl = (site: Site, value: string): URL | undefined => {
   try {
@@ -227,9 +212,8 @@ const refuse = (site: string, reason: string) =>
   Effect.fail(new NotAllowedError({ reason, site }));
 
 const safeOriginFor = (caller: string, origin: string, site: string) =>
-  exactOrigin(origin) === undefined
-    ? refuse(site, "to.origin must be an exact URL origin")
-    : Effect.gen(function* allowed() {
+  isHandOverOrigin(origin)
+    ? Effect.gen(function* allowed() {
         const operator = yield* Operator;
         if (!(operator.handOver[caller] ?? []).includes(origin)) {
           return yield* refuse(
@@ -237,7 +221,11 @@ const safeOriginFor = (caller: string, origin: string, site: string) =>
             `the operator has not listed this origin for ${caller} in WEB_SESSIONS_HAND_OVER`
           );
         }
-      });
+      })
+    : refuse(
+        site,
+        "to.origin must be an HTTPS origin or HTTP on a loopback host"
+      );
 
 const destinationUrl = (
   origin: string,
@@ -333,8 +321,8 @@ const scrub = (text: string, secrets: readonly string[]) => {
   return safe;
 };
 
-const clip = (text: string, secrets: readonly string[]) =>
-  scrub(text, secrets).slice(0, 200);
+const containsSecret = (text: string, secrets: readonly string[]) =>
+  secrets.some((secret) => secret !== "" && text.includes(secret));
 
 const ErrorAnswer = Schema.Struct({
   errcode: Schema.String,
@@ -343,6 +331,9 @@ const ErrorAnswer = Schema.Struct({
 
 const eventOf = (record: HandOverRecord): HandOverEvent => {
   const event: HandOverEventData = { id: record.id, state: record.state };
+  if (record.errcode !== undefined) {
+    event.errcode = record.errcode;
+  }
   if (record.next !== undefined) {
     event.next = record.next;
   }
@@ -358,6 +349,7 @@ const eventOf = (record: HandOverRecord): HandOverEvent => {
 const transition = (
   record: HandOverRecord,
   next: {
+    readonly errcode?: string;
     readonly next?: HandOverNext;
     readonly reason?: string;
     readonly state: Exclude<HandOverState, "waiting">;
@@ -375,6 +367,11 @@ const transition = (
         delete record.reason;
       } else {
         record.reason = next.reason;
+      }
+      if (next.errcode === undefined) {
+        delete record.errcode;
+      } else {
+        record.errcode = next.errcode;
       }
       if (next.status === undefined) {
         delete record.status;
@@ -643,16 +640,25 @@ const receiveBridgeAnswer = (
   Effect.gen(function* receive() {
     const bridgeError = Schema.decodeUnknownOption(ErrorAnswer)(answer.body);
     if (Option.isSome(bridgeError)) {
-      yield* transition(record, {
-        reason: `${clip(bridgeError.value.errcode, secrets)}: ${clip(bridgeError.value.error, secrets)}`,
+      const errcode =
+        /^[A-Z][A-Z0-9_]{0,63}$(?![\s\S])/u.test(bridgeError.value.errcode) &&
+        !containsSecret(bridgeError.value.errcode, secrets)
+          ? bridgeError.value.errcode
+          : undefined;
+      const refusal = {
+        reason: `the bridge refused the sign-in (HTTP ${answer.status})`,
         state: "refused",
         status: answer.status,
-      });
+      } as const;
+      yield* transition(
+        record,
+        errcode === undefined ? refusal : { ...refusal, errcode }
+      );
       return;
     }
     if (answer.status < 200 || answer.status >= 300) {
       yield* transition(record, {
-        reason: `the bridge answered HTTP ${answer.status}`,
+        reason: `the bridge refused the sign-in (HTTP ${answer.status})`,
         state: "refused",
         status: answer.status,
       });
@@ -675,14 +681,27 @@ const receiveBridgeAnswer = (
       });
       return;
     }
+    const nextValues = [
+      decoded.value.type,
+      decoded.value.step_id,
+      decoded.value.user_login_id,
+    ].filter((value): value is string => value !== undefined);
+    if (nextValues.some((value) => containsSecret(value, secrets))) {
+      yield* transition(record, {
+        reason: "the bridge's answer was not a step",
+        state: "refused",
+        status: answer.status,
+      });
+      return;
+    }
     const safeNext: SafeHandOverNext = {
-      type: clip(decoded.value.type, secrets),
+      type: decoded.value.type,
     };
     if (decoded.value.step_id !== undefined) {
-      safeNext.step_id = clip(decoded.value.step_id, secrets);
+      safeNext.step_id = decoded.value.step_id;
     }
     if (decoded.value.user_login_id !== undefined) {
-      safeNext.user_login_id = clip(decoded.value.user_login_id, secrets);
+      safeNext.user_login_id = decoded.value.user_login_id;
     }
     yield* transition(record, {
       next: safeNext,
