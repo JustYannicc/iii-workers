@@ -156,6 +156,31 @@ const decodeComment = Schema.decodeUnknownSync(
   Schema.fromJsonString(CommentSchema)
 );
 
+const ReadCheckSchema = Schema.Struct({
+  completedAt: Schema.optional(Schema.String),
+  conclusion: Schema.optional(Schema.String),
+  context: Schema.optional(Schema.String),
+  name: Schema.optional(Schema.String),
+  state: Schema.optional(Schema.String),
+  startedAt: Schema.optional(Schema.String),
+  status: Schema.optional(Schema.String),
+});
+const PullReadSchema = Schema.Struct({
+  baseRefName: Schema.String,
+  comments: Schema.Array(CommentSchema),
+  commentsHavePrevious: Schema.Boolean,
+  headRefOid: Schema.String,
+  isDraft: Schema.Boolean,
+  number: Schema.Int,
+  state: Schema.String,
+  statusCheckRollup: Schema.Array(ReadCheckSchema),
+  updatedAt: Schema.String,
+});
+type PullRead = typeof PullReadSchema.Type;
+const decodePullRead = Schema.decodeUnknownSync(
+  Schema.fromJsonString(PullReadSchema)
+);
+
 /** What GitHub says someone may do in the repository; undefined when it did not answer. */
 const permissionOf = (login: string): string | undefined => {
   if (!/^[\w-]+(?:\[bot\])?$/u.test(login)) {
@@ -192,6 +217,162 @@ type Permission = (login: string) => string | undefined;
 
 // Only these can hold write access; anyone else's comment is passed over without a lookup.
 const MAY_WRITE = '["OWNER", "MEMBER", "COLLABORATOR"]';
+
+const pullReadQuery = (since: string): string => `
+  query($endCursor: String) {
+    search(
+      query: "repo:${repo()} is:pr is:open label:${LABEL} updated:>=${since} sort:updated-asc",
+      type: ISSUE,
+      first: 100,
+      after: $endCursor
+    ) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        ... on PullRequest {
+          number
+          updatedAt
+          state
+          baseRefName
+          headRefOid
+          isDraft
+          comments(last: 100, orderBy: { field: UPDATED_AT, direction: ASC }) {
+            pageInfo { hasPreviousPage }
+            nodes {
+              databaseId
+              body
+              createdAt
+              updatedAt
+              authorAssociation
+              author { login }
+            }
+          }
+          statusCheckRollup {
+            contexts(first: 100) {
+              nodes {
+                __typename
+                ... on CheckRun {
+                  name
+                  status
+                  conclusion
+                  startedAt
+                  completedAt
+                }
+                ... on StatusContext { context state }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+
+const PULL_READ_JQ = `.data.search.nodes[]
+  | select(.__typename == "PullRequest")
+  | {
+      number,
+      updatedAt,
+      state,
+      baseRefName,
+      headRefOid,
+      isDraft,
+      commentsHavePrevious: .comments.pageInfo.hasPreviousPage,
+      comments: ([
+        .comments.nodes[]
+        | select(
+            ((.body | startswith("Queued to land at ")) or (.body | startswith("Not landed at ")))
+            and ((.authorAssociation as $association | ${MAY_WRITE} | index($association)) or .author.login == "${ACTIONS_LOGIN}")
+          )
+        | {id: .databaseId, at: .createdAt, updatedAt, body, by: (.author.login // "")}
+      ] | sort_by(.at)),
+      statusCheckRollup: [
+        (.statusCheckRollup.contexts.nodes // [])[]
+        | if .__typename == "CheckRun"
+          then {name, status, conclusion, startedAt, completedAt}
+          else {context, state}
+          end
+        | with_entries(select(.value != null))
+      ]
+    }`;
+
+interface PickQueue {
+  readonly currentByNumber: Map<number, Reread>;
+  readonly queued: {
+    readonly entry: Queued;
+    readonly number: number;
+    readonly queuedAt: string;
+  }[];
+}
+
+const listedPulls = (): readonly PullRead[] => {
+  const pulls = lines(
+    api([
+      "--paginate",
+      "graphql",
+      "-f",
+      `query=${pullReadQuery(OLDEST.slice(0, 10))}`,
+      "--jq",
+      PULL_READ_JQ,
+    ])
+  ).map((line) => decodePullRead(line));
+  const { read, unread } = toRead(
+    pulls.map(({ number, state, updatedAt }) => ({
+      number,
+      state: state.toLowerCase(),
+      updatedAt,
+    })),
+    OLDEST
+  );
+  if (unread > 0) {
+    console.log(
+      `${unread} more listed pull requests are read by a later run: one reads at most ${read.length}`
+    );
+  }
+  const pullsByNumber = new Map<number, PullRead>(
+    pulls.map((pull): [number, PullRead] => [pull.number, pull])
+  );
+  return read.flatMap((number) => {
+    const pull = pullsByNumber.get(number);
+    return pull === undefined ? [] : [pull];
+  });
+};
+
+const pickQueue = (pulls: readonly PullRead[]): PickQueue => {
+  const currentByNumber = new Map<number, Reread>();
+  const queued: PickQueue["queued"] = [];
+  for (const pull of pulls) {
+    const { number } = pull;
+    const entry = pull.commentsHavePrevious
+      ? entryOf(number)
+      : queueEntry(
+          pull.comments,
+          noted.get(number) ?? [],
+          cachedPermission,
+          OLDEST
+        );
+    const current: Reread = {
+      candidate: {
+        base: pull.baseRefName,
+        checks: pull.statusCheckRollup,
+        head: pull.headRefOid,
+        isDraft: pull.isDraft,
+        queued: entry,
+      },
+      open: pull.state === "OPEN",
+    };
+    currentByNumber.set(number, current);
+    if (entry.kind === "none") {
+      console.log(`#${number} is listed but not queued`);
+      continue;
+    }
+    queued.push({
+      entry,
+      number,
+      queuedAt: entry.kind === "approved" ? entry.at : "",
+    });
+  }
+  return { currentByNumber, queued: queueOrder(queued) };
+};
 
 /** The verdicts earlier runs left as annotations, read once by pick; finish needs none. */
 let noted: ReadonlyMap<number, readonly NotedVerdict[]> = new Map();
@@ -609,11 +790,16 @@ const clearQueueBranches = (): void => {
 
 const WorkflowRunEventSchema = Schema.Struct({
   workflow_run: Schema.Struct({
-    id: Schema.Int,
-    run_attempt: Schema.Int,
+    id: Schema.optional(Schema.Int),
+    run_attempt: Schema.optional(Schema.Int),
+    pull_requests: Schema.optional(
+      Schema.NullOr(Schema.Array(Schema.Struct({ number: Schema.Int })))
+    ),
   }),
 });
-const decodeWorkflowRunEvent = Schema.decodeUnknownSync(WorkflowRunEventSchema);
+const decodeWorkflowRunEvent = Schema.decodeUnknownSync(
+  Schema.fromJsonString(WorkflowRunEventSchema)
+);
 
 type WorkflowRunSource = typeof WorkflowRunEventSchema.Type.workflow_run;
 
@@ -626,8 +812,7 @@ const workflowRunSource = (): WorkflowRunSource | undefined => {
     return undefined;
   }
   try {
-    return decodeWorkflowRunEvent(JSON.parse(readFileSync(eventPath, "utf-8")))
-      .workflow_run;
+    return decodeWorkflowRunEvent(readFileSync(eventPath, "utf-8")).workflow_run;
   } catch {
     return undefined;
   }
@@ -744,7 +929,17 @@ const retryLandingComments = (landings: readonly LandingNote[]): void => {
 
 const pick = (): void => {
   const source = workflowRunSource();
-  if (source !== undefined && duplicateWorkflowRun(source)) {
+  if (source?.pull_requests?.length === 0) {
+    console.log(
+      "This workflow run has no associated pull requests; the queue is unchanged."
+    );
+    return;
+  }
+  if (
+    source?.id !== undefined &&
+    source.run_attempt !== undefined &&
+    duplicateWorkflowRun(source)
+  ) {
     console.log(
       `Skipping duplicate workflow_run ${source.id} attempt ${source.run_attempt}; an earlier Land run handled it.`
     );
@@ -758,13 +953,12 @@ const pick = (): void => {
     return;
   }
   const runId = given("GITHUB_RUN_ID", /^\d+$/u);
-  const listed = listedNumbers();
-  const earlier = earlierRuns(runId);
-  if (earlier === undefined) {
-    return;
-  }
-  noted = earlier.verdicts;
-  if (listed.length === 0) {
+  const pulls = listedPulls();
+  if (pulls.length === 0) {
+    const earlier = earlierRuns(runId, undefined, false);
+    if (earlier === undefined) {
+      return;
+    }
     retryLandingComments(earlier.landings);
     if (currentRateLimitPause() !== undefined) {
       return;
@@ -773,22 +967,33 @@ const pick = (): void => {
     console.log("Nothing is listed.");
     return;
   }
-  const initiallyQueued = queueOrder(
-    listed.flatMap((number) => {
-      const entry = entryOf(number);
-      if (entry.kind === "none") {
-        console.log(`#${number} is listed but not queued`);
-        return [];
-      }
-      return [
-        {
-          entry,
-          number,
-          queuedAt: entry.kind === "approved" ? entry.at : "",
-        },
-      ];
-    })
-  );
+  // A run annotation can end an approval, but cannot create one. If the comments do not contain
+  // any current approval, there is no reason to inspect earlier runs or their annotations.
+  noted = new Map();
+  if (pickQueue(pulls).queued.length === 0) {
+    const earlier = earlierRuns(runId, undefined, false);
+    if (earlier === undefined) {
+      return;
+    }
+    retryLandingComments(earlier.landings);
+    if (currentRateLimitPause() !== undefined) {
+      return;
+    }
+    clearQueueBranches();
+    console.log("Nothing is queued.");
+    return;
+  }
+  const earlier = earlierRuns(runId);
+  if (earlier === undefined) {
+    return;
+  }
+  noted = earlier.verdicts;
+  const { queued: initiallyQueued } = pickQueue(pulls);
+  if (initiallyQueued.length === 0) {
+    clearQueueBranches();
+    console.log("Nothing is queued.");
+    return;
+  }
   const currentByNumber = new Map<number, Reread>();
   for (const { number } of initiallyQueued) {
     currentByNumber.set(
@@ -1039,10 +1244,6 @@ const verdictOn = (
   });
 };
 
-/**
- * Lands one pull request whose prefix passed, if main is still `expected`; the commit main is on
- * once it has, or undefined when the train stops here.
- */
 const readLandingTree = (landing: LandingNote): string => {
   try {
     return api([
@@ -1111,6 +1312,10 @@ const confirmedLanding = (
   return undefined;
 };
 
+/**
+ * Lands one pull request whose prefix passed, if main is still `expected`; the commit main is on
+ * once it has, or undefined when the train stops here.
+ */
 const landOne = (one: InTrain, expected: string): string | undefined => {
   const { number, head } = one.pull;
   const after = verdictOn(one, expected, () =>
