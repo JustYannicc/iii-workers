@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
-import { Effect, Exit, Option, Redacted } from "effect";
+import { Effect, Exit, Option, Redacted, Schema } from "effect";
 import { createLogger } from "evlog";
 import { EvlogLogger, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
@@ -26,7 +26,7 @@ import {
   removeAccountLive,
   requestLive,
 } from "../src/functions.ts";
-import { DISCARDED } from "../src/grant.ts";
+import { DISCARDED, Grant } from "../src/grant.ts";
 import { defineService } from "../src/kit.ts";
 import { homePageLive, startPageLive } from "../src/routes.ts";
 import {
@@ -793,4 +793,117 @@ test("a renewal whose account's service is turned off while its device is saved 
   assert.equal(after.value.status, "needs_sign_in");
   // Its write was taken back, and only that: no grant is left under the name.
   assert.equal(set.world.secrets.get(tokenName(SERVICE, "us")), DISCARDED);
+});
+
+test("a renewal of an Amazon account none of whose stores is offered any more is refused before Amazon is asked", async () => {
+  const { run, service, stand } = await setUp();
+  stand.pending = 1;
+  // The description offers stores now that the account was never connected for.
+  const { auth } = service;
+  assert.ok(auth.type === "amazon_device");
+  const moved: Service = {
+    ...service,
+    auth: { ...auth, sites: ["elsewhere.example"] },
+  };
+  const exit = await run(
+    Effect.gen(function* noStoreLeft() {
+      yield* signIn(service);
+      const asked = stand.seen.length;
+      const refused = yield* Effect.flip(
+        (yield* AmazonSignIns).begin(moved, "us", false, true)
+      );
+      return { asked, refused };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { asked, refused } = exit.value;
+  assert.equal(refused._tag, "SignInFailed");
+  assert.equal(refused.said?.id, "sign-in.renew-no-store");
+  assert.equal(stand.seen.length, asked, "Amazon was asked nothing");
+});
+
+test("an Amazon renewal whose account's stores are no longer offered when it saves keeps nothing", async () => {
+  const set = await setUp();
+  const exit = await renewedWhile((world) => {
+    world.changeAccount(SERVICE, "us", (record) => ({
+      ...record,
+      sites: ["elsewhere.example"],
+    }));
+  }, set);
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { last } = exit.value;
+  assert.ok(last?._tag === "Failed", JSON.stringify(last));
+  assert.match(last.reason, /None of the stores this/u);
+});
+
+/** The account removed and made again under its name by another sign-in, with its own grant. */
+const madeAgainUnder = (world: World, service: string, account: string) => {
+  world.changeAccount(service, account, (record) => ({
+    ...record,
+    account_id: "made-again",
+    connected_at: "2026-01-01T00:00:00.000Z",
+  }));
+  const name = tokenName(service, account);
+  const GrantJson = Schema.fromJsonString(Grant);
+  const grant = Schema.decodeUnknownSync(GrantJson)(world.secrets.get(name));
+  world.secrets.set(
+    name,
+    Schema.encodeSync(GrantJson)({ ...grant, account_id: "made-again" })
+  );
+};
+
+test("an Amazon renewal whose account is made again while its code waits renews none", async () => {
+  const set = await setUp();
+  const exit = await renewedWhile((world) => {
+    madeAgainUnder(world, SERVICE, "us");
+  }, set);
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { after, last } = exit.value;
+  assert.ok(last?._tag === "Failed", JSON.stringify(last));
+  assert.match(
+    last.reason,
+    /changed while this account was being signed in again/u
+  );
+  assert.ok(Option.isSome(after));
+  assert.equal(after.value.account_id, "made-again");
+});
+
+test("an Amazon renewal whose stores go between its grant and its record keeps nothing", async () => {
+  const set = await setUp();
+  const exit = await renewedWhile((world) => {
+    world.afterWrite = (written) => {
+      if (written === tokenName(SERVICE, "us")) {
+        world.afterWrite = undefined;
+        world.changeAccount(SERVICE, "us", (record) => ({
+          ...record,
+          sites: ["elsewhere.example"],
+        }));
+      }
+    };
+  }, set);
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { after, last } = exit.value;
+  assert.ok(last?._tag === "Failed", JSON.stringify(last));
+  assert.ok(Option.isSome(after));
+  assert.deepEqual(after.value.sites, ["elsewhere.example"]);
+});
+
+test("an Amazon account from before ids is given its id when a renewal of it begins", async () => {
+  const { run, service, stand, world } = await setUp();
+  stand.pending = 1;
+  const exit = await run(
+    Effect.gen(function* olderAccount() {
+      yield* signIn(service);
+      world.changeAccount(SERVICE, "us", (record) => {
+        const { account_id: _id, ...older } = record;
+        return older;
+      });
+      stand.pending = 100;
+      yield* (yield* AmazonSignIns).begin(service, "us", false, true);
+      return yield* storedAccount({ account: "us", service: SERVICE });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(Option.isSome(exit.value));
+  assert.ok(exit.value.value.account_id !== undefined);
 });

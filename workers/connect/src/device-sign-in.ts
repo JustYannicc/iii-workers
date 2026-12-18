@@ -16,6 +16,7 @@ import {
   publicUrl,
   renewalWidens,
   setDefault,
+  suiteOf,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { isRegion } from "./addresses.ts";
@@ -25,7 +26,7 @@ import { Credentials } from "./credentials.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import { IdentityCenter } from "./identity-center.ts";
 import type { Device } from "./identity-center.ts";
-import { keepSignIn } from "./keep-renewal.ts";
+import { accountStartedOn, changedSince, keepSignIn } from "./keep-renewal.ts";
 import type { OAuthRejected } from "./oauth-rejected.ts";
 import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import type { Tokens } from "./oauth.ts";
@@ -58,6 +59,8 @@ interface Attempt {
   readonly expiresAt: number;
   /** A renewal: it saves only while the account is still there with this service on (save). */
   readonly renew: boolean;
+  /** The account id of the account under the name when it started, if one was. */
+  readonly startedOn: string | undefined;
   state: DeviceState;
 }
 
@@ -122,11 +125,22 @@ export const deviceSignInsLive: Layer.Layer<
       region: string,
       device: Device,
       tokens: Tokens,
-      renew: boolean
+      renew: boolean,
+      /** The account id of the account under the name when it started, if one was. */
+      startedOn: string | undefined
     ) {
       const startUrl = `https://${site}/start`;
       const others = yield* accountsOf(service.id);
       const existing = others.find((record) => record.account === account);
+      // The account under the name is no longer the one it started on.
+      if (changedSince(startedOn, existing)) {
+        return yield* refused(
+          "not_set_up",
+          say(renew ? "sign-in.renewal-lost" : "sign-in.account-changed", {
+            suite: suiteNameOf(service),
+          })
+        );
+      }
       // A renewal keeps to what the account has on, and needs the account: it may have been
       // removed while the code waited.
       if (renew && renewalWidens(existing, [service.id])) {
@@ -245,7 +259,8 @@ export const deviceSignInsLive: Layer.Layer<
           region,
           device,
           tokens,
-          attempt.renew
+          attempt.renew,
+          attempt.startedOn
         );
       }).pipe(
         Effect.timeout(`${device.expiresInSeconds} seconds`),
@@ -321,7 +336,10 @@ export const deviceSignInsLive: Layer.Layer<
             )
           );
         const id = crypto.randomUUID();
+        // The account it starts on: a consent for it never signs in another made since.
+        const startedOn = yield* accountStartedOn(suiteOf(given), account);
         const attempt: Attempt = {
+          startedOn,
           // Kept a while past AWS's limit, so a finished one can still be shown.
           expiresAt:
             at + Math.max(minutes * 60, device.expiresInSeconds) * 1000,

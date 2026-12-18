@@ -93,6 +93,8 @@ export interface World {
   readsDown: boolean;
   /** Names the token store refuses to read, as a store failing on one would. */
   readonly refuseReads: Set<string>;
+  /** The token store refuses to list what it holds while this is set. */
+  listsDown: boolean;
   /** The token store refuses the next write only. */
   failNextWrite: boolean;
   /** Runs after the token store deleted a name, as what happens right after would. */
@@ -145,6 +147,7 @@ type StoreWorld = Pick<
   | "storeDown"
   | "readsDown"
   | "refuseReads"
+  | "listsDown"
   | "writes"
 >;
 
@@ -190,12 +193,21 @@ const makeLayer = (
           (readersOf.get(name) ?? []).length === 0
       ),
     readersUnder: (prefix) =>
-      Effect.sync(() =>
-        [...secrets.keys()].flatMap((name) =>
-          name.startsWith(prefix)
-            ? [{ name, readers: readersOf.get(name) ?? [] }]
-            : []
-        )
+      Effect.suspend(() =>
+        world.listsDown
+          ? Effect.fail(
+              new TokenStoreFailed({
+                operation: "list who may read the secrets",
+                reason: "down",
+              })
+            )
+          : Effect.sync(() =>
+              [...secrets.keys()].flatMap((name) =>
+                name.startsWith(prefix)
+                  ? [{ name, readers: readersOf.get(name) ?? [] }]
+                  : []
+              )
+            )
       ),
     setReaders: (name, readers) =>
       Effect.suspend(() => {
@@ -385,6 +397,7 @@ export const makeWorld = (
     storeDown: false,
     readsDown: false,
     refuseReads: new Set<string>(),
+    listsDown: false,
     writes: 0,
   };
   const changes = Effect.runSync(PubSub.unbounded<string>());

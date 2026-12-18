@@ -20,6 +20,8 @@ export const signInPhrases = {
     "{{suite}} changed while this account was being signed in again, so it was not saved. Its new sign-in could not be taken back yet; connect takes it back on its next check. Sign in again from its row.",
   "sign-in.finishing":
     "Another sign-in of this {{suite}} account is still finishing. Try again in a moment.",
+  "sign-in.renew-no-store":
+    "None of the stores this {{suite}} account was connected for is offered any more, so it cannot be signed in again as it was. Remove it and connect it afresh.",
   "sign-in.account-changed":
     "{{suite}} changed while this account was being signed in, so nothing of it was kept. Start the sign-in again.",
   "sign-in.renewal-lost":

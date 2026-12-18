@@ -23,14 +23,14 @@ import {
   suiteName,
   suiteOf,
 } from "./accounts.ts";
-import type { AccountRecord, AccountsEnv } from "./accounts.ts";
+import type { AccountRecord, AccountsEnv, Renewed } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
 import { isOAuth } from "./contracts.ts";
 import type { OAuthService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { signInFailed } from "./failures.ts";
 import { askedOnly } from "./grant.ts";
-import { keepSignIn } from "./keep-renewal.ts";
+import { changedSince, keepSignIn } from "./keep-renewal.ts";
 import { OAuth } from "./oauth.ts";
 import { nameOf, say, statusSaid, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -67,6 +67,8 @@ interface Attempt {
   readonly site: string | undefined;
   /** A renewal: it finishes only while the account is still there (finish). */
   readonly renew: boolean;
+  /** The account id of the account under the name when it started, if one was. */
+  readonly startedOn: string | undefined;
 }
 
 /**
@@ -80,6 +82,54 @@ const renewalGone = (attempt: Attempt, existing: AccountRecord | undefined) =>
     existing,
     attempt.services.map((member) => member.id)
   );
+
+/**
+ * Why a sign-in can no longer finish for the account it started on, if it cannot: a renewal finds
+ * its account gone or narrowed (renewalGone), or the account under the name is no longer the one
+ * it started on (changedSince).
+ */
+const lostSince = (
+  attempt: Attempt,
+  existing: AccountRecord | undefined,
+  registered: readonly string[]
+) => {
+  const suite = suiteNameOf(attempt.service);
+  if (renewalGone(attempt, existing)) {
+    return say("sign-in.renew-widens", { suite });
+  }
+  // A renewal's grant replaces the account's: one that did not ask for a service the account has
+  // on now (another sign-in turned it on meanwhile) would leave it on without its scopes.
+  const asked = new Set(attempt.services.map(({ id }) => id));
+  const beyond =
+    attempt.renew &&
+    Object.keys(existing === undefined ? {} : onOf(existing)).some(
+      (id) => registered.includes(id) && !asked.has(id)
+    );
+  return beyond || changedSince(attempt.startedOn, existing)
+    ? say(attempt.renew ? "sign-in.renewal-lost" : "sign-in.account-changed", {
+        suite,
+      })
+    : undefined;
+};
+
+/**
+ * What a renewal renews: the services it asked for, and any the account has on that is no longer
+ * registered, which it cannot ask for and which goes off with the account's old grant.
+ */
+const renewedBy = (
+  attempt: Attempt,
+  existing: AccountRecord | undefined,
+  registered: readonly string[]
+): Renewed => ({
+  services: [
+    ...new Set([
+      ...attempt.services.map(({ id }) => id),
+      ...Object.keys(existing === undefined ? {} : onOf(existing)).filter(
+        (id) => !registered.includes(id)
+      ),
+    ]),
+  ],
+});
 
 export interface Finished {
   readonly service: Service;
@@ -255,6 +305,10 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
             );
           }
         }
+        // The account it started on, given its id first when it has none: a consent for it never
+        // signs in another made under the name since.
+        const startedOn =
+          existing === undefined ? undefined : yield* accountIdOf(existing);
         const wanted = new Set([
           service.id,
           ...(turnOn ?? []),
@@ -320,6 +374,7 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
           services: asked,
           renew: renew === true,
           site: chosen,
+          startedOn,
           verifier,
         });
         const started: Started = { expiresAt, state, url };
@@ -414,11 +469,10 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
           const others = yield* accountsOf(suite);
           const existing = others.find((record) => record.account === account);
           // A renewal of an account removed while its consent page was open makes none again.
-          if (renewalGone(attempt, existing)) {
-            return yield* signInFailed(
-              "expired",
-              say("sign-in.renew-widens", { suite: suiteNameOf(service) })
-            );
+          const registered = (yield* membersOf(suite)).map(({ id }) => id);
+          const lost = lostSince(attempt, existing, registered);
+          if (lost !== undefined) {
+            return yield* signInFailed("expired", lost);
           }
           // A browser still signed in to the first account would connect it a second time
           // under the new name. Two names for one person also share one fate at the service.
@@ -499,6 +553,7 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
               grants: credentials,
               lostAs: "expired",
               renew: attempt.renew,
+              renewed: renewedBy(attempt, existing, registered),
               service,
               written,
             },

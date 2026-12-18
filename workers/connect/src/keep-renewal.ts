@@ -8,12 +8,14 @@ import { randomUUID } from "node:crypto";
 import { Effect, Option, Schedule } from "effect";
 
 import {
+  accountIdOf,
   needsSignIn,
+  onOf,
   saveRenewal,
   saveSignIn,
   storedAccount,
 } from "./accounts.ts";
-import type { AccountRecord } from "./accounts.ts";
+import type { AccountRecord, Renewed } from "./accounts.ts";
 import type { Service, ServiceUnavailable, SignInFailed } from "./contracts.ts";
 import { signInFailed } from "./failures.ts";
 import type { Written } from "./grant.ts";
@@ -55,7 +57,40 @@ export interface Finishing {
   readonly grants: GrantWrites;
   /** How its failure is kinded where it fails because the account changed. */
   readonly lostAs: SignInFailed["kind"];
+  /**
+   * For a renewal: the services it renewed, and any it turns off. Without it, the services the
+   * record has on and those the account had on when it was read.
+   */
+  readonly renewed?: Renewed;
 }
+
+/**
+ * The account id a sign-in starts on: the account's under the name then (given one first when it
+ * has none, accountIdOf), or none for a new account.
+ */
+export const accountStartedOn = Effect.fnUntraced(function* accountStartedOn(
+  service: string,
+  account: string
+) {
+  const existing = yield* storedAccount({ account, service });
+  return Option.isNone(existing)
+    ? undefined
+    : yield* accountIdOf(existing.value);
+});
+
+/**
+ * Whether the account under the name is no longer the one a sign-in started on: removed, or
+ * removed and made again (another id), however alike, so a person's consent for one account never
+ * signs in another.
+ */
+export const changedSince = (
+  startedOn: string | undefined,
+  existing: AccountRecord | undefined
+) =>
+  // One that started on no account finds one made meanwhile: not the one it started on either.
+  startedOn === undefined
+    ? existing !== undefined
+    : existing?.account_id !== startedOn;
 
 /** Asked again a little later when the store did not answer. */
 const again = { schedule: Schedule.exponential("200 millis"), times: 2 };
@@ -120,7 +155,18 @@ const recordWrite = Effect.fnUntraced(function* recordWrite(
       ? ("saved" as const)
       : ("lost" as const);
   }
-  return existing !== undefined && (yield* saveRenewal(record, existing))
+  // By default what it renews is all the account had on when it was read: what the record keeps on
+  // stays, the rest goes off.
+  const renewed = finishing.renewed ?? {
+    services: [
+      ...new Set([
+        ...Object.keys(onOf(record)),
+        ...Object.keys(existing === undefined ? {} : onOf(existing)),
+      ]),
+    ],
+  };
+  return existing !== undefined &&
+    (yield* saveRenewal(record, existing, renewed))
     ? ("saved" as const)
     : ("lost" as const);
 });

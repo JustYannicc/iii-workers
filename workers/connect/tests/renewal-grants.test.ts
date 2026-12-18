@@ -15,7 +15,7 @@ import {
   services,
   storedAccount,
 } from "../src/accounts.ts";
-import { recover, settlePending } from "../src/check.ts";
+import { checkAll, recover, settlePending } from "../src/check.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
 import {
@@ -1053,4 +1053,99 @@ test("a grant left pending whose account was saved with it is not written over b
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.equal(exit.value.written, undefined);
   assert.notEqual(storedGrant(world)?.account_id, "another");
+});
+
+test("a request never uses the grant connect holds in memory for an account that is another under the name now", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* remembered() {
+      yield* services.set(files.id, files);
+      yield* connect(provider, "main", files);
+      // Made again under the name; connect still holds the first account's grant in memory.
+      world.changeAccount("office", "main", (record) => ({
+        ...record,
+        account_id: "made-again",
+      }));
+      return yield* Effect.flip(
+        requestLive.handler({
+          account: "main",
+          method: "GET",
+          path: "/api/items",
+          service: "files",
+        })
+      );
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value._tag, "SignInRequired");
+});
+
+test("a take-back that loses to other writes every time is said as one that failed", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  let writes = 0;
+  const exit = await run(
+    Effect.gen(function* busyStore() {
+      yield* services.set(mail.id, mail);
+      yield* services.set(files.id, files);
+      yield* connect(provider, "main", mail, ["files"]);
+      const signIns = yield* SignIns;
+      const url = yield* signIns.begin(
+        files,
+        "main",
+        [],
+        undefined,
+        false,
+        true
+      );
+      // The renewal's own write lands and Mail is turned off; every write after it finds its
+      // grant rewritten by another writer first (the same write, renewed), so no swap lands.
+      world.afterWrite = (written) => {
+        if (written === NAME && (writes += 1) === 1) {
+          world.afterWrite = undefined;
+          world.changeAccount("office", "main", (record) => {
+            const { mail: _mail, ...on } = record.on ?? {};
+            return { ...record, on };
+          });
+          world.beforeWrite = (name) => {
+            if (name === NAME) {
+              changeGrant(world, (grant) => ({
+                ...grant,
+                access_token: `${grant.access_token}+`,
+              }));
+            }
+          };
+        }
+      };
+      const finished = yield* Effect.exit(
+        signIns.finish(provider.consent(url))
+      );
+      world.beforeWrite = undefined;
+      return finished;
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const failed = failure(exit.value);
+  assert.ok(failed._tag === "SignInFailed");
+  assert.equal(failed.said?.id, "sign-in.renewal-lost-kept");
+});
+
+test("the accounts are checked when the pending grants cannot be listed", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* listsDown() {
+      yield* services.set(files.id, files);
+      yield* connect(provider, "main", files);
+      world.listsDown = true;
+      return yield* checkAll(true);
+    })
+  );
+  world.listsDown = false;
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value.checked, ["office:main"]);
 });
