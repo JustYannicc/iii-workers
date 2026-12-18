@@ -212,6 +212,10 @@
     "why": "An OAuth app's client secret passes through it, on its way from the page to the secret store."
   },
   {
+    "glob": "connect::accounts::web-*",
+    "why": "A web account's sign-in on the Connections page: whether it can start, starting it in iii's Browser app and its Continue. The person does it on the page; connect refuses every other caller."
+  },
+  {
     "glob": "connect::mcp-clients::*",
     "why": "The MCP door's clients: a bearer is made, and the digests that let one in are listed."
   },

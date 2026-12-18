@@ -1,6 +1,6 @@
 // The pages, served through iii's http worker: the list, the start of a sign-in, the address the
 // service sends the browser back to, and the link of a key.
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -23,7 +23,6 @@ import type { AccountRecord, Move } from "./accounts.ts";
 import { startAmazonSignIn } from "./amazon-route.ts";
 import {
   mcpLoginComplete,
-  webSignIn,
   mcpLoginStart,
   mcpServersList,
   vaultPickOffer,
@@ -47,6 +46,7 @@ import { deliverAll, deliveryStates } from "./deliver.ts";
 import { readSettings } from "./delivery-rules.ts";
 import type { SettingsRead } from "./delivery-rules.ts";
 import { startDeviceSignIn } from "./device-route.ts";
+import { fromSaid } from "./failures.ts";
 import { link } from "./keys.ts";
 import { operatorSet } from "./oauth.ts";
 import { formOf, postedHere } from "./own-form.ts";
@@ -58,11 +58,8 @@ import { liveServices } from "./service-owners.ts";
 import { settings } from "./settings.ts";
 import { SignIns } from "./sign-in.ts";
 import { atSite, isSite, placeOf } from "./sites.ts";
-import { servedByKeeper } from "./web-keepers.ts";
-import {
-  keepWaitingWebAccount,
-  takeBackWaitingWebAccount,
-} from "./web-session-custody.ts";
+import { startWebSignIn } from "./web-sign-in.ts";
+import type { WebStarted } from "./web-sign-in.ts";
 
 // A script on another site asking for this page would be handed every account's name. A person
 // following a link is a navigation; anything else from another site is refused.
@@ -253,34 +250,18 @@ const startWebAccount = Effect.fnUntraced(function* startWebAccount(
       ? pages.againPage(base, suiteName(service), account, query)
       : pages.connectWebPage(base, suiteName(service), account, query);
   }
-  // Only a keeper is asked, and only a keeper's answer is shown on this page.
-  if (!(yield* servedByKeeper(webSignIn.id))) {
+  // Only a keeper is asked, and only connect's own words are shown on this page.
+  const started = yield* startWebSignIn(service, site, account).pipe(
+    Effect.result
+  );
+  if (Result.isFailure(started)) {
     return pages.failedPage(
       base,
-      502,
-      `${suiteName(service)}'s sign-in could not be started: the worker that keeps web sessions is not running.`
+      started.failure.kind === "store" ? 503 : 502,
+      fromSaid(started.failure).text
     );
   }
-  const made = yield* keepWaitingWebAccount(service, site, account);
-  if (Option.isNone(made.kept)) {
-    return pages.failedPage(
-      base,
-      503,
-      `${suiteName(service)} was not connected: ${made.why}`
-    );
-  }
-  const started = yield* call(webSignIn, { account, site }).pipe(Effect.option);
-  if (Option.isNone(started)) {
-    if (made.created) {
-      yield* takeBackWaitingWebAccount(made.kept.value);
-    }
-    return pages.failedPage(
-      base,
-      502,
-      `${suiteName(service)}'s sign-in could not be started: web-sessions did not answer, or does not know the site.`
-    );
-  }
-  return webSignInPage(base, service, account, started.value);
+  return webSignInPage(base, service, account, started.success);
 });
 
 /** What the person does once web-sessions has started a sign-in. */
@@ -288,18 +269,18 @@ const webSignInPage = (
   base: string,
   service: Service,
   account: string,
-  started: typeof webSignIn.output.Type
+  started: WebStarted
 ) =>
   started.state === "connected"
     ? pages.donePage(
         base,
         `${suiteName(service)} is connected`,
-        `It is signed in, saved as ${account}. ${started.how}`.trim()
+        `It is signed in, saved as ${account}.`
       )
     : pages.donePage(
         base,
         `Finish signing in to ${suiteName(service)}`,
-        `A private tab waits for you in iii's Browser app: sign in there and press Continue. ${started.how}`.trim()
+        "A private tab waits for you in iii's Browser app: sign in there and press Continue."
       );
 
 /** Every move of these services, as registered now, since the account was connected. */

@@ -113,16 +113,43 @@ export const webFetch = defineFunction({
   }),
 });
 
-/** web-sessions: start signing an account in to a site; the person finishes in iii's Browser app. */
+/**
+ * web-sessions: start signing an account in to a site; the person finishes in iii's Browser app.
+ * Only what connect uses is read: web-sessions' own sentence of what to do next (`how`) is another
+ * worker's words, so it is left out of the answer as decoded and never reaches anyone.
+ */
 export const webSignIn = defineFunction({
   description: "Starts signing an account in to a site in web-sessions.",
   id: "web-sessions::accounts::sign-in",
   input: Schema.Struct({ account: Schema.String, site: Schema.String }),
   output: Schema.Struct({
-    how: Schema.String,
+    expires_at: Schema.optionalKey(Schema.String),
     state: Schema.Literals(["connected", "signing_in"]),
     tab: Schema.optionalKey(Schema.String),
   }),
+});
+
+/**
+ * web-sessions: whether a sign-in to a site can start now. Only its code is read: its `reason` is
+ * web-sessions' words, so it is left out of the answer as decoded; a code connect does not know is
+ * said as one of its own.
+ */
+export const webCanSignIn = defineFunction({
+  description: "Whether web-sessions can start a sign-in to a site now.",
+  id: "web-sessions::accounts::can-sign-in",
+  input: Schema.Struct({ site: Schema.String }),
+  output: Schema.Struct({
+    ready: Schema.Boolean,
+    why: Schema.optionalKey(Schema.String),
+  }),
+});
+
+/** web-sessions: press Continue on an account's waiting sign-in tab, as the tab's banner does. */
+export const webContinue = defineFunction({
+  description: "Presses Continue on a waiting sign-in in web-sessions.",
+  id: "web-sessions::accounts::continue",
+  input: Schema.Struct({ account: Schema.String, site: Schema.String }),
+  output: Schema.Struct({ continued: Schema.Boolean }),
 });
 
 /**

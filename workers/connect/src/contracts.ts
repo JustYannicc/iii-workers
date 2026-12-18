@@ -1804,6 +1804,101 @@ export const keepClientSecretFn = defineFunction({
   visibility: ["app"],
 });
 
+/** Why a web account's sign-in cannot start now, as connect names it. */
+export const WebNotReady = Schema.Literals([
+  "unknown_site",
+  "route_unavailable",
+  "browser_unavailable",
+  "no_keeper",
+  "not_answered",
+  "other",
+]).annotate({
+  description:
+    "unknown_site: no worker has described the site; route_unavailable: the route it needs is not up; browser_unavailable: iii's browser does not answer; no_keeper: the worker that keeps web sessions is not running; not_answered: it did not answer; other: it cannot start one now.",
+});
+
+/**
+ * `connect::accounts::web-can-sign-in`: whether the Connections page can offer a web account's
+ * sign-in now, and if not, why in connect's words. web-sessions' own words are never passed on.
+ */
+export const webCanSignInFn = defineFunction({
+  callers: "app",
+  description:
+    "Whether a web account's sign-in can start now, from connect's page: the worker that keeps web sessions runs, the site is described and iii's browser answers. If not, why, in connect's words. Changes nothing. For connect's own page.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::web-can-sign-in",
+  input: Schema.Struct({ service: ServiceId }),
+  internal: true,
+  output: Schema.Struct({
+    ready: Schema.Boolean,
+    reason: Schema.optionalKey(
+      SaidReason.annotate({ description: "Why not, in connect's words." })
+    ),
+    why: Schema.optionalKey(WebNotReady),
+  }),
+  readOnly: true,
+  visibility: ["app"],
+});
+
+/**
+ * `connect::accounts::web-sign-in`: the Connections page's sign-in of a web account. Connect keeps
+ * the account waiting for its sign-in and has web-sessions start it in a private tab of iii's
+ * Browser app, which the page opens beside it; the account is taken back when that cannot start.
+ */
+export const webSignInFn = defineFunction({
+  callers: "app",
+  description:
+    "Starts signing a web account in from connect's page: connect keeps the account waiting and the worker that keeps web sessions opens a private tab in iii's Browser app, where the person signs in and presses Continue. Signing a connected account in again replaces its session. For connect's own page.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::web-sign-in",
+  input: Schema.Struct({
+    account: Schema.optionalKey(AccountLabel),
+    service: ServiceId,
+  }),
+  internal: true,
+  // Keeps the person's own account and starts their own sign-in; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    account: AccountLabel,
+    expires_at: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "When the tab stops waiting (ISO 8601): the account needs a sign-in again if Continue was not pressed by then.",
+      })
+    ),
+    state: Schema.Literals(["connected", "signing_in"]),
+    tab: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "The Browser app's session the person signs in in, which the page opens.",
+      })
+    ),
+  }),
+  visibility: ["app"],
+});
+
+/**
+ * `connect::accounts::web-continue`: Continue on the Connections page's row, as the banner in the
+ * sign-in's tab does.
+ */
+export const webContinueFn = defineFunction({
+  callers: "app",
+  description:
+    "Presses Continue on a web account's waiting sign-in, once the person has signed in in iii's Browser app: the account then turns connected or needs a sign-in. For connect's own page.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::web-continue",
+  input: Schema.Struct({ account: AccountLabel, service: ServiceId }),
+  internal: true,
+  // Ends the person's own sign-in; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    continued: Schema.Boolean.annotate({
+      description: "False when no sign-in of that account was waiting.",
+    }),
+  }),
+  visibility: ["app"],
+});
+
 export const accountChanged = defineFunction({
   description:
     "Called by connect when an account is connected, needs a person, or is removed. Observe it and filter on input.status to react, for example needs_sign_in. Only connect calls it.",
