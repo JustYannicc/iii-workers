@@ -15,6 +15,8 @@ import tempfile
 from supervise import validate_report_zone
 
 HERE = Path(__file__).resolve().parent
+# @1password/sdk-core 0.5.0, nodejs/core_bg.wasm. Recheck with each SDK update.
+ONEPASSWORD_WASM_SHA256 = "97aa9140c5c923b39b41c059d5ab98e214b5fc78a80203d0026708cfbce8d6ab"
 WATCH_ALIAS = "/private/watch-alias.key"
 # Catch stale bundles (in particular a personal-only gateway) before staging.
 # This checks the expected configuration surface, not the bundle's provenance.
@@ -35,6 +37,24 @@ def copy(source, target, *, executable=False):
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, target)
     target.chmod(0o555 if executable else 0o444)
+
+
+def stage_onepassword_module(build, target):
+    # The SDK reads this file beside index.js. Never scan dist for other assets.
+    module = Path("dist/core_bg.wasm")
+    try:
+        with os.fdopen(os.open(build / module, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not 0 < info.st_size <= 16 * 1024 * 1024:
+                raise ValueError("Invalid onepassword dist/core_bg.wasm file")
+            data = source.read(info.st_size + 1)
+    except OSError:
+        raise ValueError("Cannot read onepassword dist/core_bg.wasm") from None
+    if len(data) != info.st_size or hashlib.sha256(data).hexdigest() != ONEPASSWORD_WASM_SHA256:
+        raise ValueError("Unexpected onepassword dist/core_bg.wasm digest")
+    output = target / module
+    output.write_bytes(data)
+    output.chmod(0o444)
 
 
 def catalog_providers(path):
@@ -130,6 +150,8 @@ def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog
             raise ValueError(f"Wrong bundle for {name}")
         entry = target / "dist/index.js"
         copy(build / "dist/index.js", entry)
+        if name == "onepassword":
+            stage_onepassword_module(build, target)
         code = entry.read_bytes()
         if name in {"gateway", "watch"}:
             required = (b"POOL_WATCH_ALIAS_FILE", b"watch_alias_scope", b"scope-v2", b"order-v2")
