@@ -41,6 +41,8 @@ if (dirty.trim() !== "") {
 }
 
 let failed = false;
+// Where this run keeps its own git index; removed when the run ends, whatever happened.
+let indexDir: string | undefined;
 try {
   run("pnpm", "new-worker", WORKER, "Probes that a new worker starts correct.");
   run("pnpm", "new-service", SERVICE, "Probe Service");
@@ -60,10 +62,8 @@ try {
   run("pnpm", "check");
   // check:public reads git's objects: the copies, staged in an index of this run's own, are read
   // as they would be committed, and the checkout's own index is left alone.
-  const index = path.join(
-    mkdtempSync(path.join(tmpdir(), "templates-")),
-    "index"
-  );
+  indexDir = mkdtempSync(path.join(tmpdir(), "templates-"));
+  const index = path.join(indexDir, "index");
   copyFileSync(
     path.resolve(
       root,
@@ -81,14 +81,29 @@ try {
     { cwd: root, env: staged }
   );
   // The template job checks out one commit, so origin/main is absent. Use the source commit's
-  // pins explicitly while checking only the staged template copies; changed pins in the copies
-  // still fail against that source tree.
-  console.log("\n$ pnpm check:public --staged --since HEAD");
-  execFileSync("pnpm", ["check:public", "--staged", "--since", "HEAD"], {
-    cwd: root,
-    env: staged,
-    stdio: "inherit",
-  });
+  // pins explicitly, and check only what the scaffold changed against it: the copies and the
+  // files it restores. The rest of the tree is the static job's, against the merge base's pins,
+  // so the source commit's pins never exempt a file of the repository here.
+  const changed = execFileSync(
+    "git",
+    ["diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD"],
+    { cwd: root, encoding: "utf-8", env: staged }
+  )
+    .split("\0")
+    .filter((file) => file !== "");
+  if (changed.length === 0) {
+    throw new Error(
+      "the scaffold changed no file: nothing for check:public to read"
+    );
+  }
+  console.log(
+    `\n$ pnpm check:public --staged <${changed.length} files the scaffold changed> --since HEAD`
+  );
+  execFileSync(
+    "pnpm",
+    ["check:public", "--staged", ...changed, "--since", "HEAD"],
+    { cwd: root, env: staged, stdio: "inherit" }
+  );
   run("pnpm", "check:worker");
   run("pnpm", "check:runners");
   for (const folder of [WORKER, SERVICE]) {
@@ -103,6 +118,9 @@ try {
 } catch {
   failed = true;
 } finally {
+  if (indexDir !== undefined) {
+    rmSync(indexDir, { force: true, recursive: true });
+  }
   for (const folder of [WORKER, SERVICE]) {
     rmSync(path.join(root, "workers", folder), {
       force: true,
