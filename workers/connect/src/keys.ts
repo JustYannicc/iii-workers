@@ -552,7 +552,7 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
       yield* releaseKey(name).pipe(Effect.ignore);
       return yield* signInFailed("store", say("keys.store-refused"));
     }
-    // A key that does not connect is taken out of the store again; the page still holds it.
+    // A key that does not connect is taken out of the store again; the person pastes it again.
     // One an account holds by now stays, whatever failed after the account was saved.
     const secret = `secret://${name}`;
     return yield* link(

@@ -769,7 +769,9 @@ test("a refusal connect built from its phrase is shown in connect's words", asyn
   await Effect.runPromise(
     AtomRegistry.getResult(registry, linkKeyHere, { suspendOnWaiting: true })
   );
+  // The page took the key from its field when it sent it: it says to paste it again.
   assert.deepEqual(registry.get(problems), {
-    notes: "Notes refused the key (HTTP 401). Check it was copied whole.",
+    notes:
+      "Notes refused the key (HTTP 401). Check it was copied whole. To try again, paste the key again.",
   });
 });

@@ -433,7 +433,9 @@ const WRITE_TIMEOUT = "20 seconds";
 const forSuite = <A, E extends Failure, R>(
   suite: SuiteRow,
   write: Effect.Effect<A, E, R>,
-  done: string
+  done: string,
+  /** What to do next when it fails, after why: the page's own words. */
+  next?: string
 ) =>
   Effect.gen(function* written() {
     const registry = yield* AtomRegistry;
@@ -446,7 +448,10 @@ const forSuite = <A, E extends Failure, R>(
         onFailure: (failure) => {
           registry.set(problems, {
             ...registry.get(problems),
-            [suite.id]: wordsFor(failure),
+            [suite.id]:
+              next === undefined
+                ? wordsFor(failure)
+                : `${wordsFor(failure)} ${next}`,
           });
         },
         onSuccess: () => {
@@ -602,6 +607,8 @@ export interface KeyGiven {
 
 const PASTE_KEY_AGAIN = "Paste the key again.";
 
+const TRY_KEY_AGAIN = "To try again, paste the key again.";
+
 /**
  * Connects an account of a key service in one step (connect::accounts::link-new-key): connect keeps
  * the key, checks it with the service and names the account for whom the service says it is.
@@ -626,10 +633,12 @@ export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
     if (fields !== undefined) {
       input.fields = fields;
     }
+    // The key was taken from the field when it was sent, so trying again means pasting it again.
     return forSuite(
       suite,
       call(linkNewKey, input, { timeout: WRITE_TIMEOUT }),
-      `${suite.name} is connected.`
+      `${suite.name} is connected.`,
+      key === undefined ? undefined : TRY_KEY_AGAIN
     );
   },
   { concurrent: true }
