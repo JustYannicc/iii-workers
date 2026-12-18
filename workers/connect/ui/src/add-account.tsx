@@ -178,8 +178,8 @@ export const KeyAdder = ({
     <>
       {button}
       <KeySheet
-        onLink={(key) => {
-          give.linkKey(suite, key);
+        onLink={async (key) => {
+          await give.linkKey(suite, key);
         }}
         onOpenChange={(next) => {
           setOpenAt(next ? suite.accounts.length : null);

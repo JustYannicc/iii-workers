@@ -11,10 +11,12 @@ import {
   FieldLabel,
 } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ComponentType, SubmitEvent } from "react";
 
 import { inputSecret } from "../../src/input-names.ts";
+import { useOneSend } from "./one-send.ts";
+import { SECRET_INPUT_CLASS } from "./secret-field.ts";
 import type { InputRow } from "./suites.ts";
 
 /** The console's secrets field, when this console has one (older ones do not). */
@@ -99,7 +101,21 @@ const readBase64 = async (file: File): Promise<string> => {
   return btoa(parts.join(""));
 };
 
-/** Gives or replaces one of an account's inputs: a text through the secrets field, or a file. */
+/** The chosen file, taken from its field: the field is empty when this returns, and nothing kept it. */
+const takeFile = (field: HTMLInputElement | null): File | undefined => {
+  if (field === null) {
+    return undefined;
+  }
+  const [chosen] = field.files ?? [];
+  field.value = "";
+  return chosen;
+};
+
+/**
+ * Gives or replaces one of an account's inputs: a text through the secrets field, or a file. A file
+ * is taken from its native field when the form is sent, the field emptied first, and its bytes
+ * handed straight on: no File and no base64 is kept by React. One send at a time.
+ */
 export const InputForm = ({
   input,
   account,
@@ -109,28 +125,39 @@ export const InputForm = ({
   input: InputRow;
   account: string;
   field: SecretField;
-  onGive: (value: InputValue) => void;
+  onGive: (value: InputValue) => Promise<void>;
 }) => {
   const [secret, setSecret] = useState<string | undefined>(undefined);
-  const [file, setFile] = useState<File | undefined>(undefined);
   const [problem, setProblem] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const { busy, inFlight, send } = useOneSend();
   const id = useId();
+  const giveFile = async (chosen: File) => {
+    await send(async () => {
+      let fileBase64: string;
+      try {
+        fileBase64 = await readBase64(chosen);
+      } catch {
+        setProblem("The file could not be read.");
+        return;
+      }
+      await onGive({ fileBase64 });
+    });
+  };
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // A send in flight is answered first: nothing is read or sent again meanwhile.
+    if (inFlight()) {
+      return;
+    }
     if (input.kind === "file") {
-      if (file === undefined) {
+      const chosen = takeFile(fileRef.current);
+      if (chosen === undefined) {
         setProblem(`Choose ${input.label}.`);
         return;
       }
       setProblem(null);
-      void readBase64(file)
-        .then((fileBase64) => {
-          onGive({ fileBase64 });
-          return fileBase64;
-        })
-        .catch(() => {
-          setProblem("The file could not be read.");
-        });
+      void giveFile(chosen);
       return;
     }
     if (secret === undefined || !REFERENCE.test(secret)) {
@@ -138,19 +165,21 @@ export const InputForm = ({
       return;
     }
     setProblem(null);
-    onGive({ secret });
     setSecret(undefined);
+    void send(async () => {
+      await onGive({ secret });
+    });
   };
   return (
     <form className="flex flex-col gap-2" noValidate onSubmit={submit}>
       {input.kind === "file" ? (
         <Field>
           <FieldLabel htmlFor={`${id}-file`}>{input.label}</FieldLabel>
-          <Input
+          {/* Native and uncontrolled: the file is read through the ref when the form is sent. */}
+          <input
+            className={`${SECRET_INPUT_CLASS} file:text-foreground file:mr-2 file:border-0 file:bg-transparent file:text-sm file:font-medium`}
             id={`${id}-file`}
-            onChange={(event) => {
-              setFile(event.currentTarget.files?.[0]);
-            }}
+            ref={fileRef}
             type="file"
           />
         </Field>
@@ -166,7 +195,7 @@ export const InputForm = ({
       )}
       {problem !== null && <FieldError>{problem}</FieldError>}
       <div>
-        <Button size="sm" type="submit" variant="outline">
+        <Button disabled={busy} size="sm" type="submit" variant="outline">
           {input.given ? "Replace" : "Give it"}
         </Button>
       </div>

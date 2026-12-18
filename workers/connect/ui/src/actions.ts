@@ -10,14 +10,15 @@ export type Start = (suite: SuiteRow, action: Action) => void;
 /** What the page does with what a suite still needs, given on the page. */
 export interface Give {
   readonly field: SecretField;
-  readonly saveApp: (suite: SuiteRow, app: AppInput) => void;
-  readonly linkKey: (suite: SuiteRow, key: KeyInput) => void;
+  /** Each send settles when connect has answered, so the form that sent it can wait for it. */
+  readonly saveApp: (suite: SuiteRow, app: AppInput) => Promise<void>;
+  readonly linkKey: (suite: SuiteRow, key: KeyInput) => Promise<void>;
   readonly giveInput: (
     suite: SuiteRow,
     account: string,
     input: InputRow,
     value: InputValue
-  ) => void;
+  ) => Promise<void>;
   readonly forgetInput: (
     suite: SuiteRow,
     account: string,

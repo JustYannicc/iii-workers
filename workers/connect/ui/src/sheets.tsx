@@ -87,7 +87,7 @@ export const AppSheet = ({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   problem: string | null;
-  onSave: (app: AppInput) => void;
+  onSave: (app: AppInput) => Promise<void>;
 }) => (
   <FormFrame
     onOpenChange={onOpenChange}
@@ -115,7 +115,7 @@ export const KeySheet = ({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   problem: string | null;
-  onLink: (key: KeyInput) => void;
+  onLink: (key: KeyInput) => Promise<void>;
 }) => (
   <FormFrame
     onOpenChange={onOpenChange}
