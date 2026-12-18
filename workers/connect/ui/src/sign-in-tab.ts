@@ -168,7 +168,7 @@ export const openSignInHere = async (
   panels: Panels | undefined
 ): Promise<HereAnswer> => {
   const answer = await api.signIn(input);
-  if (answer.state === "opened") {
+  if (answer.outcome === "opened") {
     panels?.open({ context: { sessionId: answer.tab }, pageId: BROWSER_PAGE });
   }
   return answer;

@@ -2,31 +2,51 @@
 // OAuth sign-in (the state and the PKCE verifier stay here), and opens the service's consent page
 // in a tab of iii's browser instead of the person's own. The tab may come back to the hub only on
 // connect's own path (`allow`), which the browser honours only when its operator listed that path
-// for connect; the callback finishes the sign-in and closes the tab. The tab lives exactly as long
-// as the sign-in: past its expiry the browser closes it and connect forgets the sign-in.
-import { Clock, Context, Effect, Layer, Option } from "effect";
+// for connect, and which connect asks about before anyone clicks; the callback is taken only from
+// that tab, finishes the sign-in and closes it. The tab lives exactly as long as the sign-in: past
+// its expiry the browser closes it and connect forgets the sign-in. Sign-ins and their tabs are
+// kept in memory: a connect that restarts has forgotten them, and the page says they expired.
+import { Clock, Context, Deferred, Effect, Layer, Option } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import {
+  accountFor,
+  accountsOf,
   findService,
   movedAmong,
   onOf,
-  publicUrl,
   suiteOf,
-  accountFor,
-  accountsOf,
 } from "./accounts.ts";
-import { browserStart, browserStop } from "./callees.ts";
+import {
+  browserCanStart,
+  browserSessions,
+  browserStart,
+  browserStop,
+} from "./callees.ts";
 import { canSignInHereFn, isOAuth, signInHereFn } from "./contracts.ts";
 import type { NotHere, Service } from "./contracts.ts";
+import { Operator } from "./operator.ts";
 import { servedBy } from "./redirects.ts";
 import { say } from "./said.ts";
 import type { Said } from "./said.ts";
+import { settings } from "./settings.ts";
 import { SignIns } from "./sign-in.ts";
 
 /** How long the tab shows connect's page once the sign-in finished, before it closes. */
 const DONE_PAGE_MS = 3000;
+
+/**
+ * How long a callback waits for the browser to say which tab it opened, when the service sent
+ * the tab back before the browser answered connect: well inside the browser's own wait for it.
+ */
+const TAB_ARRIVES_MS = 3000;
+
+/** The header iii's browser sets, itself, on every request it fulfils on a tab's excepted path. */
+export const SESSION_HEADER = "iii-browser-session";
+
+/** The worker the browser names as the starter of connect's tabs. */
+const CONNECT = "connect";
 
 /** The one path of the hub a sign-in's tab may reach: connect's own, where its callback is. */
 export const allowedPath = (base: string) => `${base}/connect/`;
@@ -39,41 +59,132 @@ const SAID: Record<Why, Said> = {
   no_browser: say("sign-in-here.why.no-browser"),
   no_pkce: say("sign-in-here.why.no-pkce"),
   not_allowed: say("sign-in-here.why.not-allowed"),
+  not_configured: say("sign-in-here.why.not-configured"),
   not_oauth: say("sign-in-here.why.not-oauth"),
   other: say("sign-in-here.why.other"),
+  unknown: say("sign-in-here.why.unknown"),
+  unsupported: say("sign-in-here.why.unsupported"),
 };
 
 /** Not here, and why in connect's words. */
 const elsewhere = (why: Why) => ({
+  outcome: "elsewhere" as const,
   reason: SAID[why].text,
-  state: "elsewhere" as const,
   why,
 });
 
-/** Why a service's sign-in cannot open in iii's browser now, if it cannot. */
-const whyNotHere = Effect.fnUntraced(function* whyNotHere(service: Service) {
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/**
+ * The address a sign-in in iii's browser comes back to: public_url as it is configured, never the
+ * http worker's own address, and only https, or http on this machine where the operator allows it
+ * for a scratch engine (CONNECT_SIGN_IN_HERE_LOOPBACK). Read once per sign-in and used for both the
+ * redirect and the tab's `allow`.
+ */
+export const hereBase = Effect.gen(function* hereBase() {
+  const { public_url: configured } = yield* settings.get;
+  const { signInHereLoopback } = yield* Operator;
+  const given = configured.trim().replace(/\/+$/u, "");
+  if (!URL.canParse(given)) {
+    return Option.none<string>();
+  }
+  const url = new URL(given);
+  const plain =
+    url.username === "" &&
+    url.password === "" &&
+    url.search === "" &&
+    url.hash === "";
+  const https = url.protocol === "https:";
+  const loopback =
+    signInHereLoopback &&
+    url.protocol === "http:" &&
+    LOOPBACK_HOSTS.has(url.hostname);
+  return plain && (https || loopback)
+    ? Option.some(given)
+    : Option.none<string>();
+});
+
+/**
+ * Why a service's sign-in cannot open in iii's browser now, if it cannot: asked of the browser
+ * itself for exactly connect's path on `base`, opening nothing.
+ */
+const whyNotHere = Effect.fnUntraced(function* whyNotHere(
+  service: Service,
+  base: Option.Option<string>
+) {
   if (!isOAuth(service)) {
     return Option.some<Why>("not_oauth");
   }
   if (service.auth.checks_pkce === false) {
     return Option.some<Why>("no_pkce");
   }
+  if (Option.isNone(base)) {
+    return Option.some<Why>("not_configured");
+  }
   if (Option.isNone(yield* servedBy(browserStart.id))) {
     return Option.some<Why>("no_browser");
   }
-  return Option.none<Why>();
+  // A browser that cannot answer this has no sign-in tabs connect can close.
+  if (Option.isNone(yield* servedBy(browserCanStart.id))) {
+    return Option.some<Why>("unsupported");
+  }
+  const asked = yield* call(browserCanStart, {
+    allow: [allowedPath(base.value)],
+  }).pipe(Effect.option);
+  if (Option.isNone(asked)) {
+    return Option.some<Why>("unknown");
+  }
+  if (asked.value.exception_tabs !== 1) {
+    return Option.some<Why>("unsupported");
+  }
+  return asked.value.granted
+    ? Option.none<Why>()
+    : Option.some<Why>("not_allowed");
 });
 
+/** Whether `tab` is open in iii's browser as a tab connect started on its excepted path. */
+const connectsTab = Effect.fnUntraced(function* connectsTab(tab: string) {
+  const listed = yield* call(browserSessions, {}).pipe(Effect.option);
+  return (
+    Option.isSome(listed) &&
+    listed.value.sessions.some(
+      (session) =>
+        session.session_id === tab &&
+        session.host_exception === true &&
+        session.host_exception_starter === CONNECT
+    )
+  );
+});
+
+/** A sign-in started here: its tab once the browser said which, and whether it already ended. */
+interface Pending {
+  tab: string | undefined;
+  ended: boolean;
+  readonly until: number;
+  readonly arrived: Deferred.Deferred<string | undefined>;
+}
+
 interface Tabs {
-  /** The tab a started sign-in's consent page opened in, kept until the sign-in ends. */
-  readonly bind: (
-    state: string,
-    tab: string,
-    until: number
-  ) => Effect.Effect<void>;
+  /** A sign-in whose tab is being opened now, until its expiry (epoch ms). */
+  readonly opening: (state: string, until: number) => Effect.Effect<void>;
   /**
-   * The sign-in with this state ended (finished or refused at the callback): its tab closes once
-   * the person has seen connect's page. Nothing for a state no tab was opened for.
+   * The tab the browser opened for a sign-in. One that already ended (its callback came first)
+   * is closed at once.
+   */
+  readonly bind: (state: string, tab: string) => Effect.Effect<void>;
+  /** A sign-in whose tab never opened: forgotten. */
+  readonly forget: (state: string) => Effect.Effect<void>;
+  /**
+   * For a sign-in started here, the tab it is in, waiting briefly for the browser's answer when
+   * the callback came first: `none` for a sign-in not started here, `some(undefined)` when the tab
+   * is not known in time.
+   */
+  readonly tabOf: (
+    state: string | undefined
+  ) => Effect.Effect<Option.Option<string | undefined>>;
+  /**
+   * The sign-in with this state ended at its callback: its tab closes once the person has seen
+   * connect's page, or as soon as the browser says which it is.
    */
   readonly release: (state: string | undefined) => Effect.Effect<void>;
 }
@@ -92,42 +203,89 @@ export const signInTabsLayer = (
     Effect.gen(function* signInTabs() {
       const scope = yield* Effect.scope;
       const env = yield* Effect.context<IIIWorker>();
-      const tabs = new Map<
-        string,
-        { readonly tab: string; readonly until: number }
-      >();
+      const pending = new Map<string, Pending>();
       const tidy = (at: number) => {
         // The browser closed these itself (their ttl is the sign-in's expiry).
-        for (const [state, held] of tabs) {
+        for (const [state, held] of pending) {
           if (held.until <= at) {
-            tabs.delete(state);
+            pending.delete(state);
           }
         }
       };
-      const close = (tab: string) =>
-        Effect.sleep(closeAfterMs).pipe(
+      const close = (tab: string, afterMs: number) =>
+        Effect.sleep(afterMs).pipe(
           Effect.andThen(call(browserStop, { session_id: tab })),
           Effect.tapError(() =>
             Effect.logWarning("a sign-in's tab was not closed")
           ),
           // Swallowed on purpose: the tab closes at the sign-in's expiry all the same.
           Effect.ignore,
-          Effect.provideContext(env)
+          Effect.provideContext(env),
+          Effect.forkIn(scope),
+          Effect.asVoid
         );
       return SignInTabs.of({
-        bind: (state, tab, until) =>
+        bind: (state, tab) =>
           Effect.gen(function* bind() {
+            const held = pending.get(state);
+            if (held === undefined) {
+              return;
+            }
+            if (held.ended) {
+              pending.delete(state);
+              yield* Deferred.succeed(held.arrived, tab);
+              yield* close(tab, 0);
+              return;
+            }
+            // Set before a waiting callback wakes, so its release finds the tab.
+            held.tab = tab;
+            yield* Deferred.succeed(held.arrived, tab);
+          }),
+        forget: (state) =>
+          Effect.gen(function* forget() {
+            const held = pending.get(state);
+            pending.delete(state);
+            if (held !== undefined) {
+              yield* Deferred.succeed(held.arrived, undefined);
+            }
+          }),
+        opening: (state, until) =>
+          Effect.gen(function* opening() {
             tidy(yield* Clock.currentTimeMillis);
-            tabs.set(state, { tab, until });
+            pending.set(state, {
+              arrived: yield* Deferred.make<string | undefined>(),
+              ended: false,
+              tab: undefined,
+              until,
+            });
           }),
         release: (state) =>
           Effect.gen(function* release() {
-            const held = state === undefined ? undefined : tabs.get(state);
+            const held = state === undefined ? undefined : pending.get(state);
             if (state === undefined || held === undefined) {
               return;
             }
-            tabs.delete(state);
-            yield* close(held.tab).pipe(Effect.forkIn(scope), Effect.asVoid);
+            if (held.tab === undefined) {
+              // The browser has not said which tab yet: bind closes it when it does.
+              held.ended = true;
+              return;
+            }
+            pending.delete(state);
+            yield* close(held.tab, closeAfterMs);
+          }),
+        tabOf: (state) =>
+          Effect.gen(function* tabOf() {
+            const held = state === undefined ? undefined : pending.get(state);
+            if (held === undefined) {
+              return Option.none<string | undefined>();
+            }
+            if (held.tab !== undefined) {
+              return Option.some<string | undefined>(held.tab);
+            }
+            const arrived = yield* Deferred.await(held.arrived).pipe(
+              Effect.timeoutOption(TAB_ARRIVES_MS)
+            );
+            return Option.some(Option.getOrUndefined(arrived));
           }),
       });
     })
@@ -135,12 +293,35 @@ export const signInTabsLayer = (
 
 export const signInTabsLive = signInTabsLayer(DONE_PAGE_MS);
 
+/**
+ * Whether a callback came from the tab connect opened for its sign-in: the browser's own header
+ * names that tab, and the browser lists it open, on its excepted path, started by connect. A
+ * sign-in not started here is not asked. Only the browser sets the header on a tab's excepted
+ * requests (it drops one a page sends), but anything else that reaches the hub could send one, so
+ * the browser's list decides.
+ */
+export const fromItsTab = Effect.fnUntraced(function* fromItsTab(
+  state: string | undefined,
+  headers: Readonly<Record<string, string>>
+) {
+  const expected = yield* (yield* SignInTabs).tabOf(state);
+  if (Option.isNone(expected)) {
+    return true;
+  }
+  const tab = expected.value;
+  return (
+    tab !== undefined &&
+    headers[SESSION_HEADER] === tab &&
+    (yield* connectsTab(tab))
+  );
+});
+
 export const canSignInHereLive = implement(canSignInHereFn, (input) =>
   Effect.gen(function* canSignInHereHandler() {
     const log = yield* EvlogLogger;
     const service = yield* findService(input.service);
     log.set({ connect: { service: service.id } });
-    const why = yield* whyNotHere(service);
+    const why = yield* whyNotHere(service, yield* hereBase);
     if (Option.isNone(why)) {
       return { ready: true };
     }
@@ -157,10 +338,14 @@ export const signInHereLive = implement(signInHereFn, (input) =>
     const suite = suiteOf(service);
     const account = yield* accountFor(suite, input.account);
     log.set({ connect: { account, service: service.id } });
-    const why = yield* whyNotHere(service);
-    if (Option.isSome(why)) {
-      log.set({ connect: { here: why.value } });
-      return elsewhere(why.value);
+    // One address for the whole sign-in: where the service sends the tab back, and the one path
+    // the tab may reach.
+    const base = yield* hereBase;
+    const why = yield* whyNotHere(service, base);
+    if (Option.isSome(why) || Option.isNone(base)) {
+      const code = Option.getOrElse(why, (): Why => "not_configured");
+      log.set({ connect: { here: code } });
+      return elsewhere(code);
     }
     // A service that moved since the account was connected is confirmed on connect's own page,
     // which shows every new address before the sign-in goes there.
@@ -178,16 +363,20 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       return elsewhere("moved");
     }
     const signIns = yield* SignIns;
+    const tabs = yield* SignInTabs;
     const started = yield* signIns.start(
       service,
       account,
       [],
       input.site?.toLowerCase(),
-      input.account !== undefined
+      input.account !== undefined,
+      base.value
     );
+    // Known before the browser answers, so a callback that comes first still finds its tab.
+    yield* tabs.opening(started.state, started.expiresAt);
     const at = yield* Clock.currentTimeMillis;
     const opened = yield* call(browserStart, {
-      allow: [allowedPath(yield* publicUrl)],
+      allow: [allowedPath(base.value)],
       incognito: input.private === true,
       preview: true,
       ttl_ms: Math.max(1, Math.ceil(started.expiresAt - at)),
@@ -203,17 +392,18 @@ export const signInHereLive = implement(signInHereFn, (input) =>
           Effect.ignore
         );
       }
+      yield* tabs.forget(started.state);
       yield* signIns.forget(started.state);
       log.set({ connect: { here: "not_allowed" } });
       return elsewhere("not_allowed");
     }
     const tab = opened.value.session_id;
-    yield* (yield* SignInTabs).bind(started.state, tab, started.expiresAt);
+    yield* tabs.bind(started.state, tab);
     log.set({ connect: { here: "opened", private: input.private === true } });
     return {
       account,
       expires_at: new Date(started.expiresAt).toISOString(),
-      state: "opened" as const,
+      outcome: "opened" as const,
       tab,
     };
   })

@@ -1,10 +1,13 @@
-// A sign-in in iii's browser from the Connections page: connect starts the sign-in itself and opens
-// the consent page in a tab allowed back to connect's own path only, for exactly as long as the
-// sign-in lives; the page gets the tab and nothing of the sign-in; the callback finishes it and the
-// tab closes; a tab the browser will not open leaves nothing behind and says why in connect's words.
+// A sign-in in iii's browser from the Connections page: connect asks the browser before anyone
+// clicks whether it would open a sign-in tab for exactly connect's path; it starts the sign-in
+// itself and opens the consent page in a tab allowed back to connect's own path only, on one
+// checked https address, for exactly as long as the sign-in lives; the page gets the tab and
+// nothing of the sign-in; the callback is taken only from that tab, finishes the sign-in once and
+// closes the tab, even when it comes before the browser answered; a tab the browser will not open
+// leaves nothing behind and says why in connect's words.
 import assert from "node:assert/strict";
 
-import { Effect, Exit } from "effect";
+import { Deferred, Effect, Exit, Fiber } from "effect";
 import type { Layer } from "effect";
 import { CurrentInvocation, implement, serve, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -12,6 +15,8 @@ import { test } from "vitest";
 
 import { services } from "../src/accounts.ts";
 import {
+  browserCanStart,
+  browserSessions,
   browserStart,
   browserStop,
   functionsList,
@@ -21,8 +26,13 @@ import type { Service } from "../src/contracts.ts";
 import { listAccountsLive } from "../src/functions.ts";
 import { callbackPageLive } from "../src/routes.ts";
 import { knowService } from "../src/said.ts";
-import { canSignInHereLive, signInHereLive } from "../src/sign-in-here.ts";
-import { makeWorld, open, PUBLIC_URL } from "./harness.ts";
+import {
+  canSignInHereLive,
+  SESSION_HEADER,
+  signInHereLive,
+} from "../src/sign-in-here.ts";
+import { makeWorld, open } from "./harness.ts";
+import type { WorldOptions } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
@@ -37,8 +47,11 @@ const keyed: Service = {
 };
 knowService(keyed);
 
+/** connect's public address, as configured: https, so a sign-in may open in iii's browser. */
+const HUB = "https://hub.example.com:3111";
 /** What the browser's operator listed for connect: its own path on the hub, nothing wider. */
-const LISTED = `${PUBLIC_URL}/connect/`;
+const LISTED = `${HUB}/connect/`;
+const CONFIGURED: WorldOptions = { public_url: HUB };
 
 /** What the browser writes in words: never to be seen in anything connect answers. */
 const PLANTED = "PLANTED-browser-words-5c1e";
@@ -46,30 +59,47 @@ const PLANTED = "PLANTED-browser-words-5c1e";
 interface Browser {
   /** answers: opens the tab; refuses: fails the call, as for an `allow` not listed; errs: opens and reports an error. */
   readonly start?: "answers" | "refuses" | "errs";
+  /** Held until the test lets the browser answer the start. */
+  readonly answerWhen?: Deferred.Deferred<boolean>;
   readonly running?: boolean;
+  /** What can-start answers: absent for a browser without it, `fails` for a call that fails. */
+  readonly canStart?:
+    | "absent"
+    | "fails"
+    | { readonly granted: boolean; readonly exception_tabs?: number };
+  /** Who the browser says started its tabs. */
+  readonly starter?: string;
   readonly started: (typeof browserStart.input.Type)[];
+  readonly asked: (typeof browserCanStart.input.Type)[];
   readonly stopped: string[];
 }
 
 const browser = (given: Partial<Browser> = {}): Browser => ({
+  asked: [],
+  canStart: { exception_tabs: 1, granted: true },
   running: true,
   start: "answers",
   started: [],
+  starter: "connect",
   stopped: [],
   ...given,
 });
 
 /** iii's browser as the engine shows it, served by the worker named browser. */
-const browserAs = (seen: Browser): Layer.Layer<never, never, IIIWorker> =>
-  serve(
+const browserAs = (seen: Browser): Layer.Layer<never, never, IIIWorker> => {
+  const offered = [
+    browserStart.id,
+    browserStop.id,
+    browserSessions.id,
+    ...(seen.canStart === "absent" ? [] : [browserCanStart.id]),
+  ];
+  const tabsOpen = new Set<string>();
+  return serve(
     implement(functionsList, () =>
       Effect.succeed({
         functions:
           seen.running === true
-            ? [browserStart.id, browserStop.id].map((id) => ({
-                function_id: id,
-                worker_name: "browser",
-              }))
+            ? offered.map((id) => ({ function_id: id, worker_name: "browser" }))
             : [],
       })
     ),
@@ -81,62 +111,99 @@ const browserAs = (seen: Browser): Layer.Layer<never, never, IIIWorker> =>
             : [],
       })
     ),
-    implement(browserStart, (input) =>
+    implement(browserCanStart, (input) =>
       Effect.suspend(() => {
-        seen.started.push(input);
-        if (seen.start === "refuses") {
+        seen.asked.push(input);
+        const answer = seen.canStart;
+        if (answer === "fails" || answer === "absent" || answer === undefined) {
           return Effect.die(new Error(PLANTED));
         }
-        return Effect.succeed(
-          seen.start === "errs"
-            ? { error: PLANTED, session_id: "tab-err" }
-            : { session_id: "tab-1" }
-        );
+        return Effect.succeed(answer);
       })
+    ),
+    implement(browserStart, (input) =>
+      Effect.gen(function* starts() {
+        seen.started.push(input);
+        if (seen.answerWhen !== undefined) {
+          yield* Deferred.await(seen.answerWhen);
+        }
+        if (seen.start === "refuses") {
+          return yield* Effect.die(new Error(PLANTED));
+        }
+        const tab = seen.start === "errs" ? "tab-err" : "tab-1";
+        tabsOpen.add(tab);
+        return seen.start === "errs"
+          ? { error: PLANTED, session_id: tab }
+          : { session_id: tab };
+      })
+    ),
+    implement(browserSessions, () =>
+      Effect.sync(() => ({
+        sessions: [...tabsOpen].map((tab) => ({
+          host_exception: true,
+          host_exception_starter: seen.starter ?? null,
+          session_id: tab,
+        })),
+      }))
     ),
     implement(browserStop, (input) =>
       Effect.sync(() => {
+        tabsOpen.delete(input.session_id);
         seen.stopped.push(input.session_id);
         return { ok: true };
       })
     )
   );
+};
 
-/** The callback page as the http worker calls it, with what the consent page sent back. */
-const cameBack = (params: Record<string, string>) =>
-  callbackPageLive.handler({ headers: {}, query_params: params }).pipe(
-    Effect.provideService(CurrentInvocation, {
-      caller: { function: undefined, invocation: undefined, worker: "http" },
-      functionId: "connect::pages::callback",
-      invocationId: "test",
-      within: undefined,
+/** The callback page as the http worker calls it, from the tab `tab` names (none: no header). */
+const cameBack = (params: Record<string, string>, tab?: string) =>
+  callbackPageLive
+    .handler({
+      headers: tab === undefined ? {} : { [SESSION_HEADER]: tab },
+      query_params: params,
     })
-  );
+    .pipe(
+      Effect.provideService(CurrentInvocation, {
+        caller: { function: undefined, invocation: undefined, worker: "http" },
+        functionId: "connect::pages::callback",
+        invocationId: "test",
+        within: undefined,
+      })
+    );
 
-test("the consent page opens in iii's browser, allowed back to connect's path only, for the sign-in's lifetime", async () => {
+/** The account `work` of Tasks, as connect lists it now. */
+const work = Effect.gen(function* work() {
+  const { accounts } = yield* listAccountsLive.handler({});
+  return accounts.find((each) => each.account === "work");
+});
+
+test("the consent page opens in iii's browser, allowed back to connect's path only, on one address, for the sign-in's lifetime", async () => {
   const seen = browser();
-  const { close, run } = open(makeWorld());
+  const { close, run } = open(makeWorld(CONFIGURED));
   const exit = await run(
     Effect.gen(function* opens() {
       yield* services.set(tasks.id, tasks);
-      return yield* signInHereLive
-        .handler({ account: "work", service: tasks.id })
-        .pipe(Effect.provide(browserAs(seen)));
-    })
+      return yield* signInHereLive.handler({
+        account: "work",
+        service: tasks.id,
+      });
+    }).pipe(Effect.provide(browserAs(seen)))
   );
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
   const answer = exit.value;
-  assert.equal(answer.state, "opened");
-  assert.ok(answer.state === "opened");
+  assert.ok(answer.outcome === "opened");
   assert.deepEqual(Object.keys(answer).toSorted(), [
     "account",
     "expires_at",
-    "state",
+    "outcome",
     "tab",
   ]);
   assert.equal(answer.tab, "tab-1");
   assert.equal(answer.account, "work");
+  // The browser was asked first, for exactly connect's path.
+  assert.deepEqual(seen.asked, [{ allow: [LISTED] }]);
   const [asked] = seen.started;
   assert.ok(asked !== undefined);
   assert.deepEqual(asked.allow, [LISTED]);
@@ -144,9 +211,10 @@ test("the consent page opens in iii's browser, allowed back to connect's path on
   assert.equal(asked.incognito, false);
   const consent = new URL(asked.url);
   assert.equal(consent.searchParams.get("code_challenge_method"), "S256");
+  // The service sends the tab back to the same address the tab may reach.
   assert.equal(
     consent.searchParams.get("redirect_uri"),
-    `${PUBLIC_URL}/connect/callback`
+    `${HUB}/connect/callback`
   );
   // The tab lives as long as the sign-in: the default ten minutes, give or take the run.
   const lifetime = Date.parse(answer.expires_at) - Date.now();
@@ -165,23 +233,25 @@ test("the consent page opens in iii's browser, allowed back to connect's path on
 
 test("a private tab is asked for when the person wants one", async () => {
   const seen = browser();
-  const { close, run } = open(makeWorld());
+  const { close, run } = open(makeWorld(CONFIGURED));
   const exit = await run(
     Effect.gen(function* opens() {
       yield* services.set(tasks.id, tasks);
-      return yield* signInHereLive
-        .handler({ account: "other", private: true, service: tasks.id })
-        .pipe(Effect.provide(browserAs(seen)));
-    })
+      return yield* signInHereLive.handler({
+        account: "other",
+        private: true,
+        service: tasks.id,
+      });
+    }).pipe(Effect.provide(browserAs(seen)))
   );
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.equal(seen.started[0]?.incognito, true);
 });
 
-test("the callback finishes the sign-in and closes its tab", async () => {
+test("the callback from its tab finishes the sign-in once and closes the tab; the same address again does nothing", async () => {
   const seen = browser();
-  const { close, run } = open(makeWorld());
+  const { close, run } = open(makeWorld(CONFIGURED));
   provider.person = { email: "ada@example.com", id: "u-1" };
   const exit = await run(
     Effect.gen(function* finishes() {
@@ -189,57 +259,148 @@ test("the callback finishes the sign-in and closes its tab", async () => {
       yield* signInHereLive.handler({ account: "work", service: tasks.id });
       const [asked] = seen.started;
       assert.ok(asked !== undefined);
-      const page = yield* cameBack(provider.consent(asked.url));
-      // The tab closes after the callback answered, so the browser stays served until it has.
+      const back = provider.consent(asked.url);
+      const page = yield* cameBack(back, "tab-1");
       yield* waitFor(
         "the sign-in's tab to close",
         () => seen.stopped.length > 0,
-        { within: "5 seconds" }
+        {
+          within: "5 seconds",
+        }
       );
-      const listed = yield* listAccountsLive.handler({});
-      return { listed, page };
+      const again = yield* cameBack(back, "tab-1");
+      return { again, account: yield* work, page };
     }).pipe(Effect.provide(browserAs(seen)))
   );
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const [account] = exit.value.listed.accounts;
-  assert.equal(account?.account, "work");
-  assert.equal(account?.status, "connected");
+  assert.equal(exit.value.account?.status, "connected");
   assert.deepEqual(seen.stopped, ["tab-1"]);
+  assert.equal(exit.value.page.status_code, 200);
+  assert.ok(JSON.stringify(exit.value.again).includes("already finished"));
+});
+
+test("a callback that comes before the browser answered waits for its tab, finishes, and the tab closes", async () => {
+  const answerWhen = Deferred.makeUnsafe<boolean>();
+  const seen = browser({ answerWhen });
+  const { close, run } = open(makeWorld(CONFIGURED));
+  provider.person = { email: "ada@example.com", id: "u-1" };
+  const exit = await run(
+    Effect.gen(function* fast() {
+      yield* services.set(tasks.id, tasks);
+      const opening = yield* signInHereLive
+        .handler({ account: "work", service: tasks.id })
+        .pipe(Effect.forkChild);
+      yield* waitFor("the browser to be asked", () => seen.started.length > 0, {
+        within: "5 seconds",
+      });
+      const [asked] = seen.started;
+      assert.ok(asked !== undefined);
+      // The service sends the tab back while connect still waits for the browser's answer.
+      // Started at once, so it runs up to where it waits for the browser's answer before that comes.
+      const coming = yield* cameBack(provider.consent(asked.url), "tab-1").pipe(
+        Effect.forkChild({ startImmediately: true })
+      );
+      yield* Deferred.succeed(answerWhen, true);
+      yield* Fiber.join(opening);
+      const page = yield* Fiber.join(coming);
+      yield* waitFor(
+        "the sign-in's tab to close",
+        () => seen.stopped.length > 0,
+        {
+          within: "5 seconds",
+        }
+      );
+      return { account: yield* work, page };
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.page.status_code, 200);
+  assert.equal(exit.value.account?.status, "connected");
+  assert.deepEqual(seen.stopped, ["tab-1"]);
+});
+
+/** A sign-in started here, and its consent coming back from `from` (none: no header) first. */
+const comesBackFrom = async (from: string | undefined) => {
+  const seen = browser();
+  const { close, run } = open(makeWorld(CONFIGURED));
+  provider.person = { email: "ada@example.com", id: "u-1" };
+  const exit = await run(
+    Effect.gen(function* forged() {
+      yield* services.set(tasks.id, tasks);
+      yield* signInHereLive.handler({ account: "work", service: tasks.id });
+      const [asked] = seen.started;
+      assert.ok(asked !== undefined);
+      const back = provider.consent(asked.url);
+      const refused = yield* cameBack(back, from);
+      const before = yield* work;
+      // The sign-in is still there for its own tab.
+      const page = yield* cameBack(back, "tab-1");
+      return { before, page, refused };
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.refused.status_code, 403);
+  assert.equal(exit.value.before, undefined);
+  assert.equal(exit.value.page.status_code, 200);
+};
+
+test("a callback without the browser's header is refused and leaves the sign-in waiting for its tab", async () => {
+  await comesBackFrom(undefined);
+});
+
+test("a callback naming another tab is refused and leaves the sign-in waiting for its tab", async () => {
+  await comesBackFrom("tab-other");
+});
+
+test("a callback from a tab the browser does not list as connect's is refused", async () => {
+  const seen = browser({ starter: "someone-else" });
+  const { close, run } = open(makeWorld(CONFIGURED));
+  const exit = await run(
+    Effect.gen(function* notConnects() {
+      yield* services.set(tasks.id, tasks);
+      yield* signInHereLive.handler({ account: "work", service: tasks.id });
+      const [asked] = seen.started;
+      assert.ok(asked !== undefined);
+      return yield* cameBack(provider.consent(asked.url), "tab-1");
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.status_code, 403);
 });
 
 /** A sign-in whose tab the browser would not open, as `start` says, and its consent coming back anyway. */
 const refusedBy = async (start: "refuses" | "errs") => {
   const seen = browser({ start });
-  const { close, run } = open(makeWorld());
+  const { close, run } = open(makeWorld(CONFIGURED));
   const exit = await run(
     Effect.gen(function* refused() {
       yield* services.set(tasks.id, tasks);
-      const browsing = browserAs(seen);
-      const answer = yield* signInHereLive
-        .handler({ account: "work", service: tasks.id })
-        .pipe(Effect.provide(browsing));
+      const answer = yield* signInHereLive.handler({
+        account: "work",
+        service: tasks.id,
+      });
       const [asked] = seen.started;
       assert.ok(asked !== undefined);
       // The consent page was never shown: its sign-in is gone, so coming back with it is refused.
-      const page = yield* cameBack(provider.consent(asked.url)).pipe(
-        Effect.provide(browsing)
-      );
+      const page = yield* cameBack(provider.consent(asked.url));
       return { answer, page };
-    })
+    }).pipe(Effect.provide(browserAs(seen)))
   );
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { answer, page } = exit.value;
-  assert.equal(answer.state, "elsewhere");
-  assert.ok(answer.state === "elsewhere");
+  assert.ok(answer.outcome === "elsewhere");
   assert.equal(answer.why, "not_allowed");
   assert.equal(JSON.stringify(answer).includes(PLANTED), false);
   assert.equal(JSON.stringify(page).includes("took too long"), true);
   return seen;
 };
 
-test("a tab the browser refuses (an allow it was not given) opens nothing, forgets the sign-in and says why in connect's words", async () => {
+test("a tab the browser refuses opens nothing, forgets the sign-in and says why in connect's words", async () => {
   const seen = await refusedBy("refuses");
   assert.deepEqual(seen.stopped, []);
 });
@@ -249,44 +410,68 @@ test("a tab the browser opens with an error is closed again, and the sign-in for
   assert.deepEqual(seen.stopped, ["tab-err"]);
 });
 
-test("can-sign-in-here: ready for a consent-page sign-in with the browser running, else why", async () => {
-  const { close, run } = open(makeWorld());
+/** What can-sign-in-here answers for Tasks with this browser and these choices. */
+const readiness = async (seen: Browser, world: WorldOptions = CONFIGURED) => {
+  const { close, run } = open(makeWorld(world));
   const exit = await run(
     Effect.gen(function* ready() {
       yield* services.set(tasks.id, tasks);
-      yield* services.set(keyed.id, keyed);
-      const running = browserAs(browser());
-      const down = browserAs(browser({ running: false }));
-      return {
-        key: yield* canSignInHereLive
-          .handler({ service: keyed.id })
-          .pipe(Effect.provide(running)),
-        noBrowser: yield* canSignInHereLive
-          .handler({ service: tasks.id })
-          .pipe(Effect.provide(down)),
-        notHere: yield* signInHereLive
-          .handler({ service: tasks.id })
-          .pipe(Effect.provide(down)),
-        ready: yield* canSignInHereLive
-          .handler({ service: tasks.id })
-          .pipe(Effect.provide(running)),
-      };
-    })
+      return yield* canSignInHereLive.handler({ service: tasks.id });
+    }).pipe(Effect.provide(browserAs(seen)))
   );
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { key, noBrowser, notHere, ready } = exit.value;
-  assert.deepEqual(ready, { ready: true });
-  assert.equal(key.why, "not_oauth");
-  assert.equal(noBrowser.why, "no_browser");
+  assert.equal(JSON.stringify(exit.value).includes(PLANTED), false);
+  return exit.value;
+};
+
+/** Why Tasks's sign-in cannot open in iii's browser with this browser and these choices. */
+const whyNot = async (seen: Browser, world: WorldOptions = CONFIGURED) => {
+  const answer = await readiness(seen, world);
+  return answer.why;
+};
+
+test("ready only when the browser says it would open connect's sign-in tab", async () => {
+  assert.deepEqual(await readiness(browser()), { ready: true });
   assert.equal(
-    noBrowser.reason,
-    "iii's browser is not running, so the sign-in opens in a new tab."
+    await whyNot(browser({ canStart: { exception_tabs: 1, granted: false } })),
+    "not_allowed"
   );
-  assert.equal(notHere.state, "elsewhere");
 });
 
-test("a service that does not say it checks PKCE never opens in iii's browser", async () => {
+test("not ready, and why, when the browser cannot say yes", async () => {
+  assert.equal(await whyNot(browser({ running: false })), "no_browser");
+  assert.equal(await whyNot(browser({ canStart: "absent" })), "unsupported");
+  assert.equal(
+    await whyNot(browser({ canStart: { granted: true } })),
+    "unsupported"
+  );
+  assert.equal(await whyNot(browser({ canStart: "fails" })), "unknown");
+});
+
+test("not ready without a configured https public_url; http on this machine only where the operator allows it", async () => {
+  // Unset: the http worker's own address is never used for it.
+  assert.equal(await whyNot(browser(), {}), "not_configured");
+  const local = { public_url: "http://127.0.0.1:3111" };
+  assert.equal(await whyNot(browser(), local), "not_configured");
+  assert.equal(
+    await whyNot(browser(), { public_url: "http://hub.example.com" }),
+    "not_configured"
+  );
+  assert.deepEqual(
+    await readiness(browser(), { ...local, sign_in_here_loopback: true }),
+    { ready: true }
+  );
+  assert.equal(
+    await whyNot(browser(), {
+      public_url: "http://hub.example.com",
+      sign_in_here_loopback: true,
+    }),
+    "not_configured"
+  );
+});
+
+test("a key service, and one that does not say it checks PKCE, never open in iii's browser", async () => {
   const unchecked: Service = {
     ...tasks,
     auth: { ...tasks.auth, checks_pkce: false },
@@ -295,21 +480,25 @@ test("a service that does not say it checks PKCE never opens in iii's browser", 
   };
   knowService(unchecked);
   const seen = browser();
-  const { close, run } = open(makeWorld());
+  const { close, run } = open(makeWorld(CONFIGURED));
   const exit = await run(
     Effect.gen(function* refuses() {
       yield* services.set(unchecked.id, unchecked);
-      const ready = yield* canSignInHereLive.handler({ service: unchecked.id });
-      const answer = yield* signInHereLive.handler({
-        account: "work",
-        service: unchecked.id,
-      });
-      return { answer, ready };
+      yield* services.set(keyed.id, keyed);
+      return {
+        key: yield* canSignInHereLive.handler({ service: keyed.id }),
+        pkce: yield* canSignInHereLive.handler({ service: unchecked.id }),
+        signIn: yield* signInHereLive.handler({
+          account: "work",
+          service: unchecked.id,
+        }),
+      };
     }).pipe(Effect.provide(browserAs(seen)))
   );
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.equal(exit.value.ready.why, "no_pkce");
-  assert.equal(exit.value.answer.state, "elsewhere");
+  assert.equal(exit.value.key.why, "not_oauth");
+  assert.equal(exit.value.pkce.why, "no_pkce");
+  assert.equal(exit.value.signIn.outcome, "elsewhere");
   assert.deepEqual(seen.started, []);
 });

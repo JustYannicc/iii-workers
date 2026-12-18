@@ -15,6 +15,9 @@
 //                      name for them, separated by spaces or commas. Unset: web-sessions.
 // CONNECT_OWNER_READS  The key services whose own worker may read their key (auth.read_by: owner),
 //                      by service id, separated by spaces or commas. Unset: none.
+// CONNECT_SIGN_IN_HERE_LOOPBACK 1 lets a sign-in open in iii's browser with public_url an http
+//                      address on this machine (127.0.0.1, localhost), for a scratch engine. Unset:
+//                      only an https public_url.
 import { Context, Layer, Schema } from "effect";
 
 export interface OperatorChoices {
@@ -25,6 +28,8 @@ export interface OperatorChoices {
   readonly httpAddress: string | null;
   readonly webKeepers: readonly string[];
   readonly ownerReads: readonly string[];
+  /** Whether an http public_url on this machine may carry a sign-in in iii's browser. */
+  readonly signInHereLoopback: boolean;
 }
 
 const HTTP_ADDRESS = "http://127.0.0.1:3111";
@@ -84,6 +89,8 @@ export const operatorFromEnv = (
     httpAddress: httpAddressOf(env.CONNECT_HTTP_ADDRESS),
     httpWorker: httpWorker === "" ? "http" : httpWorker,
     ownerReads: listOf(env.CONNECT_OWNER_READS),
+    signInHereLoopback:
+      (env.CONNECT_SIGN_IN_HERE_LOOPBACK ?? "").trim() === "1",
     webKeepers: keepers.length === 0 ? ["web-sessions"] : keepers,
   };
 };

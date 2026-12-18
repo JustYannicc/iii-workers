@@ -12,7 +12,7 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
 import { sample } from "../ui/fixtures/sample.ts";
-import { signInExpired } from "../ui/src/failure-words.ts";
+import { READINESS_UNKNOWN, signInExpired } from "../ui/src/failure-words.ts";
 import { openSignInHere, signInHereOf } from "../ui/src/sign-in-tab.ts";
 import type { Opener, Panels, SignInTab } from "../ui/src/sign-in-tab.ts";
 import {
@@ -48,7 +48,7 @@ const ANSWERS = new Map<string, () => object>([
     () => ({
       account: "work",
       expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
-      state: "opened",
+      outcome: "opened",
       tab: "tab-7",
     }),
   ],
@@ -213,7 +213,7 @@ test("a sign-in the browser would not open says why in the page's words, never c
     connect({
       "connect::accounts::sign-in-here": () => ({
         reason: PLANTED,
-        state: "elsewhere",
+        outcome: "elsewhere",
         why: "not_allowed",
       }),
     })
@@ -225,7 +225,10 @@ test("a sign-in the browser would not open says why in the page's words, never c
   assert.deepEqual(registry.get(waitState).waiting, []);
   const said = registry.get(problems).todoist;
   assert.ok(said !== undefined);
-  assert.ok(said.startsWith("iii's browser did not open it."), said);
+  assert.ok(
+    said.startsWith("iii's browser would not open it for connect"),
+    said
+  );
   assert.equal(said.includes(PLANTED), false);
 });
 
@@ -235,7 +238,7 @@ test("a sign-in that runs out before its account's event ends the wait and says 
       "connect::accounts::sign-in-here": () => ({
         account: "work",
         expires_at: new Date(Date.now() + 50).toISOString(),
-        state: "opened",
+        outcome: "opened",
         tab: "tab-7",
       }),
     })
@@ -280,12 +283,89 @@ test("signInHereOf and openSignInHere: only a sign-in click that can open there,
       signIn: async () =>
         await Promise.resolve({
           reason: PLANTED,
-          state: "elsewhere" as const,
+          outcome: "elsewhere" as const,
           why: "other" as const,
         }),
     },
     panels
   );
-  assert.equal(elsewhere.state, "elsewhere");
+  assert.equal(elsewhere.outcome, "elsewhere");
   assert.deepEqual(panels.opened, []);
+});
+
+test("a readiness read that fails is a state with a reason, and the click opens a new tab", async () => {
+  const console = fakeConsole(
+    connect({
+      "connect::accounts::can-sign-in-here": () => {
+        throw new Error(PLANTED);
+      },
+    })
+  );
+  const registry = await ready(console);
+  const read = registry.get(canSignInHere);
+  assert.ok(read._tag === "Success");
+  assert.deepEqual(read.value.get("todoist"), {
+    ready: false,
+    why: READINESS_UNKNOWN,
+  });
+  const tabs = browser();
+  await click(registry, {
+    browser: tabs,
+    inBrowser: { private: false },
+    panels: panelsSeen(),
+  });
+  assert.equal(tabs.tabs.length, 1);
+  assert.deepEqual(
+    calledWith(console.calls, "connect::accounts::sign-in-here"),
+    []
+  );
+});
+
+test("an earlier attempt's expiry never ends a later wait of the same account", async () => {
+  let expiresIn = 50;
+  const console = fakeConsole(
+    connect({
+      "connect::accounts::sign-in-here": () => ({
+        account: "work",
+        expires_at: new Date(Date.now() + expiresIn).toISOString(),
+        outcome: "opened",
+        tab: `tab-${String(expiresIn)}`,
+      }),
+    })
+  );
+  const registry = await ready(console);
+  const google = suitesOf(sample.services, sample.accounts).find(
+    (each) => each.id === "google"
+  );
+  assert.ok(google);
+  // A sign-in in iii's browser that runs out in 50 ms…
+  await click(registry, {
+    inBrowser: { private: false },
+    panels: panelsSeen(),
+  });
+  // …and, before it does, the same account again in a new tab.
+  await click(registry, { browser: browser(), panels: panelsSeen() });
+  // Another suite's sign-in that runs out after the first: once it has expired, so has the first.
+  expiresIn = 150;
+  registry.set(startSignIn, {
+    action: { input: { account: "work", service: "gmail" }, kind: "sign-in" },
+    inBrowser: { private: false },
+    panels: panelsSeen(),
+    suite: google,
+  });
+  await Effect.runPromise(
+    waitFor(
+      "the later sign-in to expire",
+      () => registry.get(problems).google !== undefined,
+      { within: "5 seconds" }
+    )
+  );
+  assert.equal(registry.get(problems).todoist, undefined);
+  assert.deepEqual(
+    registry
+      .get(waitState)
+      .waiting.filter((each) => each.suite === "todoist")
+      .map((each) => each.account),
+    ["work"]
+  );
 });

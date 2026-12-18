@@ -53,6 +53,7 @@ import {
   inWords,
   NOT_CONNECTED,
   notHereWords,
+  READINESS_UNKNOWN,
   notReadyWords,
   SaidHere,
   signInExpired,
@@ -342,6 +343,22 @@ const signInInPanel = (
     registry.refresh(snapshot);
   });
 
+/**
+ * The tab of each suite's latest sign-in in iii's browser, by suite: what ties a sign-in's expiry
+ * to its own attempt. Every click on a suite clears it, so an older attempt's expiry never ends a
+ * later wait.
+ */
+const hereTabs = Atom.make<Readonly<Record<string, string>>>({}).pipe(
+  Atom.keepAlive
+);
+
+/** A sign-in opened in iii's browser: for whom, in which tab, and until when (epoch ms). */
+interface HereOpened {
+  readonly account: string;
+  readonly tab: string;
+  readonly until: number;
+}
+
 /** Whether a suite's sign-in can open in iii's browser, as canSignInHere last answered. */
 const readyHere = (
   answered: AsyncResult.AsyncResult<
@@ -390,19 +407,14 @@ const signInHerePanel = (
     };
     if (answer._tag === "Failure") {
       refused(answer.failure);
-      return Option.none<{
-        readonly account: string;
-        readonly until: number;
-      }>();
+      return Option.none<HereOpened>();
     }
-    if (answer.success.state === "elsewhere") {
+    if (answer.success.outcome === "elsewhere") {
       refused(notHereWords(answer.success.why) ?? GENERIC);
-      return Option.none<{
-        readonly account: string;
-        readonly until: number;
-      }>();
+      return Option.none<HereOpened>();
     }
-    const { account, expires_at: expiresAt } = answer.success;
+    const { account, expires_at: expiresAt, tab } = answer.success;
+    registry.set(hereTabs, { ...registry.get(hereTabs), [suite.id]: tab });
     registry.set(waitState, { account, suite: suite.id, type: "name" });
     registry.set(
       announcement,
@@ -411,23 +423,30 @@ const signInHerePanel = (
         `The ${suite.name} sign-in opened in the Browser panel. Sign in there; this row updates when you are done.`
       )
     );
-    return Option.some({ account, until: Date.parse(expiresAt) });
+    return Option.some({ account, tab, until: Date.parse(expiresAt) });
   });
 
 /**
  * After a sign-in in iii's browser runs out: when its wait is still open (no event ended it),
  * connect has forgotten the sign-in and the browser closed its tab, so the row says it expired.
  */
-const expireAfter = (suite: SuiteRow, account: string, until: number) =>
+const expireAfter = (
+  suite: SuiteRow,
+  account: string,
+  until: number,
+  tab: string
+) =>
   Effect.gen(function* expire() {
     const registry = yield* AtomRegistry;
     yield* Effect.sleep(Math.max(0, until - Date.now()));
+    // Only this attempt's: a later click on the suite, of any kind, has taken its place.
+    const ours = registry.get(hereTabs)[suite.id] === tab;
     const still = registry
       .get(waitState)
       .waiting.some(
         (each) => each.suite === suite.id && each.account === account
       );
-    if (!still) {
+    if (!(ours && still)) {
       return;
     }
     registry.set(waitState, { suite: suite.id, type: "stop" });
@@ -451,6 +470,9 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         return;
       }
       registry.set(opening, [...registry.get(opening), suite.id]);
+      // A new click replaces whatever sign-in of the suite was waiting in iii's browser.
+      const { [suite.id]: _earlier, ...otherTabs } = registry.get(hereTabs);
+      registry.set(hereTabs, otherTabs);
       const { [suite.id]: had, ...rest } = registry.get(problems);
       if (had !== undefined) {
         registry.set(problems, rest);
@@ -485,7 +507,8 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
           yield* expireAfter(
             suite,
             opened.value.account,
-            opened.value.until
+            opened.value.until,
+            opened.value.tab
           ).pipe(Effect.forkDetach);
         }
         return;
@@ -605,8 +628,10 @@ export const canSignInHere = consoleRuntime.atom((get) =>
               [suite, words === undefined ? { ready } : { ready, why: words }],
             ];
           }),
-          // Not known is not here: the sign-in opens in a new tab as it always did.
-          Effect.orElseSucceed((): readonly [string, HereReadiness][] => [])
+          // Not known is not here, and the row says so: the sign-in opens in a new tab.
+          Effect.orElseSucceed((): readonly [string, HereReadiness][] => [
+            [suite, { ready: false, why: READINESS_UNKNOWN }],
+          ])
         )
       ),
       { concurrency: 4 }

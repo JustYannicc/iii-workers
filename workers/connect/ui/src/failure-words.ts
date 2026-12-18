@@ -353,12 +353,24 @@ const NOT_HERE = new Map<typeof NotHere.Type, string>([
   ],
   ["no_browser", "iii's browser is not running, so it opens in a new tab."],
   [
+    "not_configured",
+    "connect's public address is not an https address, so it opens in a new tab.",
+  ],
+  [
+    "unsupported",
+    "iii's browser has no sign-in tabs connect can close, so it opens in a new tab.",
+  ],
+  [
+    "unknown",
+    "iii's browser did not say whether it can open the sign-in, so it opens in a new tab.",
+  ],
+  [
     "no_pkce",
     "This service does not say it protects its sign-in code with PKCE, so it opens in a new tab.",
   ],
   [
     "not_allowed",
-    "iii's browser did not open it. Its operator may not have allowed connect's sign-in path there. Open it in a new tab instead.",
+    "iii's browser would not open it for connect: its operator has not allowed connect's sign-in path there. Open it in a new tab instead.",
   ],
   [
     "other",
@@ -374,6 +386,10 @@ export const notHereWords = (
     ? undefined
     : (NOT_HERE.get(why ?? "other") ??
       "It cannot open in iii's browser now. Open it in a new tab instead.");
+
+/** Why a sign-in opens in a new tab when connect did not answer whether it could open here. */
+export const READINESS_UNKNOWN =
+  "connect did not say whether this sign-in can open in iii's browser, so it opens in a new tab.";
 
 /** A sign-in in iii's browser that ran out before the person finished it (connect forgot it). */
 export const signInExpired = (name: string) =>
