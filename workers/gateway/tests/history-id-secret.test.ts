@@ -52,11 +52,28 @@ test("the allowed secrets-backed history identifier key deduplicates reimports",
   }
 });
 
-test("the history id secret must be on the instance history allowlist before resolving", async (context) => {
+test("a history id secret a destination may receive is refused before anything is resolved", async (context) => {
   const stub = historyHarness(context, {
     rows: [],
     historyIdSecretName,
-    historyIdSecretAllowed: false,
+    historyIdSecretListed: true,
+    secret: () => historyIdKey,
+  });
+  const result = await stub.run(call(historySync, { reconcile: false }));
+  assert.equal(result._tag, "Failure");
+  if (result._tag === "Failure") {
+    assert.equal(result.failure._tag, "HistoryReadFailure");
+    assert.match(result.failure.message, /local only/u);
+  }
+  assert.equal(stub.resolved(), 0);
+});
+
+test("the history id secret is never sent as the admin key, even when a list allows it", async (context) => {
+  const stub = historyHarness(context, {
+    rows: [event(1, now - hour)],
+    historyIdSecretName,
+    historyIdSecretListed: true,
+    adminKey: historyIdSecretRef,
     secret: () => historyIdKey,
   });
   const result = await stub.run(call(historySync, { reconcile: false }));
@@ -65,4 +82,5 @@ test("the history id secret must be on the instance history allowlist before res
     assert.equal(result.failure._tag, "DestinationNotAllowed");
   }
   assert.equal(stub.resolved(), 0);
+  assert.equal(stub.requests.length, 0);
 });

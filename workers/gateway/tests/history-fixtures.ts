@@ -107,7 +107,8 @@ export const historyHarness = (
     maxFileBytes?: number;
     historyCaFile?: string;
     historyIdSecretName?: string;
-    historyIdSecretAllowed?: boolean;
+    historyIdSecretListed?: boolean;
+    adminKey?: string;
     secret?: (ref: string) => string;
     start?: boolean;
     path?: string;
@@ -171,7 +172,7 @@ export const historyHarness = (
       ...optional,
       historyCaFile: options.historyCaFile,
       historyIdSecretName: options.historyIdSecretName,
-      historyIdSecretAllowed: options.historyIdSecretAllowed,
+      historyIdSecretListed: options.historyIdSecretListed,
       historyFile: path,
       pricesUrl,
       history:
@@ -179,7 +180,10 @@ export const historyHarness = (
           ? history
           : { ...history, historyReconcileDays: options.reconcileDays },
       instances: [
-        { ...instance, history: { adminKey: managerRef, url: origin } },
+        {
+          ...instance,
+          history: { adminKey: options.adminKey ?? managerRef, url: origin },
+        },
       ],
       now: () => time.now,
       secret:

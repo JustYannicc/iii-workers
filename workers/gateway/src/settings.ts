@@ -150,6 +150,9 @@ export const settings = defineSettings({
         "historyPagePauseMs",
         "historyReconcileDays",
         "historyReconcileRequests",
+        "historyMaxPageBytes",
+        "historyMaxPagesPerSync",
+        "historyMaxFileBytes",
       ],
     },
     {
@@ -184,6 +187,18 @@ export const settings = defineSettings({
       title: "Usage history key",
       description:
         "The host keeps a stable key for identifying requests without storing their original identifiers.",
+    },
+    {
+      env: "GATEWAY_HISTORY_ID_SECRET",
+      title: "Usage history key secret",
+      description:
+        "The host can keep the usage history key in the secrets store instead. It stays on this machine and is never sent to a proxy.",
+    },
+    {
+      env: "GATEWAY_HISTORY_CA_FILE",
+      title: "Usage history certificate authority",
+      description:
+        "The host can name the one root certificate the usage history connection trusts. Model traffic keeps the usual roots.",
     },
     {
       env: "GATEWAY_DATA_DIR",

@@ -128,10 +128,7 @@ export const usageAccountsLive = implement(usageAccounts, (request) =>
     ) {
       return page;
     }
-    const idKey = yield* resolveHistoryIdKeyIfConfigured(
-      instance.name,
-      instance.history
-    );
+    const idKey = yield* resolveHistoryIdKeyIfConfigured();
     if (idKey === undefined) {
       return page;
     }

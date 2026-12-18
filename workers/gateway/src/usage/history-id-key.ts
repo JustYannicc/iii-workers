@@ -3,10 +3,10 @@ import { Buffer } from "node:buffer";
 import { Effect, Redacted } from "effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
-import { requireKeyDestination } from "../destinations.ts";
+import { AllowedDestinations } from "../destinations.ts";
+import type { Destinations } from "../destinations.ts";
 import { HistoryIdKey, HistoryIdSecretName } from "../environment.ts";
 import { HistoryReadFailure } from "../history-contract.ts";
-import type { Instance } from "../settings.ts";
 
 const secretName = /^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/u;
 const missingKey = () =>
@@ -26,11 +26,20 @@ const decodeHistoryKey = (value: string, source: string) => {
   return Effect.succeed(Redacted.make(Buffer.from(value, "hex")));
 };
 
-/** Resolve the HMAC key only after its name is allowed for this history destination. */
-export const resolveHistoryIdKeyIfConfigured = (
-  instance: string,
-  history: NonNullable<Instance["history"]>
-) =>
+/** Whether any destination may be sent this secret: management or history, on any instance. */
+const sendable = (destinations: Destinations, name: string) =>
+  [...destinations.values()].some((allowed) =>
+    [allowed.management, allowed.history].some(
+      (route) => route?.secrets.includes(name) === true
+    )
+  );
+
+/**
+ * Resolve the HMAC key, which never leaves the gateway. Its secret has one purpose: a name that
+ * GATEWAY_INSTANCES also lets some destination receive is refused before anything is resolved,
+ * so no setting can send the key upstream (requireKeyDestination refuses it as well).
+ */
+export const resolveHistoryIdKeyIfConfigured = () =>
   Effect.gen(function* idKey() {
     const name = yield* HistoryIdSecretName;
     if (name !== undefined) {
@@ -40,12 +49,12 @@ export const resolveHistoryIdKeyIfConfigured = (
             "GATEWAY_HISTORY_ID_SECRET must name a secrets entry using letters, digits, dots, underscores or hyphens.",
         });
       }
-      yield* requireKeyDestination(
-        instance,
-        "history",
-        history.url,
-        `secret://${name}`
-      );
+      if (sendable(yield* AllowedDestinations, name)) {
+        return yield* new HistoryReadFailure({
+          message:
+            "GATEWAY_HISTORY_ID_SECRET names a secret GATEWAY_INSTANCES lets a destination receive. The history key is local only: list it in no instance's secrets.",
+        });
+      }
       const resolved = yield* resolveSecret(`secret://${name}`).pipe(
         Effect.mapError(
           () =>
@@ -63,11 +72,8 @@ export const resolveHistoryIdKeyIfConfigured = (
     return key;
   });
 
-export const resolveHistoryIdKey = (
-  instance: string,
-  history: NonNullable<Instance["history"]>
-) =>
-  resolveHistoryIdKeyIfConfigured(instance, history).pipe(
+export const resolveHistoryIdKey = () =>
+  resolveHistoryIdKeyIfConfigured().pipe(
     Effect.flatMap((key) =>
       key === undefined ? Effect.fail(missingKey()) : Effect.succeed(key)
     )
