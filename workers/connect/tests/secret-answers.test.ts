@@ -21,6 +21,7 @@ import type { OAuthService } from "../src/contracts.ts";
 import { requestLive, requestSecretLive } from "../src/functions.ts";
 import { defineService } from "../src/kit.ts";
 import { asksSecret, isSecretPath } from "../src/secret-answers.ts";
+import { removeServiceLive } from "../src/service-owners.ts";
 import { registerServiceLive, whyNot } from "../src/services.ts";
 import { withConnect } from "../src/testing.ts";
 import { connect, makeWorld } from "./harness.ts";
@@ -117,6 +118,62 @@ test("a description whose secret_answers name no endpoints, or not plainly, is n
   );
   assert.equal(failure(exit)._tag, "ServiceRejected");
   assert.match(failure(exit).message, /api\.secret_answers takes paths/u);
+});
+
+/** books with these secret_answers. */
+const naming = (entries: readonly string[]): OAuthService => ({
+  ...books,
+  api: { ...books.api, secret_answers: [...entries] },
+});
+
+test("registered again, a description may add or widen secret_answers, never drop or narrow one", async () => {
+  const made = makeWorld();
+  const register = (entries: readonly string[]) =>
+    registerServiceLive.handler(naming(entries)).pipe(as(OWNER), Effect.exit);
+  const again = async (entries: readonly string[]) =>
+    await Effect.runPromise(register(entries).pipe(Effect.provide(made.layer)));
+  const first = await again([LICENCE, "/api/keys"]);
+  assert.ok(Exit.isSuccess(first), String(first));
+  const refusedFor = [
+    // One dropped.
+    [LICENCE],
+    // One narrowed: a book where any book was.
+    ["/api/1.0/content/B0BOOK0001/licenserequest", "/api/keys"],
+    // A longer path is narrower too.
+    [LICENCE, "/api/keys/own"],
+    [],
+  ];
+  // One after another, each against the description first taken.
+  const refusals = await Effect.runPromise(
+    // Effect.all runs them in order unless told otherwise.
+    Effect.all(refusedFor.map((entries) => register(entries))).pipe(
+      Effect.provide(made.layer)
+    )
+  );
+  for (const [at, exit] of refusals.entries()) {
+    const refused = failure(exit);
+    assert.equal(refused._tag, "ServiceRejected", refusedFor[at]?.join(" "));
+    assert.match(refused.message, /no longer names/u);
+    // Said without the paths.
+    assert.doesNotMatch(refused.message, /licenserequest|keys|content/u);
+  }
+  // Adding one is fine, and so is a broader entry standing for one it replaces.
+  const added = await again([LICENCE, "/api/keys", "/api/vouchers"]);
+  assert.ok(Exit.isSuccess(added), String(added));
+  const widened = await again(["/api/1.0/content", "/api/*", "/api/vouchers"]);
+  assert.ok(Exit.isSuccess(widened), String(widened));
+  // What is stored is what was last taken: the old entries are covered by it.
+  const narrowedAfter = await again(["/api/1.0/content"]);
+  assert.equal(failure(narrowedAfter)._tag, "ServiceRejected");
+  // Dropping them on purpose is removing the service and registering it again.
+  const removed = await Effect.runPromiseExit(
+    removeServiceLive
+      .handler({ service: books.id })
+      .pipe(as(OWNER), Effect.provide(made.layer))
+  );
+  assert.ok(Exit.isSuccess(removed), String(removed));
+  const fresh = await again([]);
+  assert.ok(Exit.isSuccess(fresh), String(fresh));
 });
 
 /**
