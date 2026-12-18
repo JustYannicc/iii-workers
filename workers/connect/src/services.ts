@@ -56,6 +56,7 @@ import {
 } from "./service-owners.ts";
 import { whyNotSigned } from "./signed.ts";
 import { atSite, isSite, sampleRegion, whyNotSite, placeOf } from "./sites.ts";
+import { replacedOwnMembers, signInOf } from "./suite-replaced.ts";
 import { keyName, TokenStore } from "./token-store.ts";
 import { isWebSession } from "./web-accounts.ts";
 
@@ -531,16 +532,6 @@ const whyNotSignIn = (
     : say("services.authorization-params");
 };
 
-// Everything about signing in but the scopes, which each service of a suite has its own of: the
-// sign-in, and whether and how an account gives its site.
-const signInOf = (service: Service) =>
-  JSON.stringify([
-    service.auth.type === "oauth2"
-      ? { ...service.auth, scopes: [] }
-      : service.auth,
-    service.site ?? null,
-  ]);
-
 /** Why a service cannot join its suite as it is, if it cannot. */
 const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(
   service: Service
@@ -614,7 +605,7 @@ export const registerServiceLive = implement(registerService, (service) =>
   Effect.gen(function* registerServiceHandler() {
     const log = yield* EvlogLogger;
     log.set({ connect: { service: service.id, suite: suiteOf(service) } });
-    const reason = whyNot(service) ?? (yield* whyNotInSuite(service));
+    const reason = whyNot(service);
     if (reason !== undefined) {
       return yield* serviceRejected(reason);
     }
@@ -642,6 +633,13 @@ export const registerServiceLive = implement(registerService, (service) =>
       if (why !== undefined) {
         return yield* serviceRejected(why);
       }
+    }
+    // A worker registering a new shape of its own services over the old (or the old over the new,
+    // after a rollback) replaces the members of the suite it owns that sign in differently.
+    yield* replacedOwnMembers(service);
+    const suiteReason = yield* whyNotInSuite(service);
+    if (suiteReason !== undefined) {
+      return yield* serviceRejected(suiteReason);
     }
     yield* claim(service.id, nameOf(service));
     yield* services.set(service.id, service);
