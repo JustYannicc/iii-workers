@@ -1,7 +1,8 @@
 // The guard: the harness asks it before every function an agent calls, in every session. In mode
 // `list` it denies a function on its list; in mode `default_deny` it also denies every function
-// nobody classified for agents (src/decide.ts). It reads only the function's id and namespaces:
-// the hook is registered asking for those fields, so a call's arguments never reach this worker.
+// nobody classified for agents (src/decide.ts). It reads the function's id and namespaces, and of
+// the call's arguments only `session_id` and `attachment_id` (src/own-session.ts): the hook is
+// registered asking for those fields, so nothing else of a call's arguments reaches this worker.
 import { Clock, Effect, Layer, Ref, Schema } from "effect";
 import {
   call,
@@ -18,6 +19,8 @@ import type { Basis, Known, Verdict } from "./decide.ts";
 import { gateHolds, PAGE_SESSION } from "./gate.ts";
 import { firstMatch } from "./globs.ts";
 import { markOfFunction } from "./marks.ts";
+import { holdsFile, otherSession, scopeOf, unchecked } from "./own-session.ts";
+import type { CallArguments } from "./own-session.ts";
 import { admit } from "./rates.ts";
 import type { RegistryRef } from "./registry.ts";
 import { settings } from "./settings.ts";
@@ -61,6 +64,43 @@ const REFUSED: Readonly<
     `${id}${by} is not classified for agents on this engine, so it is refused. The person decides on agent-guard's page whether agents may use it.`,
 };
 
+/**
+ * Why a session read `ownSessionReads` names is refused, or undefined when it reads the calling
+ * session's own or the setting does not name it. Only a call that would go on is asked about: it
+ * never lets on a call the other rules refuse. A file Session Manager cannot be asked about is
+ * refused.
+ */
+const sessionRefusal = (
+  functionId: string,
+  caller: string | undefined,
+  args: CallArguments | undefined,
+  verdict: Verdict
+) =>
+  Effect.gen(function* own() {
+    const { ownSessionReads } = yield* settings.get;
+    if (
+      verdict.decision !== "continue" ||
+      !ownSessionReads.some((id) => id === functionId)
+    ) {
+      return;
+    }
+    const scope = scopeOf(functionId, caller, args);
+    let refused: string | undefined;
+    if (scope.kind === "other") {
+      refused = otherSession(functionId);
+    } else if (scope.kind === "file") {
+      refused = yield* holdsFile(scope.session, scope.file).pipe(
+        Effect.map((held) => (held ? undefined : otherSession(functionId))),
+        Effect.orElseSucceed(() => unchecked(functionId))
+      );
+    }
+    const log = yield* EvlogLogger;
+    log.set({
+      guard: { own_session: refused === undefined ? "own" : "refused" },
+    });
+    return refused;
+  });
+
 const reasonOf = (functionId: string, verdict: Verdict): string =>
   verdict.decision === "continue"
     ? ""
@@ -81,6 +121,23 @@ export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
       const verdict: Verdict = loaded
         ? decide(known, { functionId: request.function_id, namespace })
         : { basis: "starting", decision: "deny" };
+      // A session read kept to its own session: another session's is refused (src/own-session.ts).
+      const elsewhere = yield* sessionRefusal(
+        request.function_id,
+        session_id,
+        request.arguments,
+        verdict
+      );
+      if (elsewhere !== undefined) {
+        log.set({
+          guard: {
+            decision: "deny",
+            function: request.function_id,
+            mode: known.mode,
+          },
+        });
+        return { decision: "deny" as const, reason: elsewhere };
+      }
       // A function classified `asks` goes on only while the gate holds it for the person.
       const held =
         verdict.decision === "continue" && verdict.asks
@@ -251,6 +308,9 @@ export const hook = (hooked: Ref.Ref<boolean>) =>
               "call.function_id",
               "call.namespace",
               "call.implicit_namespace",
+              // For keeping a session's reads to that session, and nothing else of the arguments.
+              "call.arguments.session_id",
+              "call.arguments.attachment_id",
             ],
             on_error: "fail_closed",
             // Before any other pre-call hook, so a deny here is not preceded by a rewrite.

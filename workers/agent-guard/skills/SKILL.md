@@ -22,6 +22,7 @@ In mode `default_deny` it also refuses every function nobody classified for agen
 - Agents cannot change its settings or its classifications: `configuration::*` is on its list, and `agent-guard::classify` is refused to agents whatever the list says. A person changes the settings (`deny`, `readOnlyOnly`, `mode` and the rest) in the console, and classifies functions on the guard's page.
 - An MCP server's tool (`mcp::<server>::<tool>`) is open to agents only when the person named its server in `trustedMcpServers` and the server marks it read-only; otherwise the call fails with "is open only when marked read-only". Use the server's resources, or ask the person.
 - A refused "not classified" call is not an error to work around: tell the person which function you needed and why.
+- A read of another chat's files or messages refused with "Open it in that chat or paste it here" is not for retrying under another id: ask the person to paste what you need, or to open it in that chat.
 - A call refused for reaching its limit ("reached its limit of N calls a minute/day") resets at the time the reason gives; do not retry before then.
 - Do not call `agent-guard::pre-call` yourself; the harness does.
 
@@ -31,4 +32,4 @@ In mode `default_deny` it also refuses every function nobody classified for agen
 - `agent-guard::functions` — the engine's functions as agents meet them; `only: "unclassified"` (the default) lists what waits for the person.
 - `agent-guard::classify` — the person's choice for functions: reads, asks or never. Not for agents.
 - `agent-guard::registry::refresh` — reads the engine's functions again; the target of the guard's own observer.
-- `agent-guard::pre-call` — the hook target. The harness calls it with a call's function id and namespace.
+- `agent-guard::pre-call` — the hook target. The harness calls it with a call's function id and namespace, and of its arguments only `session_id` and `attachment_id`.
