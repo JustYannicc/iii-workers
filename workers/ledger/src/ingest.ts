@@ -195,8 +195,21 @@ const close = (input: Seal) =>
       }
       return { duplicate: true };
     }
-    const rows =
-      yield* sql<Priced>`SELECT turn,estimate,stale FROM ledger_attempts WHERE bucket=${bucket}`;
+    // Use only the version pinned at ingestion. Extract each provider/model price
+    // once from the large catalog, even if many attempts used the same model.
+    // The JSON string values form the same compact array key as JSON.stringify.
+    const rows = yield* sql<Priced>`
+      WITH attempts AS MATERIALIZED (
+        SELECT turn,estimate,stale,version,
+          format('[%s,%s]',turn->'provider',turn->'model') AS model_key
+        FROM ledger_attempts WHERE bucket=${bucket}
+      ), prices AS MATERIALIZED (
+        SELECT version,model_key,rates->model_key AS cost
+        FROM (SELECT DISTINCT version,model_key FROM attempts WHERE estimate IS NOT NULL) needed
+        JOIN ledger_rates ON retrieved=version
+      )
+      SELECT turn,estimate,stale,cost FROM attempts
+      LEFT JOIN prices USING (version,model_key)`;
     const cells = compact(rows);
     yield* sql`INSERT INTO ledger_intervals(bucket,certificate,cells)
     VALUES (${bucket},${certificate}::jsonb,${JSON.stringify(cells)}::jsonb)`;

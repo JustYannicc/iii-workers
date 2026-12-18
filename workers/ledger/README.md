@@ -57,6 +57,12 @@ An absent interval makes the period missing. Every active day needs a certified 
 
 Percentiles use merged histograms of observed terminal requests. Throughput uses generated tokens and bucketed generation time and is approximate. Rates use the latest validated [models.dev](https://models.dev/api.json) snapshot available at the start of the quarter, identified by retrieval time and SHA-256. The download is a fixed GET with no usage data. The estimate applies USD per million text tokens to ordinary input, cache reads, cache writes and output at the applicable context tier. Missing usage or required rates leave the estimate unknown. Rates over 48 hours old are flagged. Compare the base API equivalent separately with metered charges and subscription invoices. Provider-specific speed, tools and credits are outside that estimate.
 
+### Comparing cache costs
+
+For each released total, `estimatedUsd` prices ordinary input, cache reads, cache writes and output at the applicable API rates. `allFreshUsd` prices the same total input once at the ordinary input rate, with output unchanged. `cacheSavingsUsd` is the signed difference between the two scenarios, all-fresh minus mixed. It can be negative when writes cost more than the reads saved. These are hypothetical API costs. Use `actualUsd` for reported metered charges and account for subscription invoices separately.
+
+Sealing looks up each attempt's recorded catalog version, provider, model and context tier. A later catalog cannot reprice it. A stale version keeps the `stalePrices` flag. Missing usage, a missing required rate, a lost version or an older sealed summary without the comparison makes both new amounts unknown for that total. Treat a missing field in an older report like null. Both amounts follow the same suppression and breakdown rules as usage.
+
 ## Permissions
 
 Agents may read maintenance state only. Private intake, interval closure, operational counters and reporting have no engine call surface. Function payload tracing is disabled.
