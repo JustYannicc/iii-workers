@@ -4,7 +4,7 @@
 import { Effect } from "effect";
 
 import { clock, fromWhisper } from "./captions.ts";
-import { FROM_DETAILS, fromSite, fromTool, WORK } from "./programs.ts";
+import { FROM_DETAILS, GUARDED, fromSite, fromTool, WORK } from "./programs.ts";
 import { stage } from "./progress.ts";
 import { settings } from "./settings.ts";
 import type { Session } from "./tools.ts";
@@ -43,6 +43,7 @@ const fetchAudio = (session: Session) =>
       .run(
         "yt-dlp",
         [
+          ...GUARDED,
           "--no-warnings",
           "--no-playlist",
           "--no-part",
@@ -84,7 +85,7 @@ const decode = (session: Session) =>
         "sh",
         [
           "-c",
-          `ffmpeg -v error -nostdin -i ${WORK}/audio.* -vn -ar 16000 -ac 1 -c:a pcm_s16le ${WORK}/speech.wav`,
+          `ffmpeg -v error -nostdin -protocol_whitelist file -i ${WORK}/audio.* -vn -ar 16000 -ac 1 -c:a pcm_s16le ${WORK}/speech.wav`,
         ],
         { seconds: 300 }
       )

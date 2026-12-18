@@ -4,10 +4,12 @@
 // out of the container's /work. Written for Podman's command line.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 
 import { Context, Effect, Layer, Semaphore } from "effect";
 import type { Scope } from "effect";
 
+import { PROXY_URL } from "../container/guard/proxy.ts";
 import { Host } from "./host.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
@@ -51,8 +53,14 @@ export interface Session {
 export class Tools extends Context.Service<
   Tools,
   {
-    /** Start a container; it is removed when the scope closes. Waits for a free slot first. */
-    readonly session: Effect.Effect<Session, Trouble, Scope.Scope>;
+    /**
+     * Start a container; it is removed when the scope closes. Waits for a free slot first. Every
+     * program in it reaches the network only through the guarded proxy, which refuses private
+     * addresses unless `allowPrivate` (the host allows them, and the job is not strict).
+     */
+    readonly session: (
+      allowPrivate: boolean
+    ) => Effect.Effect<Session, Trouble, Scope.Scope>;
     /** Whether the container program and the image are there. */
     readonly check: Effect.Effect<{
       readonly ready: boolean;
@@ -141,6 +149,21 @@ export const execute = (
     });
   });
 
+// The guard's files ship beside the code: `container/guard`, from `dist/` in the bundle and from
+// `src/` in this repository.
+const GUARD = fileURLToPath(new URL("../container/guard", import.meta.url));
+const INSIDE_GUARD = "/tmp/guard";
+
+// Every program in the container is told to go out through the guard; yt-dlp is also told so on
+// its command line (programs.ts).
+const PROXY_ENV = [
+  "http_proxy",
+  "https_proxy",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "ALL_PROXY",
+].flatMap((variable) => ["--env", `${variable}=${PROXY_URL}`]);
+
 // `timeout --signal=KILL` ends a program with this exit code.
 const KILLED = 137;
 
@@ -196,103 +219,154 @@ export const toolsLive = Layer.effect(
           };
     });
 
-    const session = Effect.gen(function* startSession() {
-      // Waiting for a slot can be interrupted: a job that runs out of time while queued ends.
-      yield* Semaphore.takeScoped(slots, 1);
-      const current = yield* currentSettings;
-      const name = `media-${randomUUID().slice(0, 12)}`;
-      const seconds = Math.ceil(current.timeoutMinutes * 60);
-      // Registered before the container starts, so one that started as the job was interrupted
-      // is removed too. Removing a container that is not there does nothing.
-      yield* Effect.addFinalizer(() =>
-        execute(command, ["rm", "--force", "--time", "0", name], {
-          seconds: 30,
-        })
-      );
-      const started = yield* execute(
-        command,
-        [
-          "run",
-          "--detach",
-          // The image is built on this host: a missing one fails here, never pulled from a
-          // registry under that name.
-          "--pull=never",
-          "--rm",
-          "--init",
-          "--name",
-          name,
-          "--label",
-          "signalbox.media=job",
-          "--cap-drop",
-          "all",
-          "--security-opt",
-          "no-new-privileges",
-          "--memory",
-          `${current.memoryGb}g`,
-          "--cpus",
-          String(current.cpus),
-          "--pids-limit",
-          "512",
-          // The container ends by itself, so a worker that dies leaves nothing running for long.
-          "--timeout",
-          String(seconds + 60),
-          ...host.containerArgs,
-          host.mediaImage,
-          "sleep",
-          "infinity",
-        ],
-        { seconds: 120 }
-      );
-      if (!started.ok) {
-        const state = yield* check;
-        return yield* new Trouble({
-          message: state.ready
-            ? `The media tools' container did not start: ${started.says}`
-            : state.note,
-          reason: "unavailable",
-        });
-      }
-      const inside: Session = {
-        copy: (direction, hostPath, path, limit) =>
-          execute(
-            command,
-            direction === "in"
-              ? ["cp", hostPath, `${name}:${path}`]
-              : ["cp", `${name}:${path}`, hostPath],
-            { seconds: limit }
-          ).pipe(
-            Effect.map((ran) =>
-              !ran.ok && stopping ? { ...ran, says: STOPPING } : ran
-            )
-          ),
-        // The time limit is enforced inside the container as well: ending `podman exec` out
-        // here would leave the program running in there.
-        run: (program, args, options) =>
-          execute(
-            command,
-            [
-              "exec",
-              name,
-              "timeout",
-              "--signal=KILL",
-              String(options.seconds),
-              program,
-              ...args,
-            ],
-            { ...options, seconds: options.seconds + 15 }
-          ).pipe(
-            Effect.map((ran) => {
-              if (!ran.ok && stopping) {
-                return { ...ran, says: STOPPING };
-              }
-              return ran.code === KILLED
-                ? { ...ran, says: overTime(options.seconds), timedOut: true }
-                : ran;
-            })
-          ),
-      };
-      return inside;
-    });
+    // Copies the guard into the container, starts it, and waits until it says it listens.
+    const startGuard = (name: string, allowPrivate: boolean) =>
+      Effect.gen(function* guard() {
+        const copied = yield* execute(
+          command,
+          ["cp", GUARD, `${name}:${INSIDE_GUARD}`],
+          { seconds: 30 }
+        );
+        if (!copied.ok) {
+          return copied;
+        }
+        const begun = yield* execute(
+          command,
+          [
+            "exec",
+            "--detach",
+            name,
+            "node",
+            `${INSIDE_GUARD}/serve.ts`,
+            ...(allowPrivate ? ["--allow-private"] : []),
+          ],
+          { seconds: 30 }
+        );
+        if (!begun.ok) {
+          return begun;
+        }
+        // A hundred looks a tenth of a second apart: it listens in well under one.
+        return yield* execute(
+          command,
+          [
+            "exec",
+            name,
+            "sh",
+            "-c",
+            `i=0; until [ -e ${INSIDE_GUARD}/ready ]; do i=$((i+1)); [ "$i" -gt 100 ] && exit 1; sleep 0.1; done`,
+          ],
+          { seconds: 30 }
+        );
+      });
+
+    const session = (allowPrivate: boolean) =>
+      Effect.gen(function* startSession() {
+        // Waiting for a slot can be interrupted: a job that runs out of time while queued ends.
+        yield* Semaphore.takeScoped(slots, 1);
+        const current = yield* currentSettings;
+        const name = `media-${randomUUID().slice(0, 12)}`;
+        const seconds = Math.ceil(current.timeoutMinutes * 60);
+        // Registered before the container starts, so one that started as the job was interrupted
+        // is removed too. Removing a container that is not there does nothing.
+        yield* Effect.addFinalizer(() =>
+          execute(command, ["rm", "--force", "--time", "0", name], {
+            seconds: 30,
+          })
+        );
+        const started = yield* execute(
+          command,
+          [
+            "run",
+            "--detach",
+            // The image is built on this host: a missing one fails here, never pulled from a
+            // registry under that name.
+            "--pull=never",
+            "--rm",
+            "--init",
+            "--name",
+            name,
+            "--label",
+            "signalbox.media=job",
+            "--cap-drop",
+            "all",
+            "--security-opt",
+            "no-new-privileges",
+            "--memory",
+            `${current.memoryGb}g`,
+            "--cpus",
+            String(current.cpus),
+            "--pids-limit",
+            "512",
+            // The container ends by itself, so a worker that dies leaves nothing running for long.
+            "--timeout",
+            String(seconds + 60),
+            ...host.containerArgs,
+            host.mediaImage,
+            "sleep",
+            "infinity",
+          ],
+          { seconds: 120 }
+        );
+        if (!started.ok) {
+          const state = yield* check;
+          return yield* new Trouble({
+            message: state.ready
+              ? `The media tools' container did not start: ${started.says}`
+              : state.note,
+            reason: "unavailable",
+          });
+        }
+        // The guarded proxy first: no tool runs until it listens, and a tool that cannot reach it
+        // reaches nothing.
+        const guarded = yield* startGuard(name, allowPrivate);
+        if (!guarded.ok) {
+          return yield* new Trouble({
+            message: `The media tools' link guard did not start: ${guarded.says}`,
+            reason: "unavailable",
+          });
+        }
+        const inside: Session = {
+          copy: (direction, hostPath, path, limit) =>
+            execute(
+              command,
+              direction === "in"
+                ? ["cp", hostPath, `${name}:${path}`]
+                : ["cp", `${name}:${path}`, hostPath],
+              { seconds: limit }
+            ).pipe(
+              Effect.map((ran) =>
+                !ran.ok && stopping ? { ...ran, says: STOPPING } : ran
+              )
+            ),
+          // The time limit is enforced inside the container as well: ending `podman exec` out
+          // here would leave the program running in there.
+          run: (program, args, options) =>
+            execute(
+              command,
+              [
+                "exec",
+                ...PROXY_ENV,
+                name,
+                "timeout",
+                "--signal=KILL",
+                String(options.seconds),
+                program,
+                ...args,
+              ],
+              { ...options, seconds: options.seconds + 15 }
+            ).pipe(
+              Effect.map((ran) => {
+                if (!ran.ok && stopping) {
+                  return { ...ran, says: STOPPING };
+                }
+                return ran.code === KILLED
+                  ? { ...ran, says: overTime(options.seconds), timedOut: true }
+                  : ran;
+              })
+            ),
+        };
+        return inside;
+      });
 
     return { check, session };
   })
