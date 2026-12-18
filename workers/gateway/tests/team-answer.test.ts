@@ -307,3 +307,349 @@ test("forwarded answers on other routes keep their own endings", () => {
     }
   }
 });
+
+// A forwarded Responses answer ends at its first ending. Whatever follows it
+// contradicts what the client was shown, so no count is reported.
+const completedWith = (usage: string) =>
+  `data: {"type":"response.completed","response":{"usage":${usage}}}\n\n`;
+const firstUsage = '{"input_tokens":2,"output_tokens":3}';
+// Every counter set, so a malformed answer must clear each of them.
+const seededUsage =
+  '{"input_tokens":2,"output_tokens":3,"cache_creation_input_tokens":4,"input_tokens_details":{"cached_tokens":1}}';
+const counts = (
+  result: ReturnType<ReturnType<typeof observeAnswer>["done"]>
+) => [result.input, result.output, result.cacheRead, result.cacheWrite];
+
+test.each([
+  [
+    "a second completion",
+    completedWith('{"input_tokens":9,"output_tokens":7}'),
+  ],
+  ["an identical completion", completedWith(seededUsage)],
+  ["an array", "data: []\n\n"],
+  ["text that is not JSON", "data: not json\n\n"],
+  [
+    "a failure",
+    'data: {"type":"response.failed","response":{"usage":{"input_tokens":11,"output_tokens":8}}}\n\n',
+  ],
+  ["usage alone", 'data: {"usage":{"input_tokens":9,"output_tokens":7}}\n\n'],
+  [
+    "a cache count alone",
+    completedWith(
+      '{"input_tokens":2,"output_tokens":3,"input_tokens_details":{"cached_tokens":1}}'
+    ),
+  ],
+  ["a delta", 'data: {"type":"response.output_text.delta","delta":"more"}\n\n'],
+])(
+  "anything after a forwarded Responses ending fails the answer and reports no counts (%s)",
+  (_name, after) => {
+    for (const chunkSize of [Number.POSITIVE_INFINITY, 7]) {
+      const answer = forwardedAnswer();
+      feedAt(answer, completedWith(seededUsage) + after, 5, chunkSize);
+      const result = answer.done(8);
+      assert.equal(result.failed, true);
+      assert.deepEqual(counts(result), [null, null, null, null]);
+    }
+  }
+);
+
+test("a failed ending followed by a completion reports no counts", () => {
+  const answer = forwardedAnswer();
+  feedAt(
+    answer,
+    `data: {"type":"response.failed","response":{"usage":{"input_tokens":11,"output_tokens":8}}}\n\n${completedWith(
+      firstUsage
+    )}`,
+    5
+  );
+  const result = answer.done(8);
+  assert.equal(result.failed, true);
+  assert.deepEqual(counts(result), [null, null, null, null]);
+});
+
+test("comments and [DONE] after a forwarded Responses ending change nothing", () => {
+  const answer = forwardedAnswer();
+  feedAt(
+    answer,
+    `${completedWith(firstUsage)}: keep-alive\n\ndata: [DONE]\n\n`,
+    5
+  );
+  const result = answer.done(8);
+  assert.equal(result.failed, false);
+  assert.deepEqual(counts(result), [2, 3, null, null]);
+});
+
+test("usage trailers after other endings still count", () => {
+  const trailer =
+    'data: {"choices":[{"delta":{"content":"one"},"finish_reason":"stop"}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":4,"completion_tokens":5}}\n\ndata: [DONE]\n\n';
+  for (const answer of [
+    observeAnswer("/v1/chat/completions", true, 0),
+    forwardedAnswer("/v1/chat/completions"),
+    observeAnswer("/v1/responses", true, 0),
+  ]) {
+    feedAt(answer, trailer, 5);
+    const result = answer.done(8);
+    assert.equal(result.failed, false);
+    assert.deepEqual([result.input, result.output], [4, 5]);
+  }
+});
+
+test("an event after a failed ending makes the answer malformed even at the end of the stream", () => {
+  const failedEnding =
+    'data: {"type":"response.failed","response":{"usage":{"input_tokens":11,"output_tokens":8}}}\n\n';
+  for (const tail of [
+    'data: {"type":"response.completed"}',
+    'data: {"type":"response.completed"}\n',
+  ]) {
+    const emitted: string[] = [];
+    const answer = observeAnswer("/v1/responses", true, 0, (json) => {
+      emitted.push(json);
+    });
+    feedAt(answer, failedEnding + tail, 5);
+    const result = answer.done(8);
+    assert.equal(result.failed, true);
+    assert.deepEqual(counts(result), [null, null, null, null]);
+    // The door sees the trailing event too, so it replaces the ending.
+    assert.equal(emitted.length, 2);
+  }
+});
+
+test("every SSE line ending ends a line, split across chunks too", () => {
+  const frames = [
+    completedWith(firstUsage),
+    ": keep-alive\n\n",
+    'data: {"type":"response.failed"}\n\n',
+  ].join("");
+  for (const ending of ["\n", "\r\n", "\r"]) {
+    const framed = frames.replaceAll("\n", ending);
+    for (const chunkSize of [Number.POSITIVE_INFINITY, 1, 3]) {
+      const answer = forwardedAnswer();
+      feedAt(answer, framed, 5, chunkSize);
+      const result = answer.done(8);
+      assert.equal(result.failed, true);
+      assert.deepEqual(counts(result), [null, null, null, null]);
+    }
+    // The same framing without the trailing event completes with its counts.
+    for (const chunkSize of [Number.POSITIVE_INFINITY, 1]) {
+      const answer = forwardedAnswer();
+      feedAt(
+        answer,
+        completedWith(firstUsage).replaceAll("\n", ending),
+        5,
+        chunkSize
+      );
+      const result = answer.done(8);
+      assert.equal(result.failed, false);
+      assert.deepEqual(counts(result), [2, 3, null, null]);
+    }
+  }
+});
+
+test("mixed line endings, bare CR and a CR LF split by an empty chunk keep their events whole", () => {
+  // A two-line data field ended by CR, then CR LF, then LF.
+  const multiline =
+    'data: {"type":"response.output_text.delta",\rdata: "delta":"one"}\r\n\n';
+  const completed = completedWith(firstUsage).replaceAll("\n", "\r");
+  const answer = forwardedAnswer();
+  for (const part of [multiline, completed.slice(0, -1), "\r"]) {
+    answer.feed(encoder.encode(part), 5);
+  }
+  const result = answer.done(8);
+  assert.equal(result.failed, false);
+  assert.equal(result.firstTokenMs, 5);
+  assert.deepEqual(counts(result), [2, 3, null, null]);
+
+  // CR, an empty chunk, then LF ends one line: the event stays whole.
+  const split = forwardedAnswer();
+  for (const part of [
+    'data: {"type":"response.output_text.delta",\r',
+    "",
+    '\ndata: "delta":"two"}\r\n\r\n',
+    completedWith(firstUsage),
+  ]) {
+    split.feed(encoder.encode(part), 5);
+  }
+  const whole = split.done(8);
+  assert.equal(whole.failed, false);
+  assert.equal(whole.firstTokenMs, 5);
+  assert.deepEqual(counts(whole), [2, 3, null, null]);
+});
+
+test("an oversized event after a forwarded Responses ending reports no counts and tells the door", () => {
+  const emitted: string[] = [];
+  const answer = observeAnswer("/v1/responses", true, 0, (json) => {
+    emitted.push(json);
+  });
+  feedAt(answer, completedWith(seededUsage), 5);
+  assert.throws(() => {
+    feedAt(answer, `data: "${"x".repeat(300 * 1024)}"\n\n`, 6);
+  });
+  const result = answer.done(8);
+  assert.equal(result.failed, true);
+  assert.deepEqual(counts(result), [null, null, null, null]);
+  assert.equal(emitted.length, 2);
+  assert.ok((emitted[1] ?? "").length < 16);
+});
+
+test("an event that outgrows its limit at the end of the stream still yields a failed result", () => {
+  const half = "x".repeat(128 * 1024);
+  // Two lines that fit alone but not together, the second unterminated.
+  const emitted: string[] = [];
+  const atEnd = observeAnswer("/v1/responses", true, 0, (json) => {
+    emitted.push(json);
+  });
+  feedAt(
+    atEnd,
+    `${completedWith(seededUsage)}data: "${half}"\ndata: "${half}"`,
+    5
+  );
+  const ended = atEnd.done(8);
+  assert.equal(ended.failed, true);
+  assert.deepEqual(counts(ended), [null, null, null, null]);
+  // The door is told, with a bounded marker rather than the payload.
+  assert.equal(emitted.length, 2);
+  assert.ok((emitted[1] ?? "").length < 16);
+});
+
+test("a comment of any length after an ending changes nothing", () => {
+  for (const chunkSize of [Number.POSITIVE_INFINITY, 4096]) {
+    const answer = forwardedAnswer();
+    feedAt(
+      answer,
+      `${completedWith(seededUsage)}:${"x".repeat(300 * 1024)}\n\n`,
+      5,
+      chunkSize
+    );
+    const result = answer.done(8);
+    assert.equal(result.failed, false);
+    assert.deepEqual(counts(result), [2, 3, 1, 4]);
+  }
+});
+
+test("an opening BOM is not part of the first line, even split across chunks", () => {
+  const comment = `:${"x".repeat(300 * 1024)}\n\n`;
+  const stream = new Uint8Array([
+    0xef,
+    0xbb,
+    0xbf,
+    ...encoder.encode(comment + completedWith(seededUsage)),
+  ]);
+  for (const chunkSize of [Number.POSITIVE_INFINITY, 1, 2]) {
+    const answer = forwardedAnswer();
+    for (let offset = 0; offset < stream.length; offset += chunkSize) {
+      answer.feed(stream.subarray(offset, offset + chunkSize), 5);
+    }
+    const result = answer.done(8);
+    assert.equal(result.failed, false);
+    assert.deepEqual(counts(result), [2, 3, 1, 4]);
+  }
+});
+
+test("a U+FEFF that starts a later line is part of it, not a BOM", () => {
+  const answer = forwardedAnswer();
+  answer.feed(
+    encoder.encode(
+      'data: {"type":"response.output_text.delta","delta":"one"}\n\n'
+    ),
+    5
+  );
+  // The field is named "\uFEFFdata", which SSE ignores: no ending arrives.
+  answer.feed(
+    new Uint8Array([
+      0xef,
+      0xbb,
+      0xbf,
+      ...encoder.encode(completedWith(seededUsage)),
+    ]),
+    6
+  );
+  const result = answer.done(8);
+  assert.equal(result.failed, true);
+  assert.deepEqual(counts(result), [null, null, null, null]);
+});
+
+test("a U+FEFF around a data value is data, not space", () => {
+  for (const value of [
+    `\uFEFF${JSON.stringify({ type: "response.completed" })}`,
+    `${JSON.stringify({ type: "response.completed" })}\u00A0`,
+    "\uFEFF[DONE]",
+  ]) {
+    const answer = forwardedAnswer();
+    // The event is invalid, so the stream is too, and nothing ended it.
+    assert.throws(() => {
+      feedAt(answer, `data: ${value}\n\n`, 5);
+    });
+    assert.equal(answer.done(8).failed, true);
+  }
+  // Inside a JSON string it is ordinary data.
+  const inside = forwardedAnswer();
+  feedAt(
+    inside,
+    'data: {"type":"response.output_text.delta","delta":"\uFEFF"}\n\n',
+    4
+  );
+  feedAt(inside, completedWith(seededUsage), 5);
+  assert.equal(inside.done(8).failed, false);
+});
+
+test("after an ending, only a bare [DONE], ASCII space and comments stay valid, whole or split", () => {
+  const bom = new Uint8Array([0xef, 0xbb, 0xbf]);
+  const cases: [Uint8Array, boolean][] = [
+    [encoder.encode("data:  [DONE] \t\n\n"), false],
+    [encoder.encode(":\n\n: note\n\n"), false],
+    [encoder.encode("data: \uFEFF[DONE]\n\n"), true],
+    [encoder.encode("data: [DONE]\u00A0\n\n"), true],
+    [new Uint8Array([...bom, ...encoder.encode("data: [DONE]\n\n")]), false],
+  ];
+  for (const [after, malformed] of cases) {
+    const stream = new Uint8Array([
+      ...encoder.encode(completedWith(seededUsage)),
+      ...after,
+    ]);
+    for (const chunkSize of [stream.length, 1]) {
+      const answer = forwardedAnswer();
+      for (let offset = 0; offset < stream.length; offset += chunkSize) {
+        answer.feed(stream.subarray(offset, offset + chunkSize), 5);
+      }
+      const result = answer.done(8);
+      assert.equal(result.failed, malformed);
+      assert.deepEqual(
+        counts(result),
+        malformed ? [null, null, null, null] : [2, 3, 1, 4]
+      );
+    }
+  }
+});
+
+test("only one opening BOM is dropped; a second starts the first line", () => {
+  const stream = new Uint8Array([
+    0xef,
+    0xbb,
+    0xbf,
+    0xef,
+    0xbb,
+    0xbf,
+    ...encoder.encode(completedWith(seededUsage)),
+  ]);
+  for (const chunkSize of [stream.length, 1]) {
+    const answer = forwardedAnswer();
+    for (let offset = 0; offset < stream.length; offset += chunkSize) {
+      answer.feed(stream.subarray(offset, offset + chunkSize), 5);
+    }
+    // The field is "\uFEFFdata", which SSE ignores: nothing ended the answer.
+    assert.equal(answer.done(8).failed, true);
+  }
+});
+
+test("space inside a long data value costs linear time to trim", () => {
+  const padded = `{"type":"response.output_text.delta","delta":"a${" ".repeat(200_000)}b"}`;
+  const answer = forwardedAnswer();
+  // Measured in CPU time, so a descheduled process does not fail it.
+  const started = process.cpuUsage();
+  feedAt(answer, `data: ${padded}\n\n`, 5);
+  feedAt(answer, completedWith(seededUsage), 6);
+  assert.equal(answer.done(8).failed, false);
+  const { user, system } = process.cpuUsage(started);
+  // Linear work on 200 KB stays far under a second of CPU; quadratic did not.
+  assert.ok(user + system < 1_000_000);
+});

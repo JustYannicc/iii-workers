@@ -33,6 +33,23 @@ type JsonObject = typeof Schema.JsonObject.Type;
 type JsonValue = Schema.Json;
 
 const isJsonObject = Schema.is(Schema.JsonObject);
+const utf8Bom = new Uint8Array([0xef, 0xbb, 0xbf]);
+// Only ASCII space around a data value is insignificant. A U+FEFF there is
+// data, which then fails to parse.
+const isJsonSpace = (code: number | undefined) =>
+  code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
+// One scan from each end, so the cost stays linear in the value.
+const withoutAsciiSpace = (text: string) => {
+  let start = 0;
+  let end = text.length;
+  while (start < end && isJsonSpace(text.codePointAt(start))) {
+    start += 1;
+  }
+  while (end > start && isJsonSpace(text.codePointAt(end - 1))) {
+    end -= 1;
+  }
+  return text.slice(start, end);
+};
 
 // The events that end a Responses turn for a client that reads only each
 // event's JSON. The WebSocket door holds exactly these until the turn settles.
@@ -211,6 +228,18 @@ const readUsage = (into: UsageValues, json: JsonObject, anthropic: boolean) => {
   }
 };
 
+// The index of the next SSE line ending, LF or CR, or -1. One forward scan,
+// so a stream costs work in proportion to its length.
+const lineEnd = (chunk: Uint8Array, from: number) => {
+  for (let index = from; index < chunk.length; index += 1) {
+    const byte = chunk[index];
+    if (byte === 0x0a || byte === 0x0d) {
+      return index;
+    }
+  }
+  return -1;
+};
+
 /**
  * Observe a response without retaining its body or output text. `path` selects Anthropic's
  * cache-inclusive input accounting. Feed each network chunk once, with its arrival time.
@@ -225,6 +254,9 @@ export const observeAnswer = (
   const anthropic = /(?:^|\/)messages(?:\/|$)/u.test(route);
   const usage: UsageValues = {};
   const decoder = new TextDecoder();
+  // Only the stream's opening BOM is dropped, by skipBom. A U+FEFF that
+  // starts a later line is part of that line.
+  const lineDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
   let bodyBuffer = new Uint8Array(0);
   let bodyBytes = 0;
   let bodyOverflow = false;
@@ -240,6 +272,8 @@ export const observeAnswer = (
   let terminalAt: number | undefined;
   let failed = false;
   let terminal = false;
+  // Counts a later event contradicted: neither set can be trusted.
+  let contradicted = false;
   let finished = false;
   let result: AnswerUsage | undefined;
 
@@ -270,8 +304,17 @@ export const observeAnswer = (
     }
   };
 
+  let invalid = false;
   const invalidStream = (): never => {
+    // An event too large to read after a forwarded Responses ending is
+    // malformed too: no count is reported, and the door is told without
+    // the payload.
+    if (forwardedResponses && terminal && !contradicted) {
+      contradicted = true;
+      emit?.("{}");
+    }
     failed = true;
+    invalid = true;
     finished = true;
     throw new Error("Invalid provider event");
   };
@@ -281,12 +324,19 @@ export const observeAnswer = (
       eventName = "";
       return;
     }
-    const data = eventData.trim();
+    const data = withoutAsciiSpace(eventData);
     if (data === "[DONE]") {
       if (!forwardedResponses) {
         terminal = true;
         terminalAt ??= nowMs;
       }
+    } else if (forwardedResponses && terminal) {
+      // A forwarded Responses answer ends at its first ending. Any later
+      // event, whatever it holds, makes it malformed, and no count it
+      // carried or followed is reported. The door sees it too.
+      failed = true;
+      contradicted = true;
+      emit?.(data);
     } else {
       try {
         consume(
@@ -305,7 +355,7 @@ export const observeAnswer = (
   };
 
   const processLine = (nowMs: number) => {
-    const line = decoder
+    const line = lineDecoder
       .decode(lineBuffer.subarray(0, lineBytes))
       .replace(/\r$/u, "");
     lineBytes = 0;
@@ -336,34 +386,86 @@ export const observeAnswer = (
     }
   };
 
+  // SSE ends a line at CR LF, LF or CR alone. The LF of a CR LF pair split
+  // across chunks belongs to the line the CR ended.
+  let afterCarriageReturn = false;
+  let inComment = false;
+  // How much of an optional opening UTF-8 BOM may still follow.
+  let bomSeen = 0;
+  let bomPossible = true;
+  const append = (part: Uint8Array) => {
+    if (part.length === 0) {
+      return;
+    }
+    const required = lineBytes + part.length;
+    if (required > lineBuffer.byteLength) {
+      const capacity = Math.min(
+        MAX_LINE_BYTES,
+        Math.max(required, lineBuffer.byteLength * 2, 1024)
+      );
+      const next = new Uint8Array(capacity);
+      next.set(lineBuffer.subarray(0, lineBytes));
+      lineBuffer = next;
+    }
+    lineBuffer.set(part, lineBytes);
+    lineBytes += part.length;
+  };
+  // A BOM opens the stream and belongs to no line. Returns where the stream
+  // proper starts in this chunk.
+  const skipBom = (chunk: Uint8Array, from: number) => {
+    let at = from;
+    while (bomPossible && at < chunk.length) {
+      if (chunk[at] !== utf8Bom[bomSeen]) {
+        // Not a BOM after all: what was taken starts the first line.
+        bomPossible = false;
+        append(utf8Bom.subarray(0, bomSeen));
+        return at;
+      }
+      at += 1;
+      bomSeen += 1;
+      if (bomSeen === utf8Bom.length) {
+        bomPossible = false;
+      }
+    }
+    return at;
+  };
   const feedStream = (chunk: Uint8Array, nowMs: number) => {
-    let from = 0;
+    // An empty chunk carries nothing, not even the end of a CR LF pair.
+    if (chunk.length === 0) {
+      return;
+    }
+    let from = skipBom(chunk, afterCarriageReturn && chunk[0] === 0x0a ? 1 : 0);
+    afterCarriageReturn = false;
     while (from < chunk.length) {
-      const newline = chunk.indexOf(0x0a, from);
+      const newline = lineEnd(chunk, from);
       const end = newline === -1 ? chunk.length : newline;
       const part = chunk.subarray(from, end);
-      if (lineBytes + part.length > MAX_LINE_BYTES) {
+      // A comment line is dropped as it arrives, so its length never counts.
+      if (lineBytes === 0 && !inComment && part[0] === 0x3a) {
+        inComment = true;
+      }
+      if (!inComment && lineBytes + part.length > MAX_LINE_BYTES) {
         invalidStream();
       }
-      if (part.length > 0) {
-        const required = lineBytes + part.length;
-        if (required > lineBuffer.byteLength) {
-          const capacity = Math.min(
-            MAX_LINE_BYTES,
-            Math.max(required, lineBuffer.byteLength * 2, 1024)
-          );
-          const next = new Uint8Array(capacity);
-          next.set(lineBuffer.subarray(0, lineBytes));
-          lineBuffer = next;
-        }
-        lineBuffer.set(part, lineBytes);
-        lineBytes += part.length;
+      if (!inComment) {
+        append(part);
       }
       if (newline === -1) {
         return;
       }
-      processLine(nowMs);
+      if (inComment) {
+        inComment = false;
+      } else {
+        processLine(nowMs);
+      }
       from = newline + 1;
+      if (chunk[newline] === 0x0d) {
+        if (from === chunk.length) {
+          afterCarriageReturn = true;
+        } else if (chunk[from] === 0x0a) {
+          from += 1;
+        }
+      }
     }
   };
 
@@ -405,19 +507,32 @@ export const observeAnswer = (
     }
   };
 
+  // A final line may have no LF; process it before ending the last SSE
+  // event. A forwarded Responses answer reads it even after a failure, since
+  // an event after its ending still makes it malformed.
+  const endStream = (nowMs: number) => {
+    const pending = forwardedResponses ? !invalid : !failed;
+    try {
+      if (lineBytes > 0 && pending) {
+        processLine(nowMs);
+      }
+      if (pending) {
+        finishEvent(nowMs);
+      }
+    } catch {
+      // An invalid final event has already failed the answer; its result
+      // still follows.
+      failed = true;
+    }
+  };
+
   const done = (nowMs: number): AnswerUsage => {
     if (result !== undefined) {
       return result;
     }
     finished = true;
     if (streamed) {
-      // A final line may have no LF; process it before ending the last SSE event.
-      if (lineBytes > 0 && !failed) {
-        processLine(nowMs);
-      }
-      if (!failed) {
-        finishEvent(nowMs);
-      }
+      endStream(nowMs);
       if (!terminal) {
         failed = true;
       }
@@ -441,9 +556,11 @@ export const observeAnswer = (
     bodyBuffer = new Uint8Array(0);
     lineBuffer = new Uint8Array(0);
     eventData = "";
+    // Counts a later event contradicted are not reported at all.
+    const reported: UsageValues = contradicted ? {} : usage;
     result = {
-      cacheRead: usage.cacheRead ?? null,
-      cacheWrite: usage.cacheWrite ?? null,
+      cacheRead: reported.cacheRead ?? null,
+      cacheWrite: reported.cacheWrite ?? null,
       failed,
       firstTokenMs:
         firstTokenAt === undefined
@@ -453,8 +570,8 @@ export const observeAnswer = (
         firstTokenAt === undefined || terminalAt === undefined
           ? null
           : Math.max(0, terminalAt - firstTokenAt),
-      input: usage.input ?? null,
-      output: usage.output ?? null,
+      input: reported.input ?? null,
+      output: reported.output ?? null,
     };
     return result;
   };

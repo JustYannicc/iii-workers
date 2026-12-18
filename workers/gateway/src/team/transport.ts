@@ -72,6 +72,13 @@ const terminal = Schema.decodeUnknownOption(
 );
 // Decoded, not matched: a type may be spelled with JSON escapes.
 const isTerminal = (event: string) => Option.isSome(terminal(event));
+const success = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({ type: Schema.Literal("response.completed") })
+  )
+);
+const isSuccess = (event: string) => Option.isSome(success(event));
+const upstreamFailed: Refusal = { status: 502, code: "upstream_failed" };
 
 const refusalBody = ({ code }: Refusal) =>
   JSON.stringify({ error: { code, message: code } });
@@ -293,23 +300,56 @@ const websocket = (
       }
       held.push(event);
     };
+    // A turn has exactly one ending. Anything after it makes the answer
+    // malformed: nothing follows the ending, and one error replaces it. A
+    // dispatch that rejects has not settled, so its turn publishes no ending:
+    // the socket closes and the client treats the turn as unknown.
+    let endedAt = -1;
+    let malformed = false;
     const failure = await auth.dispatch(request, {
       sendEvent: (event) => {
-        if (held.length === 0 && !isTerminal(event)) {
+        if (endedAt >= 0) {
+          malformed = true;
+          return;
+        }
+        const ending = isTerminal(event);
+        if (held.length === 0 && !ending) {
           sendEvent(event);
           return;
+        }
+        if (ending) {
+          endedAt = held.length;
         }
         hold(event);
       },
       signal,
     });
     signal.throwIfAborted();
-    if (failure) {
+    // A success the attempt could not settle is replaced too. An upstream
+    // failure ending stands alone.
+    const ending = held[endedAt];
+    if (
+      endedAt >= 0 &&
+      (malformed || (failure && ending !== undefined && isSuccess(ending)))
+    ) {
+      held.splice(endedAt);
+      heldBytes = held.reduce(
+        (total, event) => total + Buffer.byteLength(event),
+        0
+      );
+      endedAt = -1;
+    }
+    // A turn left without an ending ends with one error. A malformed answer
+    // ends with the generic one, whatever dispatch refused.
+    if (endedAt < 0) {
+      const { status, code } = malformed
+        ? upstreamFailed
+        : (failure ?? upstreamFailed);
       hold(
         JSON.stringify({
           type: "error",
-          status: failure.status,
-          error: { code: failure.code, message: failure.code },
+          status,
+          error: { code, message: code },
         })
       );
     }
