@@ -156,6 +156,34 @@ test("a reviewed worker named with a version is trusted at that version only", (
   assert.equal(at(moved, "todoist::tasks::list").basis, "unclassified");
 });
 
+test("the default list denies Ledger maintenance and leaves reviewed status readable", () => {
+  const maintain = "ledger::maintain";
+  const statusId = "ledger::status";
+  const registry = registryOf(
+    fn(maintain, "ledger"),
+    fn(statusId, "ledger", { readOnly: true })
+  );
+  for (const mode of ["list", "default_deny"] as const) {
+    const policy = known({
+      mode,
+      registry,
+      reviewedWorkers: ["ledger"],
+      reads: [maintain],
+    });
+    for (const namespace of ["default", undefined]) {
+      assert.deepEqual(decide(policy, { functionId: maintain, namespace }), {
+        basis: "list",
+        decision: "deny",
+        matched: maintain,
+      });
+      assert.equal(
+        decide(policy, { functionId: statusId, namespace }).decision,
+        "continue"
+      );
+    }
+  }
+});
+
 test("a definition read by namespace/id holds in that namespace only", () => {
   const k = known({ reads: ["laptop/tool::x"] });
   assert.equal(at(k, "tool::x", "laptop").decision, "continue");

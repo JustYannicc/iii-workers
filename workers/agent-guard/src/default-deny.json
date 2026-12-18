@@ -156,6 +156,10 @@
     "why": "A worker's durable-workflow sweep (iii-effect-workflow): it fires due clocks and replays stopped runs on the cron tick. Only the tick and the worker's own clocks call it."
   },
   {
+    "glob": "ledger::maintain",
+    "why": "Ledger deletes expired usage records and refreshes price snapshots on its own schedule."
+  },
+  {
     "glob": "connect::request",
     "why": "Act as any connected account, or change where its tokens go."
   },
