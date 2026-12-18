@@ -7,6 +7,7 @@ import type { Host } from "@iii-dev/console-ui";
 
 import type { signIn, webSignInFn } from "../../src/contracts.ts";
 import { whyNotOpen } from "../../src/sign-in-link.ts";
+import { SaidHere } from "./failure-words.ts";
 import type { Action, SignInInput, SuiteRow } from "./suites.ts";
 
 /** What opening a sign-in needs of connect: the link it makes for a sign-in (connect::accounts::sign-in). */
@@ -31,7 +32,9 @@ export interface SignInTab {
 
 /**
  * Opens the sign-in for `action` in a new tab. Resolves, once the tab is on its way, to the
- * account the sign-in is for when it is known; rejects with a sentence for the person.
+ * account the sign-in is for when it is known; rejects with a sentence for the person, a SaidHere
+ * (failure-words.ts), and with whatever the browser or `api` threw otherwise, which the caller
+ * does not show.
  */
 export const openSignIn = async (
   action: Action,
@@ -40,9 +43,10 @@ export const openSignIn = async (
 ): Promise<string | undefined> => {
   const tab = browser.open("", "_blank");
   if (tab === null) {
-    throw new Error(
-      "The browser did not open a new tab. Allow this console to open tabs and try again."
-    );
+    throw new SaidHere({
+      message:
+        "The browser did not open a new tab. Allow this console to open tabs and try again.",
+    });
   }
   tab.opener = null;
   try {
@@ -52,10 +56,12 @@ export const openSignIn = async (
         : await api.signIn(action.input);
     const where = whyNotOpen(link.url, browser.host);
     if ("why" in where) {
-      throw new Error(where.why);
+      throw new SaidHere({ message: where.why });
     }
     if (tab.closed) {
-      throw new Error("The sign-in tab was closed before it opened.");
+      throw new SaidHere({
+        message: "The sign-in tab was closed before it opened.",
+      });
     }
     tab.location.replace(where.href);
     return link.account;

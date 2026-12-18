@@ -145,3 +145,20 @@ test("loopback links are refused only for a console on another machine", () => {
   assert.ok("why" in plain);
   assert.match(plain.why, /not https/u);
 });
+
+test("why a link cannot open is a fixed sentence: it never quotes the link or its host", () => {
+  const planted = "k-planted-0123456789abcdef";
+  const reasons = [
+    whyNotOpen(`not an address ${planted}`, "console.example.com"),
+    whyNotOpen(
+      `http://${planted}.example.com/connect?key=${planted}`,
+      "console.example.com"
+    ),
+    whyNotOpen(`http://127.0.0.1:3111/${planted}`, "console.example.com"),
+  ];
+  for (const reason of reasons) {
+    assert.ok("why" in reason);
+    assert.equal(reason.why.includes(planted), false, reason.why);
+    assert.equal(reason.why.includes("127.0.0.1"), false, reason.why);
+  }
+});

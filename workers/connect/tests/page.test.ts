@@ -930,3 +930,43 @@ test("a read that fails with a planted value keeps none of it, in what is shown 
   assert.equal(registry.get(shown).error, GENERIC);
   assert.ok(!registryReaches(registry, PLANTED), "an atom holds it");
 });
+
+test("a sign-in whose link cannot open, or whose tab the browser refuses, says a fixed sentence and keeps nothing of the link", async () => {
+  const unopenable = fakeConsole(
+    connect(() => ({
+      account: "main",
+      service: "todoist",
+      url: `not an address ${PLANTED}`,
+    }))
+  );
+  const linked = unopenable.registry();
+  await startTodoist(linked, browser());
+  assert.deepEqual(linked.get(problems), {
+    todoist:
+      "connect gave a sign-in link that is not an address. Check public_url in connect's settings.",
+  });
+  assert.ok(!registryReaches(linked, PLANTED), "an atom holds the link");
+
+  // The browser itself throws, its text quoting the address: the generic sentence.
+  const refusing = browser();
+  const throwing: Opener = {
+    host: refusing.host,
+    open: (url, target) => {
+      const tab = refusing.open(url, target);
+      return tab === null
+        ? null
+        : {
+            ...tab,
+            location: {
+              replace: (to: string) => {
+                throw new Error(`blocked ${to} ${PLANTED}`);
+              },
+            },
+          };
+    },
+  };
+  const blocked = fakeConsole(connect()).registry();
+  await startTodoist(blocked, throwing);
+  assert.deepEqual(blocked.get(problems), { todoist: GENERIC });
+  assert.ok(!registryReaches(blocked, PLANTED), "an atom holds the text");
+});
