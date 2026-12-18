@@ -39,7 +39,7 @@ export const McpClientsView = () => {
         <CardTitle>
           <h2>Coding agents</h2>
         </CardTitle>
-        <CardDescription>Let Claude Code or Codex use iii.</CardDescription>
+        <CardDescription>Let your coding agents use iii.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {clients.length > 0 && (
