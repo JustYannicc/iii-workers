@@ -677,9 +677,45 @@ export const deleteAccount = Effect.fnUntraced(function* deleteAccount(
 export const unnamedId = (secret: string) =>
   `key:${createHash("sha256").update(secret).digest("hex").slice(0, 16)}`;
 
-/** An identity as answers show it: one from before that held its key's reference, by its hash. */
-const shownIdentity = (identity: AccountRecord["identity"]) =>
-  identity.id.startsWith("secret://")
+/** Keeps an account's opaque id apart from any other hash of the same number. */
+const OPAQUE_PREFIX = "connect/account-identity/v1\u0000";
+
+/**
+ * A vendor's account number as it leaves connect: SHA-256 of a fixed prefix and the number, as
+ * hex. The same number always gives the same id, so a worker can still tell two people apart.
+ */
+export const opaqueId = (id: string): string =>
+  createHash("sha256").update(`${OPAQUE_PREFIX}${id}`).digest("hex");
+
+/**
+ * Whether an account's identity id is a vendor's account number, which stays in connect: Amazon's
+ * customer id, for an Amazon device sign-in. Told by the suite's registered sign-in, or, with the
+ * description gone, by the stores only such an account records.
+ */
+const isVendorNumbered = (
+  record: AccountRecord,
+  registered: readonly Service[]
+): boolean =>
+  record.sites !== undefined ||
+  registered.some(
+    (service) =>
+      suiteOf(service) === record.service &&
+      service.auth.type === "amazon_device"
+  );
+
+/**
+ * An identity as answers show it: one from before that held its key's reference, by its hash; a
+ * vendor's account number by its opaque id, and so its name when the vendor gave no other.
+ */
+const shownIdentity = (
+  identity: AccountRecord["identity"],
+  vendorNumbered: boolean
+) => {
+  if (vendorNumbered) {
+    const id = opaqueId(identity.id);
+    return { id, name: identity.name === identity.id ? id : identity.name };
+  }
+  return identity.id.startsWith("secret://")
     ? {
         id: unnamedId(identity.id),
         name: identity.name.startsWith("secret://")
@@ -687,6 +723,7 @@ const shownIdentity = (identity: AccountRecord["identity"]) =>
           : identity.name,
       }
     : identity;
+};
 
 /** A record's stored reasons, said again from connect's table: never text it read back. */
 const reasonsShown = (record: AccountRecord) => {
@@ -700,7 +737,12 @@ const reasonsShown = (record: AccountRecord) => {
   return reasons;
 };
 
-const shown = (record: AccountRecord, base: string, isDefault: boolean) => {
+const shown = (
+  record: AccountRecord,
+  base: string,
+  isDefault: boolean,
+  registered: readonly Service[]
+) => {
   const turnedOn = Object.keys(onOf(record)).toSorted();
   return {
     // Where a key or a session is kept is connect's to know: no answer names it.
@@ -716,7 +758,10 @@ const shown = (record: AccountRecord, base: string, isDefault: boolean) => {
     ]),
     ...reasonsShown(record),
     default: isDefault,
-    identity: shownIdentity(record.identity),
+    identity: shownIdentity(
+      record.identity,
+      isVendorNumbered(record, registered)
+    ),
     labels: record.labels ?? [],
     named: record.named === true,
     services: turnedOn,
@@ -729,13 +774,15 @@ const shown = (record: AccountRecord, base: string, isDefault: boolean) => {
 export const publicAccount = Effect.fnUntraced(function* publicAccount(
   record: AccountRecord
 ) {
-  // The registry, read now: a stored reason names services by the names registered under them.
-  yield* services.list;
+  // The registry, read now: a stored reason names services by the names registered under them,
+  // and an identity is shown as its suite's sign-in says.
+  const registered = yield* services.list;
   const fallback = yield* defaultOf(record.service);
   return shown(
     record,
     yield* publicUrl,
-    Option.contains(fallback, record.account)
+    Option.contains(fallback, record.account),
+    registered
   );
 });
 
@@ -744,7 +791,7 @@ export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
   service?: string
 ) {
   // The registry is read with them: a stored reason names services by the names registered now.
-  const [base, records, chosen] = yield* Effect.all(
+  const [base, records, chosen, registered] = yield* Effect.all(
     [publicUrl, accountsOf(service), defaults.list, services.list],
     { concurrency: "unbounded" }
   );
@@ -759,7 +806,8 @@ export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
     return shown(
       record,
       base,
-      Option.isSome(fallback) && fallback.value.account === record.account
+      Option.isSome(fallback) && fallback.value.account === record.account,
+      registered
     );
   });
 });
