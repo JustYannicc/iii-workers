@@ -378,6 +378,7 @@ const Permissions = Schema.Record(Schema.String, Schema.String);
 const landJobs = () =>
   Schema.decodeUnknownSync(
     Schema.Struct({
+      "run-name": Schema.String,
       concurrency: Schema.Struct({
         "cancel-in-progress": Schema.Boolean,
         group: Schema.String,
@@ -407,6 +408,10 @@ test("finish may read checks and statuses, read only, as pick may", () => {
 
 test("a cancelled or superseded Land run cannot start pick's API calls", () => {
   const land = landJobs();
+  assert.match(
+    land["run-name"],
+    /^Land \$\{\{ github\.event\.workflow_run\.id \|\| github\.run_id \}\} attempt \$\{\{ github\.event\.workflow_run\.run_attempt \|\| github\.run_attempt \}\}$/u
+  );
   assert.equal(land.concurrency.group, "land");
   assert.equal(land.concurrency["cancel-in-progress"], false);
   assert.match(

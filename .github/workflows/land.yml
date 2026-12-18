@@ -1,4 +1,5 @@
 name: Land
+run-name: Land ${{ github.event.workflow_run.id || github.run_id }} attempt ${{ github.event.workflow_run.run_attempt || github.run_attempt }}
 # The lander: lands queued pull requests in trains, oldest first. Each run takes up to three ready
 # ones (TRAIN_SIZE), stacks them onto main's tip in queue order, each rebased onto the one before,
 # and runs all of CI on every prefix of that stack at once: the first alone, the first two, all

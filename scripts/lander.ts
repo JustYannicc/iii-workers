@@ -22,7 +22,7 @@
 // fails so it shows. No code of a pull request runs here: the rebase happens in a throwaway
 // worktree with hooks off, and CI runs it read-only. The decisions are pure, in lander-queue.ts and
 // lander-decision.ts.
-import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -34,7 +34,6 @@ import {
   afterConflict,
   afterProof,
   breaker,
-  confirmsLanding,
   failedProof,
   finishDeadline,
   mayMergeAnother,
@@ -90,7 +89,12 @@ import {
   verdictStep,
   windowStart,
 } from "./lander-queue.ts";
-import { earlierRuns } from "./lander-runs.ts";
+import {
+  earlierRuns,
+  LANDING_TITLE,
+  landingNoteMessage,
+} from "./lander-runs.ts";
+import type { LandingNote } from "./lander-runs.ts";
 
 /** What gh said about a failed call: its own `gh:` line, not the command it ran. */
 const ghSaid = (message: string): string => {
@@ -603,7 +607,103 @@ const clearQueueBranches = (): void => {
   }
 };
 
+const WorkflowRunEventSchema = Schema.Struct({
+  workflow_run: Schema.Struct({
+    id: Schema.Int,
+    run_attempt: Schema.Int,
+  }),
+});
+const decodeWorkflowRunEvent = Schema.decodeUnknownSync(WorkflowRunEventSchema);
+
+type WorkflowRunSource = typeof WorkflowRunEventSchema.Type.workflow_run;
+
+const workflowRunSource = (): WorkflowRunSource | undefined => {
+  if (process.env.GITHUB_EVENT_NAME !== "workflow_run") {
+    return undefined;
+  }
+  const eventPath = process.env.GITHUB_EVENT_PATH;
+  if (eventPath === undefined) {
+    return undefined;
+  }
+  try {
+    return decodeWorkflowRunEvent(JSON.parse(readFileSync(eventPath, "utf-8")))
+      .workflow_run;
+  } catch {
+    return undefined;
+  }
+};
+
+/** One small run-list read distinguishes an already handled workflow_run from useful new work. */
+const duplicateWorkflowRun = (source: WorkflowRunSource): boolean => {
+  const title = `Land ${source.id} attempt ${source.run_attempt}`;
+  return (
+    lines(
+      api([
+        `repos/${repo()}/actions/workflows/land.yml/runs?branch=main&per_page=100&event=workflow_run&status=completed`,
+        "--jq",
+        `.workflow_runs[] | select(.display_title == ${JSON.stringify(title)}) | .id`,
+      ])
+    ).length > 0
+  );
+};
+
+const landingCommentExists = (landing: LandingNote): boolean =>
+  lines(
+    api([
+      "--paginate",
+      `repos/${repo()}/issues/${landing.number}/comments?per_page=100`,
+      "--jq",
+      `.[] | select(.user.login == "${ACTIONS_LOGIN}" and (.body | startswith("Landed as ${landing.sha}"))) | .id`,
+    ])
+  ).length > 0;
+
+const landingComment = (landing: LandingNote): string =>
+  `Landed as ${landing.sha}: CI passed on it rebased onto main's ${short(landing.base)} (${quoted(prefixLabel(landing.prefix))} of ${landing.runUrl}).`;
+
+/** Retries missing landing comments that an earlier rate-limited finish could not post. */
+const retryLandingComments = (landings: readonly LandingNote[]): void => {
+  for (const landing of landings) {
+    if (currentRateLimitPause() !== undefined) {
+      return;
+    }
+    try {
+      if (landingCommentExists(landing)) {
+        continue;
+      }
+      const tree = api([
+        `repos/${repo()}/git/commits/${landing.sha}`,
+        "--jq",
+        ".tree.sha",
+      ]);
+      if (tree === landing.tree) {
+        if (!comment(landing.number, landingComment(landing))) {
+          unsaidNote(LANDING_TITLE, landingNoteMessage(landing));
+        }
+        continue;
+      }
+      const where = `${quoted(prefixLabel(landing.prefix))} of ${landing.runUrl}`;
+      const unmatched = `Landed as ${landing.sha}, but its tree could not be matched to the one CI passed (${where}): main moved while it merged; ${ciOnMain()}. The rest of this train stays queued.`;
+      if (verdictRecord(comment(landing.number, unmatched)) === "annotation") {
+        unsaidNote(UNMATCHED_TITLE, `#${landing.number}: ${unmatched}`);
+      }
+    } catch (error) {
+      throwIfRateLimited();
+      console.log(
+        `Retrying the landing comment for #${landing.number} failed: ${firstLine(String(error))}`
+      );
+      unsaidNote(LANDING_TITLE, landingNoteMessage(landing));
+    }
+  }
+};
+
 const pick = (): void => {
+  const source = workflowRunSource();
+  if (source !== undefined && duplicateWorkflowRun(source)) {
+    console.log(
+      `Skipping duplicate workflow_run ${source.id} attempt ${source.run_attempt}; an earlier Land run handled it.`
+    );
+    return;
+  }
   if (!workflowsCurrent()) {
     console.log(
       "Main's workflows changed since this run started; the next run proves with them."
@@ -613,16 +713,20 @@ const pick = (): void => {
   }
   const runId = given("GITHUB_RUN_ID", /^\d+$/u);
   const listed = listedNumbers();
-  if (listed.length === 0) {
-    clearQueueBranches();
-    console.log("Nothing is listed.");
-    return;
-  }
   const earlier = earlierRuns(runId);
   if (earlier === undefined) {
     return;
   }
   noted = earlier.verdicts;
+  if (listed.length === 0) {
+    retryLandingComments(earlier.landings);
+    if (currentRateLimitPause() !== undefined) {
+      return;
+    }
+    clearQueueBranches();
+    console.log("Nothing is listed.");
+    return;
+  }
   const initiallyQueued = queueOrder(
     listed.flatMap((number) => {
       const entry = entryOf(number);
@@ -658,6 +762,10 @@ const pick = (): void => {
       queuedAt: entry.kind === "approved" ? entry.at : "",
     };
   });
+  retryLandingComments(earlier.landings);
+  if (currentRateLimitPause() !== undefined) {
+    return;
+  }
   clearQueueBranches();
   // Main as it is after the queue was read, so the train starts from its newest tip.
   git([
@@ -904,8 +1012,76 @@ const verdictOn = (
  * Lands one pull request whose prefix passed, if main is still `expected`; the commit main is on
  * once it has, or undefined when the train stops here.
  */
+const readLandingTree = (landing: LandingNote): string => {
+  try {
+    return api([
+      `repos/${repo()}/git/commits/${landing.sha}`,
+      "--jq",
+      ".tree.sha",
+    ]);
+  } catch {
+    if (currentRateLimitPause() !== undefined) {
+      unsaidNote(LANDING_TITLE, landingNoteMessage(landing));
+      currentRateLimitPause()?.addContext(
+        `The merge of #${landing.number} is confirmed as ${landing.sha}; the next pick will verify the landed tree and retry its landing comment.`
+      );
+    }
+    throwIfRateLimited();
+    return "";
+  }
+};
+
+const postLandingComment = (landing: LandingNote): void => {
+  try {
+    if (!comment(landing.number, landingComment(landing))) {
+      unsaidNote(LANDING_TITLE, landingNoteMessage(landing));
+    }
+  } catch (error) {
+    const pause = currentRateLimitPause();
+    if (pause !== undefined) {
+      if (
+        !pause.completedWrites.includes(
+          `posted a comment on #${landing.number}`
+        )
+      ) {
+        unsaidNote(LANDING_TITLE, landingNoteMessage(landing));
+      }
+      throwIfRateLimited();
+    }
+    throw error;
+  }
+};
+
+const confirmedLanding = (
+  one: InTrain,
+  expected: string,
+  sha: string
+): string | undefined => {
+  output({ landed: "true" });
+  const landing: LandingNote = {
+    base: expected,
+    number: one.pull.number,
+    prefix: one.prefix,
+    runUrl: one.runUrl,
+    sha,
+    tree: one.pull.tree,
+  };
+  const actualTree = readLandingTree(landing);
+  console.log(`#${landing.number} landed as ${sha}`);
+  if (actualTree === landing.tree) {
+    postLandingComment(landing);
+    return sha;
+  }
+  const where = `${quoted(prefixLabel(one.prefix))} of ${one.runUrl}`;
+  const unmatched = `Landed as ${sha}, but its tree could not be matched to the one CI passed (${where}): main moved while it merged, or GitHub did not answer; ${ciOnMain()}. The rest of this train stays queued.`;
+  if (verdictRecord(comment(landing.number, unmatched)) === "annotation") {
+    unsaidNote(UNMATCHED_TITLE, `#${landing.number}: ${unmatched}`);
+  }
+  return undefined;
+};
+
 const landOne = (one: InTrain, expected: string): string | undefined => {
-  const { number, head, tree } = one.pull;
+  const { number, head } = one.pull;
   const after = verdictOn(one, expected, () =>
     api([`repos/${repo()}/git/ref/heads/main`, "--jq", ".object.sha"])
   );
@@ -969,8 +1145,16 @@ const landOne = (one: InTrain, expected: string): string | undefined => {
   }
   if (currentRateLimitPause() !== undefined) {
     if (answer.kind === "merged") {
-      output({ landed: "true" });
-      return answer.sha;
+      const pause = currentRateLimitPause();
+      const started = startCiOnMain(true);
+      if (started.taken) {
+        output({ landed: "true" });
+        return answer.sha;
+      }
+      output({ landed: "false" });
+      pause?.addContext(
+        `#${number} merged as ${answer.sha}, but CI on main was not dispatched${started.rateLimited ? " because GitHub rate-limited the dispatch" : ""}. Check the pull request's merge state and run \`gh workflow run ci.yml --ref main\`.`
+      );
     }
     return undefined;
   }
@@ -984,36 +1168,7 @@ const landOne = (one: InTrain, expected: string): string | undefined => {
     }
     return undefined;
   }
-  if (confirmsLanding(answer)) {
-    output({ landed: "true" });
-  }
-  let landedTree = "";
-  try {
-    landedTree = api([
-      `repos/${repo()}/git/commits/${answer.sha}`,
-      "--jq",
-      ".tree.sha",
-    ]);
-  } catch {
-    throwIfRateLimited();
-    landedTree = "";
-  }
-  console.log(`#${number} landed as ${answer.sha}`);
-  const where = `${quoted(prefixLabel(one.prefix))} of ${one.runUrl}`;
-  if (landedTree === tree) {
-    comment(
-      number,
-      `Landed as ${answer.sha}: CI passed on it rebased onto main's ${short(expected)} (${where}).`
-    );
-    return answer.sha;
-  }
-  // Main moved between the last look and the merge, or its tree could not be read: what landed
-  // may not be what CI ran on, so the rest of the train, proved on top of it, stops here.
-  const unmatched = `Landed as ${answer.sha}, but its tree could not be matched to the one CI passed (${where}): main moved while it merged, or GitHub did not answer; ${ciOnMain()}. The rest of this train stays queued.`;
-  if (verdictRecord(comment(number, unmatched)) === "annotation") {
-    unsaidNote(UNMATCHED_TITLE, `#${number}: ${unmatched}`);
-  }
-  return undefined;
+  return confirmedLanding(one, expected, answer.sha);
 };
 
 /** The train pick handed over, every commit in it checked to be one. */
@@ -1209,8 +1364,9 @@ export const runLandStep = (
   const pause = currentRateLimitPause();
   if (pause !== undefined) {
     process.exitCode = 0;
-    output({ paused: "true", unsaid: "false" });
+    output({ paused: "true" });
     report(step, pause);
+    flushRunAnnotations();
     return;
   }
   flushRunAnnotations();
