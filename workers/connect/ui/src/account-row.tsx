@@ -14,11 +14,23 @@ import { InputForm } from "./give.tsx";
 import { QUIET, accountLook, accountTags, servicesOn } from "./look.ts";
 import { AccountMenu } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
-import type { AccountRow, InputRow, SuiteRow } from "./suites.ts";
+import { webSignInOf } from "./sign-in-tab.ts";
+import type { AccountRow, Action, InputRow, SuiteRow } from "./suites.ts";
 
-export const NewTab = () => (
-  <ExternalLink aria-hidden data-icon="inline-start" />
-);
+/**
+ * The new-tab mark on a button whose sign-in opens a tab of its own; nothing on one that opens in
+ * iii's Browser panel (a web account's), which opens no tab.
+ */
+export const NewTab = ({
+  suite,
+  action,
+}: {
+  suite: SuiteRow;
+  action: Action;
+}) =>
+  webSignInOf(suite, action) === undefined ? (
+    <ExternalLink aria-hidden data-icon="inline-start" />
+  ) : null;
 
 /** An account's inputs: what each service asks of the person, given or not, with its form. */
 const Inputs = ({
@@ -113,6 +125,8 @@ export const AccountItem = ({
   const look = accountLook(row);
   const on = servicesOn(suite, row);
   const tags = accountTags(suite, row);
+  // A web account whose sign-in cannot start now offers none; its suite's row says why.
+  const canStart = suite.cannotStart === undefined;
   const again =
     suite.signInWith !== undefined && row.needsPerson
       ? "Sign in again"
@@ -184,12 +198,12 @@ export const AccountItem = ({
             size="sm"
             variant="outline"
           >
-            <NewTab />
+            <NewTab action={service.action} suite={suite} />
             Turn on {service.name}
           </Button>
         ))}
         {/* The row's button only while the account needs the person; else it waits in the menu. */}
-        {row.needsPerson && (
+        {row.needsPerson && canStart && (
           <Button
             aria-label={`${again} for ${row.who} at ${suite.name}`}
             onClick={() => {
@@ -197,19 +211,20 @@ export const AccountItem = ({
             }}
             size="sm"
           >
-            <NewTab />
+            <NewTab action={row.again} suite={suite} />
             {again}
           </Button>
         )}
         <AccountMenu
           manage={manage}
           onReconnect={
-            row.needsPerson
+            row.needsPerson || !canStart
               ? undefined
               : () => {
                   onStart(suite, row.again);
                 }
           }
+          reconnectOpensTab={webSignInOf(suite, row.again) === undefined}
           row={row}
           suite={suite}
         />
