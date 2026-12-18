@@ -11,6 +11,7 @@ import type { WebSocket } from "ws";
 import { DOOR_LIMITS, refuseSocket } from "../model-routes.ts";
 import { isWebSocketHandshake } from "../relay-upgrade.ts";
 import { framingOf } from "../upstream-request.ts";
+import { responsesEndings } from "./answer.ts";
 import { inferenceKey } from "./identity.ts";
 import { bodyLimit, operation, parseInference, readBody } from "./request.ts";
 import type { Inference } from "./request.ts";
@@ -61,18 +62,12 @@ export interface DoorOptions {
   readonly totalMs: number;
 }
 
-// The events that end a turn. A client may send its next create as soon as it
-// sees one, so the door publishes them only after the turn has settled.
+// The events that end a turn, the same ones its accounting ends on. A client
+// may send its next create as soon as it sees one, so the door publishes them
+// only after the turn has settled.
 const terminal = Schema.decodeUnknownOption(
   Schema.fromJsonString(
-    Schema.Struct({
-      type: Schema.Literals([
-        "response.completed",
-        "response.failed",
-        "response.incomplete",
-        "error",
-      ]),
-    })
+    Schema.Struct({ type: Schema.Literals(responsesEndings) })
   )
 );
 // Decoded, not matched: a type may be spelled with JSON escapes.
