@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Ref } from "effect";
+import { Deferred, Effect, Layer, Ref } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { call, CallFailed, memoryState, serve, testLayer } from "iii-effect";
 import type { IIIWorker, MemoryState } from "iii-effect";
@@ -203,4 +203,56 @@ test("through the hook: when the count cannot be read the limited call is refuse
     /could not read how often agents called it/u
   );
   assert.deepEqual(answers[1], { decision: "continue" });
+});
+
+test("a burst of first calls at once counts against the limit: only as many as it allows go on", async () => {
+  const burst = 10;
+  const limit = 3;
+  // Every first read of the counter finds it absent and is answered only once all ten have read:
+  // the race a plain set would lose, letting every one of them through.
+  const arrived = await Effect.runPromise(Deferred.make<boolean>());
+  let reads = 0;
+  const answers = await Effect.runPromise(
+    Effect.all(
+      Array.from({ length: burst }, () =>
+        admit(
+          [{ functions: "judge::evaluate", perMinute: limit }],
+          "judge::evaluate",
+          "default",
+          at(NOON)
+        )
+      ),
+      { concurrency: "unbounded" }
+    ).pipe(
+      Effect.provide(
+        store.pipe(
+          Layer.provideMerge(
+            testLayer({
+              // The read is made, and its answer held until all ten have read.
+              intercept: (sent, proceed) =>
+                sent.functionId !== "state::get" || reads >= burst
+                  ? proceed
+                  : proceed.pipe(
+                      Effect.tap(() => {
+                        reads += 1;
+                        return reads === burst
+                          ? Deferred.succeed(arrived, true)
+                          : Deferred.await(arrived);
+                      })
+                    ),
+              name: manifest.name,
+            })
+          )
+        )
+      )
+    )
+  );
+  const admitted = answers.filter((answer) => answer === undefined).length;
+  assert.equal(admitted, limit, JSON.stringify(answers));
+  assert.equal(
+    answers.filter(
+      (answer) => answer !== undefined && answer.includes("calls a minute")
+    ).length,
+    burst - limit
+  );
 });

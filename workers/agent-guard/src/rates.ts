@@ -5,7 +5,10 @@
 // without anything to clean up.
 import { Effect } from "effect";
 import { KeyValueStore } from "effect/persistence";
+import { call } from "iii-effect";
+import { stateSwap } from "iii-effect/state";
 
+import { SCOPE } from "./classes.ts";
 import { matchesGlob } from "./globs.ts";
 
 /** Where the counters live in the guard's state scope, beside the person's choices. */
@@ -44,27 +47,43 @@ export const refusal = (
     ? `${functionId} reached its limit of ${limit.perMinute} calls a minute for agents (agent-guard rateLimits: ${limit.functions}); it resets at the start of the next minute.`
     : `${functionId} reached its limit of ${limit.perDay} calls a day for agents (agent-guard rateLimits: ${limit.functions}); it resets at 00:00 UTC.`;
 
+/** How often a first use may lose the race to create a counter before the call is refused. */
+const CREATE_ATTEMPTS = 10;
+
 /**
  * Counts one call in `key`'s window unless the window is full. Answers whether it counted. A key
- * that does not exist yet starts at one.
+ * that does not exist yet is created at one by compare-and-set against "absent", so of several
+ * first calls at once only one creates it; the others count through the compare-and-set of
+ * `modify`, as every later call does. A lost race goes round again; one lost every time fails.
  */
 const take = (key: string, window: string, max: number) =>
   Effect.gen(function* takeOne() {
     const kv = yield* KeyValueStore.KeyValueStore;
-    let full = false;
-    const next = yield* kv.modify(key, (stored) => {
-      const n = countIn(stored, window);
-      full = n >= max;
-      return full ? stored : `${window} ${n + 1}`;
-    });
-    if (next === undefined) {
+    for (let attempt = 0; attempt < CREATE_ATTEMPTS; attempt += 1) {
+      let full = false;
+      const next = yield* kv.modify(key, (stored) => {
+        const n = countIn(stored, window);
+        full = n >= max;
+        return full ? stored : `${window} ${n + 1}`;
+      });
+      if (next !== undefined) {
+        return !full;
+      }
       if (max < 1) {
         return false;
       }
-      yield* kv.set(key, `${window} 1`);
-      return true;
+      const created = yield* call(stateSwap, {
+        key,
+        scope: SCOPE,
+        value: `${window} 1`,
+      });
+      if (created.swapped) {
+        return true;
+      }
     }
-    return !full;
+    return yield* Effect.fail(
+      new Error(`${key}: lost the race to create it ${CREATE_ATTEMPTS} times`)
+    );
   });
 
 /** Gives back one call counted in `key`'s window, when a later limit refused the call after all. */
