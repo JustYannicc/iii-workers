@@ -8,10 +8,10 @@ import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { onTestFinished, test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import { sample } from "../../ui/fixtures/sample.ts";
-import { PaneVisible } from "../../ui/src/pane-visible.ts";
+import { PANE_CHECK_MS, PaneContext } from "../../ui/src/pane-visible.ts";
 import { AppSheet, KeySheet } from "../../ui/src/sheets.tsx";
 import { suitesOf } from "../../ui/src/suites.ts";
 import type { SuiteRow } from "../../ui/src/suites.ts";
@@ -113,13 +113,18 @@ test("closing the app sheet blanks the secret, and reopening it at once shows an
   }
 });
 
-test("a key sheet closes, and its key is blanked, when the page's pane leaves the screen", () => {
-  let paneVisible = true;
+test("a key sheet closes, and its key is blanked, when the page's pane is hidden", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  let paneShown = true;
+  const pane = { shown: () => paneShown };
   const changes: boolean[] = [];
-  const render = mount(() =>
+  mount(() =>
     createElement(
-      PaneVisible,
-      { value: paneVisible },
+      PaneContext,
+      { value: pane },
       createElement(KeySheet, {
         onLink: () => {
           assert.fail("nothing is sent");
@@ -139,10 +144,14 @@ test("a key sheet closes, and its key is blanked, when the page's pane leaves th
     type(pasted, MARKER);
   });
 
-  paneVisible = false;
-  render();
+  paneShown = false;
+  // The open sheet's next look at its pane.
+  act(() => {
+    vi.advanceTimersByTime(PANE_CHECK_MS);
+  });
+
+  assert.equal(secretField(), null, "the sheet holds no field");
 
   assert.equal(pasted.value, "", "the key that was pasted is blank");
-  assert.equal(secretField(), null, "the sheet holds no field");
   assert.deepEqual(changes, [false], "the sheet asked to be closed");
 });
