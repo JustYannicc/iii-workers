@@ -13,6 +13,7 @@ import { healthPath } from "./health-path.ts";
 import { monitor, setup } from "./monitor.ts";
 import { Policy } from "./policy.ts";
 import { settings } from "./settings.ts";
+import { availabilityPath } from "./supervisor.ts";
 
 const RuntimeConfig = Schema.Struct({
   delivery: Schema.Null,
@@ -74,6 +75,15 @@ const load = (file: string) => {
       POOL_DATABASE_URL_FILE,
       process.env.POOL_WATCH_ALIAS_FILE,
     ]),
+    availabilityFile: availabilityPath(process.env.POOL_AVAILABILITY_FILE, [
+      healthFile,
+      process.env.POOL_WATCH_ALIAS_FILE,
+      POOL_OWNER_FILE,
+      POOL_DATABASE_URL_FILE,
+      file,
+      process.env.POOL_USAGE_HEALTH,
+      process.env.POOL_AUDIT_HEALTH,
+    ]),
     owner,
     pool,
     database: Redacted.make(database),
@@ -121,6 +131,7 @@ export const monitoring = (file: string) =>
           const task = {
             token,
             healthFile: config.healthFile,
+            availabilityFile: config.availabilityFile,
             delivery: config.delivery,
             policy: config.policy,
           };

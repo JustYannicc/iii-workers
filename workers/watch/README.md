@@ -53,6 +53,18 @@ Watch opens an incident when a provider’s readings are two minutes old, even i
 
 Grant simulations compare holding and redeeming a banked offer. The tests use synthetic inventory and an injected redemption boundary. No live grant adapter or redemption function is registered.
 
+## Gateway readiness
+
+Set `POOL_AVAILABILITY_FILE` to the absolute path of the supervisor’s probe file, separate from Watch’s heartbeat, other health files and all configuration and key files. The supervisor in `examples/pool-runtime` checks the gateway’s `/readyz` endpoint even when no requests arrive. Only HTTP 200 counts as ready. These samples measure gateway readiness at probe completion. They cannot establish continuous uptime or provider availability.
+
+The supervisor atomically replaces a regular 0600 file owned by the Watch user. The file contains the task `owner`, `checkedAt` in UTC epoch milliseconds and an ascending `minutes` array. Each entry has the UTC minute start `at` and a boolean `failed`. Include the current minute and any observations from the preceding two minutes. A failure takes precedence over successes within a minute.
+
+Watch checks the owner and writer lease, then uses PostgreSQL time for sample age, retention and the report’s `asOf`. Missing, invalid, future or more than 90-second-old files provide no new observations. An absent file does not stop quota monitoring. History follows `retentionDays`. Only a later sample from the same generation that includes the earlier minute can close it. A replacement can add a failure and establish freshness without closing an unfinished minute from a prior generation.
+
+`readStatus().readiness` covers the last 24 completed UTC hours, oldest first. Each hour includes `from` and excludes `to`. Counts distinguish observed, closed and failed minutes. Fewer than 60 distinct closed minutes leaves the hour `unknown`, with observed failures still counted. Complete hours are `ready`, `mixed` or `not_ready` for zero, some or 60 failed minutes. Late failures can change a completed hour. A stalled feed loses freshness independently of historical coverage.
+
+Create a view named `watch_availability` in a separate, trusted reporting schema with just `at_ms`, `failed`, `checked_at` and `closed`. Grant the reporting role USAGE on that schema and SELECT on the view. Put the reporting schema before the underlying table’s schema in the reader’s `search_path` so the unqualified name resolves to the view. Keep the writer’s search path pointed at the table. Without a readable relation the status omits readiness.
+
 ## Functions
 
 | Function | Result |

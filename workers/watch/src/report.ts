@@ -34,7 +34,31 @@ export const Incident = Schema.Struct({
   updatedAt: Schema.Int,
 });
 
+const minutes = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60 }));
+export const ReadinessHour = Schema.Struct({
+  from: Schema.Int,
+  to: Schema.Int,
+  expected: Schema.Literal(60),
+  observed: minutes,
+  closed: minutes,
+  failed: minutes,
+  state: Schema.Literals(["unknown", "not_ready", "mixed", "ready"]),
+});
+export type ReadinessHour = typeof ReadinessHour.Type;
+
+export const Readiness = Schema.Struct({
+  asOf: Schema.Int,
+  lastCheckedAt: time,
+  fresh: Schema.Boolean,
+  hours: Schema.Array(ReadinessHour).check(
+    Schema.isMinLength(24),
+    Schema.isMaxLength(24)
+  ),
+});
+export type Readiness = typeof Readiness.Type;
+
 export const Status = Schema.Struct({
+  readiness: Schema.optionalKey(Readiness),
   asOf: time,
   incidents: Schema.Array(Incident),
   providers: Schema.Array(ProviderStatus),
