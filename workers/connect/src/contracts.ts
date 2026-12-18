@@ -1501,13 +1501,13 @@ export const mcpClientsList = defineFunction({
 
 /**
  * `connect::mcp-clients::create`: a new client of iii's MCP door, from the Connections page.
- * Connect makes its bearer, keeps it in the secret store for the person to copy from there, and
- * answers only where it is kept.
+ * Connect makes its bearer and keeps it in the secret store for the person to copy from there; the
+ * answer is the client's id and label, never a secret or its name.
  */
 export const mcpClientsCreate = defineFunction({
   callers: "app",
   description:
-    "Makes a client of iii's MCP door for a coding agent: its bearer goes straight to the secret store, and only where it is kept comes back. For connect's own page.",
+    "Makes a client of iii's MCP door for a coding agent: its bearer goes straight to the secret store, and only the client's id and label come back. For connect's own page.",
   error: Schema.Union([ServiceUnavailable]),
   id: "connect::mcp-clients::create",
   input: Schema.Struct({
@@ -1521,7 +1521,6 @@ export const mcpClientsCreate = defineFunction({
   output: Schema.Struct({
     id: slug("The client's id."),
     label: Schema.String,
-    secret: SecretReference,
   }),
   visibility: ["app"],
 });
@@ -1539,11 +1538,11 @@ export const mcpClientsRevoke = defineFunction({
   visibility: ["app"],
 });
 
-/** `connect::mcp-clients::shown`: the clients the page shows, by id, label and whether active. */
+/** `connect::mcp-clients::shown`: the clients the page shows, by id and label. */
 export const mcpClientsShown = defineFunction({
   callers: "app",
   description:
-    "The clients of iii's MCP door as the Connections page shows them: id, label, where the bearer is kept. For connect's own page.",
+    "The clients of iii's MCP door as the Connections page shows them: id and label, never a secret or its name. For connect's own page.",
   id: "connect::mcp-clients::shown",
   input: Schema.Struct({}),
   internal: true,
@@ -1552,7 +1551,6 @@ export const mcpClientsShown = defineFunction({
       Schema.Struct({
         id: slug("The client's id."),
         label: Schema.String,
-        secret: SecretReference,
       })
     ),
   }),

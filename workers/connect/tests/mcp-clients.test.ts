@@ -52,7 +52,9 @@ test("a client's bearer goes to the secret store, and the door alone reads its d
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { created, listed, shown, stranger } = exit.value;
   assert.equal(created.id, "laptop");
-  assert.equal(created.secret, `secret://${bearerName("laptop")}`);
+  // No answer names a secret: the page says where the bearer is from the id.
+  assert.deepEqual(created, { id: "laptop", label: "Laptop" });
+  assert.doesNotMatch(JSON.stringify([created, shown]), /secret:\/\//u);
   const bearer = made.secrets.get(bearerName("laptop"));
   assert.match(bearer ?? "", /^[0-9a-f]{64}$/u);
   assert.deepEqual(listed.clients, [

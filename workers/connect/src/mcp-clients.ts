@@ -1,7 +1,7 @@
 // The clients of iii's MCP door, one per coding agent, kept by connect: the person makes and takes
 // them back on the Connections page. Connect makes each bearer (32 random bytes as lowercase hex),
 // writes it straight to the secret store, where the person copies it into the agent, and keeps
-// only its digest. The door, the worker mcp-server, reads the digests to check a bearer; no
+// only its digest. No answer names where it is kept: the page says it from the client's id. The door, the worker mcp-server, reads the digests to check a bearer; no
 // function answers a bearer.
 import { createHash, randomBytes } from "node:crypto";
 
@@ -17,6 +17,7 @@ import {
   NotOwnerOf,
 } from "./contracts.ts";
 import { unavailable as serviceUnavailable } from "./failures.ts";
+import { bearerName } from "./mcp-client-names.ts";
 import { collection } from "./records.ts";
 import { say } from "./said.ts";
 import { TokenStore } from "./token-store.ts";
@@ -26,9 +27,7 @@ const DOOR = "mcp-server";
 
 const clients = collection("connect.mcp-clients", McpClient);
 
-/** Where a client's bearer is kept in the secret store. */
-export const bearerName = (id: string) =>
-  `MCP_SERVER_CLIENT_${id.toUpperCase().replaceAll("-", "_")}_TOKEN`;
+export { bearerName } from "./mcp-client-names.ts";
 
 /** A client's id from its label: lowercase, dashes, and a number when the label is taken. */
 const idFor = (label: string, taken: readonly string[]) => {
@@ -62,11 +61,7 @@ export const mcpClientsListLive = implement(mcpClientsList, () =>
 export const mcpClientsShownLive = implement(mcpClientsShown, () =>
   clients.list.pipe(
     Effect.map((kept) => ({
-      clients: kept.map(({ id, label }) => ({
-        id,
-        label,
-        secret: `secret://${bearerName(id)}`,
-      })),
+      clients: kept.map(({ id, label }) => ({ id, label })),
     }))
   )
 );
@@ -96,7 +91,7 @@ export const mcpClientsCreateLive = implement(mcpClientsCreate, (input) =>
       return yield* unavailable();
     }
     log.set({ connect: { mcp_client: id } });
-    return { id, label: input.label, secret: `secret://${name}` };
+    return { id, label: input.label };
   })
 );
 
