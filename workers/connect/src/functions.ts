@@ -340,7 +340,11 @@ export const accountChangedLive = implement(accountChanged, (event) =>
 export const getAccountLive = implement(getAccount, (input) =>
   Effect.gen(function* getAccountHandler() {
     const { record } = yield* resolve(input);
-    return yield* publicAccount(record);
+    const shown = yield* publicAccount(record);
+    // The account's own id, for the worker that asked; no listing or page carries it.
+    return record.account_id === undefined
+      ? shown
+      : { ...shown, account_id: record.account_id };
   })
 );
 

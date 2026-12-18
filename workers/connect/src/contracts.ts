@@ -974,6 +974,22 @@ export const Account = Schema.Struct({
 });
 export type Account = typeof Account.Type;
 
+/**
+ * An account as `connect::accounts::get` answers it, and so the kit's `find`: with the account's
+ * own id, for a worker that keys something of its own on the account. Listings and the page do not
+ * carry it.
+ */
+export const AccountWithId = Schema.Struct({
+  ...Account.fields,
+  account_id: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The account's own id, a UUID connect made when it first kept the account and keeps through renames and sign-ins again: what a worker keys a cache on. It can still change: removing the account and connecting it again makes a new one, and a connect from before ids that rewrites the account drops it, and a new one is made. Left out only by a connect from before ids.",
+    })
+  ),
+});
+export type AccountWithId = typeof AccountWithId.Type;
+
 /** `connect::accounts::on-changed`: an account was connected, needs a person, or was removed. */
 export const AccountEvent = Schema.Struct({
   account: AccountLabel,
@@ -1640,7 +1656,7 @@ export const getAccount = defineFunction({
   error: Schema.Union([UnknownService, AccountNotFound]),
   id: "connect::accounts::get",
   input: AccountRef,
-  output: Account,
+  output: AccountWithId,
   readOnly: true,
 });
 

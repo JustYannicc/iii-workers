@@ -8,6 +8,7 @@ import {
   accountsOf,
   announceConnected,
   createAccount,
+  withNewAccountId,
   findService,
   membersOf,
   modifyAccount,
@@ -375,7 +376,7 @@ const placeAccount = Effect.fnUntraced(function* placeAccount(
     }
     const written =
       stored === undefined
-        ? yield* createAccount(record)
+        ? yield* createAccount(withNewAccountId(record))
         : Option.isSome(
             yield* modifyAccount(stored, (latest) =>
               JSON.stringify(latest) === JSON.stringify(existing)

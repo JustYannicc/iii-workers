@@ -1,7 +1,7 @@
 /* oxlint-disable max-classes-per-file, no-redeclare -- two small services the account records depend on; a schema and its type share a name. */
 // Services and accounts as records: which exist, which account a call means, and what changes
 // when an account is connected or starts needing a person.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import {
   Clock,
@@ -96,6 +96,11 @@ const RecordFields = {
   // no state connects it, so a state read before an account was removed cannot connect the one
   // made under its name since.
   web_session_at: Schema.optionalKey(Schema.String),
+  // The account's own id, a random UUID made when its record is first written and kept through
+  // renames and sign-ins again: what a worker keys a cache on. A record from before has none until
+  // it is next read or written. An older connect ignores it: a connect from before ids that
+  // rewrites the account drops it, and a new one is made.
+  account_id: Schema.optionalKey(Schema.String),
 };
 
 /** A record as connect works with it: why it needs a person, and why its last check failed, as phrases. */
@@ -592,12 +597,12 @@ export const findAccount = Effect.fnUntraced(function* findAccount(
   if (wanted !== undefined) {
     const found = yield* accounts.get(keyOf(service, wanted));
     if (Option.isSome(found)) {
-      return found.value;
+      return yield* withStoredId(found.value);
     }
   }
   const { fallback, records } = yield* accountsAndDefault(service);
   if (account === undefined && Option.isSome(fallback)) {
-    return fallback.value;
+    return yield* withStoredId(fallback.value);
   }
   return yield* new AccountNotFound({
     ...(account === undefined ? {} : { account }),
@@ -612,12 +617,79 @@ export const findAccount = Effect.fnUntraced(function* findAccount(
   });
 });
 
-export const saveAccount = (record: AccountRecord) =>
-  accounts.set(keyOf(record.service, record.account), record);
+/**
+ * A record as it is written: with its account id, the one it carries, else the one stored before
+ * it (a record rebuilt by a sign-in again), else a new one.
+ */
+const withAccountId = (
+  record: AccountRecord,
+  stored?: AccountRecord
+): AccountRecord =>
+  record.account_id === undefined
+    ? { ...record, account_id: stored?.account_id ?? randomUUID() }
+    : record;
+
+/** How many times a save goes from replacing to creating and back before it writes as it can. */
+const SAVE_TRIES = 3;
+
+/**
+ * Store an account, keeping the account id of the record it replaces. The id is read in the same
+ * compare-and-set that writes, so an id given meanwhile (a first read giving a record from before
+ * ids its id, another save) is the one kept, never replaced by a new one.
+ */
+export const saveAccount = Effect.fnUntraced(function* saveAccount(
+  record: AccountRecord
+) {
+  const key = keyOf(record.service, record.account);
+  for (let attempt = 0; attempt < SAVE_TRIES; attempt += 1) {
+    const replaced = yield* accounts.modify(key, (stored) =>
+      Option.some(withAccountId(record, stored))
+    );
+    if (Option.isSome(replaced)) {
+      return;
+    }
+    const held = yield* accounts.read(key);
+    if (held._tag === "absent") {
+      // Nothing there: created only if nothing came meanwhile, else replaced on the next try.
+      if (yield* accounts.create(key, withAccountId(record))) {
+        return;
+      }
+    } else if (
+      held._tag === "unreadable" &&
+      // Asked again, so a failed read fails the save rather than passing for a bad record.
+      Option.isNone(yield* accounts.get(key))
+    ) {
+      // What is stored does not decode, so it holds no id to keep: replaced, as before ids.
+      yield* accounts.set(key, withAccountId(record));
+      return;
+    }
+  }
+  // Every try lost to another write: written with the id stored now, as a save always was.
+  yield* Effect.logWarning(
+    `connect.accounts ${key}: saved without compare-and-set after ${SAVE_TRIES} tries`
+  );
+  const latest = yield* accounts.get(key);
+  yield* accounts.set(
+    key,
+    withAccountId(record, Option.getOrUndefined(latest))
+  );
+});
+
+/**
+ * A new account's record with its id, made before it is written, so the record a caller keeps is
+ * the one stored (and compares equal to it).
+ */
+export const withNewAccountId = (
+  record: AccountRecord
+): AccountRecord & { readonly account_id: string } => ({
+  ...record,
+  account_id: record.account_id ?? randomUUID(),
+});
 
 /** Store a new account only if none is stored under its name yet: whether it was stored. */
-export const createAccount = (record: AccountRecord) =>
-  accounts.create(keyOf(record.service, record.account), record);
+export const createAccount = (
+  record: AccountRecord & { readonly account_id: string }
+) => accounts.create(keyOf(record.service, record.account), record);
 
 /** The stored record of an account, which may have changed or gone since a copy was read. */
 export const storedAccount = (record: {
@@ -638,7 +710,30 @@ export const takeAccountIf = (
 export const modifyAccount = (
   record: { readonly service: string; readonly account: string },
   change: (stored: AccountRecord) => Option.Option<AccountRecord>
-) => accounts.modify(keyOf(record.service, record.account), change);
+) =>
+  accounts.modify(keyOf(record.service, record.account), (stored) =>
+    Option.map(change(stored), (next) => withAccountId(next, stored))
+  );
+
+/**
+ * The record with its account id: one from before ids gets one now, written back, the first time
+ * it is read. Whoever writes it first wins; the id read back is the one kept.
+ */
+export const withStoredId = Effect.fnUntraced(function* withStoredId(
+  record: AccountRecord
+) {
+  if (record.account_id !== undefined) {
+    return record;
+  }
+  const written = yield* modifyAccount(record, (current) =>
+    current.account_id === undefined ? Option.some(current) : Option.none()
+  );
+  if (Option.isSome(written)) {
+    return written.value.after;
+  }
+  // Another write gave it one first, or the account went meanwhile.
+  return Option.getOrElse(yield* storedAccount(record), () => record);
+});
 
 /**
  * Change the stored record, starting from what is stored now rather than from a copy read
@@ -747,6 +842,9 @@ const shown = (
   return {
     // Where a key or a session is kept is connect's to know: no answer names it.
     ...Struct.omit(record, [
+      // A worker's own key for the account: connect::accounts::get and the kit answer it, never
+      // a listing or the page.
+      "account_id",
       "client_id",
       "identity_origin",
       "last_error",

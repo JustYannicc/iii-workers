@@ -14,6 +14,7 @@ import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
 import {
   createAccount,
+  withNewAccountId,
   findAccount,
   membersOf,
   namedBy,
@@ -89,7 +90,8 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
     }
     const members = webMembers(yield* services.list, site);
     const at = yield* now;
-    const record: AccountRecord = {
+    // Its id is made now, so the record kept here is the one stored, which a take-back compares.
+    const record = withNewAccountId({
       ...webRecord(
         { account, site, state: "needs_person" },
         undefined,
@@ -101,7 +103,7 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
       ...namedBy(undefined, named),
       reason: sayingOf(reasonOf("never_signed_in")),
       status: "needs_sign_in",
-    };
+    });
     if (!(yield* createAccount(record))) {
       // Made by another request meanwhile: that one is the account, and clears its leftover.
       return {
