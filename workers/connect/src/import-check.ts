@@ -100,10 +100,8 @@ export const checkImportLive = implement(checkImport, (input) =>
       account
     ).pipe(
       Effect.map(() =>
-        passed(
-          "export",
-          `${input.refresh_token} is stored, named for an import.`
-        )
+        // The reference is not said back: the answer names no secret.
+        passed("export", "The export is stored, named for an import.")
       ),
       Effect.catch((error) => Effect.succeed(failed("export", error.reason)))
     );
