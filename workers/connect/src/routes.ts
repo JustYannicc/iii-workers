@@ -471,15 +471,17 @@ export const startPageLive = implement(startPage, (request) =>
       ).origin;
       return pages.confirmPage(base, suiteName(service), address, query);
     }
+    const named = namedIn(query, account);
     return yield* (yield* SignIns)
-      .begin(service, account, turnOn, site, namedIn(query, account))
+      .begin(service, account, turnOn, site, named)
       .pipe(
         Effect.map(pages.redirect),
         Effect.catch((error) =>
           Effect.sync(() => {
             log.set({ connect: { refused: error.kind } });
+            // The retry is the same sign-in: a name the person gave stays theirs.
             return pages.failedPage(base, 502, error.reason, {
-              href: signInUrl(base, service.id, account, site),
+              href: signInUrl(base, service.id, account, site, named),
               label: "Try again",
             });
           })

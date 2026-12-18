@@ -35,10 +35,12 @@ const stateOf = Effect.fnUntraced(function* stateOf(
   base: string,
   service: CenterService,
   account: string,
-  id: string
+  id: string,
+  /** Whether the sign-in's name was given: its retry link says so too. */
+  named: boolean
 ) {
   const again = {
-    href: signInUrl(base, service.id, account),
+    href: signInUrl(base, service.id, account, undefined, named),
     label: "Try again",
   };
   const state = yield* (yield* DeviceSignIns).state(id);
@@ -75,8 +77,10 @@ export const startDeviceSignIn = Effect.fnUntraced(function* startDeviceSignIn(
   fromThisPage: boolean
 ) {
   const log = yield* EvlogLogger;
+  // Whether the person gave the name: carried through the code page and every retry link.
+  const named = namedIn(query, account);
   if (query.device !== undefined) {
-    return yield* stateOf(base, service, account, query.device);
+    return yield* stateOf(base, service, account, query.device, named);
   }
   const site = filled(query.site);
   // Only from this page's own form; a link, with or without an address, is shown first.
@@ -97,7 +101,9 @@ export const startDeviceSignIn = Effect.fnUntraced(function* startDeviceSignIn(
     )
     .pipe(
       Effect.map((id) => {
-        const url = new URL(signInUrl(base, service.id, account));
+        const url = new URL(
+          signInUrl(base, service.id, account, undefined, named)
+        );
         url.searchParams.set("device", id);
         return pages.redirect(url.href);
       }),
@@ -105,7 +111,7 @@ export const startDeviceSignIn = Effect.fnUntraced(function* startDeviceSignIn(
         Effect.sync(() => {
           log.set({ connect: { refused: error.kind } });
           return pages.failedPage(base, 502, error.reason, {
-            href: signInUrl(base, service.id, account, site),
+            href: signInUrl(base, service.id, account, site, named),
             label: "Try again",
           });
         })

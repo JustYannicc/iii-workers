@@ -477,3 +477,37 @@ test("the page a finished sign-in by code shows says to sign in again when it st
   assert.match(shown, /sign in again here/u);
   assert.doesNotMatch(shown, /renews by itself/u);
 });
+
+test("a sign-in by code under a name given keeps saying so on its code page and its retry", async () => {
+  const { plex, run } = await setUp();
+  if (plex.auth.type !== "pin") {
+    assert.fail("described as a sign-in by code");
+  }
+  const pinService = { ...plex, auth: plex.auth };
+  const exit = await run(
+    Effect.gen(function* namedByCode() {
+      yield* services.set(plex.id, plex);
+      const started = yield* startPinSignIn(
+        PUBLIC_URL,
+        pinService,
+        "work",
+        { named: "1" },
+        true
+      );
+      const over = yield* startPinSignIn(
+        PUBLIC_URL,
+        pinService,
+        "work",
+        { named: "1", pin: "never-started" },
+        true
+      );
+      return { over, started };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const location = exit.value.started.headers?.location ?? "";
+  assert.match(location, /pin=/u);
+  assert.match(location, /named=1/u);
+  assert.match(exit.value.over.body, /Start it again/u);
+  assert.match(exit.value.over.body, /named=1/u);
+});
