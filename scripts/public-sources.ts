@@ -16,6 +16,7 @@ import {
   treeEntries,
 } from "./git-objects.ts";
 import type { Entry } from "./git-objects.ts";
+import { directivesIn } from "./oxlint-directives.ts";
 import {
   LINT_DIRECTIVES,
   PINS_FILE,
@@ -38,6 +39,15 @@ export interface Files {
   readonly sources: Source[];
   /** Pins that no longer fit their file, or that the change added, and paths that are not there. */
   readonly problems: string[];
+  /** Matches a changed pin would hide from the normal public check, paired with its skip reasons. */
+  readonly pinSuppressions: {
+    readonly lintDirectives: {
+      readonly directive: string;
+      readonly line: number;
+    }[];
+    readonly source: Source;
+    readonly reasons: readonly string[];
+  }[];
   /** Where the trusted pins came from. */
   readonly pinsFrom: "merge base" | "adopting" | "none";
 }
@@ -174,7 +184,13 @@ const trustedPins = (
 ): Trusted & { readonly from: Files["pinsFrom"] } => {
   const after = pinsText(head, blobs) ?? "";
   if (base === null) {
-    return { adopting: false, changed: [], from: "none", pins: new Map() };
+    return {
+      adopting: false,
+      changed: [],
+      changedPins: new Map(),
+      from: "none",
+      pins: new Map(),
+    };
   }
   const basePins = pinsText(base, blobs);
   const trusted = pinsSince(
@@ -187,6 +203,18 @@ const trustedPins = (
   );
   return { ...trusted, from: trusted.adopting ? "adopting" : "merge base" };
 };
+
+/** Candidate pins are read for regular CI only; by-hand mode compares them with the merge base. */
+const pinsForSourceRead = (
+  trustChangedPins: boolean,
+  base: string | null,
+  entries: readonly Entry[],
+  blobs: ReadonlyMap<string, Buffer>,
+  trusted: ReadonlyMap<string, Pin>
+): ReadonlyMap<string, Pin> =>
+  trustChangedPins && base !== null
+    ? readPins(pinsText(entries, blobs) ?? "", BUILT_IN_REASONS)
+    : trusted;
 
 const MARKER = /check-public: allow/gu;
 
@@ -252,7 +280,8 @@ const sourcesOf = (
 export const fileSources = (
   root: string,
   from: From,
-  base: string | null
+  base: string | null,
+  { trustChangedPins = false }: { readonly trustChangedPins?: boolean } = {}
 ): Files => {
   const tip = "commit" in from ? commitOf(root, from.commit) : undefined;
   const entries =
@@ -285,11 +314,17 @@ export const fileSources = (
     ...pinsEntries.map((entry) => entry.oid),
   ]);
   const trusted = trustedPins(root, baseEntries, base, entries, blobs);
+  const sourcePins = pinsForSourceRead(
+    trustChangedPins,
+    base,
+    entries,
+    blobs,
+    trusted.pins
+  );
   const found: string[] = [...missing];
-  if (
-    whole ||
-    chosen.some((entry) => entry.exact && entry.name === PINS_FILE)
-  ) {
+  const checksPins =
+    whole || chosen.some((entry) => entry.exact && entry.name === PINS_FILE);
+  if (checksPins) {
     found.push(...trusted.changed);
   }
   const reads: Read[] = [
@@ -302,7 +337,28 @@ export const fileSources = (
     ...read,
     bytes: blobs.get(read.entry.oid) ?? Buffer.alloc(0),
   }));
-  const sources = reads.flatMap((read) => sourcesOf(read, trusted.pins, found));
+  const sources = reads.flatMap((read) => sourcesOf(read, sourcePins, found));
+  const pinSuppressions = checksPins
+    ? reads.flatMap((read) => {
+        const pin = pinOf(trusted.changedPins, read.entry, read.bytes);
+        if (pin === undefined) {
+          return [];
+        }
+        return sourcesOf(read, trusted.pins, []).flatMap((source) => {
+          if (source.name !== read.name) {
+            return [];
+          }
+          const text = source.lines.join("\n");
+          const lintDirectives = pin.skips.includes(LINT_DIRECTIVES)
+            ? directivesIn(source.name, text).map(({ end, line, start }) => ({
+                directive: text.slice(start, end),
+                line,
+              }))
+            : [];
+          return [{ lintDirectives, reasons: pin.skips, source }];
+        });
+      })
+    : [];
   if (whole) {
     const names = new Set(
       entries
@@ -318,5 +374,5 @@ export const fileSources = (
       }
     }
   }
-  return { pinsFrom: trusted.from, problems: found, sources };
+  return { pinSuppressions, pinsFrom: trusted.from, problems: found, sources };
 };

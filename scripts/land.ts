@@ -15,8 +15,10 @@ import { execFileSync } from "node:child_process";
 import { Schema } from "effect";
 
 import {
+  byHandState,
   checkState,
   decodePullRequest,
+  isByHandCheck,
   pinsAddedOrChanged,
   pinsAtResult,
   short,
@@ -178,12 +180,12 @@ const refusalReasons = ({
   }
   if (workflows.length > 0) {
     reasons.push(
-      `it changes GitHub workflows (${workflows.join(", ")}), which the lander does not land: send its number and head ${short(pull.headRefOid)} for an independent read; on a clean read, merge it at exactly that head, rebased on main and green, with gh pr merge ${number} --squash --match-head-commit <the head that was read>`
+      `it changes GitHub workflows (${workflows.join(", ")}), which the lander does not land: send its number and head ${short(pull.headRefOid)} for an independent read; on a clean read, merge it at exactly that head, rebased on main and green except by-hand, with gh pr merge ${number} --squash --match-head-commit <the head that was read>`
     );
   }
   if (pins.length > 0) {
     reasons.push(
-      `it adds or changes a pin in ${PINS} (${pins.join(", ")}), which the lander does not land: send its number and head ${short(pull.headRefOid)} for an independent read; on a clean read, merge it at exactly that head, rebased on main, every check green except the gate whose only finding is the by-hand message, which the independent read covers, with gh pr merge ${number} --squash --match-head-commit <the head that was read>`
+      `it adds or changes a pin in ${PINS} (${pins.join(", ")}), which the lander does not land: send its number and head ${short(pull.headRefOid)} for an independent read; on a clean read, merge it at exactly that head, rebased on main and green except by-hand, with gh pr merge ${number} --squash --match-head-commit <the head that was read>`
     );
   }
   return reasons;
@@ -261,9 +263,16 @@ export const main = (argv: readonly string[], io: LandIo = system): number => {
     pinErrors: pinState.errors,
   });
   const { failed, pending } = checkState(pull.statusCheckRollup);
-  if (failed.length > 0) {
+  const handState = byHandState(pull.statusCheckRollup);
+  if (handState === "missing" || handState === "failed") {
     refusals.push(
-      `checks that did not pass on its head ${short(pull.headRefOid)}: ${failed.join(", ")}`
+      `the by-hand check is ${handState}: send its number and head ${short(pull.headRefOid)} for an independent read and merge it by hand`
+    );
+  }
+  const otherFailed = failed.filter((check) => !isByHandCheck(check));
+  if (otherFailed.length > 0) {
+    refusals.push(
+      `checks that did not pass on its head ${short(pull.headRefOid)}: ${otherFailed.join(", ")}`
     );
   }
   if (refusals.length > 0) {

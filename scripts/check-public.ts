@@ -6,11 +6,14 @@
 //                                         commit since its merge base with origin/main added (CI)
 //   pnpm check:public --since <ref>       the same, from the merge base with <ref>
 //   pnpm check:public --commit <rev>      the same for that commit
+//   pnpm check:public --since <ref> --by-hand
+//                                         only a pin the merge base lacks or has changed
 //   pnpm check:public --staged [<file>…] [--since <ref>]
 //                                         every file of the index, or these paths, as they
 //                                         would be committed (the commit hook passes its staged
-//                                         files; a bare list of files means the same). Pins come
-//                                         from the merge base with ref, or origin/main by default.
+//                                         files; a bare list of files means the same). A normal
+//                                         file check reads with exact head pins; --by-hand reports
+//                                         any pin the merge base lacks or has changed.
 //   pnpm check:public --text <file|->     a text: a commit message, a pull request's description
 //   pnpm check:public --commits <range>   the messages, authors and committers of the commits in a
 //                                         git range
@@ -24,10 +27,10 @@
 // built-in rules on the files, the commit messages and the description; the private list exists
 // only on a maintainer's machine, so the full check runs there before a push.
 // Files are read from git's objects, never the working tree (public-sources.ts): what is checked is
-// what is committed, byte for byte, under the path git records. A third-party file copied
-// unchanged is read without the built-in rules its digest pin names (pins.ts), only while its path
-// and bytes are exactly the pinned ones, and only as the merge base pins it: with no origin/main
-// (and no --since) there is no merge base, and no pin is trusted, so the check fails closed.
+// what is committed, byte for byte, under the path git records. A third-party file is read without
+// the built-in rules its digest pin names (pins.ts) only while its path and bytes are exactly the
+// pinned ones. The normal check uses exact head pins; --by-hand compares pins with the merge base.
+// With no origin/main (and no --since) there is no merge base and no by-hand pin comparison.
 // The text modes import nothing but Node, so CI's text job runs them with no install; the modules
 // for files are imported only when files are read.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -35,6 +38,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
+import { PIN_BY_HAND } from "./by-hand-messages.ts";
 import { denyRule } from "./public-deny.ts";
 import { flaggedLines } from "./public-patterns.ts";
 import type { Source } from "./public-patterns.ts";
@@ -198,7 +202,8 @@ const fileMode = async (
     readonly from: From;
     readonly tip: string;
     readonly since?: string;
-  }
+  },
+  trustChangedPins: boolean
 ): Promise<Files> => {
   const { prefix, root } = checkout();
   /** A path given on the command line, from the checkout's root, as git names it. */
@@ -220,7 +225,7 @@ const fileMode = async (
   }
   const base = mergeBaseOf(root, chosen.tip, chosen.since ?? "origin/main");
   const { fileSources } = await import("./public-sources.ts");
-  const files = fileSources(root, chosen.from, base);
+  const files = fileSources(root, chosen.from, base, { trustChangedPins });
   console.log(
     {
       adopting: `check:public: the merge base ${base?.slice(0, 8)} has no scripts/pinned-files.json, so pins are being adopted and this change's own are read`,
@@ -231,12 +236,16 @@ const fileMode = async (
   return files;
 };
 
-const sources = async (args: readonly string[]): Promise<Files> => {
+const sources = async (
+  args: readonly string[],
+  trustChangedPins: boolean
+): Promise<Files> => {
   const [mode, value] = args;
   if (mode === "--text") {
     const from = value ?? "-";
     return {
       pinsFrom: "none",
+      pinSuppressions: [],
       problems: [],
       sources: textSources(
         from === "-" ? "text" : from,
@@ -247,20 +256,27 @@ const sources = async (args: readonly string[]): Promise<Files> => {
   if (mode === "--commits") {
     return {
       pinsFrom: "none",
+      pinSuppressions: [],
       problems: [],
       sources: commitSources(value ?? "origin/main..HEAD"),
     };
   }
   if (mode === "--commit") {
     const tip = value ?? "HEAD";
-    return await fileMode(() => ({ from: { commit: tip }, tip }));
+    return await fileMode(
+      () => ({ from: { commit: tip }, tip }),
+      trustChangedPins
+    );
   }
   if (mode === "--since") {
-    return await fileMode(() => ({
-      from: { commit: "HEAD" },
-      since: value ?? "origin/main",
-      tip: "HEAD",
-    }));
+    return await fileMode(
+      () => ({
+        from: { commit: "HEAD" },
+        since: value ?? "origin/main",
+        tip: "HEAD",
+      }),
+      trustChangedPins
+    );
   }
   if (mode === "--staged") {
     // Files named on their own (the commit hook's staged files): their staged bytes.
@@ -285,37 +301,77 @@ const sources = async (args: readonly string[]): Promise<Files> => {
         return { from, tip: "HEAD" };
       }
       return { from, since, tip: "HEAD" };
-    });
+    }, trustChangedPins);
   }
   if (args.length > 0) {
-    return await fileMode((fromRoot) => ({
-      from: { paths: args.map(fromRoot), staged: true },
-      tip: "HEAD",
-    }));
+    return await fileMode(
+      (fromRoot) => ({
+        from: { paths: args.map(fromRoot), staged: true },
+        tip: "HEAD",
+      }),
+      trustChangedPins
+    );
   }
-  return await fileMode(() => ({ from: { commit: "HEAD" }, tip: "HEAD" }));
+  return await fileMode(
+    () => ({ from: { commit: "HEAD" }, tip: "HEAD" }),
+    trustChangedPins
+  );
 };
 
-const { problems: pinned, sources: read } = await sources(
-  process.argv.slice(2)
+const input = process.argv.slice(2);
+const byHand = input.includes("--by-hand");
+if (input.filter((arg) => arg === "--by-hand").length > 1) {
+  console.error("Usage: pnpm check:public [mode] [--by-hand]");
+  process.exit(2);
+}
+const mode = input.find((arg) => arg !== "--by-hand");
+if (byHand && (mode === "--text" || mode === "--commits")) {
+  console.error(
+    "Usage: pnpm check:public [mode] [--by-hand] (by-hand requires a file mode)"
+  );
+  process.exit(2);
+}
+const {
+  pinSuppressions,
+  problems: pinned,
+  sources: read,
+} = await sources(
+  input.filter((arg) => arg !== "--by-hand"),
+  !byHand
 );
+const isAllowed = (name: string, line: string) =>
+  allowed.some((entry) => entry.file === name && entry.line === line);
 // A line read the same in two decodings is reported once.
 const flagged = [
   ...new Set([
-    ...pinned,
-    ...read.flatMap((source) =>
-      flaggedLines(source, extra, (name, line) =>
-        allowed.some((entry) => entry.file === name && entry.line === line)
-      )
-    ),
+    ...pinned.filter((line) => !line.includes(PIN_BY_HAND)),
+    ...read.flatMap((source) => flaggedLines(source, extra, isAllowed)),
   ]),
 ];
+const findings = byHand
+  ? [
+      ...new Set([
+        ...pinned.filter((line) => line.includes(PIN_BY_HAND)),
+        ...pinSuppressions.flatMap(({ lintDirectives, reasons, source }) => [
+          ...flaggedLines(source, [], isAllowed, reasons),
+          ...lintDirectives.map(
+            ({ directive, line }) =>
+              `${source.name}:${line}: (lint directive: ${JSON.stringify(directive)})`
+          ),
+        ]),
+      ]),
+    ]
+  : flagged;
 
-if (flagged.length > 0) {
-  console.error("This repository is public. These lines look private:\n");
-  console.error(flagged.join("\n"));
+if (findings.length > 0) {
   console.error(
-    "\nFix: reword each line so it says what the code or the change does, without the quoted words. In a commit message or a pull request's title or description, rewording is the only fix."
+    `${byHand ? "These changes need an independent read:" : "This repository is public. These lines look private:"}\n`
   );
+  console.error(findings.join("\n"));
+  if (!byHand) {
+    console.error(
+      "\nFix: reword each line so it says what the code or the change does, without the quoted words. In a commit message or a pull request's title or description, rewording is the only fix."
+    );
+  }
   process.exit(1);
 }

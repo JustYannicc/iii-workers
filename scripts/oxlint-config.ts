@@ -28,16 +28,16 @@ import {
 } from "@babel/types";
 import { Schema } from "effect";
 
+import { CONFIG_BY_HAND } from "./by-hand-messages.ts";
 import { OXLINT_FLAGS } from "./lint-counts-core.ts";
+
+export { CONFIG_BY_HAND } from "./by-hand-messages.ts";
 
 /**
  * What to do with a pull request that changes lint configuration this check cannot judge (a rule's
  * options, a plugin, env, globals, settings): it is merged by hand after an independent read, as
  * AGENTS.md says, never let through by a label or other switch.
  */
-export const CONFIG_BY_HAND =
-  "this pull request changes lint configuration: send its number and head for an independent read; it is merged by hand (AGENTS.md)";
-
 const OXLINT = path.join(
   import.meta.dirname,
   "..",

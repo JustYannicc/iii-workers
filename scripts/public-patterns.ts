@@ -344,7 +344,8 @@ export interface Source {
 export const flaggedLines = (
   { builtInOnly, exemptName, name, lines, skipping = [], text }: Source,
   extra: readonly Rule[] = [],
-  isAllowed: (name: string, line: string) => boolean = () => false
+  isAllowed: (name: string, line: string) => boolean = () => false,
+  onlyReasons?: readonly string[]
 ): string[] => {
   const ownRules = builtInOnly === true ? [] : extra;
   const rules = text
@@ -361,10 +362,15 @@ export const flaggedLines = (
     ) {
       return [];
     }
-    const why = problems(line, rules, {
-      skipping: text ? [] : skipping,
-      text,
-    });
+    const why =
+      onlyReasons === undefined
+        ? problems(line, rules, {
+            skipping: text ? [] : skipping,
+            text,
+          })
+        : problems(line).filter((found) =>
+            onlyReasons.includes(found.slice(0, found.lastIndexOf(': "')))
+          );
     return why.length === 0
       ? []
       : [`${name}:${index + 1}: (${why.join(", ")}) ${line.trim()}`];

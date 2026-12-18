@@ -6,6 +6,7 @@ import { test } from "vitest";
 
 import type { Check } from "./land-decision.ts";
 import {
+  byHandState,
   checkState,
   pinsAddedOrChanged,
   pinsAtResult,
@@ -22,13 +23,14 @@ test("the by-hand merge rule accounts for its intentionally failing gate", () =>
   );
   assert.match(
     agents,
-    /every check green except the gate whose only finding is the by-hand message, which the independent read covers/u
+    /every check green except by-hand, whose only findings are the by-hand messages, which the independent read covers/u
   );
 });
 
 const green: readonly Check[] = [
   { conclusion: "SUCCESS", name: "check", status: "COMPLETED" },
   { conclusion: "SKIPPED", name: "readme", status: "COMPLETED" },
+  { conclusion: "SUCCESS", name: "CI / by-hand", status: "COMPLETED" },
   { context: "Vercel", state: "SUCCESS" },
 ];
 
@@ -45,6 +47,21 @@ test("passed, skipped by design and successful statuses all count as passed", ()
     failed: [],
     pending: [],
   });
+});
+
+test("the by-hand gate must be present and succeed", () => {
+  assert.equal(byHandState(green), "passed");
+  assert.equal(
+    byHandState([
+      { conclusion: "FAILURE", name: "by-hand", status: "COMPLETED" },
+    ]),
+    "failed"
+  );
+  assert.equal(byHandState([]), "missing");
+  assert.equal(
+    byHandState([{ name: "by-hand", status: "IN_PROGRESS" }]),
+    "pending"
+  );
 });
 
 test("a check still running or queued is pending, by name", () => {
@@ -131,10 +148,11 @@ test("a job left unexpanded by a cancelled run says nothing about the head", () 
  * GitHub as `pnpm land` sees one pull request: its head, labels and comments, each comment by the
  * writer whose command posted it. Every call is recorded, in order.
  */
-const pullOnGitHub = (head: string) => {
+const pullOnGitHub = (head: string, checks: readonly Check[] = green) => {
   const labels = new Set<string>();
   const comments: SeenComment[] = [];
   const calls: string[] = [];
+  const errors: string[] = [];
   const answer = (by: string, args: readonly string[]): string => {
     const said = args.join(" ");
     if (said.includes("--json headRefOid --jq")) {
@@ -146,7 +164,7 @@ const pullOnGitHub = (head: string) => {
         headRefOid: head,
         isDraft: false,
         state: "OPEN",
-        statusCheckRollup: green,
+        statusCheckRollup: checks,
       });
     }
     if (said.startsWith("pr comment")) {
@@ -185,7 +203,9 @@ const pullOnGitHub = (head: string) => {
     const held: (() => void)[] = [];
     let holding = false;
     const io: LandIo = {
-      error: () => {},
+      error: (line) => {
+        errors.push(line);
+      },
       log: () => {},
       run: (command, args) => {
         if (command === "git") {
@@ -214,11 +234,37 @@ const pullOnGitHub = (head: string) => {
       },
     };
   };
-  return { calls, comments, labels, writer };
+  return { calls, comments, errors, labels, writer };
 };
 
 const roleOf = (login: string): string =>
   login.startsWith("writer") ? "write" : "read";
+
+test("pnpm land refuses a red or missing by-hand check with hand-merge guidance", () => {
+  const head = "b".repeat(40);
+  const checks: readonly (readonly Check[])[] = [
+    [
+      { conclusion: "SUCCESS", name: "static", status: "COMPLETED" },
+      { conclusion: "SUCCESS", name: "all-green", status: "COMPLETED" },
+      { conclusion: "FAILURE", name: "by-hand", status: "COMPLETED" },
+    ],
+    [
+      { conclusion: "SUCCESS", name: "static", status: "COMPLETED" },
+      { conclusion: "SUCCESS", name: "all-green", status: "COMPLETED" },
+    ],
+  ];
+  for (const statusChecks of checks) {
+    const github = pullOnGitHub(head, statusChecks);
+    const { io } = github.writer("writer");
+    assert.equal(main(["7"], io), 1);
+    assert.match(
+      github.errors.join("\n"),
+      /by-hand check is (?:failed|missing).*independent read and merge it by hand/u
+    );
+    assert.equal(github.labels.size, 0);
+    assert.equal(github.comments.length, 0);
+  }
+});
 
 // Reproduction: `pnpm land --cancel` took the label off after posting its verdict. Writer A
 // cancels, writer B queues the same head again, and A's removal, delayed, lands last: every later

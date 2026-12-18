@@ -20,7 +20,6 @@ import {
   commitOf,
   git,
   GITLINK,
-  pathHasHistory,
   readBlobs,
   SYMLINK,
   treeEntries,
@@ -38,7 +37,7 @@ import {
 import type { Resolved } from "./oxlint-config.ts";
 import { directivesIn, LINTED } from "./oxlint-directives.ts";
 import type { Directive, Scope } from "./oxlint-directives.ts";
-import { LINT_DIRECTIVES, PINS_FILE, pinOf, pinsSince } from "./pins.ts";
+import { LINT_DIRECTIVES, PINS_FILE, pinOf, readPins } from "./pins.ts";
 import { BUILT_IN_REASONS } from "./public-patterns.ts";
 
 const COUNTS = "lint-counts.json";
@@ -277,6 +276,17 @@ export const blessings = (
     ...configProblems(base.config, head.config),
   ];
 };
+
+/** Keep hand-read configuration changes out of static checks and report them only in that gate. */
+export const lintSinceFindings = (
+  problems: readonly string[],
+  mode: "static" | "by-hand"
+): string[] =>
+  problems.filter((line) =>
+    mode === "by-hand"
+      ? line.includes(CONFIG_BY_HAND)
+      : !line.includes(CONFIG_BY_HAND)
+  );
 
 /** The commit where `head` (HEAD unless given) left `ref`. */
 export const mergeBase = (root: string, ref: string, head = "HEAD"): string =>
@@ -618,9 +628,10 @@ const textAt = (
  * `blessings` between the merge base of `head` with `ref` and `head`, both read from git's
  * objects: the counts and the config, and the disable comments of every file oxlint lints whose
  * blob differs, compared by the exact path git records (a renamed or copied file has no base). A
- * file pinned for `lint directives` is left out only while its path and bytes are the ones the merge
- * base pins. A link to code is a finding of its own, since oxlint may read through it and this does
- * not; so are a nested oxlint config, a tracked file a .gitignore hides, and a changed pin.
+ * file pinned for `lint directives` is left out only while its path and bytes match a pin in the
+ * head tree. Pin changes themselves are checked by check:public. A link to code is a finding of its
+ * own, since oxlint may read through it and this does not; so are a nested oxlint config and a
+ * tracked file a .gitignore hides.
  */
 export const blessingsSince = (
   root: string,
@@ -661,14 +672,16 @@ export const blessingsSince = (
   ]);
   const counted = textAt(before, blobs, COUNTS);
   const adopting = counted.trim() === "";
-  // Pins as the merge base has them: one the change adds or changes lets nothing through here.
+  // check:public owns the hand-read pin finding. The static lint check uses exact head pins so the
+  // corresponding directive is not also reported as an ordinary lint failure.
   const basePins = fileAt(before, blobs, PINS_FILE);
-  const { changed: pinsChanged, pins } = pinsSince(
-    basePins,
-    textAt(after, blobs, PINS_FILE),
-    BUILT_IN_REASONS,
-    basePins === undefined && pathHasHistory(root, base, PINS_FILE)
-  );
+  const pins = readPins(basePins ?? "", BUILT_IN_REASONS);
+  let headPins = pins;
+  try {
+    headPins = readPins(textAt(after, blobs, PINS_FILE), BUILT_IN_REASONS);
+  } catch {
+    // check:public reports malformed or unsafe pins; they cannot exempt lint directives here.
+  }
   const baseConfigText = textAt(before, blobs, CONFIG);
   const headConfigText = textAt(after, blobs, CONFIG);
   const loaded = {
@@ -704,7 +717,9 @@ export const blessingsSince = (
         `${entry.name}: a link to code, new or changed since the merge base. oxlint may read the file it points to under this name, and this check reads only the link. Fix: copy the file, or import it.`,
       ];
     }
-    if (pinOf(pins, entry, bytes)?.skips.includes(LINT_DIRECTIVES) === true) {
+    if (
+      pinOf(headPins, entry, bytes)?.skips.includes(LINT_DIRECTIVES) === true
+    ) {
       return [];
     }
     return addedDirectives(
@@ -736,7 +751,6 @@ export const blessingsSince = (
         },
         loaded
       ),
-      ...pinsChanged,
       ...nestedConfigs(before, after),
       ...ignoreFiles(before, after),
       ...ignoredLinted(root),

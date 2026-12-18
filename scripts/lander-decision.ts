@@ -2,7 +2,7 @@
 // queued pull requests make it, what CI said about each prefix, what to do with each pull request
 // once it has, and how much of the train the time left can land. Who is queued is
 // lander-queue.ts's. Pure, so each answer has a test (lander.test.ts).
-import { short } from "./land-decision.ts";
+import { BY_HAND_CHECK, short } from "./land-decision.ts";
 import { quoted } from "./lander-queue.ts";
 
 /** How many queued pull requests one run proves together, each prefix of them in parallel. */
@@ -25,8 +25,8 @@ export const trainBranch = (runId: string, prefix: number): string =>
 export const prefixLabel = (prefix: number): string => `prefix-${prefix}`;
 
 /**
- * ci.yml's last job, which passes only when every other job of it did (a test holds that it needs
- * every one). Its result is the one a prefix is read from.
+ * ci.yml's last job, which passes only when every regular CI job did. The separate by-hand gate is
+ * checked for each prefix as well, because the reusable-workflow result includes it.
  */
 export const ALL_GREEN = "all-green";
 
@@ -271,6 +271,26 @@ const greenSays = (
   return ENDED_EARLY.has(green.conclusion ?? "") ? "cancelled" : undefined;
 };
 
+/** The by-hand job is outside all-green, but reusable-workflow results include it. */
+const byHandSays = (own: readonly Job[], prefix: number): PrefixOutcome => {
+  const label = `${prefixLabel(prefix)} / ${BY_HAND_CHECK}`;
+  const hand = own.filter((job) => job.name === label);
+  if (hand.length !== 1 || hand[0]?.status !== "completed") {
+    return "unknown";
+  }
+  const result = hand[0].conclusion;
+  if (result === "success") {
+    return "passed";
+  }
+  return ENDED_EARLY.has(result ?? "") ? "cancelled" : "failed";
+};
+
+const prefixSays = (jobs: readonly Job[], prefix: number): PrefixOutcome => {
+  const { green, own } = ofPrefix(jobs, prefix);
+  const hand = byHandSays(own, prefix);
+  return hand === "passed" ? (greenSays(green, own) ?? "unknown") : hand;
+};
+
 /** Each prefix's outcome, and why each one that is unknown is, a line each for the run's log. */
 export interface PrefixReading {
   readonly outcomes: readonly PrefixOutcome[];
@@ -286,6 +306,18 @@ const MATRIX_RESULT = new Map<string, PrefixOutcome>([
 
 const onlyPrefix = (jobs: readonly Job[], proved: string): PrefixReading => {
   const { green, own } = ofPrefix(jobs, 1);
+  const hand = byHandSays(own, 1);
+  if (hand === "unknown") {
+    return {
+      outcomes: ["unknown"],
+      unknown: [
+        `${prefixLabel(1)} / ${BY_HAND_CHECK} is missing or unfinished`,
+      ],
+    };
+  }
+  if (hand !== "passed") {
+    return agreeing([hand], proved);
+  }
   const says = greenSays(green, own);
   if (says !== undefined) {
     return agreeing([says], proved);
@@ -356,10 +388,7 @@ export const prefixOutcomes = (
     return onlyPrefix(jobs, proved);
   }
   return agreeing(
-    Array.from({ length: count }, (_, index): PrefixOutcome => {
-      const { green, own } = ofPrefix(jobs, index + 1);
-      return greenSays(green, own) ?? "unknown";
-    }),
+    Array.from({ length: count }, (_, index) => prefixSays(jobs, index + 1)),
     proved
   );
 };

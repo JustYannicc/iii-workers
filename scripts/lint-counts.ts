@@ -15,10 +15,14 @@
 //                              weakened a rule or hid a file, a comment turned a landmines or
 //                              counted preset's rule off or moved onto other code, a nested oxlint
 //                              config, a config text edit, lint dependency version/integrity change,
-//                              override, patch, .eslintignore or changed pin appeared, or a tracked file is
-//                              hidden from oxlint (pull-request CI). It reads the commit HEAD
+//                              override, patch, or .eslintignore appeared, or a tracked file is
+//                              hidden from oxlint (pull-request CI). Config changes that need an
+//                              independent read are reported separately by adding --by-hand.
+//                              It reads the commit HEAD
 //                              names, never the working tree, but for the .gitignore check;
 //                              lint-since.ts says what passes
+//   pnpm lint:counts --since <ref> --by-hand
+//                              report only lint configuration changes that need an independent read
 // oxlint runs with OXLINT_FLAGS (nested configs and .eslintignore off), and every mode fails on a tracked file a
 // .gitignore hides, since oxlint never lints one.
 //   pnpm lint:counts --in <path>…   check the files under these paths only, for a lint of them
@@ -42,6 +46,7 @@ import {
   atCommit,
   blessingsSince,
   ignoredLinted,
+  lintSinceFindings,
   mergeBase,
 } from "./lint-since.ts";
 import { blessableRuleNames } from "./oxlint-directives.ts";
@@ -143,11 +148,17 @@ const fail = (lines: readonly string[], last: string): never => {
 };
 
 const args = process.argv.slice(2);
+const byHand = args.includes("--by-hand");
 
 if (args[0] === "--since") {
-  const [, ref] = args;
-  if (ref === undefined) {
-    fail([], "Usage: pnpm lint:counts --since <ref>");
+  const parameters = args.slice(1).filter((arg) => arg !== "--by-hand");
+  const [ref] = parameters;
+  if (
+    ref === undefined ||
+    parameters.length !== 1 ||
+    args.filter((arg) => arg === "--by-hand").length > 1
+  ) {
+    fail([], "Usage: pnpm lint:counts --since <ref> [--by-hand]");
   } else {
     // The rules of the merge base's config as well as the head's, so a change that drops a plugin
     // from the config cannot bless its rules.
@@ -156,22 +167,37 @@ if (args[0] === "--since") {
       root,
       baseConfig === "" ? undefined : baseConfig
     );
-    const { adopting, base, problems } = blessingsSince(root, ref, {
+    const {
+      adopting,
+      base,
+      problems: allProblems,
+    } = blessingsSince(root, ref, {
       blessable: (rule) => names.has(rule),
     });
+    const problems = lintSinceFindings(
+      allProblems,
+      byHand ? "by-hand" : "static"
+    );
     if (problems.length > 0) {
       fail(
         problems,
-        `\n${problems.length} finding${problems.length === 1 ? "" : "s"} blessed since ${base.slice(0, 8)}. Fix the findings; counts are raised only by the integrator.`
+        byHand
+          ? `\n${problems.length} lint configuration change${problems.length === 1 ? "" : "s"} need an independent read.`
+          : `\n${problems.length} finding${problems.length === 1 ? "" : "s"} blessed since ${base.slice(0, 8)}. Fix the findings; counts are raised only by the integrator.`
       );
     }
-    console.log(
-      adopting
-        ? `${base.slice(0, 8)} counts nothing yet, so there is nothing to compare.`
-        : `No lint count raised since ${base.slice(0, 8)}.`
-    );
+    let summary = `No lint count raised since ${base.slice(0, 8)}.`;
+    if (byHand) {
+      summary = `No lint configuration changes need an independent read since ${base.slice(0, 8)}.`;
+    } else if (adopting) {
+      summary = `${base.slice(0, 8)} counts nothing yet, so there is nothing to compare.`;
+    }
+    console.log(summary);
     process.exit(0);
   }
+}
+if (byHand) {
+  fail([], "Usage: pnpm lint:counts --since <ref> [--by-hand]");
 }
 
 // `--in` checks the files under its paths only; the other modes read the whole repository.

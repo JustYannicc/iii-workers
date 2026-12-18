@@ -95,6 +95,19 @@ const A = "vendor/a.ts";
 const A_TEXT = `export const a = "${AMARA}";\n`;
 const B = "vendor/b.ts";
 const B_TEXT = `export const b = "${AMARA}";\n`;
+const B_WITH_HOST = `${B_TEXT}export const host = "${j("db", ".internal")}";\n`;
+const LINTED = "vendor/new.tsx";
+const LINT_DIRECTIVE =
+  "// oxlint-disable-next-line jsx-a11y/no-autofocus -- theirs";
+const LINT_ENABLE = "// oxlint-enable jsx-a11y/no-autofocus";
+const LINTED_TEXT = [
+  "export const a = 1;",
+  "export const b = 2;",
+  LINT_DIRECTIVE,
+  LINT_ENABLE,
+  "export const field = <input autoFocus />;",
+  "",
+].join("\n");
 const MAIN = {
   [A]: A_TEXT,
   [PINS_FILE]: pinsOf({ [A]: [A_TEXT, ["email address"]] }),
@@ -113,8 +126,8 @@ const branch = (
   return at;
 };
 
-// Finding 2: a pin a branch adds or changes is not trusted on it, in either of check:public's
-// modes; a pin main has is.
+// A changed pin is reported only by the separate by-hand mode. The normal mode uses its exact head
+// bytes so that the pin finding is the only expected failure.
 const addsPin = branch({
   [B]: B_TEXT,
   [PINS_FILE]: pinsOf({
@@ -123,11 +136,37 @@ const addsPin = branch({
   }),
 });
 const addsPinRun = check(addsPin.root, []);
+const addsPinByHandRun = check(addsPin.root, ["--since", "main", "--by-hand"]);
+const addsLintDirectivePin = branch({
+  [LINTED]: LINTED_TEXT,
+  [PINS_FILE]: pinsOf({
+    [A]: [A_TEXT, ["email address"]],
+    [LINTED]: [LINTED_TEXT, ["lint directives"]],
+  }),
+});
+const addsLintDirectivePinRun = check(addsLintDirectivePin.root, [
+  "--since",
+  "main",
+  "--by-hand",
+]);
+const addsPinWithUnskippedMatch = branch({
+  [B]: B_WITH_HOST,
+  [PINS_FILE]: pinsOf({
+    [A]: [A_TEXT, ["email address"]],
+    [B]: [B_WITH_HOST, ["email address"]],
+  }),
+});
+const addsPinWithUnskippedMatchRun = check(addsPinWithUnskippedMatch.root, []);
+const addsPinWithUnskippedMatchByHandRun = check(
+  addsPinWithUnskippedMatch.root,
+  ["--by-hand"]
+);
 const repinned = branch({
   [A]: `${A_TEXT}// more\n`,
   [PINS_FILE]: pinsOf({ [A]: [`${A_TEXT}// more\n`, ["email address"]] }),
 });
 const repinnedRun = check(repinned.root, []);
+const repinnedByHandRun = check(repinned.root, ["--by-hand"]);
 const stagedPin = fresh();
 stagedPin.commit(MAIN);
 publish(stagedPin);
@@ -141,6 +180,14 @@ writeFileSync(
 );
 stagedPin.git("add", "--all");
 const stagedPinRun = check(stagedPin.root, ["--staged", B, PINS_FILE]);
+const stagedPinByHandRun = check(stagedPin.root, [
+  "--staged",
+  B,
+  PINS_FILE,
+  "--since",
+  "HEAD",
+  "--by-hand",
+]);
 const stagedTemplate = fresh();
 stagedTemplate.commit(MAIN);
 writeFileSync(path.join(stagedTemplate.root, "README.md"), "Template copy.\n");
@@ -166,6 +213,12 @@ const stagedPinFromHeadRun = check(stagedTemplatePin.root, [
   "--since",
   "HEAD",
 ]);
+const stagedPinByHandFromHeadRun = check(stagedTemplatePin.root, [
+  "--staged",
+  "--since",
+  "HEAD",
+  "--by-hand",
+]);
 const onMain = fresh();
 onMain.commit(MAIN);
 publish(onMain);
@@ -173,40 +226,115 @@ const onMainRun = check(onMain.root, []);
 const noBase = fresh();
 noBase.commit(MAIN);
 const noBaseRun = check(noBase.root, []);
+const ordinaryFinding = branch({ "ordinary.md": `${AMARA}\n` });
+const ordinaryFindingRun = check(ordinaryFinding.root, []);
+const ordinaryFindingByHandRun = check(ordinaryFinding.root, ["--by-hand"]);
+const ordinaryChange = branch({ "README.md": "An ordinary change.\n" });
+const ordinaryChangeRun = check(ordinaryChange.root, []);
+const ordinaryChangeByHandRun = check(ordinaryChange.root, ["--by-hand"]);
+const byHandTextModeRun = check(
+  ordinaryChange.root,
+  ["--text", "-", "--by-hand"],
+  {
+    input: AMARA,
+  }
+);
+const byHandCommitsModeRun = check(ordinaryChange.root, [
+  "--commits",
+  "main..HEAD",
+  "--by-hand",
+]);
 
-test("finding 2: a pin the branch adds is not trusted, and saying so is a finding of its own", () => {
-  assert.equal(addsPinRun.status, 1, addsPinRun.out);
-  assert.match(addsPinRun.out, /vendor\/b\.ts:1: \(email address/u);
-  assert.match(addsPinRun.out, /gained or changed an entry for vendor\/b\.ts/u);
+test("a pin change reports its suppressed email in by-hand mode", () => {
+  assert.equal(addsPinRun.status, 0, addsPinRun.out);
+  assert.equal(addsPinByHandRun.status, 1, addsPinByHandRun.out);
   assert.ok(
-    addsPinRun.out.includes(
+    addsPinByHandRun.out.includes(`${B}:1: (email address: "${AMARA}")`),
+    addsPinByHandRun.out
+  );
+  assert.ok(
+    addsPinByHandRun.out.includes(
       "this pull request adds or changes a pin: send its number and head for an independent read; it is merged by hand (AGENTS.md)"
     ),
-    addsPinRun.out
+    addsPinByHandRun.out
   );
-  // main's pin still holds.
-  assert.doesNotMatch(addsPinRun.out, /vendor\/a\.ts:1:/u);
+  assert.equal(repinnedRun.status, 0, repinnedRun.out);
+  assert.equal(repinnedByHandRun.status, 1, repinnedByHandRun.out);
 });
 
-test("finding 2: a pin the branch changes is not trusted for the new bytes", () => {
-  assert.equal(repinnedRun.status, 1, repinnedRun.out);
-  assert.match(repinnedRun.out, /vendor\/a\.ts:1: \(email address/u);
+test("a new pin reports each suppressed lint directive with its file and line", () => {
+  assert.equal(addsLintDirectivePinRun.status, 1, addsLintDirectivePinRun.out);
+  assert.ok(
+    addsLintDirectivePinRun.out.includes(
+      `${LINTED}:3: (lint directive: ${JSON.stringify(LINT_DIRECTIVE)})`
+    ),
+    addsLintDirectivePinRun.out
+  );
+  assert.ok(
+    addsLintDirectivePinRun.out.includes(
+      `${LINTED}:4: (lint directive: ${JSON.stringify(LINT_ENABLE)})`
+    ),
+    addsLintDirectivePinRun.out
+  );
 });
 
-test("finding 2: the commit hook reads pins from the merge base, not from the index", () => {
-  assert.equal(stagedPinRun.status, 1, stagedPinRun.out);
-  assert.match(stagedPinRun.out, /vendor\/b\.ts:1: \(email address/u);
+test("a new pin does not hide an unskipped rule from static", () => {
+  assert.equal(
+    addsPinWithUnskippedMatchRun.status,
+    1,
+    addsPinWithUnskippedMatchRun.out
+  );
+  assert.match(
+    addsPinWithUnskippedMatchRun.out,
+    /vendor\/b\.ts:2: \(local network name: "db\.internal"\)/u
+  );
+  assert.equal(
+    addsPinWithUnskippedMatchByHandRun.status,
+    1,
+    addsPinWithUnskippedMatchByHandRun.out
+  );
+  assert.match(
+    addsPinWithUnskippedMatchByHandRun.out,
+    /vendor\/b\.ts:1: \(email address:/u
+  );
+  assert.doesNotMatch(
+    addsPinWithUnskippedMatchByHandRun.out,
+    /vendor\/b\.ts:2: \(local network name:/u
+  );
+});
+
+test("ordinary findings stay in static and ordinary changes pass both modes", () => {
+  assert.equal(ordinaryFindingRun.status, 1, ordinaryFindingRun.out);
+  assert.equal(
+    ordinaryFindingByHandRun.status,
+    0,
+    ordinaryFindingByHandRun.out
+  );
+  assert.equal(ordinaryChangeRun.status, 0, ordinaryChangeRun.out);
+  assert.equal(ordinaryChangeByHandRun.status, 0, ordinaryChangeByHandRun.out);
+});
+
+test("--by-hand refuses text and commit modes with a usage error", () => {
+  for (const run of [byHandTextModeRun, byHandCommitsModeRun]) {
+    assert.equal(run.status, 2, run.out);
+    assert.match(run.out, /Usage: pnpm check:public/u);
+  }
+});
+
+test("the staged check reads a changed pin for static; by-hand mode still reports it", () => {
+  assert.equal(stagedPinRun.status, 0, stagedPinRun.out);
+  assert.equal(stagedPinByHandRun.status, 1, stagedPinByHandRun.out);
 });
 
 test("finding 2: staged copies use source pins when the checkout has no origin/main", () => {
   assert.equal(stagedFromHeadRun.status, 0, stagedFromHeadRun.out);
   assert.match(stagedFromHeadRun.out, /pins as the merge base/u);
   assert.doesNotMatch(stagedFromHeadRun.out, /no merge base/u);
-  assert.equal(stagedPinFromHeadRun.status, 1, stagedPinFromHeadRun.out);
-  assert.match(stagedPinFromHeadRun.out, /vendor\/b\.ts:1: \(email address/u);
-  assert.match(
-    stagedPinFromHeadRun.out,
-    /gained or changed an entry for vendor\/b\.ts/u
+  assert.equal(stagedPinFromHeadRun.status, 0, stagedPinFromHeadRun.out);
+  assert.equal(
+    stagedPinByHandFromHeadRun.status,
+    1,
+    stagedPinByHandFromHeadRun.out
   );
 });
 

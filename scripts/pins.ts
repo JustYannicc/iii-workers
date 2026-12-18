@@ -8,16 +8,20 @@
 // scripts/pinned-files.json, written by `node scripts/pinned-files.ts --pin <path>` for a file
 // someone has vetted.
 //
-// A pin is trusted only as the merge base has it (`pinsSince`): one a change adds or changes is not
-// trusted in that change, and is a finding of its own, since an integrator pins after review. A
-// merge base with no pins file at all is from before pins were adopted, so the change's own pins
-// are read then. check:public imports this only for files, so its text modes need no install.
+// `pinsSince` compares with the merge base: an entry a change adds or changes is a separate finding
+// that needs an independent read. The normal public check may use the exact head pin for its file
+// scan so that finding stays in the by-hand job; the lander requires that job to pass. A merge base
+// with no pins file at all is from before pins were adopted. check:public imports this only for
+// files, so its text modes need no install.
 import { createHash } from "node:crypto";
 
 import { Schema } from "effect";
 
+import { PIN_BY_HAND } from "./by-hand-messages.ts";
 import type { Entry } from "./git-objects.ts";
 import { GITLINK } from "./git-objects.ts";
+
+export { PIN_BY_HAND } from "./by-hand-messages.ts";
 
 /** Where the pins are, from the checkout's root. */
 export const PINS_FILE = "scripts/pinned-files.json";
@@ -26,9 +30,6 @@ export const PINS_FILE = "scripts/pinned-files.json";
  * What to do with a pull request that adds or changes a pin: it is merged by hand after an
  * independent read, as AGENTS.md says, never let through by a label or other switch.
  */
-export const PIN_BY_HAND =
-  "this pull request adds or changes a pin: send its number and head for an independent read; it is merged by hand (AGENTS.md)";
-
 /** What a pin names for a file whose disable comments `lint:counts --since` leaves out. */
 export const LINT_DIRECTIVES = "lint directives";
 
@@ -102,6 +103,8 @@ export interface Trusted {
   readonly pins: Map<string, Pin>;
   /** One finding per entry the change added or changed. */
   readonly changed: string[];
+  /** The entries the merge base does not have, keyed by their exact path. */
+  readonly changedPins: Map<string, Pin>;
   /** The merge base has no pins file: pins are being adopted, and the change's own are read. */
   readonly adopting: boolean;
 }
@@ -118,23 +121,25 @@ export const pinsSince = (
 ): Trusted => {
   const after = readPins(head, reasons);
   if (base === undefined && !existedBefore) {
-    return { adopting: true, changed: [], pins: after };
+    return { adopting: true, changed: [], changedPins: new Map(), pins: after };
   }
   const before =
     base === undefined ? new Map<string, Pin>() : readPins(base, reasons);
   const pins = new Map<string, Pin>();
   const changed: string[] = [];
+  const changedPins = new Map<string, Pin>();
   for (const [file, pin] of after) {
     const was = before.get(file);
     if (was !== undefined && samePin(was, pin)) {
       pins.set(file, pin);
     } else {
+      changedPins.set(file, pin);
       changed.push(
-        `${PINS_FILE} gained or changed an entry for ${file}, which lets nothing through until main has it. Fix: take the entry out; or, for vetted third-party bytes, ${PIN_BY_HAND}.`
+        `${PINS_FILE} gained or changed an entry for ${file}, which needs an independent read before it can be merged. Fix: take the entry out; or, for vetted third-party bytes, ${PIN_BY_HAND}.`
       );
     }
   }
-  return { adopting: false, changed, pins };
+  return { adopting: false, changed, changedPins, pins };
 };
 
 /** The pin `entry` with these `bytes` has: its path listed exactly, its bytes those recorded. */
