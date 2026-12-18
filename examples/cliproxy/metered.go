@@ -114,8 +114,21 @@ func (a *slot) serviceReading(ctx context.Context, version string, c credential)
 // Keep the last transport boundary narrow even if a provider's translation
 // rules change. Metered requests have no alternate endpoint or paid fallback.
 func paidDestination(r *http.Request, model, key string) bool {
-	if r.URL == nil || r.URL.Opaque != "" || r.RequestURI != "" || r.URL.ForceQuery || r.URL.Fragment != "" || len(r.Header.Values("X-Goog-Api-Key")) != 1 || r.Header.Get("X-Goog-Api-Key") != key || r.Header.Get("Authorization") != "" {
+	if r.URL == nil || r.URL.Opaque != "" || r.RequestURI != "" || r.URL.ForceQuery || r.URL.Fragment != "" || key == "" || len(r.Header.Values("X-Goog-Api-Key")) != 1 || r.Header.Get("X-Goog-Api-Key") != key {
 		return false
+	}
+	// Validate the actual map keys too. Header.Get only sees the first
+	// canonical value, while the transport writes every entry.
+	for name, values := range r.Header {
+		switch name {
+		case "X-Goog-Api-Key":
+		case "Content-Type":
+			if len(values) != 1 || values[0] != "application/json" {
+				return false
+			}
+		default:
+			return false
+		}
 	}
 	base := "generativelanguage.googleapis.com/v1beta/models/" + model + ":"
 	return exact(r, "POST", base+"generateContent") && r.URL.RawQuery == "" || exact(r, "POST", base+"streamGenerateContent") && r.URL.RawQuery == "alt=sse"
