@@ -198,8 +198,14 @@ export const defineService = (service: Service) => {
     // judged on the template as written; connect judges the path filled in, and refuses where the
     // two disagree.
     const secret = asksSecret(service, input.path, input.params !== undefined);
+    // Only the worker that registered the service may ask for key material: any other is a fault
+    // in it.
     const response = yield* (
-      secret ? call(requestSecret, payload) : call(request, payload)
+      secret
+        ? call(requestSecret, payload).pipe(
+            Effect.catchTag("NotOwner", Effect.die)
+          )
+        : call(request, payload)
     ).pipe(
       Effect.catchTags({
         // Connect is not running, or did not answer in time: nothing a caller can fix, and the

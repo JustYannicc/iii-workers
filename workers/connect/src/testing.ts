@@ -5,9 +5,10 @@
 // and a 200 the description says is a failure all show in the test as they would on the engine.
 // It refuses one template connect sends, two placeholders side by side, which `pnpm check:worker`
 // refuses too (path-template.ts says why). It serves connect::request-secret beside it, holding a
-// request to the door connect would (secret-answers.ts), and marks what came through that door.
+// request to the door connect would (secret-answers.ts), answering only the worker that registered
+// the service (`owner`) as connect does, and marks what came through that door.
 import { Effect, Layer, Option, Schema } from "effect";
-import { implement, serve, testLayer } from "iii-effect";
+import { CurrentInvocation, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
 
 import { storeOrigin } from "./amazon-sites.ts";
@@ -20,7 +21,7 @@ import {
 } from "./api.ts";
 import { getAccount, request, requestSecret } from "./contracts.ts";
 import type { Account, RequestFailure, Service } from "./contracts.ts";
-import { requestRefused } from "./failures.ts";
+import { notOwner, requestRefused } from "./failures.ts";
 import { namedInputs, whyNotPlaced } from "./inputs.ts";
 import { fillPath, hasSideBySide } from "./path-template.ts";
 import { knowService, nameOf, say } from "./said.ts";
@@ -64,6 +65,11 @@ export interface StandInOptions extends Pick<
   readonly labels?: readonly string[];
   /** What the account looks like to connect::accounts::get, such as its site or status. */
   readonly account?: Partial<Account>;
+  /**
+   * The worker that registered the service, the only one connect::request-secret answers:
+   * the functions under test (`test-worker`) unless given.
+   */
+  readonly owner?: string;
 }
 
 /** The request with its path filled in as connect fills it, or why connect would refuse it. */
@@ -178,7 +184,13 @@ export const withConnect = (
   answer: Answer | ConnectFailure | ((sent: Sent) => Answer | ConnectFailure),
   options: StandInOptions = {}
 ) => {
-  const { account = {}, labels = [], service, ...engine } = options;
+  const {
+    account = {},
+    labels = [],
+    owner = "test-worker",
+    service,
+    ...engine
+  } = options;
   if (service !== undefined) {
     const refused = whyNot(service);
     if (refused !== undefined) {
@@ -236,9 +248,18 @@ export const withConnect = (
             : statusOf(at, reply.body, reply.status),
       };
     });
+  // Key material goes only to the service's own worker, refused before anything is recorded.
+  const ownersOnly = (input: typeof request.input.Type) =>
+    Effect.gen(function* ownerAsks() {
+      const caller = (yield* CurrentInvocation)?.caller?.worker;
+      if (caller !== owner) {
+        return yield* notOwner(input.service);
+      }
+      return yield* standIn(true)(input);
+    });
   const connect = serve(
     implement(request, standIn(false)),
-    implement(requestSecret, standIn(true)),
+    implement(requestSecret, ownersOnly),
     implement(getAccount, (input) =>
       Effect.succeed({
         connected_at: "2026-01-01T00:00:00.000Z",

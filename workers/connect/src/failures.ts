@@ -6,6 +6,7 @@
 import {
   InputRefused,
   NotAKeeper,
+  NotOwner,
   NotRenamed,
   RequestRefused,
   ServiceKept,
@@ -127,6 +128,9 @@ export const serviceKept = (reason: Said) =>
 /** A caller that keeps no web sessions, and why. */
 export const notAKeeper = (reason: Said) =>
   kept(new NotAKeeper(carried(reason)));
+
+/** A call only the worker that registered the service may make, from another or from nobody. */
+export const notOwner = (service: string) => new NotOwner({ service });
 
 /** What the token store did not do, and why. */
 export const tokenStoreFailed = (operation: StoreOperation, reason: Said) =>
