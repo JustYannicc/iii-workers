@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
+  mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
+  linkSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -112,7 +115,95 @@ test("only explicit service slots can use paid capacity, with separate secrets a
     const reported = teamConfig({ ...env, ...reports });
     assert.equal(reported.auditHealth, reports.POOL_AUDIT_HEALTH);
     assert.equal(reported.usageHealth, reports.POOL_USAGE_HEALTH);
+    // Another spelling of a reserved file, which a case-insensitive filesystem
+    // resolves to it, and a hard link to it are the same file to rename.
+    const routingKey = env.POOL_ROUTING_KEY_FILE;
+    const lettered = path.join(dir, "reserved-routing-key");
+    writeFileSync(lettered, readFileSync(routingKey), { mode: 0o600 });
+    const withLettered = {
+      ...env,
+      ...reports,
+      POOL_ROUTING_KEY_FILE: lettered,
+    };
+    assert.equal(
+      teamConfig(withLettered).auditHealth,
+      reports.POOL_AUDIT_HEALTH
+    );
+    const respelled = path.join(dir, "RESERVED-Routing-KEY");
+    // Sockets not created yet whose names fold to a portable report name:
+    // a ligature, capital sharp s and an invisible character.
+    const sockets = {
+      ligature: path.join(dir, "\uFB00.sock"),
+      sharp: path.join(dir, "stra\u1E9Ee.sock"),
+      invisible: path.join(dir, "sum\u200Bmary.sock"),
+    };
+    for (const socket of Object.values(sockets)) {
+      assert.equal(
+        teamConfig({ ...env, ...reports, POOL_VAULT_SOCKET: socket })
+          .auditHealth,
+        reports.POOL_AUDIT_HEALTH
+      );
+    }
+    // A link in a socket's place that leads nowhere yet could lead to a report.
+    const danglingSocket = path.join(dir, "dangling.sock");
+    symlinkSync(path.join(dir, "later-report"), danglingSocket);
+    const notDirectory = put("plain file");
+    // A socket reached through a link reserves the link's target too, which
+    // a case-sensitive filesystem tells apart from its respelling by name only.
+    const socketTarget = path.join(dir, "socket-target");
+    writeFileSync(socketTarget, "socket target", { mode: 0o600 });
+    const linkedSocket = path.join(dir, "linked.sock");
+    symlinkSync(socketTarget, linkedSocket);
+    assert.equal(
+      teamConfig({ ...env, ...reports, POOL_VAULT_SOCKET: linkedSocket })
+        .auditHealth,
+      reports.POOL_AUDIT_HEALTH
+    );
+    // A report never replaces a directory, or a link an input is reached by.
+    const sub = path.join(dir, "sub");
+    mkdirSync(sub);
+    const parentLink = path.join(dir, "parent");
+    symlinkSync(sub, parentLink, "dir");
+    const hardLink = path.join(dir, "hard-link");
+    linkSync(routingKey, hardLink);
     for (const invalid of [
+      { POOL_ROUTING_KEY_FILE: lettered, POOL_AUDIT_HEALTH: respelled },
+      { POOL_USAGE_HEALTH: hardLink },
+      {
+        POOL_AUDIT_HEALTH: path.join(dir, "report"),
+        POOL_USAGE_HEALTH: path.join(dir, "REPORT"),
+      },
+      {
+        POOL_VAULT_SOCKET: sockets.ligature,
+        POOL_AUDIT_HEALTH: path.join(dir, "FF.sock"),
+      },
+      {
+        POOL_VAULT_SOCKET: sockets.sharp,
+        POOL_AUDIT_HEALTH: path.join(dir, "STRASSE.sock"),
+      },
+      {
+        POOL_VAULT_SOCKET: sockets.invisible,
+        POOL_AUDIT_HEALTH: path.join(dir, "summary.sock"),
+      },
+      { POOL_VAULT_SOCKET: danglingSocket },
+      {
+        POOL_VAULT_SOCKET: linkedSocket,
+        POOL_AUDIT_HEALTH: path.join(
+          path.dirname(socketTarget),
+          path.basename(socketTarget).toUpperCase()
+        ),
+      },
+      {
+        POOL_VAULT_SOCKET: path.join(parentLink, "live.sock"),
+        POOL_AUDIT_HEALTH: parentLink,
+      },
+      { POOL_USAGE_HEALTH: sub },
+      // A device is never a report, even one a rename could replace.
+      { POOL_AUDIT_HEALTH: "/dev/null" },
+      { POOL_USAGE_HEALTH: path.join(notDirectory, "report") },
+      // A report name must be portable: these names are refused outright.
+      { POOL_USAGE_HEALTH: path.join(dir, "\u1FB3\u0301") },
+      { POOL_AUDIT_HEALTH: path.join(dir, "\u039F\u03A3") },
       { EVENTS_ADMIN_KEY_FILE: adminKey, POOL_USAGE_HEALTH: adminKey },
       { POOL_AUDIT_HEALTH: "relative" },
       { POOL_USAGE_HEALTH: "" },
