@@ -13,10 +13,20 @@ const Field = Schema.Struct({
   name: Schema.NonEmptyString,
 });
 
+const StepType = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9_.-]{0,63}$(?![\s\S])/u)
+);
+const StepId = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9_.:@-]{1,200}$(?![\s\S])/u)
+);
+const ErrorCode = Schema.String.check(
+  Schema.isPattern(/^[A-Z][A-Z0-9_]{0,63}$(?![\s\S])/u)
+);
+
 export const NextStep = Schema.Struct({
-  step_id: Schema.optionalKey(Schema.String),
-  type: Schema.String,
-  user_login_id: Schema.optionalKey(Schema.String),
+  step_id: Schema.optionalKey(StepId),
+  type: StepType,
+  user_login_id: Schema.optionalKey(StepId),
 });
 export type HandOverNext = typeof NextStep.Type;
 
@@ -29,6 +39,7 @@ const State = Schema.Literals([
 ]);
 
 const Result = Schema.Struct({
+  errcode: Schema.optionalKey(ErrorCode),
   id: Schema.String,
   next: Schema.optionalKey(NextStep),
   reason: Schema.optionalKey(Schema.String),
@@ -73,7 +84,7 @@ export const handOverStart = defineFunction({
 
 export const handOverStatus = defineFunction({
   description:
-    "Reads the state of a hand-over started by this worker, including the bridge's decoded next step after submission.",
+    "Reads the state of a hand-over started by this worker, including a constrained bridge error code or decoded next step after submission; free-text bridge errors are discarded.",
   error: NotAllowed,
   guard: { facts: () => ({ effect: "read" }) },
   id: "web-sessions::hand-over::status",

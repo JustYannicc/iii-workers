@@ -127,19 +127,38 @@ test("the operator's owners are JSON by site id; anything else pins nobody", () 
   assert.deepEqual(parseOwners(undefined), {});
 });
 
-test("the hand-over allowlist keeps exact origins by caller, and ignores malformed entries", () => {
+test("the hand-over allowlist accepts HTTPS and literal loopback HTTP origins", () => {
   assert.deepEqual(
     parseHandOver(
-      '{"messages-bridges":["http://127.0.0.1:29327","https://bridge.example.com","https://bridge.example.com/path","ftp://bridge.example.com",4],"other":"https://other.example.com"}'
+      '{"messages-bridges":["https://bridge.example.com:8443","http://127.0.0.1:29327","http://[::1]:29327","http://localhost:29327"]}'
     ),
     {
       "messages-bridges": [
+        "https://bridge.example.com:8443",
         "http://127.0.0.1:29327",
-        "https://bridge.example.com",
+        "http://[::1]:29327",
+        "http://localhost:29327",
       ],
     }
   );
   assert.deepEqual(parseHandOver('["https://bridge.example.com"]'), {});
   assert.deepEqual(parseHandOver("not json"), {});
   assert.deepEqual(parseHandOver(undefined), {});
+});
+
+test("a non-loopback HTTP bridge is refused by index without echoing its value", () => {
+  const unsafe = "http://example.com:29327";
+  let message: string | undefined;
+  try {
+    parseHandOver(JSON.stringify({ shop: ["https://example.com", unsafe] }));
+  } catch (error) {
+    assert.ok(error instanceof Error);
+    const { message: captured } = error;
+    message = captured;
+  }
+  assert.equal(
+    message,
+    "WEB_SESSIONS_HAND_OVER entry 0 origin 1 must be HTTPS or HTTP on a loopback host"
+  );
+  assert.equal(message?.includes(unsafe), false);
 });

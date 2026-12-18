@@ -23,6 +23,7 @@ import {
   startHandOver,
 } from "../src/hand-over.ts";
 import { asWorker, harness, until } from "./harness.ts";
+import type { Intercepted } from "./harness.ts";
 import {
   describeStandIn,
   PASSWORD,
@@ -139,14 +140,20 @@ const input = (patch: Partial<typeof handOverStart.input.Type> = {}) => ({
 const setup = (
   options: {
     readonly handOver?: Readonly<Record<string, readonly string[]>>;
+    readonly onCall?: (request: Intercepted) => void;
     readonly testClock?: boolean;
   } = {}
-) =>
-  harness({
+) => {
+  const base = {
     handOver: options.handOver ?? { "stand-in-shop": [bridge.origin] },
     testClock: options.testClock === true,
     vault,
-  });
+  };
+  if (options.onCall === undefined) {
+    return harness(base);
+  }
+  return harness({ ...base, onCall: options.onCall });
+};
 
 const registered = () => call(register, describeStandIn(site.origin));
 
@@ -225,6 +232,50 @@ test("sign-in cookies go once to the listed bridge and the status only carries i
     "the completion event was called"
   );
   assert.equal(h.browser.opened.open, 0, "the tab closed after the one POST");
+});
+
+test("an HTTPS bridge origin is accepted at start", async () => {
+  bridge.reset();
+  const origin = "https://bridge.example.com:8443";
+  const h = setup({ handOver: { "stand-in-shop": [origin] } });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* registered();
+      const started = yield* call(
+        handOverStart,
+        input({ to: { origin, path: "/login" } })
+      );
+      const cancelled = yield* call(handOverCancel, { id: started.id });
+      return { cancelled, started };
+    })
+  );
+  assert.equal(result._tag, "Success");
+  if (result._tag === "Success") {
+    assert.deepEqual(result.success.cancelled, { cancelled: true });
+  }
+  assert.equal(h.browser.opened.open, 0);
+  assert.equal(bridge.requests.length, 0);
+});
+
+test("non-loopback HTTP is refused at start without echoing the origin", async () => {
+  bridge.reset();
+  const origin = "http://example.com:29327";
+  const h = setup({ handOver: { "stand-in-shop": [origin] } });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* registered();
+      return yield* Effect.flip(
+        call(handOverStart, input({ to: { origin, path: "/login" } }))
+      );
+    })
+  );
+  assert.equal(result._tag, "Success");
+  if (result._tag === "Success") {
+    assert.equal(result.success._tag, "NotAllowed");
+    assert.equal(JSON.stringify(result.success).includes(origin), false);
+  }
+  assert.equal(h.browser.opened.count, 0);
+  assert.equal(bridge.requests.length, 0);
 });
 
 test("the caller must own the site, including when it is connect", async () => {
@@ -472,17 +523,25 @@ test("a hand-over expires after sign_in_minutes", async () => {
   assert.equal(h.browser.opened.open, 0);
 });
 
-test("bridge error details are clipped and cannot echo a cookie value", async () => {
+test("bridge error text and malformed errcodes never reach output or events", async () => {
+  const errorText = "bridge-error-text-marker-7f54";
+  const malformedErrcode = "M_UNKNOWN\n";
   bridge.reset();
-  bridge.answer((request) => ({
+  bridge.answer(() => ({
     body: {
-      errcode: "M_UNKNOWN",
-      error: `rejected ${request.body.session} ${"x".repeat(250)}`,
-      ignored: request.body.session,
+      errcode: malformedErrcode,
+      error: errorText,
     },
     status: 400,
   }));
-  const h = setup();
+  const completion: unknown[] = [];
+  const h = setup({
+    onCall: ({ functionId, payload }) => {
+      if (functionId === handOverOnDone.id) {
+        completion.push(payload);
+      }
+    },
+  });
   const result = await h.run(
     Effect.gen(function* flow() {
       yield* registered();
@@ -491,9 +550,14 @@ test("bridge error details are clipped and cannot echo a cookie value", async ()
       assert.ok(tab);
       yield* personSignsIn(tab);
       return yield* until(
-        "the bridge error",
+        "the bridge error and completion event",
         call(handOverStatus, { id: started.id }),
-        (seen) => seen.state === "refused"
+        (seen) =>
+          seen.state === "refused" &&
+          completion.length > 0 &&
+          h.events.some((event) =>
+            JSON.stringify(event).includes(handOverOnDone.id)
+          )
       );
     })
   );
@@ -504,26 +568,86 @@ test("bridge error details are clipped and cannot echo a cookie value", async ()
   assert.ok(cookieValue !== undefined && cookieValue !== "");
   if (result._tag === "Success") {
     assert.equal(result.success.status, 400);
-    assert.match(
-      result.success.reason ?? "",
-      /^M_UNKNOWN: rejected \[withheld\]/u
+    assert.equal(
+      result.success.reason,
+      "the bridge refused the sign-in (HTTP 400)"
     );
-    const [code = "", ...message] = (result.success.reason ?? "").split(": ");
-    assert.ok(code.length <= 200);
-    assert.ok(message.join(": ").length <= 200);
-    assert.equal(JSON.stringify(result.success).includes(cookieValue), false);
+    assert.equal(result.success.errcode, undefined);
+    assert.deepEqual(completion, [result.success]);
   }
   assert.equal(eventText(h.events).includes(cookieValue), false);
+  const visible = JSON.stringify({ completion, events: h.events, result });
+  assert.equal(visible.includes(errorText), false);
+  assert.equal(visible.includes(malformedErrcode), false);
   assert.equal(h.browser.opened.open, 0);
 });
 
-test("a bridge answer outside the next-step schema is discarded", async () => {
+test("a valid bridge errcode is preserved separately from its fixed reason", async () => {
+  bridge.reset();
+  bridge.answer(() => ({
+    body: { errcode: "M_UNKNOWN_TOKEN", error: "bridge text stays private" },
+    status: 400,
+  }));
+  const completion: unknown[] = [];
+  const h = setup({
+    onCall: ({ functionId, payload }) => {
+      if (functionId === handOverOnDone.id) {
+        completion.push(payload);
+      }
+    },
+  });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* registered();
+      const started = yield* call(handOverStart, input());
+      const tab = h.browser.tabs.get(started.tab);
+      assert.ok(tab);
+      yield* personSignsIn(tab);
+      return yield* until(
+        "the valid bridge errcode and completion event",
+        call(handOverStatus, { id: started.id }),
+        (seen) =>
+          seen.state === "refused" &&
+          completion.length > 0 &&
+          h.events.some((event) =>
+            JSON.stringify(event).includes(handOverOnDone.id)
+          )
+      );
+    })
+  );
+  assert.equal(result._tag, "Success");
+  if (result._tag === "Success") {
+    assert.equal(result.success.errcode, "M_UNKNOWN_TOKEN");
+    assert.equal(
+      result.success.reason,
+      "the bridge refused the sign-in (HTTP 400)"
+    );
+    assert.deepEqual(completion, [result.success]);
+    assert.equal(
+      JSON.stringify(result.success).includes("bridge text stays private"),
+      false
+    );
+  }
+  assert.equal(
+    eventText(h.events).includes("bridge text stays private"),
+    false
+  );
+});
+
+test("a bridge next step that repeats a cookie is refused", async () => {
   bridge.reset();
   bridge.answer((request) => ({
-    body: { type: 4, step_id: request.body.session },
+    body: { type: "m.login.password", step_id: request.body.session },
     status: 200,
   }));
-  const h = setup();
+  const completion: unknown[] = [];
+  const h = setup({
+    onCall: ({ functionId, payload }) => {
+      if (functionId === handOverOnDone.id) {
+        completion.push(payload);
+      }
+    },
+  });
   const result = await h.run(
     Effect.gen(function* flow() {
       yield* registered();
@@ -534,7 +658,12 @@ test("a bridge answer outside the next-step schema is discarded", async () => {
       return yield* until(
         "the malformed bridge answer",
         call(handOverStatus, { id: started.id }),
-        (seen) => seen.state === "refused"
+        (seen) =>
+          seen.state === "refused" &&
+          completion.length > 0 &&
+          h.events.some((event) =>
+            JSON.stringify(event).includes(handOverOnDone.id)
+          )
       );
     })
   );
@@ -547,7 +676,56 @@ test("a bridge answer outside the next-step schema is discarded", async () => {
     assert.equal(result.success.reason, "the bridge's answer was not a step");
     assert.equal(result.success.next, undefined);
     assert.equal(JSON.stringify(result.success).includes(cookieValue), false);
+    assert.deepEqual(completion, [result.success]);
   }
   assert.equal(eventText(h.events).includes(cookieValue), false);
   assert.equal(h.browser.opened.open, 0);
+});
+
+test("a next step with an invalid step_id is refused with a fixed reason", async () => {
+  const invalidStepId = "step id with spaces";
+  bridge.reset();
+  bridge.answer(() => ({
+    body: {
+      type: "m.login.password",
+      step_id: invalidStepId,
+      user_login_id: "@ada:example.org",
+    },
+    status: 200,
+  }));
+  const completion: unknown[] = [];
+  const h = setup({
+    onCall: ({ functionId, payload }) => {
+      if (functionId === handOverOnDone.id) {
+        completion.push(payload);
+      }
+    },
+  });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* registered();
+      const started = yield* call(handOverStart, input());
+      const tab = h.browser.tabs.get(started.tab);
+      assert.ok(tab);
+      yield* personSignsIn(tab);
+      return yield* until(
+        "the invalid next step and completion event",
+        call(handOverStatus, { id: started.id }),
+        (seen) =>
+          seen.state === "refused" &&
+          completion.length > 0 &&
+          h.events.some((event) =>
+            JSON.stringify(event).includes(handOverOnDone.id)
+          )
+      );
+    })
+  );
+  assert.equal(result._tag, "Success");
+  if (result._tag === "Success") {
+    assert.equal(result.success.reason, "the bridge's answer was not a step");
+    assert.equal(result.success.next, undefined);
+    assert.equal(JSON.stringify(result.success).includes(invalidStepId), false);
+    assert.deepEqual(completion, [result.success]);
+  }
+  assert.equal(eventText(h.events).includes(invalidStepId), false);
 });

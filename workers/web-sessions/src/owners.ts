@@ -47,48 +47,64 @@ export const parseOwners = (
   }
 };
 
-/** Keeps only exact URL origins from the operator's per-worker bridge allowlist. */
+const LOOPBACK_BRIDGE_HOSTS = new Set(["127.0.0.1", "[::1]", "localhost"]);
+
+/** Whether an exact bridge origin uses HTTPS or literal loopback HTTP. */
+export const isHandOverOrigin = (value: string): boolean => {
+  try {
+    const url = new URL(value);
+    return (
+      url.origin === value &&
+      url.pathname === "/" &&
+      url.search === "" &&
+      url.hash === "" &&
+      url.username === "" &&
+      url.password === "" &&
+      (url.protocol === "https:" ||
+        (url.protocol === "http:" && LOOPBACK_BRIDGE_HOSTS.has(url.hostname)))
+    );
+  } catch {
+    return false;
+  }
+};
+
+/** Parses exact bridge origins, refusing an unsafe value without echoing it. */
 export const parseHandOver = (
   given: string | undefined
 ): Readonly<Record<string, readonly string[]>> => {
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(given ?? "{}");
-    const entries = Schema.decodeUnknownOption(
-      Schema.Record(Schema.String, Schema.Unknown)
-    )(parsed);
-    if (Option.isNone(entries)) {
-      return {};
-    }
-    return Object.fromEntries(
-      Object.entries(entries.value).flatMap(([worker, origins]) => {
-        if (!Array.isArray(origins)) {
-          return [];
-        }
-        const exact = origins.filter((value): value is string => {
-          if (typeof value !== "string") {
-            return false;
-          }
-          try {
-            const url = new URL(value);
-            return (
-              (url.protocol === "http:" || url.protocol === "https:") &&
-              url.origin === value &&
-              url.pathname === "/" &&
-              url.search === "" &&
-              url.hash === "" &&
-              url.username === "" &&
-              url.password === ""
-            );
-          } catch {
-            return false;
-          }
-        });
-        return exact.length === 0 ? [] : [[worker, [...new Set(exact)]]];
-      })
-    );
+    parsed = JSON.parse(given ?? "{}");
   } catch {
     return {};
   }
+  const entries = Schema.decodeUnknownOption(
+    Schema.Record(Schema.String, Schema.Unknown)
+  )(parsed);
+  if (Option.isNone(entries)) {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(entries.value).flatMap(([worker, origins], entryIndex) => {
+      if (!Array.isArray(origins)) {
+        throw new TypeError(
+          `WEB_SESSIONS_HAND_OVER entry ${entryIndex} must be an array of origins`
+        );
+      }
+      const exact = origins.map((value, originIndex) => {
+        const origin = Option.getOrUndefined(
+          Schema.decodeUnknownOption(Schema.String)(value)
+        );
+        if (origin === undefined || !isHandOverOrigin(origin)) {
+          throw new Error(
+            `WEB_SESSIONS_HAND_OVER entry ${entryIndex} origin ${originIndex} must be HTTPS or HTTP on a loopback host`
+          );
+        }
+        return origin;
+      });
+      return exact.length === 0 ? [] : [[worker, [...new Set(exact)]]];
+    })
+  );
 };
 
 /** Who runs the engine and what it decided: pinned owners and the account managers. */
