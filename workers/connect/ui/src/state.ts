@@ -52,8 +52,8 @@ import {
   GENERIC,
   inWords,
   NOT_CONNECTED,
+  hereNoteWords,
   notHereWords,
-  READINESS_UNKNOWN,
   notReadyWords,
   SaidHere,
   signInExpired,
@@ -640,7 +640,10 @@ export const cannotStart = consoleRuntime.atom((get) =>
 /** Whether a suite's sign-in can open in iii's browser, and if not why, in the page's words. */
 export interface HereReadiness {
   readonly ready: boolean;
-  /** Why not, for a sign-in that would otherwise have opened there; none for `not_oauth`. */
+  /**
+   * Why not, said on the row before any click: only for what the person can act on (hereNoteWords),
+   * or after a click the browser refused. Absent, the row looks and works as it always did.
+   */
   readonly why?: string;
 }
 
@@ -662,14 +665,15 @@ export const canSignInHere = consoleRuntime.atom((get) =>
         call(canSignInHereFn, { service }, READ).pipe(
           // The page's own sentence for connect's code, never the reason that came with it.
           Effect.map(({ ready, why }): readonly [string, HereReadiness][] => {
-            const words = ready ? undefined : notHereWords(why);
+            const words = ready ? undefined : hereNoteWords(why);
             return [
               [suite, words === undefined ? { ready } : { ready, why: words }],
             ];
           }),
-          // Not known is not here, and the row says so: the sign-in opens in a new tab.
+          // Not known is not here: the sign-in opens in a new tab, as it always did, and nothing
+          // is said, since there is nothing the person can do about it.
           Effect.orElseSucceed((): readonly [string, HereReadiness][] => [
-            [suite, { ready: false, why: READINESS_UNKNOWN }],
+            [suite, { ready: false }],
           ])
         )
       ),

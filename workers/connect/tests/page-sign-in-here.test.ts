@@ -11,8 +11,9 @@ import { waitFor } from "iii-effect";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
+import type { NotHere } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
-import { READINESS_UNKNOWN, signInExpired } from "../ui/src/failure-words.ts";
+import { notHereWords, signInExpired } from "../ui/src/failure-words.ts";
 import { openSignInHere, signInHereOf } from "../ui/src/sign-in-tab.ts";
 import type { Opener, Panels, SignInTab } from "../ui/src/sign-in-tab.ts";
 import {
@@ -177,7 +178,7 @@ test("the private tab is asked for when the person chose it", async () => {
   );
 });
 
-test("a suite whose sign-in cannot open in iii's browser opens a new tab at the click, and says why on the row", async () => {
+test("a suite whose sign-in cannot open in iii's browser opens a new tab at the click, and the row says nothing it cannot act on", async () => {
   const console = fakeConsole(
     connect({
       "connect::accounts::can-sign-in-here": () => ({
@@ -201,10 +202,8 @@ test("a suite whose sign-in cannot open in iii's browser opens a new tab at the 
   assert.equal(tabs.tabs.length, 1);
   const read = registry.get(canSignInHere);
   assert.ok(read._tag === "Success");
-  assert.deepEqual(read.value.get("todoist"), {
-    ready: false,
-    why: "iii's browser is not running, so it opens in a new tab.",
-  });
+  // A browser that is not running is nothing the row asks the person about: it looks as it did.
+  assert.deepEqual(read.value.get("todoist"), { ready: false });
   assert.equal(JSON.stringify([...read.value]).includes(PLANTED), false);
 });
 
@@ -293,7 +292,7 @@ test("signInHereOf and openSignInHere: only a sign-in click that can open there,
   assert.deepEqual(panels.opened, []);
 });
 
-test("a readiness read that fails is a state with a reason, and the click opens a new tab", async () => {
+test("a readiness read that fails is not ready, says nothing, and the click opens a new tab", async () => {
   const console = fakeConsole(
     connect({
       "connect::accounts::can-sign-in-here": () => {
@@ -304,10 +303,7 @@ test("a readiness read that fails is a state with a reason, and the click opens 
   const registry = await ready(console);
   const read = registry.get(canSignInHere);
   assert.ok(read._tag === "Success");
-  assert.deepEqual(read.value.get("todoist"), {
-    ready: false,
-    why: READINESS_UNKNOWN,
-  });
+  assert.deepEqual(read.value.get("todoist"), { ready: false });
   const tabs = browser();
   await click(registry, {
     browser: tabs,
@@ -412,5 +408,49 @@ test("after the browser refuses, the row offers a new tab with the reason, and t
   assert.equal(
     calledWith(console.calls, "connect::accounts::sign-in-here").length,
     1
+  );
+});
+
+type NotHereCode = typeof NotHere.Type;
+
+/** The row's readiness for Todoist when connect answers `why`. */
+const readinessFor = async (why: NotHereCode) => {
+  const console = fakeConsole(
+    connect({
+      "connect::accounts::can-sign-in-here": () => ({
+        ready: false,
+        reason: PLANTED,
+        why,
+      }),
+    })
+  );
+  const registry = await ready(console);
+  const read = registry.get(canSignInHere);
+  assert.ok(read._tag === "Success");
+  return read.value.get("todoist");
+};
+
+test("the row notes only what the person can act on: a refused exception, no https public_url, no PKCE", async () => {
+  const quiet: NotHereCode[] = [
+    "unsupported",
+    "no_browser",
+    "unknown",
+    "moved",
+    "other",
+    "not_oauth",
+  ];
+  const noted: NotHereCode[] = ["not_allowed", "not_configured", "no_pkce"];
+  const [quietAnswers, notedAnswers] = await Promise.all([
+    Promise.all(quiet.map(readinessFor)),
+    Promise.all(noted.map(readinessFor)),
+  ]);
+  assert.deepEqual(
+    quietAnswers,
+    quiet.map(() => ({ ready: false }))
+  );
+  // Each says the page's own sentence for its code, never connect's words.
+  assert.deepEqual(
+    notedAnswers.map((answer) => answer?.why),
+    noted.map((why) => notHereWords(why))
   );
 });

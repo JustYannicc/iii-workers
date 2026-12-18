@@ -387,9 +387,23 @@ export const notHereWords = (
     : (NOT_HERE.get(why ?? "other") ??
       "It cannot open in iii's browser now. Open it in a new tab instead.");
 
-/** Why a sign-in opens in a new tab when connect did not answer whether it could open here. */
-export const READINESS_UNKNOWN =
-  "connect did not say whether this sign-in can open in iii's browser, so it opens in a new tab.";
+/**
+ * The reasons a row says before anyone clicks: only what the person can act on or should know (the
+ * browser's operator refused connect's path, connect's public address is not set up for it, the
+ * service does not check PKCE). Anything else, such as a browser that cannot open sign-in tabs at
+ * all, leaves the row as it always was: a new tab, and nothing said.
+ */
+const NOTED = new Set<typeof NotHere.Type>([
+  "not_allowed",
+  "not_configured",
+  "no_pkce",
+]);
+
+/** The row's note on why its sign-in opens in a new tab, before any click; nothing when quiet. */
+export const hereNoteWords = (
+  why: typeof NotHere.Type | undefined
+): string | undefined =>
+  why !== undefined && NOTED.has(why) ? notHereWords(why) : undefined;
 
 /** A sign-in in iii's browser that ran out before the person finished it (connect forgot it). */
 export const signInExpired = (name: string) =>
