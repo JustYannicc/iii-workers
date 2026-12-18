@@ -38,6 +38,11 @@ export interface Files {
   readonly sources: Source[];
   /** Pins that no longer fit their file, or that the change added, and paths that are not there. */
   readonly problems: string[];
+  /** Matches a changed pin would hide from the normal public check, paired with its skip reasons. */
+  readonly pinSuppressions: {
+    readonly source: Source;
+    readonly reasons: readonly string[];
+  }[];
   /** Where the trusted pins came from. */
   readonly pinsFrom: "merge base" | "adopting" | "none";
 }
@@ -174,7 +179,13 @@ const trustedPins = (
 ): Trusted & { readonly from: Files["pinsFrom"] } => {
   const after = pinsText(head, blobs) ?? "";
   if (base === null) {
-    return { adopting: false, changed: [], from: "none", pins: new Map() };
+    return {
+      adopting: false,
+      changed: [],
+      changedPins: new Map(),
+      from: "none",
+      pins: new Map(),
+    };
   }
   const basePins = pinsText(base, blobs);
   const trusted = pinsSince(
@@ -306,10 +317,9 @@ export const fileSources = (
     trusted.pins
   );
   const found: string[] = [...missing];
-  if (
-    whole ||
-    chosen.some((entry) => entry.exact && entry.name === PINS_FILE)
-  ) {
+  const checksPins =
+    whole || chosen.some((entry) => entry.exact && entry.name === PINS_FILE);
+  if (checksPins) {
     found.push(...trusted.changed);
   }
   const reads: Read[] = [
@@ -323,6 +333,17 @@ export const fileSources = (
     bytes: blobs.get(read.entry.oid) ?? Buffer.alloc(0),
   }));
   const sources = reads.flatMap((read) => sourcesOf(read, sourcePins, found));
+  const pinSuppressions = checksPins
+    ? reads.flatMap((read) => {
+        const pin = pinOf(trusted.changedPins, read.entry, read.bytes);
+        if (pin === undefined) {
+          return [];
+        }
+        return sourcesOf(read, trusted.pins, []).flatMap((source) =>
+          source.name === read.name ? [{ reasons: pin.skips, source }] : []
+        );
+      })
+    : [];
   if (whole) {
     const names = new Set(
       entries
@@ -338,5 +359,5 @@ export const fileSources = (
       }
     }
   }
-  return { pinsFrom: trusted.from, problems: found, sources };
+  return { pinSuppressions, pinsFrom: trusted.from, problems: found, sources };
 };

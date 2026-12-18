@@ -103,6 +103,8 @@ export interface Trusted {
   readonly pins: Map<string, Pin>;
   /** One finding per entry the change added or changed. */
   readonly changed: string[];
+  /** The entries the merge base does not have, keyed by their exact path. */
+  readonly changedPins: Map<string, Pin>;
   /** The merge base has no pins file: pins are being adopted, and the change's own are read. */
   readonly adopting: boolean;
 }
@@ -119,23 +121,25 @@ export const pinsSince = (
 ): Trusted => {
   const after = readPins(head, reasons);
   if (base === undefined && !existedBefore) {
-    return { adopting: true, changed: [], pins: after };
+    return { adopting: true, changed: [], changedPins: new Map(), pins: after };
   }
   const before =
     base === undefined ? new Map<string, Pin>() : readPins(base, reasons);
   const pins = new Map<string, Pin>();
   const changed: string[] = [];
+  const changedPins = new Map<string, Pin>();
   for (const [file, pin] of after) {
     const was = before.get(file);
     if (was !== undefined && samePin(was, pin)) {
       pins.set(file, pin);
     } else {
+      changedPins.set(file, pin);
       changed.push(
-        `${PINS_FILE} gained or changed an entry for ${file}, which lets nothing through until main has it. Fix: take the entry out; or, for vetted third-party bytes, ${PIN_BY_HAND}.`
+        `${PINS_FILE} gained or changed an entry for ${file}, which needs an independent read before it can be merged. Fix: take the entry out; or, for vetted third-party bytes, ${PIN_BY_HAND}.`
       );
     }
   }
-  return { adopting: false, changed, pins };
+  return { adopting: false, changed, changedPins, pins };
 };
 
 /** The pin `entry` with these `bytes` has: its path listed exactly, its bytes those recorded. */

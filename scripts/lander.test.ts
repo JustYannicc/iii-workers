@@ -313,6 +313,14 @@ const CiJob = Schema.Struct({
   needs: Schema.optional(
     Schema.Union([Schema.String, Schema.Array(Schema.String)])
   ),
+  steps: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        if: Schema.optional(Schema.String),
+        name: Schema.optional(Schema.String),
+      })
+    )
+  ),
 });
 
 const ciJobs = () =>
@@ -342,6 +350,14 @@ test("ci.yml's all-green needs every job except by-hand, always runs, and permit
       `${name} skips only by its own if:`
     );
   }
+});
+
+test("ci.yml runs the lint configuration gate even when its pin gate fails", () => {
+  const step = ciJobs()[BY_HAND_CHECK]?.steps?.find(
+    (each) =>
+      each.name === "Check lint configuration that needs an independent read"
+  );
+  assert.equal(step?.if, "always()");
 });
 
 test("land.yml names each prefix so its all-green reads `prefix-<n> / all-green`", () => {

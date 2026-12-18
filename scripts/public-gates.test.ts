@@ -95,6 +95,7 @@ const A = "vendor/a.ts";
 const A_TEXT = `export const a = "${AMARA}";\n`;
 const B = "vendor/b.ts";
 const B_TEXT = `export const b = "${AMARA}";\n`;
+const B_WITH_HOST = `${B_TEXT}export const host = "${j("db", ".internal")}";\n`;
 const MAIN = {
   [A]: A_TEXT,
   [PINS_FILE]: pinsOf({ [A]: [A_TEXT, ["email address"]] }),
@@ -124,6 +125,18 @@ const addsPin = branch({
 });
 const addsPinRun = check(addsPin.root, []);
 const addsPinByHandRun = check(addsPin.root, ["--since", "main", "--by-hand"]);
+const addsPinWithUnskippedMatch = branch({
+  [B]: B_WITH_HOST,
+  [PINS_FILE]: pinsOf({
+    [A]: [A_TEXT, ["email address"]],
+    [B]: [B_WITH_HOST, ["email address"]],
+  }),
+});
+const addsPinWithUnskippedMatchRun = check(addsPinWithUnskippedMatch.root, []);
+const addsPinWithUnskippedMatchByHandRun = check(
+  addsPinWithUnskippedMatch.root,
+  ["--by-hand"]
+);
 const repinned = branch({
   [A]: `${A_TEXT}// more\n`,
   [PINS_FILE]: pinsOf({ [A]: [`${A_TEXT}// more\n`, ["email address"]] }),
@@ -196,10 +209,13 @@ const ordinaryChange = branch({ "README.md": "An ordinary change.\n" });
 const ordinaryChangeRun = check(ordinaryChange.root, []);
 const ordinaryChangeByHandRun = check(ordinaryChange.root, ["--by-hand"]);
 
-test("a pin change fails only in by-hand mode, with only the pin finding", () => {
+test("a pin change reports its suppressed email in by-hand mode", () => {
   assert.equal(addsPinRun.status, 0, addsPinRun.out);
   assert.equal(addsPinByHandRun.status, 1, addsPinByHandRun.out);
-  assert.doesNotMatch(addsPinByHandRun.out, /vendor\/b\.ts:1:/u);
+  assert.ok(
+    addsPinByHandRun.out.includes(`${B}:1: (email address: "${AMARA}")`),
+    addsPinByHandRun.out
+  );
   assert.ok(
     addsPinByHandRun.out.includes(
       "this pull request adds or changes a pin: send its number and head for an independent read; it is merged by hand (AGENTS.md)"
@@ -208,6 +224,31 @@ test("a pin change fails only in by-hand mode, with only the pin finding", () =>
   );
   assert.equal(repinnedRun.status, 0, repinnedRun.out);
   assert.equal(repinnedByHandRun.status, 1, repinnedByHandRun.out);
+});
+
+test("a new pin does not hide an unskipped rule from static", () => {
+  assert.equal(
+    addsPinWithUnskippedMatchRun.status,
+    1,
+    addsPinWithUnskippedMatchRun.out
+  );
+  assert.match(
+    addsPinWithUnskippedMatchRun.out,
+    /vendor\/b\.ts:2: \(local network name: "db\.internal"\)/u
+  );
+  assert.equal(
+    addsPinWithUnskippedMatchByHandRun.status,
+    1,
+    addsPinWithUnskippedMatchByHandRun.out
+  );
+  assert.match(
+    addsPinWithUnskippedMatchByHandRun.out,
+    /vendor\/b\.ts:1: \(email address:/u
+  );
+  assert.doesNotMatch(
+    addsPinWithUnskippedMatchByHandRun.out,
+    /vendor\/b\.ts:2: \(local network name:/u
+  );
 });
 
 test("ordinary findings stay in static and ordinary changes pass both modes", () => {

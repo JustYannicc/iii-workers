@@ -146,6 +146,7 @@ jobs:
           BASE: ${{ github.base_ref || inputs.since || 'main' }}
         run: pnpm check:public --since "origin/$BASE" --by-hand
       - name: Check lint configuration that needs an independent read
+        if: always()
         env:
           BASE: ${{ github.base_ref || inputs.since || 'main' }}
         run: pnpm lint:counts --since "origin/$BASE" --by-hand

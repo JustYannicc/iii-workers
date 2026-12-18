@@ -93,6 +93,29 @@ test("a pinned file with its pinned bytes passes, read without the rules its pin
   );
 });
 
+const changedPinnedBytes = withPins({
+  [FORMS]: `${FORMS_TEXT}export const host = "${HOST}";\n`,
+});
+
+test("changed bytes lose a pin in both the regular and by-hand source scans", () => {
+  for (const trustChangedPins of [false, true]) {
+    const { sources } = fileSources(
+      changedPinnedBytes.repo.root,
+      { commit: changedPinnedBytes.head },
+      changedPinnedBytes.base,
+      { trustChangedPins }
+    );
+    const form = sources.find((source) => source.name === FORMS);
+    assert.ok(form, "the changed pinned file is read");
+    assert.deepEqual(form.skipping, []);
+    assert.ok(
+      flaggedLines(form).some((line) =>
+        line.includes(`email address: "${AMARA}"`)
+      )
+    );
+  }
+});
+
 test("a deleted pin file cannot be adopted again after it is re-added", () => {
   const cycle = repo("pin-cycle");
   made.push(cycle);

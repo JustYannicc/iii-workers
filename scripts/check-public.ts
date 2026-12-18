@@ -245,6 +245,7 @@ const sources = async (
     const from = value ?? "-";
     return {
       pinsFrom: "none",
+      pinSuppressions: [],
       problems: [],
       sources: textSources(
         from === "-" ? "text" : from,
@@ -255,6 +256,7 @@ const sources = async (
   if (mode === "--commits") {
     return {
       pinsFrom: "none",
+      pinSuppressions: [],
       problems: [],
       sources: commitSources(value ?? "origin/main..HEAD"),
     };
@@ -322,23 +324,32 @@ if (input.filter((arg) => arg === "--by-hand").length > 1) {
   console.error("Usage: pnpm check:public [mode] [--by-hand]");
   process.exit(2);
 }
-const { problems: pinned, sources: read } = await sources(
+const {
+  pinSuppressions,
+  problems: pinned,
+  sources: read,
+} = await sources(
   input.filter((arg) => arg !== "--by-hand"),
   !byHand
 );
+const isAllowed = (name: string, line: string) =>
+  allowed.some((entry) => entry.file === name && entry.line === line);
 // A line read the same in two decodings is reported once.
 const flagged = [
   ...new Set([
     ...pinned.filter((line) => !line.includes(PIN_BY_HAND)),
-    ...read.flatMap((source) =>
-      flaggedLines(source, extra, (name, line) =>
-        allowed.some((entry) => entry.file === name && entry.line === line)
-      )
-    ),
+    ...read.flatMap((source) => flaggedLines(source, extra, isAllowed)),
   ]),
 ];
 const findings = byHand
-  ? [...new Set(pinned.filter((line) => line.includes(PIN_BY_HAND)))]
+  ? [
+      ...new Set([
+        ...pinned.filter((line) => line.includes(PIN_BY_HAND)),
+        ...pinSuppressions.flatMap(({ reasons, source }) =>
+          flaggedLines(source, [], isAllowed, reasons)
+        ),
+      ]),
+    ]
   : flagged;
 
 if (findings.length > 0) {
