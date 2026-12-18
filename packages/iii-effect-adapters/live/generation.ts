@@ -6,6 +6,8 @@ import { randomUUID } from "node:crypto";
 
 import { Deferred, Fiber, Effect, Result } from "effect";
 import { SqlClient } from "effect/sql";
+import { waitFor } from "iii-effect";
+import { startRuntime } from "iii-effect-adapters/pool-runtime";
 
 import {
   acquire,
@@ -16,7 +18,6 @@ import {
   release,
   renew,
 } from "../src/generation.ts";
-import { startRuntime } from "../src/pool-runtime.ts";
 import { pg } from "./scratch-pg.ts";
 
 const verify = Effect.gen(function* verify() {
@@ -106,6 +107,7 @@ const exerciseRuntime = Effect.gen(function* exercise() {
   yield* Effect.scoped(
     Effect.gen(function* graceful() {
       const runtime = yield* startRuntime({ ...options, owner: randomUUID() });
+      assert.equal(runtime.isStopped(), false);
       assert.equal(yield* runtime.ready, false);
       assert.equal(
         (yield* Effect.flip(runtime.run(Effect.die("unhealthy"))))._tag,
@@ -115,6 +117,7 @@ const exerciseRuntime = Effect.gen(function* exercise() {
       assert.equal(yield* runtime.run(Effect.succeed(42)), 42);
       yield* runtime.drain;
       yield* runtime.stopped;
+      assert.equal(runtime.isStopped(), true);
       assert.equal(yield* runtime.ready, false);
     })
   );
@@ -155,6 +158,101 @@ const exerciseRuntime = Effect.gen(function* exercise() {
   );
 });
 
+const uncertainWrite = (mode: "scope" | "drain" | "renewal", id: number) =>
+  Effect.gen(function* loseAcknowledgement() {
+    const sql = yield* SqlClient.SqlClient;
+    const pool = randomUUID();
+    const token = yield* Effect.scoped(
+      Effect.gen(function* owner() {
+        const runtime = yield* startRuntime({
+          pool,
+          owner: randomUUID(),
+          ttlMs: 30_000,
+          renewMs: 1000,
+          drainMs: 15_000,
+          recover: check,
+          probe: () => Effect.succeed(true),
+        });
+        const written = yield* Deferred.make<undefined>();
+        const missing = yield* Deferred.make<undefined>();
+        // The database committed but the caller never got its acknowledgement.
+        const write = yield* Effect.forkChild(
+          runtime
+            .run(
+              sql`INSERT INTO effects VALUES (${id})`.pipe(
+                Effect.andThen(Deferred.succeed(written, undefined)),
+                Effect.andThen(Deferred.await(missing)),
+                Effect.andThen(Effect.fail("unknown")),
+                Effect.onError(() => runtime.fault)
+              )
+            )
+            .pipe(Effect.flip)
+        );
+        yield* Deferred.await(written).pipe(Effect.timeout(5000));
+        const loseReply = Effect.gen(function* failWrite() {
+          assert.equal(runtime.isStopped(), false);
+          yield* Deferred.succeed(missing, undefined);
+          yield* Fiber.join(write);
+          assert.equal(runtime.isStopped(), true);
+        });
+        if (mode === "drain") {
+          const drain = yield* Effect.forkChild(runtime.drain);
+          yield* waitFor(
+            "closed admission",
+            runtime.ready.pipe(Effect.map((open) => !open)),
+            { within: 5000 }
+          );
+          yield* loseReply;
+          yield* Fiber.join(drain);
+        } else if (mode === "renewal") {
+          // Keep the renewal behind our row lock until the caller faults.
+          // PostgreSQL may still commit the renewal after we unlock.
+          yield* sql.withTransaction(
+            Effect.gen(function* holdLease() {
+              yield* check(runtime.token);
+              const blocked = sql`
+                SELECT 1 FROM pg_locks WHERE NOT granted
+                AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
+              yield* waitFor(
+                "blocked heartbeat",
+                blocked.pipe(
+                  Effect.map((rows) => rows.length > 0),
+                  Effect.orDie
+                ),
+                { within: 5000 }
+              );
+              yield* loseReply;
+            })
+          );
+        } else {
+          yield* loseReply;
+        }
+        yield* runtime.stopped;
+        assert.equal(yield* runtime.ready, false);
+        assert.equal(
+          (yield* Effect.flip(runtime.run(Effect.die("closed"))))._tag,
+          "LeaseLost"
+        );
+        yield* runtime.fault;
+        return runtime.token;
+      })
+    );
+    yield* check(token);
+    assert.equal(
+      (yield* Effect.flip(acquire(pool, randomUUID(), 30_000)))._tag,
+      "LeaseLost"
+    );
+    assert.deepEqual(yield* sql`SELECT id FROM effects WHERE id = ${id}`, [
+      { id },
+    ]);
+  });
+
 await Effect.runPromise(
-  Effect.provide(Effect.andThen(verify, exerciseRuntime), pg)
+  Effect.all([
+    verify,
+    exerciseRuntime,
+    uncertainWrite("scope", 4),
+    uncertainWrite("drain", 5),
+    uncertainWrite("renewal", 6),
+  ]).pipe(Effect.provide(pg))
 );

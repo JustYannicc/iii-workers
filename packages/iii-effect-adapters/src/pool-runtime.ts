@@ -33,6 +33,13 @@ export interface PoolRuntime {
   ) => Effect.Effect<A, E | LeaseLost, R>;
 }
 
+export interface StartedPoolRuntime extends PoolRuntime {
+  /** Stop before uncertain work leaves run, so even a waiting drain skips release. */
+  readonly fault: Effect.Effect<void>;
+  /** A planned drain closes admission before it stops the runtime. */
+  readonly isStopped: () => boolean;
+}
+
 const reject = Effect.fail(new LeaseLost());
 
 const admission = Effect.gen(function* admission() {
@@ -96,7 +103,11 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
     const token = yield* acquire(pool, owner, ttlMs);
     const gate = yield* admission;
     const beat = Effect.sleep(renewMs).pipe(
-      Effect.andThen(renew(token, ttlMs).pipe(Effect.timeout(renewMs))),
+      Effect.andThen(() =>
+        gate.isStopped()
+          ? reject
+          : renew(token, ttlMs).pipe(Effect.timeout(renewMs))
+      ),
       Effect.forever,
       Effect.catchCause(() => gate.stop)
     );
@@ -144,8 +155,10 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
         Effect.catch(() => Effect.as(gate.stop, false))
       );
     }).pipe(Effect.provide(services));
-    const runtime: PoolRuntime = {
+    const runtime: StartedPoolRuntime = {
       drain,
+      fault: Effect.uninterruptible(gate.stop),
+      isStopped: gate.isStopped,
       ready,
       stopped: gate.end,
       token,
