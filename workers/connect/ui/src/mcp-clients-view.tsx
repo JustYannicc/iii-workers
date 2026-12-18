@@ -7,6 +7,7 @@ import { useAtom, useAtomValue } from "iii-effect-ui/react";
 import { useId, useState } from "react";
 import type { SubmitEvent } from "react";
 
+import { bearerName } from "../../src/mcp-client-names.ts";
 import { createMcpClient, mcpClients, revokeMcpClient } from "./state.ts";
 
 export const McpClientsView = () => {
@@ -25,7 +26,7 @@ export const McpClientsView = () => {
     }
   };
   const where = AsyncResult.isSuccess(made)
-    ? made.value.secret.replace("secret://", "")
+    ? bearerName(made.value.id)
     : undefined;
   return (
     <section aria-labelledby={heading} className="connect-ui-suite">
@@ -55,8 +56,8 @@ export const McpClientsView = () => {
                   </Button>
                 </div>
                 <p className="connect-ui-quiet">
-                  Its key is in your secret store, under{" "}
-                  {client.secret.replace("secret://", "")}.
+                  Its key is in your secret store, under {bearerName(client.id)}
+                  .
                 </p>
               </li>
             ))}
