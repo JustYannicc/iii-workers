@@ -953,9 +953,9 @@ Status: **pr** to iii-hq/workers (docs), one pull request.
 
 ### Bump `@iii-dev/console-ui` to 0.5.0
 
-Status: **filed** [iii-hq/templates#140](https://github.com/iii-hq/templates/pull/140), open.
+Status: **filed** [iii-hq/templates#140](https://github.com/iii-hq/templates/pull/140), merged as `91e9411`.
 
-iii's scaffolds `worker-node-ade`, `worker-crud` and `worker-python-ade` pin `@iii-dev/console-ui` 0.4.0, while the console serves 0.5.0's host APIs, so a worker started from them is typed against an older console than it runs in. The pull request moves all three to 0.5.0 and the smoke script's expectation with them; each template's typecheck and build pass on it. Nothing of ours waits on it: our workers are scaffolded from our own templates (`workers/greeter`, `workers/sample-service`), which pin 0.5.0 themselves, so there is nothing to switch back when it merges. Its CI waits for a maintainer to approve the workflow run of a first-time contributor.
+iii's scaffolds `worker-node-ade`, `worker-crud` and `worker-python-ade` pin `@iii-dev/console-ui` 0.4.0, while the console serves 0.5.0's host APIs, so a worker started from them is typed against an older console than it runs in. The pull request moves all three to 0.5.0 and the smoke script's expectation with them; each template's typecheck and build pass on it. Nothing of ours waits on it: our workers are scaffolded from our own templates (`workers/greeter`, `workers/sample-service`), which pin 0.5.0 themselves, so there is nothing to switch back when it merges.
 
 ## To CLIProxyAPI
 
