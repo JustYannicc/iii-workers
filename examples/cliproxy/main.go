@@ -111,9 +111,12 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/slots", "/vault-ready":
-		if r.URL.Path == "/vault-ready" && !p.vaultReady(r.Context()) {
-			w.WriteHeader(503)
-			return
+		if r.URL.Path == "/vault-ready" {
+			ticket := r.Header.Get("X-Pool-Probe")
+			if len(r.Header.Values("X-Pool-Probe")) > 1 || ticket != "" && !digest.MatchString(ticket) || !p.checkRecords(r.Context(), ticket) {
+				w.WriteHeader(503)
+				return
+			}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(p.descriptors())

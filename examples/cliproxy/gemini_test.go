@@ -203,14 +203,19 @@ func TestGeminiDispatch(t *testing.T) {
 		scopes[scope] = true
 		return base.transport.RoundTrip(request)
 	})
-	load := func() *pool {
-		configured, err := configure([]byte("["+geminiSlot+"]"), fixture.key, base.vault, transport)
+	load := func(inactive bool) *pool {
+		t.Helper()
+		slot := geminiSlot
+		if inactive {
+			slot = `{"inactive":true,` + slot[1:]
+		}
+		configured, err := configure([]byte("["+slot+"]"), fixture.key, base.vault, transport)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return configured
 	}
-	configured := load()
+	configured := load(false)
 	grant := func(value string) {
 		fixture.store.mu.Lock()
 		defer fixture.store.mu.Unlock()
@@ -249,7 +254,9 @@ func TestGeminiDispatch(t *testing.T) {
 	call("/enroll", `{"key":"untrusted"}`, 400, 0)
 	call(chat, geminiChat, 503, 0)
 	call("/enroll", enrollment, 204, 0)
-	configured = load()
+	activation := geminiActivation(t, configured.slots["slot-a"])
+	configured = load(false)
+	call("/enroll", enrollment, 403, 0)
 	if json.Unmarshal([]byte(call("/inventory", "{}", 200, 0)), &routes) != nil || len(routes) != 1 || !routes[0].Healthy || routes[0].Billing != "metered" || routes[0].QuotaScope != "project-a" || len(routes[0].Windows) != 8 {
 		t.Fatal("invalid inventory after restart")
 	}
@@ -290,7 +297,18 @@ func TestGeminiDispatch(t *testing.T) {
 	status.Store(0)
 	grant(strings.Repeat("k", 31) + "r")
 	call(chat, geminiChat, 503, 0)
+	call("/enroll", enrollment, 403, 0)
+	call(chat, geminiChat, 503, 0)
+	configured = load(true)
+	call("/vault-ready", "", 503, 0)
+	clearGeminiActivation(t, fixture.store, configured.slots["slot-a"], activation)
+	call("/vault-ready", "", 200, 0)
+	call("/enroll", enrollment, 403, 0)
+	configured = load(false)
+	call("/vault-ready", "", 200, 0)
+	call(chat, geminiChat, 503, 0)
 	call("/enroll", enrollment, 204, 0)
+	configured = load(false)
 	call("/inventory", "{}", 200, 0)
 	call(chat, geminiChat, 200, 1)
 	fixture.proxy.rejected.Store(true)

@@ -83,6 +83,12 @@ func TestServiceActivation(t *testing.T) {
 	if _, err = a.authorize(ctx); err == nil {
 		t.Fatal("key changed")
 	}
+	if a.enroll(ctx, session) == nil {
+		t.Fatal("activation overwritten without retirement")
+	}
+	f.store.mu.Lock()
+	f.store.data["service"] = "empty"
+	f.store.mu.Unlock()
 	if err = a.enroll(ctx, session); err != nil || !a.probe(ctx).usable() {
 		t.Fatal("renew")
 	}
@@ -94,6 +100,11 @@ func TestServiceActivation(t *testing.T) {
 	setKey("")
 	if a.probe(ctx).Connected {
 		t.Fatal("revoked grant")
+	}
+	f.store.mu.Lock()
+	defer f.store.mu.Unlock()
+	if len(f.store.operations) != 2 || f.store.operations[0] != "account.enroll" || f.store.operations[1] != "account.enroll" {
+		t.Fatal("incorrect service activation classification")
 	}
 }
 

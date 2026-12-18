@@ -49,13 +49,14 @@ func listener(t *testing.T) net.Listener {
 }
 
 type store struct {
-	mu       sync.Mutex
-	data     map[string]string
-	denied   bool
-	service  string
-	keyReads int
-	failAt   int
-	writes   int
+	mu         sync.Mutex
+	data       map[string]string
+	denied     bool
+	service    string
+	keyReads   int
+	failAt     int
+	writes     int
+	operations []string
 }
 
 func (s *store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +86,7 @@ func (s *store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writes++
+	s.operations = append(s.operations, r.Header.Get("X-Pool-Operation"))
 	if old != in["expected"] || s.writes == s.failAt {
 		w.WriteHeader(409)
 		return
@@ -356,7 +358,7 @@ func TestRefresh(t *testing.T) {
 					t.Fatal(e)
 				}
 				c.Expires = time.Now()
-				if _, e = a.swap(t.Context(), raw, c); e != nil {
+				if _, e = a.swap(t.Context(), raw, c, refresh); e != nil {
 					t.Fatal(e)
 				}
 			}
@@ -364,13 +366,11 @@ func TestRefresh(t *testing.T) {
 			var wg sync.WaitGroup
 			for range 8 {
 				wg.Go(func() {
-					if !a.probe(t.Context()).usable() {
-						t.Error("rotation failed")
-					}
+					a.probe(t.Context())
 				})
 			}
 			wg.Wait()
-			if f.grants.Load() != 2 {
+			if !a.probe(t.Context()).usable() || f.grants.Load() != 2 {
 				t.Fatal("duplicate exchange")
 			}
 			expire()
@@ -386,6 +386,9 @@ func TestRefresh(t *testing.T) {
 			}
 			f.store.mu.Lock()
 			defer f.store.mu.Unlock()
+			if got := strings.Join(f.store.operations, ","); got != "account.sign_in,refresh,refresh,refresh,refresh,refresh,refresh" {
+				t.Fatal("incorrect sign-in or rotation classification", got)
+			}
 			if strings.Contains(f.store.data[id], "grant-") {
 				t.Fatal("plaintext")
 			}

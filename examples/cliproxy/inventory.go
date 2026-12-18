@@ -8,7 +8,6 @@ import (
 	"math"
 	"net/http"
 	"slices"
-	"sync"
 	"time"
 )
 
@@ -39,7 +38,7 @@ type account struct {
 type slot struct {
 	meter meteredProvider
 	account
-	mu        sync.Mutex
+	gate      activity
 	pending   *login
 	vault     *vault
 	transport http.RoundTripper
@@ -61,6 +60,7 @@ type window struct {
 type reading struct {
 	version    string
 	denied     bool
+	empty      bool
 	Connected  bool     `json:"connected"`
 	Healthy    bool     `json:"healthy"`
 	ObservedAt int64    `json:"observedAt"`
@@ -78,14 +78,16 @@ type route struct {
 }
 
 func (a *slot) probe(ctx context.Context) reading {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	if !a.gate.enter(ctx, false) {
+		return reading{Windows: []window{}}
+	}
+	defer a.gate.leave()
 	if a.Inactive || !a.supported() {
 		return reading{Windows: []window{}}
 	}
 	version, c, err := a.current(ctx)
 	if err != nil {
-		a.reading = reading{Windows: []window{}}
+		a.reading = reading{empty: version == "empty", Windows: []window{}}
 		return a.reading
 	}
 	if a.meter != nil {
@@ -321,8 +323,11 @@ func (p *pool) capabilities(ctx context.Context) []capability {
 			c.Status = "unsupported"
 		case r.denied:
 			c.Status = "missing_permission"
-		case !r.Connected:
+		case r.empty:
 			c.Status = "disconnected"
+		case !r.Connected:
+			c.Method = "unavailable"
+			c.Status = "unavailable"
 		case !r.Healthy:
 			c.Status = "unknown_quota"
 		}

@@ -39,7 +39,21 @@ type credential struct {
 	Expires                                time.Time
 }
 
+// Only the caller knows whether a sealed replacement is an administrator
+// action or automatic rotation. Never derive that distinction from its bytes.
+type mutation string
+
+const (
+	signIn  mutation = "account.sign_in"
+	enroll  mutation = "account.enroll"
+	refresh mutation = "refresh"
+)
+
 func (v *vault) request(ctx context.Context, account, expected, value string) (string, error) {
+	return v.exchange(ctx, account, expected, value, "", "")
+}
+
+func (v *vault) exchange(ctx context.Context, account, expected, value string, operation mutation, ticket string) (string, error) {
 	body, _ := json.Marshal(map[string]string{"account": account, "expected": expected, "value": value})
 	req, err := http.NewRequestWithContext(ctx, "POST", "http://localhost/vault", bytes.NewReader(body))
 	if err != nil {
@@ -47,6 +61,15 @@ func (v *vault) request(ctx context.Context, account, expected, value string) (s
 	}
 	req.Header.Set("Authorization", "Bearer "+v.key)
 	req.Header.Set("Content-Type", "application/json")
+	if ticket != "" {
+		if operation != "" || expected != "" || (value != "" && value != "key") {
+			return "", unavailable
+		}
+		req.Header.Set("X-Pool-Probe", ticket)
+	}
+	if operation != "" {
+		req.Header.Set("X-Pool-Operation", string(operation))
+	}
 	res, err := v.client.Do(req)
 	if err != nil {
 		return "", unavailable
@@ -63,8 +86,12 @@ func (v *vault) request(ctx context.Context, account, expected, value string) (s
 }
 
 func (a *slot) read(ctx context.Context) (string, credential, error) {
+	return a.readRecord(ctx, "")
+}
+
+func (a *slot) readRecord(ctx context.Context, ticket string) (string, credential, error) {
 	var c credential
-	raw, err := a.vault.request(ctx, a.Account, "", "")
+	raw, err := a.vault.exchange(ctx, a.Account, "", "", "", ticket)
 	if err != nil {
 		return "", c, err
 	}
@@ -85,7 +112,7 @@ func (a *slot) read(ctx context.Context) (string, credential, error) {
 
 func (a *slot) binding() []byte { return []byte("v1:" + a.Provider + ":" + a.Account) }
 
-func (a *slot) swap(ctx context.Context, expected string, c credential) (string, error) {
+func (a *slot) swap(ctx context.Context, expected string, c credential, operation mutation) (string, error) {
 	plain, err := json.Marshal(c)
 	if err != nil {
 		return "", unavailable
@@ -93,7 +120,7 @@ func (a *slot) swap(ctx context.Context, expected string, c credential) (string,
 	nonce := make([]byte, a.vault.cipher.NonceSize())
 	rand.Read(nonce)
 	value := base64.RawURLEncoding.EncodeToString(a.vault.cipher.Seal(nonce, nonce, plain, a.binding()))
-	result, err := a.vault.request(ctx, a.Account, expected, value)
+	result, err := a.vault.exchange(ctx, a.Account, expected, value, operation, "")
 	if err != nil || result != "swapped" {
 		return "", unavailable
 	}
@@ -106,13 +133,17 @@ func (a *slot) current(ctx context.Context) (string, credential, error) {
 		return a.serviceKey(ctx)
 	}
 	raw, c, err := a.read(ctx)
+	if err == nil && raw == "empty" {
+		return raw, credential{}, unavailable
+	}
 	if err != nil || c.Access == "" || c.Refresh == "" {
 		return "", credential{}, unavailable
 	}
 	if time.Until(c.Expires) > time.Minute {
 		return raw, c, nil
 	}
-	claim, err := a.swap(ctx, raw, credential{Subject: c.Subject, Organization: c.Organization})
+	a.gate.rotating()
+	claim, err := a.swap(ctx, raw, credential{Subject: c.Subject, Organization: c.Organization}, refresh)
 	if err != nil {
 		return "", credential{}, unavailable
 	}
@@ -120,16 +151,16 @@ func (a *slot) current(ctx context.Context) (string, credential, error) {
 	if err != nil {
 		return "", credential{}, unavailable
 	}
-	version, err := a.commit(ctx, claim, c, fresh)
+	version, err := a.commit(ctx, claim, c, fresh, refresh)
 	return version, fresh, err
 }
 
-func (a *slot) commit(ctx context.Context, raw string, old, c credential) (string, error) {
+func (a *slot) commit(ctx context.Context, raw string, old, c credential, operation mutation) (string, error) {
 	if c.Access == "" || c.Refresh == "" || time.Until(c.Expires) <= time.Minute || c.Subject == "" ||
 		(old.Subject != "" && c.Subject != old.Subject) || (old.Organization != "" && c.Organization != old.Organization) {
 		return "", unavailable
 	}
-	return a.swap(ctx, raw, c)
+	return a.swap(ctx, raw, c, operation)
 }
 
 // The vault CAS in current owns the durable claim and commit. Scope the SDK's
