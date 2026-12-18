@@ -7,6 +7,8 @@ import { defineService, given, ServiceUnavailable } from "connect/service";
 import { Effect, Layer } from "effect";
 import { EvlogLogger } from "iii-effect";
 
+import { APP_SERVICE } from "./contracts/app-service.ts";
+
 /** Put what a call is about on its wide event, beside the account and status the kit adds. */
 export const note = (
   fields: Readonly<Record<string, string | number | boolean | undefined>>
@@ -135,9 +137,9 @@ const kit = defineService({
     software_version: "46000856",
     type: "amazon_device",
   },
-  // Not `audible`: Connect keeps the web accounts of the site `audible` (src/web.ts) under a
-  // service of that id, which is drawn on this one's row.
-  id: "audible-app",
+  // Not `audible` (src/contracts/app-service.ts): the site's web accounts (src/web.ts) are kept
+  // under that id, drawn on this one's row.
+  id: APP_SERVICE,
   name: "Audible",
 });
 

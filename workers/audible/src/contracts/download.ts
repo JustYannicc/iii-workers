@@ -106,7 +106,17 @@ export const downloadBook = defineFunction({
     ),
   }),
   output: Schema.Union([
-    Schema.Struct({ ...Copy.fields, status: Schema.Literal("done") }),
+    Schema.Struct({
+      ...Copy.fields,
+      account: Schema.String.annotate({
+        description: "The account the copy is for, by its name in connect now.",
+      }),
+      account_id: Schema.String.annotate({
+        description:
+          "Connect's id of that account, which a rename keeps: what a caller keys the copy on.",
+      }),
+      status: Schema.Literal("done"),
+    }),
     Schema.Struct({
       asin: Asin,
       elapsed_seconds: Schema.Int,

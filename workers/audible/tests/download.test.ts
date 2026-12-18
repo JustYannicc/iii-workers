@@ -1,6 +1,9 @@
 // A copy end to end on a test worker: connect standing in for Audible's API, a download server and
 // iii's storage on loopback, connect's device facts. The book is a short chaptered M4B encrypted
 // the way Audible serves it, with a voucher sealed for the stand-in device.
+// The worker runs with payloads off (src/index.ts), which the kit requires before it asks for a
+// licence: the tests do too.
+import "iii-effect/private";
 import assert from "node:assert/strict";
 import {
   copyFile,
@@ -13,7 +16,8 @@ import {
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
-import { Effect } from "effect";
+import { AccountWithId } from "connect/contracts";
+import { Effect, Schema } from "effect";
 import { call } from "iii-effect";
 import { afterAll, test } from "vitest";
 
@@ -96,14 +100,32 @@ const audible =
 const worker = (
   answer: ReturnType<typeof audible>,
   device: typeof DEVICE | null | "not_owner" = DEVICE,
-  options: { readonly storage?: string; readonly maxDownloadMb?: number } = {}
+  options: {
+    readonly storage?: string;
+    readonly maxDownloadMb?: number;
+    readonly connect?: Parameters<typeof standIn>[3];
+  } = {}
 ) =>
   standIn(
     answer,
     storageAndDevice(options.storage ?? server.url, objects, device),
     options.maxDownloadMb === undefined
       ? {}
-      : { maxDownloadMb: options.maxDownloadMb }
+      : { maxDownloadMb: options.maxDownloadMb },
+    options.connect
+  );
+
+/** Where a copy's file is in the bucket: under connect's id of its account, never its name. */
+const keyOf = (
+  copy: { readonly account_id: string },
+  marketplace: string,
+  file: string
+) => `audible/id/${copy.account_id}/${marketplace}/${ASIN}/${file}`;
+
+/** The one copy of the book in this marketplace that storage holds, by its file's ending. */
+const storedKey = (marketplace: string, file: string) =>
+  [...objects.keys()].find((key) =>
+    key.endsWith(`/${marketplace}/${ASIN}/${file}`)
   );
 
 /** The copy failed with exactly this case's fixed sentence and reason. */
@@ -132,13 +154,15 @@ test("a book becomes a decrypted M4B in storage with its cover and chapters", as
   );
   assert.equal(result.success.status, "done");
   assert.ok(result.success.status === "done");
+  assert.equal(result.success.account, "work");
+  assert.match(result.success.account_id, /^[0-9a-f-]{36}$/u);
   assert.deepEqual(result.success.file, {
     bucket: "media",
-    key: `audible/work/us/${ASIN}/book.m4b`,
+    key: keyOf(result.success, "us", "book.m4b"),
   });
   assert.deepEqual(result.success.cover, {
     bucket: "media",
-    key: `audible/work/us/${ASIN}/cover.jpg`,
+    key: keyOf(result.success, "us", "cover.jpg"),
   });
   assert.equal(result.success.content_type, "audio/mp4");
   assert.equal(result.success.title, "Lantern Keeper");
@@ -148,7 +172,9 @@ test("a book becomes a decrypted M4B in storage with its cover and chapters", as
     ["Opening", "A Longer Second Chapter Title"]
   );
 
-  const stored = objects.get(`media/audible/work/us/${ASIN}/book.m4b`);
+  const stored = objects.get(
+    `media/${keyOf(result.success, "us", "book.m4b")}`
+  );
   assert.ok(stored);
   assert.equal(result.success.bytes, stored.length);
   assert.equal(stored.toString("latin1", 8, 12), "M4B ");
@@ -157,7 +183,7 @@ test("a book becomes a decrypted M4B in storage with its cover and chapters", as
     plain.subarray(12),
     "the audio is the book's own, not encoded again"
   );
-  assert.ok(objects.has(`media/audible/work/us/${ASIN}/copy.json`));
+  assert.ok(objects.has(`media/${keyOf(result.success, "us", "copy.json")}`));
 
   const asked = sent.find((each) => each.path.endsWith("/licenserequest"));
   // The licence's answer holds the voucher: it went through the door no observer sees.
@@ -178,14 +204,16 @@ test("a copy already in storage comes back without asking Audible again", async 
 });
 
 test("a copy whose audio was deleted since is made again, not answered from its description", async () => {
-  objects.delete(`media/audible/work/us/${ASIN}/book.m4b`);
+  const audio = storedKey("us", "book.m4b");
+  assert.ok(audio !== undefined);
+  objects.delete(audio);
   const { run, sent } = worker(audible());
   const result = await run(
     call(downloadBook, { asin: ASIN, wait_seconds: 30 })
   );
   assert.ok(result._tag === "Success" && result.success.status === "done");
   assert.ok(sent.some((each) => each.path.endsWith("/licenserequest")));
-  assert.ok(objects.has(`media/audible/work/us/${ASIN}/book.m4b`));
+  assert.ok(objects.has(audio));
 });
 
 test("a licence Audible denies fails with not_licensed, its known reason codes and none of its words", async () => {
@@ -416,18 +444,19 @@ test("the same book in two marketplaces makes two copies, and neither is served 
     call(downloadBook, { asin: ASIN, marketplace: "de", wait_seconds: 30 })
   );
   assert.ok(de._tag === "Success" && de.success.status === "done");
-  assert.equal(de.success.file.key, `audible/work/de/${ASIN}/book.m4b`);
+  assert.equal(de.success.file.key, keyOf(de.success, "de", "book.m4b"));
 
   const us = await run(call(downloadBook, { asin: ASIN, wait_seconds: 30 }));
   assert.ok(us._tag === "Success" && us.success.status === "done");
-  assert.equal(us.success.file.key, `audible/work/us/${ASIN}/book.m4b`);
+  assert.equal(us.success.file.key, keyOf(us.success, "us", "book.m4b"));
+  assert.equal(us.success.account_id, de.success.account_id);
   assert.deepEqual(
     licencesAsked(sent),
     ["work api.audible.de", "work api.audible.com"],
     "each marketplace asked for its own licence, as the default account by its name"
   );
-  assert.ok(objects.has(`media/audible/work/de/${ASIN}/copy.json`));
-  assert.ok(objects.has(`media/audible/work/us/${ASIN}/copy.json`));
+  assert.ok(objects.has(`media/${keyOf(de.success, "de", "copy.json")}`));
+  assert.ok(objects.has(`media/${keyOf(us.success, "us", "copy.json")}`));
 });
 
 test("the same book for two accounts makes two copies, and neither is served for the other", async () => {
@@ -441,8 +470,12 @@ test("the same book for two accounts makes two copies, and neither is served for
     call(downloadBook, { account: "office", asin: ASIN, wait_seconds: 30 })
   );
   assert.ok(office._tag === "Success" && office.success.status === "done");
-  assert.equal(home.success.file.key, `audible/home/us/${ASIN}/book.m4b`);
-  assert.equal(office.success.file.key, `audible/office/us/${ASIN}/book.m4b`);
+  assert.notEqual(home.success.account_id, office.success.account_id);
+  assert.equal(home.success.file.key, keyOf(home.success, "us", "book.m4b"));
+  assert.equal(
+    office.success.file.key,
+    keyOf(office.success, "us", "book.m4b")
+  );
   assert.deepEqual(licencesAsked(sent), [
     "home api.audible.com",
     "office api.audible.com",
@@ -454,7 +487,7 @@ test("the same book for two accounts makes two copies, and neither is served for
     call(downloadBook, { account: "office", asin: ASIN })
   );
   assert.ok(again._tag === "Success" && again.success.status === "done");
-  assert.equal(again.success.file.key, `audible/office/us/${ASIN}/book.m4b`);
+  assert.equal(again.success.file.key, office.success.file.key);
   assert.equal(sent.length, 0);
 });
 
@@ -482,7 +515,7 @@ test("a copy under way for one account is not joined by another", async () => {
   const [home, office] = both.success;
   assert.equal(home.status, "working");
   assert.ok(office.status === "done");
-  assert.equal(office.file.key, `audible/office/us/${ASIN}/book.m4b`);
+  assert.equal(office.file.key, keyOf(office, "us", "book.m4b"));
   assert.deepEqual(licencesAsked(sent).toSorted(), [
     "home api.audible.com",
     "office api.audible.com",
@@ -512,12 +545,119 @@ test("a copy in the layout from before accounts and marketplaces were in the key
     call(downloadBook, { asin: ASIN, wait_seconds: 30 })
   );
   assert.ok(result._tag === "Success" && result.success.status === "done");
-  assert.equal(result.success.file.key, `audible/work/us/${ASIN}/book.m4b`);
+  assert.equal(
+    result.success.file.key,
+    keyOf(result.success, "us", "book.m4b")
+  );
   assert.equal(licencesAsked(sent).length, 1, "copied again under its own key");
   assert.ok(
     objects.has(`media/audible/${ASIN}/book.m4b`),
     "the old file is left where it is"
   );
+});
+
+test("a copy in the layout keyed by the account's name is not reused", async () => {
+  objects.clear();
+  const old = {
+    asin: ASIN,
+    authors: [],
+    bytes: 1,
+    chapters: [],
+    content_type: "audio/mp4",
+    file: { bucket: "media", key: `audible/work/us/${ASIN}/book.m4b` },
+    narrators: [],
+    runtime_ms: 1,
+    title: "Whoever was called work then",
+  };
+  objects.set(
+    `media/audible/work/us/${ASIN}/copy.json`,
+    Buffer.from(JSON.stringify(old))
+  );
+  objects.set(`media/audible/work/us/${ASIN}/book.m4b`, Buffer.from("old"));
+  const { run, sent } = worker(audible());
+  const result = await run(
+    call(downloadBook, { asin: ASIN, wait_seconds: 30 })
+  );
+  assert.ok(result._tag === "Success" && result.success.status === "done");
+  assert.equal(
+    result.success.file.key,
+    keyOf(result.success, "us", "book.m4b")
+  );
+  assert.equal(licencesAsked(sent).length, 1, "copied again under the id");
+  assert.equal(
+    objects.get(`media/audible/work/us/${ASIN}/book.m4b`)?.toString(),
+    "old",
+    "the old file is left where it is"
+  );
+});
+
+const ACCOUNT_ID = "6f1c2a7e-0b9d-4c3e-8a51-2d7f9e4b1c08";
+const OTHER_ACCOUNT_ID = "c3e8b0d4-71a2-4f6e-9b05-8e2a1d7c4f93";
+
+test("a renamed account is served the copy it made under its old name", async () => {
+  objects.clear();
+  const before = worker(audible(), DEVICE, {
+    connect: { account: { account_id: ACCOUNT_ID } },
+  });
+  const made = await before.run(
+    call(downloadBook, { account: "home", asin: ASIN, wait_seconds: 30 })
+  );
+  assert.ok(made._tag === "Success" && made.success.status === "done");
+  assert.equal(made.success.account_id, ACCOUNT_ID);
+
+  const after = worker(audible(), DEVICE, {
+    connect: { account: { account_id: ACCOUNT_ID } },
+  });
+  const again = await after.run(
+    call(downloadBook, { account: "family", asin: ASIN, wait_seconds: 30 })
+  );
+  assert.ok(again._tag === "Success" && again.success.status === "done");
+  assert.equal(again.success.file.key, made.success.file.key);
+  assert.equal(again.success.account, "family", "the name it has now");
+  assert.equal(again.success.account_id, ACCOUNT_ID);
+  assert.equal(after.sent.length, 0, "served from storage, Audible not asked");
+});
+
+test("a name given to another account is not served the copy of the account that had it", async () => {
+  objects.clear();
+  const first = worker(audible(), DEVICE, {
+    connect: { account: { account_id: ACCOUNT_ID } },
+  });
+  const made = await first.run(
+    call(downloadBook, { account: "home", asin: ASIN, wait_seconds: 30 })
+  );
+  assert.ok(made._tag === "Success" && made.success.status === "done");
+
+  const other = worker(audible(), DEVICE, {
+    connect: { account: { account_id: OTHER_ACCOUNT_ID } },
+  });
+  const theirs = await other.run(
+    call(downloadBook, { account: "home", asin: ASIN, wait_seconds: 30 })
+  );
+  assert.ok(theirs._tag === "Success" && theirs.success.status === "done");
+  assert.notEqual(theirs.success.file.key, made.success.file.key);
+  assert.equal(licencesAsked(other.sent).length, 1, "copied for its own id");
+});
+
+const decodeAccount = Schema.decodeUnknownSync(AccountWithId);
+
+test("an account connect gives no id for is not copied", async () => {
+  objects.clear();
+  // A connect from before ids answers the account without one.
+  const { run, sent } = worker(audible(), DEVICE, {
+    connect: {
+      intercept: (each, proceed) =>
+        each.functionId === "connect::accounts::get"
+          ? proceed.pipe(
+              Effect.map(decodeAccount),
+              Effect.map(({ account_id: _left, ...rest }) => rest)
+            )
+          : proceed,
+    },
+  });
+  const result = await run(call(downloadBook, { asin: ASIN, fresh: true }));
+  failedWith(result, "noAccountId");
+  assert.equal(sent.length, 0);
 });
 
 /** A path's permission bits, in octal. */

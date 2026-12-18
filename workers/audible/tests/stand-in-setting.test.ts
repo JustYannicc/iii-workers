@@ -2,6 +2,9 @@
 // call to Audible's API answers ServiceUnavailable with one fixed reason before anything is sent,
 // and the service is not registered with connect. The setting is read when the worker loads, so
 // it is set before the worker's modules are imported; this file runs in a process of its own.
+// The worker runs with payloads off (src/index.ts), which the kit requires before it asks for a
+// licence: the tests do too.
+import "iii-effect/private";
 import assert from "node:assert/strict";
 
 import { ServiceUnavailable } from "connect/service";
