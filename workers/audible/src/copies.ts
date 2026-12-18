@@ -1,6 +1,7 @@
 // audible::book::download: a copy outlives the call that asked for it. A copy is of one book for one
-// account in one marketplace (src/files.ts keeps it under all three), the account by its name in
-// connect, so a call that names none and one that names the default account share it. One copy
+// account in one marketplace (src/files.ts keeps it under all three), the account by connect's
+// `account_id`, so a call that names none and one that names the default account share it, and so
+// do calls before and after the account is renamed. One copy
 // per place runs at a time; every call for it waits on the same one, up to its wait, and then
 // answers `working` with the stage. Another account, or the same one in another marketplace,
 // never joins it nor is served from it.
@@ -13,6 +14,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { downloadBook } from "./contracts.ts";
 import type { Copy, DownloadFailed, Failure } from "./contracts.ts";
+import { failed as copyFailed } from "./copy-failures.ts";
 import { copyBook } from "./download.ts";
 import type { Stage } from "./download.ts";
 import { folderOf, storedCopy } from "./files.ts";
@@ -93,14 +95,21 @@ export const downloadBookLive = implement(
       const log = yield* EvlogLogger;
       const current = yield* settings.get;
       yield* note({ asin, fresh: fresh ?? false, marketplace });
-      // The account by its name, so the default left unnamed is keyed as the account it is now.
-      const { account: named } = yield* service.find(account);
+      // The account by connect's id, so the default left unnamed, and a renamed account, are
+      // keyed as the account they are. Its name is what the calls to Audible use.
+      const { account: named, account_id: accountId } =
+        yield* service.find(account);
+      if (accountId === undefined) {
+        return yield* Effect.fail(copyFailed(asin, "noAccountId"));
+      }
       const place: Place = {
         account: named,
+        accountId,
         asin,
         marketplace: marketplace ?? "us",
       };
       const id = folderOf(place);
+      const whose = { account: named, account_id: accountId };
 
       let job = jobs.get(id);
       if (job === undefined && fresh !== true) {
@@ -112,7 +121,7 @@ export const downloadBookLive = implement(
         const stored = yield* storedCopy(current.bucket, current.prefix, place);
         if (Option.isSome(stored)) {
           log.set({ audible: { cached: true } });
-          return { ...stored.value, status: "done" as const };
+          return { ...stored.value, ...whose, status: "done" as const };
         }
         // Another call may have started the copy while storage was asked.
         job = jobs.get(id);
@@ -126,7 +135,7 @@ export const downloadBookLive = implement(
         )
       );
       if (Option.isSome(waited)) {
-        return { ...waited.value, status: "done" as const };
+        return { ...waited.value, ...whose, status: "done" as const };
       }
       log.set({ audible: { stage: job.stage } });
       return {

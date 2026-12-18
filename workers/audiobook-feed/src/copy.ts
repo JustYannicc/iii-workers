@@ -1,12 +1,14 @@
 // Putting books into the feeds, on Audible's primitives: `audible::book::download` makes the copy
-// in storage and this worker records it as a book of the feeds. A copy takes minutes, and runs on
-// in the audible worker after a call answers `working`, so a book stays `copying` until a later
-// call (the next sync, or the person asking again) finds it done.
+// in storage and this worker records it as a book of the feeds, with the account (connect's
+// `account_id`, and its name for a person) and the marketplace it was made for. A copy takes
+// minutes, and runs on in the audible worker after a call answers `working`, so a book stays
+// `copying` until a later call (the next sync, or the person asking again) finds it done.
 
-import { downloadBook } from "audible/contracts";
-import { Effect } from "effect";
+import { APP_SERVICE, downloadBook } from "audible/contracts";
+import { getAccount } from "connect/contracts";
+import { Effect, Option } from "effect";
 import type { KeyValueStore } from "effect/persistence";
-import { call, CallFailed, EvlogLogger } from "iii-effect";
+import { call, CallFailed, EvlogLogger, saidOnce } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { CopyFailed } from "./contracts.ts";
@@ -25,6 +27,38 @@ export const withFeed = (value: Entry, privateAddress: string): Entry =>
     : value;
 
 /**
+ * Connect's id of the Audible account a copy is for (the one named, or the default), if connect
+ * gives one. Without it no ready book is reused: the copy is asked of the audible worker.
+ */
+const accountIdOf = (account: string | undefined) =>
+  call(
+    getAccount,
+    account === undefined
+      ? { service: APP_SERVICE }
+      : { account, service: APP_SERVICE }
+  ).pipe(
+    saidOnce("connect's id of the Audible account", { say: "kind" }),
+    Effect.map((found) =>
+      Option.isSome(found) ? found.value.account_id : undefined
+    )
+  );
+
+/**
+ * Whether a book's record is already the copy asked for: ready, made for the same account by
+ * connect's id and in the same marketplace. A record from before accounts were kept on it never is.
+ */
+const isTheCopy = (
+  known: Entry,
+  account: string | undefined,
+  marketplace: BookMarketplace
+) =>
+  known.status === "ready" &&
+  known.account_id !== undefined &&
+  known.marketplace === marketplace
+    ? accountIdOf(account).pipe(Effect.map((id) => id === known.account_id))
+    : Effect.succeed(false);
+
+/**
  * Copy one book, or look at the copy under way: ready, still copying, or failed. A failure is
  * recorded on the book and returned as CopyFailed.
  */
@@ -38,24 +72,21 @@ export const copy = (
     const log = yield* EvlogLogger;
     const current = yield* settings.get;
     const known = yield* entry(asin);
-    if (known?.status === "ready") {
-      return withFeed(known, current.privateAddress);
-    }
     const who =
       account ?? (current.account === "" ? undefined : current.account);
     // The book's own marketplace: the one given, else the one saved with it, else us.
-    const where = marketplace ?? known?.marketplace;
-    const placed = (value: Entry): Entry =>
-      where === undefined ? value : { ...value, marketplace: where };
-    const asked = {
+    const where = marketplace ?? known?.marketplace ?? "us";
+    if (known !== undefined && (yield* isTheCopy(known, who, where))) {
+      return withFeed(known, current.privateAddress);
+    }
+    log.set({ copy: { reused: false } });
+    const placed = (value: Entry): Entry => ({ ...value, marketplace: where });
+    const answer = yield* call(downloadBook, {
       asin,
+      marketplace: where,
       wait_seconds: wait,
       ...(who === undefined ? {} : { account: who }),
-    };
-    const answer = yield* call(
-      downloadBook,
-      where === undefined ? asked : { ...asked, marketplace: where }
-    ).pipe(
+    }).pipe(
       // Any failure is recorded on the book with the feed's own sentence for it (src/copy-said.ts),
       // never words of Audible's or an address, so the book shows failed and why, stops taking a
       // place among the copies under way, and a sync an hour later tries it again: what the
@@ -123,6 +154,8 @@ export const copy = (
     };
     const ready = yield* save(
       placed({
+        account: answer.account,
+        account_id: answer.account_id,
         asin,
         book,
         status: "ready",

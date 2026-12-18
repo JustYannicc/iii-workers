@@ -9,6 +9,7 @@ export {
   Purchase,
   Sale,
 } from "./contracts/events.ts";
+export { APP_SERVICE } from "./contracts/app-service.ts";
 export {
   Chapter,
   Copy,

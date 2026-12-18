@@ -1,11 +1,15 @@
 // Copies live in iii's storage worker under the account and marketplace they were made for:
-// `<prefix><account>/<marketplace>/<asin>/book.m4b` (or `.mp3` for a title Audible serves without
-// DRM), `cover.jpg`, and `copy.json`, which describes the copy and is written last, so a copy is in
-// storage exactly when its `copy.json` is. A book one account owns in one marketplace is never
-// served from another's copy. Copies made before the account and marketplace were in the key, at
-// `<prefix><asin>/`, are not read: nothing says whose they were, so the book is copied again under
-// its own key, and the old files stay where they are for whoever still points at them. Files go up
-// with a signed PUT that streams from this host's disk; only the signed address crosses the engine.
+// `<prefix>id/<account_id>/<marketplace>/<asin>/book.m4b` (or `.mp3` for a title Audible serves
+// without DRM), `cover.jpg`, and `copy.json`, which describes the copy and is written last, so a
+// copy is in storage exactly when its `copy.json` is. The account is connect's `account_id`, which
+// a rename or a sign-in again keeps, never its name, which the person can change and give to
+// another account. A book one account owns in one marketplace is never served from another's
+// copy. Copies from earlier layouts are not read: at `<prefix><asin>/` nothing says whose they
+// were, and at `<prefix><account name>/<marketplace>/<asin>/` the name may since be another
+// account's. The book is copied again under its own key, and the old files stay where they are for
+// whoever still points at them. The `id/` segment keeps the two named layouts apart from this one,
+// since a marketplace is never an id. Files go up with a signed PUT that streams from this host's
+// disk; only the signed address crosses the engine.
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
@@ -60,18 +64,19 @@ export class StorageTroubleError extends Error {
 }
 
 /**
- * Whose copy of which book: the account by its name in connect (a slug, never the default left
- * unnamed), the marketplace it is owned in, and the ASIN.
+ * Whose copy of which book: the account by connect's `account_id`, which keys the copy, and by its
+ * name now, which the calls to Audible use; the marketplace it is owned in, and the ASIN.
  */
 export interface Place {
   readonly account: string;
+  readonly accountId: string;
   readonly marketplace: Marketplace;
   readonly asin: string;
 }
 
-/** The folder of one place's copy, under the prefix. */
-export const folderOf = ({ account, asin, marketplace }: Place) =>
-  `${account}/${marketplace}/${asin}/`;
+/** The folder of one place's copy, under the prefix: by the account's id, never its name. */
+export const folderOf = ({ accountId, asin, marketplace }: Place) =>
+  `id/${accountId}/${marketplace}/${asin}/`;
 
 export const keysOf = (prefix: string, place: Place) => {
   const folder = `${prefix}${folderOf(place)}`;

@@ -28,6 +28,10 @@ export const SAID = {
     "no_device",
     "connect did not answer with the account's device registration",
   ],
+  noAccountId: [
+    "failed",
+    "connect gave no id for the account, so its copies cannot be kept apart from another's",
+  ],
   noAddress: ["not_licensed", "the licence carries no download address"],
   noAnswer: ["failed", "the book's download server did not answer"],
   noVoucher: ["not_licensed", "the licence carries no voucher"],

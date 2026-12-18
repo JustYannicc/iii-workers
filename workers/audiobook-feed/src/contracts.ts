@@ -66,6 +66,18 @@ export type Book = typeof Book.Type;
 
 /** A book this worker knows of: in the feeds, being copied, or failed. */
 export const Entry = Schema.Struct({
+  account: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The Audible account the copy was made for, by its name in connect when it was made.",
+    })
+  ),
+  account_id: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Connect's id of that account, which a rename keeps: a ready book is reused only for the same id and marketplace.",
+    })
+  ),
   asin: Asin,
   book: Schema.optionalKey(Book),
   feed: Schema.optionalKey(

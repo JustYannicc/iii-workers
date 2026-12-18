@@ -8,6 +8,7 @@ import {
   listLibrary,
   ServiceRefused,
 } from "audible/contracts";
+import { getAccount } from "connect/contracts";
 import { Effect, Layer } from "effect";
 import { call, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -47,7 +48,9 @@ const defaults = {
   waitSeconds: 20,
 };
 
-const copyOf = (asin: string) => ({
+const copyOf = (asin: string, account: string, accountId: string) => ({
+  account,
+  account_id: accountId,
   asin,
   authors: ["Ada Author"],
   bytes: 1000,
@@ -77,7 +80,11 @@ interface World {
   readonly asked: Map<string, (string | undefined)[]>;
   readonly stored: Set<string>;
   readonly deleted: string[];
+  /** Connect's id of each account by its name now; the default account is `work`. */
+  readonly ids: Map<string, string>;
 }
+
+const WORK_ID = "0d7a1f3e-5b2c-4e8a-9f61-3c4b2a1d0e9f";
 
 const world = (extra: Partial<World> = {}): World => ({
   asked: new Map(),
@@ -85,6 +92,7 @@ const world = (extra: Partial<World> = {}): World => ({
   deleted: [],
   downloads: new Map(),
   failing: new Set(),
+  ids: new Map([["work", WORK_ID]]),
   refusing: new Set(),
   library: [],
   owned: new Map(),
@@ -95,7 +103,26 @@ const world = (extra: Partial<World> = {}): World => ({
 
 const worker = (state: World, options: Partial<typeof defaults> = {}) => {
   const standIns = serve(
-    implement(downloadBook, ({ asin, marketplace }) => {
+    implement(getAccount, ({ account, service }) => {
+      const found = {
+        account: account ?? "work",
+        connected_at: "2026-01-01T00:00:00.000Z",
+        default: account === undefined,
+        identity: { id: "1", name: "someone@example.com" },
+        labels: [],
+        scopes: [],
+        service,
+        services: [service],
+        sign_in_url: "http://127.0.0.1:3111/connect",
+        status: "connected" as const,
+      };
+      const id = state.ids.get(account ?? "work");
+      // A connect from before ids answers none.
+      return Effect.succeed(
+        id === undefined ? found : { ...found, account_id: id }
+      );
+    }),
+    implement(downloadBook, ({ account, asin, marketplace }) => {
       state.asked.set(asin, [...(state.asked.get(asin) ?? []), marketplace]);
       const count = (state.downloads.get(asin) ?? 0) + 1;
       state.downloads.set(asin, count);
@@ -126,7 +153,11 @@ const worker = (state: World, options: Partial<typeof defaults> = {}) => {
       }
       return Effect.succeed(
         count >= state.readyAfter
-          ? copyOf(asin)
+          ? copyOf(
+              asin,
+              account ?? "work",
+              state.ids.get(account ?? "work") ?? "no-id"
+            )
           : {
               asin,
               elapsed_seconds: 3,
@@ -524,4 +555,86 @@ test("a direct call of on-new-book, or one for another observer, copies nothing"
   assert.deepEqual(result.success.other, { started: false });
   assert.deepEqual(result.success.books, []);
   assert.equal(state.downloads.size, 0);
+});
+
+const HOME_ID = "8b3e6c1a-2f4d-4a7b-9e05-1c6d3f2a8b71";
+const OFFICE_ID = "f2a9d4c7-6e1b-4d38-8a2c-5b7e0f9c3d16";
+const NEW_HOME_ID = "4c7f2e9b-1a3d-4f6c-8b52-9d0e6a1c7f38";
+
+test("a ready book is reused for its account after a rename, and copied for any other account or marketplace", async () => {
+  const state = world({ ids: new Map([["home", HOME_ID]]) });
+  const run = worker(state);
+  const asin = "B000000071";
+  const add = (account: string, marketplace: "de" | "us" = "us") =>
+    call(addBook, { account, asin, marketplace });
+  const result = await run(
+    Effect.gen(function* adding() {
+      const made = yield* add("home");
+      // Renamed: the same account, by connect's id, under its new name.
+      state.ids.delete("home");
+      state.ids.set("family", HOME_ID);
+      const renamed = yield* add("family");
+      const afterRename = state.downloads.get(asin);
+      // The old name given to another account: not the copy of the account that had it.
+      state.ids.set("home", NEW_HOME_ID);
+      const reusedName = yield* add("home");
+      const afterReuse = state.downloads.get(asin);
+      state.ids.set("office", OFFICE_ID);
+      const office = yield* add("office");
+      const afterOffice = state.downloads.get(asin);
+      const german = yield* add("office", "de");
+      return {
+        afterOffice,
+        afterRename,
+        afterReuse,
+        german,
+        made,
+        office,
+        renamed,
+        reusedName,
+      };
+    })
+  );
+  assert.ok(
+    result._tag === "Success",
+    String(result._tag === "Failure" && result.failure)
+  );
+  const { success } = result;
+  assert.equal(success.made.account_id, HOME_ID);
+  assert.equal(success.made.account, "home");
+  assert.equal(success.made.marketplace, "us");
+  assert.equal(
+    success.afterRename,
+    1,
+    "the renamed account is served its copy"
+  );
+  assert.equal(success.renamed.account_id, HOME_ID);
+  assert.equal(success.afterReuse, 2, "the reused name is copied for itself");
+  assert.equal(success.reusedName.account_id, NEW_HOME_ID);
+  assert.equal(success.afterOffice, 3, "another account is copied for itself");
+  assert.equal(success.office.account_id, OFFICE_ID);
+  assert.equal(state.downloads.get(asin), 4, "another marketplace too");
+  assert.equal(success.german.marketplace, "de");
+  assert.deepEqual(state.asked.get(asin), ["us", "us", "us", "de"]);
+});
+
+test("a ready book recorded without its account is copied again when added", async () => {
+  const state = world({ stored: new Set(["media/imported/B000000072.mp3"]) });
+  const run = worker(state);
+  const result = await run(
+    Effect.gen(function* adding() {
+      yield* call(importBook, {
+        asin: "B000000072",
+        files: [{ bucket: "media", key: "imported/B000000072.mp3" }],
+        title: "Brought over",
+      });
+      return yield* call(addBook, { asin: "B000000072" });
+    })
+  );
+  assert.ok(
+    result._tag === "Success",
+    String(result._tag === "Failure" && result.failure)
+  );
+  assert.equal(state.downloads.get("B000000072"), 1);
+  assert.equal(result.success.account_id, WORK_ID);
 });

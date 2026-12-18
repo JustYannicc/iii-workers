@@ -1,6 +1,7 @@
 // What every test shares: the functions on fixed settings with connect standing in, and Audible's
 // answers as its API gives them, trimmed to the fields this worker reads.
 import { withConnect } from "connect/testing";
+import type { StandInOptions } from "connect/testing";
 import { Effect, Layer } from "effect";
 import { decide, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -36,7 +37,8 @@ export const fromSession = { metadata: { __harness_session: "s_1" } };
 export const standIn = (
   answer: Parameters<typeof withConnect>[1],
   extra: Layer.Layer<never, never, IIIWorker> = Layer.empty,
-  options: Partial<typeof defaults> = {}
+  options: Partial<typeof defaults> = {},
+  connect: Pick<StandInOptions, "account" | "intercept"> = {}
 ) =>
   withConnect(
     Layer.mergeAll(functions, serve(gate.consume), extra).pipe(
@@ -46,6 +48,7 @@ export const standIn = (
     {
       caller: { worker: "harness" },
       service: service.service,
+      ...connect,
     }
   );
 
