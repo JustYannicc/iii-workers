@@ -29,16 +29,30 @@ const granted = (required: Scope, actual: Scope, now: number) =>
   named(required.group) &&
   required.group === actual.group;
 
-const entitled = (
+/** Exclusive deadline for disclosing this route from the current reading. */
+export const entitledUntil = (
   { provider, restriction }: Route,
   principal: Principal,
   now: number
-) =>
-  restriction === null ||
-  (restriction !== undefined &&
-    principal.entitlements?.some(
-      (grant) => provider === grant.provider && granted(restriction, grant, now)
-    ));
+): number | undefined => {
+  if (!alive(principal.expiresAt, now) || restriction === undefined) {
+    return;
+  }
+  if (restriction === null) {
+    return principal.expiresAt;
+  }
+  let until: number | undefined;
+  for (const grant of principal.entitlements ?? []) {
+    if (provider === grant.provider && granted(restriction, grant, now)) {
+      until = Math.min(
+        until ?? principal.expiresAt,
+        restriction.expiresAt,
+        grant.expiresAt
+      );
+    }
+  }
+  return until;
+};
 
 export const sameModel = (left: Model, right: Model) =>
   left.provider === right.provider && left.model === right.model;
@@ -66,23 +80,37 @@ export const resolve = (
     : undefined;
 };
 
-export const catalog = (
+export const catalogSnapshot = (
   routes: readonly Route[],
   principal: Principal,
   now: number,
-  exclusions: readonly Model[]
+  exclusions: readonly Model[],
+  includeProvider?: (provider: string) => boolean
 ) => {
+  let validUntil = principal.expiresAt;
+  const providers = new Map<string, boolean>();
   const models: (Model & { enabled: boolean })[] = [];
   for (const route of routes) {
     const { provider, model } = route;
+    const until = entitledUntil(route, principal, now);
     if (
       route.inactive === true ||
       !named(provider) ||
       !named(model) ||
-      !entitled(route, principal, now) ||
-      !resolve(routes, model, provider) ||
-      models.some((entry) => sameModel(route, entry))
+      until === undefined ||
+      !resolve(routes, model, provider)
     ) {
+      continue;
+    }
+    if (includeProvider && !providers.has(provider)) {
+      providers.set(provider, includeProvider(provider));
+    }
+    if (providers.get(provider) === false) {
+      continue;
+    }
+    // Several accounts can contribute to the same catalog entry.
+    validUntil = Math.min(validUntil, until);
+    if (models.some((entry) => sameModel(route, entry))) {
       continue;
     }
     models.push({
@@ -91,8 +119,15 @@ export const catalog = (
       enabled: !exclusions.some((entry) => sameModel(route, entry)),
     });
   }
-  return models;
+  return { models, validUntil };
 };
+
+export const catalog = (
+  routes: readonly Route[],
+  principal: Principal,
+  now: number,
+  exclusions: readonly Model[]
+) => catalogSnapshot(routes, principal, now, exclusions).models;
 
 export const authorized = (
   routes: readonly Route[],
@@ -112,7 +147,7 @@ export const authorized = (
     (route) =>
       route.inactive !== true &&
       sameModel(target, route) &&
-      entitled(route, principal, now)
+      entitledUntil(route, principal, now) !== undefined
   );
   // A restricted spelling does not authorize an otherwise accessible version.
   return requested === target.model ||
