@@ -47,8 +47,13 @@ const inbox = (ws: WebSocket) => {
 interface Settling {
   readonly published: PromiseWithResolvers<undefined>;
   readonly settled: PromiseWithResolvers<undefined>;
-  readonly ending?: string;
-  readonly refusal?: Refusal;
+  // The upstream's ending; null sends none.
+  readonly ending?: string | null;
+  // An event the upstream sends after its ending.
+  readonly after?: string;
+  readonly refusal?: Refusal | undefined;
+  // Dispatch rejects instead of settling.
+  readonly rejects?: boolean;
 }
 const listen = async (expireAfterAuth = false, settling?: Settling) => {
   const key = randomUUID();
@@ -83,11 +88,20 @@ const listen = async (expireAfterAuth = false, settling?: Settling) => {
           }
           if (out.sendEvent) {
             out.sendEvent(JSON.stringify({ type: "response.created" }));
-            out.sendEvent(
-              settling?.ending ?? JSON.stringify({ type: "response.completed" })
-            );
+            if (settling?.ending !== null) {
+              out.sendEvent(
+                settling?.ending ??
+                  JSON.stringify({ type: "response.completed" })
+              );
+            }
+            if (settling?.after !== undefined) {
+              out.sendEvent(settling.after);
+            }
             settling?.published.resolve(undefined);
             await settling?.settled.promise;
+            if (settling?.rejects === true) {
+              throw new Error("unsettled");
+            }
             return settling?.refusal;
           }
           await out.write(Buffer.from("data: ok\n\n"), true);
@@ -358,16 +372,114 @@ test("a turn's ending is not published once its authorization has ended", async 
   });
 });
 
-test("an ending and a refusal together stay within the held-byte limit", async () => {
-  await withheld(
-    {
-      ...turnSettling(),
-      ending: JSON.stringify({
-        type: "response.completed",
-        padding: "x".repeat(bodyLimit - 64),
-      }),
-      refusal: { code: "upstream_failed", status: 502 },
-    },
-    () => {}
+// One ending per turn, whatever settled it, so a client never pins a second
+// ending on the turn it starts next.
+const endingOf = async (settling: Settling) => {
+  const d = await listen(false, settling);
+  try {
+    const ws = new WebSocket(d.ws, { headers: d.headers });
+    const frames = inbox(ws);
+    await once(ws, "open");
+    ws.send(create("alias"));
+    settling.settled.resolve(undefined);
+    assert.equal(await frames.next(), '{"type":"response.created"}');
+    const ending = await frames.next();
+    // The pong follows every frame the door wrote: no second ending is due.
+    ws.ping();
+    await once(ws, "pong");
+    assert.equal(frames.pending(), 0);
+    assert.equal(ws.readyState, ws.OPEN);
+    ws.close();
+    return ending;
+  } finally {
+    d.close();
+  }
+};
+const completed = JSON.stringify({ type: "response.completed" });
+const failed = JSON.stringify({ type: "response.failed" });
+const upstreamFailed: Refusal = { code: "upstream_failed", status: 502 };
+// A refusal of its own, which a malformed turn must not report.
+const capacity: Refusal = { code: "capacity", status: 429 };
+
+test.each([failed, JSON.stringify({ type: "response.incomplete" })])(
+  "an upstream failure ending stands alone even when dispatch also refuses (%s)",
+  async (ending) => {
+    assert.equal(
+      await endingOf({ ...turnSettling(), ending, refusal: upstreamFailed }),
+      ending
+    );
+  }
+);
+
+test("a completed turn whose attempt then fails ends with that failure, not the success", async () => {
+  const ending = await endingOf({
+    ...turnSettling(),
+    ending: completed,
+    refusal: capacity,
+  });
+  assert.match(ending, /"type":"error"/u);
+  assert.match(ending, /"status":429/u);
+  assert.match(ending, /"code":"capacity"/u);
+});
+
+// Nothing follows a turn's ending: anything after it makes the answer
+// malformed, and the turn ends with one error in place of its ending.
+test.each([
+  [
+    completed,
+    JSON.stringify({ type: "response.output_text.delta", delta: "x" }),
+  ],
+  [completed, completed],
+  [completed, failed],
+  [failed, completed],
+  [
+    JSON.stringify({ type: "response.incomplete" }),
+    JSON.stringify({ usage: { input_tokens: 1 } }),
+  ],
+])(
+  "anything after an ending leaves one error and nothing after it (%s, then %s)",
+  async (ending, after) => {
+    const sent = await Promise.all(
+      [upstreamFailed, undefined, capacity].map(
+        async (refusal) =>
+          await endingOf({ ...turnSettling(), ending, after, refusal })
+      )
+    );
+    for (const one of sent) {
+      assert.match(one, /"type":"error"/u);
+      assert.match(one, /upstream_failed/u);
+    }
+  }
+);
+
+test("a dropped success frees its held bytes for the failure that replaces it", async () => {
+  const ending = await endingOf({
+    ...turnSettling(),
+    ending: JSON.stringify({
+      type: "response.completed",
+      padding: "x".repeat(bodyLimit - 64),
+    }),
+    refusal: upstreamFailed,
+  });
+  assert.match(ending, /"type":"error"/u);
+  assert.match(ending, /upstream_failed/u);
+});
+
+test("a turn that ends without any ending, refused or not, still ends with one error", async () => {
+  const sent = await Promise.all(
+    [upstreamFailed, undefined].map(
+      async (refusal) =>
+        await endingOf({ ...turnSettling(), ending: null, refusal })
+    )
   );
+  for (const one of sent) {
+    assert.match(one, /"type":"error"/u);
+    assert.match(one, /upstream_failed/u);
+  }
+});
+
+test("a turn whose dispatch rejects publishes no ending and closes the socket", async () => {
+  await withheld({ ...turnSettling(), rejects: true }, () => {
+    // Nothing else happens: the rejection alone closes the socket.
+  });
 });
