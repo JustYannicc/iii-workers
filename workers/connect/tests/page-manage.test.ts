@@ -4,7 +4,10 @@
 // runs its dry run and its import with the reference, never a token.
 import assert from "node:assert/strict";
 
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -13,6 +16,7 @@ import { test } from "vitest";
 
 import { AccountNotFound } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
+import { GENERIC } from "../ui/src/failure-words.ts";
 import {
   announcement,
   checkImportHere,
@@ -105,7 +109,7 @@ test("an account's actions call connect's own functions with exactly what was as
   assert.deepEqual(registry.get(problems), {});
 });
 
-test("an action connect refuses keeps its sentence for the suite", async () => {
+test("an action connect refuses keeps the page's sentence for it, never the failure's text", async () => {
   const refusal = new AccountNotFound({
     account: "gone",
     available: ["main", "work"],
@@ -124,7 +128,12 @@ test("an action connect refuses keeps its sentence for the suite", async () => {
   const registry = console.registry();
   registry.set(removeHere, { account: "gone", suite: google() });
   await settled(registry, removeHere);
-  assert.deepEqual(registry.get(problems), { google: refusal.message });
+  // AccountNotFound carries no phrase of connect's: the page says its own sentence for it.
+  assert.deepEqual(registry.get(problems), {
+    google:
+      "That account is not connected any more. Reload the page to see the accounts there are.",
+  });
+  assert.equal(JSON.stringify(registry.get(problems)).includes("gone"), false);
 });
 
 test("an import runs its dry run and then the import with the export's reference and the suite's app", async () => {
@@ -200,7 +209,13 @@ test("a refused import is the form's to show, and nothing is said out loud", asy
       AtomRegistry.getResult(registry, importHere, { suspendOnWaiting: true })
     )
   );
-  assert.equal(exit._tag, "Failure");
+  assert.ok(Exit.isFailure(exit));
+  // The form shows the failure's message: the page's words, never the reason connect did not phrase.
+  const shownToForm = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+  assert.equal(
+    shownToForm instanceof Error ? shownToForm.message : undefined,
+    GENERIC
+  );
   assert.equal(registry.get(announcement), null);
   assert.deepEqual(registry.get(problems), {});
 });

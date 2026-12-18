@@ -12,6 +12,7 @@ import { test } from "vitest";
 import { ServiceRejected, UnknownService } from "../src/contracts.ts";
 import type { AccountEvent } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
+import { GENERIC } from "../ui/src/failure-words.ts";
 import type { Opener, SignInTab } from "../ui/src/sign-in-tab.ts";
 import {
   announcement,
@@ -171,7 +172,7 @@ test("the page reads again when an account's default changes anywhere", async ()
   assert.deepEqual(registry.get(shown).data?.accounts, listed);
 });
 
-test("a read that fails says why, and keeps nothing it never had", async () => {
+test("a read that fails says so in the page's words, and keeps nothing it never had", async () => {
   const console = fakeConsole(() => {
     throw Object.assign(new Error("function not found"), {
       code: "function_not_found",
@@ -184,7 +185,8 @@ test("a read that fails says why, and keeps nothing it never had", async () => {
   );
   const { data, error } = registry.get(shown);
   assert.equal(data, null);
-  assert.equal(error, "function not found");
+  // The console's own text could echo what a call carried: the page says the generic sentence.
+  assert.equal(error, GENERIC);
 });
 
 test("a sign-in asks connect for its link and opens it in a tab of its own, waiting for it", async () => {
@@ -236,7 +238,7 @@ test("connect's account event ends the wait and is said out loud", async () => {
   });
 });
 
-test("a sign-in connect refuses with a typed failure shows its sentence and stops waiting", async () => {
+test("a sign-in connect refuses with a typed failure shows the page's sentence for it and stops waiting", async () => {
   const refusal = new UnknownService({ known: ["gmail"], service: "todoist" });
   const console = fakeConsole(
     connect(() => {
@@ -251,7 +253,12 @@ test("a sign-in connect refuses with a typed failure shows its sentence and stop
   registry.mount(waitState);
   const opener = browser();
   await startTodoist(registry, opener);
-  assert.deepEqual(registry.get(problems), { todoist: refusal.message });
+  // UnknownService carries no phrase of connect's: the page's own sentence, never its message.
+  assert.deepEqual(registry.get(problems), {
+    todoist:
+      "That service is not registered any more. Reload the page to see what can be connected.",
+  });
+  assert.equal(JSON.stringify(registry.get(problems)).includes("gmail"), false);
   assert.deepEqual(registry.get(waitState).waiting, []);
   assert.equal(opener.tabs[0]?.closed, true);
   assert.equal(opener.tabs[0]?.at, null);
@@ -278,7 +285,7 @@ test("a sign-in opens its tab before anything is awaited, and a second click on 
   assert.equal(opener.tabs.length, 1);
 });
 
-test("a read again that fails keeps the lists it had and says why", async () => {
+test("a read again that fails keeps the lists it had and says it failed", async () => {
   let fail = false;
   const console = fakeConsole((functionId, payload) => {
     if (fail) {
@@ -298,7 +305,7 @@ test("a read again that fails keeps the lists it had and says why", async () => 
   );
   const { data, error } = registry.get(shown);
   assert.deepEqual(data, sample);
-  assert.equal(error, "the engine did not answer");
+  assert.equal(error, GENERIC);
 });
 
 test("a console that refuses to observe still shows the lists", async () => {
@@ -448,15 +455,17 @@ test("an app saved again from a holder already taken asks for the secret again a
   });
 });
 
-test("an app connect refuses keeps its sentence for the suite", async () => {
+test("an app connect refuses keeps connect's sentence for the suite", async () => {
   const refusal = new ServiceRejected({
     reason:
       "Zendesk's apps belong to one site: give the site this one was registered at",
+    said: { args: { suite: "zendesk" }, id: "services.apps-one-site" },
   });
   const { console } = writes(() => {
     throw typedFailure("connect::clients::set", {
       _tag: "ServiceRejected",
       reason: refusal.reason,
+      said: refusal.said,
     });
   });
   const registry = console.registry();
@@ -464,7 +473,8 @@ test("an app connect refuses keeps its sentence for the suite", async () => {
   await Effect.runPromise(
     AtomRegistry.getResult(registry, saveApp, { suspendOnWaiting: true })
   );
-  assert.deepEqual(registry.get(problems), { zendesk: refusal.message });
+  // connect's phrase, as connect rendered it: the reason alone, without the class's prefix.
+  assert.deepEqual(registry.get(problems), { zendesk: refusal.reason });
 });
 
 test("a key pasted on the page is handed to connect in one step, which names the account", async () => {
@@ -686,5 +696,80 @@ test("an input given again from a holder already taken asks for it again and sen
   assert.deepEqual(referred.asked, []);
   assert.deepEqual(referred.registry.get(problems), {
     notes: "Give the token again.",
+  });
+});
+
+/** A key a refusal echoes back, as an engine's decode failure or a service's error might. */
+const PLANTED = "k-planted-0123456789abcdef";
+
+test("a refusal that echoes a pasted key shows the page's words, and the key is nowhere in the registry", async () => {
+  const refusals: readonly ((functionId: string) => never)[] = [
+    // The console's client rejects with text of its own: a CallFailed.
+    () => {
+      throw new Error(`input.key: expected a reference, got "${PLANTED}"`);
+    },
+    // One of connect's failures that carries no phrase, its fields holding the key.
+    (functionId) => {
+      throw typedFailure(functionId, {
+        _tag: "UnknownService",
+        known: [PLANTED],
+        service: "notes",
+      });
+    },
+    // A tag connect does not have, with a reason that is no phrase of connect's.
+    (functionId) => {
+      throw typedFailure(functionId, {
+        _tag: "SignInFailed",
+        kind: "key",
+        reason: `the service said ${PLANTED} is wrong`,
+      });
+    },
+  ];
+  await Promise.all(
+    refusals.map(async (refuse) => {
+      const { asked, console } = writes(refuse);
+      const registry = console.registry();
+      registry.set(linkKeyHere, {
+        key: pastedOnce(PLANTED),
+        service: "notes",
+        suite: suite("notes"),
+      });
+      await Effect.runPromise(
+        AtomRegistry.getResult(registry, linkKeyHere, {
+          suspendOnWaiting: true,
+        })
+      );
+      assert.equal(asked.length, 1, "the key was sent once");
+      const said = registry.get(problems).notes;
+      assert.ok(said !== undefined);
+      assert.equal(said.includes(PLANTED), false, said);
+      assert.ok(!registryReaches(registry, PLANTED), "an atom holds the key");
+    })
+  );
+});
+
+test("a refusal connect built from its phrase is shown in connect's words", async () => {
+  const { console } = writes((functionId) => {
+    throw typedFailure(functionId, {
+      _tag: "SignInFailed",
+      kind: "key",
+      reason: "Notes refused the key (HTTP 401). Check it was copied whole.",
+      said: {
+        args: { service: "notes" },
+        id: "keys.refused-401",
+      },
+    });
+  });
+  const registry = console.registry();
+  registry.set(linkKeyHere, {
+    key: pastedOnce("k-notes"),
+    service: "notes",
+    suite: suite("notes"),
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, linkKeyHere, { suspendOnWaiting: true })
+  );
+  assert.deepEqual(registry.get(problems), {
+    notes: "Notes refused the key (HTTP 401). Check it was copied whole.",
   });
 });
