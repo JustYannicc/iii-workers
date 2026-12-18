@@ -8,6 +8,7 @@ import { compatibleBudget, completeMeter } from "./budgets.ts";
 import {
   authorized,
   catalog as visible,
+  catalogSnapshot,
   matchesInactive,
   resolve,
   sameModel,
@@ -173,10 +174,14 @@ export const routerWithStore = (
       }
       return {
         revision,
-        models: visible(routes, principal, now, exclusions).filter(
-          (m) =>
-            validProvider(routes, m.provider, now) &&
-            compatibleBudget(state, routes, m.provider, now)
+        ...catalogSnapshot(
+          routes,
+          principal,
+          now,
+          exclusions,
+          (provider) =>
+            validProvider(routes, provider, now) &&
+            compatibleBudget(state, routes, provider, now)
         ),
       };
     });
