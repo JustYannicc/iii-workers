@@ -37,10 +37,19 @@ const stateOf = Effect.fnUntraced(function* stateOf(
   account: string,
   id: string,
   /** Whether the sign-in's name was given: its retry link says so too. */
-  named: boolean
+  named: boolean,
+  /** Whether it renews the account: its retry link stays a renewal. */
+  renew?: boolean
 ) {
   const again = {
-    href: signInUrl(base, service.id, account, undefined, named),
+    href: signInUrl(
+      base,
+      service.id,
+      account,
+      undefined,
+      named,
+      renew === true
+    ),
     label: "Try again",
   };
   const state = yield* (yield* DeviceSignIns).state(id);
@@ -79,8 +88,10 @@ export const startDeviceSignIn = Effect.fnUntraced(function* startDeviceSignIn(
   const log = yield* EvlogLogger;
   // Whether the person gave the name: carried through the code page and every retry link.
   const named = namedIn(query, account);
+  // A renewal stays one through every page of this sign-in.
+  const renew = query.again === "1";
   if (query.device !== undefined) {
-    return yield* stateOf(base, service, account, query.device, named);
+    return yield* stateOf(base, service, account, query.device, named, renew);
   }
   const site = filled(query.site);
   // Only from this page's own form; a link, with or without an address, is shown first.
@@ -97,12 +108,13 @@ export const startDeviceSignIn = Effect.fnUntraced(function* startDeviceSignIn(
       account,
       site,
       filled(query.region),
-      namedIn(query, account)
+      namedIn(query, account),
+      renew
     )
     .pipe(
       Effect.map((id) => {
         const url = new URL(
-          signInUrl(base, service.id, account, undefined, named)
+          signInUrl(base, service.id, account, undefined, named, renew)
         );
         url.searchParams.set("device", id);
         return pages.redirect(url.href);
@@ -111,7 +123,7 @@ export const startDeviceSignIn = Effect.fnUntraced(function* startDeviceSignIn(
         Effect.sync(() => {
           log.set({ connect: { refused: error.kind } });
           return pages.failedPage(base, 502, error.reason, {
-            href: signInUrl(base, service.id, account, site, named),
+            href: signInUrl(base, service.id, account, site, named, renew),
             label: "Try again",
           });
         })

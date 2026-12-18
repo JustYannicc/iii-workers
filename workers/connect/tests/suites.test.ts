@@ -7,6 +7,7 @@ import { stateGet } from "iii-effect/state";
 import { test } from "vitest";
 
 import {
+  deleteAccount,
   findAccount,
   findService,
   onOf,
@@ -16,12 +17,13 @@ import {
 import { sendAs } from "../src/api.ts";
 import { checkAccount, recoverKeys } from "../src/check.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
-import { requestLive } from "../src/functions.ts";
+import { requestLive, signInLive } from "../src/functions.ts";
 import { bindKey } from "../src/key-bindings-store.ts";
 import { destinationsOf } from "../src/key-bindings.ts";
 import { link } from "../src/keys.ts";
 import { suites } from "../src/kit.ts";
 import { operatorClients } from "../src/oauth.ts";
+import { startPageLive } from "../src/routes.ts";
 import {
   listClientsLive,
   registerServiceLive,
@@ -30,7 +32,7 @@ import {
 import { SignIns } from "../src/sign-in.ts";
 import { atSite } from "../src/sites.ts";
 import { tokenName } from "../src/token-store.ts";
-import { connect, inScope, makeWorld, open } from "./harness.ts";
+import { connect, inScope, makeWorld, open, POSTED } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 /** A key connect kept for the service, as the page's key form keeps one, then linked. */
@@ -900,4 +902,224 @@ test("a key's person never reaches a failure: not the one it is for, not the one
       assert.equal(said.includes('"work"'), false, said);
     }
   }
+});
+
+test("signing an account in again renews only what it has on: anything more is refused", async () => {
+  provider.person = ADA;
+  provider.withhold = [];
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* renew() {
+      yield* register(mail, files);
+      // Files only: Mail is the suite's first service, and not on.
+      yield* connect(provider, "main", files);
+      const signIns = yield* SignIns;
+      const again = (
+        service: OAuthService,
+        account: string,
+        turnOn: string[] = []
+      ) =>
+        Effect.exit(
+          signIns.begin(service, account, turnOn, undefined, false, true)
+        );
+      const widens = yield* again(mail, "main");
+      const turnsOn = yield* again(files, "main", ["mail"]);
+      const nobody = yield* again(files, "other");
+      const renewed = yield* again(files, "main");
+      assert.ok(Exit.isSuccess(renewed));
+      provider.consent(renewed.value);
+      return { asked: [...provider.asked], nobody, turnsOn, widens };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { asked, nobody, turnsOn, widens } = exit.value;
+  for (const refused of [widens, turnsOn, nobody]) {
+    const failed = failure(refused);
+    assert.equal(failed._tag, "SignInFailed");
+    assert.ok(failed._tag === "SignInFailed");
+    assert.equal(failed.said?.id, "sign-in.renew-widens");
+  }
+  // The renewal asks for what the account holds, nothing more.
+  assert.deepEqual(asked, ["files.read"]);
+});
+
+test("a link to sign an account in again says so, and the same link without it can still turn a service on", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* links() {
+      yield* register(mail, files);
+      return {
+        again: yield* signInLive.handler({
+          account: "main",
+          again: true,
+          service: files.id,
+        }),
+        turnOn: yield* signInLive.handler({
+          account: "main",
+          service: mail.id,
+        }),
+      };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(new URL(exit.value.again.url).searchParams.get("again"), "1");
+  assert.equal(new URL(exit.value.turnOn.url).searchParams.get("again"), null);
+});
+
+test("a renewal's link keeps saying so through connect's own page, and one that widens is refused with no retry", async () => {
+  provider.person = ADA;
+  provider.withhold = [];
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* throughThePage() {
+      yield* register(mail, files);
+      yield* connect(provider, "main", files);
+      const widening = { account: "main", again: "1", service: mail.id };
+      // A renewal's link is shown before it goes anywhere; its form carries the renewal on.
+      const shown = yield* startPageLive.handler({
+        headers: { "sec-fetch-site": "cross-site" },
+        query_params: { ...widening, service: files.id },
+      });
+      // One that widens is refused as soon as it is opened, and when its form is posted.
+      const opened = yield* startPageLive.handler({
+        headers: { "sec-fetch-site": "cross-site" },
+        query_params: widening,
+      });
+      const refused = yield* startPageLive.handler({
+        ...POSTED,
+        query_params: widening,
+      });
+      const renewed = yield* startPageLive.handler({
+        ...POSTED,
+        query_params: { ...widening, service: files.id },
+      });
+      return { opened, refused, renewed, shown };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { opened, refused, renewed, shown } = exit.value;
+  assert.ok(shown.body.includes('name="again" value="1"'), shown.body);
+  assert.equal(opened.status_code, 400);
+  assert.equal(refused.status_code, 400);
+  assert.ok(refused.body.includes("renews only what"), refused.body);
+  // A retry could only be refused again: none is offered.
+  assert.equal(refused.body.includes("Try again"), false, refused.body);
+  // A renewal of what the account has goes to the consent page for that, and nothing more.
+  assert.equal(renewed.status_code, 302);
+  const consent = new URL(renewed.headers.location ?? "");
+  assert.equal(consent.searchParams.get("scope"), "files.read");
+});
+
+test("a renewal link of a site's own sign-in for no account is refused before anything is made", async () => {
+  const network: Service = {
+    api: { base_url: "https://network.example.com" },
+    auth: { site: "network", type: "web_session" },
+    id: "network",
+    name: "Network",
+  };
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* webRenewal() {
+      yield* services.set(network.id, network);
+      const page = yield* startPageLive.handler({
+        ...POSTED,
+        query_params: { account: "ghost", again: "1", service: network.id },
+      });
+      const made = yield* Effect.exit(findAccount("network", "ghost"));
+      return { made, page };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.page.status_code, 400);
+  assert.ok(Exit.isFailure(exit.value.made), "no account was made");
+});
+
+test("a renewal whose account was removed while its consent page was open makes none again", async () => {
+  provider.person = ADA;
+  provider.withhold = [];
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* removedMeanwhile() {
+      yield* register(mail, files);
+      const { record } = yield* connect(provider, "main", files);
+      const signIns = yield* SignIns;
+      const url = yield* signIns.begin(
+        files,
+        "main",
+        [],
+        undefined,
+        false,
+        true
+      );
+      yield* deleteAccount(record);
+      const finished = yield* Effect.exit(
+        signIns.finish(provider.consent(url))
+      );
+      const after = yield* Effect.exit(findAccount("office", "main"));
+      return { after, finished };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const failed = failure(exit.value.finished);
+  assert.ok(failed._tag === "SignInFailed");
+  assert.equal(failed.said?.id, "sign-in.renew-widens");
+  assert.ok(Exit.isFailure(exit.value.after), "the account is not made again");
+});
+
+test("a renewal link that names no account is refused, not taken for a new one", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* noName() {
+      yield* register(mail, files);
+      return yield* startPageLive.handler({
+        headers: { "sec-fetch-site": "cross-site" },
+        query_params: { again: "1", service: files.id },
+      });
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.status_code, 400);
+  assert.ok(exit.value.body.includes("renews only what"), exit.value.body);
+});
+
+test("a renewal whose account was made again with less while its consent page was open widens nothing", async () => {
+  provider.person = ADA;
+  provider.withhold = [];
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* madeAgain() {
+      yield* register(mail, files);
+      // Mail and Files on; Files is renewed, which asks for both.
+      const { record } = yield* connect(provider, "main", mail, ["files"]);
+      const signIns = yield* SignIns;
+      const url = yield* signIns.begin(
+        files,
+        "main",
+        [],
+        undefined,
+        false,
+        true
+      );
+      // Removed, and connected again with Files alone, while that page was open.
+      yield* deleteAccount(record);
+      yield* connect(provider, "main", files);
+      const finished = yield* Effect.exit(
+        signIns.finish(provider.consent(url))
+      );
+      const after = yield* findAccount("office", "main");
+      return { after, finished };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const failed = failure(exit.value.finished);
+  assert.ok(failed._tag === "SignInFailed");
+  assert.equal(failed.said?.id, "sign-in.renew-widens");
+  assert.deepEqual(Object.keys(onOf(exit.value.after)), ["files"]);
 });

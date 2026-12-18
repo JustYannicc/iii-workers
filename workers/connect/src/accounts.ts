@@ -296,7 +296,9 @@ export const signInUrl = (
   service: string,
   account?: string,
   site?: string,
-  named = false
+  named = false,
+  /** A renewal of the account: what it has on, nothing more (SignIns.start's `renew`). */
+  again = false
 ) => {
   if (account === undefined) {
     return `${base}/connect#${service}`;
@@ -309,6 +311,9 @@ export const signInUrl = (
   }
   if (named) {
     url.searchParams.set("named", "1");
+  }
+  if (again) {
+    url.searchParams.set("again", "1");
   }
   return url.href;
 };
@@ -324,6 +329,21 @@ export const namedIn = (
 ) =>
   query.named === "1" ||
   (query.suggested !== undefined && query.suggested !== account);
+
+/**
+ * Whether signing `existing` in again for these services would ask for more than it has: it does
+ * not exist, or one of them is not on for it. A renewal never does (SignIns.start, the start page).
+ */
+export const renewalWidens = (
+  existing: AccountRecord | undefined,
+  ids: readonly string[]
+): boolean => {
+  if (existing === undefined) {
+    return true;
+  }
+  const on = onOf(existing);
+  return ids.some((id) => !Object.hasOwn(on, id));
+};
 
 /** The link that signs an account in again, through a service it has on. */
 export const linkOf = (base: string, record: AccountRecord): string =>

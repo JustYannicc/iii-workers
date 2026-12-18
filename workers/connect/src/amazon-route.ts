@@ -33,10 +33,19 @@ const stateOf = Effect.fnUntraced(function* stateOf(
   account: string,
   id: string,
   /** Whether the sign-in's name was given: its retry link says so too. */
-  named: boolean
+  named: boolean,
+  /** Whether it renews the account: its retry link stays a renewal. */
+  renew?: boolean
 ) {
   const again = {
-    href: signInUrl(base, service.id, account, undefined, named),
+    href: signInUrl(
+      base,
+      service.id,
+      account,
+      undefined,
+      named,
+      renew === true
+    ),
     label: "Sign in again",
   };
   const state = yield* (yield* AmazonSignIns).state(id);
@@ -72,8 +81,10 @@ export const startAmazonSignIn = Effect.fnUntraced(function* startAmazonSignIn(
   const log = yield* EvlogLogger;
   // Whether the person gave the name: carried through the code page and every retry link.
   const named = namedIn(query, account);
+  // A renewal stays one through every page of this sign-in.
+  const renew = query.again === "1";
   if (query.amazon !== undefined) {
-    return yield* stateOf(base, service, account, query.amazon, named);
+    return yield* stateOf(base, service, account, query.amazon, named, renew);
   }
   // A device is asked for only from connect's own page: a link from anywhere else is shown first,
   // so a page elsewhere cannot start sign-ins that ask Amazon for codes.
@@ -81,22 +92,24 @@ export const startAmazonSignIn = Effect.fnUntraced(function* startAmazonSignIn(
     const where = new URL(codeLink(amazonDomain(service))).origin;
     return pages.confirmPage(base, service.name, where, query);
   }
-  return yield* (yield* AmazonSignIns).begin(service, account, named).pipe(
-    Effect.map((id) => {
-      const url = new URL(
-        signInUrl(base, service.id, account, undefined, named)
-      );
-      url.searchParams.set("amazon", id);
-      return pages.redirect(url.href);
-    }),
-    Effect.catch((error) =>
-      Effect.sync(() => {
-        log.set({ connect: { refused: error.kind } });
-        return pages.failedPage(base, 502, error.reason, {
-          href: signInUrl(base, service.id, account, undefined, named),
-          label: "Try again",
-        });
-      })
-    )
-  );
+  return yield* (yield* AmazonSignIns)
+    .begin(service, account, named, renew)
+    .pipe(
+      Effect.map((id) => {
+        const url = new URL(
+          signInUrl(base, service.id, account, undefined, named, renew)
+        );
+        url.searchParams.set("amazon", id);
+        return pages.redirect(url.href);
+      }),
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          log.set({ connect: { refused: error.kind } });
+          return pages.failedPage(base, 502, error.reason, {
+            href: signInUrl(base, service.id, account, undefined, named, renew),
+            label: "Try again",
+          });
+        })
+      )
+    );
 });

@@ -15,6 +15,7 @@ import {
   saveAccount,
   setDefault,
   publicUrl,
+  renewalWidens,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { isRegion } from "./addresses.ts";
@@ -28,7 +29,7 @@ import type { OAuthRejected } from "./oauth-rejected.ts";
 import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import type { Tokens } from "./oauth.ts";
 import type { Saying } from "./said-spec.ts";
-import { nameOf, say } from "./said.ts";
+import { nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
@@ -54,6 +55,8 @@ export type DeviceState =
 
 interface Attempt {
   readonly expiresAt: number;
+  /** A renewal: it saves only while the account is still there with this service on (save). */
+  readonly renew: boolean;
   state: DeviceState;
 }
 
@@ -70,7 +73,9 @@ export interface DeviceSignInsCalls {
     site: string | undefined,
     region: string | undefined,
     /** Whether the name was given rather than made by connect (`named` on a new account). */
-    named?: boolean
+    named?: boolean,
+    /** A renewal of the account: it makes none and turns on nothing (save). */
+    renew?: boolean
   ) => Effect.Effect<string, SignInFailed, AccountsEnv | CurrentSettings>;
   /** Where a sign-in is, or none when it is unknown or long finished. */
   readonly state: (id: string) => Effect.Effect<DeviceState | undefined>;
@@ -115,11 +120,20 @@ export const deviceSignInsLive: Layer.Layer<
       site: string,
       region: string,
       device: Device,
-      tokens: Tokens
+      tokens: Tokens,
+      renew: boolean
     ) {
       const startUrl = `https://${site}/start`;
       const others = yield* accountsOf(service.id);
       const existing = others.find((record) => record.account === account);
+      // A renewal keeps to what the account has on, and needs the account: it may have been
+      // removed while the code waited.
+      if (renew && renewalWidens(existing, [service.id])) {
+        return yield* refused(
+          "not_set_up",
+          say("sign-in.renew-widens", { suite: suiteNameOf(service) })
+        );
+      }
       if (existing !== undefined && existing.site !== site) {
         return yield* refused(
           "site",
@@ -212,7 +226,8 @@ export const deviceSignInsLive: Layer.Layer<
           site,
           region,
           device,
-          tokens
+          tokens,
+          attempt.renew
         );
       }).pipe(
         Effect.timeout(`${device.expiresInSeconds} seconds`),
@@ -238,7 +253,8 @@ export const deviceSignInsLive: Layer.Layer<
         account,
         site,
         region,
-        named = false
+        named = false,
+        renew = false
       ) {
         if (!isCenter(given)) {
           return yield* refused(
@@ -291,6 +307,7 @@ export const deviceSignInsLive: Layer.Layer<
           // Kept a while past AWS's limit, so a finished one can still be shown.
           expiresAt:
             at + Math.max(minutes * 60, device.expiresInSeconds) * 1000,
+          renew,
           state: {
             _tag: "Waiting",
             code: device.userCode,

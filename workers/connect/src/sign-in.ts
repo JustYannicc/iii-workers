@@ -13,6 +13,7 @@ import {
   namedBy,
   now,
   onOf,
+  renewalWidens,
   personConflict,
   originOf,
   publicUrl,
@@ -63,7 +64,21 @@ interface Attempt {
   readonly expiresAt: number;
   /** The account's site, for a service whose address is each account's own. */
   readonly site: string | undefined;
+  /** A renewal: it finishes only while the account is still there (finish). */
+  readonly renew: boolean;
 }
+
+/**
+ * Whether a renewal finds its account gone, or any service it would save off, as the account is
+ * read just before the sign-in is saved: it was removed, or made again with less, while the
+ * consent page was open. Every service the sign-in saves must still be on.
+ */
+const renewalGone = (attempt: Attempt, existing: AccountRecord | undefined) =>
+  attempt.renew &&
+  renewalWidens(
+    existing,
+    attempt.services.map((member) => member.id)
+  );
 
 export interface Finished {
   readonly service: Service;
@@ -107,7 +122,9 @@ export interface SignInsShape {
     /** For a service whose address is each account's own: a new account's site. */
     site?: string,
     /** Whether the name was given rather than made by connect (`named` on a new account). */
-    named?: boolean
+    named?: boolean,
+    /** A renewal: the account and only what it has on, refused for anything else (start). */
+    renew?: boolean
   ) => Effect.Effect<string, SignInFailed, AccountsEnv | CurrentSettings>;
   /**
    * `begin`, answering also the sign-in's `state` and when it runs out (epoch ms), for a sign-in
@@ -123,7 +140,13 @@ export interface SignInsShape {
      * The address the service sends the person back to, checked by the caller once and used for
      * everything else it does with the sign-in. Left out, connect's public address now.
      */
-    base?: string
+    base?: string,
+    /**
+     * A renewal ("sign in again"): the account exists and `service`, and anything in `turnOn`,
+     * is already on for it. Anything else is refused, so a renewal never asks for more than the
+     * account holds, whatever its caller sent.
+     */
+    renew?: boolean
   ) => Effect.Effect<Started, SignInFailed, AccountsEnv | CurrentSettings>;
   /** Forget a sign-in that was started and will not be finished: its consent page never opened. */
   readonly forget: (state: string) => Effect.Effect<void>;
@@ -190,7 +213,8 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
         turnOn?: readonly string[],
         site?: string,
         givenNamed?: boolean,
-        base?: string
+        base?: string,
+        renew?: boolean
       ) {
         const named = givenNamed === true;
         if (!isOAuth(given)) {
@@ -217,6 +241,19 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
           placeOf(yield* publicUrl)
         );
         const service = atSite(given, chosen);
+        // Signing in again renews what the account has, and asks for nothing it does not have.
+        if (renew === true) {
+          const widens = renewalWidens(existing, [
+            service.id,
+            ...(turnOn ?? []),
+          ]);
+          if (widens) {
+            return yield* signInFailed(
+              "not_set_up",
+              say("sign-in.renew-widens", { suite: suiteNameOf(service) })
+            );
+          }
+        }
         const wanted = new Set([
           service.id,
           ...(turnOn ?? []),
@@ -280,6 +317,7 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
           scopes,
           service,
           services: asked,
+          renew: renew === true,
           site: chosen,
           verifier,
         });
@@ -288,8 +326,8 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
       });
 
       return SignIns.of({
-        begin: (given, account, turnOn, site, named) =>
-          start(given, account, turnOn, site, named).pipe(
+        begin: (given, account, turnOn, site, named, renew) =>
+          start(given, account, turnOn, site, named, undefined, renew).pipe(
             Effect.map((started) => started.url)
           ),
         forget: (state) =>
@@ -374,6 +412,13 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
           const suite = suiteOf(service);
           const others = yield* accountsOf(suite);
           const existing = others.find((record) => record.account === account);
+          // A renewal of an account removed while its consent page was open makes none again.
+          if (renewalGone(attempt, existing)) {
+            return yield* signInFailed(
+              "expired",
+              say("sign-in.renew-widens", { suite: suiteNameOf(service) })
+            );
+          }
           // A browser still signed in to the first account would connect it a second time
           // under the new name. Two names for one person also share one fate at the service.
           // Another sign-in for this name may have finished at another site meanwhile.

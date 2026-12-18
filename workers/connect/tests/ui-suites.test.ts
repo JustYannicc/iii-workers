@@ -49,10 +49,91 @@ test("a suite's accounts: the default first, with their state and why one needs 
   assert.deepEqual(google.accounts[0]?.on, ["Gmail", "Google Drive"]);
 });
 
-test("reconnecting an account is a sign-in of that account, which connect makes the link for", () => {
+test("reconnecting an account is a renewal of that account, which connect makes the link for", () => {
   assert.deepEqual(suite("todoist").accounts[0]?.again, {
-    input: { account: "main", service: "todoist" },
+    input: { account: "main", again: true, service: "todoist" },
     kind: "sign-in",
+  });
+});
+
+/** A Google suite of four services, one of them another worker's, with these accounts. */
+const googleSuite = (
+  accounts: readonly { account: string; services: string[] }[]
+) => {
+  const entry = (id: string, name: string): ServiceEntry => ({
+    accounts: accounts.flatMap((each) =>
+      each.services.includes(id) ? [each.account] : []
+    ),
+    id,
+    name,
+    sign_in_url: `https://engine.example.com:3111/connect#${id}`,
+    suite: "google",
+    suite_name: "Google",
+    takes: "sign_in",
+  });
+  const services = [
+    entry("gmail", "Gmail"),
+    entry("google-calendar", "Google Calendar"),
+    entry("google-drive", "Google Drive"),
+    // Registered by another worker, in the same suite.
+    entry("youtube", "YouTube"),
+  ];
+  const rows: Account[] = accounts.map((each) => ({
+    account: each.account,
+    connected_at: "2026-03-01T09:00:00Z",
+    default: false,
+    identity: { id: each.account, name: `${each.account}@example.com` },
+    labels: [],
+    scopes: [],
+    service: "google",
+    services: each.services,
+    sign_in_url: `https://engine.example.com:3111/connect/start?service=google&account=${each.account}`,
+    status: "connected",
+  }));
+  const [row] = suitesOf(services, rows);
+  assert.ok(row);
+  return row;
+};
+
+test("Reconnect renews a service the account has on, never the suite's first one it does not", () => {
+  const row = googleSuite([
+    { account: "drive", services: ["google-drive"] },
+    { account: "both", services: ["google-calendar", "google-drive"] },
+    { account: "tube", services: ["youtube"] },
+  ]);
+  const again = (account: string) =>
+    row.accounts.find((each) => each.account === account)?.again;
+  assert.deepEqual(again("drive"), {
+    input: { account: "drive", again: true, service: "google-drive" },
+    kind: "sign-in",
+  });
+  const both = again("both");
+  assert.ok(both?.kind === "sign-in");
+  assert.equal(both.input.again, true);
+  assert.ok(["google-calendar", "google-drive"].includes(both.input.service));
+  // Another worker's service of the suite, and only it on: that one, not Gmail.
+  assert.deepEqual(again("tube"), {
+    input: { account: "tube", again: true, service: "youtube" },
+    kind: "sign-in",
+  });
+});
+
+test("Turn on Gmail still asks for Gmail, as no renewal", () => {
+  const row = googleSuite([{ account: "drive", services: ["google-drive"] }]);
+  const [account] = row.accounts;
+  const gmail = account?.turnOn.find((each) => each.service === "gmail");
+  assert.deepEqual(gmail?.action, {
+    input: { account: "drive", service: "gmail" },
+    kind: "sign-in",
+  });
+});
+
+test("an account with nothing of the suite on reconnects through its own link, as before", () => {
+  const row = googleSuite([{ account: "none", services: [] }]);
+  assert.deepEqual(row.accounts[0]?.again, {
+    account: "none",
+    kind: "page",
+    url: "https://engine.example.com:3111/connect/start?service=google&account=none",
   });
 });
 
@@ -175,7 +256,7 @@ test("an Amazon device sign-in starts from one button, Sign in with Amazon, with
   assert.equal(audible?.keyHere, undefined);
   assert.equal(audible?.accounts[0]?.needsPerson, true);
   assert.deepEqual(audible?.accounts[0]?.again, {
-    input: { account: "us", service: "audible-app" },
+    input: { account: "us", again: true, service: "audible-app" },
     kind: "sign-in",
   });
 });

@@ -143,10 +143,13 @@ export const signInHereOf = (
   if (!ready || action.kind !== "sign-in") {
     return undefined;
   }
-  const { account, service, site } = action.input;
+  const { account, again, service, site } = action.input;
   const input: Mutable<SignInHereInput> = { service };
   if (account !== undefined) {
     input.account = account;
+  }
+  if (again === true) {
+    input.again = true;
   }
   if (site !== undefined) {
     input.site = site;

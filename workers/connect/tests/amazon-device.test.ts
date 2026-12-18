@@ -11,7 +11,12 @@ import { EvlogLogger, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { accountDeviceLive } from "../src/account-device.ts";
-import { storedAccount, updateAccount } from "../src/accounts.ts";
+import {
+  deleteAccount,
+  storedAccount,
+  updateAccount,
+} from "../src/accounts.ts";
+import { AmazonSignIns } from "../src/amazon-sign-in.ts";
 import type { Service } from "../src/contracts.ts";
 import {
   checkAccountLive,
@@ -47,6 +52,7 @@ import {
   OWNER,
   read,
   SERVICE,
+  settled,
   setUp,
   signIn,
 } from "./amazon-world.ts";
@@ -652,4 +658,75 @@ test("connect::accounts::device answers the service's own worker the device fact
   assert.equal(record.value.client_id, undefined);
   assert.equal(failure(other)._tag, "NotOwner");
   assert.equal(failure(unnamed)._tag, "NotOwner");
+});
+
+test("a renewal link of a device sign-in for an account that does not have it is refused before Amazon is asked", async () => {
+  const { run, service, stand } = await setUp();
+  stand.pending = 1;
+  const exit = await run(
+    Effect.gen(function* renewal() {
+      yield* registerServiceLive.handler(service).pipe(as(OWNER));
+      return yield* startPageLive.handler({
+        ...POSTED,
+        query_params: { account: "nobody", again: "1", service: SERVICE },
+      });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.status_code, 400);
+  assert.ok(exit.value.body.includes("renews only what"), exit.value.body);
+  // Amazon was asked for no code.
+  assert.equal(stand.codePairs.length, 0);
+});
+
+test("a renewal whose account was removed while its code waited makes no account again", async () => {
+  const { run, service, stand } = await setUp();
+  stand.pending = 1;
+  const exit = await run(
+    Effect.gen(function* removedMeanwhile() {
+      yield* signIn(service);
+      const record = yield* storedAccount({ account: "us", service: SERVICE });
+      assert.ok(Option.isSome(record));
+      // Signed in again; the account is removed before Amazon answers.
+      stand.pending = 1;
+      const signIns = yield* AmazonSignIns;
+      const id = yield* signIns.begin(service, "us", false, true);
+      yield* deleteAccount(record.value);
+      const last = yield* settled(id);
+      const after = yield* storedAccount({ account: "us", service: SERVICE });
+      return { after, last };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(
+    exit.value.last?._tag,
+    "Failed",
+    JSON.stringify(exit.value.last)
+  );
+  assert.ok(Option.isNone(exit.value.after), "the account is not made again");
+});
+
+test("a renewal and a sign-in that may make the account never share a waiting code", async () => {
+  const { run, service, stand } = await setUp();
+  stand.pending = 1;
+  const exit = await run(
+    Effect.gen(function* separate() {
+      yield* signIn(service);
+      // Both wait at Amazon for the person.
+      stand.pending = 100;
+      const signIns = yield* AmazonSignIns;
+      const plain = yield* signIns.begin(service, "us");
+      const plainAgain = yield* signIns.begin(service, "us");
+      const renewal = yield* signIns.begin(service, "us", false, true);
+      return { plain, plainAgain, renewal };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { plain, plainAgain, renewal } = exit.value;
+  assert.equal(
+    plainAgain,
+    plain,
+    "starting again shows the code already waiting"
+  );
+  assert.notEqual(renewal, plain);
 });

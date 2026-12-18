@@ -31,10 +31,19 @@ const stateOf = Effect.fnUntraced(function* stateOf(
   account: string,
   id: string,
   /** Whether the sign-in's name was given: its retry link says so too. */
-  named: boolean
+  named: boolean,
+  /** Whether it renews the account: its retry link stays a renewal. */
+  renew?: boolean
 ) {
   const again = {
-    href: signInUrl(base, service.id, account, undefined, named),
+    href: signInUrl(
+      base,
+      service.id,
+      account,
+      undefined,
+      named,
+      renew === true
+    ),
     label: "Try again",
   };
   const state = yield* (yield* PinSignIns).state(id);
@@ -73,8 +82,10 @@ export const startPinSignIn = Effect.fnUntraced(function* startPinSignIn(
   const log = yield* EvlogLogger;
   // Whether the person gave the name: carried through the code page and every retry link.
   const named = namedIn(query, account);
+  // A renewal stays one through every page of this sign-in.
+  const renew = query.again === "1";
   if (query.pin !== undefined) {
-    return yield* stateOf(base, service, account, query.pin, named);
+    return yield* stateOf(base, service, account, query.pin, named, renew);
   }
   // A code is asked for only from connect's own page's form, posted from its own address: a link
   // from anywhere is shown first, so a page elsewhere cannot start sign-ins that poll the service.
@@ -83,10 +94,10 @@ export const startPinSignIn = Effect.fnUntraced(function* startPinSignIn(
       .origin;
     return pages.confirmPage(base, service.name, where, query);
   }
-  return yield* (yield* PinSignIns).begin(service, account, named).pipe(
+  return yield* (yield* PinSignIns).begin(service, account, named, renew).pipe(
     Effect.map((id) => {
       const url = new URL(
-        signInUrl(base, service.id, account, undefined, named)
+        signInUrl(base, service.id, account, undefined, named, renew)
       );
       url.searchParams.set("pin", id);
       return pages.redirect(url.href);
@@ -95,7 +106,7 @@ export const startPinSignIn = Effect.fnUntraced(function* startPinSignIn(
       Effect.sync(() => {
         log.set({ connect: { refused: error.kind } });
         return pages.failedPage(base, 502, error.reason, {
-          href: signInUrl(base, service.id, account, undefined, named),
+          href: signInUrl(base, service.id, account, undefined, named, renew),
           label: "Try again",
         });
       })

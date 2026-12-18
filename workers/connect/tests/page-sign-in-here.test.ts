@@ -15,7 +15,12 @@ import type { NotHere } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
 import { notHereWords, signInExpired } from "../ui/src/failure-words.ts";
 import { openSignInHere, signInHereOf } from "../ui/src/sign-in-tab.ts";
-import type { Opener, Panels, SignInTab } from "../ui/src/sign-in-tab.ts";
+import type {
+  HereAnswer,
+  Opener,
+  Panels,
+  SignInTab,
+} from "../ui/src/sign-in-tab.ts";
 import {
   canSignInHere,
   hereFallback,
@@ -269,6 +274,18 @@ test("signInHereOf and openSignInHere: only a sign-in click that can open there,
     signInHereOf({ kind: "page", url: `${BASE}/connect` }, true, false),
     undefined
   );
+  // A renewal stays one in iii's browser.
+  assert.deepEqual(
+    signInHereOf(
+      {
+        input: { account: "work", again: true, service: "todoist" },
+        kind: "sign-in",
+      },
+      true,
+      false
+    ),
+    { account: "work", again: true, service: "todoist" }
+  );
   assert.deepEqual(signInHereOf(action, true, true), {
     account: "work",
     private: true,
@@ -497,18 +514,19 @@ test("the row notes only what the person can act on: a refused exception, no htt
   );
 });
 
-test("connect's word that a sign-in here ended ends the wait, says how in the page's words, and offers a new tab", async () => {
+test("connect's word that a sign-in here ended ends that attempt's wait, says how in the page's words, and offers a new tab", async () => {
   const console = fakeConsole(connect());
   const registry = await ready(console);
   await click(registry, {
     inBrowser: { private: false },
     panels: panelsSeen(),
   });
-  // Another account's ending is not this wait's.
+  // An earlier attempt's ending (another tab) is not this wait's.
   await console.fire("connect::accounts::on-sign-in-ended", {
-    account: "home",
+    account: "work",
     outcome: "declined",
     service: "todoist",
+    tab: "tab-earlier",
   });
   assert.equal(registry.get(waitState).waiting.length, 1);
   assert.deepEqual(registry.get(hereFallback), {});
@@ -516,6 +534,7 @@ test("connect's word that a sign-in here ended ends the wait, says how in the pa
     account: "work",
     outcome: "declined",
     service: "todoist",
+    tab: "tab-7",
   });
   assert.deepEqual(registry.get(waitState).waiting, []);
   assert.equal(
@@ -523,4 +542,76 @@ test("connect's word that a sign-in here ended ends the wait, says how in the pa
     "The Todoist sign-in was declined. Nothing was changed."
   );
   assert.deepEqual(registry.get(hereFallback), { todoist: true });
+});
+
+test("an ending that comes before the page knows its tab ends that attempt once it does", async () => {
+  const console = fakeConsole(connect());
+  const registry = await ready(console);
+  // Declined faster than sign-in-here's answer reached the page.
+  await console.fire("connect::accounts::on-sign-in-ended", {
+    account: "work",
+    outcome: "failed",
+    service: "todoist",
+    tab: "tab-7",
+  });
+  await click(registry, {
+    inBrowser: { private: false },
+    panels: panelsSeen(),
+  });
+  assert.deepEqual(registry.get(waitState).waiting, []);
+  assert.equal(
+    registry.get(problems).todoist,
+    "The Todoist sign-in did not finish. Nothing was changed."
+  );
+  assert.deepEqual(registry.get(hereFallback), { todoist: true });
+});
+
+test("after the person stops waiting, its attempt's ending leaves the row alone", async () => {
+  const console = fakeConsole(connect());
+  const registry = await ready(console);
+  await click(registry, {
+    inBrowser: { private: false },
+    panels: panelsSeen(),
+  });
+  registry.set(waitState, { suite: "todoist", type: "stop" });
+  await console.fire("connect::accounts::on-sign-in-ended", {
+    account: "work",
+    outcome: "declined",
+    service: "todoist",
+    tab: "tab-7",
+  });
+  assert.deepEqual(registry.get(problems), {});
+  assert.deepEqual(registry.get(hereFallback), {});
+});
+
+test("an ending that comes while the tab opens, after the person stopped waiting, leaves the row alone", async () => {
+  const held = Promise.withResolvers<HereAnswer>();
+  const console = fakeConsole(
+    connect({
+      "connect::accounts::sign-in-here": async () => await held.promise,
+    })
+  );
+  const registry = await ready(console);
+  const clicked = click(registry, {
+    inBrowser: { private: false },
+    panels: panelsSeen(),
+  });
+  // While connect opens the tab: the person stops waiting, and the decline comes first.
+  registry.set(waitState, { suite: "todoist", type: "stop" });
+  await console.fire("connect::accounts::on-sign-in-ended", {
+    account: "work",
+    outcome: "declined",
+    service: "todoist",
+    tab: "tab-7",
+  });
+  held.resolve({
+    account: "work",
+    expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+    outcome: "opened",
+    tab: "tab-7",
+  });
+  await clicked;
+  assert.deepEqual(registry.get(problems), {});
+  assert.deepEqual(registry.get(hereFallback), {});
+  assert.deepEqual(registry.get(waitState).waiting, []);
 });

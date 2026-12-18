@@ -8,6 +8,7 @@ import {
   confirmationOf,
   findService,
   movedAmong,
+  renewalWidens,
   namedIn,
   onOf,
   publicAccount,
@@ -55,7 +56,7 @@ import { notThroughHttp } from "./page-caller.ts";
 import * as pages from "./pages.ts";
 import { startPinSignIn } from "./pin-route.ts";
 import { mayRedirect, originOf, servedBy } from "./redirects.ts";
-import { say } from "./said.ts";
+import { say, suiteNameOf } from "./said.ts";
 import { liveServices } from "./service-owners.ts";
 import { settings } from "./settings.ts";
 import { fromItsTab, SignInTabs } from "./sign-in-here.ts";
@@ -290,6 +291,54 @@ const webSignInPage = (
       );
 
 /**
+ * The start page without a name: the page asks for one, except for a renewal, which names the
+ * account it renews and is refused rather than starting a new one.
+ */
+const withoutAccount = (
+  base: string,
+  service: Service,
+  query: Readonly<Record<string, string>>
+) =>
+  query.again === "1"
+    ? pages.failedPage(
+        base,
+        400,
+        say("sign-in.renew-widens", { suite: suiteNameOf(service) }).text
+      )
+    : pages.redirect(signInUrl(base, service.id));
+
+/**
+ * Why a renewal link may not go on: it would ask for more than the account has on (a service or a
+ * ticked one not on), or there is no account to renew. None when it renews only what it has, or
+ * is no renewal.
+ */
+const renewalRefused = Effect.fnUntraced(function* renewalRefused(
+  renew: boolean,
+  base: string,
+  service: Service,
+  account: string,
+  query: Readonly<Record<string, string>>,
+  fromThisPage: boolean
+) {
+  if (!renew) {
+    return Option.none<pages.PageResponse>();
+  }
+  const had = (yield* accountsOf(suiteOf(service))).find(
+    (record) => record.account === account
+  );
+  const asking = [service.id, ...(fromThisPage ? ticked(query) : [])];
+  return renewalWidens(had, asking)
+    ? Option.some(
+        pages.failedPage(
+          base,
+          400,
+          say("sign-in.renew-widens", { suite: suiteNameOf(service) }).text
+        )
+      )
+    : Option.none<pages.PageResponse>();
+});
+
+/**
  * Starts mcp-client's sign-in to an MCP server and sends the browser there: only when mcp-client
  * itself answers, and only to the server's own origin or one its description declares.
  */
@@ -398,7 +447,7 @@ export const startPageLive = implement(startPage, (request) =>
     }
     // Without a name there is nothing to sign in: the page asks for one.
     if (query.account === undefined) {
-      return pages.redirect(signInUrl(base, service.id));
+      return withoutAccount(base, service, query);
     }
     const account = pages.tidyName(query.account);
     log.set({ connect: { account, service: service.id } });
@@ -408,6 +457,21 @@ export const startPageLive = implement(startPage, (request) =>
         400,
         "That name cannot be used. Pick a short one made of letters and digits, such as work."
       );
+    }
+    // A link that signs an account in again renews only what it has on, whatever kind of sign-in
+    // it is: a renewal that would ask for more, or of no account, is refused here, with no retry.
+    const renew = query.again === "1";
+    const widens = yield* renewalRefused(
+      renew,
+      base,
+      service,
+      account,
+      query,
+      fromThisPage
+    );
+    if (Option.isSome(widens)) {
+      log.set({ connect: { refused: "renew_widens" } });
+      return widens.value;
     }
     // A site used through its own pages is signed in by web-sessions, in iii's Browser app.
     if (service.auth.type === "web_session") {
@@ -459,16 +523,18 @@ export const startPageLive = implement(startPage, (request) =>
       return pages.confirmPage(base, suiteName(service), address, query);
     }
     const named = namedIn(query, account);
+    // A renewal renews only what it has on (checked above, and again in SignIns.start).
     return yield* (yield* SignIns)
-      .begin(service, account, turnOn, site, named)
+      .begin(service, account, turnOn, site, named, renew)
       .pipe(
         Effect.map(pages.redirect),
         Effect.catch((error) =>
           Effect.sync(() => {
             log.set({ connect: { refused: error.kind } });
-            // The retry is the same sign-in: a name the person gave stays theirs.
+            // The retry is the same sign-in: a name the person gave stays theirs, and a renewal
+            // stays one, so trying again never asks for more than the account has.
             return pages.failedPage(base, 502, error.reason, {
-              href: signInUrl(base, service.id, account, site, named),
+              href: signInUrl(base, service.id, account, site, named, renew),
               label: "Try again",
             });
           })
@@ -519,9 +585,11 @@ export const callbackPageLive = implement(
         // The reason is written for the person and may name them; the log gets the kind only.
         log.set({ connect: { refused: finished.failure.kind } });
         // The page waiting for a sign-in in iii's browser hears that it ended, and how, in a word.
-        if (Option.isSome(ended)) {
+        // Said with the tab it was in, so the page ends that attempt's wait and no other.
+        if (Option.isSome(ended) && ended.value.tab !== undefined) {
           yield* raise(signInEnded, {
             account: ended.value.account,
+            tab: ended.value.tab,
             outcome:
               finished.failure.kind === "declined" ? "declined" : "failed",
             service: ended.value.suite,

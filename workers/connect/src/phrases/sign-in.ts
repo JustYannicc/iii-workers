@@ -14,6 +14,8 @@ export const signInPhrases = {
     "Nobody can sign in to {{suite}} here yet. Whoever runs this engine has to set up its OAuth app once; the README of connect says how.",
   "sign-in.not-reached":
     "{{suite}} could not be reached to start the sign-in. Try again in a moment.",
+  "sign-in.renew-widens":
+    "Signing in again renews only what this {{suite}} account has on. Turn other services on from its row instead.",
   "sign-in.expired":
     "This sign-in took too long or was already finished. Start it again from the accounts page.",
   "sign-in.declined":

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { Effect, Exit, Option, Redacted, Schema } from "effect";
 import { onTestFinished, test } from "vitest";
 
-import { services, storedAccount } from "../src/accounts.ts";
+import { deleteAccount, services, storedAccount } from "../src/accounts.ts";
 import type { Service } from "../src/contracts.ts";
 import { DeviceSignIns } from "../src/device-sign-in.ts";
 import type { DeviceState } from "../src/device-sign-in.ts";
@@ -502,4 +502,36 @@ test("removing the account signs it out at AWS", async () => {
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.ok(Option.isNone(exit.value));
   assert.deepEqual(stand.logouts, [stand.tokens[0]]);
+});
+
+test("a renewal of a device sign-in whose account is gone by the time AWS answers makes no account again", async () => {
+  const { aws, run } = await setUp();
+  const exit = await run(
+    Effect.gen(function* removed() {
+      yield* signIn(aws);
+      const record = yield* storedAccount({ account: "work", service: "aws" });
+      assert.ok(Option.isSome(record));
+      yield* deleteAccount(record.value);
+      // Signed in again as a renewal: the account it renews is gone when the sign-in saves.
+      const signIns = yield* DeviceSignIns;
+      const id = yield* signIns.begin(
+        aws,
+        "work",
+        PORTAL_HOST,
+        REGION,
+        false,
+        true
+      );
+      const last = yield* settled(id);
+      const after = yield* storedAccount({ account: "work", service: "aws" });
+      return { after, last };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(
+    exit.value.last?._tag,
+    "Failed",
+    JSON.stringify(exit.value.last)
+  );
+  assert.ok(Option.isNone(exit.value.after), "the account is not made again");
 });

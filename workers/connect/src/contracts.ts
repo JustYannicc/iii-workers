@@ -1269,6 +1269,12 @@ export const signIn = defineFunction({
   readOnly: true,
   input: Schema.Struct({
     ...AccountRef.fields,
+    again: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Signing an existing account in again: it renews what the account has on and asks for nothing more. A service not on for the account is refused.",
+      })
+    ),
     site: Schema.optionalKey(
       Schema.String.annotate({
         description:
@@ -1991,6 +1997,12 @@ export const signInHereFn = defineFunction({
   id: "connect::accounts::sign-in-here",
   input: Schema.Struct({
     account: Schema.optionalKey(AccountLabel),
+    again: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Signing an existing account in again: it renews what the account has on and asks for nothing more. A service not on for the account is refused.",
+      })
+    ),
     private: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
@@ -2044,6 +2056,10 @@ export const SignInEnded = Schema.Struct({
   }),
   service: ServiceId.annotate({
     description: "The suite the sign-in was for.",
+  }),
+  tab: Schema.String.annotate({
+    description:
+      "iii's browser's tab the sign-in was in, as sign-in-here answered it: which attempt ended.",
   }),
 });
 
