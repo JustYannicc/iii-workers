@@ -52,11 +52,29 @@ const [removing, removeOne] = useAtom(removeAccount);
 | `consoleRuntime` | The atom runtime for anything else: `consoleRuntime.atom(effect)` and `consoleRuntime.fn(...)` run with `IIIWorker`, so `call` and `observe` from `iii-effect/client` work as they do in a worker. |
 | `changes(sources)` | The stream `query` uses: a count of the calls of `sources`. |
 | `events(contract)` | Each call of the contract's function, as what it returned (an event function returns its event), decoded by the contract's output, which is what the console hands an observer: for a page that reacts to the call itself, not only reads again. Fold it into an atom with `consoleRuntime.atom((get) => events(contract).pipe(Stream.runForEach(...)))`; a stream atom keeps only the last of a burst. On a console that refuses to observe it emits nothing. |
+| `connectionState`, `connected` | Atoms of the console tab's own connection to the engine: `connectionState` is the browser SDK's state (`"disconnected"`, `"connecting"`, `"connected"`, `"reconnecting"` or `"failed"`, decoded with `ConnectionStates`), `undefined` while it is not known (before the console says anything, after a value that is none of the five, on a console without `addConnectionStateListener`); `connected` is true for `"connected"` alone. |
+| `requireConnected` | `Effect<void, ConsoleNotConnected, AtomRegistry>`: succeeds while `connected`, fails at once otherwise, carrying the state. A write that must not go out late runs it before anything else, in a `consoleRuntime.fn`: the console's client holds a call made while it is disconnected and sends it once it is back, after the caller's timeout gave up, so a pasted key could reach the engine long after the person did. See [Writes that must not go out late](#writes-that-must-not-go-out-late). |
 | `consoleWorker(iii)` | The console tab's engine client (`host.iii`) as an `IIIWorker`. |
 | `failureOf(result)` | The typed failure an `AsyncResult` holds, or `undefined`: what a page words for the person, by class (`error instanceof SignInRequired`). |
 | `iii-effect-ui/tsconfig.page.json` | The one tsconfig a page extends: `{ "extends": "iii-effect-ui/tsconfig.page.json", "include": ["page.tsx", "src"] }` in `ui/tsconfig.json`. |
 | `iii-effect-ui/react`: `ConsolePage`, `useAtom`, `useAtomValue`, `useAtomSet`, `useAtomRefresh`, `useAtomMount` | `ConsolePage` gives the page's atoms the tab's engine client; the hooks are `@effect/atom-react`'s. |
-| `iii-effect-ui/testing`: `fakeConsole(answer)` | The console's engine client in memory: answers calls, keeps handlers and observers, and `fire(id, payload?)` runs what observes a function, handing it `payload`. |
+| `iii-effect-ui/testing`: `fakeConsole(answer, connection?)` | The console's engine client in memory: answers calls, keeps handlers and observers, and `fire(id, payload?)` runs what observes a function, handing it `payload`. Its connection is `"connected"` unless `connection.state` says otherwise (any value, to test decoding), handed to a listener when it subscribes as the browser SDK does (`firesOnSubscribe: false` holds it back); `connection(state)` changes it and tells every listener. |
+
+## Writes that must not go out late
+
+The console's client (the browser SDK) queues a call made while its connection is down and sends it once it is back, even after the caller's timeout has given up on it. A write that carries something a person pasted checks the connection first and is refused at once, sending and taking nothing:
+
+```ts
+export const saveKey = consoleRuntime.fn<{ readonly key: PastedOnce }>()(
+  ({ key }) =>
+    requireConnected.pipe(
+      // Not connected: say so, and leave the pasted key where it is for the next press.
+      Effect.andThen(() => call(linkKey, { key: takeOnce(key) }))
+    )
+);
+```
+
+The state comes from the console's `addConnectionStateListener`, which `@iii-dev/console-ui` types as `unknown` and the browser SDK as its five states, fired once when a listener subscribes. Anything else, and anything before the first state, counts as not connected; nothing here assumes the connection is up.
 
 ## Any component, no adapter
 

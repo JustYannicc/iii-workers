@@ -334,6 +334,13 @@ const NOT_READY = new Map<typeof WebNotReady.Type, string>([
 export const notReadyWords = (why: typeof WebNotReady.Type | undefined) =>
   NOT_READY.get(why ?? "other") ?? "web-sessions cannot start a sign-in now.";
 
+/**
+ * What a write that carries a pasted value says when the console's own connection is down: it was
+ * refused before anything was sent, so the pasted value is still there for the next press.
+ */
+export const NOT_CONNECTED =
+  "iii's console is not connected. Try again once it is.";
+
 /** connect's failures that carry no phrase, each said in the page's own words. */
 const WITHOUT_PHRASE = new Map<string, string>([
   [

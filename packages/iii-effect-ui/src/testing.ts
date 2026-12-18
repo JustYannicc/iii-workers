@@ -1,9 +1,9 @@
 // `iii-effect-ui/testing`: the console tab's engine client, in memory, for a page's tests. Calls
 // answer from `answer` (return the output, or throw the failure as the console would reject),
 // handlers and observers are kept, and `fire` runs what observes a function, handing it what the
-// call returned, as the engine does after it was called.
+// call returned, as the engine does after it was called. Its connection is `"connected"` unless a
+// test says otherwise, fired on subscribe as the browser SDK does; `connection` changes it.
 import type { ExtensionIii, ObserveSource } from "@iii-dev/console-ui";
-import { constVoid } from "effect/Function";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { ENVELOPE_KEY, FORMAT } from "iii-effect/client";
 
@@ -20,9 +20,33 @@ export const typedFailure = (origin: string, failure: unknown) =>
     `{${JSON.stringify(ENVELOPE_KEY)}:${FORMAT},"origin":${JSON.stringify(origin)},"failure":${JSON.stringify(failure)}}`
   );
 
+/** How the fake console's connection starts. */
+export interface FakeConnection {
+  /** What the listener is handed; `"connected"` unless given. Any value, to test decoding. */
+  readonly state?: unknown;
+  /** Whether a new listener is handed the state at once, as the browser SDK does; true unless given. */
+  readonly firesOnSubscribe?: boolean;
+}
+
 export const fakeConsole = (
-  answer: (functionId: string, payload: unknown) => unknown
+  answer: (functionId: string, payload: unknown) => unknown,
+  start: FakeConnection = {}
 ) => {
+  let state: FakeConnection["state"] =
+    "state" in start ? start.state : "connected";
+  const listeners = new Set<
+    Parameters<ExtensionIii["addConnectionStateListener"]>[0]
+  >();
+  const addConnectionStateListener: ExtensionIii["addConnectionStateListener"] =
+    (listener) => {
+      listeners.add(listener);
+      if (start.firesOnSubscribe ?? true) {
+        listener(state);
+      }
+      return () => {
+        listeners.delete(listener);
+      };
+    };
   const handlers = new Map<
     string,
     (payload: unknown) => void | Promise<void>
@@ -56,7 +80,7 @@ export const fakeConsole = (
     };
   };
   const iii: ExtensionIii = {
-    addConnectionStateListener: () => constVoid,
+    addConnectionStateListener,
     browserId: BROWSER,
     call,
     observe: (source: string | ObserveSource, target: string) => {
@@ -78,6 +102,13 @@ export const fakeConsole = (
   };
   return {
     calls,
+    /** Sets the connection's state and hands it to every listener, as the console does. */
+    connection: (next: FakeConnection["state"]) => {
+      state = next;
+      for (const listener of listeners) {
+        listener(next);
+      }
+    },
     /**
      * Runs what observes `functionId`, as the engine does after a call: each observer is handed
      * what the call returned (`output`; an event function returns its event).
