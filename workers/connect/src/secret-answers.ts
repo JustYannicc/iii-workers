@@ -146,6 +146,26 @@ export const areSecretEntries = (entries: readonly string[]): boolean =>
   entries.length <= MOST_ENTRIES && entries.every(isSecretEntry);
 
 /**
+ * Why a description registered again cannot replace the one stored, if it cannot: it drops or
+ * narrows a path the stored one names in `api.secret_answers`, which would let that path's answers
+ * through the door observers see. An entry stays covered by one of the new entries with no more
+ * segments, each `*` or the same; adding entries is fine. Dropping one deliberately is removing
+ * the service and registering it again. Said without the paths.
+ */
+export const whyNarrowed = (
+  stored: Service,
+  given: Service
+): Said | undefined => {
+  const now = (given.api.secret_answers ?? []).map(wantedOf);
+  const narrowed = (stored.api.secret_answers ?? []).some(
+    (entry) => !now.some((wider) => covers(wider, wantedOf(entry)))
+  );
+  return narrowed
+    ? say("secret-answers.narrowed", { service: nameOf(given) })
+    : undefined;
+};
+
+/**
  * Why a request goes through the wrong door, if it does, judged on the path it is sent to:
  * `connect::request` (`secret` false) refuses a path whose answer holds key material, and
  * `connect::request-secret` every other. A template that cannot be filled in is no such path; it
