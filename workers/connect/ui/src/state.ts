@@ -8,7 +8,12 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { AtomRegistry } from "effect/reactivity/AtomRegistry";
 import * as Stream from "effect/Stream";
-import { changes, consoleRuntime, events } from "iii-effect-ui";
+import {
+  changes,
+  consoleRuntime,
+  events,
+  requireConnected,
+} from "iii-effect-ui";
 import { call } from "iii-effect/client";
 import type { CallOptions, IIIWorker } from "iii-effect/client";
 
@@ -44,6 +49,7 @@ import {
   causeWords,
   GENERIC,
   inWords,
+  NOT_CONNECTED,
   notReadyWords,
   SaidHere,
 } from "./failure-words.ts";
@@ -537,6 +543,34 @@ export interface PastedOnce {
 /** Holds a pasted value until it is taken. */
 export const pastedOnce = (value: string): PastedOnce => ({ value });
 
+/**
+ * A write that runs only while the console's own connection is up. The browser SDK holds a call
+ * made while it is down and sends it once it is back, after the page gave up on it, so a pasted
+ * value could go out long after the person did. Down, the suite is told so at once and `write`
+ * never runs: nothing is sent and no holder is taken, so pressing again once it is back is enough.
+ */
+const whileConnected =
+  <G extends { readonly suite: SuiteRow }, A, E extends Failure, R>(
+    write: (given: G) => Effect.Effect<A, E, R>
+  ) =>
+  (given: G) =>
+    requireConnected.pipe(
+      Effect.matchEffect({
+        onFailure: () =>
+          forSuite(
+            given.suite,
+            Effect.fail(new SaidHere({ message: NOT_CONNECTED })),
+            ""
+          ),
+        onSuccess: () => write(given),
+      })
+    );
+
+/** The console's own connection checked first, its failure in the page's words, for a form. */
+const connectedFirst = requireConnected.pipe(
+  Effect.mapError(() => new SaidHere({ message: NOT_CONNECTED }))
+);
+
 /** The pasted value, once; afterwards the holder is empty. */
 const takeOnce = (pasted: PastedOnce) => {
   const { value } = pasted;
@@ -563,7 +597,7 @@ const PASTE_AGAIN = "Paste the client secret again.";
  * which keeps it and sets the app together; without one through connect::clients::set.
  */
 export const saveApp = consoleRuntime.fn<AppGiven>()(
-  ({ clientId, secret, site, suite }) => {
+  whileConnected(({ clientId, secret, site, suite }) => {
     const sited = site === undefined ? {} : { site };
     if (secret === undefined) {
       return forSuite(
@@ -600,7 +634,7 @@ export const saveApp = consoleRuntime.fn<AppGiven>()(
       ),
       `${suite.name} has its app. Connect an account now.`
     );
-  },
+  }),
   { concurrent: true }
 );
 
@@ -625,7 +659,7 @@ const TRY_KEY_AGAIN = "To try again, paste the key again.";
  * the key, checks it with the service and names the account for whom the service says it is.
  */
 export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
-  ({ fields, key, service, site, suite }) => {
+  whileConnected(({ fields, key, service, site, suite }) => {
     const input: Mutable<typeof linkNewKey.input.Type> = { service };
     if (key !== undefined) {
       const value = takeOnce(key);
@@ -651,7 +685,7 @@ export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
       `${suite.name} is connected.`,
       key === undefined ? undefined : TRY_KEY_AGAIN
     );
-  },
+  }),
   { concurrent: true }
 );
 
@@ -672,7 +706,8 @@ export interface InputGiven {
 
 /** Keeps one input of an account, or replaces it (connect::inputs::set). */
 export const giveInput = consoleRuntime.fn<InputGiven>()(
-  ({ account, fileBase64, input, label, secret, service, suite }) => {
+  whileConnected((given: InputGiven) => {
+    const { account, fileBase64, input, label, secret, service, suite } = given;
     const base = { account, input, service };
     let value: typeof setInput.input.Type = base;
     if (fileBase64 !== undefined) {
@@ -701,7 +736,7 @@ export const giveInput = consoleRuntime.fn<InputGiven>()(
       call(setInput, value, { timeout: WRITE_TIMEOUT }),
       `${label} is kept for ${account}.`
     );
-  },
+  }),
   { concurrent: true }
 );
 
@@ -846,7 +881,11 @@ const IMPORT_TIMEOUT = "60 seconds";
  * renewed or sent. Its result is the atom's value, for the form to show.
  */
 export const checkImportHere = consoleRuntime.fn<ImportGiven>()((given) =>
-  inWords(call(checkImport, importInput(given), READ), given.suite.name)
+  connectedFirst.pipe(
+    Effect.andThen(() =>
+      inWords(call(checkImport, importInput(given), READ), given.suite.name)
+    )
+  )
 );
 
 /**
@@ -856,6 +895,7 @@ export const checkImportHere = consoleRuntime.fn<ImportGiven>()((given) =>
 export const importHere = consoleRuntime.fn<ImportGiven>()(
   (given) =>
     Effect.gen(function* imported() {
+      yield* connectedFirst;
       const registry = yield* AtomRegistry;
       const account = yield* inWords(
         call(
