@@ -247,7 +247,7 @@ The store is written only when the refresh token changes, because that is what g
 
 ## What still needs a person
 
-The account becomes `needs_sign_in` with a reason, `connect::accounts::on-changed` is called once, and calls fail with `SignInRequired`, which carries the sign-in link. The record keeps the reason, and why the last renewal or check failed (`last_error`), as the phrase connect said (`{ id, args }`); a record written before connect kept phrases, which held free text, reads back as "unknown earlier failure", and is written back that way when the account is renamed. Signing in again under the same name restores the account; nothing that uses it has to change. This happens when:
+The account becomes `needs_sign_in` with a reason, `connect::accounts::on-changed` is called once, and calls fail with `SignInRequired`, which carries the sign-in link. The record keeps the reason, and why the last renewal or check failed (`last_error`), as the sentence connect said, with the phrase it was said from (`{ id, args }`) beside it in `reason_said` and `last_error_said`, which is what connect reads: an older connect must still read what a newer one wrote, and one that rolled back reads the sentence as it always did and ignores the phrase, where a phrase in the reason's own place would make it drop the account. A reason with no phrase of connect's beside it (one written before connect kept phrases, which held free text) reads back as "unknown earlier failure", and is written back that way when the account is renamed. Signing in again under the same name restores the account; nothing that uses it has to change. This happens when:
 
 - the person removed the app at the service, or the service ended the sign-in (a changed password, a security reset);
 - the service refuses a token that was just renewed, or stops allowing it to read the account;
@@ -610,7 +610,7 @@ Anything connected to the engine can call `connect::request`, and so act as any 
 | File | For |
 | --- | --- |
 | `src/contracts.ts` | Every function's contract, the `Service` and `Account` shapes, the failures (`connect/contracts`) |
-| `src/said.ts`, `src/said-spec.ts`, `src/phrases/`, `src/failures.ts` | What connect says: its phrases by id, the `{ id, args }` a failure carries and a record stores, and the one place a failure with a reason is built |
+| `src/said.ts`, `src/said-spec.ts`, `src/stored-said.ts`, `src/phrases/`, `src/failures.ts` | What connect says: its phrases by id, the `{ id, args }` a failure carries and a record stores beside its sentence, and the one place a failure with a reason is built |
 | `src/traced.ts` | The span connect records in place of Effect's own for a request whose address no span may keep |
 | `src/kit.ts`, `src/service-contract.ts`, `src/testing.ts` | What service workers import: `connect/service`, `connect/service-contract` (for contracts and pages) and `connect/testing` |
 | `src/token-store.ts` | The token store interface and its iii `secrets` implementation |

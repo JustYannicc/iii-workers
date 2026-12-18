@@ -8,7 +8,6 @@ import {
   Context,
   Effect,
   Option,
-  Predicate,
   Schema,
   SchemaGetter,
   Struct,
@@ -30,7 +29,6 @@ import type { AccountEvent } from "./contracts.ts";
 import { collection } from "./records.ts";
 import { SaidSpec } from "./said-spec.ts";
 import {
-  EARLIER,
   forgetService,
   fromSaying,
   knowService,
@@ -39,6 +37,7 @@ import {
 } from "./said.ts";
 import type { Said } from "./said.ts";
 import { atSite } from "./sites.ts";
+import { readReason, StoredReason, writeReason } from "./stored-said.ts";
 
 /** The address a person's browser reaches this engine's http worker at, without a trailing slash. */
 export class PublicUrl extends Context.Service<
@@ -59,24 +58,11 @@ export type AccountsEnv = IIIWorker | PublicUrl | Announce;
 export const publicUrl = PublicUrl.use((url) => url.get);
 
 /**
- * A reason as an account record keeps it: the phrase connect said, by id and arguments. Text a
- * record written before phrases holds is never read back: it is "unknown earlier failure".
- */
-export const StoredSaid = Schema.Union([SaidSpec, Schema.String]).pipe(
-  Schema.decodeTo(SaidSpec, {
-    decode: SchemaGetter.transform((stored) =>
-      Predicate.isString(stored) ? EARLIER : stored
-    ),
-    encode: SchemaGetter.passthrough(),
-  })
-);
-
-/**
  * An account as connect keeps it: what anyone may see, plus the OAuth client its grant belongs
  * to and, for each service turned on, the API origin it was turned on for, the only place its
  * token is sent. `service` is the suite the account belongs to.
  */
-export const AccountRecord = Schema.Struct({
+const RecordFields = {
   ...Struct.omit(Account.fields, [
     "default",
     "sign_in_url",
@@ -89,10 +75,6 @@ export const AccountRecord = Schema.Struct({
   // Set once the person chose the account's name; a record from before, or one under the name
   // connect gave it, has none.
   named: Schema.optionalKey(Schema.Literal(true)),
-  // Why it needs a person, and why its last renewal or check failed: connect's phrases, by id and
-  // arguments. A record from before held free text, which reads back as one fixed phrase.
-  last_error: Schema.optionalKey(StoredSaid),
-  reason: Schema.optionalKey(StoredSaid),
   client_id: Schema.optionalKey(Schema.String),
   // The origin of the suite's identity address, when it has one of its own (identity.url).
   identity_origin: Schema.optionalKey(Schema.String),
@@ -114,7 +96,71 @@ export const AccountRecord = Schema.Struct({
   // no state connects it, so a state read before an account was removed cannot connect the one
   // made under its name since.
   web_session_at: Schema.optionalKey(Schema.String),
+};
+
+/** A record as connect works with it: why it needs a person, and why its last check failed, as phrases. */
+const KeptRecord = Schema.Struct({
+  ...RecordFields,
+  last_error: Schema.optionalKey(SaidSpec),
+  reason: Schema.optionalKey(SaidSpec),
 });
+
+/**
+ * A record as it is stored: each reason as connect's sentence, which a connect of before phrases
+ * reads as it always did, with its phrase beside it, which this one reads (stored-said.ts).
+ */
+const StoredRecord = Schema.Struct({
+  ...RecordFields,
+  last_error: Schema.optionalKey(StoredReason),
+  last_error_said: Schema.optionalKey(StoredReason),
+  reason: Schema.optionalKey(StoredReason),
+  reason_said: Schema.optionalKey(StoredReason),
+});
+
+const readRecord = ({
+  last_error: lastError,
+  last_error_said: lastErrorSaid,
+  reason,
+  reason_said: reasonSaid,
+  ...rest
+}: typeof StoredRecord.Type): typeof KeptRecord.Encoded => {
+  const kept: Types.Mutable<typeof KeptRecord.Encoded> = rest;
+  const failed = readReason(lastError, lastErrorSaid);
+  if (failed !== undefined) {
+    kept.last_error = failed;
+  }
+  const why = readReason(reason, reasonSaid);
+  if (why !== undefined) {
+    kept.reason = why;
+  }
+  return kept;
+};
+
+const writeRecord = ({
+  last_error: lastError,
+  reason,
+  ...rest
+}: typeof KeptRecord.Encoded): typeof StoredRecord.Type => {
+  const stored: Types.Mutable<typeof StoredRecord.Type> = rest;
+  if (lastError !== undefined) {
+    const { said, text } = writeReason(lastError);
+    stored.last_error = text;
+    stored.last_error_said = said;
+  }
+  if (reason !== undefined) {
+    const { said, text } = writeReason(reason);
+    stored.reason = text;
+    stored.reason_said = said;
+  }
+  return stored;
+};
+
+export const AccountRecord = StoredRecord.pipe(
+  Schema.decodeTo(KeptRecord, {
+    decode: SchemaGetter.transform(readRecord),
+    encode: SchemaGetter.transform(writeRecord),
+  })
+);
 export type AccountRecord = typeof AccountRecord.Type;
 
 /**

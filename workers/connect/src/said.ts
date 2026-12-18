@@ -406,6 +406,10 @@ export const sayingOf = (said: Said): Saying => said[RENDERED];
 export const fromSaying = (saying: Saying | undefined): Said =>
   make(saying ?? GENERIC);
 
+/** Whether a carried or stored phrase is one of connect's, with arguments that fit it. */
+export const fitsTable = (saying: Saying): boolean =>
+  checked(saying) !== undefined;
+
 /** What a stored reason written before phrases reads back as. */
 export const EARLIER: Saying = { args: {}, id: "said.earlier" };
 
