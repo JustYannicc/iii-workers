@@ -60,7 +60,7 @@
       {
         "key": {
           "env": "GATEWAY_HISTORY_ID_SECRET",
-          "why": "Names the secrets-worker entry for usage history IDs; its name must be allowed by the history instance in GATEWAY_INSTANCES."
+          "why": "Names the secrets-worker entry holding the key that hashes usage history IDs. The key stays on this machine: list its name in no instance's secrets in GATEWAY_INSTANCES, or the gateway refuses to resolve it and usage history fails."
         }
       }
     ]
