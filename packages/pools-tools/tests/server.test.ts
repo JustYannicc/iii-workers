@@ -173,7 +173,7 @@ test("one rare action or unnamed complement suppresses all slices and coverage",
   );
 });
 
-test("suppress failure splits if either outcome of any action has fewer than three callers", async () => {
+test("a rare unnamed outcome hides weekly failures but keeps a qualified action visible", async () => {
   await Promise.all(
     [0, 1].map(async (failures) => {
       await run(
@@ -195,7 +195,7 @@ test("suppress failure splits if either outcome of any action has fewer than thr
                 connector: "jira",
                 action: "get_issue",
                 count: 6,
-                failures: null,
+                failures: 3,
               },
             ],
           });
@@ -204,6 +204,68 @@ test("suppress failure splits if either outcome of any action has fewer than thr
     })
   );
 });
+
+test.each([
+  { other: unknown, partial: true },
+  { other: unknown, partial: false },
+  {
+    other: { ...unknown, connector: "jira", action: "search_issues" },
+    partial: true,
+  },
+  {
+    other: { ...unknown, connector: "jira", action: "search_issues" },
+    partial: false,
+  },
+])(
+  "withheld outcomes for $other.action never change an independent action (partial=$partial)",
+  async ({ other, partial }) => {
+    const check = async (measured: number, failures: number) => {
+      await run(
+        Effect.gen(function* independent() {
+          yield* TestClock.setTime(start);
+          const usage = yield* createToolUsage(Effect.void, "pool");
+          const first = partial ? other : { ...other, failures: 1 - failures };
+          for (const [index, caller] of people.entries()) {
+            const row = index === 2 ? { ...other, failures } : first;
+            assert.equal(
+              yield* usage.accept(caller, [
+                { ...jira, failures: measured },
+                row,
+              ]),
+              true
+            );
+          }
+          yield* TestClock.setTime(sealed);
+          const action = {
+            connector: "jira",
+            action: "get_issue",
+            count: 6,
+            failures: 3 * measured,
+          };
+          const named = other.connector === "jira";
+          assert.deepEqual((yield* usage.report()).weeks.at(-1), {
+            week,
+            count: 9,
+            failures: null,
+            recognized: named ? 9 : 6,
+            actions: named
+              ? [
+                  action,
+                  {
+                    connector: "jira",
+                    action: "search_issues",
+                    count: 3,
+                    failures: null,
+                  },
+                ]
+              : [action],
+          });
+        })
+      );
+    };
+    await Promise.all([check(0, 0), check(0, 1), check(1, 0), check(1, 1)]);
+  }
+);
 
 test("service contributes the resolved action, lost ownership refuses intake and release", async () => {
   await run(

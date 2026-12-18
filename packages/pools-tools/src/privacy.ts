@@ -57,8 +57,8 @@ const bucket = () => {
         count,
         failures,
         safe: all.safe(),
-        complete,
         outcomesSafe:
+          complete &&
           (failures === 0 || failed.safe()) &&
           (count === failures || succeeded.safe()),
       };
@@ -93,8 +93,8 @@ export const aggregate = (week: string) => {
           ...cell.read(),
         })
       );
-      // Reveal the entire partition or none of it. Include the unnamed
-      // complement in both decisions, even though it has no action row.
+      // All counts, including the unnamed remainder, must qualify before
+      // showing any action or recognition coverage.
       if (!rows.every((row) => row.safe)) {
         return {
           week,
@@ -104,14 +104,16 @@ export const aggregate = (week: string) => {
           actions: [],
         };
       }
-      const outcomes = rows.every((row) => row.outcomesSafe);
+      // A weekly total could reveal a hidden outcome by subtraction. A
+      // named action's own split does not depend on any other outcome.
+      const publishFailures = rows.every((row) => row.outcomesSafe);
       const recognized = rows.filter((row) => row.connector !== "unknown");
       const actions = recognized
         .map((row) => ({
           connector: row.connector,
           action: row.action,
           count: row.count,
-          failures: outcomes && row.complete ? row.failures : null,
+          failures: row.outcomesSafe ? row.failures : null,
         }))
         .toSorted(
           (a, b) =>
@@ -121,7 +123,7 @@ export const aggregate = (week: string) => {
       return {
         week,
         count: totals.count,
-        failures: outcomes && totals.complete ? totals.failures : null,
+        failures: publishFailures ? totals.failures : null,
         recognized: actions.reduce((sum, row) => sum + row.count, 0),
         actions,
       };
