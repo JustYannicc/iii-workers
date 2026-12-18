@@ -19,6 +19,7 @@ const capability = Schema.Struct({
     "connected",
     "disconnected",
     "unknown_quota",
+    "unavailable",
     "missing_permission",
     "unsupported",
   ]),
@@ -110,9 +111,10 @@ const descriptors = Schema.Array(
     inactive: Schema.Boolean,
   })
 );
-const sameSlots = (
+const sameSlots = <A extends Pick<ExpectedSlot, "account" | "provider">>(
   expected: readonly ExpectedSlot[],
-  actual: typeof descriptors.Type
+  actual: readonly A[],
+  accepts: (slot: A, want: ExpectedSlot) => boolean
 ) => {
   const slots = new Map(expected.map((slot) => [slot.account, slot]));
   if (
@@ -127,8 +129,7 @@ const sameSlots = (
     if (
       want === undefined ||
       slot.provider !== want.provider ||
-      slot.service !== (want.service ?? false) ||
-      slot.inactive !== (want.inactive ?? false)
+      !accepts(slot, want)
     ) {
       return false;
     }
@@ -140,7 +141,7 @@ const sameSlots = (
 export const proxyClient = (
   socket: string,
   key: string,
-  expected: readonly ExpectedSlot[] = []
+  expected?: readonly ExpectedSlot[]
 ) => {
   if (!pathsNode.isAbsolute(socket) || !/^[a-f0-9]{64}$/u.test(key)) {
     throw unavailable();
@@ -213,27 +214,61 @@ export const proxyClient = (
   };
   const check = async (
     path: "/slots" | "/vault-ready",
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    ticket?: string
   ) => {
     try {
-      const actual = await json(await send(path, {}, "", signal), descriptors);
-      return sameSlots(expected, actual);
+      const headers: Record<string, string> = {};
+      if (ticket !== undefined) {
+        headers["x-pool-probe"] = ticket;
+      }
+      const actual = await json(
+        await send(path, headers, "", signal),
+        descriptors
+      );
+      return sameSlots(
+        expected ?? [],
+        actual,
+        (slot, want) =>
+          slot.service === (want.service ?? false) &&
+          slot.inactive === (want.inactive ?? false)
+      );
     } catch {
       return false;
     }
   };
   return {
     matchesSlots: async (signal?: AbortSignal) => await check("/slots", signal),
-    vaultReady: async (signal?: AbortSignal) =>
-      await check("/vault-ready", signal),
+    vaultReady: async (signal?: AbortSignal, ticket?: string) =>
+      await check("/vault-ready", signal, ticket),
     async accounting(signal?: AbortSignal): Promise<readonly Route[]> {
       return await json(await send("/accounting", {}, "", signal), routes);
     },
     async capabilities(signal?: AbortSignal): Promise<readonly Capability[]> {
-      return await json(
+      const rows = await json(
         await send("/capabilities", {}, "", signal),
         Schema.Array(capability)
       );
+      if (
+        expected !== undefined &&
+        !sameSlots(expected, rows, (row, want) => {
+          if (want.inactive === true) {
+            return row.status === "inactive" && row.method === "unavailable";
+          }
+          if (row.status === "inactive") {
+            return false;
+          }
+          if (row.status === "unavailable" || row.status === "unsupported") {
+            return row.method === "unavailable";
+          }
+          return (
+            row.method === (want.service === true ? "service" : "loopback")
+          );
+        })
+      ) {
+        throw unavailable();
+      }
+      return rows;
     },
     async inventory(signal?: AbortSignal): Promise<readonly Route[]> {
       return await json(await send("/inventory", {}, "", signal), routes);
