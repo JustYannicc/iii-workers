@@ -21,8 +21,10 @@ import {
   namedBy,
   membersOf,
   now,
+  onOf,
   originOf,
   personConflict,
+  renewalWidens,
   publicUrl,
   saveAccount,
   setDefault,
@@ -73,8 +75,36 @@ export type PinState =
     }
   | { readonly _tag: "Failed"; readonly name: string; readonly reason: string };
 
+/**
+ * What a sign-in by code turns on: every service it signs in, each at its own address. A
+ * renewal turns on nothing the account did not have, even a service its worker registered since.
+ */
+const turnedOn = (
+  members: readonly PinService[],
+  existing: AccountRecord | undefined,
+  renew: boolean
+) =>
+  Object.fromEntries(
+    members.flatMap((member) =>
+      !renew ||
+      existing === undefined ||
+      Object.hasOwn(onOf(existing), member.id)
+        ? [[member.id, originOf(member.api.base_url)]]
+        : []
+    )
+  );
+
+/** Whether a renewal finds the account gone or the service off: nothing it may save. */
+const renewalGone = (
+  renew: boolean,
+  existing: AccountRecord | undefined,
+  service: string
+) => renew && renewalWidens(existing, [service]);
+
 interface Attempt {
   readonly expiresAt: number;
+  /** A renewal: what is saved keeps to what the account has on (save). */
+  readonly renew: boolean;
   /** The suite and account it signs in, so one account has one code waiting at a time. */
   readonly key: string;
   state: PinState;
@@ -97,7 +127,9 @@ export interface PinSignInsCalls {
     service: Service,
     account: string,
     /** Whether the name was given rather than made by connect (`named` on a new account). */
-    named?: boolean
+    named?: boolean,
+    /** A renewal of the account: it turns on nothing it does not have (save). */
+    renew?: boolean
   ) => Effect.Effect<string, SignInFailed, AccountsEnv | CurrentSettings>;
   /** Where a sign-in is, or none when it is unknown or long finished. */
   readonly state: (id: string) => Effect.Effect<PinState | undefined>;
@@ -221,7 +253,8 @@ export const pinSignInsLive: Layer.Layer<
       account: string,
       named: boolean,
       client: string,
-      token: Redacted.Redacted
+      token: Redacted.Redacted,
+      renew: boolean
     ) {
       const suite = suiteOf(service);
       const name = suiteNameOf(service);
@@ -261,6 +294,14 @@ export const pinSignInsLive: Layer.Layer<
       }
       const others = yield* accountsOf(suite);
       const existing = others.find((record) => record.account === account);
+      // A renewal keeps to what the account has on, and needs the account: it may have been
+      // removed while the code waited.
+      if (renewalGone(renew, existing, service.id)) {
+        return yield* refused(
+          "not_set_up",
+          say("sign-in.renew-widens", { suite: name })
+        );
+      }
       const conflict = personConflict(others, account, identity.id, undefined);
       if (conflict?.kind === "wrong_person") {
         return yield* refused(
@@ -302,9 +343,7 @@ export const pinSignInsLive: Layer.Layer<
         ...identityBinding(asked),
         ...namedBy(existing, named),
         // Each service's token goes only to the address it was turned on for.
-        on: Object.fromEntries(
-          members.map((member) => [member.id, originOf(member.api.base_url)])
-        ),
+        on: turnedOn(members, existing, renew),
         renewed_at: connectedNow,
         scopes: [],
         service: suite,
@@ -393,7 +432,8 @@ export const pinSignInsLive: Layer.Layer<
               account,
               named,
               client,
-              Redacted.make(token)
+              Redacted.make(token),
+              attempt.renew
             );
           }
         }
@@ -430,7 +470,8 @@ export const pinSignInsLive: Layer.Layer<
       begin: Effect.fn("pinSignIn.begin")(function* begin(
         given,
         account,
-        named = false
+        named = false,
+        renew = false
       ) {
         if (!isPin(given)) {
           return yield* refused(
@@ -441,7 +482,8 @@ export const pinSignInsLive: Layer.Layer<
         const moment = yield* Clock.currentTimeMillis;
         tidy(moment);
         // One code waits per account: starting again shows the one already waiting.
-        const key = `${suiteOf(given)}\u0000${account}`;
+        // A renewal and a sign-in that may turn more on never share a waiting code.
+        const key = `${suiteOf(given)}\u0000${account}\u0000${renew ? "again" : "new"}`;
         for (const [id, waiting] of attempts) {
           if (waiting.key === key && waiting.state._tag === "Waiting") {
             return id;
@@ -495,11 +537,22 @@ export const pinSignInsLive: Layer.Layer<
           isNumber(lifetime) && lifetime > 0 ? lifetime : minutes * 60
         );
         const attemptId = crypto.randomUUID();
-        const back = new URL(signInUrl(yield* publicUrl, given.id, account));
+        // Where the service sends the person back: this sign-in's own page, a renewal still one.
+        const back = new URL(
+          signInUrl(
+            yield* publicUrl,
+            given.id,
+            account,
+            undefined,
+            named,
+            renew
+          )
+        );
         back.searchParams.set("pin", attemptId);
         const attempt: Attempt = {
           // Kept a while past the code's time, so a finished one can still be shown.
           expiresAt: moment + Math.max(minutes * 60, seconds) * 1000,
+          renew,
           key,
           state: {
             _tag: "Waiting",

@@ -210,7 +210,7 @@ interface Tabs {
    */
   readonly release: (
     state: string | undefined
-  ) => Effect.Effect<Option.Option<SignInOf>>;
+  ) => Effect.Effect<Option.Option<SignInOf & { readonly tab?: string }>>;
 }
 
 /** The tabs of sign-ins started here, by the sign-in's state. In memory, as the sign-ins are. */
@@ -292,16 +292,17 @@ export const signInTabsLayer = (
           Effect.gen(function* release() {
             const held = state === undefined ? undefined : pending.get(state);
             if (state === undefined || held === undefined) {
-              return Option.none<SignInOf>();
+              return Option.none<SignInOf & { readonly tab?: string }>();
             }
-            if (held.tab === undefined) {
+            const { tab } = held;
+            if (tab === undefined) {
               // The browser has not said which tab yet: bind closes it when it does.
               held.ended = true;
               return Option.some(held.of);
             }
             pending.delete(state);
-            yield* close(held.tab, closeAfterMs);
-            return Option.some(held.of);
+            yield* close(tab, closeAfterMs);
+            return Option.some({ ...held.of, tab });
           }),
         tabOf: (state) =>
           Effect.gen(function* tabOf() {
@@ -416,7 +417,8 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       [],
       input.site?.toLowerCase(),
       input.account !== undefined,
-      base.value
+      base.value,
+      input.again === true
     );
     // Known before the browser answers, so a callback that comes first still finds its tab.
     yield* tabs.opening(started.state, started.expiresAt, { account, suite });

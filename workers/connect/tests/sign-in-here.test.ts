@@ -669,7 +669,7 @@ test("a sign-in here the person declines tells the page it ended, declined, and 
   assert.equal(page.status_code, 400);
   assert.equal(account, undefined);
   assert.deepEqual(seen.ended, [
-    { account: "work", outcome: "declined", service: tasks.id },
+    { account: "work", outcome: "declined", service: tasks.id, tab: "tab-1" },
   ]);
   assert.deepEqual(seen.stopped, ["tab-1"]);
 });
@@ -681,7 +681,7 @@ test("a sign-in here that does not complete tells the page it ended, failed, and
   }));
   assert.equal(page.status_code, 400);
   assert.deepEqual(seen.ended, [
-    { account: "work", outcome: "failed", service: tasks.id },
+    { account: "work", outcome: "failed", service: tasks.id, tab: "tab-1" },
   ]);
 });
 
@@ -689,4 +689,51 @@ test("a sign-in here that connects raises no ending", async () => {
   const { account, seen } = await endsWith((back) => back);
   assert.equal(account?.status, "connected");
   assert.deepEqual(seen.ended, []);
+});
+
+test("signing an account in again here is refused for an account that does not have it (here: none), and no tab opens", async () => {
+  const seen = browser();
+  const { close, run } = open(makeWorld(CONFIGURED));
+  const exit = await run(
+    Effect.gen(function* widens() {
+      yield* services.set(tasks.id, tasks);
+      return yield* Effect.exit(
+        signInHereLive.handler({
+          account: "work",
+          again: true,
+          service: tasks.id,
+        })
+      );
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const refused = exit.value;
+  assert.ok(Exit.isFailure(refused));
+  assert.ok(String(refused.cause).includes("renews only what"));
+  assert.deepEqual(seen.started, []);
+});
+
+test("signing an account in again here renews what it has on, in iii's browser", async () => {
+  const seen = browser();
+  const { close, run } = open(makeWorld(CONFIGURED));
+  provider.person = { email: "ada@example.com", id: "u-1" };
+  const exit = await run(
+    Effect.gen(function* renews() {
+      yield* services.set(tasks.id, tasks);
+      yield* signInHereLive.handler({ account: "work", service: tasks.id });
+      const [first] = seen.started;
+      assert.ok(first !== undefined);
+      yield* cameBack(provider.consent(first.url), "tab-1");
+      return yield* signInHereLive.handler({
+        account: "work",
+        again: true,
+        service: tasks.id,
+      });
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.outcome, "opened");
+  assert.equal(seen.started.length, 2);
 });

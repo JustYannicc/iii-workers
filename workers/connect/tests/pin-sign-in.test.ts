@@ -8,7 +8,7 @@ import { Effect, Exit, Option, Redacted } from "effect";
 import { waitFor } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
-import { services, storedAccount } from "../src/accounts.ts";
+import { deleteAccount, services, storedAccount } from "../src/accounts.ts";
 import type { Service } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { startPinSignIn } from "../src/pin-route.ts";
@@ -510,4 +510,96 @@ test("a sign-in by code under a name given keeps saying so on its code page and 
   assert.match(location, /named=1/u);
   assert.match(exit.value.over.body, /Start it again/u);
   assert.match(exit.value.over.body, /named=1/u);
+});
+
+test("signing a code account in again turns on nothing it did not have, even a service its worker registered since", async () => {
+  const { discover, plex, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* renewal() {
+      // Connected while the worker had only plex.tv.
+      const { id } = yield* signIn(plex, []);
+      stand.confirmed = true;
+      yield* settled(id);
+      // The worker registers Discover since; the account is signed in again.
+      yield* services.set(discover.id, discover);
+      const signIns = yield* PinSignIns;
+      // The person has not confirmed the new code yet: its page is waiting.
+      stand.confirmed = false;
+      const again = yield* signIns.begin(plex, "home", false, true);
+      const waiting = yield* signIns.state(again);
+      stand.confirmed = true;
+      yield* settled(again);
+      const renewed = yield* storedAccount({
+        account: "home",
+        service: "plex",
+      });
+      return { renewed, waiting };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { renewed, waiting } = exit.value;
+  // Where plex.tv sends the person back is this renewal's own page, still a renewal.
+  assert.ok(waiting?._tag === "Waiting", JSON.stringify(waiting));
+  const link = new URL(waiting.link);
+  const back = new URL(
+    new URLSearchParams(link.hash.slice(2)).get("forwardUrl") ?? ""
+  );
+  assert.equal(back.searchParams.get("again"), "1");
+  assert.ok(Option.isSome(renewed));
+  assert.deepEqual(Object.keys(renewed.value.on ?? {}), ["plex-tv"]);
+});
+
+test("a renewal whose account was removed while its code waited makes no account again", async () => {
+  const { discover, plex, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* removedMeanwhile() {
+      const { id } = yield* signIn(plex, [discover]);
+      stand.confirmed = true;
+      yield* settled(id);
+      const record = yield* storedAccount({ account: "home", service: "plex" });
+      assert.ok(Option.isSome(record));
+      // Signed in again; the account is removed before the person confirms the new code.
+      stand.confirmed = false;
+      const signIns = yield* PinSignIns;
+      const again = yield* signIns.begin(plex, "home", false, true);
+      yield* deleteAccount(record.value);
+      stand.confirmed = true;
+      const last = yield* settled(again);
+      const after = yield* storedAccount({ account: "home", service: "plex" });
+      return { after, last };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(
+    exit.value.last?._tag,
+    "Failed",
+    JSON.stringify(exit.value.last)
+  );
+  assert.ok(Option.isNone(exit.value.after), "the account is not made again");
+});
+
+test("a renewal and a sign-in that may make the account never share a waiting code", async () => {
+  const { plex, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* separate() {
+      const { id } = yield* signIn(plex, []);
+      stand.confirmed = true;
+      yield* settled(id);
+      // Both wait for the person to confirm.
+      stand.confirmed = false;
+      const signIns = yield* PinSignIns;
+      const plain = yield* signIns.begin(plex, "home");
+      const plainAgain = yield* signIns.begin(plex, "home");
+      const renewal = yield* signIns.begin(plex, "home", false, true);
+      return { plain, plainAgain, renewal };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { plain, plainAgain, renewal } = exit.value;
+  assert.equal(
+    plainAgain,
+    plain,
+    "starting again shows the code already waiting"
+  );
+  assert.notEqual(renewal, plain);
 });

@@ -19,6 +19,7 @@ import {
   setDefault,
   signInBinding,
   suiteOf,
+  renewalWidens,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { amazonName, deviceClientId, opaqueId } from "./amazon-identity.ts";
@@ -29,7 +30,7 @@ import type { AmazonService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import type { Saying } from "./said-spec.ts";
-import { nameOf, say } from "./said.ts";
+import { nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
@@ -51,6 +52,8 @@ export type AmazonState =
 
 interface Attempt {
   readonly expiresAt: number;
+  /** A renewal: it saves only while the account is still there with this service on (save). */
+  readonly renew: boolean;
   /** The suite and account it signs in, so one account has one code waiting at a time. */
   readonly key: string;
   state: AmazonState;
@@ -84,7 +87,9 @@ export interface AmazonSignInsCalls {
     service: Service,
     account: string,
     /** Whether the name was given rather than made by connect (`named` on a new account). */
-    named?: boolean
+    named?: boolean,
+    /** A renewal of the account: it makes none and turns on nothing (save). */
+    renew?: boolean
   ) => Effect.Effect<string, SignInFailed, AccountsEnv | CurrentSettings>;
   /** Where a sign-in is, or none when it is unknown or long finished. */
   readonly state: (id: string) => Effect.Effect<AmazonState | undefined>;
@@ -153,11 +158,20 @@ export const amazonSignInsLive: Layer.Layer<
       service: AmazonService,
       account: string,
       named: boolean,
-      registered: Registered
+      registered: Registered,
+      renew: boolean
     ) {
       const { customer } = registered;
       const others = yield* accountsOf(service.id);
       const existing = others.find((record) => record.account === account);
+      // A renewal keeps to what the account has on, and needs the account: it may have been
+      // removed while the code waited.
+      if (renew && renewalWidens(existing, [service.id])) {
+        return yield* refused(
+          "not_set_up",
+          say("sign-in.renew-widens", { suite: suiteNameOf(service) })
+        );
+      }
       // Compared with each record as it is kept: the customer id, or its opaque id where marked.
       const conflict = personConflict(
         others,
@@ -273,7 +287,7 @@ export const amazonSignInsLive: Layer.Layer<
       }).pipe(
         Effect.timeout(`${seconds} seconds`),
         Effect.flatMap((registered) =>
-          save(service, account, named, registered)
+          save(service, account, named, registered, attempt.renew)
         ),
         Effect.matchEffect({
           onFailure: (failure) =>
@@ -299,7 +313,8 @@ export const amazonSignInsLive: Layer.Layer<
       begin: Effect.fn("amazonSignIn.begin")(function* begin(
         given,
         account,
-        named = false
+        named = false,
+        renew = false
       ) {
         if (!isAmazon(given)) {
           return yield* refused(
@@ -310,8 +325,9 @@ export const amazonSignInsLive: Layer.Layer<
         const at = yield* Clock.currentTimeMillis;
         tidy(at);
         // One code waits per account: starting again shows the one already waiting, and asks
-        // Amazon for no new device.
-        const key = `${suiteOf(given)}\u0000${account}`;
+        // Amazon for no new device. A renewal and a sign-in that may make the account never share
+        // one: each saves by its own rule.
+        const key = `${suiteOf(given)}\u0000${account}\u0000${renew ? "again" : "new"}`;
         for (const [id, waiting] of attempts) {
           if (waiting.key === key && waiting.state._tag === "Waiting") {
             return id;
@@ -342,6 +358,7 @@ export const amazonSignInsLive: Layer.Layer<
           // Kept a while past the code's time, so a finished one can still be shown.
           expiresAt: at + minutes * 60 * 1000,
           key,
+          renew,
           state: {
             _tag: "Waiting",
             code: pair.publicCode,

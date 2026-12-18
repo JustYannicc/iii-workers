@@ -393,32 +393,86 @@ const hereTabs = Atom.make<Readonly<Record<string, string>>>({}).pipe(
   Atom.keepAlive
 );
 
+/** How a sign-in in iii's browser ended without connecting, as connect says it. */
+type Ending = typeof signInEnded.input.Type.outcome;
+
+/**
+ * Endings connect told of before this page knew their tab (a decline faster than the browser's
+ * answer to the page), by tab, the last few: the attempt they end takes them up once its tab is
+ * known. Only the newest EARLY_KEPT are kept: an ending of a tab this page never opened (another
+ * page's) is pushed out by later ones.
+ */
+const endedEarly = Atom.make<Readonly<Record<string, Ending>>>({}).pipe(
+  Atom.keepAlive
+);
+
+/** How many early endings are kept, the newest. */
+const EARLY_KEPT = 20;
+
+/** How ending a suite's attempt in iii's browser reads and writes atoms: a registry, or an atom's get. */
+interface Reach {
+  readonly read: <A>(atom: Atom.Atom<A>) => A;
+  readonly write: <R, W>(atom: Atom.Writable<R, W>, value: W) => void;
+}
+
+/**
+ * A suite's attempt in iii's browser ended without connecting: its wait ends, the row says how in
+ * the page's words, and offers the same sign-in in a new tab.
+ */
+const endHere = (
+  { read, write }: Reach,
+  suite: string,
+  name: string,
+  how: Ending
+) => {
+  const { [suite]: _ended, ...otherTabs } = read(hereTabs);
+  write(hereTabs, otherTabs);
+  write(waitState, { suite, type: "stop" });
+  write(problems, { ...read(problems), [suite]: signInEndedWords(name, how) });
+  write(hereFallback, { ...read(hereFallback), [suite]: true });
+};
+
 /**
  * Connect's word that a sign-in started in iii's browser ended without connecting (declined, or
- * not completed): the suite's wait ends, the row says so in the page's words and offers the same
- * sign-in in a new tab. Only for the suite's own attempt in iii's browser, still waiting.
+ * not completed). It ends the wait of the attempt it names (its tab) and no other: a late ending of
+ * an earlier attempt leaves a newer one waiting. One that comes before this page knows its tab is
+ * kept for it (endedEarly).
  */
 const signInEndings = consoleRuntime.atom((get) =>
   events(signInEnded).pipe(
     Stream.runForEach((ended) =>
       Effect.sync(() => {
         const suite = ended.service;
-        const wait = get
-          .once(waitState)
-          .waiting.find(
-            (each) => each.suite === suite && each.account === ended.account
+        if (get.once(hereTabs)[suite] === ended.tab) {
+          const wait = get
+            .once(waitState)
+            .waiting.find((each) => each.suite === suite);
+          // The person stopped waiting for it: the attempt is forgotten, and the row left alone.
+          if (wait === undefined) {
+            const { [suite]: _stopped, ...otherTabs } = get.once(hereTabs);
+            get.set(hereTabs, otherTabs);
+            return;
+          }
+          endHere(
+            {
+              read: (atom) => get.once(atom),
+              write: (atom, value) => {
+                get.set(atom, value);
+              },
+            },
+            suite,
+            wait.name,
+            ended.outcome
           );
-        if (get.once(hereTabs)[suite] === undefined || wait === undefined) {
           return;
         }
-        const { [suite]: _ended, ...otherTabs } = get.once(hereTabs);
-        get.set(hereTabs, otherTabs);
-        get.set(waitState, { suite, type: "stop" });
-        get.set(problems, {
-          ...get.once(problems),
-          [suite]: signInEndedWords(wait.name, ended.outcome),
+        const kept = Object.entries(get.once(endedEarly)).slice(
+          -(EARLY_KEPT - 1)
+        );
+        get.set(endedEarly, {
+          ...Object.fromEntries(kept),
+          [ended.tab]: ended.outcome,
         });
-        get.set(hereFallback, { ...get.once(hereFallback), [suite]: true });
       })
     )
   )
@@ -496,6 +550,31 @@ const signInHerePanel = (
     const { account, expires_at: expiresAt, tab } = answer.success;
     registry.set(hereTabs, { ...registry.get(hereTabs), [suite.id]: tab });
     registry.set(waitState, { account, suite: suite.id, type: "name" });
+    // Connect may have said it ended before this answer came: that ending is this attempt's.
+    const { [tab]: early, ...stillEarly } = registry.get(endedEarly);
+    if (early !== undefined) {
+      registry.set(endedEarly, stillEarly);
+      // The person stopped waiting while it opened: the attempt is forgotten, the row left alone.
+      if (
+        !registry.get(waitState).waiting.some((each) => each.suite === suite.id)
+      ) {
+        const { [suite.id]: _stopped, ...otherTabs } = registry.get(hereTabs);
+        registry.set(hereTabs, otherTabs);
+        return Option.none<HereOpened>();
+      }
+      endHere(
+        {
+          read: (atom) => registry.get(atom),
+          write: (atom, value) => {
+            registry.set(atom, value);
+          },
+        },
+        suite.id,
+        suite.name,
+        early
+      );
+      return Option.none<HereOpened>();
+    }
     registry.set(
       announcement,
       nextAnnouncement(

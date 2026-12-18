@@ -127,7 +127,8 @@ export const signInLive = implement(signIn, (input) =>
         service.id,
         account,
         input.site,
-        input.account !== undefined
+        input.account !== undefined,
+        input.again === true
       ),
     };
   })

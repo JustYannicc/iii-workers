@@ -184,6 +184,12 @@ const PLAIN = new Map<string, string>([
 
 /** The page's sentence for each phrase that names the suite, from the name on the page's own row. */
 const NAMED = new Map<string, (name: string, said: Saying) => string>([
+  // Signing an account in again asked for a service it does not have on (sign-in.ts).
+  [
+    "sign-in.renew-widens",
+    (name) =>
+      `Signing in again renews only what this ${name} account has on. Turn other services on from its row instead.`,
+  ],
   // A web account's sign-in and its Continue (web-sign-in, web-continue).
   [
     "web-sign-in.not-web",

@@ -213,7 +213,11 @@ const actionFor = (service: ServiceEntry, account?: string): Action => {
  * server's account starts mcp-client's sign-in there; a web account signs in again in iii's
  * Browser panel, from the page itself.
  */
-const againOf = (account: Account, first: ServiceEntry | undefined): Action => {
+const againOf = (
+  account: Account,
+  first: ServiceEntry | undefined,
+  firstOn: ServiceEntry | undefined
+): Action => {
   if (first?.takes === "web" && first.site === undefined) {
     return {
       input: { account: account.account, service: first.id },
@@ -224,17 +228,21 @@ const againOf = (account: Account, first: ServiceEntry | undefined): Action => {
     return { kind: "page", url: first.sign_in_url };
   }
   // A sign-in the click starts itself, so it may open in iii's browser where connect says it can;
-  // else connect makes the same link, for the account and its site, and a new tab opens on it.
-  if (first !== undefined) {
+  // else connect makes the same link, for the account and its site, and a new tab opens on it. It
+  // renews one of the services the account has on (`again`), never the suite's first: signing in
+  // again asks for what the account holds and nothing more, which connect holds it to as well.
+  if (firstOn !== undefined) {
     const input: Mutable<SignInInput> = {
       account: account.account,
-      service: first.id,
+      again: true,
+      service: firstOn.id,
     };
     if (account.site !== undefined) {
       input.site = account.site;
     }
     return { input, kind: "sign-in" };
   }
+  // Nothing of the suite on: the account's own link, as before.
   return { account: account.account, kind: "page", url: account.sign_in_url };
 };
 
@@ -244,10 +252,11 @@ const accountRow = (
 ): AccountRow => {
   const on = members.filter((member) => account.services.includes(member.id));
   const [first] = members;
+  const [firstOn] = on;
   const note = account.reason ?? account.last_error;
   return {
     account: account.account,
-    again: againOf(account, first),
+    again: againOf(account, first, firstOn),
     isDefault: account.default,
     labels: account.labels,
     named: account.named === true,
