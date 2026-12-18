@@ -11,12 +11,14 @@ import { routerEmbed } from "./router.ts";
 import { settings } from "./settings.ts";
 import type { SettingsValue } from "./settings.ts";
 
-/** How a failure of the router::embed call itself begins: the one kind worth trying again. */
-const ROUTER_FAILED = "router::embed failed";
-
 /** What the settings ask for, as stored beside the vectors: a change means a re-embed. */
 export const wantedModel = (value: SettingsValue) =>
   `${value.embeddingProvider}/${value.embeddingModel}`;
+
+/** A router failure is retryable; the other meanings need a person or settings change. */
+export const shouldRetryMeaningFailure = (
+  failure: CallFailed | MeaningUnavailable
+) => failure._tag === "CallFailed" || failure.category === "router_failed";
 
 /** router::embed with the provider and model the settings name, its failures as MeaningUnavailable. */
 export const embedTexts = (texts: readonly string[], value: SettingsValue) =>
@@ -30,7 +32,8 @@ export const embedTexts = (texts: readonly string[], value: SettingsValue) =>
     Effect.mapError(
       (failure: CallFailed) =>
         new MeaningUnavailable({
-          reason: `${ROUTER_FAILED} (${failure.code})`,
+          category: "router_failed",
+          reason: `router::embed failed (${failure.code})`,
         })
     ),
     Effect.flatMap((reply) =>
@@ -41,6 +44,7 @@ export const embedTexts = (texts: readonly string[], value: SettingsValue) =>
           })
         : Effect.fail(
             new MeaningUnavailable({
+              category: "vector_count_mismatch",
               reason: `router::embed returned ${reply.embeddings.length} vectors for ${texts.length} texts`,
             })
           )
@@ -52,7 +56,10 @@ export const embedLive = implement(embed, () =>
     const log = yield* EvlogLogger;
     const value = yield* settings.get;
     if (!value.meaning) {
-      return yield* new MeaningUnavailable({ reason: MEANING_OFF });
+      return yield* new MeaningUnavailable({
+        category: "meaning_off",
+        reason: MEANING_OFF,
+      });
     }
     const { store } = yield* Index;
     const wanted = wantedModel(value);
@@ -72,6 +79,7 @@ export const embedLive = implement(embed, () =>
     // model on its own (the provider it picked went away) must not wipe the index batch by batch.
     if (current !== null && reply.model !== current) {
       return yield* new MeaningUnavailable({
+        category: "model_mismatch",
         reason: `router::embed answered with ${reply.model} while the index is in ${current}; name the provider and model in the settings to keep one`,
       });
     }
@@ -118,9 +126,7 @@ export const backfillLive = Layer.effect(
             schedule: Schedule.exponential("1 minute"),
             times: 3,
             // Only the router failing may pass; meaning off, or an answer in another model, stays.
-            while: (failure) =>
-              failure._tag === "CallFailed" ||
-              failure.reason.startsWith(ROUTER_FAILED),
+            while: shouldRetryMeaningFailure,
           }),
           Effect.map((reply) => reply.embedded === 0 || reply.remaining === 0),
           Effect.tapError((failure) =>

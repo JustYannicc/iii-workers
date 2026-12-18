@@ -10,9 +10,14 @@ import {
 } from "connect/service";
 import type { ServiceCall } from "connect/service";
 import { Effect, Schema } from "effect";
+import { GOOGLE_HEALTH_SET_UP_URL } from "health/contracts";
 import { call, EvlogLogger } from "iii-effect";
 
-import { HealthNotSetUp, RateLimited } from "./failures.ts";
+import {
+  GOOGLE_HEALTH_NOT_SET_UP_REASON,
+  HealthNotSetUp,
+  RateLimited,
+} from "./failures.ts";
 import { asJson, bodyOf, listAt, textAt } from "./points.ts";
 import type { Building } from "./points.ts";
 import { readerOf, versionOf } from "./routes.ts";
@@ -20,7 +25,7 @@ import { service } from "./service.ts";
 import type { HealthService } from "./service.ts";
 
 /** Where Google sends a person to set up Google Health, when its answer names no other. */
-export const SET_UP_URL = "https://fitbit.google.com/auth/signup";
+export const SET_UP_URL = GOOGLE_HEALTH_SET_UP_URL;
 
 /** Google's `{ error: { message, status, details: [{ reason, metadata }] } }`, but its message. */
 const errorOf = (answer: Schema.Json | undefined) => {
@@ -111,8 +116,7 @@ export const ask = Effect.fn("google-health.send")(function* ask(
   const error = errorOf(bodyOf(response.body));
   if (response.status === 400 && error.notLinked) {
     return yield* new HealthNotSetUp({
-      reason:
-        "This Google account has not set up Google Health, so there is no health data to read. The person opens Google Health's setup page (set_up_url) in a browser signed in to the account, sets it up, and tries again.",
+      reason: GOOGLE_HEALTH_NOT_SET_UP_REASON,
       set_up_url: SET_UP_URL,
     });
   }

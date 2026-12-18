@@ -9,7 +9,6 @@ import { PullRefused } from "health/contracts";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { after, listed, noneReady, pick, settle } from "./accounts.ts";
-import type { Refusal } from "./accounts.ts";
 import { pull } from "./contracts.ts";
 import { fresh, readCursor, writeCursor } from "./cursor.ts";
 import type { State, States } from "./cursor.ts";
@@ -41,12 +40,24 @@ const linkOf = (failure: { readonly message: string }) => {
     : undefined;
 };
 
-/** A pull's failure as the layer takes it: the reason, and the link when a person must act. */
+/** A pull's failure as the layer takes it: the reason, and the links when a person must act. */
+interface PullRefusal {
+  reason: string;
+  set_up_url?: NonNullable<PullRefused["set_up_url"]>;
+  sign_in_url?: string;
+}
+
 const refusalOf = (failure: { readonly message: string }): PullRefused => {
-  const link = linkOf(failure);
-  const refusal: Refusal = { reason: failure.message };
-  if (link !== undefined) {
-    refusal.sign_in_url = link;
+  const refusal: PullRefusal = { reason: failure.message };
+  if (failure instanceof HealthNotSetUp) {
+    refusal.set_up_url = failure.set_up_url;
+    // Keep the existing link for readers that used sign_in_url for this setup page.
+    refusal.sign_in_url = failure.set_up_url;
+  } else {
+    const link = linkOf(failure);
+    if (link !== undefined) {
+      refusal.sign_in_url = link;
+    }
   }
   return new PullRefused(refusal);
 };

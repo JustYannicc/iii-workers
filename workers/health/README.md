@@ -97,7 +97,7 @@ Nothing is filled in. A day no source covered has no entry in `health::daily::li
 
 ## A source
 
-A source is a worker that serves `pullContract("<provider>")` from `health/backend`: given the cursor it returned last time, it answers records in the shapes above for one account, a new cursor, and whether there is more. The provider is the first part of the id, so it is the worker that registered it; no setting names a provider. A source with no deletion feed re-reads recent days and names them in `complete`: whatever the store kept from that source for those days and did not get again is deleted. Failures are `PullRefused`, with a sign-in link when a person has to act; `health::sync` reports them per source and goes on with the rest. A function of the source's own that the service cannot do at all fails with `NotPossible`, saying why and where it can be done instead.
+A source is a worker that serves `pullContract("<provider>")` from `health/backend`: given the cursor it returned last time, it answers records in the shapes above for one account, a new cursor, and whether there is more. The provider is the first part of the id, so it is the worker that registered it; no setting names a provider. A source with no deletion feed re-reads recent days and names them in `complete`: whatever the store kept from that source for those days and did not get again is deleted. Failures are `PullRefused`, with a sign-in link when a person has to act; Google Health's fixed setup page is also returned as `set_up_url`. `health::sync` reports them per source and goes on with the rest. A function of the source's own that the service cannot do at all fails with `NotPossible`, saying why and where it can be done instead.
 
 `health/testing` has `drainPull(provider)` for a source's own tests: it follows the source's cursor to the end on a test worker and returns every answer, every record, every window declared whole, and the records the layer would refuse, with why.
 
@@ -121,7 +121,7 @@ The on-device stores (Health Connect on Android) have no server API: only an app
 
 - `StoreUnavailable`: the database worker did not answer or refused, with its reason. Nothing was half written: a batch is one transaction.
 - `RecordsRefused`: the request itself was wrong (`from` after `to`, more than 400 days, a page token that is not one, an ingest from no worker). A record that cannot be kept (a unit its kind does not take, an end before its start, an unknown time zone) is not a failure: it is listed in the answer's `refused` with its place in the batch.
-- A source that fails in `health::sync` is `status: "failed"` with its `reason`, and its `sign_in_url` when a person has to sign in.
+- A source that fails in `health::sync` is `status: "failed"` with its `reason`, and its `sign_in_url` when a person has to sign in. Google Health also returns its fixed setup page as `set_up_url`.
 
 ## Permissions
 

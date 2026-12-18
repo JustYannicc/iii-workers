@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 
 import { SignInRequired } from "connect/contracts";
-import { Effect, Predicate } from "effect";
-import { PullRefused } from "health/contracts";
+import { Effect, Predicate, Schema } from "effect";
+import { GOOGLE_HEALTH_SET_UP_URL, PullRefused } from "health/contracts";
 import { call, eventText, waitFor } from "iii-effect";
 import { test } from "vitest";
 
@@ -15,6 +15,7 @@ import {
   pull,
   RateLimited,
 } from "../src/contracts.ts";
+import { GOOGLE_HEALTH_NOT_SET_UP_REASON } from "../src/failures.ts";
 import { asJson, bodyOf } from "../src/points.ts";
 import { PULLED } from "../src/records.ts";
 import { at, standIn, watched } from "./harness.ts";
@@ -36,19 +37,51 @@ test("an account without Google Health is refused with the link to set it up", a
   const { run } = standIn({ notLinked: true });
   const pulled = await run(call(pull, {}));
   assert.ok(pulled._tag === "Failure" && pulled.failure instanceof PullRefused);
-  assert.equal(
-    pulled.failure.sign_in_url,
-    "https://fitbit.google.com/auth/signup"
-  );
+  assert.equal(pulled.failure.sign_in_url, GOOGLE_HEALTH_SET_UP_URL);
+  assert.equal(pulled.failure.set_up_url, GOOGLE_HEALTH_SET_UP_URL);
   assert.match(pulled.failure.reason, /has not set up Google Health/u);
 
   const asked = await run(call(identity, {}));
   assert.ok(
     asked._tag === "Failure" && asked.failure instanceof HealthNotSetUp
   );
+  assert.equal(asked.failure.set_up_url, GOOGLE_HEALTH_SET_UP_URL);
+  assert.equal(asked.failure.reason, GOOGLE_HEALTH_NOT_SET_UP_REASON);
+});
+
+test("setup failures reject free text in their fixed fields while connect links remain free", () => {
+  const decodeHealthNotSetUp = Schema.decodeUnknownSync(HealthNotSetUp);
+  for (const invalid of [
+    {
+      _tag: "HealthNotSetUp",
+      reason: "a different reason",
+      set_up_url: GOOGLE_HEALTH_SET_UP_URL,
+    },
+    {
+      _tag: "HealthNotSetUp",
+      reason: GOOGLE_HEALTH_NOT_SET_UP_REASON,
+      set_up_url: "https://example.com/setup",
+    },
+  ]) {
+    assert.throws(() => decodeHealthNotSetUp(invalid));
+  }
+
+  const decodePullRefused = Schema.decodeUnknownSync(PullRefused);
+  const connectUrl = "https://engine.example.com/connect/start?state=dynamic";
   assert.equal(
-    asked.failure.set_up_url,
-    "https://fitbit.google.com/auth/signup"
+    decodePullRefused({
+      _tag: "PullRefused",
+      reason: "Google needs a sign-in",
+      sign_in_url: connectUrl,
+    }).sign_in_url,
+    connectUrl
+  );
+  assert.throws(() =>
+    decodePullRefused({
+      _tag: "PullRefused",
+      reason: "Google Health is not set up",
+      set_up_url: "https://example.com/setup",
+    })
   );
 });
 

@@ -34,12 +34,16 @@ export const listFunctions = defineFunction({
 /** Why a source's pull failed, and the link a person follows when they have to act. */
 interface Refusal {
   reason: string;
+  set_up_url?: NonNullable<PullRefused["set_up_url"]>;
   sign_in_url?: string;
 }
 
 const reasonOf = (error: PullRefused | CallFailed): Refusal => {
   if (error instanceof PullRefused) {
     const refused: Refusal = { reason: error.reason };
+    if (error.set_up_url !== undefined) {
+      refused.set_up_url = error.set_up_url;
+    }
     if (error.sign_in_url !== undefined) {
       refused.sign_in_url = error.sign_in_url;
     }

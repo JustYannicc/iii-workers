@@ -431,15 +431,19 @@ const asCommitted = (
     return Effect.fail(withActed(failure, acting.steps));
   }
   const at = { committed: commit + 1, site, step: index + 1 };
-  return Effect.fail(
-    failure._tag === "NeedsPerson"
-      ? new MaybeDone({
-          ...at,
-          cause: `NeedsPerson ${failure.why}`,
-          needs: failure.why,
-        })
-      : new MaybeDone({ ...at, cause: failure._tag })
-  );
+  if (
+    failure._tag === "NeedsPerson" &&
+    failure.why !== "payment_confirmation"
+  ) {
+    return Effect.fail(
+      new MaybeDone({
+        ...at,
+        cause: `NeedsPerson ${failure.why}`,
+        needs: failure.why,
+      })
+    );
+  }
+  return Effect.fail(new MaybeDone({ ...at, cause: failure._tag }));
 };
 
 /**

@@ -135,14 +135,34 @@ export class RouteUnavailable extends Schema.TaggedError<RouteUnavailable>()(
   }
 }
 
+/** Every value the MaybeDone producers use: a failure tag, or NeedsPerson and its finite why. */
+export const MaybeDoneCause = Schema.Literals([
+  "BrowserFailed",
+  "NeedsPerson",
+  "NeedsPerson never_signed_in",
+  "NeedsPerson signed_out",
+  "NeedsPerson second_factor",
+  "NeedsPerson captcha",
+  "NeedsPerson confirm_identity",
+  "NeedsPerson sign_in_failed",
+  "NotAllowed",
+  "NotAsAgreed",
+  "PageChanged",
+  "RouteUnavailable",
+  "SiteUnavailable",
+  "StoreFailed",
+  "TooFast",
+]);
+export type MaybeDoneCause = typeof MaybeDoneCause.Type;
+
 /**
  * A run failed after its committing step had acted: the purchase, the message, the booking may
  * have happened. Read the site back before trying again; never run it again blind.
  */
 export class MaybeDone extends Schema.TaggedError<MaybeDone>()("MaybeDone", {
-  cause: Schema.String.annotate({
+  cause: MaybeDoneCause.annotate({
     description:
-      "What stopped the run after the commit: PageChanged, NotAsAgreed, SiteUnavailable, NeedsPerson…",
+      "What stopped the run after the commit: a failure tag, or NeedsPerson followed by its reason.",
   }),
   committed: Schema.Int.annotate({
     description: "The step marked `commits`, numbered from 1",

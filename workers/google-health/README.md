@@ -232,7 +232,7 @@ Every record's origin is the platform with the app that wrote it and the device 
 
 A refusing function fails with the health layer's `NotOffered`: `provider` `google-health`, the `capability`, its `reason` and the `route` that does reach it.
 
-`google-health::health::pull` answers a failure as `PullRefused` with a reason the `health` worker shows; a refused sign-in carries connect's `sign_in_url`, and `HealthNotSetUp` its `set_up_url` in the same place.
+`google-health::health::pull` answers a failure as `PullRefused` with a reason the `health` worker shows; a refused sign-in carries connect's free-form `sign_in_url`. `HealthNotSetUp` carries its fixed `set_up_url` and also mirrors it to `sign_in_url` for existing readers.
 
 ## Permissions
 
