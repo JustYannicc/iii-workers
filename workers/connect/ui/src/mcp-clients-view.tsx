@@ -1,5 +1,5 @@
-// The clients of iii's MCP door, one per coding agent: each with its label and where its bearer is
-// kept, Revoke beside it, and a label field to add one. The bearer is never on the page: connect
+// The clients of iii's MCP door, one per coding agent: each with its label, Revoke beside it, and a
+// label field to add one. The bearer is never on the page: connect
 // writes it straight to the secret store, and the person copies it from there into the agent.
 import { Button, Card, Input } from "@iii-dev/console-ui";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -7,7 +7,6 @@ import { useAtom, useAtomValue } from "iii-effect-ui/react";
 import { useId, useState } from "react";
 import type { SubmitEvent } from "react";
 
-import { bearerName } from "../../src/mcp-client-names.ts";
 import { createMcpClient, mcpClients, revokeMcpClient } from "./state.ts";
 
 export const McpClientsView = () => {
@@ -25,9 +24,7 @@ export const McpClientsView = () => {
       setLabel("");
     }
   };
-  const where = AsyncResult.isSuccess(made)
-    ? bearerName(made.value.id)
-    : undefined;
+  const madeOne = AsyncResult.isSuccess(made);
   return (
     <section aria-labelledby={heading} className="connect-ui-suite">
       <div className="connect-ui-suite-head">
@@ -56,8 +53,7 @@ export const McpClientsView = () => {
                   </Button>
                 </div>
                 <p className="connect-ui-quiet">
-                  Its key is in your secret store, under {bearerName(client.id)}
-                  .
+                  Its key is kept in your secret store.
                 </p>
               </li>
             ))}
@@ -73,10 +69,10 @@ export const McpClientsView = () => {
               Add an agent
             </Button>
           </div>
-          {where !== undefined && (
+          {madeOne && (
             <output className="connect-ui-note">
-              Its key was made and is in your secret store, under {where}. Copy
-              it from there into the agent.
+              Its key was made and is kept in your secret store. Copy it from
+              there into the agent.
             </output>
           )}
         </form>
