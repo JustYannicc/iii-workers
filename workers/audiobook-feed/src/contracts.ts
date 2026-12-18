@@ -143,6 +143,9 @@ export const addBook = defineFunction({
     "Copies one book the person owns on Audible into storage and puts it in the feeds. Takes minutes for a long book: it answers status copying after wait_seconds, and the same call again joins the copy under way.",
   error: Schema.Union([CopyFailed, CallFailed]),
   id: "audiobook-feed::books::add",
+  // Copies the person's own book into their own storage and feeds: it costs nothing and reaches
+  // nobody. An agent's call still waits for the person where the gate puts it in always_ask.
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     account: Schema.optionalKey(
       Schema.String.annotate({
@@ -204,6 +207,9 @@ export const sync = defineFunction({
     "Copies what is due now: books whose copy is under way, failed ones after an hour, and, when the copy setting is all, every book in the Audible library not in the feeds yet. What the schedule runs. Answers when every copy has started, not finished.",
   error: Schema.Union([CallFailed, AudibleFailure]),
   id: "audiobook-feed::sync",
+  // The person's copy setting is the standing yes for what it copies; an agent's call still
+  // waits for the person where the gate puts it in always_ask.
+  onBehalf: "nobody_else",
   input: Schema.Struct({}),
   output: Schema.Struct({
     started: Schema.Array(Asin),

@@ -3,7 +3,6 @@
     "audible::book::rate": "posts a rating and optional review others read (refuses until its route is built)"
   },
   "backlog": [
-    "audible::book::download",
     "audible::collections::add",
     "audible::collections::create",
     "audible::collections::remove",
@@ -13,5 +12,8 @@
     "audible::progress::set",
     "audible::wishlist::add",
     "audible::wishlist::remove"
+  ],
+  "exits": [
+    {"id":"audible::book::download","to":"nobody_else","why":"a copy of the person's own book into their own storage; costs nothing, reaches nobody"}
   ]
 }

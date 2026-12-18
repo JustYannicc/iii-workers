@@ -13,7 +13,7 @@ iii call compose::add worker=audible
 iii call compose::add worker=connect
 ```
 
-It needs iii's `storage` worker for copies, and `state` and `cron` for the events. The credit balance and returns go through Audible's website, as the account, with [`web-sessions`](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) and iii's `browser` (`iii call compose::add worker=web-sessions`), with Connect keeping the store's web session. Buying and returning need iii's `approval-gate` with receipts ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), with both functions in its `always_ask`.
+It needs iii's `storage` worker for copies, and `state` and `cron` for the events. The credit balance and returns go through Audible's website, as the account, with [`web-sessions`](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) and iii's `browser` (`iii call compose::add worker=web-sessions`), with Connect keeping the store's web session. Buying and returning need iii's `approval-gate` with receipts ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)), with both functions in its `always_ask`. An engine that wants a yes before an agent's copy puts `audible::book::download`, `audiobook-feed::books::add` and `audiobook-feed::sync` in its gate's `always_ask`. Without that, in mode `full` with no floor, an agent can copy. A copy costs nothing and reaches nobody; it only uses the person's storage and their Audible account's goodwill.
 
 ## Quickstart
 
@@ -149,7 +149,7 @@ Every function can fail with connect's `AccountNotFound`, `SignInRequired` (both
 
 ## Permissions
 
-Reads, the credit balance, a return's preview and copies are open to agents; buying, returning, setting a position, marking finished, rating, Plus titles, collections and changing the wishlist need approval, and buying and returning run only on the person's approval of exactly that call, once ([iii-permissions.yaml](https://github.com/JustYannicc/iii-workers/blob/main/workers/audible/iii-permissions.yaml)). The worker keeps every function's input and output out of the engine's traces: they are a person's library and purchases.
+Reads, the credit balance and a return's preview are open to agents; a copy waits for the person's yes, and buying, returning, setting a position, marking finished, rating, Plus titles, collections and changing the wishlist need approval, and buying and returning run only on the person's approval of exactly that call, once ([iii-permissions.yaml](https://github.com/JustYannicc/iii-workers/blob/main/workers/audible/iii-permissions.yaml)). The worker keeps every function's input and output out of the engine's traces: they are a person's library and purchases.
 
 ## Observability
 

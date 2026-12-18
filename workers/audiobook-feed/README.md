@@ -11,7 +11,7 @@ iii call compose::add worker=audiobook-feed
 iii call compose::add worker=audible
 ```
 
-It needs iii's `storage`, `http`, `state` and `cron` workers, and an Audible account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect).
+It needs iii's `storage`, `http`, `state` and `cron` workers, and an Audible account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). An engine that wants a yes before an agent's copy puts `audible::book::download`, `audiobook-feed::books::add` and `audiobook-feed::sync` in its gate's `always_ask`. Without that, in mode `full` with no floor, an agent can copy. A copy costs nothing and reaches nobody; it only uses the person's storage and their Audible account's goodwill.
 
 ## Quickstart
 
@@ -99,7 +99,7 @@ Books already converted elsewhere come in without downloading or converting agai
 
 ## Permissions
 
-Listing, adding and syncing are open to agents: they only copy books the person owns, and no answer holds a token. Minting a token is denied to agents; revoking one, taking a book out and importing need approval ([iii-permissions.yaml](https://github.com/JustYannicc/iii-workers/blob/main/workers/audiobook-feed/iii-permissions.yaml)). The worker keeps inputs and outputs out of the engine's traces.
+Listing is open to agents, and no answer holds a token. Adding and syncing copy books the person owns: an agent's call waits for the person's yes, while the schedule's sync and the copy of a new purchase run on the person's own `copy` setting. Minting a token is denied to agents; revoking one, taking a book out and importing need approval ([iii-permissions.yaml](https://github.com/JustYannicc/iii-workers/blob/main/workers/audiobook-feed/iii-permissions.yaml)). The worker keeps inputs and outputs out of the engine's traces.
 
 ## Observability
 

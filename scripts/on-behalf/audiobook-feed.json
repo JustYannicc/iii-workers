@@ -1,11 +1,13 @@
 {
   "backlog": [
-    "audiobook-feed::books::add",
     "audiobook-feed::books::import",
     "audiobook-feed::books::remove",
     "audiobook-feed::feeds::mint",
     "audiobook-feed::feeds::revoke",
-    "audiobook-feed::on-new-book",
-    "audiobook-feed::sync"
+    "audiobook-feed::on-new-book"
+  ],
+  "exits": [
+    {"id":"audiobook-feed::books::add","to":"nobody_else","why":"copies the person's own book into their own storage and feeds; costs nothing, reaches nobody"},
+    {"id":"audiobook-feed::sync","to":"nobody_else","why":"copies what the person's own copy setting asks for into their own storage; reaches nobody"}
   ]
 }
