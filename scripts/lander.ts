@@ -812,7 +812,8 @@ const workflowRunSource = (): WorkflowRunSource | undefined => {
     return undefined;
   }
   try {
-    return decodeWorkflowRunEvent(readFileSync(eventPath, "utf-8")).workflow_run;
+    return decodeWorkflowRunEvent(readFileSync(eventPath, "utf-8"))
+      .workflow_run;
   } catch {
     return undefined;
   }
@@ -927,13 +928,13 @@ const retryLandingComments = (landings: readonly LandingNote[]): void => {
   }
 };
 
-const pick = (): void => {
+const skipWorkflowRun = (): boolean => {
   const source = workflowRunSource();
   if (source?.pull_requests?.length === 0) {
     console.log(
       "This workflow run has no associated pull requests; the queue is unchanged."
     );
-    return;
+    return true;
   }
   if (
     source?.id !== undefined &&
@@ -943,6 +944,13 @@ const pick = (): void => {
     console.log(
       `Skipping duplicate workflow_run ${source.id} attempt ${source.run_attempt}; an earlier Land run handled it.`
     );
+    return true;
+  }
+  return false;
+};
+
+const pick = (): void => {
+  if (skipWorkflowRun()) {
     return;
   }
   if (!workflowsCurrent()) {
@@ -967,8 +975,8 @@ const pick = (): void => {
     console.log("Nothing is listed.");
     return;
   }
-  // A run annotation can end an approval, but cannot create one. If the comments do not contain
-  // any current approval, there is no reason to inspect earlier runs or their annotations.
+  // Earlier verdicts cannot make an unapproved pull request enter the queue. Still read the
+  // bounded history to retry any pending landing comment.
   noted = new Map();
   if (pickQueue(pulls).queued.length === 0) {
     const earlier = earlierRuns(runId, undefined, false);

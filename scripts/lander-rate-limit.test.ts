@@ -83,7 +83,7 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
   ].includes(process.env.FAKE_GH_MODE)
 ) {
   if (joined.includes("graphql")) {
-    success("");
+    success(process.env.FAKE_PULLS);
   } else if (joined.includes("actions/workflows/land.yml/runs?")) {
     success(JSON.stringify({
       id: 76,
@@ -125,6 +125,7 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
   }
 } else if (
   process.env.FAKE_GH_MODE === "pick-batch" ||
+  process.env.FAKE_GH_MODE === "pick-empty-history" ||
   process.env.FAKE_GH_MODE === "pick-queued" ||
   process.env.FAKE_GH_MODE === "pick-history"
 ) {
@@ -287,6 +288,7 @@ type Scenario =
   | "pick"
   | "pick-zero"
   | "pick-batch"
+  | "pick-empty-history"
   | "pick-queued"
   | "pick-history"
   | "pick-no-prs"
@@ -405,14 +407,19 @@ const runLander = (
       updatedAt: new Date().toISOString(),
     })
   ).join("\n");
-  writeFileSync(
-    eventPath,
-    mode === "pick-no-prs"
-      ? JSON.stringify({ workflow_run: { pull_requests: [] } })
-      : mode === "pick-duplicate"
-        ? JSON.stringify({ workflow_run: { id: 9001, run_attempt: 2 } })
-        : "{}"
-  );
+  let event = "{}";
+  if (mode === "pick-no-prs") {
+    event = JSON.stringify({ workflow_run: { pull_requests: [] } });
+  } else if (mode === "pick-duplicate") {
+    event = JSON.stringify({ workflow_run: { id: 9001, run_attempt: 2 } });
+  }
+  writeFileSync(eventPath, event);
+  let fakeRuns = "";
+  if (mode === "pick-history" || mode === "pick-empty-history") {
+    fakeRuns = runs;
+  } else if (mode.startsWith("pick-pending-landing")) {
+    fakeRuns = pendingRun;
+  }
   writeFileSync(output, "");
   writeFileSync(summary, "");
   writeFileSync(ghLog, "");
@@ -444,14 +451,10 @@ const runLander = (
         ? "f".repeat(40)
         : PENDING_LANDING.sha,
     FAKE_GIT_LOG: gitLog,
-    FAKE_RUNS:
-      mode === "pick-history"
-        ? runs
-        : mode.startsWith("pick-pending-landing")
-          ? pendingRun
-          : "",
-    FAKE_CHECK_RUNS:
-      mode.startsWith("pick-pending-landing") ? pendingCheckRun : checkRuns,
+    FAKE_RUNS: fakeRuns,
+    FAKE_CHECK_RUNS: mode.startsWith("pick-pending-landing")
+      ? pendingCheckRun
+      : checkRuns,
     FAKE_PULLS: pulls,
     FAKE_HEAD: HEAD,
     FAKE_MERGE_SHA: MERGE_SHA,
@@ -510,6 +513,7 @@ beforeAll(() => {
   scenarios.set("pick", runLander("pick", "pick"));
   scenarios.set("pick-zero", runLander("pick", "pick-zero", "0"));
   scenarios.set("pick-batch", runLander("pick", "pick-batch"));
+  scenarios.set("pick-empty-history", runLander("pick", "pick-empty-history"));
   scenarios.set("pick-queued", runLander("pick", "pick-queued"));
   scenarios.set("pick-history", runLander("pick", "pick-history"));
   scenarios.set("pick-no-prs", runLander("pick", "pick-no-prs"));
@@ -613,9 +617,43 @@ test("pick reads labelled pull requests and comments in one GraphQL call", () =>
   );
   assert.equal(
     calls.some((args) =>
-      args.some((argument) => argument.includes("actions/workflows/land.yml/runs?"))
+      args.some((argument) =>
+        argument.includes("actions/workflows/land.yml/runs?")
+      )
     ),
     true
+  );
+});
+
+test("an unapproved queue scans recent runs once to retry deferred landing comments", () => {
+  const { directory, run } = scenario("pick-empty-history");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Nothing is queued/u);
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
+    .trim()
+    .split("\n")
+    .map(parseArguments);
+  assert.equal(calls.length, 32);
+  assert.equal(calls.filter((args) => args.includes("graphql")).length, 1);
+  assert.equal(
+    calls.filter((args) =>
+      args.some((argument) =>
+        argument.includes("actions/workflows/land.yml/runs?")
+      )
+    ).length,
+    1
+  );
+  assert.equal(
+    calls.filter((args) =>
+      args.some((argument) => argument.includes("check-suites/"))
+    ).length,
+    30
+  );
+  assert.equal(
+    calls.filter((args) =>
+      args.some((argument) => argument.includes("/annotations?"))
+    ).length,
+    0
   );
 });
 
@@ -637,6 +675,7 @@ test("a queued duplicate workflow_run skips the queue scan after one cheap API r
 test("pick retries a landing comment left by an earlier rate-limited finish", () => {
   const { directory, run } = scenario("pick-pending-landing");
   assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Nothing is queued/u);
   const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
   assert.match(calls, /state,mergeCommit/u);
   assert.match(calls, /check-runs\/780\/annotations/u);
