@@ -63,14 +63,19 @@ export interface InputValue {
   readonly fileBase64?: string;
 }
 
+/** How many bytes go into one string conversion. */
+const BASE64_CHUNK = 0x80_00;
+
 /** A file read in the browser, as base64: the bytes go to connect, never anywhere else. */
 const readBase64 = async (file: File): Promise<string> => {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCodePoint(byte);
+  // A chunk at a time: one call per byte is slow for a large file, and one call for all of them
+  // overflows the argument list.
+  const parts: string[] = [];
+  for (let at = 0; at < bytes.length; at += BASE64_CHUNK) {
+    parts.push(String.fromCodePoint(...bytes.subarray(at, at + BASE64_CHUNK)));
   }
-  return btoa(binary);
+  return btoa(parts.join(""));
 };
 
 /** Gives or replaces one of an account's inputs: a text through the secrets field, or a file. */

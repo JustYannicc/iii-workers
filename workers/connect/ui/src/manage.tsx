@@ -15,7 +15,7 @@ import {
 } from "console-blocks/ui/dropdown-menu";
 import { Field, FieldError, FieldLabel } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
-import { Ellipsis } from "lucide-react";
+import { Ellipsis, ExternalLink } from "lucide-react";
 import { useId, useState } from "react";
 
 import type { checkImport } from "../../src/contracts.ts";
@@ -148,10 +148,13 @@ export const AccountMenu = ({
   row,
   suite,
   manage,
+  onReconnect,
 }: {
   row: AccountRow;
   suite: SuiteRow;
   manage: Manage;
+  /** Signs a working account in again; left out while the row has the button itself. */
+  onReconnect?: (() => void) | undefined;
 }) => {
   const [asking, setAsking] = useState<Asking>(null);
   const closeOr = (which: Exclude<Asking, null>) => (open: boolean) => {
@@ -173,6 +176,12 @@ export const AccountMenu = ({
           <Ellipsis aria-hidden />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {onReconnect !== undefined && (
+            <DropdownMenuItem onClick={onReconnect}>
+              Reconnect
+              <ExternalLink aria-hidden className="ml-auto" />
+            </DropdownMenuItem>
+          )}
           {!row.isDefault && (
             <DropdownMenuItem
               onClick={() => {
