@@ -47,6 +47,7 @@ import { whyNotHeaderLists } from "./request-headers.ts";
 import { NAME_PATTERN } from "./said-spec.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import { areSecretEntries } from "./secret-answers.ts";
 import { SelfFetch } from "./self-fetch.ts";
 import {
   claim,
@@ -450,8 +451,15 @@ const whyNotErrors = ({ errors }: Service): Said | undefined => {
     : say("services.errors-at");
 };
 
+/** Why `api.secret_answers` cannot be taken: each entry a path that selects some endpoints. */
+const whyNotSecretAnswers = ({ api }: Service): Said | undefined =>
+  areSecretEntries(api.secret_answers ?? [])
+    ? undefined
+    : say("services.secret-answers");
+
 /** Why one of a description's parts cannot be taken: headers, signing, devices, inputs, keys, errors. */
 const whyNotParts = (service: Service): Said | undefined =>
+  whyNotSecretAnswers(service) ??
   whyNotHeaders(service) ??
   whyNotHeaderLists(service) ??
   whyNotSigned(service) ??

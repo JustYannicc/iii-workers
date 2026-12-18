@@ -75,6 +75,8 @@ export const servicesPhrases = {
   "services.key-fields-twice": "auth.fields names a field twice",
   "services.errors-at":
     "errors.at is a JSON pointer, or a list of them: each empty, or starting with /",
+  "services.secret-answers":
+    "api.secret_answers takes paths under base_url: each starts with /, holds no .., // or %, and names a segment other than *",
   "services.unsafe-address": "an address it names is not an HTTPS address",
   "services.web-site-suite":
     "a service of a site has the site's name as its id, or as its suite",

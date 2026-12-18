@@ -44,7 +44,7 @@ const PATH_CHARACTERS =
 /** What names no segment of a path, or a dot segment the URL resolves. */
 const NOT_A_SEGMENT = new Set(["", ".", ".."]);
 
-const decoded = (value: string) => {
+export const decoded = (value: string): string => {
   try {
     return decodeURIComponent(value);
   } catch {

@@ -53,6 +53,7 @@ import {
   removeAccountLive,
   renameAccountLive,
   requestLive,
+  requestSecretLive,
   setDefaultAccountLive,
   signInLive,
 } from "./functions.ts";
@@ -200,6 +201,7 @@ const functions = serve(
   setClientLive,
   accountChangedLive,
   requestLive,
+  requestSecretLive,
   homePageLive,
   startPageLive,
   callbackPageLive,

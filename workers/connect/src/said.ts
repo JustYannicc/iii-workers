@@ -40,6 +40,7 @@ import { pathTemplatePhrases } from "./phrases/path-template.ts";
 import { pinSignInPhrases } from "./phrases/pin-sign-in.ts";
 import { reportPhrases } from "./phrases/report.ts";
 import { requestHeadersPhrases } from "./phrases/request-headers.ts";
+import { secretAnswersPhrases } from "./phrases/secret-answers.ts";
 import { serviceOwnersPhrases } from "./phrases/service-owners.ts";
 import { servicesPhrases } from "./phrases/services.ts";
 import { signInPhrases } from "./phrases/sign-in.ts";
@@ -162,6 +163,7 @@ const PHRASES = {
   ...suiteReplacedPhrases,
   ...reportPhrases,
   ...requestHeadersPhrases,
+  ...secretAnswersPhrases,
   ...serviceOwnersPhrases,
   ...servicesPhrases,
   ...signInPhrases,

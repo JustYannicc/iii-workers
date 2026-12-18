@@ -44,6 +44,7 @@ import {
   removeAccount,
   renameAccount,
   request,
+  requestSecret,
   setDefaultAccount,
   signIn,
 } from "./contracts.ts";
@@ -57,6 +58,7 @@ import { forgetInputs, moveInputs } from "./inputs.ts";
 import { shownTemplate } from "./path-template.ts";
 import { fromSaying, nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import { wrongDoor } from "./secret-answers.ts";
 import { Roles, sendSigned } from "./signed.ts";
 import { atSite, placeOf } from "./sites.ts";
 import { webSites } from "./web-accounts.ts";
@@ -404,7 +406,14 @@ const whyNotSent = (
   return undefined;
 };
 
-export const requestLive = implement(request, (input) =>
+/**
+ * connect::request and connect::request-secret, one body: `secret` is the door it serves, and a
+ * path the description's api.secret_answers selects goes through that door alone.
+ */
+const requestBody = (
+  input: typeof request.input.Type,
+  { secret }: { readonly secret: boolean }
+) =>
   Effect.gen(function* requestHandler() {
     const log = yield* EvlogLogger;
     log.set({
@@ -414,8 +423,13 @@ export const requestLive = implement(request, (input) =>
           input.params === undefined ? input.path : shownTemplate(input.path),
       },
     });
+    if (secret) {
+      log.set({ connect: { secret } });
+    }
     const carried = yield* findService(input.service);
-    const refused = whyNotSent(carried, input);
+    // The door is judged on the path filled in, before any account or token is read.
+    const refused =
+      whyNotSent(carried, input) ?? wrongDoor(carried, input, secret);
     if (refused !== undefined) {
       return yield* requestRefused(refused);
     }
@@ -458,5 +472,12 @@ export const requestLive = implement(request, (input) =>
       labels: record.labels ?? [],
       status: response.status,
     };
-  })
+  });
+
+export const requestLive = implement(request, (input) =>
+  requestBody(input, { secret: false })
+);
+
+export const requestSecretLive = implement(requestSecret, (input) =>
+  requestBody(input, { secret: true })
 );

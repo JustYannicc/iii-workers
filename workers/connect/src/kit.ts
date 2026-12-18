@@ -14,12 +14,18 @@ import { EvlogLogger } from "evlog/effect";
 import { call } from "iii-effect/client";
 
 import { readAnswerJson } from "./answer-json.ts";
-import { getAccount, registerService, request } from "./contracts.ts";
+import {
+  getAccount,
+  registerService,
+  request,
+  requestSecret,
+} from "./contracts.ts";
 import type { Service, Withheld } from "./contracts.ts";
 import { serviceRefused, unavailable, unexpectedAnswer } from "./failures.ts";
 import { at as pointerAt } from "./json-pointer.ts";
 import type { Json } from "./json-pointer.ts";
 import { fromSaying, say, sayingOf, statusMeant as meantBy } from "./said.ts";
+import { asksSecret } from "./secret-answers.ts";
 import { serviceContract } from "./service-contract.ts";
 
 export type { Service } from "./contracts.ts";
@@ -184,11 +190,16 @@ export const defineService = (service: Service) => {
     const aimed =
       input.site === undefined ? targeted : { ...targeted, site: input.site };
     // A plain path goes as it always has, with no params key at all.
-    const response = yield* call(
-      request,
+    const payload =
       input.params === undefined
         ? aimed
-        : { ...aimed, params: queryOf(input.params) }
+        : { ...aimed, params: queryOf(input.params) };
+    // A path the description names in api.secret_answers goes through the door no observer sees,
+    // judged on the template as written; connect judges the path filled in, and refuses where the
+    // two disagree.
+    const secret = asksSecret(service, input.path, input.params !== undefined);
+    const response = yield* (
+      secret ? call(requestSecret, payload) : call(request, payload)
     ).pipe(
       Effect.catchTags({
         // Connect is not running, or did not answer in time: nothing a caller can fix, and the
@@ -208,6 +219,9 @@ export const defineService = (service: Service) => {
         status: response.status,
       },
     });
+    if (secret) {
+      log.set({ [service.id]: { secret } });
+    }
     if (response.status < 200 || response.status >= 300) {
       // The status in connect's words, and the service's own code only when its description
       // declares it: the service's message may echo what the request carried. The body is still
