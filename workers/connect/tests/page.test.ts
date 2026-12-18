@@ -15,6 +15,7 @@ import { sample } from "../ui/fixtures/sample.ts";
 import type { Opener, SignInTab } from "../ui/src/sign-in-tab.ts";
 import {
   announcement,
+  giveInput,
   linkKeyHere,
   problems,
   pastedOnce,
@@ -322,7 +323,8 @@ const writes = (answer: Answer) => {
       functionId === "connect::clients::set" ||
       functionId === "connect::clients::keep-secret" ||
       functionId === "connect::accounts::link" ||
-      functionId === "connect::accounts::link-new-key"
+      functionId === "connect::accounts::link-new-key" ||
+      functionId === "connect::inputs::set"
     ) {
       asked.push({ functionId, payload });
       return answer(functionId, payload);
@@ -469,7 +471,7 @@ test("a key pasted on the page is handed to connect in one step, which names the
   const { asked, console } = writes(() => sample.accounts[0]);
   const registry = console.registry();
   registry.set(linkKeyHere, {
-    key: "k-notes",
+    key: pastedOnce("k-notes"),
     service: "notes",
     suite: suite("notes"),
   });
@@ -489,7 +491,7 @@ test("a key pasted on the page with its site goes to connect with that site", as
   const { asked, console } = writes(() => sample.accounts[0]);
   const registry = console.registry();
   registry.set(linkKeyHere, {
-    key: "k-media",
+    key: pastedOnce("k-media"),
     service: "notes",
     // check-public: allow-next-line a made-up tailnet the test needs
     site: "media.tail1234.ts.net:8443",
@@ -509,4 +511,180 @@ test("a key pasted on the page with its site goes to connect with that site", as
       },
     },
   ]);
+});
+
+/**
+ * The atom keeps the holder it was called with, which the call emptied whatever connect answered:
+ * nothing in the registry reaches the value.
+ */
+const assertEmptied = (
+  registry: ReturnType<ReturnType<typeof fakeConsole>["registry"]>,
+  pasted: PastedOnce,
+  value: string
+) => {
+  assert.ok(registryReaches(registry, pasted), "the walk misses the argument");
+  assert.equal(pasted.value, undefined);
+  assert.ok(!registryReaches(registry, value));
+};
+
+const linkNotesKey = async (answer: Answer) => {
+  const { asked, console } = writes(answer);
+  const registry = console.registry();
+  const pasted = pastedOnce("k-pasted-notes-key");
+  registry.set(linkKeyHere, {
+    key: pasted,
+    service: "notes",
+    suite: suite("notes"),
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, linkKeyHere, { suspendOnWaiting: true })
+  );
+  return { asked, pasted, registry };
+};
+
+test("a pasted key goes once to connect, and no atom holds it after connect takes it", async () => {
+  const { asked, pasted, registry } = await linkNotesKey(
+    () => sample.accounts[0]
+  );
+  assert.deepEqual(asked, [
+    {
+      functionId: "connect::accounts::link-new-key",
+      payload: { key: "k-pasted-notes-key", service: "notes" },
+    },
+  ]);
+  assertEmptied(registry, pasted, "k-pasted-notes-key");
+});
+
+test("a pasted key connect refuses is held by no atom either", async () => {
+  const { asked, pasted, registry } = await linkNotesKey(() => {
+    throw typedFailure("connect::accounts::link-new-key", {
+      _tag: "UnknownService",
+      known: [],
+      service: "notes",
+    });
+  });
+  assert.equal(asked.length, 1);
+  assert.ok(registry.get(problems).notes !== undefined);
+  assertEmptied(registry, pasted, "k-pasted-notes-key");
+});
+
+test("a key linked again from a holder already taken asks for the key again and sends nothing", async () => {
+  const { asked, console } = writes(() => {
+    throw new Error("nothing should be sent");
+  });
+  const registry = console.registry();
+  const taken = pastedOnce("k-pasted-notes-key");
+  taken.value = undefined;
+  registry.set(linkKeyHere, {
+    key: taken,
+    service: "notes",
+    suite: suite("notes"),
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, linkKeyHere, { suspendOnWaiting: true })
+  );
+  assert.deepEqual(asked, []);
+  assert.deepEqual(registry.get(problems), { notes: "Paste the key again." });
+});
+
+const FILE_BYTES = "LS0tLS1CRUdJTiBwYXN0ZWQgZmlsZS0tLS0t";
+const REFERENCE = "secret://INPUT__NOTES__MAIN__TOKEN";
+
+const giveNotesInput = async (
+  answer: Answer,
+  given: { readonly fileBase64: PastedOnce } | { readonly secret: PastedOnce }
+) => {
+  const { asked, console } = writes(answer);
+  const registry = console.registry();
+  registry.set(giveInput, {
+    ...given,
+    account: "main",
+    input: "token",
+    label: "the token",
+    service: "notes",
+    suite: suite("notes"),
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, giveInput, { suspendOnWaiting: true })
+  );
+  return { asked, registry };
+};
+
+const inputKept = () => ({ account: "main", input: "token", service: "notes" });
+
+test("a file given for an input goes once to connect, and no atom holds its bytes afterwards", async () => {
+  const pasted = pastedOnce(FILE_BYTES);
+  const { asked, registry } = await giveNotesInput(inputKept, {
+    fileBase64: pasted,
+  });
+  assert.deepEqual(asked, [
+    {
+      functionId: "connect::inputs::set",
+      payload: {
+        account: "main",
+        file_base64: FILE_BYTES,
+        input: "token",
+        service: "notes",
+      },
+    },
+  ]);
+  assert.equal(registry.get(announcement)?.text, "the token is kept for main.");
+  assertEmptied(registry, pasted, FILE_BYTES);
+});
+
+test("an input's reference goes once to connect, and no atom holds it afterwards", async () => {
+  const pasted = pastedOnce(REFERENCE);
+  const { asked, registry } = await giveNotesInput(inputKept, {
+    secret: pasted,
+  });
+  assert.deepEqual(asked, [
+    {
+      functionId: "connect::inputs::set",
+      payload: {
+        account: "main",
+        input: "token",
+        secret: REFERENCE,
+        service: "notes",
+      },
+    },
+  ]);
+  assertEmptied(registry, pasted, REFERENCE);
+});
+
+test("a file connect refuses for an input is held by no atom either", async () => {
+  const pasted = pastedOnce(FILE_BYTES);
+  const { asked, registry } = await giveNotesInput(
+    () => {
+      throw typedFailure("connect::inputs::set", {
+        _tag: "UnknownService",
+        known: [],
+        service: "notes",
+      });
+    },
+    { fileBase64: pasted }
+  );
+  assert.equal(asked.length, 1);
+  assert.ok(registry.get(problems).notes !== undefined);
+  assertEmptied(registry, pasted, FILE_BYTES);
+});
+
+const sendsNothing = () => {
+  throw new Error("nothing should be sent");
+};
+
+test("an input given again from a holder already taken asks for it again and sends nothing", async () => {
+  const file = pastedOnce(FILE_BYTES);
+  file.value = undefined;
+  const filed = await giveNotesInput(sendsNothing, { fileBase64: file });
+  assert.deepEqual(filed.asked, []);
+  assert.deepEqual(filed.registry.get(problems), {
+    notes: "Choose the token again.",
+  });
+  const reference = pastedOnce(REFERENCE);
+  reference.value = undefined;
+  const referred = await giveNotesInput(sendsNothing, { secret: reference });
+  assert.deepEqual(referred.asked, []);
+  assert.deepEqual(referred.registry.get(problems), {
+    notes: "Give the token again.",
+  });
 });
