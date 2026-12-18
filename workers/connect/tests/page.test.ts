@@ -678,6 +678,23 @@ test("a file connect refuses for an input is held by no atom either", async () =
   assertEmptied(registry, pasted, FILE_BYTES);
 });
 
+test("an input's reference connect refuses is held by no atom either", async () => {
+  const pasted = pastedOnce(REFERENCE);
+  const { asked, registry } = await giveNotesInput(
+    () => {
+      throw typedFailure("connect::inputs::set", {
+        _tag: "UnknownService",
+        known: [],
+        service: "notes",
+      });
+    },
+    { secret: pasted }
+  );
+  assert.equal(asked.length, 1);
+  assert.ok(registry.get(problems).notes !== undefined);
+  assertEmptied(registry, pasted, REFERENCE);
+});
+
 const sendsNothing = () => {
   throw new Error("nothing should be sent");
 };
