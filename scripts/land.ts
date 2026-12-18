@@ -263,8 +263,10 @@ export const main = (argv: readonly string[], io: LandIo = system): number => {
     pinErrors: pinState.errors,
   });
   const { failed, pending } = checkState(pull.statusCheckRollup);
+  // Only a failed by-hand check refuses here. A missing one is a head older than the job: the
+  // lander's own run on the rebased tree runs it, and lands no prefix without it green.
   const handState = byHandState(pull.statusCheckRollup);
-  if (handState === "missing" || handState === "failed") {
+  if (handState === "failed") {
     refusals.push(
       `the by-hand check is ${handState}: send its number and head ${short(pull.headRefOid)} for an independent read and merge it by hand`
     );

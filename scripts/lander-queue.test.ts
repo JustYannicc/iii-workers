@@ -253,7 +253,7 @@ test("a ready pull request has every newest check passed, merges into main and i
   assert.match(based.kind === "bounce" ? based.reason : "", /`release`/u);
 });
 
-test("a running check waits, a failed one gets a verdict, and a missing by-hand check bounces", () => {
+test("a running check waits, a failed one gets a verdict, a failed by-hand check bounces, and a missing one is left to the train's own run", () => {
   const running: Check = { name: "static", status: "IN_PROGRESS" };
   const failed: Check = { ...passed("static"), conclusion: "FAILURE" };
   assert.equal(
@@ -264,14 +264,11 @@ test("a running check waits, a failed one gets a verdict, and a missing by-hand 
     readiness(candidate({ checks: [failed, passed("by-hand")] })).kind,
     "bounce"
   );
+  // A head older than the by-hand job: ready, since the prefix's own by-hand decides.
   const missing = readiness(
     candidate({ checks: [passed("static"), passed("all-green")] })
   );
-  assert.equal(missing.kind, "bounce");
-  assert.match(
-    missing.kind === "bounce" ? missing.reason : "",
-    /by-hand check is missing/u
-  );
+  assert.equal(missing.kind, "ready");
   const red = readiness(
     candidate({
       checks: [

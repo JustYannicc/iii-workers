@@ -240,30 +240,33 @@ const pullOnGitHub = (head: string, checks: readonly Check[] = green) => {
 const roleOf = (login: string): string =>
   login.startsWith("writer") ? "write" : "read";
 
-test("pnpm land refuses a red or missing by-hand check with hand-merge guidance", () => {
+test("pnpm land refuses a red by-hand check with hand-merge guidance", () => {
   const head = "b".repeat(40);
-  const checks: readonly (readonly Check[])[] = [
-    [
-      { conclusion: "SUCCESS", name: "static", status: "COMPLETED" },
-      { conclusion: "SUCCESS", name: "all-green", status: "COMPLETED" },
-      { conclusion: "FAILURE", name: "by-hand", status: "COMPLETED" },
-    ],
-    [
-      { conclusion: "SUCCESS", name: "static", status: "COMPLETED" },
-      { conclusion: "SUCCESS", name: "all-green", status: "COMPLETED" },
-    ],
-  ];
-  for (const statusChecks of checks) {
-    const github = pullOnGitHub(head, statusChecks);
-    const { io } = github.writer("writer");
-    assert.equal(main(["7"], io), 1);
-    assert.match(
-      github.errors.join("\n"),
-      /by-hand check is (?:failed|missing).*independent read and merge it by hand/u
-    );
-    assert.equal(github.labels.size, 0);
-    assert.equal(github.comments.length, 0);
-  }
+  const github = pullOnGitHub(head, [
+    { conclusion: "SUCCESS", name: "static", status: "COMPLETED" },
+    { conclusion: "SUCCESS", name: "all-green", status: "COMPLETED" },
+    { conclusion: "FAILURE", name: "by-hand", status: "COMPLETED" },
+  ]);
+  const { io } = github.writer("writer");
+  assert.equal(main(["7"], io), 1);
+  assert.match(
+    github.errors.join("\n"),
+    /by-hand check is failed.*independent read and merge it by hand/u
+  );
+  assert.equal(github.labels.size, 0);
+  assert.equal(github.comments.length, 0);
+});
+
+test("pnpm land queues a head older than the by-hand job, which the train's own run checks", () => {
+  const head = "b".repeat(40);
+  const github = pullOnGitHub(head, [
+    { conclusion: "SUCCESS", name: "static", status: "COMPLETED" },
+    { conclusion: "SUCCESS", name: "all-green", status: "COMPLETED" },
+  ]);
+  const { io } = github.writer("writer");
+  assert.equal(main(["7"], io), 0);
+  assert.equal(github.errors.join("\n").includes("by-hand"), false);
+  assert.equal(github.comments.length, 1);
 });
 
 // Reproduction: `pnpm land --cancel` took the label off after posting its verdict. Writer A
