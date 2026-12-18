@@ -22,7 +22,9 @@ import {
   DeviceGrants,
   hashedIdentity,
   hashedRecord,
+  holdsOpaque,
   personMatcher,
+  recordedDevice,
 } from "./amazon-identity.ts";
 import type { Customer } from "./amazon-identity.ts";
 import {
@@ -750,11 +752,14 @@ export const modifyAccount = (
 const keptWarned = new Set<string>();
 
 /**
- * The customer an Amazon device account's grant keeps, read back before its record is rewritten
- * (amazon-identity.ts), or none when the record has nothing to move out. A grant that keeps no
- * whole device, keeps another customer, or cannot be read leaves the record as it is, with a
- * warning that names the account and no id, once per account while this process runs; the next
- * read tries again.
+ * The customer an Amazon device account's grant keeps, read back from the token store itself
+ * before its record is rewritten (amazon-identity.ts), or none when the record has nothing to
+ * move out or is no Amazon device account's. Whether it is one is told by the sign-in its suite
+ * has registered now, or, with nothing of its suite registered, by its grant keeping a device:
+ * never by what the record holds, which any worker on the engine may have written. A grant that
+ * the store does not hold, that keeps no whole device or no client id of it, that keeps another
+ * customer, or that cannot be read leaves the record as it is, with a warning that names the
+ * account and no id, once per account while this process runs; the next read tries again.
  */
 const customerToHash = Effect.fnUntraced(function* customerToHash(
   record: AccountRecord
@@ -762,15 +767,36 @@ const customerToHash = Effect.fnUntraced(function* customerToHash(
   if (!awaitsHashing(record)) {
     return Option.none<Customer>();
   }
-  const read = yield* (yield* DeviceGrants)
-    .facts(record.service, record.account)
-    .pipe(Effect.result);
-  const customer = customerOf(Result.getOrElse(read, () => Option.none()));
+  const members = yield* membersOf(record.service);
+  const registered = members.length > 0;
   if (
-    Option.isSome(customer) &&
-    Option.isSome(hashedRecord(record, customer.value))
+    registered &&
+    !members.some((service) => service.auth.type === "amazon_device")
   ) {
-    return customer;
+    return Option.none<Customer>();
+  }
+  const read = yield* (yield* DeviceGrants)
+    .durable(record.service, record.account)
+    .pipe(Effect.result);
+  if (
+    !registered &&
+    !(
+      Result.isSuccess(read) &&
+      Option.isSome(read.success) &&
+      read.success.value.device !== undefined
+    )
+  ) {
+    return Option.none<Customer>();
+  }
+  const found = Result.isSuccess(read)
+    ? read.success.pipe(Option.map(customerOf))
+    : Option.none();
+  if (
+    Option.isSome(found) &&
+    "customer" in found.value &&
+    Option.isSome(hashedRecord(record, found.value.customer))
+  ) {
+    return Option.some(found.value.customer);
   }
   const key = keyOf(record.service, record.account);
   if (!keptWarned.has(key)) {
@@ -778,8 +804,13 @@ const customerToHash = Effect.fnUntraced(function* customerToHash(
     let why = "holds another customer";
     if (Result.isFailure(read)) {
       why = "could not be read";
-    } else if (Option.isNone(customer)) {
-      why = "holds no device";
+    } else if (Option.isNone(found)) {
+      why = "is not there";
+    } else if ("missing" in found.value) {
+      why =
+        found.value.missing === "no_device"
+          ? "holds no device"
+          : "holds no client id of its device";
     }
     yield* Effect.logWarning(
       `connect.accounts ${key}: kept with its customer id, since its sign-in in the token store ${why}`
@@ -884,19 +915,22 @@ const isVendorNumbered = (
 
 /**
  * An identity as answers show it: one from before that held its key's reference, by its hash; a
- * vendor's account number by its opaque id, and so its name when the vendor gave no other. One
- * stored as the opaque id already (`identity_hashed`) is shown as it is, never hashed twice.
+ * vendor's account number by its opaque id, and so its name when it holds the number or the
+ * device. One stored as the opaque id already (`identity_hashed`, and shaped as one) is shown as it
+ * is, never hashed twice; one marked but holding anything else is hashed as an unmarked one is.
  */
 export const shownIdentity = (
-  record: Pick<AccountRecord, "identity" | "identity_hashed">,
+  record: Pick<AccountRecord, "identity" | "identity_hashed" | "client_id">,
   vendorNumbered: boolean
 ) => {
   const { identity } = record;
-  if (record.identity_hashed === true) {
+  if (holdsOpaque(record)) {
     return identity;
   }
   if (vendorNumbered) {
-    return hashedIdentity(identity, identity.id);
+    return hashedIdentity(identity, identity.id, {
+      device: recordedDevice(record.client_id),
+    });
   }
   return identity.id.startsWith("secret://")
     ? {
@@ -1044,20 +1078,25 @@ export const needsSignIn = Effect.fnUntraced(function* needsSignIn(
 /**
  * Why a person may not be connected under a name, if they may not: the name is someone else's,
  * or the person already has another name in the suite. The same rules hold for a sign-in, a key
- * and an account rebuilt from the store. `person` is the id the service gave, which a record that
- * holds its opaque id is compared by (personMatcher).
+ * and an account rebuilt from the store. `person` is the id the service gave, which an Amazon
+ * device record that holds its opaque id is compared by (personMatcher).
  */
 export const personConflict = (
   records: readonly AccountRecord[],
   account: string,
   person: string,
   /** For a service with sites: a person is one per site, so only accounts of this one count. */
-  site?: string
+  site?: string,
+  /**
+   * For an Amazon device sign-in, whose records may hold the person's opaque id instead of the
+   * id (personMatcher). Every other sign-in compares the id itself.
+   */
+  amazonDevice = false
 ):
   | { readonly kind: "wrong_person"; readonly record: AccountRecord }
   | { readonly kind: "already_connected"; readonly record: AccountRecord }
   | undefined => {
-  const isPerson = personMatcher(person);
+  const isPerson = personMatcher(person, amazonDevice);
   const existing = records.find((record) => record.account === account);
   if (existing !== undefined && !isPerson(existing)) {
     return { kind: "wrong_person", record: existing };

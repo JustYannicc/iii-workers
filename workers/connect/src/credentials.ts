@@ -33,7 +33,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { DeviceGrants } from "./amazon-identity.ts";
-import type { DeviceFacts } from "./amazon-identity.ts";
+import type { DeviceFacts, DurableDevice } from "./amazon-identity.ts";
 import { Amazon, profileOf } from "./amazon.ts";
 import {
   amazonDomain,
@@ -953,12 +953,33 @@ const credentialsOnly: Layer.Layer<
   })
 );
 
-/** The device facts an account's grant keeps, as accounts.ts reads them to move them out of a record. */
+/**
+ * What an account's grant keeps of its device, read from the token store itself every time, as
+ * accounts.ts reads it before it moves the customer id and the device out of a record. A grant
+ * this process remembers, or renewed and has not written yet, is not the store's: a record
+ * rewritten on it could hold the last copy of the facts once this process stops.
+ */
 const deviceGrants = Layer.effect(
   DeviceGrants,
   Effect.gen(function* deviceGrants() {
-    const { device } = yield* Credentials;
-    return DeviceGrants.of({ facts: device });
+    const store = yield* TokenStore;
+    return DeviceGrants.of({
+      durable: (service, account) =>
+        store
+          .read(tokenName(service, account))
+          .pipe(
+            Effect.map(
+              Option.flatMap((value) =>
+                decodeGrant(Redacted.value(value)).pipe(
+                  Option.map((grant): DurableDevice =>
+                    Struct.pick(grant, ["client_id", "device"])
+                  )
+                )
+              )
+            ),
+            Effect.mapError(unavailable(service))
+          ),
+    });
   })
 );
 

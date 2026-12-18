@@ -21,7 +21,7 @@ import {
   suiteOf,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
-import { hashedIdentity } from "./amazon-identity.ts";
+import { deviceClientId, hashedIdentity } from "./amazon-identity.ts";
 import { Amazon, profileOf } from "./amazon.ts";
 import type { CodePair, Registered } from "./amazon.ts";
 import { amazonDomain, isAmazon } from "./contracts.ts";
@@ -73,10 +73,6 @@ const newSerial = (): string =>
     { length: SERIAL_LENGTH },
     () => SERIAL_ALPHABET[randomInt(SERIAL_ALPHABET.length)]
   ).join("");
-
-/** The OAuth client id Amazon derives from a device's serial and type, as hex. */
-export const deviceClientId = (serial: string, type: string): string =>
-  Buffer.from(`${serial}#${type}`).toString("hex");
 
 /** Amazon's page where the person enters the code. */
 export const codeLink = (domain: string): string =>
@@ -163,7 +159,13 @@ export const amazonSignInsLive: Layer.Layer<
       const others = yield* accountsOf(service.id);
       const existing = others.find((record) => record.account === account);
       // Compared with each record as it is kept: the customer id, or its opaque id where marked.
-      const conflict = personConflict(others, account, customer.id, undefined);
+      const conflict = personConflict(
+        others,
+        account,
+        customer.id,
+        undefined,
+        true
+      );
       if (conflict?.kind === "wrong_person") {
         // No identity and no label is said: either may be Amazon's own words.
         return yield* refused(
@@ -195,13 +197,16 @@ export const amazonSignInsLive: Layer.Layer<
         );
       const at = yield* now;
       // The customer id and the device (client_id is the hex of its serial and type) stay in the
-      // grant just saved: the record, which any worker can read, keeps the opaque id, marked.
+      // grant just saved: the record, which any worker can read, keeps the opaque id, marked, and
+      // the name only when it holds none of them.
       const fresh: AccountRecord = {
         account,
         checked_at: at,
         connected_at: existing?.connected_at ?? at,
         ...saved,
-        identity: hashedIdentity(customer, customer.id),
+        identity: hashedIdentity(customer, customer.id, {
+          device: [registered.serial, registered.type, clientId],
+        }),
         identity_hashed: true,
         ...namedBy(existing, named),
         on: { [service.id]: originOf(service.api.base_url) },

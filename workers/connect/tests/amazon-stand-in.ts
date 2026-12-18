@@ -30,6 +30,14 @@ export interface AmazonStandIn {
   readonly host: string;
   /** The customer a registration says signed in: CUSTOMER_ID unless a test sets another. */
   customer: string;
+  /**
+   * The customer's name a registration gives, from the device it registers: CUSTOMER_NAME unless a
+   * test sets another.
+   */
+  customerName: (device: {
+    readonly serial: string;
+    readonly type: string;
+  }) => string;
   /** Registrations answered 401 Unauthorized before one succeeds: the person entering the code. */
   pending: number;
   /** How long the registration's access token lasts, as Amazon sends it: text. */
@@ -109,6 +117,7 @@ export const startAmazonStandIn = async (): Promise<AmazonStandIn> => {
   const stand: Omit<AmazonStandIn, "close" | "host" | "url"> = {
     codePairs: [],
     customer: CUSTOMER_ID,
+    customerName: () => CUSTOMER_NAME,
     deadTokens: new Set<string>(),
     deregisterFails: false,
     deregisters: [],
@@ -165,7 +174,13 @@ export const startAmazonStandIn = async (): Promise<AmazonStandIn> => {
         response: {
           success: {
             extensions: {
-              customer_info: { name: CUSTOMER_NAME, user_id: stand.customer },
+              customer_info: {
+                name: stand.customerName({
+                  serial: body.registration_data.device_serial,
+                  type: body.registration_data.device_type,
+                }),
+                user_id: stand.customer,
+              },
               device_info: {
                 device_serial_number: body.registration_data.device_serial,
                 device_type: body.registration_data.device_type,

@@ -14,12 +14,16 @@ import { onTestFinished, test } from "vitest";
 import { accountDeviceLive } from "../src/account-device.ts";
 import {
   AccountRecord,
+  findAccount,
   needsSignIn,
+  personConflict,
+  services,
   shownIdentity,
   storedAccount,
 } from "../src/accounts.ts";
-import { deviceClientId } from "../src/amazon-sign-in.ts";
+import { deviceClientId } from "../src/amazon-identity.ts";
 import { recover } from "../src/check.ts";
+import type { Service } from "../src/contracts.ts";
 import {
   getAccountLive,
   listAccountsLive,
@@ -30,6 +34,7 @@ import {
 import { decodeGrant, encodeGrant } from "../src/grant.ts";
 import type { Grant } from "../src/grant.ts";
 import { say } from "../src/said.ts";
+import { registerServiceLive } from "../src/services.ts";
 import { tokenName } from "../src/token-store.ts";
 import { CUSTOMER_ID, CUSTOMER_NAME } from "./amazon-stand-in.ts";
 import type { AmazonStandIn } from "./amazon-stand-in.ts";
@@ -56,16 +61,31 @@ const asObject = Schema.decodeUnknownSync(
 const serialOf = (stand: AmazonStandIn) =>
   stand.codePairs.at(-1)?.code_data.device_serial ?? "";
 
-/** What must never be in state, an event or a log: the customer id, the serial, the client id. */
+/**
+ * What must never be in an account's record, an event or a log: the customer id, the serial, the
+ * device type and the client id.
+ */
 const private_ = (stand: AmazonStandIn) => {
   const serial = serialOf(stand);
   assert.match(serial, /^[A-Za-z0-9]{40}$/u);
-  return [CUSTOMER_ID, serial, deviceClientId(serial, DEVICE_TYPE)];
+  return [
+    CUSTOMER_ID,
+    serial,
+    DEVICE_TYPE,
+    deviceClientId(serial, DEVICE_TYPE),
+  ];
 };
 
-/** Everything connect keeps in state, as one text. */
+/**
+ * Everything connect keeps in state, as one text, but the registered descriptions: the audible
+ * worker's names the app's device type, which every one of its devices shares.
+ */
 const stateDump = (world: World) =>
-  JSON.stringify(SCOPES.map((scope) => world.records(scope)));
+  JSON.stringify(
+    SCOPES.filter((scope) => scope !== "connect.services").map((scope) =>
+      world.records(scope)
+    )
+  );
 
 const assertNone = (
   text: string,
@@ -104,7 +124,7 @@ const watched = async () => {
 /** Writes a record as it is, under its own account's key. */
 const plant = (record: AccountRecord) =>
   call(stateSet, {
-    key: keyOf(record.account),
+    key: `${record.service}:${record.account}`,
     scope: "connect.accounts",
     value: Schema.encodeSync(AccountRecord)(record),
   });
@@ -124,18 +144,32 @@ const storedNow = storedOf("us");
  */
 const asBefore = (
   stand: AmazonStandIn,
-  { account = "us", withId = true }: { account?: string; withId?: boolean } = {}
+  {
+    account = "us",
+    marked = false,
+    name = CUSTOMER_NAME,
+    withId = true,
+  }: {
+    account?: string;
+    /** Marked `identity_hashed` all the same, as a bug or a hand might leave it. */
+    marked?: boolean;
+    name?: string;
+    withId?: boolean;
+  } = {}
 ) =>
   Effect.gen(function* writtenBefore() {
     const kept = yield* storedOf(account);
-    const before: AccountRecord = {
+    const unmarked: AccountRecord = {
       ...Struct.omit(
         kept,
         withId ? ["identity_hashed"] : ["identity_hashed", "account_id"]
       ),
       client_id: deviceClientId(serialOf(stand), DEVICE_TYPE),
-      identity: { id: CUSTOMER_ID, name: CUSTOMER_NAME },
+      identity: { id: CUSTOMER_ID, name },
     };
+    const before: AccountRecord = marked
+      ? { ...unmarked, identity_hashed: true }
+      : unmarked;
     yield* plant(before);
     return before;
   });
@@ -563,5 +597,256 @@ test("an identity stored as the opaque id is shown as it is, never hashed twice"
   assert.deepEqual(
     shownIdentity({ identity: { id: CUSTOMER_ID, name: CUSTOMER_NAME } }, true),
     { id: OPAQUE, name: CUSTOMER_NAME }
+  );
+});
+
+/** A name that holds a private fact, from the device's serial and type, and what it must not keep. */
+const NAMES: readonly (readonly [
+  string,
+  (serial: string, type: string) => string,
+])[] = [
+  ["the customer id", () => `Ada ${CUSTOMER_ID.toUpperCase()}`],
+  ["the serial", (serial) => `Ada ${serial.toLowerCase()}`],
+  ["the device type", (_serial, type) => `Ada ${type.toLowerCase()}`],
+  [
+    "the client id",
+    (serial, type) => deviceClientId(serial, type).toUpperCase(),
+  ],
+  ["another id's opaque id", () => opaqueOf("amzn1.account.SOMEONEELSE")],
+];
+
+/** Whether a text holds `value`, case aside. */
+const holds = (text: string, value: string) =>
+  text.toLowerCase().includes(value.toLowerCase());
+
+for (const [what, nameOf] of NAMES) {
+  test(`a name Amazon gives that holds ${what} is stored as the opaque id`, async () => {
+    const { logs, run, service, stand, world } = await watched();
+    stand.customerName = ({ serial, type }) => nameOf(serial, type);
+    const exit = await run(
+      Effect.gen(function* signingIn() {
+        const { last } = yield* signIn(service);
+        const listed = yield* listAccountsLive.handler({});
+        return { last, listed, record: yield* storedNow };
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    const { last, listed, record } = exit.value;
+    assert.equal(last?._tag, "Done", JSON.stringify(last));
+    assert.deepEqual(record.identity, { id: OPAQUE, name: OPAQUE });
+    assert.deepEqual(
+      listed.accounts.map((one) => one.identity),
+      [{ id: OPAQUE, name: OPAQUE }]
+    );
+    const name = nameOf(serialOf(stand), DEVICE_TYPE);
+    assert.ok(!holds(stateDump(world), name), "state holds the name");
+    assertNone(stateDump(world), private_(stand), "state");
+    assertNone(logs.join("\n"), private_(stand), "a log");
+  });
+
+  test(`a record from before whose name holds ${what} is shown and rewritten with the opaque id as its name`, async () => {
+    const { run, service, stand, world } = await watched();
+    const exit = await run(
+      Effect.gen(function* migrating() {
+        yield* signIn(service);
+        const name = nameOf(serialOf(stand), DEVICE_TYPE);
+        yield* asBefore(stand, { name });
+        // Listed before any read rewrites it: shown without the name already.
+        const before = yield* listAccountsLive.handler({});
+        const got = yield* getAccountLive.handler({ service: SERVICE });
+        const after = yield* listAccountsLive.handler({});
+        return { after, before, got, name, record: yield* storedNow };
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    const { after, before, got, name, record } = exit.value;
+    assert.deepEqual(record.identity, { id: OPAQUE, name: OPAQUE });
+    assert.equal(record.identity_hashed, true);
+    for (const answer of [...before.accounts, got, ...after.accounts]) {
+      assert.deepEqual(answer.identity, { id: OPAQUE, name: OPAQUE });
+    }
+    assert.ok(!holds(stateDump(world), name), "state holds the name");
+    assertNone(stateDump(world), private_(stand), "state");
+  });
+}
+
+test("a record from before is not rewritten while its device is only remembered here, not in the store", async () => {
+  const { run, service, stand, world, writes } = await watched();
+  const exit = await run(
+    Effect.gen(function* remembered() {
+      // The sign-in leaves its grant, device and all, remembered in this process.
+      yield* signIn(service);
+      const before = yield* asBefore(stand);
+      // The store's copy has lost the device; this process still remembers it.
+      editGrant(world, (grant) => Struct.omit(grant, ["device"]));
+      const writesBefore = writes.length;
+      yield* getAccountLive.handler({ service: SERVICE });
+      return {
+        before,
+        kept: yield* storedNow,
+        written: writes.length - writesBefore,
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { before, kept, written } = exit.value;
+  assert.equal(written, 0);
+  assert.deepEqual(kept, before);
+});
+
+test("a record from before whose grant keeps the device but no client id is kept as it is, and still renews", async () => {
+  const { logs, run, service, stand, world } = await watched();
+  // An account of its own: a warning is said once per account in this process.
+  const account = "noclient";
+  stand.lifetime = "60";
+  const planted = await run(
+    Effect.gen(function* planting() {
+      yield* signIn(service, account);
+      return yield* asBefore(stand, { account });
+    })
+  );
+  assert.ok(Exit.isSuccess(planted), String(planted));
+  editGrant(world, (grant) => Struct.omit(grant, ["client_id"]), account);
+  const exit = await restarted(world).run(
+    Effect.gen(function* reading() {
+      yield* getAccountLive.handler({ account, service: SERVICE });
+      const kept = yield* storedOf(account);
+      const renewalsBefore = stand.renewals.length;
+      const answered = yield* requestLive.handler({ ...read(), account });
+      return {
+        answered,
+        kept,
+        renewed: stand.renewals.length - renewalsBefore,
+        status: (yield* storedOf(account)).status,
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { answered, kept, renewed, status } = exit.value;
+  assert.deepEqual(kept, planted.value);
+  assert.equal(answered.status, 200);
+  assert.equal(renewed, 1);
+  assert.equal(status, "connected");
+  assert.equal(
+    logs.filter((line) => /holds no client id of its device/u.test(line))
+      .length,
+    1,
+    logs.join("\n")
+  );
+});
+
+test("a record marked hashed but holding the customer id is shown hashed, rewritten, and matched as unmarked", async () => {
+  const { run, service, stand, world } = await watched();
+  const exit = await run(
+    Effect.gen(function* markedRaw() {
+      yield* signIn(service);
+      yield* asBefore(stand, { marked: true });
+      const listed = yield* listAccountsLive.handler({});
+      const got = yield* getAccountLive.handler({ service: SERVICE });
+      const rewritten = yield* storedNow;
+      // Marked again over the customer id, then signed in again by the same person.
+      yield* asBefore(stand, { marked: true });
+      const again = yield* signIn(service);
+      return { again, got, listed, rewritten };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { again, got, listed, rewritten } = exit.value;
+  assert.deepEqual(
+    listed.accounts.map((one) => one.identity.id),
+    [OPAQUE]
+  );
+  assert.equal(got.identity.id, OPAQUE);
+  assert.equal(rewritten.identity.id, OPAQUE);
+  assert.equal(rewritten.identity_hashed, true);
+  assert.equal("client_id" in rewritten, false);
+  assert.equal(again.last?._tag, "Done", JSON.stringify(again.last));
+  assertNone(stateDump(world), private_(stand), "state");
+  assert.deepEqual(
+    shownIdentity(
+      {
+        identity: { id: CUSTOMER_ID, name: CUSTOMER_NAME },
+        identity_hashed: true,
+      },
+      true
+    ),
+    { id: OPAQUE, name: CUSTOMER_NAME }
+  );
+});
+
+test("an Amazon record is rewritten from its grant's device once its description is gone", async () => {
+  const { run, service, stand } = await watched();
+  const exit = await run(
+    Effect.gen(function* gone() {
+      yield* signIn(service);
+      yield* asBefore(stand);
+      yield* services.remove(SERVICE);
+      return yield* findAccount(SERVICE, "us");
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.identity.id, OPAQUE);
+  assert.equal(exit.value.identity_hashed, true);
+});
+
+/** A service that signs in with a key, and a record of it that names stores as an Amazon one does. */
+const NOTES: Service = {
+  api: { base_url: "https://api.notes.example.com" },
+  auth: { in: "header", name: "x-api-key", type: "api_key" },
+  id: "notes",
+  name: "Notes",
+};
+const notesRecord = (id: string): AccountRecord => ({
+  account: "main",
+  account_id: "00000000-0000-4000-8000-000000000000",
+  client_id: deviceClientId("SERIAL", DEVICE_TYPE),
+  connected_at: "2026-12-01T00:00:00.000Z",
+  identity: { id, name: id },
+  scopes: [],
+  service: "notes",
+  sites: ["api.notes.example.com"],
+  status: "connected",
+});
+
+test("a record of another service is never rewritten, whatever it names and whatever its grant keeps", async () => {
+  const { run, world } = await watched();
+  const record = notesRecord(CUSTOMER_ID);
+  world.secrets.set(
+    tokenName("notes", "main"),
+    encodeGrant({
+      access_token: "notes-token",
+      client_id: deviceClientId("SERIAL", DEVICE_TYPE),
+      device: { customer_id: CUSTOMER_ID, serial: "SERIAL", type: DEVICE_TYPE },
+    })
+  );
+  const exit = await run(
+    Effect.gen(function* another() {
+      yield* registerServiceLive.handler(NOTES).pipe(as("notes"));
+      yield* plant(record);
+      yield* findAccount("notes", "main");
+      return yield* storedAccount({ account: "main", service: "notes" });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, Option.some(record));
+});
+
+test("for every other service, a stored id that is the opaque id of the person's is someone else", () => {
+  const person = "someone-42";
+  const hashed = notesRecord(opaqueOf(person));
+  assert.equal(personConflict([hashed], "main", person)?.kind, "wrong_person");
+  assert.equal(
+    personConflict([hashed], "second", person)?.kind,
+    undefined,
+    "taken for the same person under another name"
+  );
+  // Only an Amazon device sign-in's records may hold it.
+  assert.equal(
+    personConflict([hashed], "main", person, undefined, true),
+    undefined
+  );
+  assert.equal(
+    personConflict([hashed], "second", person, undefined, true)?.kind,
+    "already_connected"
   );
 });
