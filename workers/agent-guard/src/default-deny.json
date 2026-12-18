@@ -152,6 +152,10 @@
     "why": "The poll behind a polled event: each call is a request to the service, on its limits; and what clears its records (`::poll::reset`), which drops what was due."
   },
   {
+    "glob": "watch::sample",
+    "why": "Watch updates incidents and queues events. Only the schedule should start this check."
+  },
+  {
     "glob": "*::workflow::sweep",
     "why": "A worker's durable-workflow sweep (iii-effect-workflow): it fires due clocks and replays stopped runs on the cron tick. Only the tick and the worker's own clocks call it."
   },
