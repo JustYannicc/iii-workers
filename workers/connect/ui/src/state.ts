@@ -279,6 +279,19 @@ export const problems = Atom.make<Readonly<Record<string, string>>>({}).pipe(
 /** Suites whose sign-in is opening now: one at a time per suite. */
 const opening = Atom.make<readonly string[]>([]).pipe(Atom.keepAlive);
 
+/** Suites whose sign-in is opening now, for the page: a second click on one does nothing. */
+export const openingNow: Atom.Atom<readonly string[]> = Atom.make((get) =>
+  get(opening)
+);
+
+/**
+ * Suites whose last sign-in in iii's browser was refused or ran out: the row then offers the same
+ * sign-in in a new tab instead, beside the reason in `problems`. Cleared by the suite's next click.
+ */
+export const hereFallback = Atom.make<Readonly<Record<string, true>>>({}).pipe(
+  Atom.keepAlive
+);
+
 // The sign-in link is built without calling a service; it waits on nothing outside the engine.
 const SIGN_IN_TIMEOUT = "20 seconds";
 
@@ -392,16 +405,6 @@ interface HereOpened {
   readonly until: number;
 }
 
-/** Whether a suite's sign-in can open in iii's browser, as canSignInHere last answered. */
-const readyHere = (
-  answered: AsyncResult.AsyncResult<
-    ReadonlyMap<string, HereReadiness>,
-    unknown
-  >,
-  suite: string
-) =>
-  AsyncResult.isSuccess(answered) && answered.value.get(suite)?.ready === true;
-
 /**
  * A sign-in in iii's browser: connect::accounts::sign-in-here starts it and answers the browser's
  * tab, which opens in a panel beside this page; the row waits for the account's event as for any
@@ -442,6 +445,10 @@ const signInHerePanel = (
       registry.set(hereRefused, {
         ...registry.get(hereRefused),
         [suite.id]: message,
+      });
+      registry.set(hereFallback, {
+        ...registry.get(hereFallback),
+        [suite.id]: true,
       });
     };
     if (answer._tag === "Failure") {
@@ -493,6 +500,10 @@ const expireAfter = (
       ...registry.get(problems),
       [suite.id]: signInExpired(suite.name),
     });
+    registry.set(hereFallback, {
+      ...registry.get(hereFallback),
+      [suite.id]: true,
+    });
   });
 
 /**
@@ -512,6 +523,9 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
       // A new click replaces whatever sign-in of the suite was waiting in iii's browser.
       const { [suite.id]: _earlier, ...otherTabs } = registry.get(hereTabs);
       registry.set(hereTabs, otherTabs);
+      const { [suite.id]: _fellBack, ...stillFallen } =
+        registry.get(hereFallback);
+      registry.set(hereFallback, stillFallen);
       const { [suite.id]: had, ...rest } = registry.get(problems);
       if (had !== undefined) {
         registry.set(problems, rest);
@@ -531,12 +545,18 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         yield* signInInPanel(suite, web, panels).pipe(Effect.ensuring(done));
         return;
       }
-      const here = signInHereOf(
-        clicked,
-        inBrowser !== undefined &&
-          readyHere(registry.get(canSignInHere), suite.id),
-        inBrowser?.private === true
-      );
+      // Where it opens is the page's choice, made in the click from canSignInHere: a tab of the
+      // person's own when it opened one (`browser`), else iii's browser when asked (`inBrowser`).
+      // Read again here, an answer that changed since could leave the page's tab open for nothing,
+      // or a click with no tab to open. connect checks again, and a refusal falls back on the row.
+      const here =
+        browser === undefined
+          ? signInHereOf(
+              clicked,
+              inBrowser !== undefined,
+              inBrowser?.private === true
+            )
+          : undefined;
       if (here !== undefined) {
         const opened = yield* signInHerePanel(suite, here, panels).pipe(
           Effect.ensuring(done)
@@ -615,7 +635,9 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
  */
 export const cannotStart = consoleRuntime.atom((get) =>
   Effect.gen(function* readiness() {
-    const { accounts, clients, services } = yield* get.result(snapshot);
+    const { accounts, clients, services } = yield* get.result(snapshot, {
+      suspendOnWaiting: true,
+    });
     const asked = suitesOf(services, accounts, clients).flatMap((suite) => {
       const service = webServiceOf(suite);
       return service === undefined ? [] : [{ service, suite: suite.id }];
@@ -655,7 +677,9 @@ export interface HereReadiness {
  */
 export const canSignInHere = consoleRuntime.atom((get) =>
   Effect.gen(function* hereReadiness() {
-    const { accounts, clients, services } = yield* get.result(snapshot);
+    const { accounts, clients, services } = yield* get.result(snapshot, {
+      suspendOnWaiting: true,
+    });
     const asked = suitesOf(services, accounts, clients).flatMap((suite) => {
       const service = signInServiceOf(suite);
       return service === undefined ? [] : [{ service, suite: suite.id }];

@@ -18,6 +18,7 @@ import { openSignInHere, signInHereOf } from "../ui/src/sign-in-tab.ts";
 import type { Opener, Panels, SignInTab } from "../ui/src/sign-in-tab.ts";
 import {
   canSignInHere,
+  hereFallback,
   problems,
   snapshot,
   startSignIn,
@@ -146,13 +147,9 @@ const click = async (
 test("a click asks connect for the sign-in here, opens the Browser panel on its tab, opens no tab, and waits", async () => {
   const console = fakeConsole(connect());
   const registry = await ready(console);
-  const tabs = browser();
   const panels = panelsSeen();
-  await click(registry, {
-    browser: tabs,
-    inBrowser: { private: false },
-    panels,
-  });
+  // The page opened no tab: it chose iii's browser, in the click.
+  await click(registry, { inBrowser: { private: false }, panels });
   assert.deepEqual(
     calledWith(console.calls, "connect::accounts::sign-in-here"),
     [{ account: "work", service: "todoist" }]
@@ -161,7 +158,6 @@ test("a click asks connect for the sign-in here, opens the Browser panel on its 
   assert.deepEqual(panels.opened, [
     { context: { sessionId: "tab-7" }, pageId: "browser" },
   ]);
-  assert.equal(tabs.tabs.length, 0);
   assert.deepEqual(registry.get(waitState).waiting, [
     { account: "work", name: "Todoist", suite: "todoist" },
   ]);
@@ -225,10 +221,12 @@ test("a sign-in the browser would not open says why in the page's words, never c
   const said = registry.get(problems).todoist;
   assert.ok(said !== undefined);
   assert.ok(
-    said.startsWith("iii's browser would not open it for connect"),
+    said.startsWith("iii's browser does not let connect's sign-in open there"),
     said
   );
   assert.equal(said.includes(PLANTED), false);
+  // Told apart from any other problem by a tag, not by its words.
+  assert.deepEqual(registry.get(hereFallback), { todoist: true });
 });
 
 test("a sign-in that runs out before its account's event ends the wait and says it expired", async () => {
@@ -257,6 +255,7 @@ test("a sign-in that runs out before its account's event ends the wait and says 
     )
   );
   assert.equal(registry.get(problems).todoist, signInExpired("Todoist"));
+  assert.deepEqual(registry.get(hereFallback), { todoist: true });
   assert.deepEqual(registry.get(waitState).waiting, []);
 });
 
@@ -397,7 +396,11 @@ test("after the browser refuses, the row offers a new tab with the reason, and t
   const read = registry.get(canSignInHere);
   assert.ok(read._tag === "Success");
   const why = read.value.get("todoist")?.why ?? "";
-  assert.ok(why.startsWith("iii's browser would not open it for connect"), why);
+  assert.ok(
+    why.startsWith("iii's browser does not let connect's sign-in open there"),
+    why
+  );
+  assert.deepEqual(registry.get(hereFallback), { todoist: true });
   const tabs = browser();
   await click(registry, {
     browser: tabs,
@@ -407,6 +410,45 @@ test("after the browser refuses, the row offers a new tab with the reason, and t
   assert.equal(tabs.tabs.length, 1);
   assert.equal(
     calledWith(console.calls, "connect::accounts::sign-in-here").length,
+    1
+  );
+  // The next click took the fallback's place.
+  assert.deepEqual(registry.get(hereFallback), {});
+});
+
+test("where a click opens is the page's choice: its tab when it opened one, else iii's browser when asked", async () => {
+  // Ready, yet the page opened a tab (its answer had changed): that tab is used, and connect is
+  // not asked to open another in iii's browser.
+  const readyConsole = fakeConsole(connect());
+  const readyRegistry = await ready(readyConsole);
+  const tabs = browser();
+  await click(readyRegistry, {
+    browser: tabs,
+    inBrowser: { private: false },
+    panels: panelsSeen(),
+  });
+  assert.equal(tabs.tabs.length, 1);
+  assert.deepEqual(
+    calledWith(readyConsole.calls, "connect::accounts::sign-in-here"),
+    []
+  );
+  // Not ready on the page's last read, yet it asked for iii's browser and opened no tab: connect
+  // is asked, and decides.
+  const notReady = fakeConsole(
+    connect({
+      "connect::accounts::can-sign-in-here": () => ({
+        ready: false,
+        why: "unsupported",
+      }),
+    })
+  );
+  const notReadyRegistry = await ready(notReady);
+  await click(notReadyRegistry, {
+    inBrowser: { private: false },
+    panels: panelsSeen(),
+  });
+  assert.equal(
+    calledWith(notReady.calls, "connect::accounts::sign-in-here").length,
     1
   );
 });

@@ -370,12 +370,9 @@ const NOT_HERE = new Map<typeof NotHere.Type, string>([
   ],
   [
     "not_allowed",
-    "iii's browser would not open it for connect: its operator has not allowed connect's sign-in path there. Open it in a new tab instead.",
+    "iii's browser does not let connect's sign-in open there, so it opens in a new tab.",
   ],
-  [
-    "other",
-    "It cannot open in iii's browser now. Open it in a new tab instead.",
-  ],
+  ["other", "It cannot open in iii's browser now, so it opens in a new tab."],
 ]);
 
 /** Why a sign-in does not open in iii's browser, in the page's words; nothing for `not_oauth`. */
@@ -385,7 +382,7 @@ export const notHereWords = (
   why === "not_oauth"
     ? undefined
     : (NOT_HERE.get(why ?? "other") ??
-      "It cannot open in iii's browser now. Open it in a new tab instead.");
+      "It cannot open in iii's browser now, so it opens in a new tab.");
 
 /**
  * The reasons a row says before anyone clicks: only what the person can act on or should know (the
