@@ -98,13 +98,15 @@ Use owner-only files (0400 or 0600). Supply four PostgreSQL logins on the same w
 - Watch reads `/private/watch.json` and `/private/watch.dsn`. It writes the heartbeat to `/run/pool/state/watch.json`. Only `checkedAt` in Unix milliseconds and the booleans `healthy` and `deliveryFailed` inform the alarms. For an offline test use `{"delivery":null,"policy":{"annualLimit":null,"otherMonthlyUsd":0,"prices":[],"weekStartsOn":1,"zone":"UTC"}}`. No delivery worker is included.
 - Ledger uses `/private/ledger.dsn` for maintenance. `LEDGER_PRICING=offline` disables remote price updates. Retention remains enabled. Gateway ingestion and forced recovery use the gateway connection.
 
-### Independent readiness history
+### Operational readiness history
 
 The supervisor reuses each completed `/readyz` probe for Watch. It checks locally, waits ten seconds after each result and checks again. Only HTTP 200 succeeds. A timeout or connection failure counts as a failed check. A minute without a completed probe is missing. These observations measure gateway readiness at the time of each check. They cannot establish continuous uptime or provider availability.
 
 `POOL_AVAILABILITY_FILE` points Watch to `/run/pool/state/availability.json`, separate from the other health files. The supervisor atomically replaces this 0600 file with the task owner, the completion time in Unix milliseconds and the observed UTC minutes for the current minute and the preceding two. A failure takes precedence over any successes in the same minute. The supervisor skips clock reversals and never fills gaps. Failed file writes leave the gateway running and the next publication can still include recent observations.
 
-Watch must verify the owner and current lease, reject future samples and samples older than 90 seconds, and merge late failures without storing the owner in history. Expose only `at_ms`, `failed`, `checked_at` and `closed` from Watch's `watch_availability` through a read-only view of the same name for the gateway. A completed UTC hour needs 60 distinct closed minutes for full coverage. Missing or unclosed minutes leave the hour unknown, including when a replacement loses the last sample. Keep observed failures visible even when coverage is incomplete. Current feed freshness is separate from historical coverage.
+Watch must verify the owner and current lease, reject future samples and samples older than 90 seconds, and merge late failures without storing the owner in history. Keep `watch_availability` private to operations. Do not grant the gateway reporting role access to this history. Even a view without the generation can reveal task replacement or changes in restricted account balances through probe results and freshness.
+
+A completed UTC hour needs 60 distinct closed minutes for full coverage. Missing or unclosed minutes leave the hour unknown, including when a replacement loses the last sample. Keep observed failures visible even when coverage is incomplete. Current feed freshness is separate from historical coverage.
 
 ### Usage retention
 

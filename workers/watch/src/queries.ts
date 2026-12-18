@@ -14,7 +14,6 @@ import { openIncidents } from "./incidents.ts";
 import { readPolicy } from "./policy.ts";
 import { growthBreach, projectCapacity } from "./projection.ts";
 import type { ProjectionInput, ProjectionReplay } from "./projection.ts";
-import { readReadiness } from "./readiness.ts";
 import { makeReplay } from "./replay.ts";
 import { ProjectInput } from "./report.ts";
 import type { Status } from "./report.ts";
@@ -67,14 +66,11 @@ export const latest = Effect.gen(function* inspectCapacity() {
   };
   return { status: state, routes: history.at(-1)?.routes ?? [] };
 });
+
+// Admission probes can depend on restricted balances and task replacement.
+// Reading the operational history is not part of a status request.
 export const readStatus = () =>
-  snapshot(
-    Effect.gen(function* statusWithReadiness() {
-      const { status } = yield* latest;
-      const readiness = yield* readReadiness;
-      return readiness === undefined ? status : { ...status, readiness };
-    })
-  ).pipe(
+  snapshot(latest.pipe(Effect.map(({ status }) => status))).pipe(
     privateSql,
     Effect.mapError(
       () => new WatchUnavailable({ message: "Provider status unavailable" })
