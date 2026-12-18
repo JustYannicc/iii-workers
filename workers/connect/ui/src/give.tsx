@@ -174,7 +174,9 @@ export const InputForm = ({
     <form className="flex flex-col gap-2" noValidate onSubmit={submit}>
       {input.kind === "file" ? (
         <Field>
-          <FieldLabel htmlFor={`${id}-file`}>{input.label}</FieldLabel>
+          <FieldLabel className="sr-only" htmlFor={`${id}-file`}>
+            {input.label}
+          </FieldLabel>
           {/* Native and uncontrolled: the file is read through the ref when the form is sent. */}
           <input
             className={`${SECRET_INPUT_CLASS} file:text-foreground file:mr-2 file:border-0 file:bg-transparent file:text-sm file:font-medium`}

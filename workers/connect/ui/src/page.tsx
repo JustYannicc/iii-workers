@@ -181,7 +181,7 @@ const Services = ({
           }}
           value={tab}
         >
-          <TabsList>
+          <TabsList className="max-w-full justify-start overflow-x-auto">
             {TABS.map((each) => {
               const count = under[each.value].length;
               return (
