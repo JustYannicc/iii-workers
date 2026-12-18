@@ -50,7 +50,7 @@ Status: **pr** to evloghq/evlog (`packages/evlog/src/effect`, with a test).
 
 ### Let a handler choose its error code
 
-Status: **filed** [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734), open.
+Status: **filed** [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734), merged as `c93f222`.
 
 The Node SDK builds a handler's failure body itself (`handlerErrorBody`, `observable.ts:95-102`): `{ code: "invocation_failed", message, stacktrace }`, whatever was thrown, so a typed failure's code is lost and its stack reaches the caller. `deliverErrorBody` (`:109-120`) already keeps the code of a thrown `InvocationError`; the Go (`client.go:1904-1915`) and Rust (`dispatch.rs:278-300`) SDKs keep a typed error's code, and Go's comment says Node does too. Keeping it in Node and Python brings them level. A structured `data` field needs the protocol's `ErrorBody` (`engine/src/protocol.rs:1463`) and belongs in an issue (#2634 adds a `details` field for another reason). Removes most of `iii-effect`'s `src/wire.ts`, the JSON-in-the-message convention.
 
