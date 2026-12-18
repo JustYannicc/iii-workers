@@ -218,10 +218,14 @@ test("a sign-in asks connect for its link and opens it in a tab of its own, wait
   );
 });
 
-test("connect's account event ends the wait and is said out loud", async () => {
+test("connect's account event ends the wait and is said out loud, naming who the account is", async () => {
   const console = fakeConsole(connect());
   const registry = console.registry();
   registry.mount(waitState);
+  registry.mount(snapshot);
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, snapshot, { suspendOnWaiting: true })
+  );
   await startTodoist(registry, browser());
   const event: AccountEvent = {
     account: "main",
@@ -234,7 +238,8 @@ test("connect's account event ends the wait and is said out loud", async () => {
   assert.deepEqual(registry.get(waitState).waiting, []);
   assert.deepEqual(registry.get(announcement), {
     seq: 2,
-    text: "Todoist: main is connected.",
+    // The row's identity (Ada), never connect's name for the account (main).
+    text: "Todoist: Ada is connected.",
     urgency: "polite",
   });
 });

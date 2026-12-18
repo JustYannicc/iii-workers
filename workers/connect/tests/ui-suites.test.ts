@@ -271,13 +271,23 @@ test("a wait for an account ends with connect's word on that account, and only t
   ]) {
     assert.deepEqual(settle(waiting, other), { done: [], left: waiting });
   }
-  assert.deepEqual(settle(waiting, event("google", "work", "connected")), {
-    done: ["Google: work is connected."],
-    left: [],
-  });
+  // Named by who the account is, as its row shows it; never by connect's name, nor the event's words.
   assert.deepEqual(
-    settle(waiting, event("google", "work", "needs_sign_in")).done,
-    ["Google: work still needs a sign-in. work needs_sign_in"]
+    settle(waiting, event("google", "work", "connected"), "ada@example.com"),
+    { done: ["Google: ada@example.com is connected."], left: [] }
+  );
+  assert.deepEqual(
+    settle(waiting, event("google", "work", "needs_sign_in"), "ada@example.com")
+      .done,
+    ["Google: ada@example.com still needs a sign-in."]
+  );
+  // Not known yet (a new account the lists do not have): the suite alone.
+  assert.deepEqual(settle(waiting, event("google", "work", "connected")).done, [
+    "Google is connected.",
+  ]);
+  assert.deepEqual(
+    settle(waiting, event("google", "work", "needs_sign_in"), " ").done,
+    ["Google still needs a sign-in."]
   );
   assert.deepEqual(stopWaiting(waiting, "google"), []);
 });
@@ -301,7 +311,7 @@ test("a wait for an account not named yet ends with one connecting, not a check 
     after = waits(after, { event: each, type: "event" });
   }
   assert.deepEqual(after, {
-    said: { seq: 1, text: "Notes: main is connected." },
+    said: { seq: 1, text: "Notes is connected." },
     waiting: [],
   });
   // Once connect has made the link, the wait is for that account.
