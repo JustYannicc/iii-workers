@@ -20,6 +20,8 @@ Model discovery describes authorization. `catalog` includes the enabled flag for
 
 A model may remain listed while every slot is temporarily unavailable. Mark quarantined routes unhealthy or disconnected in each inventory reading. Admission checks eligibility again for direct names, aliases, session pins and retries. Only a healthy eligible account for that same provider and model may serve the turn. When every eligible account is blocked, return a capacity refusal with a retry hint before dispatch or spend. Keep verification failures closed.
 
+A session pin stops influencing account selection at its deadline. An active turn keeps its reservation and provisional binding for settlement. A completed turn can renew the preference from the time it settles. A replacement drops expired pins and still accounts for interrupted holds.
+
 ### Replacing a router
 
 Holds written before dispatch checks lack the authorization binding. A replacement can recover their estimates and session pins but cannot use those tickets to send. Keep the pool key unchanged and advance the generation on replacement.

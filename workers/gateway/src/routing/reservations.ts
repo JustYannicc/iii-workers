@@ -176,7 +176,9 @@ export const reserve = (
     maxAgeMs: options.maxAgeMs,
     estimate,
     snapshot: view,
-    pin: state.pins.find((p) => p.key === pin)?.account,
+    // A live attempt keeps its provisional binding for settlement even
+    // after the preference has expired for subsequent requests.
+    pin: state.pins.find((p) => p.key === pin && p.until > now)?.account,
   });
   if (!route) {
     return refusal("capacity", delay(routes, view, now));
@@ -325,11 +327,11 @@ const settle = (
 };
 
 // After a crash any admitted turn might have reached the provider. Keep
-// the latest binding for each session without retaining a ticket identifier.
-const recoveredPins = (pins: State["pins"]) => {
+// the latest unexpired binding per session without retaining a ticket identifier.
+const recoveredPins = (pins: State["pins"], now: number) => {
   const seen = new Set<string>();
   return pins.flatMap(({ key, account, until }) => {
-    if (seen.has(key)) {
+    if (until <= now || seen.has(key)) {
       return [];
     }
     seen.add(key);
@@ -346,7 +348,7 @@ export const recover = (state: State, now: number, generation: number): State =>
         ...state,
         generation,
         active: [],
-        pins: recoveredPins(state.pins),
+        pins: recoveredPins(state.pins, now),
         settled: settle(state.settled, state.active, now, {
           kind: "interrupted",
         }),
