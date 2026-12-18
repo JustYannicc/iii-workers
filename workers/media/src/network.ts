@@ -1,7 +1,7 @@
 // Whether the media container is held to the internet: read from the network MEDIA_CONTAINER_ARGS
-// gives `podman run`. The worker checks a link and its redirects before the tools get it, but
-// yt-dlp follows redirects on its own requests, opens the addresses a site hands it, and resolves
-// names again; only the container's network keeps those off this host and its private networks.
+// gives `podman run`. The worker checks a link and its redirects before the tools get it, and the
+// tools go out through the guarded proxy (container/guard), which checks every connection; the
+// container's network is what is left for a program that would ignore the proxy.
 // A strict transcript, the one the reader asks for, starts only on a network recognised here.
 
 // The podman arguments that may appear beside the network, each whole: anything else (a flag
