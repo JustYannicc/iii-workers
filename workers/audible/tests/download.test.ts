@@ -153,6 +153,8 @@ test("a book becomes a decrypted M4B in storage with its cover and chapters", as
   assert.ok(objects.has(`media/audible/work/us/${ASIN}/copy.json`));
 
   const asked = sent.find((each) => each.path.endsWith("/licenserequest"));
+  // The licence's answer holds the voucher: it went through the door no observer sees.
+  assert.equal(asked?.secret, true);
   assert.equal(asked?.method, "POST");
   const body = asked?.body;
   assert.ok(

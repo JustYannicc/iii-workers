@@ -115,6 +115,9 @@ const kit = defineService({
       "X-ADP-Transport": "WIFI",
       "X-Device-Type-Id": "A2CZJZGLK2JJVM",
     },
+    // A licence's answer holds the voucher that, with the device's facts, opens the book: it goes
+    // through connect::request-secret, which no observer sees, and never connect::request.
+    secret_answers: ["/1.0/content/*/licenserequest"],
   },
   // The app as mkb79/Audible registers it: Audible for iPhone, whose device type is the one
   // download licences are given to.
