@@ -55,6 +55,7 @@ import { answeredWithItems } from "./discovered-answers.ts";
 import { sendToTarget } from "./discovered.ts";
 import { fromSaid, notRenamed, requestRefused } from "./failures.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
+import { ownerOnly } from "./owner-only.ts";
 import { shownTemplate } from "./path-template.ts";
 import { fromSaying, nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -478,6 +479,10 @@ export const requestLive = implement(request, (input) =>
   requestBody(input, { secret: false })
 );
 
+// Key material goes only to the worker that registered the service, asked before anything else:
+// a worker that does not own it learns nothing of the service, its paths or its accounts.
 export const requestSecretLive = implement(requestSecret, (input) =>
-  requestBody(input, { secret: true })
+  ownerOnly(input.service).pipe(
+    Effect.andThen(requestBody(input, { secret: true }))
+  )
 );

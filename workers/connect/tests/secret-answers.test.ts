@@ -16,7 +16,6 @@ import { IIIWorker } from "iii-effect/client";
 import { test } from "vitest";
 
 import { accountDeviceLive } from "../src/account-device.ts";
-import { services } from "../src/accounts.ts";
 import { request, requestSecret } from "../src/contracts.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { requestLive, requestSecretLive } from "../src/functions.ts";
@@ -38,6 +37,20 @@ const books: OAuthService = {
   id: "books",
   name: "Books",
 };
+
+/** The worker that registers books, which alone may call connect::request-secret for it. */
+const OWNER = "books-worker";
+
+/** Runs `effect` as if `worker` called it. */
+const as =
+  (worker: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.provideService(effect, CurrentInvocation, {
+      caller: { function: undefined, invocation: undefined, worker },
+      functionId: "test",
+      invocationId: "test",
+      within: undefined,
+    });
 
 const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
   assert.ok(Exit.isFailure(exit), "expected a failure");
@@ -106,15 +119,18 @@ test("a description whose secret_answers name no endpoints, or not plainly, is n
   assert.match(failure(exit).message, /api\.secret_answers takes paths/u);
 });
 
-/** Connect's two doors on a world where books' account main is signed in. */
-const doors = async (described: OAuthService = books) => {
-  const made = makeWorld();
+/**
+ * Connect's two doors on a world where books, registered by its worker, has its account main
+ * signed in; calls come from `caller`, the owner unless given.
+ */
+const doors = async (described: OAuthService = books, caller = OWNER) => {
+  const made = makeWorld({ caller: { worker: caller } });
   const live = serve(requestLive, requestSecretLive).pipe(
     Layer.provideMerge(made.layer)
   );
   const ready = await Effect.runPromiseExit(
     Effect.gen(function* signIn() {
-      yield* services.set(described.id, described);
+      yield* registerServiceLive.handler(described).pipe(as(OWNER));
       yield* connect(provider, "main", described);
     }).pipe(Effect.provide(live))
   );
@@ -176,6 +192,25 @@ test("connect::request refuses a path secret_answers names, and request-secret o
   );
   assert.ok(Exit.isSuccess(plain.exit), String(plain.exit));
   assert.ok(plain.reachedService);
+});
+
+test("connect::request-secret answers only the worker that registered the service, before a token is read", async () => {
+  const stranger = await doors(books, "another-worker");
+  const refused = await stranger.asked(
+    call(requestSecret, licence("B0BOOK0001"))
+  );
+  assert.equal(failure(refused.exit)._tag, "NotOwner");
+  assert.equal(refused.readToken, false, "no token was read");
+  assert.equal(refused.reachedService, false, "the service saw no request");
+  // connect::request is no owner's: anyone may still send the ordinary paths.
+  const plain = await stranger.asked(
+    call(request, { method: "GET", path: "/api/1.0/library", service: "books" })
+  );
+  assert.ok(Exit.isSuccess(plain.exit), String(plain.exit));
+  const own = await doors();
+  const answered = await own.asked(call(requestSecret, licence("B0BOOK0001")));
+  assert.ok(Exit.isSuccess(answered.exit), String(answered.exit));
+  assert.ok(answered.reachedService);
 });
 
 test("a path a service may read as a secret answer is refused by connect::request, however it is spelled", async () => {
@@ -285,6 +320,34 @@ test("the kit sends a path the description names through request-secret, and the
   );
 });
 
+test("the stand-in's request-secret answers only the worker that registered the service", async () => {
+  const { run, sent } = withConnect(
+    licences,
+    { body: {}, status: 200 },
+    { caller: { worker: "another-worker" }, service: audible.service }
+  );
+  const refused = await run(
+    call(requestSecret, {
+      method: "POST",
+      params: { asin: "B0BOOK0001" },
+      path: "/1.0/content/{asin}/licenserequest",
+      service: audible.id,
+    }).pipe(Effect.exit)
+  );
+  assert.ok(refused._tag === "Success");
+  assert.equal(failure(refused.success)._tag, "NotOwner");
+  assert.deepEqual(sent, [], "nothing was sent");
+  // The worker's own function, through the kit, is the owner's call.
+  const own = await run(
+    call(fetchLicence, {
+      asin: "B0BOOK0001",
+      template: "/1.0/content/{asin}/licenserequest",
+    })
+  );
+  assert.ok(own._tag === "Success", String(own));
+  assert.equal(sent.length, 1);
+});
+
 test("a template that is no secret answer, filled into one, is refused, not sent through the door observers see", async () => {
   const { run, sent } = withConnect(
     licences,
@@ -328,7 +391,8 @@ test("the kit's template reaches connect's own request-secret, which sends it", 
   ).pipe(Layer.provideMerge(made.layer));
   const exit = await Effect.runPromiseExit(
     Effect.gen(function* licenced() {
-      yield* services.set(books.id, books);
+      // The kit calls from inside books::licence::get, on the world's own worker: it owns books.
+      yield* registerServiceLive.handler(books).pipe(as("connect"));
       yield* connect(provider, "main", books);
       return yield* call(asking, { asin: "B0BOOK0002" });
     }).pipe(Effect.provide(live))

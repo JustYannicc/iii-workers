@@ -2054,8 +2054,8 @@ export const request = defineFunction({
  */
 export const requestSecret = defineFunction({
   description:
-    "connect::request for an answer that holds key material, at a path the service's description names in api.secret_answers: the same input and answer, and no observer sees either. connect::request refuses those paths and this refuses every other. For the service's own worker, whose kit chooses it; never for agents.",
-  error: RequestFailure,
+    "connect::request for an answer that holds key material, at a path the service's description names in api.secret_answers: the same input and answer, and no observer sees either. connect::request refuses those paths and this refuses every other. Only the worker that registered the service may call it (NotOwner, before any account is read); its kit chooses it. Never for agents.",
+  error: Schema.Union([...RequestFailure.members, NotOwner]),
   id: "connect::request-secret",
   input: request.input,
   observable: false,
