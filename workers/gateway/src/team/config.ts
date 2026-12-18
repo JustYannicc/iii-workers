@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isIP } from "node:net";
 import pathsNode from "node:path";
 
@@ -101,25 +101,84 @@ const entry = (value: string) => {
   return pathsNode.join(realpathSync.native(pathsNode.dirname(value)), base);
 };
 
+// A case-insensitive filesystem matches names another spelling also reaches,
+// and a hard link names the same file twice. A health report therefore has a
+// portable name, and names are compared within their directory's identity,
+// which also covers a directory mounted at two paths. Folding drops characters
+// a filesystem ignores and repeats upper then lower case until the name is
+// stable, so a reserved name that folds to the report's (long s, Kelvin sign,
+// ligatures, sharp s) meets it. A file that already exists is also compared
+// by its own identity.
+const portable = /^[A-Za-z0-9._-]+$/u;
+const ignorable = /\p{Default_Ignorable_Code_Point}/gu;
+const foldRounds = 4;
+const folded = (value: string) => {
+  let name = value.normalize("NFD").replaceAll(ignorable, "");
+  for (let round = 0; round < foldRounds; round += 1) {
+    const next = name.toUpperCase().toLowerCase().normalize("NFD");
+    if (next === name) {
+      break;
+    }
+    name = next;
+  }
+  return name;
+};
+const identity = (value: string) => {
+  // A missing file has no identity yet. Any other failure rejects the setup.
+  const stat = statSync(value, { bigint: true, throwIfNoEntry: false });
+  return stat === undefined ? undefined : `${stat.dev}:${stat.ino}`;
+};
+// The keys a directory entry is known by: its directory and its folded name,
+// both as written and upper-cased first, which differ for a few composed
+// characters.
+const names = (value: string) => {
+  const parent = statSync(pathsNode.dirname(value), {
+    bigint: true,
+    throwIfNoEntry: false,
+  });
+  if (parent === undefined || !parent.isDirectory()) {
+    throw invalid();
+  }
+  const directory = `${parent.dev}:${parent.ino}`;
+  const base = pathsNode.basename(value);
+  return [
+    `${directory}/${folded(base)}`,
+    `${directory}/${folded(base.toUpperCase())}`,
+  ];
+};
+
 const healthReports = (
   env: NodeJS.ProcessEnv,
   path: (name: Setting) => string
 ) => {
   const reserved = new Set<string>();
+  const files = new Set<string>();
+  const reserve = (value: string) => {
+    for (const name of names(value)) {
+      reserved.add(name);
+    }
+    const id = identity(value);
+    if (id !== undefined) {
+      files.add(id);
+    }
+  };
   if (
     env.POOL_AUDIT_HEALTH !== undefined ||
     env.POOL_USAGE_HEALTH !== undefined
   ) {
     if (env.EVENTS_ADMIN_KEY_FILE !== undefined) {
-      reserved.add(entry(env.EVENTS_ADMIN_KEY_FILE));
-      reserved.add(realpathSync.native(env.EVENTS_ADMIN_KEY_FILE));
+      reserve(entry(env.EVENTS_ADMIN_KEY_FILE));
+      reserve(realpathSync.native(env.EVENTS_ADMIN_KEY_FILE));
     }
     for (const setting of poolSettings) {
       if (setting.endsWith("_FILE") || setting.endsWith("_SOCKET")) {
         const value = path(setting);
-        reserved.add(entry(value));
-        if (setting.endsWith("_FILE")) {
-          reserved.add(realpathSync.native(value));
+        reserve(entry(value));
+        // A socket may not exist yet, but a link in its place must lead to
+        // something that does: a report must not become its target later.
+        const link = lstatSync(value, { throwIfNoEntry: false });
+        if (setting.endsWith("_FILE") || link?.isSymbolicLink() === true) {
+          reserve(realpathSync.native(value));
         }
       }
     }
@@ -129,10 +188,19 @@ const healthReports = (
       return;
     }
     const value = entry(path(name));
-    if (reserved.has(value)) {
+    const id = identity(value);
+    // Renaming a report replaces the entry itself: if one exists it must be
+    // a regular file, never a link, directory or device.
+    const existing = lstatSync(value, { throwIfNoEntry: false });
+    if (
+      existing?.isFile() === false ||
+      !portable.test(pathsNode.basename(value)) ||
+      names(value).some((key) => reserved.has(key)) ||
+      (id !== undefined && files.has(id))
+    ) {
       throw invalid();
     }
-    reserved.add(value);
+    reserve(value);
     return value;
   };
   return {
