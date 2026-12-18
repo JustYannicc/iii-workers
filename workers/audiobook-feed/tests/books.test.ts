@@ -22,7 +22,6 @@ import {
   listBooksLive,
   onNewBookLive,
   removeBookLive,
-  syncLive,
 } from "../src/books.ts";
 import {
   addBook,
@@ -37,6 +36,7 @@ import {
 import { settings } from "../src/settings.ts";
 import { deleteObject, headObject } from "../src/storage.ts";
 import { SCOPE } from "../src/store.ts";
+import { syncLive } from "../src/sync.ts";
 
 const defaults = {
   account: "",
@@ -78,6 +78,8 @@ interface World {
   readonly owned: Map<string, "de" | "us">;
   /** The marketplace each download asked, in order, per ASIN. */
   readonly asked: Map<string, (string | undefined)[]>;
+  /** The account each download asked for by name, in order, per ASIN. */
+  readonly askedFor: Map<string, (string | undefined)[]>;
   readonly stored: Set<string>;
   readonly deleted: string[];
   /** Connect's id of each account by its name now; the default account is `work`. */
@@ -88,6 +90,7 @@ const WORK_ID = "0d7a1f3e-5b2c-4e8a-9f61-3c4b2a1d0e9f";
 
 const world = (extra: Partial<World> = {}): World => ({
   asked: new Map(),
+  askedFor: new Map(),
   breaking: new Set(),
   deleted: [],
   downloads: new Map(),
@@ -124,6 +127,7 @@ const worker = (state: World, options: Partial<typeof defaults> = {}) => {
     }),
     implement(downloadBook, ({ account, asin, marketplace }) => {
       state.asked.set(asin, [...(state.asked.get(asin) ?? []), marketplace]);
+      state.askedFor.set(asin, [...(state.askedFor.get(asin) ?? []), account]);
       const count = (state.downloads.get(asin) ?? 0) + 1;
       state.downloads.set(asin, count);
       if (state.breaking.has(asin)) {
@@ -395,7 +399,7 @@ const delivered = { metadata: { __test_observer: NEW_BOOKS_OBSERVER } };
 
 const purchase = (asin: string, kind: "owned" | "plus") => ({
   input: {
-    account: "us",
+    account: "work",
     asin,
     authors: [],
     kind,
@@ -637,4 +641,128 @@ test("a ready book recorded without its account is copied again when added", asy
   );
   assert.equal(state.downloads.get("B000000072"), 1);
   assert.equal(result.success.account_id, WORK_ID);
+});
+
+const REUSED_HOME_ID = "2e6b9a1f-7c3d-4b58-a0e4-6f1d8c2b9a37";
+
+/** One book's record, as the feeds list it. */
+const entry = (asin: string) =>
+  call(listBooks, {}).pipe(
+    Effect.map(({ books }) => books.find((book) => book.asin === asin))
+  );
+
+test("a reused account name is not counted as already copied, by the sync or by a purchase", async () => {
+  const asin = "B000000081";
+  const state = world({
+    ids: new Map([["home", HOME_ID]]),
+    library: [asin],
+  });
+  const run = worker(state, { account: "home", copy: "all" });
+  const result = await run(
+    Effect.gen(function* reusing() {
+      yield* call(sync, {});
+      const first = yield* entry(asin);
+      // The name home is given to another account: its library is not the copy already made.
+      state.ids.set("home", NEW_HOME_ID);
+      const event = yield* call(
+        onNewBook,
+        { input: { ...purchase(asin, "owned").input, account: "home" } },
+        delivered
+      );
+      const second = yield* entry(asin);
+      state.ids.set("home", REUSED_HOME_ID);
+      yield* call(sync, {});
+      const third = yield* entry(asin);
+      return { event, first, second, third };
+    })
+  );
+  assert.ok(
+    result._tag === "Success",
+    String(result._tag === "Failure" && result.failure)
+  );
+  const { event, first, second, third } = result.success;
+  assert.equal(first?.account_id, HOME_ID);
+  assert.deepEqual(event, { started: true });
+  assert.equal(second?.account_id, NEW_HOME_ID);
+  assert.equal(third?.account_id, REUSED_HOME_ID);
+  assert.equal(third?.status, "ready");
+  assert.equal(state.downloads.get(asin), 3, "copied for each account");
+});
+
+test("a book whose marketplace changed is not counted as already copied, by the sync or by a purchase", async () => {
+  const asin = "B000000082";
+  const state = world({ library: [asin] });
+  const run = worker(state, { copy: "all" });
+  const result = await run(
+    Effect.gen(function* moving() {
+      yield* call(sync, {});
+      // The library now has the book in another marketplace.
+      state.owned.set(asin, "de");
+      yield* call(sync, {});
+      const synced = yield* entry(asin);
+      const event = yield* call(onNewBook, purchase(asin, "owned"), delivered);
+      const bought = yield* entry(asin);
+      return { bought, event, synced };
+    })
+  );
+  assert.ok(
+    result._tag === "Success",
+    String(result._tag === "Failure" && result.failure)
+  );
+  assert.equal(result.success.synced?.marketplace, "de");
+  assert.deepEqual(result.success.event, { started: true });
+  assert.equal(result.success.bought?.marketplace, "us");
+  assert.deepEqual(state.asked.get(asin), ["us", "de", "us"]);
+});
+
+test("an unfinished copy started for home is resumed only for home, never completed as the default account", async () => {
+  const asin = "B000000083";
+  const stranded = "B000000084";
+  const state = world({
+    ids: new Map([
+      ["home", HOME_ID],
+      ["work", WORK_ID],
+    ]),
+    readyAfter: 3,
+  });
+  // The sync's account is the default, work.
+  const run = worker(state, { copy: "new" });
+  const result = await run(
+    Effect.gen(function* resuming() {
+      const started = yield* call(addBook, {
+        account: "home",
+        asin,
+        wait_seconds: 0,
+      });
+      // The default account asking for the same book does not take over home's copy.
+      const asWork = yield* Effect.result(call(addBook, { asin }));
+      yield* call(sync, {});
+      yield* call(sync, {});
+      const done = yield* entry(asin);
+      // A copy whose account's name is since another account's is not resumed at all.
+      yield* call(addBook, { account: "home", asin: stranded });
+      state.ids.set("home", NEW_HOME_ID);
+      yield* call(sync, {});
+      const left = yield* entry(stranded);
+      return { asWork, done, left, started };
+    })
+  );
+  assert.ok(
+    result._tag === "Success",
+    String(result._tag === "Failure" && result.failure)
+  );
+  const { asWork, done, left, started } = result.success;
+  assert.equal(started.status, "copying");
+  assert.equal(started.account_id, HOME_ID);
+  assert.ok(
+    asWork._tag === "Failure" && asWork.failure instanceof CopyFailed,
+    "work does not take over home's copy"
+  );
+  assert.equal(done?.status, "ready");
+  assert.equal(done?.account, "home");
+  assert.equal(done?.account_id, HOME_ID);
+  assert.deepEqual(state.askedFor.get(asin), ["home", "home", "home"]);
+  assert.equal(left?.status, "copying");
+  assert.equal(left?.account_id, HOME_ID);
+  assert.deepEqual(state.askedFor.get(stranded), ["home"]);
 });

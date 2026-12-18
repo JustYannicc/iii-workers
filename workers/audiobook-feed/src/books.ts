@@ -1,9 +1,9 @@
 // The functions: what is in the feeds, adding and taking out a book, bringing in files already in
-// storage, the sync, and the observer that copies a book the moment Audible says it is new.
+// storage, and the observer that copies a book the moment Audible says it is new. The sync is in
+// src/sync.ts.
 
 import { randomUUID } from "node:crypto";
 
-import { listLibrary } from "audible/contracts";
 import { Effect } from "effect";
 import {
   call,
@@ -24,14 +24,13 @@ import {
   NotInFeed,
   onNewBook,
   removeBook,
-  sync,
 } from "./contracts.ts";
-import type { BookMarketplace, Entry } from "./contracts.ts";
-import { copy, now, withFeed } from "./copy.ts";
+import { copy, copyAsked, now, withFeed } from "./copy.ts";
 import { bookFeedUrl, libraryFeedUrl } from "./routes.ts";
 import { settings } from "./settings.ts";
 import { deleteObject, headObject } from "./storage.ts";
 import { entries, entry, forgetToken, keepToken, save } from "./store.ts";
+import { accountOf, isFor, startedFor } from "./whose.ts";
 
 export const listBooksLive = implement(listBooks, () =>
   Effect.gen(function* listing() {
@@ -55,7 +54,7 @@ export const addBookLive = implement(
       if (known?.status === "skipped") {
         yield* save({ ...known, status: "failed", reason: "added again" });
       }
-      return yield* copy(
+      return yield* copyAsked(
         asin,
         wait_seconds ?? waitSeconds,
         account,
@@ -133,105 +132,6 @@ export const importBookLive = implement(importBook, (input) =>
   })
 );
 
-/** Every book in the account's library, page by page. */
-const library = (account: string | undefined) =>
-  Effect.gen(function* readLibrary() {
-    const found: {
-      asin: string;
-      kind: string;
-      marketplace: BookMarketplace;
-      title: string;
-    }[] = [];
-    for (let page = 1; page <= 100; page += 1) {
-      const { items } = yield* call(listLibrary, {
-        limit: 50,
-        page,
-        ...(account === undefined ? {} : { account }),
-      });
-      found.push(
-        ...items.map(({ asin, kind, marketplace, title }) => ({
-          asin,
-          kind,
-          marketplace,
-          title,
-        }))
-      );
-      if (items.length < 50) {
-        break;
-      }
-    }
-    return found;
-  });
-
-const FAILED_AGAIN_MS = 60 * 60_000;
-
-/** Which books to copy now: those under way first, then failed ones, then (for `all`) the rest. */
-const due = (
-  known: readonly Entry[],
-  owned:
-    | readonly { asin: string; marketplace: BookMarketplace; title: string }[]
-    | undefined
-) => {
-  const byAsin = new Map(known.map((each) => [each.asin, each]));
-  const copying = known.filter((each) => each.status === "copying");
-  const failed = known.filter(
-    (each) =>
-      each.status === "failed" &&
-      Date.now() - Date.parse(each.tried_at ?? "") > FAILED_AGAIN_MS
-  );
-  const missing = (owned ?? []).filter((book) => !byAsin.has(book.asin));
-  return { copying, failed, missing };
-};
-
-export const syncLive = implement(sync, () =>
-  Effect.gen(function* syncing() {
-    const log = yield* EvlogLogger;
-    const current = yield* settings.get;
-    const account = current.account === "" ? undefined : current.account;
-    const known = yield* entries;
-    const owned =
-      current.copy === "all"
-        ? (yield* library(account)).filter((book) => book.kind !== "plus")
-        : undefined;
-    const { copying, failed, missing } = due(known, owned);
-    // At most parallelCopies copies at a time: one already copying takes a place.
-    const room = Math.max(0, current.parallelCopies - copying.length);
-    const fresh = [...failed, ...missing].slice(0, room);
-    for (const book of missing.filter((each) => fresh.includes(each))) {
-      yield* save({
-        asin: book.asin,
-        marketplace: book.marketplace,
-        status: "copying",
-        title: book.title,
-        tried_at: now(),
-      });
-    }
-    // Saved with its marketplace above, or earlier: copy() reads it from the book's record.
-    const started = [...copying, ...fresh].map((each) => each.asin);
-    // Each call starts its copy, or looks at it, and answers at once. A failure is on the book's
-    // record (copy() keeps it there), and said once per change on this sync's wide event.
-    yield* Effect.forEach(
-      started,
-      (asin) =>
-        copy(asin, 0, account).pipe(saidOnce(`copy of ${asin}`), Effect.asVoid),
-      { concurrency: 4, discard: true }
-    );
-    const result = {
-      already: known.filter((each) => each.status === "ready").length,
-      skipped: known.filter((each) => each.status === "skipped").length,
-      started,
-    };
-    log.set({
-      sync: {
-        ...result,
-        started: started.length,
-        waiting: missing.length - fresh.length,
-      },
-    });
-    return result;
-  })
-);
-
 /**
  * The id this worker observes audible::on-purchase under, made at start: the engine gives an
  * observer's id to no other connection, and lets nobody but the worker serving the event send an
@@ -257,17 +157,31 @@ export const onNewBookLive = implement(onNewBook, ({ input }) =>
       input.kind !== "plus" &&
       (current.account === "" || current.account === input.account);
     log.set({ new_book: { asin: input.asin, wanted } });
-    // A book taken out stays out, and one in the feeds or being copied is left as it is.
-    const known = (yield* entry(input.asin))?.status;
+    const known = yield* entry(input.asin);
+    if (!wanted || known?.status === "skipped") {
+      return { started: false };
+    }
+    // The buyer by connect's id: a name can be another account's since.
+    const buyer = yield* accountOf(input.account);
+    const whose =
+      buyer === undefined
+        ? undefined
+        : { ...buyer, marketplace: input.marketplace };
+    // A book taken out stays out; its copy for this account and marketplace, ready or under way,
+    // is left as it is, and so is another account's copy still under way or being tried.
     if (
-      !wanted ||
-      known === "skipped" ||
-      known === "ready" ||
-      known === "copying"
+      whose === undefined ||
+      (known !== undefined &&
+        (isFor(known, whose)
+          ? known.status !== "failed"
+          : known.status !== "ready" && startedFor(known) !== undefined))
     ) {
+      log.set({ new_book: { buyer_known: whose !== undefined } });
       return { started: false };
     }
     yield* save({
+      account: whose.account,
+      account_id: whose.accountId,
       asin: input.asin,
       marketplace: input.marketplace,
       status: "copying",
@@ -276,7 +190,7 @@ export const onNewBookLive = implement(onNewBook, ({ input }) =>
     });
     // A failure is on the book's record (copy() keeps it there) and said on this event's wide
     // event; a sync an hour later tries the book again.
-    yield* copy(input.asin, 0, input.account, input.marketplace).pipe(
+    yield* copy(input.asin, 0, whose).pipe(
       saidOnce(`copy of ${input.asin}`),
       Effect.asVoid
     );
