@@ -15,7 +15,39 @@ const checkStatus = async (status: number, url: string, init?: RequestInit) => {
   const response = await fetch(url, init);
   assert.equal(response.status, status);
 };
-const listen = async (expireAfterAuth = false) => {
+// Frames can arrive in one tick, so read them from a queue, never with once().
+const inbox = (ws: WebSocket) => {
+  const queued: string[] = [];
+  const waiting: ((frame: string) => void)[] = [];
+  ws.on("message", (data, binary) => {
+    assert.equal(binary, false);
+    assert.ok(Buffer.isBuffer(data));
+    const frame = data.toString("utf-8");
+    const next = waiting.shift();
+    if (next) {
+      next(frame);
+      return;
+    }
+    queued.push(frame);
+  });
+  return {
+    pending: () => queued.length,
+    next: async () => {
+      const frame = queued.shift();
+      if (frame !== undefined) {
+        return frame;
+      }
+      const { promise, resolve } = Promise.withResolvers<string>();
+      waiting.push(resolve);
+      return await promise;
+    },
+  };
+};
+interface Settling {
+  readonly published: PromiseWithResolvers<undefined>;
+  readonly settled: PromiseWithResolvers<undefined>;
+}
+const listen = async (expireAfterAuth = false, settling?: Settling) => {
   const key = randomUUID();
   const seen: string[] = [];
   const routed: string[] = [];
@@ -47,7 +79,10 @@ const listen = async (expireAfterAuth = false) => {
             return { code: "model_unavailable", status: 404 };
           }
           if (out.sendEvent) {
+            out.sendEvent(JSON.stringify({ type: "response.created" }));
             out.sendEvent(JSON.stringify({ type: "response.completed" }));
+            settling?.published.resolve(undefined);
+            await settling?.settled.promise;
           } else {
             await out.write(Buffer.from("data: ok\n\n"), true);
           }
@@ -192,16 +227,16 @@ test("WebSocket upgrade authenticates, then rechecks each create and revokes an 
     const errorArgs: unknown[] = await once(refused, "error");
     assert.match(String(errorArgs[0]), /401/u);
     const ws = new WebSocket(d.ws, { headers: d.headers });
+    const frames = inbox(ws);
     await once(ws, "open");
 
     ws.send(create("alias"));
-    const eventArgs: unknown[] = await once(ws, "message");
-    assert.equal(String(eventArgs[0]), '{"type":"response.completed"}');
+    assert.equal(await frames.next(), '{"type":"response.created"}');
+    assert.equal(await frames.next(), '{"type":"response.completed"}');
     assert.equal(d.seen.length, 1);
     assert.ok(d.seen[0]?.includes('"stream":true') === true);
     ws.send(create("disabled"));
-    const denialArgs: unknown[] = await once(ws, "message");
-    assert.match(String(denialArgs[0]), /model_unavailable/u);
+    assert.match(await frames.next(), /model_unavailable/u);
     d.revoke();
     ws.send(create("alias"));
     await once(ws, "close");
@@ -220,6 +255,56 @@ test("HTTP authorization is rechecked after reading the body", async () => {
       body: JSON.stringify({ model: "alias" }),
     });
     assert.deepEqual(d.seen, []);
+  } finally {
+    d.close();
+  }
+});
+
+test("a WebSocket turn ends only once it has settled, so the next create can follow at once", async () => {
+  const settling = {
+    published: Promise.withResolvers<undefined>(),
+    settled: Promise.withResolvers<undefined>(),
+  };
+  const d = await listen(false, settling);
+  try {
+    const ws = new WebSocket(d.ws, { headers: d.headers });
+    const frames = inbox(ws);
+    await once(ws, "open");
+    ws.send(create("alias"));
+    await settling.published.promise;
+    // The pong follows every frame the door wrote before the ping arrived.
+    ws.ping();
+    await once(ws, "pong");
+    assert.equal(await frames.next(), '{"type":"response.created"}');
+    assert.equal(frames.pending(), 0);
+    settling.settled.resolve(undefined);
+    assert.equal(await frames.next(), '{"type":"response.completed"}');
+    ws.send(create("alias"));
+    assert.equal(await frames.next(), '{"type":"response.created"}');
+    assert.equal(await frames.next(), '{"type":"response.completed"}');
+    assert.equal(d.seen.length, 2);
+    assert.equal(ws.readyState, ws.OPEN);
+    ws.close();
+  } finally {
+    d.close();
+  }
+});
+
+test("a create sent before the turn has ended still closes the socket", async () => {
+  const settling = {
+    published: Promise.withResolvers<undefined>(),
+    settled: Promise.withResolvers<undefined>(),
+  };
+  const d = await listen(false, settling);
+  try {
+    const ws = new WebSocket(d.ws, { headers: d.headers });
+    await once(ws, "open");
+    ws.send(create("alias"));
+    await settling.published.promise;
+    ws.send(create("alias"));
+    await once(ws, "close");
+    settling.settled.resolve(undefined);
+    assert.equal(d.seen.length, 1);
   } finally {
     d.close();
   }
