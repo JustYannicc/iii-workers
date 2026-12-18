@@ -12,6 +12,8 @@ import stat
 import subprocess
 import tempfile
 
+from supervise import validate_report_zone
+
 HERE = Path(__file__).resolve().parent
 WATCH_ALIAS = "/private/watch-alias.key"
 # Catch stale bundles (in particular a personal-only gateway) before staging.
@@ -82,7 +84,8 @@ def compose_text(backend, ledger_catalog):
                             f"      LEDGER_RATE_PROVIDERS: '{mappings}'\n")
 
 
-def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog=None, watch_alias=False):
+def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog=None, watch_alias=False,
+          ledger_zone=None, ledger_interval_days=None):
     if (not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", backend)
             or backend in WORKERS or backend in {"cron", "secrets", "state", "tailscale", "configuration", "engine"}):
         raise ValueError("Expected a distinct secrets backend worker name")
@@ -96,6 +99,21 @@ def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog
                 or anchor not in re.split(r"(?m)^  [^ ]", rendered.partition("  watch:\n")[2], maxsplit=1)[0]):
             raise ValueError("Expected a single Watch configuration")
         rendered = rendered.replace(anchor, anchor + f"      POOL_WATCH_ALIAS_FILE: {WATCH_ALIAS}\n")
+    if ledger_zone is not None:
+        validate_report_zone(HERE, ledger_zone)
+        anchor = "      POOL_WATCH_HEALTH: /run/pool/state/watch.json\n"
+        if (rendered.count(anchor) != 1 or "LEDGER_ZONE" in rendered
+                or anchor not in re.split(r"(?m)^  [^ ]", rendered.partition("  watch:\n")[2], maxsplit=1)[0]):
+            raise ValueError("Expected one Watch health setting")
+        rendered = rendered.replace(anchor, anchor + f"      LEDGER_ZONE: '{ledger_zone}'\n")
+    if ledger_interval_days is not None:
+        if type(ledger_interval_days) is not int or not 30 <= ledger_interval_days <= 366:
+            raise ValueError("Expected 30 to 366 interval days")
+        anchor = "      LEDGER_MAINTENANCE: enabled\n"
+        if (rendered.count(anchor) != 1 or "LEDGER_INTERVAL_DAYS" in rendered
+                or anchor not in re.split(r"(?m)^  [^ ]", rendered.partition("  ledger:\n")[2], maxsplit=1)[0]):
+            raise ValueError("Expected one Ledger maintenance setting")
+        rendered = rendered.replace(anchor, anchor + f"      LEDGER_INTERVAL_DAYS: '{ledger_interval_days}'\n")
     project = pool / "project"
     for name, keys in {**WORKERS, backend: ()}.items():
         build = workers / name / "build"
@@ -119,6 +137,10 @@ def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog
                 keys = (*keys, *required)
             elif all(key in code for key in required):
                 raise ValueError("This history bundle requires --watch-alias")
+        if name in {"gateway", "watch"} and ledger_zone is not None:
+            keys = (*keys, b"LEDGER_ZONE")
+        if name == "ledger" and ledger_interval_days is not None:
+            keys = (*keys, b"LEDGER_INTERVAL_DAYS")
         if name == "ledger" and ledger_catalog is not None:
             keys = (*keys, b"LEDGER_RATE_PROVIDERS", b"https://models.dev/api.json")
         if any(key not in code for key in keys):
@@ -137,19 +159,27 @@ def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog
     compose.chmod(0o444)
     launcher = pool / "gateway"
     history = f"export POOL_WATCH_ALIAS_FILE={WATCH_ALIAS}\n" if watch_alias else ""
+    calendar = ""
+    if ledger_zone is not None:
+        copy(HERE / "check-zone.mjs", project / "check-zone.mjs")
+        marker = project / "report-zone"
+        marker.write_text(ledger_zone)
+        marker.chmod(0o444)
+        calendar = f"export LEDGER_ZONE={ledger_zone}\n"
     launcher.write_text(
         '#!/bin/sh\nset -eu\n'
         'test "${GATEWAY_MODE:-}" = team\n'
         'test "${III_URL:-}" = ws://127.0.0.1:39869\n'
         f'test "${{POOL_SECRETS_BACKEND:-}}" = "{backend}"\n'
-        f'{history}'
+        f'{history}{calendar}'
         'cd "$(dirname "$0")/project/workers/gateway"\n'
         'exec node dist/index.js\n'
     )
     launcher.chmod(0o555)
 
 
-def assemble(workers, tailscale, iii, output, tailscale_sha256, backend, *, ledger_catalog=None, watch_alias=False):
+def assemble(workers, tailscale, iii, output, tailscale_sha256, backend, *, ledger_catalog=None, watch_alias=False,
+          ledger_zone=None, ledger_interval_days=None):
     releases = json.loads((HERE.parents[1] / "scripts/iii-release.json").read_bytes())
     arch = {"aarch64": "arm64", "x86_64": "x64"}.get(platform.machine(), platform.machine())
     system = platform.system().lower()
@@ -163,7 +193,8 @@ def assemble(workers, tailscale, iii, output, tailscale_sha256, backend, *, ledg
         copy(iii, binary, executable=True)
         if hashlib.sha256(binary.read_bytes()).hexdigest() != digest:
             raise ValueError("Unexpected iii binary")
-        stage(workers, tailscale, pool, tailscale_sha256, backend, ledger_catalog=ledger_catalog, watch_alias=watch_alias)
+        stage(workers, tailscale, pool, tailscale_sha256, backend, ledger_catalog=ledger_catalog, watch_alias=watch_alias,
+              ledger_zone=ledger_zone, ledger_interval_days=ledger_interval_days)
         copy(HERE / "Base.Dockerfile", context / "Base.Dockerfile")
         home = pool / "home"
         home.mkdir()
@@ -186,6 +217,11 @@ if __name__ == "__main__":
                         help="Enable Ledger price refresh. Supply [] for exact catalog names or a mapping list. Omit for offline retention.")
     parser.add_argument("--watch-alias", action="store_true",
                         help=f"Use the externally mounted {WATCH_ALIAS} with compatible Gateway and Watch bundles.")
+    parser.add_argument("--ledger-zone", metavar="IANA_ZONE",
+                        help="Fix Gateway and Watch reports to the same zone as the mounted Watch policy.")
+    parser.add_argument("--ledger-interval-days", type=int,
+                        help="Keep Ledger summaries and rates for 30 to 366 days. Omit for 181.")
     args = parser.parse_args()
     assemble(args.workers, args.tailscale, args.iii, args.output.absolute(), args.tailscale_sha256, args.secrets_backend,
-             ledger_catalog=args.ledger_catalog, watch_alias=args.watch_alias)
+             ledger_catalog=args.ledger_catalog, watch_alias=args.watch_alias,
+             ledger_zone=args.ledger_zone, ledger_interval_days=args.ledger_interval_days)
