@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
 import { PgClient } from "@effect/sql-pg";
-import { Effect, Redacted } from "effect";
+import { Clock, Deferred, Effect, Fiber, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 
 import { bucketTime, quarter } from "../src/contracts.ts";
 import type { Turn } from "../src/contracts.ts";
@@ -67,6 +68,43 @@ const version = (retrieved: number, input: number) =>
     ),
   });
 const callback = () => Effect.succeed({ since: 0, intervals: [] });
+
+// A late seal waits for another transaction while the last raw receipt expires.
+const lateSeal = Effect.scoped(
+  Effect.gen(function* verifyLateSeal() {
+    const sql = yield* SqlClient.SqlClient;
+    const clock = yield* TestClock.make();
+    const expires = bucket + 30 * day;
+    yield* clock.setTime(expires);
+    const timed = Effect.provideService(Clock.Clock, clock);
+    yield* timed(record({ deliveryId: randomUUID(), turn }));
+    const locked = yield* Deferred.make<undefined>();
+    const cleaner = yield* Effect.forkChild(
+      sql.withTransaction(
+        Effect.gen(function* cleanWhileWaiting() {
+          yield* sql`SELECT pg_advisory_xact_lock(173045, ${bucket / quarter}::integer)`;
+          yield* Deferred.succeed(locked, undefined);
+          yield* sql`SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted
+          AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`.pipe(
+            Effect.repeat({ while: (rows) => rows.length === 0 })
+          );
+          yield* clock.setTime(expires + 1);
+          yield* sweep(expires + 1, 181);
+        })
+      )
+    );
+    yield* Deferred.await(locked);
+    const result = yield* Effect.result(
+      timed(seal({ bucket, poolSafe: false, teams: [] }))
+    );
+    yield* Fiber.join(cleaner);
+    assert.equal(result._tag, "Failure");
+    assert.equal(result.failure.reason, "expired");
+    assert.deepEqual(yield* sql`SELECT 1 FROM ledger_attempts`, []);
+    assert.deepEqual(yield* sql`SELECT 1 FROM ledger_intervals`, []);
+  })
+).pipe(Effect.timeout("10 seconds"));
+
 const verify = Effect.gen(function* verifyLedger() {
   const sql = yield* SqlClient.SqlClient;
   assert.deepEqual(
@@ -156,5 +194,6 @@ const verify = Effect.gen(function* verifyLedger() {
   );
   yield* sweep(bucket + 184 * day, 181);
   assert.deepEqual(yield* sql`SELECT 1 FROM ledger_intervals`, []);
+  yield* lateSeal;
 });
 await Effect.runPromise(verify.pipe(Effect.provide(pg)));

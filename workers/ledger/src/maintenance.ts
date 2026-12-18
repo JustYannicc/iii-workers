@@ -5,7 +5,7 @@ import { SqlClient } from "effect/sql";
 import { day, LedgerError } from "./ingest.ts";
 import { snapshot } from "./prices.ts";
 
-export const sweep = (now: number, intervalDays: number) =>
+const prune = (now: number, intervalDays: number) =>
   Effect.gen(function* removeExpired() {
     if (
       !Number.isInteger(intervalDays) ||
@@ -15,6 +15,8 @@ export const sweep = (now: number, intervalDays: number) =>
       return yield* new LedgerError({ reason: "invalid" });
     }
     const sql = yield* SqlClient.SqlClient;
+    // Record and seal hold the shared side until their transactions finish.
+    yield* sql`SELECT pg_advisory_xact_lock(173045, -1)`;
     yield* sql`DELETE FROM ledger_attempts WHERE bucket < ${now - 30 * day}`;
     yield* sql`DELETE FROM ledger_intervals WHERE bucket < ${now - intervalDays * day}`;
     // Preserve the preceding version for late attempts, even during a prolonged outage.
@@ -24,6 +26,11 @@ export const sweep = (now: number, intervalDays: number) =>
       yield* sql`SELECT 1 FROM ledger_rates WHERE retrieved > ${now - day} LIMIT 1`;
     return recent.length === 0;
   });
+
+export const sweep = (now: number, intervalDays: number) =>
+  SqlClient.SqlClient.use((sql) =>
+    sql.withTransaction(prune(now, intervalDays))
+  );
 
 const unavailable = () => new LedgerError({ reason: "incomplete" });
 
