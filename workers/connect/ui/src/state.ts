@@ -356,15 +356,13 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
           ),
       };
       yield* Effect.tryPromise({
-        // connect's refusal comes in words already (inWords); anything else is the flow's own
-        // sentence (sign-in-tab.ts) or the generic one.
-        catch: (error) =>
-          error instanceof SaidHere || error instanceof Error
-            ? error.message
-            : GENERIC,
+        // connect's refusal comes in the page's words already (inWords), and the flow's own
+        // refusals are its fixed sentences (sign-in-tab.ts): both are SaidHere. Anything else the
+        // browser threw is the generic sentence, never its text.
+        catch: (error) => (error instanceof SaidHere ? error.message : GENERIC),
         try: async () => {
           if (browser === undefined) {
-            throw new Error(NO_TAB);
+            throw new SaidHere({ message: NO_TAB });
           }
           return await openSignIn(clicked, links, browser);
         },
