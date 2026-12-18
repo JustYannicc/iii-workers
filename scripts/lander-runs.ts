@@ -6,7 +6,13 @@ import { Schema } from "effect";
 
 import type { PreviousTrain } from "./lander-decision.ts";
 import { finishSettled, previousTrain } from "./lander-decision.ts";
-import { api, firstLine, lines, repo } from "./lander-io.ts";
+import {
+  api,
+  firstLine,
+  lines,
+  repo,
+  throwIfRateLimited,
+} from "./lander-io.ts";
 import type { NotedVerdict } from "./lander-queue.ts";
 import {
   isLandRun,
@@ -150,6 +156,7 @@ export const earlierRuns = (runId: string): EarlierRuns | undefined => {
     }
     return { previous: previousOf(runs, jobsOf), verdicts };
   } catch (error) {
+    throwIfRateLimited();
     console.log(
       `Reading the earlier Land runs failed, so nothing is proved this run: ${firstLine(String(error))}`
     );

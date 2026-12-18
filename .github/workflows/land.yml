@@ -60,7 +60,7 @@ jobs:
   pick:
     # Only main's own copy of this workflow lands anything: a dispatch from another branch runs that
     # branch's copy, so it does nothing.
-    if: github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     # Every call is bounded too; a stuck job must not hold the queue.
     timeout-minutes: 10

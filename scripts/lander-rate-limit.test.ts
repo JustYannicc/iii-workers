@@ -1,0 +1,283 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { afterAll, beforeAll, test } from "vitest";
+
+import { BY_HAND_CHECK } from "./land-decision.ts";
+import { ALL_GREEN } from "./lander-decision.ts";
+
+const HEAD = "a".repeat(40);
+const BASE = "b".repeat(40);
+const RESET_AT = Math.floor(Date.parse("2026-12-18T15:30:00Z") / 1000);
+
+const fakeGh = String.raw`#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const joined = args.join(" ");
+fs.appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify(args) + "\n");
+
+const included = args[0] === "api" && args.includes("--include");
+const success = (body = "") => {
+  if (included) {
+    process.stdout.write("HTTP/2.0 200 OK\nX-RateLimit-Remaining: " + process.env.FAKE_REMAINING + "\nX-RateLimit-Reset: " + process.env.FAKE_RESET_AT + "\n\n");
+  }
+  process.stdout.write(body);
+};
+const limited = (includeHeaders = true) => {
+  if (includeHeaders) {
+    process.stdout.write("HTTP/2.0 403 Forbidden\nX-RateLimit-Remaining: 0\nX-RateLimit-Reset: " + process.env.FAKE_RESET_AT + "\n\n");
+  }
+  process.stdout.write("{\"message\":\"API rate limit exceeded\",\"status\":\"403\"}\n");
+  process.stderr.write("gh: API rate limit exceeded for installation (HTTP 403)\n");
+  process.exitCode = 1;
+};
+const comment = JSON.stringify({
+  id: 1,
+  at: process.env.FAKE_COMMENT_TIME,
+  updatedAt: process.env.FAKE_COMMENT_TIME,
+  body: "Queued to land at " + process.env.FAKE_HEAD + ".",
+  by: "owner",
+});
+
+if (process.env.FAKE_GH_MODE === "pick") {
+  if (joined.includes("rate_limit")) {
+    success(process.env.FAKE_RESET_AT);
+  } else if (joined.includes("issues?labels=")) {
+    success(JSON.stringify({ number: 1, state: "open", updatedAt: process.env.FAKE_COMMENT_TIME }) + "\n");
+  } else if (joined.includes("actions/workflows/land.yml/runs?")) {
+    success("");
+  } else if (joined.includes("/issues/1/comments?")) {
+    success(comment + "\n");
+  } else if (joined.includes("collaborators/owner/permission")) {
+    success("admin");
+  } else if (args[0] === "pr" && joined.includes("view")) {
+    limited(false);
+  } else {
+    success("");
+  }
+} else {
+  if (joined.includes("git/refs/heads/land-queue/train-77-1")) {
+    success("");
+  } else if (joined.includes("actions/runs/77/jobs")) {
+    if (process.env.FAKE_GH_MODE === "finish-read") {
+      limited();
+    } else {
+      success(process.env.FAKE_JOBS + "\n");
+    }
+  } else if (joined.includes("/issues/7/comments?")) {
+    success(comment + "\n");
+  } else if (joined.includes("collaborators/owner/permission")) {
+    success("admin");
+  } else if (args[0] === "pr" && joined.includes("state,mergeCommit")) {
+    limited(false);
+  } else if (args[0] === "pr" && joined.includes("baseRefName,headRefOid,state")) {
+    success(JSON.stringify({ baseRefName: "main", headRefOid: process.env.FAKE_HEAD, state: "OPEN" }));
+  } else if (joined.includes("git/ref/heads/main")) {
+    success(process.env.FAKE_BASE);
+  } else if (joined.includes("pulls/7/merge")) {
+    limited();
+  } else {
+    success("");
+  }
+}
+`;
+
+const fakeGit = String.raw`#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args.includes("push")) {
+  fs.appendFileSync(process.env.FAKE_GIT_LOG, JSON.stringify(args) + "\n");
+  process.exit(0);
+}
+if (args.includes("ls-remote")) {
+  process.stdout.write("a\trefs/heads/land-queue/old\n");
+}
+`;
+
+interface LandRun {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+interface LandRunFixture {
+  readonly directory: string;
+  readonly run: LandRun;
+}
+
+type Scenario = "pick" | "pick-zero" | "finish-read" | "finish-merge";
+
+const runLander = (
+  step: "pick" | "finish",
+  mode: "pick" | "finish-read" | "finish-merge",
+  remaining = "4999"
+): LandRunFixture => {
+  const directory = mkdtempSync(path.join(tmpdir(), "lander-rate-limit-"));
+  const bin = path.join(directory, "bin");
+  mkdirSync(bin);
+  const gh = path.join(bin, "gh");
+  const git = path.join(bin, "git");
+  writeFileSync(gh, fakeGh);
+  writeFileSync(git, fakeGit);
+  chmodSync(gh, 0o755);
+  chmodSync(git, 0o755);
+
+  const output = path.join(directory, "output");
+  const summary = path.join(directory, "summary");
+  const ghLog = path.join(directory, "gh-log");
+  const gitLog = path.join(directory, "git-log");
+  writeFileSync(output, "");
+  writeFileSync(summary, "");
+  writeFileSync(ghLog, "");
+  writeFileSync(gitLog, "");
+  const now = new Date().toISOString();
+  const jobs = [
+    {
+      name: `prefix-1 / ${BY_HAND_CHECK}`,
+      status: "completed",
+      conclusion: "success",
+    },
+    {
+      name: `prefix-1 / ${ALL_GREEN}`,
+      status: "completed",
+      conclusion: "success",
+    },
+  ];
+  const environment = {
+    ...process.env,
+    PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+    FAKE_BASE: BASE,
+    FAKE_COMMENT_TIME: now,
+    FAKE_GH_LOG: ghLog,
+    FAKE_GH_MODE: mode,
+    FAKE_GIT_LOG: gitLog,
+    FAKE_HEAD: HEAD,
+    FAKE_JOBS: jobs.map((job) => JSON.stringify(job)).join("\n"),
+    FAKE_RESET_AT: String(RESET_AT),
+    FAKE_REMAINING: remaining,
+    GITHUB_OUTPUT: output,
+    GITHUB_REPOSITORY: "owner/repo",
+    GITHUB_RUN_ID: "77",
+    GITHUB_STEP_SUMMARY: summary,
+    LAND_FINISH_STARTED: String(Math.floor(Date.now() / 1000)),
+    LAND_PROVED: "success",
+    LAND_RUN_URL: "https://github.com/owner/repo/actions/runs/77",
+    LAND_TRAIN: JSON.stringify({
+      base: BASE,
+      pulls: [
+        {
+          head: HEAD,
+          number: 7,
+          rebased: "c".repeat(40),
+          tree: "d".repeat(40),
+        },
+      ],
+    }),
+  };
+  const result = spawnSync(process.execPath, ["scripts/lander.ts", step], {
+    cwd: process.cwd(),
+    encoding: "utf-8",
+    env: environment,
+    timeout: 15_000,
+  });
+  return {
+    directory,
+    run: {
+      status: result.status,
+      stderr: result.stderr,
+      stdout: result.stdout,
+    },
+  };
+};
+
+const cleanup = (directory: string): void => {
+  rmSync(directory, { force: true, recursive: true });
+};
+
+const scenarios = new Map<Scenario, LandRunFixture>();
+
+beforeAll(() => {
+  scenarios.set("pick", runLander("pick", "pick"));
+  scenarios.set("pick-zero", runLander("pick", "pick", "0"));
+  scenarios.set("finish-read", runLander("finish", "finish-read"));
+  scenarios.set("finish-merge", runLander("finish", "finish-merge"));
+});
+
+afterAll(() => {
+  for (const fixture of scenarios.values()) {
+    cleanup(fixture.directory);
+  }
+  scenarios.clear();
+});
+
+const scenario = (name: Scenario): LandRunFixture => {
+  const fixture = scenarios.get(name);
+  assert.ok(fixture, `scenario ${name} ran in beforeAll`);
+  return fixture;
+};
+
+test("pick pauses on a rate limit before queue cleanup, comments, or a push", () => {
+  const { directory, run } = scenario("pick");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /::notice title=GitHub API rate limit::/u);
+  const summary = readFileSync(path.join(directory, "summary"), "utf-8");
+  assert.match(summary, /pick step paused/u);
+  assert.match(summary, /2026-12-18T15:30:00\.000Z/u);
+  const output = readFileSync(path.join(directory, "output"), "utf-8");
+  assert.match(output, /paused=true/u);
+  assert.match(output, /unsaid=false/u);
+  assert.doesNotMatch(output, /train=|prefixes=|landed=true/u);
+  assert.equal(readFileSync(path.join(directory, "git-log"), "utf-8"), "");
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.match(calls, /rate_limit/u);
+  assert.doesNotMatch(calls, /-f.*body=|workflow run/u);
+});
+
+test("pick pauses when a successful API response reports no remaining calls", () => {
+  const { directory, run } = scenario("pick-zero");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /::notice title=GitHub API rate limit::/u);
+  const summary = readFileSync(path.join(directory, "summary"), "utf-8");
+  assert.match(summary, /2026-12-18T15:30:00\.000Z/u);
+  assert.match(
+    readFileSync(path.join(directory, "output"), "utf-8"),
+    /paused=true/u
+  );
+  assert.equal(readFileSync(path.join(directory, "git-log"), "utf-8"), "");
+});
+
+test("finish pauses on a rate limit while reading proof jobs", () => {
+  const { directory, run } = scenario("finish-read");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /::notice title=GitHub API rate limit::/u);
+  const output = readFileSync(path.join(directory, "output"), "utf-8");
+  assert.match(output, /paused=true/u);
+  assert.match(output, /unsaid=false/u);
+  assert.doesNotMatch(output, /landed=true/u);
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.match(calls, /actions\/runs\/77\/jobs/u);
+  assert.doesNotMatch(calls, /pulls\/7\/merge|-f.*body=|workflow run/u);
+});
+
+test("a rate limit during merge and confirmation stays uncertain and never reports landed", () => {
+  const { directory, run } = scenario("finish-merge");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /::notice title=GitHub API rate limit::/u);
+  const output = readFileSync(path.join(directory, "output"), "utf-8");
+  assert.match(output, /paused=true/u);
+  assert.doesNotMatch(output, /landed=true/u);
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.match(calls, /pulls\/7\/merge/u);
+  assert.match(calls, /state,mergeCommit/u);
+  assert.doesNotMatch(calls, /-f.*body=|workflow run/u);
+});
