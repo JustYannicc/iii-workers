@@ -12,14 +12,14 @@ import {
   SheetHeader,
   SheetTitle,
 } from "console-blocks/ui/sheet";
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { AppNeeded } from "./app-needed.tsx";
 import type { AppControls, AppInput } from "./app-needed.tsx";
 import { KeyForm } from "./key-form.tsx";
 import type { KeyInput } from "./key-form.tsx";
-import { PaneVisible } from "./pane-visible.ts";
+import { PANE_CHECK_MS, PaneContext } from "./pane-visible.ts";
 import type { SuiteRow } from "./suites.ts";
 
 /** The kit's controls the forms are drawn with. */
@@ -31,10 +31,10 @@ export const KIT_CONTROLS: AppControls = {
 
 /**
  * A sheet around a form that draws its own <form>, holding a secret's field. The form is drawn
- * only while the sheet is open and the page's pane is on screen: closing the sheet unmounts it at
+ * only while the sheet is open and the page's pane is shown: closing the sheet unmounts it at
  * once, which blanks the field (secret-field.ts), rather than keeping it through the sheet's exit
- * transition, where reopening it quickly would bring back the same filled field. A pane taken off
- * screen closes the sheet.
+ * transition, where reopening it quickly would bring back the same filled field. While open, it
+ * checks that the page's pane is still shown, and closes when it is not (pane-visible.ts).
  */
 export const FormFrame = ({
   open,
@@ -49,13 +49,29 @@ export const FormFrame = ({
   description?: string;
   children: ReactNode;
 }) => {
-  const paneVisible = useContext(PaneVisible);
-  const shown = open && paneVisible;
+  const pane = useContext(PaneContext);
+  const [paneHidden, setPaneHidden] = useState(false);
+  // Closed, the sheet starts afresh next time it opens.
+  if (!open && paneHidden) {
+    setPaneHidden(false);
+  }
   useEffect(() => {
-    if (open && !paneVisible) {
-      onOpenChange(false);
+    if (!open) {
+      return;
     }
-  }, [onOpenChange, open, paneVisible]);
+    const check = () => {
+      if (!pane.shown()) {
+        setPaneHidden(true);
+        onOpenChange(false);
+      }
+    };
+    check();
+    const timer = setInterval(check, PANE_CHECK_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [onOpenChange, open, pane]);
+  const shown = open && !paneHidden;
   return (
     <Sheet onOpenChange={onOpenChange} open={shown}>
       <SheetContent className="sm:max-w-md">

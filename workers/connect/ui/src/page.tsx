@@ -52,7 +52,7 @@ import { suitesUnder } from "./look.ts";
 import type { Tab } from "./look.ts";
 import type { Manage } from "./manage.tsx";
 import { McpClientsView } from "./mcp-clients-view.tsx";
-import { PaneVisible, usePaneVisible } from "./pane-visible.ts";
+import { PaneContext, usePane } from "./pane-visible.ts";
 import { webSignInOf } from "./sign-in-tab.ts";
 import type { Opener, Panels } from "./sign-in-tab.ts";
 import {
@@ -353,8 +353,8 @@ export const AccountsPage = ({
   secretField?: SecretField;
 }) => {
   const { data, error } = useAtomValue(shown);
-  // Whether this page's pane is on screen: a sheet holding a secret closes when it is not.
-  const { rootRef, visible: paneVisible } = usePaneVisible();
+  // This page's pane: a sheet holding a secret closes when the pane is hidden.
+  const { pane, rootRef } = usePane();
   // Every installed worker and what it needs, shown once read; a failed read shows nothing of it.
   const declared = Option.getOrUndefined(
     AsyncResult.value(useAtomValue(installed))
@@ -498,7 +498,7 @@ export const AccountsPage = ({
             className="@container mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-4 p-4"
             ref={rootRef}
           >
-            <PaneVisible value={paneVisible}>
+            <PaneContext value={pane}>
               <Body
                 data={data}
                 error={error}
@@ -516,7 +516,7 @@ export const AccountsPage = ({
               {declared !== undefined && (
                 <InstalledView installed={installedOf(declared)} />
               )}
-            </PaneVisible>
+            </PaneContext>
           </div>
         </Blocks>
       </PageMain>
