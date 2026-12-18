@@ -496,3 +496,31 @@ test("the row notes only what the person can act on: a refused exception, no htt
     noted.map((why) => notHereWords(why))
   );
 });
+
+test("connect's word that a sign-in here ended ends the wait, says how in the page's words, and offers a new tab", async () => {
+  const console = fakeConsole(connect());
+  const registry = await ready(console);
+  await click(registry, {
+    inBrowser: { private: false },
+    panels: panelsSeen(),
+  });
+  // Another account's ending is not this wait's.
+  await console.fire("connect::accounts::on-sign-in-ended", {
+    account: "home",
+    outcome: "declined",
+    service: "todoist",
+  });
+  assert.equal(registry.get(waitState).waiting.length, 1);
+  assert.deepEqual(registry.get(hereFallback), {});
+  await console.fire("connect::accounts::on-sign-in-ended", {
+    account: "work",
+    outcome: "declined",
+    service: "todoist",
+  });
+  assert.deepEqual(registry.get(waitState).waiting, []);
+  assert.equal(
+    registry.get(problems).todoist,
+    "The Todoist sign-in was declined. Nothing was changed."
+  );
+  assert.deepEqual(registry.get(hereFallback), { todoist: true });
+});

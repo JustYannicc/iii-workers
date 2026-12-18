@@ -34,6 +34,7 @@ import { sendAs, whyNotList } from "./api.ts";
 import { checkAccount as check, checkAll } from "./check.ts";
 import {
   accountChanged,
+  signInEnded,
   checkAccount,
   checkAccounts,
   getAccount,
@@ -318,6 +319,21 @@ export const renameAccountLive = implement(renameAccount, (input) =>
         : { reason: fromSaying(record.reason).text }),
     });
     return { account: input.to, service: suite };
+  })
+);
+
+/** connect::accounts::on-sign-in-ended: what it is raised with is what observers see. */
+export const signInEndedLive = implement(signInEnded, (event) =>
+  Effect.gen(function* signInEndedHandler() {
+    const log = yield* EvlogLogger;
+    log.set({
+      connect: {
+        account: event.account,
+        outcome: event.outcome,
+        service: event.service,
+      },
+    });
+    return event;
   })
 );
 

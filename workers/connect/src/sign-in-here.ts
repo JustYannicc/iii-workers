@@ -169,7 +169,14 @@ type Expected =
   | { readonly kind: "waiting" }
   | { readonly kind: "gone" };
 
+/** Whose a sign-in started here is: its suite and account, said when it ends without connecting. */
+export interface SignInOf {
+  readonly suite: string;
+  readonly account: string;
+}
+
 interface Pending {
+  readonly of: SignInOf;
   tab: string | undefined;
   ended: boolean;
   readonly until: number;
@@ -178,7 +185,11 @@ interface Pending {
 
 interface Tabs {
   /** A sign-in whose tab is being opened now, until its expiry (epoch ms). */
-  readonly opening: (state: string, until: number) => Effect.Effect<void>;
+  readonly opening: (
+    state: string,
+    until: number,
+    of: SignInOf
+  ) => Effect.Effect<void>;
   /**
    * The tab the browser opened for a sign-in. One that already ended (its callback came first)
    * is closed at once.
@@ -196,7 +207,9 @@ interface Tabs {
    * The sign-in with this state ended at its callback: its tab closes once the person has seen
    * connect's page, or as soon as the browser says which it is.
    */
-  readonly release: (state: string | undefined) => Effect.Effect<void>;
+  readonly release: (
+    state: string | undefined
+  ) => Effect.Effect<Option.Option<SignInOf>>;
 }
 
 /** The tabs of sign-ins started here, by the sign-in's state. In memory, as the sign-ins are. */
@@ -263,12 +276,13 @@ export const signInTabsLayer = (
               yield* Deferred.succeed(held.arrived, undefined);
             }
           }),
-        opening: (state, until) =>
+        opening: (state, until, of) =>
           Effect.gen(function* opening() {
             tidy(yield* Clock.currentTimeMillis);
             pending.set(state, {
               arrived: yield* Deferred.make<string | undefined>(),
               ended: false,
+              of,
               tab: undefined,
               until,
             });
@@ -277,15 +291,16 @@ export const signInTabsLayer = (
           Effect.gen(function* release() {
             const held = state === undefined ? undefined : pending.get(state);
             if (state === undefined || held === undefined) {
-              return;
+              return Option.none<SignInOf>();
             }
             if (held.tab === undefined) {
               // The browser has not said which tab yet: bind closes it when it does.
               held.ended = true;
-              return;
+              return Option.some(held.of);
             }
             pending.delete(state);
             yield* close(held.tab, closeAfterMs);
+            return Option.some(held.of);
           }),
         tabOf: (state) =>
           Effect.gen(function* tabOf() {
@@ -403,7 +418,7 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       base.value
     );
     // Known before the browser answers, so a callback that comes first still finds its tab.
-    yield* tabs.opening(started.state, started.expiresAt);
+    yield* tabs.opening(started.state, started.expiresAt, { account, suite });
     const at = yield* Clock.currentTimeMillis;
     const opened = yield* call(browserStart, {
       allow: [allowedPath(base.value)],

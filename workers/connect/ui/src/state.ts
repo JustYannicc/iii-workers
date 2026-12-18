@@ -19,6 +19,7 @@ import type { CallOptions, IIIWorker } from "iii-effect/client";
 
 import {
   accountChanged,
+  signInEnded,
   checkImport,
   importAccount,
   labelAccount,
@@ -56,6 +57,7 @@ import {
   notHereWords,
   notReadyWords,
   SaidHere,
+  signInEndedWords,
   signInExpired,
 } from "./failure-words.ts";
 import type { Failure } from "./failure-words.ts";
@@ -256,6 +258,7 @@ const accountEvents = consoleRuntime.atom((get) =>
 export const waitState: Atom.Writable<WaitState, WaitAction> = Atom.writable(
   (get) => {
     get.mount(accountEvents);
+    get.mount(signInEndings);
     return noWaits;
   },
   (ctx, change) => {
@@ -388,6 +391,37 @@ const signInInPanel = (
  */
 const hereTabs = Atom.make<Readonly<Record<string, string>>>({}).pipe(
   Atom.keepAlive
+);
+
+/**
+ * Connect's word that a sign-in started in iii's browser ended without connecting (declined, or
+ * not completed): the suite's wait ends, the row says so in the page's words and offers the same
+ * sign-in in a new tab. Only for the suite's own attempt in iii's browser, still waiting.
+ */
+const signInEndings = consoleRuntime.atom((get) =>
+  events(signInEnded).pipe(
+    Stream.runForEach((ended) =>
+      Effect.sync(() => {
+        const suite = ended.service;
+        const wait = get
+          .once(waitState)
+          .waiting.find(
+            (each) => each.suite === suite && each.account === ended.account
+          );
+        if (get.once(hereTabs)[suite] === undefined || wait === undefined) {
+          return;
+        }
+        const { [suite]: _ended, ...otherTabs } = get.once(hereTabs);
+        get.set(hereTabs, otherTabs);
+        get.set(waitState, { suite, type: "stop" });
+        get.set(problems, {
+          ...get.once(problems),
+          [suite]: signInEndedWords(wait.name, ended.outcome),
+        });
+        get.set(hereFallback, { ...get.once(hereFallback), [suite]: true });
+      })
+    )
+  )
 );
 
 /**

@@ -22,6 +22,7 @@ import {
   functionsList,
   workersList,
 } from "../src/callees.ts";
+import { signInEnded } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { listAccountsLive } from "../src/functions.ts";
 import { callbackPageLive } from "../src/routes.ts";
@@ -79,6 +80,8 @@ interface Browser {
   readonly started: (typeof browserStart.input.Type)[];
   readonly asked: (typeof browserCanStart.input.Type)[];
   readonly stopped: string[];
+  /** What connect raised as connect::accounts::on-sign-in-ended. */
+  readonly ended: (typeof signInEnded.input.Type)[];
 }
 
 const browser = (given: Partial<Browser> = {}): Browser => ({
@@ -88,6 +91,7 @@ const browser = (given: Partial<Browser> = {}): Browser => ({
   start: "answers",
   started: [],
   starter: "connect",
+  ended: [],
   stopped: [],
   ...given,
 });
@@ -152,6 +156,13 @@ const browserAs = (seen: Browser): Layer.Layer<never, never, IIIWorker> => {
           session_id: tab,
         })),
       }))
+    ),
+    // connect's own event, as an observer sees what connect raised.
+    implement(signInEnded, (input) =>
+      Effect.sync(() => {
+        seen.ended.push(input);
+        return input;
+      })
     ),
     implement(browserStop, (input) =>
       Effect.sync(() => {
@@ -611,4 +622,66 @@ test("a start that is given up answers a waiting callback at once and forgets th
   const { answered, unknown } = exit.value;
   assert.equal(answered.status_code, unknown.status_code);
   assert.equal(answered.body, unknown.body);
+});
+
+/** A sign-in here whose consent comes back with `back` changed as given, from its own tab. */
+const endsWith = async (
+  change: (back: Record<string, string>) => Record<string, string>
+) => {
+  const seen = browser();
+  const { close, run } = open(makeWorld(CONFIGURED));
+  provider.person = { email: "ada@example.com", id: "u-1" };
+  const exit = await run(
+    Effect.gen(function* ends() {
+      yield* services.set(tasks.id, tasks);
+      yield* signInHereLive.handler({ account: "work", service: tasks.id });
+      const [asked] = seen.started;
+      assert.ok(asked !== undefined);
+      const page = yield* cameBack(
+        change(provider.consent(asked.url)),
+        "tab-1"
+      );
+      yield* waitFor(
+        "the sign-in's tab to close",
+        () => seen.stopped.length > 0,
+        {
+          within: "5 seconds",
+        }
+      );
+      return { account: yield* work, page };
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  return { ...exit.value, seen };
+};
+
+test("a sign-in here the person declines tells the page it ended, declined, and closes its tab", async () => {
+  const { account, page, seen } = await endsWith(({ state }) => ({
+    error: "access_denied",
+    state: state ?? "",
+  }));
+  assert.equal(page.status_code, 400);
+  assert.equal(account, undefined);
+  assert.deepEqual(seen.ended, [
+    { account: "work", outcome: "declined", service: tasks.id },
+  ]);
+  assert.deepEqual(seen.stopped, ["tab-1"]);
+});
+
+test("a sign-in here that does not complete tells the page it ended, failed, and says nothing in words", async () => {
+  const { page, seen } = await endsWith((back) => ({
+    ...back,
+    code: "not-a-code-the-service-gave",
+  }));
+  assert.equal(page.status_code, 400);
+  assert.deepEqual(seen.ended, [
+    { account: "work", outcome: "failed", service: tasks.id },
+  ]);
+});
+
+test("a sign-in here that connects raises no ending", async () => {
+  const { account, seen } = await endsWith((back) => back);
+  assert.equal(account?.status, "connected");
+  assert.deepEqual(seen.ended, []);
 });
