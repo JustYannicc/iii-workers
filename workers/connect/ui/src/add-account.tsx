@@ -6,16 +6,17 @@ import { Button } from "console-blocks/ui/button";
 import { Field, FieldError, FieldLabel } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
 import { Plus } from "lucide-react";
-import { useId, useState } from "react";
+import { useContext, useId, useState } from "react";
 
-import { NewTab } from "./account-row.tsx";
 import { keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
+import { ReadinessContext, goesHere } from "./here.ts";
 import { ImportAccount } from "./import-account.tsx";
 import type { Manage } from "./manage.tsx";
 import { KeySheet } from "./sheets.tsx";
+import { NewTab, PrivateTab } from "./sign-in-buttons.tsx";
 import { tidyName } from "./suites.ts";
-import type { SuiteRow } from "./suites.ts";
+import type { Action, SuiteRow } from "./suites.ts";
 
 /** Why a name typed for another account cannot be used, if it cannot. */
 const whyNotName = (suite: SuiteRow, account: string) => {
@@ -64,10 +65,16 @@ const NameAnother = ({
   const [name, setName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const field = useId();
+  const readiness = useContext(ReadinessContext);
   const [first] = suite.services;
   if (first === undefined) {
     return null;
   }
+  const action = (account: string): Action => ({
+    input: { account, service: first.id },
+    kind: "sign-in",
+  });
+  const typed = action(tidyName(name));
   return (
     <>
       <AddButton
@@ -82,15 +89,19 @@ const NameAnother = ({
         footer={
           <>
             <Button type="submit">
-              <NewTab
-                action={{
-                  input: { account: tidyName(name), service: first.id },
-                  kind: "sign-in",
-                }}
-                suite={suite}
-              />
+              <NewTab action={typed} suite={suite} />
               Connect
             </Button>
+            {goesHere(readiness, suite, typed, "private") && (
+              <Button
+                name="way"
+                type="submit"
+                value="private"
+                variant="secondary"
+              >
+                Use a private tab
+              </Button>
+            )}
             <Button
               onClick={() => {
                 setOpen(false);
@@ -113,10 +124,12 @@ const NameAnother = ({
           }
           setOpen(false);
           // Inside the submit, so the browser lets the sign-in's tab open.
-          onStart(suite, {
-            input: { account, service: first.id },
-            kind: "sign-in",
-          });
+          // Which button sent it: the private tab, or Connect (as Enter does).
+          const sent = event.nativeEvent;
+          const privately =
+            sent instanceof SubmitEvent &&
+            sent.submitter?.getAttribute("value") === "private";
+          onStart(suite, action(account), privately ? "private" : "here");
         }}
         open={open}
         title={`Add another ${suite.name} account`}
@@ -239,6 +252,12 @@ export const AddAccount = ({
         onClick={() => {
           onStart(suite, suite.connect);
         }}
+        suite={suite}
+      />
+      <PrivateTab
+        action={suite.connect}
+        label={`Add another account at ${suite.name} in a private tab`}
+        onStart={onStart}
         suite={suite}
       />
       {bringIn}

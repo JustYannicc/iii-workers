@@ -2,11 +2,13 @@
 // Nothing here calls the engine; page.tsx turns each into a call of state.ts.
 import type { AppInput } from "./app-needed.tsx";
 import type { InputValue, SecretField } from "./give.tsx";
+import type { SignInWay } from "./here.ts";
 import type { KeyInput } from "./key-form.tsx";
 import { sendKey } from "./one-send.ts";
 import type { AccountRow, Action, InputRow, SuiteRow } from "./suites.ts";
 
-export type Start = (suite: SuiteRow, action: Action) => void;
+/** A sign-in click: in iii's browser where it can, unless the person asked otherwise (`way`). */
+export type Start = (suite: SuiteRow, action: Action, way?: SignInWay) => void;
 
 /** What a key's send is keyed by in the page's guard: the service a new account is linked at. */
 export const keySend = (suite: SuiteRow): string =>

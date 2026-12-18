@@ -6,7 +6,6 @@ import { ConnectionStatusLabel } from "console-blocks/blocks/settings";
 import { statusToneClasses } from "console-blocks/blocks/status-label";
 import { Tag } from "console-blocks/blocks/tag";
 import { Button } from "console-blocks/ui/button";
-import { ExternalLink } from "lucide-react";
 import { ServiceLogo } from "service-logos/react";
 
 import { inputSend } from "./actions.ts";
@@ -15,23 +14,8 @@ import { InputForm } from "./give.tsx";
 import { QUIET, accountLook, accountTags, servicesOn } from "./look.ts";
 import { AccountMenu } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
-import { webSignInOf } from "./sign-in-tab.ts";
-import type { AccountRow, Action, InputRow, SuiteRow } from "./suites.ts";
-
-/**
- * The new-tab mark on a button whose sign-in opens a tab of its own; nothing on one that opens in
- * iii's Browser panel (a web account's), which opens no tab.
- */
-export const NewTab = ({
-  suite,
-  action,
-}: {
-  suite: SuiteRow;
-  action: Action;
-}) =>
-  webSignInOf(suite, action) === undefined ? (
-    <ExternalLink aria-hidden data-icon="inline-start" />
-  ) : null;
+import { NewTab, PrivateTab } from "./sign-in-buttons.tsx";
+import type { AccountRow, InputRow, SuiteRow } from "./suites.ts";
 
 /** An account's inputs: what each service asks of the person, given or not, with its form. */
 const Inputs = ({
@@ -111,6 +95,73 @@ const Inputs = ({
   );
 };
 
+/** What can be done with an account: its sign-ins, and its menu. */
+const AccountActions = ({
+  row,
+  suite,
+  onStart,
+  manage,
+}: {
+  row: AccountRow;
+  suite: SuiteRow;
+  onStart: Start;
+  manage: Manage;
+}) => {
+  // A web account whose sign-in cannot start now offers none; its suite's row says why.
+  const canStart = suite.cannotStart === undefined;
+  // The row's button only while the account needs the person; else it waits in the menu.
+  const onRow = row.needsPerson && canStart;
+  const inMenu = !row.needsPerson && canStart;
+  const again =
+    suite.signInWith !== undefined && row.needsPerson
+      ? "Sign in again"
+      : "Reconnect";
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-2">
+      {row.turnOn.map((service) => (
+        <Button
+          aria-label={`Turn on ${service.name} for ${row.who}`}
+          key={service.service}
+          onClick={() => {
+            onStart(suite, service.action);
+          }}
+          size="sm"
+          variant="outline"
+        >
+          <NewTab action={service.action} suite={suite} />
+          Turn on {service.name}
+        </Button>
+      ))}
+      {onRow && (
+        <Button
+          aria-label={`${again} for ${row.who} at ${suite.name}`}
+          onClick={() => {
+            onStart(suite, row.again);
+          }}
+          size="sm"
+        >
+          <NewTab action={row.again} suite={suite} />
+          {again}
+        </Button>
+      )}
+      {onRow && (
+        <PrivateTab
+          action={row.again}
+          label={`${again} for ${row.who} at ${suite.name} in a private tab`}
+          onStart={onStart}
+          suite={suite}
+        />
+      )}
+      <AccountMenu
+        manage={manage}
+        reconnect={inMenu ? { action: row.again, onStart } : undefined}
+        row={row}
+        suite={suite}
+      />
+    </div>
+  );
+};
+
 export const AccountItem = ({
   row,
   suite,
@@ -127,12 +178,6 @@ export const AccountItem = ({
   const look = accountLook(row);
   const on = servicesOn(suite, row);
   const tags = accountTags(suite, row);
-  // A web account whose sign-in cannot start now offers none; its suite's row says why.
-  const canStart = suite.cannotStart === undefined;
-  const again =
-    suite.signInWith !== undefined && row.needsPerson
-      ? "Sign in again"
-      : "Reconnect";
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-2 p-3">
       <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1.5">
@@ -189,48 +234,12 @@ export const AccountItem = ({
           <Inputs give={give} row={row} suite={suite} />
         )}
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
-        {row.turnOn.map((service) => (
-          <Button
-            aria-label={`Turn on ${service.name} for ${row.who}`}
-            key={service.service}
-            onClick={() => {
-              onStart(suite, service.action);
-            }}
-            size="sm"
-            variant="outline"
-          >
-            <NewTab action={service.action} suite={suite} />
-            Turn on {service.name}
-          </Button>
-        ))}
-        {/* The row's button only while the account needs the person; else it waits in the menu. */}
-        {row.needsPerson && canStart && (
-          <Button
-            aria-label={`${again} for ${row.who} at ${suite.name}`}
-            onClick={() => {
-              onStart(suite, row.again);
-            }}
-            size="sm"
-          >
-            <NewTab action={row.again} suite={suite} />
-            {again}
-          </Button>
-        )}
-        <AccountMenu
-          manage={manage}
-          onReconnect={
-            row.needsPerson || !canStart
-              ? undefined
-              : () => {
-                  onStart(suite, row.again);
-                }
-          }
-          reconnectOpensTab={webSignInOf(suite, row.again) === undefined}
-          row={row}
-          suite={suite}
-        />
-      </div>
+      <AccountActions
+        manage={manage}
+        onStart={onStart}
+        row={row}
+        suite={suite}
+      />
     </li>
   );
 };

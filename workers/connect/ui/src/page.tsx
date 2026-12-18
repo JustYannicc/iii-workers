@@ -1,9 +1,10 @@
 // The "Accounts" page: every service a running worker offers, by the sign-in it shares, with each
-// account and its state. Connect, Reconnect and Turn on open connect's published sign-in in a new
-// tab, or a web account's in iii's Browser panel, with Continue on its row; the page reads again when connect says an account changed, so closing that tab brings the
-// person back here with the result already shown. Each account's menu (manage.tsx) makes it the
-// default, renames, labels or removes it, and a suite with an app brings in an account signed in
-// elsewhere. Its state, reads and calls are the atoms in state.ts.
+// account and its state. Connect, Reconnect and Turn on open connect's published sign-in in iii's
+// browser where connect says it can (here.ts), else in a new tab, or a web account's in iii's
+// Browser panel, with Continue on its row; the page reads again when connect says an account
+// changed, so closing that tab brings the person back here with the result already shown. Each
+// account's menu (manage.tsx) makes it the default, renames, labels or removes it, and a suite with
+// an app brings in an account signed in elsewhere. Its state, reads and calls are the atoms in state.ts.
 import {
   LiveRegion,
   PageHeader,
@@ -47,6 +48,13 @@ import type { ReactNode } from "react";
 import { appSend, inputSend, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import type { SecretField } from "./give.tsx";
+import {
+  NO_READINESS,
+  ReadinessContext,
+  afterClick,
+  goesHere,
+  inBrowserOf,
+} from "./here.ts";
 import { InstalledView } from "./installed-view.tsx";
 import { installedOf } from "./installed.ts";
 import { suitesUnder } from "./look.ts";
@@ -59,12 +67,15 @@ import { webSignInOf } from "./sign-in-tab.ts";
 import type { Opener, Panels } from "./sign-in-tab.ts";
 import {
   announcement as said,
+  canSignInHere,
   cannotStart,
+  hereFallback,
   checkImportHere,
   continueSignIn,
   forgetInput,
   installed,
   giveInput,
+  openingNow,
   importHere,
   labelHere,
   linkKeyHere,
@@ -78,10 +89,10 @@ import {
   startSignIn,
   waitState,
 } from "./state.ts";
-import type { InputGiven } from "./state.ts";
+import type { InputGiven, SignInStart } from "./state.ts";
 import { SuiteView } from "./suite-view.tsx";
 import { suitesOf } from "./suites.ts";
-import type { Mutable, Snapshot, SuiteRow } from "./suites.ts";
+import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import type { Waiting } from "./waiting.ts";
 
 /**
@@ -228,6 +239,8 @@ const Body = ({
   refresh,
   waiting,
   problems,
+  clickedHere,
+  fallen,
   notReady,
   give,
   manage,
@@ -240,6 +253,10 @@ const Body = ({
   refresh: () => void;
   waiting: readonly Waiting[];
   problems: Readonly<Record<string, string>>;
+  /** Each suite's last sign-in click that went to iii's browser. */
+  clickedHere: Readonly<Record<string, Action>>;
+  /** Suites whose last sign-in in iii's browser was refused or ran out. */
+  fallen: Readonly<Record<string, true>>;
   notReady: ReadonlyMap<string, string> | undefined;
   give: Give;
   manage: Manage;
@@ -320,6 +337,8 @@ const Body = ({
           const wait = waiting.find((each) => each.suite === suite.id);
           return (
             <SuiteView
+              clickedHere={clickedHere[suite.id]}
+              fallen={fallen[suite.id] === true}
               give={give}
               key={suite.id}
               manage={manage}
@@ -371,6 +390,17 @@ export const AccountsPage = ({
   const pressContinue = useAtomSet(continueSignIn);
   const announcement = useAtomValue(said);
   const start = useAtomSet(startSignIn);
+  // Asked before any click, so a click that cannot go to iii's browser opens its tab at once.
+  const hereAnswer = useAtomValue(canSignInHere);
+  const readiness = AsyncResult.isSuccess(hereAnswer)
+    ? hereAnswer.value
+    : NO_READINESS;
+  const fallen = useAtomValue(hereFallback);
+  // A second click on a suite whose sign-in is opening does nothing: startSignIn leaves it alone.
+  const opening = useAtomValue(openingNow);
+  const [clickedHere, setClickedHere] = useState<
+    Readonly<Record<string, Action>>
+  >({});
   // The page's sends in flight, by what each sends; a change draws the rows again.
   const [, setSendsChanged] = useState(0);
   const sends = useMemo(
@@ -479,15 +509,29 @@ export const AccountsPage = ({
   );
 
   const onStart = useCallback<Start>(
-    (suite, action) => {
-      // A web account's sign-in opens in iii's Browser panel: no tab is opened for it.
-      start(
-        webSignInOf(suite, action) === undefined
-          ? { action, browser: openedNow(), panels, suite }
-          : { action, panels, suite }
+    (suite, action, way = "here") => {
+      if (opening.includes(suite.id)) {
+        return;
+      }
+      const given: Mutable<SignInStart> = { action, suite };
+      if (panels !== undefined) {
+        given.panels = panels;
+      }
+      // startSignIn goes where the page chose: iii's browser when asked with no tab, else the tab
+      // opened here, in the click; a web account's sign-in opens iii's Browser panel and no tab.
+      const here = goesHere(readiness, suite, action, way);
+      const inBrowser = inBrowserOf(way);
+      if (here && inBrowser !== undefined) {
+        given.inBrowser = inBrowser;
+      } else if (webSignInOf(suite, action) === undefined) {
+        given.browser = openedNow();
+      }
+      setClickedHere((earlier) =>
+        afterClick(earlier, suite, here ? action : undefined)
       );
+      start(given);
     },
-    [panels, start]
+    [opening, panels, readiness, start]
   );
 
   const onContinue = useCallback(
@@ -525,19 +569,23 @@ export const AccountsPage = ({
             ref={rootRef}
           >
             <PaneContext value={pane}>
-              <Body
-                data={data}
-                error={error}
-                give={give}
-                manage={manage}
-                notReady={notReady}
-                onContinue={onContinue}
-                onStart={onStart}
-                onStopWaiting={onStopWaiting}
-                problems={problems}
-                refresh={refresh}
-                waiting={waiting}
-              />
+              <ReadinessContext value={readiness}>
+                <Body
+                  clickedHere={clickedHere}
+                  data={data}
+                  fallen={fallen}
+                  error={error}
+                  give={give}
+                  manage={manage}
+                  notReady={notReady}
+                  onContinue={onContinue}
+                  onStart={onStart}
+                  onStopWaiting={onStopWaiting}
+                  problems={problems}
+                  refresh={refresh}
+                  waiting={waiting}
+                />
+              </ReadinessContext>
               <McpClientsView />
               {declared !== undefined && (
                 <InstalledView installed={installedOf(declared)} />
